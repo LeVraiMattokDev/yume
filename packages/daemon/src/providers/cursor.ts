@@ -1,5 +1,5 @@
 import type { ModelOption, ProviderAvailability } from "@yume/protocol";
-import { CliProvider, contentToText, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
@@ -8,7 +8,10 @@ import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./t
 const CANDIDATES = process.env.YUME_CURSOR_BIN ? [process.env.YUME_CURSOR_BIN] : ["cursor-agent", "agent"];
 
 /**
- * Cursor Agent en mode headless :
+ * Cursor Agent.
+ *
+ * Protocole préféré : ACP (`cursor-agent acp` / `agent acp`) : MCP par session, approbations interactives.
+ * Repli si la commande `acp` n'existe pas, mode headless :
  *   cursor-agent -p --output-format stream-json --stream-partial-output --trust
  *                [--model M] [--resume CHAT] [--force | --mode plan] "<prompt>"
  * Sortie : system/init, assistant (deltas), tool_call started/completed, result.
@@ -25,6 +28,12 @@ export class CursorProvider extends CliProvider {
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
     installHint: "curl https://cursor.com/install -fsS | bash  (Windows : irm 'https://cursor.com/install?win32=true' | iex)",
+  };
+
+  protected override readonly acp: AcpSupport = {
+    detectArgs: (help) => (/^\s+acp\b/m.test(help) ? ["acp"] : null),
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    loginHint: "Cursor Agent n'est pas connecté : lance « cursor-agent login » sur la machine du daemon.",
   };
 
   private modelsCache: { at: number; models: ModelOption[] } | null = null;

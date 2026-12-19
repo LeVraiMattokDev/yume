@@ -1,5 +1,6 @@
-import type { ProviderAvailability } from "@yume/protocol";
-import { readVersion, resolveCommand, runProcess, type ProcessMode } from "./process.ts";
+import type { ProviderAvailability, ProviderCapabilities } from "@yume/protocol";
+import { runAcpTurn } from "./acp.ts";
+import { captureHelp, readVersion, resolveCommand, runProcess, type ProcessMode } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, ProviderEvent, TurnContext } from "./types.ts";
 
 export interface Invocation {
@@ -23,9 +24,31 @@ export interface LineParser {
   end?(): ProviderEvent[];
 }
 
+/** Prise en charge d'ACP (Agent Client Protocol) par un CLI, détectée à l'exécution. */
+export interface AcpSupport {
+  /** Lit l'aide du CLI et renvoie les arguments qui lancent son serveur ACP (ex. ["acp"]), ou null. */
+  detectArgs(help: string): string[] | null;
+  /** Capacités en mode ACP (MCP par session, approbations interactives, images). */
+  capabilities: ProviderCapabilities;
+  loginHint: string;
+  acceptsHttpMcp?: boolean;
+  preferResume?: boolean;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** `YUME_NO_ACP=1` désactive ACP partout ; `YUME_NO_ACP=cursor,gemini` pour certains agents seulement. */
+function acpDisabled(id: string) {
+  const value = process.env.YUME_NO_ACP?.trim();
+  if (!value) return false;
+  return value === "1" || value === "true" || value.split(",").map((s) => s.trim()).includes(id);
+}
+
+const VERSION = "0.2.0";
+
 /**
  * Base commune des providers pilotant un CLI en mode « headless JSON ».
  * Ajouter un nouvel agent = décrire ses arguments + écrire son parseur.
+ * Si le CLI parle ACP (`acp`), Yume l'utilise de préférence : MCP par session, approbations interactives, images.
  */
 export abstract class CliProvider implements ProviderAdapter {
   abstract readonly descriptor: ProviderDescriptor & { command: string };
@@ -38,6 +61,17 @@ export abstract class CliProvider implements ProviderAdapter {
   /** Arguments de la commande de version (certains CLI n'ont pas `--version`). */
   protected versionArgs = ["--version"];
 
+  /** Prise en charge ACP éventuelle (Antigravity, Gemini CLI, Cursor). */
+  protected readonly acp: AcpSupport | null = null;
+  /** Arguments ACP détectés : undefined tant que l'aide du CLI n'a pas été lue, null si pas d'ACP. */
+  private acpArgs: string[] | null | undefined;
+  private headlessCapabilities: ProviderCapabilities | null = null;
+
+  /** Protocole utilisé pour les tours : « acp » ou « headless ». */
+  get protocol(): "acp" | "headless" {
+    return this.acpArgs ? "acp" : "headless";
+  }
+
   async detect(): Promise<ProviderAvailability> {
     const path = resolveCommand(this.descriptor.command);
     if (!path) {
@@ -47,11 +81,40 @@ export abstract class CliProvider implements ProviderAdapter {
         installHint: this.descriptor.installHint,
       };
     }
-    const version = await readVersion(path, this.versionArgs);
+    const [version] = await Promise.all([readVersion(path, this.versionArgs), this.probeAcp(path)]);
     return version ? { state: "ready", version } : { state: "ready" };
   }
 
+  /** Lit l'aide du CLI pour savoir s'il parle ACP, et ajuste les capacités affichées. */
+  private async probeAcp(path: string | null = resolveCommand(this.descriptor.command)) {
+    if (!this.acp) return;
+    this.headlessCapabilities ??= { ...this.descriptor.capabilities };
+    let args: string[] | null = null;
+    if (path && !acpDisabled(this.descriptor.id)) {
+      const help = await captureHelp(path);
+      args = help ? this.acp.detectArgs(help) : null;
+    }
+    this.acpArgs = args;
+    this.descriptor.capabilities = args ? { ...this.acp.capabilities } : { ...this.headlessCapabilities };
+  }
+
   async runTurn(ctx: TurnContext): Promise<void> {
+    if (this.acp && this.acpArgs === undefined) await this.probeAcp();
+    if (this.acp && this.acpArgs) {
+      const path = resolveCommand(this.descriptor.command) ?? this.descriptor.command;
+      await runAcpTurn(ctx, {
+        launch: { command: path, args: this.acpArgs, env: this.acp.env },
+        acceptsHttpMcp: this.acp.acceptsHttpMcp,
+        preferResume: this.acp.preferResume,
+        loginHint: this.acp.loginHint,
+        clientVersion: VERSION,
+      });
+      return;
+    }
+    await this.runHeadless(ctx);
+  }
+
+  private async runHeadless(ctx: TurnContext): Promise<void> {
     const promptInArgs = this.processMode === "pty";
     const inv = await this.buildInvocation(ctx, promptInArgs);
     const parser = this.createParser(ctx);

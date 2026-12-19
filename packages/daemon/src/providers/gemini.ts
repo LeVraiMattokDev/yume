@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
-import { CliProvider, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, mcpServersJson, safeJson, truncate, type Invocation, type LineParser, type AcpSupport } from "./cli-provider.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
@@ -31,6 +31,13 @@ function defaultSystemSettingsPath() {
  * Images et fichiers : référencés avec la syntaxe `@chemin`, que Gemini lit lui-même.
  */
 export class GeminiProvider extends CliProvider {
+  /** Protocole préféré : ACP (`gemini --acp`, anciennement `--experimental-acp`). */
+  protected override readonly acp: AcpSupport = {
+    detectArgs: (help) => (/--acp\b/.test(help) ? ["--acp"] : /--experimental-acp\b/.test(help) ? ["--experimental-acp"] : null),
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    loginHint: "Gemini CLI n'est pas connecté : lance « gemini » une fois sur la machine du daemon pour t'identifier.",
+  };
+
   readonly descriptor = {
     id: "gemini",
     label: "Gemini CLI",

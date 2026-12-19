@@ -1,11 +1,19 @@
 import type { ModelOption } from "@yume/protocol";
-import { CliProvider, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /**
- * Antigravity CLI (`agy`) en mode headless :
+ * Antigravity CLI (`agy`).
+ *
+ * Protocole préféré : ACP (`agy acp`, comme T3 Code). Sessions reprises par `session/resume`, serveurs MCP
+ * (stdio et http, dont celui de Yume) passés à chaque session, approbations via `session/request_permission`,
+ * modes `default` / `accept-edits` / `auto`, modèle par `session/set_model`, images en ligne.
+ * À noter : en mode `default`, agy n'interroge pas pour les éditions dans le dossier de travail ; il demande
+ * l'accord pour les commandes et les outils MCP.
+ *
+ * Repli si `agy acp` n'existe pas, mode headless :
  *   agy --output-format stream-json --input-format stream-json --mode accept-edits [--model M]
  *       [--conversation ID] -p ""
  * Le message arrive en NDJSON sur stdin : {"event":"user","message":{"role":"user","content":"…"}}.
@@ -23,6 +31,15 @@ export class AntigravityProvider extends CliProvider {
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
     installHint: "Installer Antigravity CLI puis lancer « agy install » (ajoute agy au PATH)",
+  };
+
+  protected override readonly acp: AcpSupport = {
+    detectArgs: (help) => (/^\s+acp\s/m.test(help) ? ["acp"] : null),
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    loginHint: "Antigravity n'est pas connecté : lance « agy login » sur la machine du daemon.",
+    acceptsHttpMcp: true,
+    preferResume: true,
+    env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
   };
 
   private modelsCache: { at: number; models: ModelOption[] } | null = null;

@@ -232,6 +232,33 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
 }
 
 /** Exécute une commande courte et renvoie sa sortie standard (null si échec ou délai dépassé). */
+/**
+ * Texte d'aide d'un CLI : stdout et stderr réunis, quel que soit le code de sortie
+ * (les CLI en Go impriment l'aide sur stderr).
+ */
+export function captureHelp(command: string, args = ["--help"], timeoutMs = 8000): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: childEnv() });
+    let out = "";
+    const timer = setTimeout(() => {
+      killTree(child.pid, "SIGKILL");
+      resolve(out || null);
+    }, timeoutMs);
+    for (const stream of [child.stdout, child.stderr]) {
+      stream?.setEncoding("utf8");
+      stream?.on("data", (d: string) => (out = (out + d).slice(0, 200_000)));
+    }
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      resolve(out || null);
+    });
+  });
+}
+
 export function captureOutput(command: string, args: string[], timeoutMs = 4000, cwd?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, env: childEnv(), cwd });

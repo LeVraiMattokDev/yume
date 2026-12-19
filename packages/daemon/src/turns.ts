@@ -315,7 +315,8 @@ export class TurnRunner {
           model: thread.model,
           mode: thread.mode,
           sessionId: thread.providerSessionId,
-          mcpServers: adapter.descriptor.capabilities.mcp ? mcpServers : [],
+          // Chaque provider décide de ce qu'il sait injecter (ACP détecté à la volée, CLI sans MCP…).
+          mcpServers,
           attachments: stored,
           yumeMcp: this.opts.yumeMcp?.(threadId) ?? null,
           scratchDir,
@@ -432,6 +433,15 @@ export class MessageAssembler {
           ...(e.category ? { category: e.category } : {}),
           ...(e.diff ? { diff: e.diff } : {}),
         };
+        // Même outil annoncé de nouveau (titre ou diff précisés en cours de route) : mise à jour sur place.
+        const known = this.toolIndex.get(e.toolId);
+        const prev = known === undefined ? undefined : parts[known];
+        if (known !== undefined && prev?.kind === "tool") {
+          const updated: MessagePart = { ...prev, ...part, status: prev.status, output: prev.output, diff: part.diff ?? prev.diff };
+          parts[known] = updated;
+          this.publish({ type: "message.part", ...base, partIndex: known, part: updated });
+          return;
+        }
         parts.push(part);
         this.toolIndex.set(e.toolId, parts.length - 1);
         this.publish({ type: "message.part", ...base, partIndex: parts.length - 1, part });
