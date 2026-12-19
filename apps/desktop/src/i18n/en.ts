@@ -401,6 +401,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.2.4": {
+        added: ["Painted skies, one for each theme"],
+        fixed: ["The composer stays on one line, even during a turn", "Pickers work from the keyboard", "Sidebar buttons stay readable on every sky"],
+      },
       "0.2.3": {
         added: [
           "Usage per model, with an estimated API cost",

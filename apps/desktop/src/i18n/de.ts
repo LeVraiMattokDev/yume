@@ -398,6 +398,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.2.4": {
+        added: ["Gemalte Himmel, einer pro Thema"],
+        fixed: ["Das Eingabefeld bleibt einzeilig, auch während einer Runde", "Auswahlmenüs funktionieren mit der Tastatur", "Die Knöpfe der Seitenleiste bleiben auf jedem Himmel lesbar"],
+      },
       "0.2.3": {
         added: [
           "Nutzung pro Modell, mit geschätzten API-Kosten",

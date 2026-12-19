@@ -398,6 +398,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.2.4": {
+        added: ["Cielos pintados, uno por tema"],
+        fixed: ["La barra de mensajes cabe en una línea, incluso durante un turno", "Los selectores funcionan con el teclado", "Los botones de la barra lateral se leen bien en todos los cielos"],
+      },
       "0.2.3": {
         added: [
           "Uso por modelo, con un coste API estimado",
