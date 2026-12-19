@@ -61,7 +61,7 @@ Example: `fix/queue-drain-after-error`.
 
 - No direct pushes to `main`. Every change goes through a pull request, and the maintainer merges.
 - Keep pull requests focused. Describe what changed and why.
-- Visual changes need screenshots. Regenerate them with `pnpm screenshots` while the demo daemon and Vite are running (see the Screenshots section in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and update `docs/screenshots/` when existing captures change.
+- Visual changes need screenshots. Regenerate them with `pnpm screenshots` while the demo daemon and Vite are running (see the Screenshots section in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and update `docs/screenshots/` when existing captures change. Run `pnpm check:ui` too when the composer or a picker changes.
 - Update the docs (README, architecture) when behavior, commands or env vars change.
 
 ## Style rules

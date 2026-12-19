@@ -1,0 +1,270 @@
+#!/usr/bin/env node
+/**
+ * UI checks in a real browser (Vite dev server and demo daemon already running, data from `seed:demo`,
+ * as for `scripts/screenshots.mjs`). Exits 1 on any failure.
+ *   node scripts/ui-checks.mjs
+ * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium),
+ * YUME_CHECK_LOCALES (default en,fr,de,es).
+ *
+ * 1. Composer toolbar: one line from 320 px to 800 px, at rest and during a turn with a message
+ *    typed (Steer, Queue and Stop shown), in every language and with the longest agent names.
+ *    Icon actions keep an accessible name and a tooltip.
+ * 2. Pickers from the keyboard (agent, effort, mode, project): Enter opens and moves the focus to the
+ *    chosen entry, arrows move within a list (left and right between agents and models), Tab stays
+ *    inside, Escape closes and gives the focus back to the trigger, choosing gives it back too,
+ *    and a click elsewhere keeps the focus where the user clicked. The connection card (no list)
+ *    takes the focus itself, keeps Tab inside and gives the focus back on Escape.
+ */
+import { chromium } from "playwright-core";
+
+const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
+const locales = (process.env.YUME_CHECK_LOCALES ?? "en,fr,de,es").split(",");
+const WIDTHS = [320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
+const AGENT_NAMES = ["Claude Code", "Cursor Agent", "Dream (demo)"];
+const RUNNING_THREAD = /^Emit git\.changed/;
+const COMPOSER = '[class~="@container/composer"]';
+
+const failures = [];
+let passed = 0;
+const check = (ok, what) => (ok ? passed++ : failures.push(what));
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
+
+async function open(locale) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+  await context.addInitScript((l) => {
+    localStorage.setItem("yume.theme", JSON.stringify("day"));
+    localStorage.setItem("yume.locale", l);
+    localStorage.setItem("yume.panels", JSON.stringify({ tools: false, terminal: false }));
+    localStorage.setItem("yume.seenVersion", "999.0.0");
+  }, locale);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => failures.push(`${locale}: page error ${e.message}`));
+  await page.goto(url);
+  await page.getByRole("navigation").first().waitFor();
+  await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().waitFor({ timeout: 90_000 });
+  return { context, page };
+}
+
+/** Sets the composer's width (0: as laid out) and measures its toolbar. */
+async function toolbar(page, width, agent) {
+  return page.evaluate(
+    ([sel, w, name]) => {
+      const root = document.querySelector(sel);
+      root.style.width = w ? `${w}px` : "";
+      root.style.marginInline = w ? "auto" : "";
+      const chip = root.querySelector('button[aria-haspopup="dialog"]');
+      const prov = chip?.querySelector("span");
+      if (prov && name) prov.textContent = name;
+      const bar = root.lastElementChild;
+      const kids = [...bar.children].filter((e) => e.checkVisibility());
+      const mids = kids.map((e) => e.getBoundingClientRect()).map((r) => r.top + r.height / 2);
+      const overflow = [...bar.querySelectorAll("button")].some((b) => {
+        const r = b.getBoundingClientRect();
+        const box = bar.getBoundingClientRect();
+        return b.checkVisibility() && (r.right > box.right + 0.5 || b.scrollWidth > b.clientWidth + 1);
+      });
+      return { width: Math.round(root.getBoundingClientRect().width), oneLine: Math.max(...mids) - Math.min(...mids) <= 2, overflow };
+    },
+    [COMPOSER, width, agent],
+  );
+}
+
+async function toolbarChecks(page, locale, view) {
+  for (const agent of view === "turn" ? AGENT_NAMES : [null]) {
+    for (const w of WIDTHS) {
+      // Container queries settle on the next frame.
+      await toolbar(page, w, agent);
+      await page.waitForTimeout(60);
+      const m = await toolbar(page, w, agent);
+      check(m.oneLine && !m.overflow, `${locale} ${view}${agent ? ` (${agent})` : ""} at ${w} px: ${m.oneLine ? "" : "two lines"}${m.overflow ? " overflow" : ""}`);
+    }
+  }
+  await toolbar(page, 0, null);
+}
+
+/** The three actions of a turn: visible, named, with a tooltip. */
+async function actionChecks(page, locale) {
+  for (const w of [320, 800]) {
+    await toolbar(page, w, null);
+    await page.waitForTimeout(60);
+    const names = await page.evaluate((sel) => {
+      const bar = document.querySelector(sel).lastElementChild;
+      return ["Ctrl+Enter", "(Enter)", "(Esc)"].map((key) => {
+        const b = [...bar.querySelectorAll("button")].find((x) => x.title.includes(key));
+        return b && b.checkVisibility() ? { label: b.getAttribute("aria-label") ?? "", title: b.title } : null;
+      });
+    }, COMPOSER);
+    names.forEach((n, i) => check(n && n.label.length > 0 && n.title.startsWith(n.label), `${locale} turn at ${w} px: ${["Steer", "Queue", "Stop"][i]} without a name or tooltip`));
+  }
+  await toolbar(page, 0, null);
+}
+
+/** State of the focus: in which dialog, list and entry. */
+const focusState = (page) =>
+  page.evaluate(() => {
+    const a = document.activeElement;
+    const dialog = a?.closest('[role="dialog"]');
+    const box = a?.closest('[role="listbox"]');
+    const lists = dialog ? [...dialog.querySelectorAll('[role="listbox"]')] : [];
+    return {
+      inDialog: Boolean(dialog),
+      open: document.querySelectorAll('[role="dialog"]:not([data-closing])').length,
+      option: a?.getAttribute("role") === "option",
+      selected: a?.getAttribute("aria-selected") === "true",
+      list: box ? lists.indexOf(box) : -1,
+      text: a?.textContent?.trim().slice(0, 40) ?? "",
+      trigger: a?.getAttribute("aria-haspopup") === "dialog" && a.getAttribute("aria-expanded") === "false",
+      tag: a?.tagName.toLowerCase() ?? "",
+    };
+  });
+
+/** Focuses the chosen entry of the list that has the focus (or of the first list of the open picker). */
+const focusChosen = (page) =>
+  page.evaluate(() => {
+    const box = document.activeElement?.closest('[role="listbox"]') ?? document.querySelector('[role="dialog"] [role="listbox"]');
+    const chosen = box?.querySelector('[aria-selected="true"]');
+    chosen?.focus();
+    return Boolean(chosen);
+  });
+
+async function closed(page) {
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 0, null, { timeout: 2000 }).catch(() => {});
+}
+
+/** The keyboard path through one picker. `trigger`: a locator for its button. */
+async function chooseChecks(page, tag, columns) {
+  let f;
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  await page.keyboard.press("Home");
+  if (columns) {
+    check(await focusChosen(page), `${tag}: no chosen agent to focus`);
+    await page.keyboard.press("Enter");
+    f = await focusState(page);
+    check(f.option && f.list === 1, `${tag}: Enter on an agent does not move on to its models (${JSON.stringify(f)})`);
+  }
+  check(await focusChosen(page), `${tag}: no chosen entry to focus (${JSON.stringify(await focusState(page))})`);
+  await page.keyboard.press("Enter");
+  await closed(page);
+  f = await focusState(page);
+  check(f.open === 0 && f.trigger, `${tag}: choosing does not give the focus back (${JSON.stringify(f)})`);
+}
+
+/** `choose: false` when choosing leaves the screen (a project opens its first thread). */
+async function pickerChecks(page, locale, name, trigger, { columns = false, choose = true } = {}) {
+  const tag = `${locale} ${name} picker`;
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  let f = await focusState(page);
+  check(f.open === 1 && f.inDialog && f.option && f.selected, `${tag}: Enter does not move the focus to the chosen entry (${JSON.stringify(f)})`);
+  const start = f.text;
+
+  await page.keyboard.press("ArrowDown");
+  f = await focusState(page);
+  check(f.inDialog && f.option && f.text !== start, `${tag}: ArrowDown does not move to the next entry`);
+  await page.keyboard.press("ArrowUp");
+  f = await focusState(page);
+  check(f.text === start, `${tag}: ArrowUp does not come back`);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Home");
+  f = await focusState(page);
+  check(f.option && f.list === 0, `${tag}: Home and End leave the list`);
+
+  if (columns) {
+    await page.keyboard.press("ArrowRight");
+    f = await focusState(page);
+    check(f.option && f.list === 1, `${tag}: ArrowRight does not reach the models`);
+    await page.keyboard.press("ArrowLeft");
+    f = await focusState(page);
+    check(f.option && f.list === 0, `${tag}: ArrowLeft does not come back to the agents`);
+  }
+
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press(i % 2 ? "Shift+Tab" : "Tab");
+    await page.keyboard.press("Tab");
+    f = await focusState(page);
+    check(f.inDialog && f.open === 1, `${tag}: Tab leaves the open picker (${f.tag} ${f.text})`);
+  }
+
+  await page.keyboard.press("Escape");
+  await closed(page);
+  f = await focusState(page);
+  check(f.open === 0 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
+
+  // Choosing from the keyboard: the chosen entry again, so nothing changes.
+  if (choose) await chooseChecks(page, tag, columns);
+
+  // A click elsewhere closes and leaves the focus there: in the message when the picker does not
+  // cover it, else on a blank spot of the thread.
+  await trigger.click();
+  await page.waitForTimeout(250);
+  const spot = await page.evaluate((sel) => {
+    const field = document.querySelector(`${sel} textarea`).getBoundingClientRect();
+    const mid = [field.left + field.width / 2, field.top + field.height / 2];
+    if (document.elementFromPoint(...mid)?.tagName === "TEXTAREA") return { x: mid[0], y: mid[1], field: true };
+    for (let y = 120; y < innerHeight; y += 40) {
+      const el = document.elementFromPoint(innerWidth * 0.6, y);
+      if (el && !el.closest('button, a, input, textarea, [role="dialog"], [tabindex]')) return { x: innerWidth * 0.6, y, field: false };
+    }
+    return null;
+  }, COMPOSER);
+  await page.mouse.click(spot.x, spot.y);
+  await closed(page);
+  f = await focusState(page);
+  check(f.open === 0 && !f.trigger && (!spot.field || f.tag === "textarea"), `${tag}: a click elsewhere does not keep the focus there (${f.tag})`);
+}
+
+/** A popover without a list (the connection card): the focus goes to the card itself, not to its button. */
+async function panelChecks(page, locale, name, trigger) {
+  const tag = `${locale} ${name} popover`;
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  let f = await focusState(page);
+  check(f.open === 1 && f.inDialog && f.tag === "div", `${tag}: Enter does not move the focus to the card (${JSON.stringify(f)})`);
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Tab");
+    f = await focusState(page);
+    check(f.inDialog && f.open === 1, `${tag}: Tab leaves the open card (${f.tag} ${f.text})`);
+  }
+  await page.keyboard.press("Escape");
+  await closed(page);
+  f = await focusState(page);
+  check(f.open === 0 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
+}
+
+for (const locale of locales) {
+  const { context, page } = await open(locale);
+  const composer = page.locator(COMPOSER);
+  const triggers = composer.locator('button[aria-haspopup="dialog"]');
+
+  // Home: a new thread, a message typed.
+  await page.keyboard.press("Control+n");
+  await page.waitForTimeout(400);
+  await composer.locator("textarea").fill("Add a search panel to threads");
+  await toolbarChecks(page, locale, "home");
+  await pickerChecks(page, locale, "agent", triggers.nth(0), { columns: true });
+  await pickerChecks(page, locale, "effort", triggers.nth(1));
+  await pickerChecks(page, locale, "mode", triggers.nth(2));
+  // The project picker sits above the composer, outside it.
+  await pickerChecks(page, locale, "project", page.locator(`main button[aria-haspopup="dialog"]:not(${COMPOSER} *)`).first(), { choose: false });
+  await panelChecks(page, locale, "connection", page.locator('aside footer button[aria-haspopup="dialog"]').first());
+
+  // A turn running, a new message typed: Steer, Queue and Stop.
+  await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().click();
+  await page.waitForTimeout(500);
+  await composer.locator("textarea").fill("Also cover the rename case");
+  await page.locator(`${COMPOSER} button[title*="(Esc)"]`).waitFor();
+  await toolbarChecks(page, locale, "turn");
+  await actionChecks(page, locale);
+  await pickerChecks(page, locale, "effort (turn)", triggers.nth(1));
+  await pickerChecks(page, locale, "mode (turn)", triggers.nth(2));
+  await context.close();
+}
+
+await browser.close();
+console.log(`${passed} checks passed, ${failures.length} failed.`);
+for (const f of failures) console.log(`  failed: ${f}`);
+process.exit(failures.length ? 1 : 0);
