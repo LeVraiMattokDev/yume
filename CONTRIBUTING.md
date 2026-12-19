@@ -1,0 +1,73 @@
+# Contributing to Yume
+
+Thanks for your interest. This guide covers setup, checks and the rules for pull requests.
+
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a vulnerability, do not open an issue: see [SECURITY.md](SECURITY.md).
+
+## Prerequisites
+
+- Node 22.12 or later (CI uses Node 24)
+- pnpm 10 (the exact version is pinned in `packageManager`; `corepack enable` picks it up)
+- For the desktop app: Rust and the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
+- At least one agent CLI to test real turns (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`), or the demo provider
+
+## Local development
+
+```bash
+pnpm install
+pnpm dev:daemon        # local daemon on ws://127.0.0.1:7420/ws
+pnpm dev:ui            # UI in the browser at http://localhost:1420
+pnpm tauri dev         # or the Tauri desktop app
+```
+
+To work on the UI without any agent quota, seed demo data for the "Dream (demo)" provider:
+
+```bash
+pnpm --filter @yume/daemon seed:demo
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together.
+
+## Before opening a pull request
+
+Run all three and make sure they pass:
+
+```bash
+pnpm -r typecheck
+pnpm -r test
+pnpm -r build
+```
+
+CI runs the same commands on every pull request.
+
+## Branches
+
+Name branches with a type prefix:
+
+- `feature/` new functionality
+- `fix/` bug fixes
+- `docs/` documentation only
+- `chore/` tooling, dependencies, CI
+- `refactor/` code changes with no behavior change
+
+Example: `fix/queue-drain-after-error`.
+
+## Commits
+
+- Use [Conventional Commits](https://www.conventionalcommits.org/) in English, with the package as scope when it helps: `feat(daemon): add send-now for queued messages`, `fix(desktop): keep the terminal scrollback on reopen`, `docs: explain remote MCP recipes`.
+- Keep commits small and focused. One logical change per commit.
+
+## Pull requests
+
+- No direct pushes to `main`. Every change goes through a pull request, and the maintainer merges.
+- Keep pull requests focused. Describe what changed and why.
+- Visual changes need screenshots. Regenerate them with `pnpm screenshots` while the demo daemon and Vite are running (see the Screenshots section in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and update `docs/screenshots/` when existing captures change.
+- Update the docs (README, architecture) when behavior, commands or env vars change.
+
+## Style rules
+
+- English everywhere: code, comments, UI labels, docs, commit messages.
+- Short UI labels. Prefer one or two words ("Send now", "Steer", "Allow").
+- No em dash or en dash characters anywhere. Use commas, colons, parentheses or a new sentence.
+- The desktop app uses Tauri v2 only. Do not add Electron.
+- Match the existing design system in `packages/ui` (tokens, the five skies, the logo always keeps its original blue).
