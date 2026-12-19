@@ -34,6 +34,8 @@ export interface AcpSupport {
   acceptsHttpMcp?: boolean;
   preferResume?: boolean;
   env?: NodeJS.ProcessEnv;
+  /** Protocole riche autre qu'ACP (ex. `codex app-server`) : remplace le client ACP générique. */
+  run?: (ctx: TurnContext, launch: { command: string; args: string[]; env?: NodeJS.ProcessEnv }) => Promise<void>;
 }
 
 /** `YUME_NO_ACP=1` désactive ACP partout ; `YUME_NO_ACP=cursor,gemini` pour certains agents seulement. */
@@ -43,7 +45,7 @@ function acpDisabled(id: string) {
   return value === "1" || value === "true" || value.split(",").map((s) => s.trim()).includes(id);
 }
 
-const VERSION = "0.2.0";
+export const CLIENT_VERSION = "0.2.0";
 
 /**
  * Base commune des providers pilotant un CLI en mode « headless JSON ».
@@ -102,12 +104,14 @@ export abstract class CliProvider implements ProviderAdapter {
     if (this.acp && this.acpArgs === undefined) await this.probeAcp();
     if (this.acp && this.acpArgs) {
       const path = resolveCommand(this.descriptor.command) ?? this.descriptor.command;
+      const launch = { command: path, args: this.acpArgs, env: this.acp.env };
+      if (this.acp.run) return this.acp.run(ctx, launch);
       await runAcpTurn(ctx, {
-        launch: { command: path, args: this.acpArgs, env: this.acp.env },
+        launch,
         acceptsHttpMcp: this.acp.acceptsHttpMcp,
         preferResume: this.acp.preferResume,
         loginHint: this.acp.loginHint,
-        clientVersion: VERSION,
+        clientVersion: CLIENT_VERSION,
       });
       return;
     }

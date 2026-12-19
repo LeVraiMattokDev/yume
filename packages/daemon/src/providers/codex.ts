@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
-import { CliProvider, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CLIENT_VERSION, CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
+import { runCodexAppServerTurn } from "./codex-app-server.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 const SANDBOX: Record<TurnContext["mode"], string> = {
-  // `codex exec` ne peut pas demander d'accord en cours de tour : le mode « approbation » reste en lecture seule.
+  // Repli `codex exec` : pas d'accord possible en cours de tour, le mode « approbation » reste en lecture seule.
   "approval-required": "read-only",
   "auto-accept-edits": "workspace-write",
   "full-access": "danger-full-access",
@@ -38,7 +39,8 @@ export function codexMcpOverrides(ctx: TurnContext): string[] {
 }
 
 /**
- * Codex CLI en mode headless :
+ * Codex CLI. De préférence via `codex app-server` (JSON-RPC : approbations interactives, MCP par thread,
+ * interruption propre) ; sinon, repli sur le mode headless :
  *   codex exec --json --skip-git-repo-check --sandbox workspace-write [-m M] -          (premier tour)
  *   codex exec resume <thread_id> --json --skip-git-repo-check [-m M] -                (tours suivants)
  * Le « - » final lit le prompt sur stdin. Sortie : JSONL (thread.started, item.*, turn.*).
@@ -52,6 +54,13 @@ export class CodexProvider extends CliProvider {
     defaultModel: null,
     capabilities: { resume: true, mcp: true, interactiveApproval: false, images: true },
     installHint: "npm install -g @openai/codex",
+  };
+
+  protected override readonly acp: AcpSupport = {
+    detectArgs: (help) => (/^\s+app-server\b/m.test(help) ? ["app-server"] : null),
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    loginHint: "codex login",
+    run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: CLIENT_VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
   };
 
   /** Liste des modèles lue dans le cache local de Codex, s'il existe. */
