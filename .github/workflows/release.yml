@@ -12,6 +12,7 @@ on:
       - "apps/desktop/package.json"
       - "packages/daemon/scripts/bundle.mjs"
       - "scripts/updater-config.mjs"
+      - "scripts/fix-latest-json.mjs"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -99,3 +100,21 @@ jobs:
           releaseDraft: true
           updaterJsonPreferNsis: true
           uploadWorkflowArtifacts: ${{ env.RELEASE != 'true' }}
+
+      # tauri-action writes latest.json while the release is a draft: its URLs are API asset
+      # addresses that installed apps cannot download. Point each platform at the public file
+      # of the tag (https://github.com/OWNER/REPO/releases/download/vX.Y.Z/<setup.exe>).
+      - name: Point latest.json at the release files
+        if: env.RELEASE == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/latest-json"
+          mkdir -p "$dir/fixed"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$dir" --clobber
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets > "$dir/assets.json"
+          node scripts/fix-latest-json.mjs "$dir/latest.json" "$dir/assets.json" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > "$dir/fixed/latest.json"
+          gh release upload "$GITHUB_REF_NAME" "$dir/fixed/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
+          cat "$dir/fixed/latest.json"

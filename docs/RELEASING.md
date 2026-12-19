@@ -6,6 +6,8 @@ Releases are built by [`.github/workflows/release.yml`](../.github/workflows/rel
 - `Yume_X.Y.Z_x64-setup.exe.sig`: the update signature;
 - `latest.json`: read by installed apps to find updates.
 
+tauri-action writes `latest.json` while the release is still a draft, so its download URLs are GitHub API asset addresses that installed apps cannot use. The next workflow step, [`scripts/fix-latest-json.mjs`](../scripts/fix-latest-json.mjs), rewrites each platform URL to the public file of the tag (`https://github.com/LeVraiMattokDev/yume/releases/download/vX.Y.Z/Yume_X.Y.Z_x64-setup.exe`, the NSIS installer that was signed) and replaces `latest.json` on the draft. These URLs work as soon as the release is published. Tests: `pnpm test:scripts`.
+
 Installed apps read `https://github.com/LeVraiMattokDev/yume/releases/latest/download/latest.json`. Drafts and prereleases are not "latest", so nothing reaches users until the release is published.
 
 ## One time setup
