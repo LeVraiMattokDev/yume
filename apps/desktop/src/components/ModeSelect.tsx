@@ -35,7 +35,7 @@ export function ModeSelect({
         aria-expanded={open}
         title={t.modes.title(current.label)}
         className={cx(
-          "flex shrink-0 items-center gap-1.5 rounded-[var(--radius-chip)] px-2 py-1.5 text-sm transition-colors hover:bg-cloud-line disabled:opacity-60",
+          "flex shrink-0 items-center gap-1.5 rounded-chip px-2 py-1.5 text-sm transition-colors hover:bg-cloud-line disabled:opacity-60",
           value === "full-access" ? "text-ember" : value === "approval-required" ? "text-sky-ink" : "text-ink-soft",
         )}
       >
@@ -58,7 +58,7 @@ export function ModeSelect({
                   setOpen(false);
                 }}
                 className={cx(
-                  "flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
+                  "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left outline-none",
                   checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                 )}
               >

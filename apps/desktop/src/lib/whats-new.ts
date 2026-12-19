@@ -1,14 +1,29 @@
+import { en } from "../i18n/en.ts";
+
 /**
  * "What's new" after an update: the notes of every version newer than the last one this
  * device has seen. Notes live in the i18n files (`whatsNew.notes`), one entry per version.
+ *
+ * Reading and remembering are separate on purpose: a version only counts as seen once its notes
+ * were dismissed, so a start that cannot show them (another panel open, app closed early) keeps
+ * them for the next one.
  */
 export const APP_VERSION = __APP_VERSION__;
 
-const SEEN_KEY = "yume.seenVersion";
+export const SEEN_KEY = "yume.seenVersion";
+/** Fingerprint of the notes seen for that version: a preview build of the same version shows them again. */
+export const SEEN_NOTES_KEY = "yume.seenNotes";
+/** Settings any previous run leaves behind: their presence means Yume was used before. */
+const HISTORY_KEYS = ["yume.theme", "yume.panels", "yume.connection", "yume.locale"];
 
 /** Versions with notes, newest first. Add the new version here and its notes in every language. */
-export const RELEASES = ["0.2.1", "0.2.0"] as const;
+export const RELEASES = ["0.2.2", "0.2.1", "0.2.0"] as const;
 export type Release = (typeof RELEASES)[number];
+
+export interface SeenStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
 
 export function compareVersions(a: string, b: string): number {
   const pa = a.split(/[.+-]/).map((n) => Number.parseInt(n, 10) || 0);
@@ -20,28 +35,72 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
+const isRelease = (v: string): v is Release => (RELEASES as readonly string[]).includes(v);
+
+/** Short stable hash of a version's English notes ("" for a version without notes). */
+export function notesFingerprint(version: string): string {
+  if (!isRelease(version)) return "";
+  const text = JSON.stringify(en.whatsNew.notes[version]);
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/** Pure rule: releases newer than `seen`, up to `current`. A fresh install (nothing seen, never used) gets none. */
+export function unseenReleases(opts: {
+  seen: string | null;
+  seenNotes?: string | null;
+  current: string;
+  usedBefore: boolean;
+  fingerprint?: (version: string) => string;
+}): Release[] {
+  const { seen, seenNotes, current, usedBefore, fingerprint = notesFingerprint } = opts;
+  if (!seen && !usedBefore) return [];
+  const since = seen ?? "0.1.0";
+  const list = RELEASES.filter((v) => compareVersions(v, since) > 0 && compareVersions(v, current) <= 0);
+  if (!list.length && seen && compareVersions(seen, current) === 0 && isRelease(current) && seenNotes && seenNotes !== fingerprint(current)) {
+    return [current];
   }
+  return list;
 }
 
 /**
- * Releases to announce at startup, then remembers the current version.
- * A fresh install sees nothing; a device that already ran Yume (settings in storage, or threads
- * and projects on its daemon) does.
+ * What to announce at startup, without remembering anything.
+ * `hasHistory`: projects or threads on the daemon, null while it has not answered.
+ * Returns null when only the daemon can tell a fresh install from an old one.
  */
-export function takeUnseenReleases(hasHistory: boolean): Release[] {
-  const seen = read(SEEN_KEY);
-  const usedBefore = hasHistory || ["yume.theme", "yume.panels", "yume.connection", "yume.locale"].some((k) => read(k) !== null);
-  try {
-    localStorage.setItem(SEEN_KEY, APP_VERSION);
-  } catch {
-    // storage unavailable: nothing to remember
-  }
-  if (!seen && !usedBefore) return [];
-  const since = seen ?? "0.1.0";
-  return RELEASES.filter((v) => compareVersions(v, since) > 0 && compareVersions(v, APP_VERSION) <= 0);
+export function releasesToAnnounce(storage: SeenStorage, hasHistory: boolean | null, current: string = APP_VERSION): Release[] | null {
+  const seen = storage.getItem(SEEN_KEY);
+  const local = HISTORY_KEYS.some((k) => storage.getItem(k) !== null);
+  if (!seen && !local && hasHistory === null) return null;
+  return unseenReleases({ seen, seenNotes: storage.getItem(SEEN_NOTES_KEY), current, usedBefore: local || hasHistory === true });
+}
+
+/** The notes were dismissed (or there was nothing to show): remember the current version, never a lower one. */
+export function markReleasesSeen(storage: SeenStorage, current: string = APP_VERSION) {
+  const seen = storage.getItem(SEEN_KEY);
+  if (seen && compareVersions(seen, current) > 0) return;
+  storage.setItem(SEEN_KEY, current);
+  storage.setItem(SEEN_NOTES_KEY, notesFingerprint(current));
+}
+
+/** localStorage, or memory when it is unavailable. */
+export function browserStorage(): SeenStorage {
+  const memory = new Map<string, string>();
+  return {
+    getItem(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return memory.get(key) ?? null;
+      }
+    },
+    setItem(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        memory.set(key, value);
+      }
+    },
+  };
 }

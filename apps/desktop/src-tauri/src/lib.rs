@@ -246,6 +246,8 @@ async fn stop_local_daemon() -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             // The updater is configured only in release builds (see .github/workflows/release.yml).
             #[cfg(desktop)]

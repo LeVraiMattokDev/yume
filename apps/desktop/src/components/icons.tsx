@@ -138,6 +138,42 @@ export const IconEye = (p: P) => (
   </Icon>
 );
 
+/** Cut: two rings, blades crossing. */
+export const IconScissors = (p: P) => (
+  <Icon {...p}>
+    <circle cx="6" cy="14.25" r="2.25" />
+    <circle cx="14" cy="14.25" r="2.25" />
+    <path d="M7.6 12.6 14 4M12.4 12.6 6 4" />
+  </Icon>
+);
+
+/** Paste: a clipboard with its clip and two lines. */
+export const IconClipboard = (p: P) => (
+  <Icon {...p}>
+    <path d="M7.5 4.25H6.5a2 2 0 0 0-2 2v8.5a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-8.5a2 2 0 0 0-2-2h-1" />
+    <rect x="7.5" y="2.75" width="5" height="3" rx="1" />
+    <path d="M7.75 10h4.5M7.75 13h3" />
+  </Icon>
+);
+
+/** Select all: the corners of a selection around two lines. */
+export const IconSelectAll = (p: P) => (
+  <Icon {...p}>
+    <path d="M4 7.25V6a2 2 0 0 1 2-2h1.25M12.75 4H14a2 2 0 0 1 2 2v1.25M16 12.75V14a2 2 0 0 1-2 2h-1.25M7.25 16H6a2 2 0 0 1-2-2v-1.25" />
+    <path d="M7.5 8.75h5M7.5 11.5h3.25" />
+  </Icon>
+);
+
+/** Sub-agents: a thread that hands work to two others, nodes as moon dots. */
+export const IconAgents = (p: P) => (
+  <Icon {...p}>
+    <circle cx="10" cy="5" r="2" />
+    <path d="M10 7v2.25M5.75 13.25v-1a2 2 0 0 1 2-2h4.5a2 2 0 0 1 2 2v1" />
+    <circle cx="5.75" cy="15" r="1.75" fill="currentColor" stroke="none" />
+    <circle cx="14.25" cy="15" r="1.75" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
 /* Places and things */
 
 /** Local: the project folder, with its tab and a soft lip. */
@@ -145,6 +181,14 @@ export const IconFolder = (p: P) => (
   <Icon {...p}>
     <path d="M3.25 6.25A2.25 2.25 0 0 1 5.5 4h2.1c.55 0 1.05.25 1.4.65l.85 1.1h4.65a2.25 2.25 0 0 1 2.25 2.25v5.75A2.25 2.25 0 0 1 14.5 16h-9a2.25 2.25 0 0 1-2.25-2.25v-7.5Z" />
     <path d="M3.25 8.5h13.5" />
+  </Icon>
+);
+
+/** Remove from Yume: the folder, let go (a minus on it, nothing crossed out). */
+export const IconFolderMinus = (p: P) => (
+  <Icon {...p}>
+    <path d="M3.25 6.25A2.25 2.25 0 0 1 5.5 4h2.1c.55 0 1.05.25 1.4.65l.85 1.1h4.65a2.25 2.25 0 0 1 2.25 2.25v5.75A2.25 2.25 0 0 1 14.5 16h-9a2.25 2.25 0 0 1-2.25-2.25v-7.5Z" />
+    <path d="M7.75 11.25h4.5" />
   </Icon>
 );
 

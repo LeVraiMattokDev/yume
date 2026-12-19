@@ -103,7 +103,7 @@ body {
   font-size: 0.86em;
   background: var(--color-cloud-line);
   color: var(--color-ink);
-  border-radius: 6px;
+  border-radius: var(--radius-icon);
   padding: 0.1em 0.38em;
 }
 /* Code block: a piece of night sky resting on the paper */

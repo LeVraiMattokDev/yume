@@ -73,6 +73,11 @@ export const es: Messages = {
     archiveWorktree: "Archivar + worktree",
     archiveWorktreeConfirm: "Quitar worktree, conservar rama",
     deleteConfirm: "Eliminar definitivamente",
+    projectActions: "Acciones del proyecto",
+    removeProject: "Quitar proyecto",
+    removeProjectTitle: (name) => `¿Quitar ${name} de Yume?`,
+    removeProjectNote: "Solo Yume lo olvida. No se toca ningún archivo ni carpeta del disco.",
+    remove: "Quitar",
   },
   composer: {
     askAnything: "Pregunta lo que quieras",
@@ -177,6 +182,22 @@ export const es: Messages = {
     hideToken: "Ocultar token",
     copyToken: "Copiar token",
     copyConfig: "Copiar config",
+    bots: {
+      title: "Grok Bot y OpenBot",
+      subtitle: "O cualquier cliente MCP remoto.",
+      expose: "1. Exponer Yume",
+      connect: "2. Añadirlo al bot",
+      hint: {
+        tailscale: "HTTPS público con Funnel.",
+        cloudflare: "Túnel HTTPS público al instante.",
+        vps: "Yume en tu servidor, HTTPS con Caddy.",
+        ssh: "Túnel privado para un cliente en tu ordenador.",
+      },
+      announce: "Luego inicia Yume con",
+      header: "Cabecera",
+      live: "Activo",
+      copied: "Copiado",
+    },
     remoteAccess: "Acceso remoto",
     method: "Método",
     run: "Ejecutar",
@@ -207,6 +228,8 @@ export const es: Messages = {
     projectName: "Nombre del proyecto",
     defaultName: "Proyecto",
     pickFirst: "Elige un proyecto primero",
+    browse: "Examinar",
+    chooseFolder: "Elegir una carpeta",
   },
   git: {
     changes: "Cambios",
@@ -295,6 +318,19 @@ export const es: Messages = {
     localWeek: (turns, tokens) => `${turns} ${turns === 1 ? "turno" : "turnos"}, ${tokens} tokens`,
     none: "nada aún",
   },
+  menu: {
+    text: "Acciones de texto",
+    cut: "Cortar",
+    copy: "Copiar",
+    paste: "Pegar",
+    selectAll: "Seleccionar todo",
+  },
+  subagents: {
+    title: "Subagentes",
+    state: { running: "En curso", done: "Terminado", failed: "Fallido", archived: "Archivado" },
+    count: (n, running) => `${n === 1 ? "1 subagente" : `${n} subagentes`}${running ? `, ${running} en curso` : ""}`,
+    openParent: "Abrir el hilo padre",
+  },
   whatsNew: {
     title: "Novedades",
     version: (version) => `Yume ${version}`,
@@ -302,6 +338,16 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.2.2": {
+        added: [
+          "Selector de carpeta para proyectos nuevos",
+          "Subagentes en vivo bajo su hilo",
+          "Menú de clic derecho",
+          "Renombrar o quitar un proyecto, los archivos se quedan en el disco",
+          "Configuración de Grok Bot y OpenBot en MCP",
+        ],
+        fixed: ["Novedades tras cada actualización", "Mismas esquinas redondeadas en todas partes"],
+      },
       "0.2.1": {
         added: ["Esfuerzo de razonamiento por hilo", "Iconos dibujados para Yume", "Animaciones fluidas", "Detalles de conexión en la etiqueta del daemon", "Cielo ahora es Tema"],
         fixed: [

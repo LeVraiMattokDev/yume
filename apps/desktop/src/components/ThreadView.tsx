@@ -4,10 +4,11 @@ import type { Message, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { formatDuration, formatTokens } from "../lib/format.ts";
 import { displayPath } from "../lib/paths.ts";
-import { renameThread, togglePanel, useApp } from "../state/store.ts";
+import { renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
 import { Composer } from "./Composer.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
-import { IconAlert, IconArchive, IconBranch, IconDiff, IconTerminal } from "./icons.tsx";
+import { IconAgents, IconAlert, IconArchive, IconBranch, IconDiff, IconTerminal } from "./icons.tsx";
+import { SubagentDot } from "./SubagentDot.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { MessageView } from "./MessageView.tsx";
 
@@ -53,7 +54,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
     .join(", ");
 
   return (
-    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--radius-panel)] bg-cloud shadow-[var(--shadow-ink-lg)]">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
       <header className="flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4">
         <div className="min-w-0 flex-1">
           <Title thread={thread} />
@@ -74,7 +75,17 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             <span className="truncate" title={thread.cwd}>
               {displayPath(thread.worktree ? (projectPath ?? thread.cwd) : thread.cwd, homeDir)}
             </span>
-            {parent && <span className="shrink-0 truncate">· {parent.title}</span>}
+            {parent && (
+              <button
+                type="button"
+                onClick={() => void selectThread(parent.id)}
+                className="flex min-w-0 shrink items-center gap-1 rounded-full bg-cloud-line px-2 py-px text-ink-soft hover:bg-cloud-shade hover:text-ink"
+                title={t.subagents.openParent}
+              >
+                <IconAgents width={12} height={12} className="shrink-0" />
+                <span className="truncate">{parent.title}</span>
+              </button>
+            )}
           </p>
         </div>
         <div className="shrink-0 text-right text-xs text-ink-mute">
@@ -92,6 +103,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           </ToolbarButton>
         </div>
       </header>
+      <Subagents thread={thread} />
 
       <div
         ref={scroller}
@@ -106,7 +118,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             <MessageView key={m.id} message={m} providerLabel={label.provider} cwd={thread.cwd} />
           ))}
           {error && !running && (
-            <div role="alert" className="flex gap-3 rounded-[var(--radius-control)] bg-ember/8 px-4 py-3 text-sm text-ink ring-1 ring-ember/25">
+            <div role="alert" className="flex gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm text-ink ring-1 ring-ember/25">
               <IconAlert className="mt-0.5 shrink-0 text-ember" />
               <p className="text-ink-soft">{error}</p>
             </div>
@@ -134,7 +146,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
 
       {panels.terminal && (
         <div className="h-[34%] min-h-[180px] shrink-0 px-3 pb-3">
-          <Suspense fallback={<div className="h-full rounded-[var(--radius-control)] bg-night" />}>
+          <Suspense fallback={<div className="h-full rounded-control bg-night" />}>
             <TerminalPanel thread={thread} />
           </Suspense>
         </div>
@@ -168,7 +180,7 @@ function Title({ thread }: { thread: Thread }) {
         }
       }}
       aria-label={t.thread.title}
-      className="-mx-1 w-full rounded-md bg-cloud-line/70 px-1 text-lg font-medium text-ink outline-none"
+      className="-mx-1 w-full rounded-chip bg-cloud-line/70 px-1 text-lg font-medium text-ink outline-none"
     />
   ) : (
     <h1 className="truncate text-lg font-medium text-ink" onDoubleClick={() => setEditing(true)} title={t.thread.renameHint}>
@@ -200,7 +212,7 @@ function ToolbarButton({
       aria-label={label}
       title={`${label} (${shortcut})`}
       className={cx(
-        "yume-press relative grid size-9 place-items-center rounded-[var(--radius-chip)] transition-colors",
+        "yume-press relative grid size-9 place-items-center rounded-chip transition-colors",
         active ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "text-ink-soft hover:bg-cloud-line hover:text-ink",
       )}
     >
@@ -209,5 +221,51 @@ function ToolbarButton({
         <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.625rem] font-semibold text-ink">{badge}</span>
       )}
     </button>
+  );
+}
+
+const NO_THREADS: Thread[] = [];
+
+/** Sub-agents started from this thread (over MCP), live: state, agent, one click to open. */
+function Subagents({ thread }: { thread: Thread }) {
+  const t = useT();
+  const all = useApp((s) => s.threads);
+  const providers = useApp((s) => s.providers);
+  const children = useMemo(() => {
+    const list = all.filter((x) => x.parentThreadId === thread.id);
+    return list.length ? list.sort((a, b) => a.createdAt - b.createdAt) : NO_THREADS;
+  }, [all, thread.id]);
+  if (!children.length) return null;
+  const running = children.filter((x) => x.status === "running").length;
+
+  return (
+    <nav aria-label={t.subagents.title} className="flex items-center gap-2 border-b border-cloud-line px-7 py-2">
+      <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-ink-mute" title={t.subagents.count(children.length, running)}>
+        <IconAgents width={15} height={15} />
+        {t.subagents.title}
+      </span>
+      <ul className="yume-scroll flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-0.5">
+        {children.map((child) => {
+          const agent = modelLabel(providers, { providerId: child.providerId, model: child.model }, t);
+          return (
+            <li key={child.id} className="shrink-0">
+              <button
+                type="button"
+                onClick={() => void selectThread(child.id)}
+                title={`${child.title} (${agent.provider}, ${agent.model})`}
+                className={cx(
+                  "yume-press flex max-w-[260px] items-center gap-2 rounded-chip bg-cloud-warm px-2.5 py-1 text-xs text-ink ring-1 ring-cloud-shade hover:bg-white hover:ring-sky/40",
+                  child.archivedAt !== null && "opacity-60",
+                )}
+              >
+                <SubagentDot thread={child} />
+                <span className="min-w-0 truncate font-medium">{child.title}</span>
+                <span className="shrink-0 text-ink-mute">{agent.provider}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

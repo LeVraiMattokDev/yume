@@ -67,7 +67,7 @@ export function DaemonStatus() {
               setOpen(false);
               forgetConnection();
             }}
-            className="yume-press w-full rounded-[var(--radius-chip)] bg-cloud-line/70 py-1.5 text-sm font-medium text-ink hover:bg-cloud-line"
+            className="yume-press w-full rounded-chip bg-cloud-line/70 py-1.5 text-sm font-medium text-ink hover:bg-cloud-line"
           >
             {t.sidebar.switchDaemon}
           </button>

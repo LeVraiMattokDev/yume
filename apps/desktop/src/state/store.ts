@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
-import { takeUnseenReleases, type Release } from "../lib/whats-new.ts";
+import { browserStorage, markReleasesSeen, releasesToAnnounce, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import {
   applyMessageEvent,
@@ -197,6 +197,8 @@ export function onDaemonEvent(fn: (e: DaemonEvent) => void) {
 
 export async function boot() {
   set({ boot: "resolving" });
+  // Decided before the daemon answers: the notes show even on the connect screen.
+  announceReleases(null);
   const target = await resolveConnection();
   if (!target) {
     set({ boot: "no-daemon" });
@@ -281,11 +283,7 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({ projects: upsert(s.projects, e.project).sort((a, b) => b.updatedAt - a.updatedAt) }));
       return;
     case "project.deleted":
-      set((s) => ({
-        projects: s.projects.filter((p) => p.id !== e.projectId),
-        threads: s.threads.filter((t) => t.projectId !== e.projectId),
-        activeProjectId: s.activeProjectId === e.projectId ? null : s.activeProjectId,
-      }));
+      forgetProject(e.projectId);
       return;
     case "thread.updated":
       set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt) }));
@@ -392,6 +390,30 @@ export async function createProject(name: string, path: string) {
   const project = await rpc().call("projects.create", { name, path });
   set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null }));
   return project;
+}
+
+export async function renameProject(projectId: string, name: string) {
+  const project = await rpc().call("projects.update", { projectId, name });
+  set((s) => ({ projects: upsert(s.projects, project) }));
+}
+
+/** Forgets the project in Yume (database only): its folder and files stay on disk. */
+export async function removeProject(projectId: string) {
+  await rpc().call("projects.delete", { projectId }, 60_000);
+  forgetProject(projectId);
+}
+
+function forgetProject(projectId: string) {
+  set((s) => {
+    const gone = new Set(s.threads.filter((t) => t.projectId === projectId).map((t) => t.id));
+    const projects = s.projects.filter((p) => p.id !== projectId);
+    return {
+      projects,
+      threads: s.threads.filter((t) => !gone.has(t.id)),
+      activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
+      activeProjectId: s.activeProjectId === projectId ? (projects.find((p) => !p.scratch)?.id ?? NO_PROJECT) : s.activeProjectId,
+    };
+  });
 }
 
 export async function setSelection(sel: Selection) {
@@ -598,6 +620,13 @@ export async function loadMcpTools(serverId: string) {
 /* Settings, usage, screens */
 
 export function openScreen(screen: Screen | null, section: string | null = null) {
+  // Notes that arrived while another panel was open take its place when it closes.
+  if (!screen && queuedReleases && state.screen !== "whatsNew") {
+    const whatsNew = queuedReleases;
+    queuedReleases = null;
+    set({ screen: "whatsNew", whatsNew, screenSection: null });
+    return;
+  }
   set({ screen, screenSection: section });
   if (screen === "usage") void loadUsage();
   // Settings that failed to load (older or unreachable daemon) are retried when the panel opens.
@@ -637,13 +666,31 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string }
   }
 }
 
+const seenStorage = browserStorage();
+/** Startup decision taken (shown, queued or nothing to show). */
 let announced = false;
-/** Opens "What's new" once, on the first start after an update. */
-function announceReleases(hasHistory: boolean) {
+/** Notes waiting for the open panel to close. */
+let queuedReleases: Release[] | null = null;
+
+/**
+ * Opens "What's new" on the first start after an update. `hasHistory` (projects or threads on the
+ * daemon) only matters when this device has no trace of an earlier run; null: not known yet.
+ * The version is remembered when the notes are dismissed, not when they are computed.
+ */
+function announceReleases(hasHistory: boolean | null) {
   if (announced) return;
+  const releases = releasesToAnnounce(seenStorage, hasHistory);
+  if (releases === null) return; // fresh device: wait for the daemon's history
   announced = true;
-  const releases = takeUnseenReleases(hasHistory);
-  if (releases.length && !state.screen) set({ screen: "whatsNew", whatsNew: releases });
+  if (!releases.length) return markReleasesSeen(seenStorage);
+  if (state.screen) queuedReleases = releases;
+  else set({ screen: "whatsNew", whatsNew: releases });
+}
+
+/** Closes "What's new" and remembers the current version as seen. */
+export function dismissWhatsNew() {
+  markReleasesSeen(seenStorage);
+  openScreen(null);
 }
 
 /** Reopens the notes of the current version (Settings). */

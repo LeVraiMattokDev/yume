@@ -34,12 +34,12 @@ function UserMessage({ message }: { message: Message }) {
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
   return (
     <div className="yume-enter flex justify-end">
-      <div className="max-w-[min(82%,620px)] rounded-[var(--radius-bubble)] rounded-br-md bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
+      <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
         {text && <p className="whitespace-pre-wrap">{text}</p>}
         {files.length > 0 && (
           <ul className={cx("flex flex-wrap gap-1.5", text && "mt-2")}>
             {files.map((f, i) => (
-              <li key={i} className="flex max-w-full items-center gap-1.5 rounded-[var(--radius-chip)] bg-white/14 px-2 py-1 text-xs" title={f.path}>
+              <li key={i} className="flex max-w-full items-center gap-1.5 rounded-chip bg-white/14 px-2 py-1 text-xs" title={f.path}>
                 <IconFile width={14} height={14} className="shrink-0 opacity-80" />
                 <span className="truncate">{f.name}</span>
                 <span className="shrink-0 text-white/65">{formatBytes(f.size)}</span>
@@ -54,7 +54,7 @@ function UserMessage({ message }: { message: Message }) {
 
 const Markdown = memo(function Markdown({ text, caret }: { text: string; caret: boolean }) {
   return (
-    <div className={cx("yume-prose", caret && "yume-caret-last")}>
+    <div data-select-root className={cx("yume-prose", caret && "yume-caret-last")}>
       <ReactMarkdown remarkPlugins={remarkPlugins}>{text}</ReactMarkdown>
     </div>
   );
@@ -97,7 +97,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
     <>
       <span
         className={cx(
-          "grid size-6 shrink-0 place-items-center rounded-md",
+          "grid size-6 shrink-0 place-items-center rounded-chip",
           part.status === "error" ? "bg-ember/12 text-ember" : part.status === "running" ? "bg-glow/25 text-ink" : "bg-cloud-line text-ink-soft",
         )}
       >
@@ -117,19 +117,19 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
 
   if (!hasBody) return <div className="flex items-center gap-2.5 px-1 py-1 text-sm">{row}</div>;
   return (
-    <div className={cx("rounded-[var(--radius-control)] transition-colors", open && "bg-cloud-line/45 pb-2")}>
+    <div className={cx("rounded-control transition-colors", open && "bg-cloud-line/45 pb-2")}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-1 py-1 text-left text-sm hover:bg-cloud-line/60"
+        className="flex w-full items-center gap-2.5 rounded-control px-1 py-1 text-left text-sm hover:bg-cloud-line/60"
       >
         {row}
       </button>
       {open && (
         <div className="yume-unfold mt-1 space-y-2 px-2">
           {category === "command" && (
-            <pre className="yume-scroll max-h-80 overflow-auto rounded-[var(--radius-chip)] bg-night px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-night-ink shadow-[var(--shadow-ink-sm)]">
+            <pre className="yume-scroll max-h-80 overflow-auto rounded-chip bg-night px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-night-ink shadow-[var(--shadow-ink-sm)]">
               {command && (
                 <span className="text-night-mute">
                   <span className="text-glow select-none">$ </span>
@@ -141,19 +141,19 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
             </pre>
           )}
           {part.diff && (
-            <div className="overflow-hidden rounded-[var(--radius-chip)] bg-cloud-warm ring-1 ring-cloud-shade">
+            <div className="overflow-hidden rounded-chip bg-cloud-warm ring-1 ring-cloud-shade">
               <DiffView diff={part.diff} maxHeight={360} />
             </div>
           )}
           {category === "mcp" && part.input != null && (
-            <pre className="yume-scroll max-h-48 overflow-auto rounded-[var(--radius-chip)] bg-cloud-warm px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-soft ring-1 ring-cloud-shade">
+            <pre className="yume-scroll max-h-48 overflow-auto rounded-chip bg-cloud-warm px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-soft ring-1 ring-cloud-shade">
               {JSON.stringify(part.input, null, 2)}
             </pre>
           )}
           {category !== "command" && part.output && (
             <pre
               className={cx(
-                "yume-scroll max-h-64 overflow-auto rounded-[var(--radius-chip)] px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap",
+                "yume-scroll max-h-64 overflow-auto rounded-chip px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap",
                 part.status === "error" ? "bg-ember/8 text-ink" : "bg-cloud-warm text-ink-soft ring-1 ring-cloud-shade",
               )}
             >
@@ -187,14 +187,14 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
   return (
     <div
       className={cx(
-        "yume-enter overflow-hidden rounded-[var(--radius-control)] bg-cloud-warm ring-1",
+        "yume-enter overflow-hidden rounded-control bg-cloud-warm ring-1",
         pending ? "shadow-[var(--shadow-ink)] ring-glow/70" : "ring-cloud-shade",
       )}
       role={pending ? "alertdialog" : undefined}
       aria-label={pending ? t.message.allowTitle(part.title) : undefined}
     >
       <div className="flex items-start gap-3 px-4 pt-3.5 pb-3">
-        <span className={cx("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", pending ? "bg-glow/30 text-ink" : "bg-cloud-line text-ink-soft")}>
+        <span className={cx("mt-0.5 grid size-7 shrink-0 place-items-center rounded-chip", pending ? "bg-glow/30 text-ink" : "bg-cloud-line text-ink-soft")}>
           <IconShield width={16} height={16} />
         </span>
         <p className="min-w-0 flex-1 truncate pt-1 font-mono text-[0.8rem] text-ink" title={part.title}>
@@ -214,16 +214,16 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
       {pending && (command || diff || content) && (
         <div className="px-4 pb-3">
           {command ? (
-            <pre className="yume-scroll max-h-40 overflow-auto rounded-[var(--radius-chip)] bg-night px-3 py-2 font-mono text-xs whitespace-pre-wrap text-night-ink">
+            <pre className="yume-scroll max-h-40 overflow-auto rounded-chip bg-night px-3 py-2 font-mono text-xs whitespace-pre-wrap text-night-ink">
               <span className="text-glow select-none">$ </span>
               {command}
             </pre>
           ) : diff ? (
-            <div className="overflow-hidden rounded-[var(--radius-chip)] ring-1 ring-cloud-shade">
+            <div className="overflow-hidden rounded-chip ring-1 ring-cloud-shade">
               <DiffView diff={diff} maxHeight={240} />
             </div>
           ) : (
-            <pre className="yume-scroll max-h-40 overflow-auto rounded-[var(--radius-chip)] bg-cloud-line/60 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-ink-soft">
+            <pre className="yume-scroll max-h-40 overflow-auto rounded-chip bg-cloud-line/60 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-ink-soft">
               {file && <span className="block text-ink-mute">{relativeTo(file, cwd)}</span>}
               {content}
             </pre>
@@ -236,7 +236,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
             type="button"
             disabled={busy}
             onClick={() => void decide("deny")}
-            className="rounded-[var(--radius-chip)] px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+            className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           >
             {t.message.deny}
           </button>
@@ -244,7 +244,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
             type="button"
             disabled={busy}
             onClick={() => void decide("allow")}
-            className="rounded-[var(--radius-chip)] bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
+            className="rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
           >
             {t.message.allow}
           </button>

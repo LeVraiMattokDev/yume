@@ -24,7 +24,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
         {queue.map((q, i) => (
           <li
             key={q.id}
-            className="flex items-center gap-2 rounded-[var(--radius-control)] bg-cloud-warm/80 py-1.5 pr-1.5 pl-3 text-sm text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade/60"
+            className="flex items-center gap-2 rounded-control bg-cloud-warm/80 py-1.5 pr-1.5 pl-3 text-sm text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade/60"
           >
             <span className="grid size-5 shrink-0 place-items-center rounded-full bg-sky/12 text-2xs font-semibold text-sky-ink">{i + 1}</span>
             <span className="min-w-0 flex-1 truncate" title={q.text}>
@@ -39,7 +39,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
             <button
               type="button"
               onClick={act(() => sendQueuedNow(threadId, q.id))}
-              className="shrink-0 rounded-[var(--radius-chip)] px-2 py-1 text-xs font-medium text-sky-ink transition-colors hover:bg-sky/10"
+              className="shrink-0 rounded-chip px-2 py-1 text-xs font-medium text-sky-ink transition-colors hover:bg-sky/10"
               title={t.queue.sendNowTitle}
             >
               {t.queue.sendNow}
@@ -47,7 +47,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
             <button
               type="button"
               onClick={act(() => removeQueued(threadId, q.id))}
-              className="shrink-0 rounded-md p-1 text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
+              className="shrink-0 rounded-icon p-1 text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
               aria-label={t.queue.remove(q.text.slice(0, 40))}
             >
               <IconClose width={14} height={14} />

@@ -63,7 +63,7 @@ export function ModelPicker({
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="flex min-w-0 items-center gap-1.5 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+        className="flex min-w-0 items-center gap-1.5 rounded-chip px-2.5 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
       >
         <span className="font-medium text-ink">{label.provider}</span>
         <span className="truncate text-ink-mute">{label.model}</span>
@@ -87,7 +87,7 @@ export function ModelPicker({
                     onFocus={() => setFocused(p.id)}
                     onClick={() => setFocused(p.id)}
                     className={cx(
-                      "flex w-full items-center gap-2.5 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
+                      "flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left outline-none",
                       active ? "bg-cloud-line" : "hover:bg-cloud-line/60 focus-visible:bg-cloud-line/60",
                     )}
                   >
@@ -108,7 +108,7 @@ export function ModelPicker({
               setOpen(false);
               openScreen("settings", "agents");
             }}
-            className="m-1.5 mt-0 flex items-center gap-2 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-left text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
+            className="m-1.5 mt-0 flex items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
           >
             <IconSettings width={14} height={14} />
             {t.models.manage}
@@ -132,7 +132,7 @@ export function ModelPicker({
                           setOpen(false);
                         }}
                         className={cx(
-                          "flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
+                          "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left outline-none",
                           checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                         )}
                       >
@@ -164,7 +164,7 @@ function InstallHint({ provider }: { provider: ProviderInfo }) {
     <div className="space-y-3 p-4 text-sm">
       <p className="font-medium text-ink">{t.models.notInstalled}</p>
       {hint && (
-        <div className="flex items-start gap-2 rounded-[var(--radius-chip)] bg-night px-3 py-2.5 font-mono text-xs leading-relaxed text-night-ink">
+        <div className="flex items-start gap-2 rounded-chip bg-night px-3 py-2.5 font-mono text-xs leading-relaxed text-night-ink">
           <code className="min-w-0 flex-1 break-words">{hint}</code>
           <button
             type="button"
@@ -172,7 +172,7 @@ function InstallHint({ provider }: { provider: ProviderInfo }) {
               void navigator.clipboard?.writeText(hint).then(() => setCopied(true));
               setTimeout(() => setCopied(false), 1500);
             }}
-            className="shrink-0 rounded-md p-0.5 text-white/60 hover:text-white"
+            className="shrink-0 rounded-icon p-0.5 text-white/60 hover:text-white"
             aria-label={t.models.copyCommand}
             title={copied ? t.common.copied : t.common.copy}
           >

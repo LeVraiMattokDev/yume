@@ -6,7 +6,9 @@ import type { Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
 import { call, onDaemonEvent, togglePanel, useApp } from "../state/store.ts";
-import { IconClose, IconRefresh, IconTerminal } from "./icons.tsx";
+import { copyText, readClipboardText } from "../lib/clipboard.ts";
+import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
+import { IconClipboard, IconClose, IconCopy, IconRefresh, IconSelectAll, IconTerminal } from "./icons.tsx";
 
 /** Gouache palette on the night sky: no neon, settled colors. */
 const PALETTE: ITheme = {
@@ -152,7 +154,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--radius-control)] bg-night shadow-[var(--shadow-ink)]" aria-label={t.thread.terminal}>
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-control bg-night shadow-[var(--shadow-ink)]" aria-label={t.thread.terminal}>
       <header className="flex items-center gap-2 px-3.5 pt-2 pb-1.5 text-xs text-night-mute">
         <IconTerminal width={15} height={15} className="shrink-0" />
         <span className="font-medium text-night-ink">{t.thread.terminal}</span>
@@ -166,7 +168,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
         <button
           type="button"
           onClick={() => void restart()}
-          className="ml-auto rounded-md p-1 hover:bg-white/10 hover:text-night-ink"
+          className="ml-auto rounded-icon p-1 hover:bg-white/10 hover:text-night-ink"
           aria-label={t.terminal.restartShell}
           title={t.common.restart}
         >
@@ -175,7 +177,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
         <button
           type="button"
           onClick={() => togglePanel("terminal", false)}
-          className="rounded-md p-1 hover:bg-white/10 hover:text-night-ink"
+          className="rounded-icon p-1 hover:bg-white/10 hover:text-night-ink"
           aria-label={t.terminal.hideTerminal}
           title={`${t.common.hide} (Ctrl+\`)`}
         >
@@ -183,7 +185,28 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
         </button>
       </header>
       {error && <p className="px-3.5 pb-1 text-xs text-[#f08c78]">{error}</p>}
-      <div ref={host} className="yume-term min-h-0 flex-1 px-3 pb-2" />
+      <div
+        ref={host}
+        className="yume-term min-h-0 flex-1 px-3 pb-2"
+        onContextMenu={(e) => {
+          // xterm keeps its own selection: Yume's menu acts on it.
+          const term = termRef.current;
+          if (!term) return;
+          e.preventDefault();
+          const selected = term.getSelection();
+          openContextMenu(menuPoint(e), t.thread.terminal, [
+            { id: "copy", label: t.menu.copy, icon: <IconCopy width={16} height={16} />, disabled: !selected, onSelect: () => void copyText(selected).catch(() => {}) },
+            {
+              id: "paste",
+              label: t.menu.paste,
+              icon: <IconClipboard width={16} height={16} />,
+              onSelect: () => void readClipboardText().then((text) => (term.paste(text), term.focus())).catch(() => {}),
+            },
+            { id: "sep", separator: true },
+            { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: () => term.selectAll() },
+          ]);
+        }}
+      />
     </section>
   );
 }
