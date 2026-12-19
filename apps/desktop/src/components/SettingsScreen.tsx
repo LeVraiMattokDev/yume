@@ -216,12 +216,7 @@ function Connection() {
         </SoftButton>
       </Row>
       <Row label="MCP">
-        <SoftButton
-          onClick={() => {
-            openScreen(null);
-            openMcp();
-          }}
-        >
+        <SoftButton onClick={() => openMcp()}>
           <IconPlug width={16} height={16} />
           {t.settings.open}
         </SoftButton>

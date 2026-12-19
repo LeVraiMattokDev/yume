@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
-import { browserStorage, markReleasesSeen, releasesToAnnounce, type Release } from "../lib/whats-new.ts";
+import { browserStorage, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import {
   applyMessageEvent,
@@ -584,9 +584,14 @@ export function showDiff(threadId: string, path: string | undefined) {
 
 /* MCP */
 
+/** Opens the MCP window in place of any screen, or closes it. */
 export function openMcp(open = true) {
-  set({ mcpOpen: open });
-  if (open) void rpc().call("mcp.list", {}).then((mcpServers) => set({ mcpServers }));
+  if (!open) {
+    set({ mcpOpen: false });
+    return showWaitingReleases();
+  }
+  set({ mcpOpen: true, screen: null, screenSection: null });
+  void rpc().call("mcp.list", {}).then((mcpServers) => set({ mcpServers }));
 }
 
 export async function addMcpServer(name: string, transport: McpTransportConfig) {
@@ -620,14 +625,8 @@ export async function loadMcpTools(serverId: string) {
 /* Settings, usage, screens */
 
 export function openScreen(screen: Screen | null, section: string | null = null) {
-  // Notes that arrived while another panel was open take its place when it closes.
-  if (!screen && queuedReleases && state.screen !== "whatsNew") {
-    const whatsNew = queuedReleases;
-    queuedReleases = null;
-    set({ screen: "whatsNew", whatsNew, screenSection: null });
-    return;
-  }
   set({ screen, screenSection: section });
+  if (!screen) return showWaitingReleases();
   if (screen === "usage") void loadUsage();
   // Settings that failed to load (older or unreachable daemon) are retried when the panel opens.
   if (screen === "settings" && !state.settings) void reloadSettings();
@@ -669,8 +668,14 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string }
 const seenStorage = browserStorage();
 /** Startup decision taken (shown, queued or nothing to show). */
 let announced = false;
-/** Notes waiting for the open panel to close. */
-let queuedReleases: Release[] | null = null;
+/** Notes waiting for the panel in front (a screen, the MCP window) to close. */
+const waitingReleases = new WaitingReleases();
+
+/** A panel closed: notes that arrived meanwhile take its place, once nothing else is in front. */
+function showWaitingReleases() {
+  const whatsNew = waitingReleases.next(panelInFront(state));
+  if (whatsNew) set({ screen: "whatsNew", whatsNew, screenSection: null });
+}
 
 /**
  * Opens "What's new" on the first start after an update. `hasHistory` (projects or threads on the
@@ -683,17 +688,19 @@ function announceReleases(hasHistory: boolean | null) {
   if (releases === null) return; // fresh device: wait for the daemon's history
   announced = true;
   if (!releases.length) return markReleasesSeen(seenStorage);
-  if (state.screen) queuedReleases = releases;
-  else set({ screen: "whatsNew", whatsNew: releases });
+  const whatsNew = waitingReleases.offer(releases, panelInFront(state));
+  if (whatsNew) set({ screen: "whatsNew", whatsNew });
 }
 
 /** Closes "What's new" and remembers the current version as seen. */
 export function dismissWhatsNew() {
   markReleasesSeen(seenStorage);
+  waitingReleases.clear();
   openScreen(null);
 }
 
 /** Reopens the notes of the current version (Settings). */
 export function showWhatsNew(releases: Release[]) {
+  waitingReleases.clear();
   set({ screen: "whatsNew", whatsNew: releases });
 }

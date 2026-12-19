@@ -84,6 +84,36 @@ export function markReleasesSeen(storage: SeenStorage, current: string = APP_VER
   storage.setItem(SEEN_NOTES_KEY, notesFingerprint(current));
 }
 
+/** A panel in front of the app (a screen, the MCP window): "What's new" waits for it to close. */
+export function panelInFront(s: { screen: string | null; mcpOpen: boolean }): boolean {
+  return s.screen !== null || s.mcpOpen;
+}
+
+/** Notes held back while a panel is in front, shown once nothing is. */
+export class WaitingReleases {
+  private releases: Release[] | null = null;
+
+  /** The notes to show now, or null: kept until `next` finds the way clear. */
+  offer(releases: Release[], blocked: boolean): Release[] | null {
+    if (!blocked) return releases;
+    this.releases = releases;
+    return null;
+  }
+
+  /** After a panel closed: the waiting notes, if nothing is in front anymore. */
+  next(blocked: boolean): Release[] | null {
+    if (blocked || !this.releases) return null;
+    const releases = this.releases;
+    this.releases = null;
+    return releases;
+  }
+
+  /** The notes were seen another way (opened from Settings, dismissed). */
+  clear() {
+    this.releases = null;
+  }
+}
+
 /** localStorage, or memory when it is unavailable. */
 export function browserStorage(): SeenStorage {
   const memory = new Map<string, string>();
