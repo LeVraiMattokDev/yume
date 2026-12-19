@@ -151,7 +151,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
     "files.list": (p) => listFolder(requireThread(p.threadId).cwd, p.path),
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
-    "browser.probe": (p) => probePage(p.url),
+    "browser.probe": (p) => probePage(p.url, { policy: config.mode }),
     "terminal.open": (p) => {
       const thread = requireThread(p.threadId);
       // No terminal left open on a project being removed.
