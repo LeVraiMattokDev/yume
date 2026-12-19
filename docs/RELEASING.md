@@ -44,7 +44,7 @@ The public key is baked into each build. Changing keys later means one manual re
    git push origin v0.2.0
    ```
 
-3. Wait for the Release workflow (about 15 minutes), check the draft release, edit the notes, then **Publish**. Installed apps see the update on their next check.
+3. Wait for the Release workflow (about 10 minutes), check the draft release, edit the notes, then **Publish**. Installed apps see the update on their next check.
 
 The workflow fails early if the tag does not match the app version or if the signing secret is missing.
 
