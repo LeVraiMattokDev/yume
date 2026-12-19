@@ -3,7 +3,8 @@ import { getLocale, getT } from "../i18n/index.ts";
 const formatters = new Map<string, Intl.RelativeTimeFormat>();
 function rtfFor(locale: string) {
   let rtf = formatters.get(locale);
-  if (!rtf) formatters.set(locale, (rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "narrow" })));
+  // English reads well narrow ("3m ago"); French narrow gives "-3 min", so the others use short.
+  if (!rtf) formatters.set(locale, (rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: locale === "en" ? "narrow" : "short" })));
   return rtf;
 }
 

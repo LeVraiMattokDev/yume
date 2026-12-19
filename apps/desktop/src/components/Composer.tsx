@@ -3,7 +3,7 @@ import { cx } from "@yume/ui";
 import type { ExecutionMode } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { formatBytes } from "../lib/paths.ts";
-import { interrupt, send, setMode, setSelection, setWorkspace, useApp, type Draft, type OutgoingAttachment, type Selection } from "../state/store.ts";
+import { interrupt, isNoProject, send, setMode, setSelection, setWorkspace, useApp, type Draft, type OutgoingAttachment, type Selection } from "../state/store.ts";
 import { IconBranch, IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -51,6 +51,7 @@ export function Composer({
   const t = useT();
   const providers = useApp((s) => s.providers);
   const connected = useApp((s) => s.connection.state === "open");
+  const noProject = useApp((s) => isNoProject(s));
   const [text, setText] = useState("");
   const [files, setFiles] = useState<OutgoingAttachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -223,7 +224,7 @@ export function Composer({
           prefer={workspace ? "down" : "up"}
         />
         <ModeSelect value={mode} onChange={(m) => void setMode(m)} disabled={!connected} prefer={workspace ? "down" : "up"} />
-        {workspace && <WorkspaceToggle value={workspace} onChange={setWorkspace} />}
+        {workspace && !noProject && <WorkspaceToggle value={workspace} onChange={setWorkspace} />}
         <span className="ml-auto" />
         {running && canSend && (
           <>

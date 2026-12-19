@@ -2,8 +2,8 @@ import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
-import { refreshProviders, type Selection } from "../state/store.ts";
-import { IconCheck, IconChevron, IconCopy } from "./icons.tsx";
+import { openScreen, refreshProviders, type Selection } from "../state/store.ts";
+import { IconCheck, IconChevron, IconCopy, IconSettings } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
@@ -26,7 +26,7 @@ function statusText(p: ProviderInfo, t: Messages) {
  * on the right. Rendered above everything in a popover, placed where there is room.
  */
 export function ModelPicker({
-  providers,
+  providers: all,
   value,
   onChange,
   disabled,
@@ -42,6 +42,8 @@ export function ModelPicker({
   prefer?: "up" | "down";
 }) {
   const t = useT();
+  // Only the agents turned on in Settings (plus the current one, so it never disappears).
+  const providers = all.filter((p) => p.enabled || p.id === value.providerId);
   const [open, setOpen] = useState(defaultOpen);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -70,7 +72,8 @@ export function ModelPicker({
 
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={480} prefer={prefer} label={t.models.picker}>
         <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
-          <ul className="yume-scroll min-h-0 overflow-y-auto border-r border-cloud-line bg-cloud p-1.5" role="listbox" aria-label={t.models.agents}>
+          <div className="flex min-h-0 flex-col border-r border-cloud-line bg-cloud">
+          <ul className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.agents}>
             {providers.map((p) => {
               const active = p.id === shown?.id;
               const ready = p.availability.state === "ready";
@@ -99,6 +102,18 @@ export function ModelPicker({
               );
             })}
           </ul>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              openScreen("settings");
+            }}
+            className="m-1.5 mt-0 flex items-center gap-2 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-left text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
+          >
+            <IconSettings width={14} height={14} />
+            {t.models.manage}
+          </button>
+          </div>
 
           {shown && (
             <div className="flex min-h-0 flex-col">

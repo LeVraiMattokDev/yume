@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
+import { takeUnseenReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import {
   applyMessageEvent,
@@ -13,10 +14,12 @@ import {
   type Message,
   type Project,
   type ProviderInfo,
+  type ProviderUsage,
   type QueuedMessage,
   type RpcMethod,
   type RpcParams,
   type RpcResult,
+  type Settings,
   type Thread,
   type TurnUsage,
 } from "@yume/protocol";
@@ -42,6 +45,11 @@ export interface OutgoingAttachment {
   /** Local preview (images), revoked after sending. */
   previewUrl?: string;
 }
+
+/** Target of a new thread that has no project yet (it runs in the scratch folder). */
+export const NO_PROJECT = "__no_project__";
+
+export type Screen = "settings" | "usage" | "whatsNew";
 
 export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
@@ -71,6 +79,16 @@ export interface AppState {
   search: string;
   showArchived: boolean;
   theme: Theme;
+  /** Daemon settings (Settings panel). */
+  settings: Settings | null;
+  /** Subscription usage per provider (Usage screen), null until first loaded. */
+  usage: ProviderUsage[] | null;
+  /** Usage read in progress: "all" or one provider id. */
+  usageBusy: string | null;
+  /** Full-screen panel open over the app. */
+  screen: Screen | null;
+  /** Versions shown by "What's new" (newest first). */
+  whatsNew: Release[];
 }
 
 const initial: AppState = {
@@ -97,6 +115,11 @@ const initial: AppState = {
   search: "",
   showArchived: false,
   theme: readTheme(),
+  settings: null,
+  usage: null,
+  usageBusy: null,
+  screen: null,
+  whatsNew: [],
 };
 
 function readTheme(): Theme {
@@ -195,27 +218,40 @@ export function forgetConnection() {
   set({ ...initial, boot: "no-daemon" });
 }
 
+/** The user picked an agent or a mode for the next thread: settings no longer override it. */
+let draftTouched = false;
+
 async function loadAll() {
   const c = rpc();
-  const [providers, projects, threads, mcpServers] = await Promise.all([
+  const [providers, projects, threads, mcpServers, settings] = await Promise.all([
     c.call("providers.list", {}),
     c.call("projects.list", {}),
     c.call("threads.list", { includeArchived: true }),
     c.call("mcp.list", {}),
+    c.call("settings.get", {}),
   ]);
   const s = state;
-  const ready = providers.find((p) => p.id === s.draft.providerId && p.availability.state === "ready")
-    ? s.draft
-    : { ...s.draft, ...pickDefault(providers) };
-  const activeProjectId = s.activeProjectId && projects.some((p) => p.id === s.activeProjectId) ? s.activeProjectId : projects[0]?.id ?? null;
-  set({ providers, projects, threads, mcpServers, draft: ready, activeProjectId });
+  const usable = (id: string) => providers.some((p) => p.id === id && p.availability.state === "ready" && p.enabled);
+  const draft = draftTouched && usable(s.draft.providerId) ? s.draft : { ...s.draft, ...pickDefault(providers, settings), mode: draftTouched ? s.draft.mode : settings.defaultMode };
+  const known = (id: string | null) => id === NO_PROJECT || projects.some((p) => p.id === id);
+  const activeProjectId = s.activeProjectId && known(s.activeProjectId) ? s.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
+  set({ providers, projects, threads, mcpServers, settings, draft, activeProjectId });
+  announceReleases(projects.length > 0 || threads.length > 0);
   subscribed.clear();
   const active = state.activeThreadId ?? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt)?.id ?? null;
   if (active) await selectThread(active);
 }
 
-function pickDefault(providers: ProviderInfo[]): Selection {
-  const p = providers.find((x) => x.availability.state === "ready" && x.id !== "mock") ?? providers.find((x) => x.availability.state === "ready");
+/** Agent of a new thread: the default one of the settings, else the first ready and enabled agent. */
+function pickDefault(providers: ProviderInfo[], settings: Settings | null): Selection {
+  const ready = providers.filter((x) => x.availability.state === "ready");
+  const enabled = ready.filter((x) => x.enabled);
+  const p =
+    enabled.find((x) => x.id === settings?.defaultProviderId) ??
+    enabled.find((x) => x.id !== "mock") ??
+    enabled[0] ??
+    ready.find((x) => x.id !== "mock") ??
+    ready[0];
   return { providerId: p?.id ?? "claude-code", model: p?.defaultModel ?? null };
 }
 
@@ -269,6 +305,14 @@ function onEvent(e: DaemonEvent) {
       });
       return;
     }
+    case "settings.updated":
+      set({ settings: e.settings });
+      // Enabled agents changed: reload the list (the `enabled` flags).
+      void refreshProviders().catch(() => {});
+      return;
+    case "providers.changed":
+      void refreshProviders().catch(() => {});
+      return;
     case "mcp.updated":
       set((s) => ({ mcpServers: upsert(s.mcpServers, e.server) }));
       return;
@@ -306,10 +350,24 @@ export async function selectThread(threadId: string) {
 }
 
 export function startNewThread(projectId?: string) {
-  set((s) => ({ activeThreadId: null, activeProjectId: projectId ?? s.activeProjectId }));
+  set((s) => ({ activeThreadId: null, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
+}
+
+/** True when the active target is "no project" (the scratch folder). */
+export function isNoProject(s: AppState = state): boolean {
+  return s.activeProjectId === NO_PROJECT || Boolean(s.projects.find((p) => p.id === s.activeProjectId)?.scratch);
+}
+
+/** New thread without a project. */
+export function startScratchThread() {
+  set((s) => ({ activeThreadId: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
 export function selectProject(projectId: string) {
+  if (projectId === NO_PROJECT || state.projects.find((p) => p.id === projectId)?.scratch) {
+    startScratchThread();
+    return;
+  }
   const first = state.threads.find((t) => t.projectId === projectId && !t.archivedAt);
   if (first) void selectThread(first.id);
   else set({ activeProjectId: projectId, activeThreadId: null });
@@ -324,6 +382,7 @@ export async function createProject(name: string, path: string) {
 export async function setSelection(sel: Selection) {
   const threadId = state.activeThreadId;
   if (!threadId) {
+    draftTouched = true;
     set((s) => ({ draft: { ...s.draft, ...sel } }));
     return;
   }
@@ -334,7 +393,10 @@ export async function setSelection(sel: Selection) {
 export async function setMode(mode: ExecutionMode) {
   const threadId = state.activeThreadId;
   set((s) => ({ draft: { ...s.draft, mode } }));
-  if (!threadId) return;
+  if (!threadId) {
+    draftTouched = true;
+    return;
+  }
   const thread = await rpc().call("threads.update", { threadId, mode });
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
@@ -351,12 +413,14 @@ export async function send(text: string, attachments: OutgoingAttachment[] = [],
   const c = rpc();
   let threadId = state.activeThreadId;
   if (!threadId) {
-    const projectId = state.activeProjectId;
-    if (!projectId) throw new Error(getT().project.pickFirst);
-    const { providerId, model, mode, workspace } = state.draft;
+    const scratch = isNoProject();
+    const projectId = scratch ? undefined : state.activeProjectId;
+    if (!scratch && !projectId) throw new Error(getT().project.pickFirst);
+    const { providerId, model, mode } = state.draft;
+    const workspace = scratch ? "root" : state.draft.workspace;
     const thread = await c.call(
       "threads.create",
-      { projectId, providerId, model, mode, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
+      { projectId: projectId ?? undefined, providerId, model, mode, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
       120_000,
     );
     set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, activeThreadId: thread.id }));
@@ -495,4 +559,49 @@ export async function testMcpServer(serverId: string) {
 export async function loadMcpTools(serverId: string) {
   const tools = await rpc().call("mcp.tools", { serverId });
   set((s) => ({ mcpTools: { ...s.mcpTools, [serverId]: tools } }));
+}
+
+/* Settings, usage, screens */
+
+export function openScreen(screen: Screen | null) {
+  set({ screen });
+  if (screen === "usage") void loadUsage();
+}
+
+export async function updateSettings(patch: RpcParams<"settings.update">) {
+  const settings = await rpc().call("settings.update", patch);
+  set({ settings });
+  if (patch.defaultMode !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, mode: settings.defaultMode } }));
+  if (patch.defaultProviderId !== undefined || patch.enabledProviders !== undefined) {
+    await refreshProviders();
+    if (!draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled)) {
+      set((s) => ({ draft: { ...s.draft, ...pickDefault(s.providers, settings) } }));
+    }
+  }
+  return settings;
+}
+
+/** Reads the usage; `refresh` asks the CLIs again (free), `providerId` alone checks one (Claude: a tiny request). */
+export async function loadUsage(opts: { refresh?: boolean; providerId?: string } = {}) {
+  set({ usageBusy: opts.providerId ?? "all" });
+  try {
+    const usage = await rpc().call("usage.list", opts, 90_000);
+    set({ usage });
+  } finally {
+    set({ usageBusy: null });
+  }
+}
+
+let announced = false;
+/** Opens "What's new" once, on the first start after an update. */
+function announceReleases(hasHistory: boolean) {
+  if (announced) return;
+  announced = true;
+  const releases = takeUnseenReleases(hasHistory);
+  if (releases.length && !state.screen) set({ screen: "whatsNew", whatsNew: releases });
+}
+
+/** Reopens the notes of the current version (Settings). */
+export function showWhatsNew(releases: Release[]) {
+  set({ screen: "whatsNew", whatsNew: releases });
 }

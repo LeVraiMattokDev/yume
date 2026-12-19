@@ -4,9 +4,12 @@ import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { relativeTime } from "../lib/format.ts";
 import {
+  NO_PROJECT,
   deleteThread,
   forgetConnection,
+  isNoProject,
   openMcp,
+  openScreen,
   renameThread,
   reopenThread,
   selectProject,
@@ -17,10 +20,23 @@ import {
   toggleArchived,
   useApp,
 } from "../state/store.ts";
-import { IconArchive, IconBranch, IconClose, IconFolder, IconMore, IconPencil, IconPlug, IconPlus, IconSearch, IconTrash } from "./icons.tsx";
+import {
+  IconArchive,
+  IconBranch,
+  IconClose,
+  IconFolder,
+  IconGauge,
+  IconHome,
+  IconMore,
+  IconPencil,
+  IconPlug,
+  IconPlus,
+  IconSearch,
+  IconSettings,
+  IconTrash,
+} from "./icons.tsx";
 import { Moon } from "./Moon.tsx";
 import { Popover } from "./Popover.tsx";
-import { ThemePicker } from "./ThemePicker.tsx";
 import { UpdateButton } from "./UpdateButton.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 
@@ -45,6 +61,7 @@ export function Sidebar() {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
   const activeProjectId = useApp((s) => s.activeProjectId);
+  const noProject = useApp((s) => isNoProject(s));
   const activeThreadId = useApp((s) => s.activeThreadId);
   const connection = useApp((s) => s.connection);
   const search = useApp((s) => s.search);
@@ -78,6 +95,52 @@ export function Sidebar() {
     return map;
   }, [threads, showArchived, query]);
 
+  // Threads without a project first (Claude Code style), then the projects.
+  const scratch = projects.find((p) => p.scratch);
+  const rows = [
+    { id: NO_PROJECT, name: t.sidebar.chats, path: scratch?.path, list: (scratch && byProject.get(scratch.id)) || [], home: true, expanded: noProject },
+    ...projects
+      .filter((p) => !p.scratch)
+      .map((p) => ({ id: p.id, name: p.name, path: p.path, list: byProject.get(p.id) ?? [], home: false, expanded: p.id === activeProjectId })),
+  ];
+
+  const renderRow = (p: (typeof rows)[number]) => {
+    const list = p.list;
+    if (query && !list.length) return null;
+    const expanded = p.expanded || Boolean(query);
+    return (
+      <li key={p.id}>
+        <button
+          type="button"
+          onClick={() => selectProject(p.id)}
+          title={p.path}
+          className={cx(
+            "flex w-full items-center gap-2 rounded-[var(--radius-chip)] px-2 py-1.5 text-left text-sm",
+            expanded ? "text-white" : "text-white/75 hover:bg-white/8 hover:text-white",
+          )}
+        >
+          {p.home ? (
+            <IconHome width={16} height={16} className="shrink-0 opacity-70" />
+          ) : (
+            <IconFolder width={16} height={16} className="shrink-0 opacity-70" />
+          )}
+          <span className="truncate font-medium">{p.name}</span>
+          {!expanded && list.length > 0 && <span className="ml-auto text-2xs text-white/45">{list.length}</span>}
+        </button>
+        {expanded && (
+          <ul className="mt-0.5 mb-2 ml-[15px] space-y-px border-l border-white/15 pl-2">
+            {list.length === 0 && <li className="px-2 py-1.5 text-sm text-white/50">{t.sidebar.noThreads}</li>}
+            {treeOf(list).map(({ thread, depth }) => (
+              <li key={thread.id} style={depth ? { paddingLeft: Math.min(depth, 3) * 12 } : undefined}>
+                <ThreadRow thread={thread} active={thread.id === activeThreadId} child={depth > 0} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </li>
+    );
+  };
+
   return (
     <aside className="flex h-full min-h-0 flex-col text-white">
       <header className="flex items-center gap-2.5 px-5 pt-5 pb-4">
@@ -92,7 +155,6 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => startNewThread()}
-          disabled={!activeProjectId}
           className="flex w-full items-center gap-2 rounded-[var(--radius-control)] bg-cloud px-3.5 py-2.5 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] transition-transform duration-150 hover:-translate-y-px active:translate-y-0 disabled:opacity-60"
         >
           <IconPlus className="text-sky-ink" />
@@ -121,6 +183,7 @@ export function Sidebar() {
       </div>
 
       <nav className="yume-scroll-sky mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label={t.sidebar.nav}>
+        <ul className="mb-3">{renderRow(rows[0]!)}</ul>
         <div className="mb-1.5 flex items-center justify-between px-2">
           <h2 className="text-xs font-medium text-white/60">{t.sidebar.projects}</h2>
           <button
@@ -141,38 +204,7 @@ export function Sidebar() {
         )}
 
         <ul className="space-y-0.5">
-          {projects.map((p) => {
-            const list = byProject.get(p.id) ?? [];
-            if (query && !list.length) return null;
-            const expanded = p.id === activeProjectId || Boolean(query);
-            return (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  onClick={() => selectProject(p.id)}
-                  title={p.path}
-                  className={cx(
-                    "flex w-full items-center gap-2 rounded-[var(--radius-chip)] px-2 py-1.5 text-left text-sm",
-                    expanded ? "text-white" : "text-white/75 hover:bg-white/8 hover:text-white",
-                  )}
-                >
-                  <IconFolder width={16} height={16} className="shrink-0 opacity-70" />
-                  <span className="truncate font-medium">{p.name}</span>
-                  {!expanded && list.length > 0 && <span className="ml-auto text-2xs text-white/45">{list.length}</span>}
-                </button>
-                {expanded && (
-                  <ul className="mt-0.5 mb-2 ml-[15px] space-y-px border-l border-white/15 pl-2">
-                    {list.length === 0 && <li className="px-2 py-1.5 text-sm text-white/50">{t.sidebar.noThreads}</li>}
-                    {treeOf(list).map(({ thread, depth }) => (
-                      <li key={thread.id} style={depth ? { paddingLeft: Math.min(depth, 3) * 12 } : undefined}>
-                        <ThreadRow thread={thread} active={thread.id === activeThreadId} child={depth > 0} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
+          {rows.slice(1).map(renderRow)}
         </ul>
         {query && byProject.size === 0 && <p className="px-2 py-2 text-sm text-white/60">{t.sidebar.noMatch}</p>}
         {archivedCount > 0 && (
@@ -194,7 +226,7 @@ export function Sidebar() {
             if (confirm(t.sidebar.disconnectConfirm)) forgetConnection();
           }}
           className="flex min-w-0 items-center gap-2 rounded-full bg-cloud/95 py-1 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] hover:text-ink"
-          title={t.sidebar.switchDaemon}
+          title={connection.state === "open" ? `${connection.daemon.mode === "remote" ? t.common.remote : t.common.local}. ${t.sidebar.switchDaemon}` : t.sidebar.switchDaemon}
         >
           <span
             className={cx(
@@ -204,7 +236,7 @@ export function Sidebar() {
           />
           <span className="truncate">
             {connection.state === "open"
-              ? `${connection.daemon.mode === "remote" ? t.common.remote : t.common.local}, ${connection.daemon.hostname}`
+              ? connection.daemon.hostname
               : connection.state === "connecting"
                 ? t.common.connecting
                 : connection.state === "closed"
@@ -214,6 +246,9 @@ export function Sidebar() {
         </button>
         <span className="ml-auto" />
         <UpdateButton />
+        <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
+          <IconGauge width={18} height={18} />
+        </FooterButton>
         <button
           type="button"
           onClick={() => openMcp()}
@@ -226,9 +261,25 @@ export function Sidebar() {
             <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-cloud px-1 text-[0.625rem] font-semibold text-sky-ink">{mcpCount}</span>
           )}
         </button>
-        <ThemePicker />
+        <FooterButton label={t.sidebar.settings} onClick={() => openScreen("settings")}>
+          <IconSettings width={18} height={18} />
+        </FooterButton>
       </footer>
     </aside>
+  );
+}
+
+function FooterButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
+      aria-label={label}
+      title={label}
+    >
+      {children}
+    </button>
   );
 }
 

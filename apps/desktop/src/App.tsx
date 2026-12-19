@@ -6,9 +6,13 @@ import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
+import { startUpdateChecks } from "./lib/updater.ts";
 import { boot, getState, interrupt, startNewThread, togglePanel, useApp } from "./state/store.ts";
 
 const McpScreen = lazy(() => import("./components/McpScreen.tsx").then((m) => ({ default: m.McpScreen })));
+const SettingsScreen = lazy(() => import("./components/SettingsScreen.tsx").then((m) => ({ default: m.SettingsScreen })));
+const UsageScreen = lazy(() => import("./components/UsageScreen.tsx").then((m) => ({ default: m.UsageScreen })));
+const WhatsNew = lazy(() => import("./components/WhatsNew.tsx").then((m) => ({ default: m.WhatsNew })));
 
 export function App() {
   const bootState = useApp((s) => s.boot);
@@ -17,10 +21,12 @@ export function App() {
   const gitOpen = useApp((s) => s.panels.git);
   const mcpOpen = useApp((s) => s.mcpOpen);
   const theme = useApp((s) => s.theme);
+  const screen = useApp((s) => s.screen);
   const thread = threads.find((t) => t.id === activeThreadId);
 
   useEffect(() => {
     void boot();
+    startUpdateChecks();
   }, []);
 
   useEffect(() => {
@@ -42,7 +48,7 @@ export function App() {
       } else if (e.key === "Escape" && !e.defaultPrevented) {
         const s = getState();
         const t = s.threads.find((x) => x.id === s.activeThreadId);
-        if (t?.status === "running" && !s.mcpOpen) void interrupt();
+        if (t?.status === "running" && !s.mcpOpen && !s.screen) void interrupt();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -76,6 +82,11 @@ export function App() {
       {mcpOpen && bootState === "ready" && (
         <Suspense fallback={null}>
           <McpScreen />
+        </Suspense>
+      )}
+      {screen && bootState === "ready" && (
+        <Suspense fallback={null}>
+          {screen === "settings" ? <SettingsScreen /> : screen === "usage" ? <UsageScreen /> : <WhatsNew />}
         </Suspense>
       )}
     </div>
