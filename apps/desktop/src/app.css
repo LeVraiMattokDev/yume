@@ -32,7 +32,7 @@ body {
 }
 
 ::selection {
-  background: rgb(43 98 196 / 0.22);
+  background: color-mix(in srgb, var(--color-sky) 22%, transparent);
 }
 :root[data-theme="dusk"] ::selection {
   background: rgb(127 147 196 / 0.35);

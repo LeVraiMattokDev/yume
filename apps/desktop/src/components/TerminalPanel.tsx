@@ -8,11 +8,7 @@ import { call, onDaemonEvent, togglePanel, useApp } from "../state/store.ts";
 import { IconClose, IconRefresh, IconTerminal } from "./icons.tsx";
 
 /** Palette gouache transposée sur le ciel de nuit : pas de néon, des couleurs posées. */
-const THEME: ITheme = {
-  background: "#10285c",
-  foreground: "#e6eefc",
-  cursor: "#f5c25a",
-  cursorAccent: "#10285c",
+const PALETTE: ITheme = {
   selectionBackground: "rgba(111, 155, 224, 0.38)",
   black: "#0b1d45",
   red: "#e0705c",
@@ -32,10 +28,20 @@ const THEME: ITheme = {
   brightWhite: "#ffffff",
 };
 
+/** Le fond, le texte et le curseur suivent le ciel du thème (`--color-night*`, `--color-glow`). */
+function terminalTheme(): ITheme {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  const background = v("--color-night", "#10285c");
+  return { ...PALETTE, background, foreground: v("--color-night-ink", "#e6eefc"), cursor: v("--color-glow", "#f5c25a"), cursorAccent: background };
+}
+
 /** Terminal intégré du thread, ouvert dans son dossier (racine du projet ou worktree). */
 export function TerminalPanel({ thread }: { thread: Thread }) {
   const host = useRef<HTMLDivElement>(null);
   const homeDir = useApp((s) => s.daemon?.homeDir);
+  const theme = useApp((s) => s.theme);
+  const termRef = useRef<Terminal | null>(null);
   const [info, setInfo] = useState<{ backend: string; shell: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -44,7 +50,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
     const el = host.current;
     if (!el) return;
     const term = new Terminal({
-      theme: THEME,
+      theme: terminalTheme(),
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace",
       fontSize: 12.5,
       lineHeight: 1.25,
@@ -52,6 +58,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
       scrollback: 5000,
       allowProposedApi: false,
     });
+    termRef.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
@@ -124,8 +131,17 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
       observer.disconnect();
       if (resizeTimer) clearTimeout(resizeTimer);
       term.dispose();
+      if (termRef.current === term) termRef.current = null;
     };
   }, [thread.id, generation]);
+
+  useEffect(() => {
+    // Le data-theme est posé par App dans un effet : on attend la frame suivante pour lire les nouvelles couleurs.
+    const raf = requestAnimationFrame(() => {
+      if (termRef.current) termRef.current.options.theme = terminalTheme();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [theme]);
 
   async function restart() {
     const sessions = await call("terminal.open", { threadId: thread.id, cols: 80, rows: 24 }).catch(() => null);

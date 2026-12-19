@@ -11,15 +11,15 @@ import {
   selectProject,
   selectThread,
   setSearch,
-  setTheme,
   settleThread,
   startNewThread,
   toggleArchived,
   useApp,
 } from "../state/store.ts";
-import { IconArchive, IconBranch, IconClose, IconCrescent, IconFolder, IconMore, IconPencil, IconPlug, IconPlus, IconSearch, IconSun, IconTrash } from "./icons.tsx";
+import { IconArchive, IconBranch, IconClose, IconFolder, IconMore, IconPencil, IconPlug, IconPlus, IconSearch, IconTrash } from "./icons.tsx";
 import { Moon } from "./Moon.tsx";
 import { Popover } from "./Popover.tsx";
+import { ThemePicker } from "./ThemePicker.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -47,7 +47,6 @@ export function Sidebar() {
   const connection = useApp((s) => s.connection);
   const search = useApp((s) => s.search);
   const showArchived = useApp((s) => s.showArchived);
-  const theme = useApp((s) => s.theme);
   const mcpCount = useApp((s) => s.mcpServers.filter((m) => m.enabled).length);
   const [adding, setAdding] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -222,15 +221,7 @@ export function Sidebar() {
             <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-cloud px-1 text-[0.625rem] font-semibold text-sky-ink">{mcpCount}</span>
           )}
         </button>
-        <button
-          type="button"
-          onClick={() => setTheme(theme === "day" ? "dusk" : "day")}
-          className="grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
-          aria-label={theme === "day" ? "Passer au crépuscule" : "Revenir au jour"}
-          title={theme === "day" ? "Crépuscule" : "Jour"}
-        >
-          {theme === "day" ? <IconCrescent width={18} height={18} /> : <IconSun width={18} height={18} />}
-        </button>
+        <ThemePicker />
       </footer>
     </aside>
   );

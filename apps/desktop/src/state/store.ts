@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isTheme, type Theme } from "../lib/themes.ts";
 import {
   applyMessageEvent,
   type DaemonEvent,
@@ -30,7 +31,6 @@ export interface Draft extends Selection {
   workspace: "root" | "worktree";
 }
 
-export type Theme = "day" | "dusk";
 
 export interface OutgoingAttachment {
   name: string;
@@ -91,8 +91,13 @@ const initial: AppState = {
   mcpTools: {},
   search: "",
   showArchived: false,
-  theme: readJson<Theme>("yume.theme", "day"),
+  theme: readTheme(),
 };
+
+function readTheme(): Theme {
+  const stored = readJson<unknown>("yume.theme", "day");
+  return isTheme(stored) ? stored : "day";
+}
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -407,6 +412,8 @@ export function togglePanel(panel: keyof AppState["panels"], open?: boolean) {
   set({ panels });
   if (panel === "git" && panels.git && state.activeThreadId) void refreshGit(state.activeThreadId);
 }
+
+export type { Theme };
 
 export function setTheme(theme: Theme) {
   writeJson("yume.theme", theme);
