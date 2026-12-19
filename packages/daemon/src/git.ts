@@ -59,19 +59,27 @@ function slugify(s: string) {
 
 /**
  * Crée un worktree isolé pour un thread : `git worktree add -b yume/<slug>-<id> <dossier> HEAD`.
- * Le dossier vit sous le dossier de données du daemon, hors du dépôt.
+ * Le dossier vit sous le dossier de données du daemon, hors du dépôt : <données>/worktrees/<projet>/<branche>.
  */
-export async function createWorktree(opts: { repo: string; root: string; projectId: string; threadId: string; title: string }): Promise<ThreadWorktree> {
+export async function createWorktree(opts: {
+  repo: string;
+  root: string;
+  projectName: string;
+  threadId: string;
+  title: string;
+}): Promise<ThreadWorktree> {
   if (!(await isGitRepo(opts.repo))) throw new GitError("Ce projet n'est pas un dépôt git : impossible de créer un worktree.");
   const head = await git(opts.repo, ["rev-parse", "--verify", "HEAD"], { allowFail: true });
   if (head.code !== 0) throw new GitError("Le dépôt n'a encore aucun commit : créez-en un avant d'isoler un thread.");
   const baseBranch = (await git(opts.repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
   const baseRef = baseBranch && baseBranch !== "HEAD" ? baseBranch : head.stdout.trim().slice(0, 12);
-  const path = join(opts.root, opts.projectId, opts.threadId);
+  let name = `${slugify(opts.title)}-${opts.threadId.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
+  const taken = await git(opts.repo, ["show-ref", "--verify", "--quiet", `refs/heads/yume/${name}`], { allowFail: true });
+  if (taken.code === 0) name += `-${Date.now().toString(36)}`;
+  const branch = `yume/${name}`;
+  // Dossier lisible : <données>/worktrees/<projet>/<branche>.
+  const path = join(opts.root, slugify(opts.projectName), name);
   mkdirSync(dirname(path), { recursive: true });
-  let branch = `yume/${slugify(opts.title)}-${opts.threadId.slice(-6).toLowerCase()}`;
-  const taken = await git(opts.repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], { allowFail: true });
-  if (taken.code === 0) branch += `-${Date.now().toString(36)}`;
   await git(opts.repo, ["worktree", "add", "-b", branch, path, "HEAD"], { timeoutMs: 120_000 });
   return { path, branch, baseRef };
 }

@@ -44,7 +44,7 @@ export class ThreadService {
         worktree = await createWorktree({
           repo: project.path,
           root: join(dataDir, "worktrees"),
-          projectId: project.id,
+          projectName: project.name,
           threadId: id,
           title: input.title || project.name,
         });
