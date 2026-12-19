@@ -132,11 +132,30 @@ export interface Message {
   updatedAt: number;
 }
 
+/** Tokens one model spent. `inputTokens` never includes cache reads or writes. */
+export interface ModelTokens {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** API price the agent itself reported for this model (Claude Code). */
+  costUsd?: number;
+}
+
 export interface TurnUsage {
+  /** Input billed at the base rate: cache reads and writes are counted apart. */
   inputTokens?: number;
   outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** API price the agent itself reported (Claude Code). */
   costUsd?: number;
   durationMs?: number;
+  /** Model that answered, when the agent says so. */
+  model?: string;
+  /** Split per model when the agent reports it (Claude Code `modelUsage`). */
+  models?: ModelTokens[];
 }
 
 /** Known provider ids. The list is open: a third-party provider can register itself. */
@@ -257,6 +276,38 @@ export interface LocalUsage {
   inputTokens: number;
   outputTokens: number;
   costUsd: number | null;
+}
+
+export type UsagePeriod = "7d" | "30d" | "all";
+
+/** Tokens one model spent through Yume over a period, with what they would cost on the public API. */
+export interface ModelUsage {
+  providerId: ProviderId;
+  /** Exact model id when known ("claude-opus-5-5"); null when the agent never said which model ran. */
+  model: string | null;
+  label: string;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** API equivalent in USD; null when no public price is known. */
+  costUsd: number | null;
+  /** Where the estimate comes from: the agent's own figure, the public price list, or both. */
+  source: "agent" | "prices" | "both" | null;
+  /** False when some turns of this model could not be priced. */
+  complete: boolean;
+}
+
+export interface UsageReport {
+  period: UsagePeriod;
+  /** Start of the period (ms epoch); null for all time. */
+  since: number | null;
+  turns: number;
+  costUsd: number | null;
+  models: ModelUsage[];
+  /** Date of the price list used for estimates ("2026-12-19"). */
+  pricesAsOf: string;
 }
 
 export interface ProviderUsage {

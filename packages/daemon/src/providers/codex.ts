@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
 import { CLIENT_VERSION, CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { runCodexAppServerTurn } from "./codex-app-server.ts";
+import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 const SANDBOX: Record<TurnContext["mode"], string> = {
@@ -139,8 +140,7 @@ export class CodexJsonParser implements LineParser {
         break;
       }
       case "turn.completed": {
-        const u = (obj.usage ?? {}) as Record<string, number>;
-        out.push({ type: "usage", usage: { inputTokens: u.input_tokens, outputTokens: u.output_tokens } });
+        out.push({ type: "usage", usage: readTokens(obj.usage) });
         break;
       }
       case "turn.failed": {

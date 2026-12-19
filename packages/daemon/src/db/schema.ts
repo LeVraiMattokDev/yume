@@ -90,8 +90,11 @@ export const usageLog = sqliteTable(
     model: text("model"),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
     costUsd: real("cost_usd"),
+    turnId: text("turn_id"),
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [index("usage_log_idx").on(t.providerId, t.createdAt)],
+  (t) => [index("usage_log_idx").on(t.providerId, t.createdAt), index("usage_log_time_idx").on(t.createdAt)],
 );

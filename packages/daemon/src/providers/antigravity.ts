@@ -3,6 +3,7 @@ import { CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type
 import { captureOutput, resolveCommand } from "./process.ts";
 import { groupEffortVariants, withVersion } from "./models.ts";
 import { classifyTool } from "./tools.ts";
+import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /**
@@ -164,12 +165,10 @@ export class AgyStreamParser implements LineParser {
       }
       case "result": {
         const r = (obj.result ?? {}) as Record<string, any>;
-        const usage = (r.usage ?? {}) as Record<string, number>;
         out.push({
           type: "usage",
           usage: {
-            inputTokens: usage.input_tokens,
-            outputTokens: usage.output_tokens,
+            ...readTokens(r.usage),
             durationMs: typeof r.duration_seconds === "number" ? Math.round(r.duration_seconds * 1000) : undefined,
           },
         });

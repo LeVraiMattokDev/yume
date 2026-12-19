@@ -130,9 +130,26 @@ await turn(loose.id, "Rename the photos in ~/Pictures/2026 by date");
       null,
     ),
   );
-  const log = db.prepare("INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cost_usd, created_at) VALUES (?, ?, ?, ?, NULL, ?)");
-  const turns: [string, number][] = [["claude-code", 14], ["codex", 6], ["gemini", 3], ["antigravity", 2]];
-  for (const [provider, n] of turns) for (let i = 0; i < n; i++) log.run(provider, null, 18_000 + i * 2_100, 2_400 + i * 310, now - i * 9 * h);
+  const log = db.prepare(
+    "INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turn_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+  );
+  // provider, model, turns, then per turn: input, output, cache read, cache write.
+  const turns: [string, string, number, number, number, number, number][] = [
+    ["claude-code", "claude-opus-5-5", 14, 2_100, 6_800, 210_000, 14_000],
+    ["claude-code", "claude-haiku-5-5", 9, 900, 420, 18_000, 0],
+    ["claude-code", "claude-sonnet-5-5", 3, 1_600, 4_100, 96_000, 9_000],
+    ["codex", "gpt-6.3-astra", 6, 22_000, 3_900, 61_000, 0],
+    ["gemini", "gemini-4-neon", 3, 31_000, 2_600, 12_000, 0],
+    ["antigravity", "gemini-4-hydrogen", 2, 14_017, 525, 9_303, 0],
+    ["antigravity", "gemini-pro-orchestrator", 1, 8_200, 640, 0, 0],
+  ];
+  let turn = 0;
+  for (const [provider, model, n, input, output, read, write] of turns) {
+    for (let i = 0; i < n; i++) {
+      const f = 1 + ((i * 7) % 5) / 10;
+      log.run(provider, model, Math.round(input * f), Math.round(output * f), Math.round(read * f), Math.round(write * f), `demo-turn-${turn++}`, now - i * 9 * h);
+    }
+  }
   db.close();
 }
 

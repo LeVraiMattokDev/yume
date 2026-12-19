@@ -6,6 +6,7 @@ import { truncate } from "./cli-provider.ts";
 import { acpModels } from "./models.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { shortPath, unifiedDiff } from "./tools.ts";
+import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
 
 /*
@@ -190,9 +191,7 @@ export class AcpUpdateMapper {
 
   /** Final usage returned by `session/prompt` (`{ usage: { inputTokens, outputTokens, … } }`). */
   addUsage(u: Json) {
-    const input = num(u.inputTokens) ?? num(u.input_tokens);
-    const output = num(u.outputTokens) ?? num(u.output_tokens);
-    this.usage = { ...this.usage, ...(input !== undefined ? { inputTokens: input } : {}), ...(output !== undefined ? { outputTokens: output } : {}) };
+    this.usage = { ...this.usage, ...readTokens(u) };
   }
 
   /** Tools still open at the end of the turn are closed (interruption, silent agent). */

@@ -102,7 +102,7 @@ describe("AgyStreamParser (Antigravity)", () => {
     expect(events[0]).toEqual({ type: "session", sessionId: "997c1848-93c2-4aef-b3e4-789fa03d6423" });
     expect(events[1]).toMatchObject({ name: "read_file", category: "read", title: expect.stringMatching(/^Read · .*claude\.err$/) });
     expect(events[2]).toMatchObject({ toolId: (events[1] as { toolId: string }).toolId, isError: false });
-    expect(events[5]).toEqual({ type: "usage", usage: { inputTokens: 14017, outputTokens: 306, durationMs: 6674 } });
+    expect(events[5]).toEqual({ type: "usage", usage: { inputTokens: 14017, outputTokens: 525, cacheReadTokens: 9303, durationMs: 6674 } });
   });
 
   it("reports a failed result and closes tools left open", () => {

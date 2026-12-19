@@ -1,8 +1,23 @@
-import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, notInArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
 import { events, mcpServers, messages, projects, settings, threads, usageLog } from "./db/schema.ts";
+
+/** Usage of one model on one UTC day, with or without a cost reported by the agent. */
+export interface UsageGroup {
+  providerId: string;
+  model: string | null;
+  /** Days since the epoch (UTC). */
+  day: number;
+  reported: boolean;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number | null;
+}
 
 export const newId = (prefix: string) => `${prefix}_${nanoid(16)}`;
 
@@ -169,25 +184,33 @@ export class Store {
 
   /* Local usage */
 
-  logUsage(providerId: string, model: string | null, usage: TurnUsage | undefined, at = Date.now()) {
-    this.db
-      .insert(usageLog)
-      .values({
-        providerId,
-        model,
-        inputTokens: usage?.inputTokens ?? 0,
-        outputTokens: usage?.outputTokens ?? 0,
-        costUsd: usage?.costUsd ?? null,
-        createdAt: at,
-      })
-      .run();
+  /**
+   * One row per model the turn used (Claude Code reports a split when a turn calls several),
+   * otherwise one row for the model that answered.
+   */
+  logUsage(providerId: string, model: string | null, usage: TurnUsage | undefined, at = Date.now(), turnId: string | null = null) {
+    const rows = usage?.models?.length
+      ? usage.models.map((m) => ({ ...m, costUsd: m.costUsd ?? null }))
+      : [
+          {
+            model,
+            inputTokens: usage?.inputTokens ?? 0,
+            outputTokens: usage?.outputTokens ?? 0,
+            cacheReadTokens: usage?.cacheReadTokens ?? 0,
+            cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
+            costUsd: usage?.costUsd ?? null,
+          },
+        ];
+    this.db.transaction((tx) => {
+      for (const row of rows) tx.insert(usageLog).values({ providerId, ...row, turnId, createdAt: at }).run();
+    });
   }
 
   /** Turns and tokens spent through Yume for one provider since `since` (ms epoch). */
   usageSince(providerId: string, since: number): LocalUsage {
     const row = this.db
       .select({
-        turns: sql<number>`count(*)`,
+        turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))`,
         inputTokens: sql<number>`coalesce(sum(${usageLog.inputTokens}), 0)`,
         outputTokens: sql<number>`coalesce(sum(${usageLog.outputTokens}), 0)`,
         costUsd: sql<number | null>`sum(${usageLog.costUsd})`,
@@ -196,6 +219,43 @@ export class Store {
       .where(and(eq(usageLog.providerId, providerId), gte(usageLog.createdAt, since)))
       .get();
     return { turns: row?.turns ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0, costUsd: row?.costUsd ?? null };
+  }
+
+  /**
+   * Usage since `since`, grouped per provider, model and UTC day (prices can change on a given day),
+   * and split between rows with a cost the agent reported and rows without one.
+   */
+  usageByModel(since: number | null): UsageGroup[] {
+    const day = sql<number>`${usageLog.createdAt} / 86400000`;
+    const reported = sql<number>`${usageLog.costUsd} is not null`;
+    return this.db
+      .select({
+        providerId: usageLog.providerId,
+        model: usageLog.model,
+        day,
+        reported,
+        turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))`,
+        inputTokens: sql<number>`sum(${usageLog.inputTokens})`,
+        outputTokens: sql<number>`sum(${usageLog.outputTokens})`,
+        cacheReadTokens: sql<number>`sum(${usageLog.cacheReadTokens})`,
+        cacheWriteTokens: sql<number>`sum(${usageLog.cacheWriteTokens})`,
+        costUsd: sql<number | null>`sum(${usageLog.costUsd})`,
+      })
+      .from(usageLog)
+      .where(since === null ? undefined : gte(usageLog.createdAt, since))
+      .groupBy(usageLog.providerId, usageLog.model, day, reported)
+      .all()
+      .map((r) => ({ ...r, reported: Boolean(r.reported) }));
+  }
+
+  /** Distinct turns since `since`, all providers but the ones listed. */
+  turnsSince(since: number | null, except: string[] = []): number {
+    const row = this.db
+      .select({ turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))` })
+      .from(usageLog)
+      .where(and(since === null ? undefined : gte(usageLog.createdAt, since), except.length ? notInArray(usageLog.providerId, except) : undefined))
+      .get();
+    return row?.turns ?? 0;
   }
 
   /* MCP servers */

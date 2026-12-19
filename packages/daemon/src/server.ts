@@ -182,6 +182,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return next;
     },
     "usage.list": (p) => usage.list(p),
+    "usage.models": (p) => usage.models(p.period),
     "mcp.list": () => mcp.list(),
     "mcp.add": (p) => mcp.add({ name: p.name, transport: p.transport, enabled: p.enabled }),
     "mcp.update": (p) => mcp.update(p.serverId, { enabled: p.enabled, name: p.name }),

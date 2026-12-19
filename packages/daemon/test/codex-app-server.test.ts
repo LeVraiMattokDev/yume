@@ -31,7 +31,7 @@ describe("Codex app-server: mapping notifications", () => {
     expect(patch.diff).toBe("--- /dev/null\n+++ b/src/a.ts\n@@ -0,0 +1,1 @@\n+export const a = 1;\n");
     const text = events.filter((e) => e.type === "text.delta").map((e) => (e as { text: string }).text).join("");
     expect(text).toBe("Hello\n\nDone.");
-    expect(m.usage).toEqual({ inputTokens: 14, outputTokens: 5 });
+    expect(m.usage).toEqual({ inputTokens: 24, outputTokens: 5 });
   });
 
   it("policies, MCP servers and commands", () => {
@@ -96,7 +96,7 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(approvals[1]?.title).toBe("Edit · notes.md");
     expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=read-only model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false effort=-");
     expect(events.find((e) => e.type === "session")).toMatchObject({ sessionId: "thr-new" });
-    expect(events.find((e) => e.type === "usage")).toMatchObject({ usage: { inputTokens: 150, outputTokens: 12 } });
+    expect(events.find((e) => e.type === "usage")).toMatchObject({ usage: { inputTokens: 270, outputTokens: 12 } });
     expect(events.find((e) => e.type === "tool.end" && e.toolId === "codex-plan")).toMatchObject({ output: "› List\n· Write" });
     expect(events.find((e) => e.type === "tool.end" && e.toolId === "mcp-1")).toMatchObject({ output: "demo" });
     expect(events.find((e) => e.type === "tool.start" && e.toolId === "exec-1")).toMatchObject({ category: "search" });

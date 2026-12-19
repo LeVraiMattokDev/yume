@@ -5,6 +5,7 @@ import type { ModelOption } from "@yume/protocol";
 import { prettyModelId } from "./models.ts";
 import { CliProvider, mcpServersJson, safeJson, truncate, type Invocation, type LineParser, type AcpSupport } from "./cli-provider.ts";
 import { classifyTool } from "./tools.ts";
+import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 const APPROVAL: Record<TurnContext["mode"], string> = {
@@ -138,7 +139,7 @@ export class GeminiStreamParser implements LineParser {
         const stats = (obj.stats ?? {}) as Record<string, number>;
         out.push({
           type: "usage",
-          usage: { inputTokens: stats.input_tokens, outputTokens: stats.output_tokens, durationMs: stats.duration_ms },
+          usage: { ...readTokens(stats), durationMs: stats.duration_ms },
         });
         if (obj.status === "error") {
           const err = obj.error as { message?: string } | undefined;

@@ -3,6 +3,7 @@ import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCa
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { truncate } from "./cli-provider.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
+import { addTokens, readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /*
@@ -58,21 +59,33 @@ export function plainCommand(command: string) {
   return m?.[2] ?? command;
 }
 
+/** Field by field difference of two token reports (thread totals). */
+function minus(a: Json, b: Json): Json {
+  const out: Json = {};
+  for (const [k, v] of Object.entries(a)) if (typeof v === "number") out[k] = Math.max(0, v - (typeof b[k] === "number" ? (b[k] as number) : 0));
+  return out;
+}
+
 /** Turns Codex `item/*` notifications into Yume events. No network state: testable on its own. */
 export class CodexItemMapper {
   private readonly tools = new Map<string, { title: string; done: boolean }>();
   private readonly streamed = new Set<string>();
   private wroteText = false;
-  private lastOutput = 0;
-  private lastInput: number | undefined;
+  /** Thread totals before this turn's first request, and the latest totals. */
+  private baseline: Json | undefined;
+  private latest: Json | undefined;
+  /** Sum of per request reports, when the totals are missing. */
+  private summed: TurnUsage = {};
 
   constructor(
     private readonly cwd: string,
     private readonly emit: (e: ProviderEvent) => void,
   ) {}
 
+  /** Tokens billed for this turn: every request counts, not only the last one. */
   get usage(): TurnUsage {
-    return this.lastInput === undefined ? {} : { inputTokens: this.lastInput, outputTokens: this.lastOutput };
+    if (this.baseline && this.latest) return readTokens(minus(this.latest, this.baseline));
+    return this.summed;
   }
 
   titleOf(itemId: string) {
@@ -106,8 +119,13 @@ export class CodexItemMapper {
       }
       case "thread/tokenUsage/updated": {
         const last = (p.tokenUsage?.last ?? {}) as Json;
-        if (typeof last.inputTokens === "number") this.lastInput = last.inputTokens;
-        if (typeof last.outputTokens === "number") this.lastOutput += last.outputTokens;
+        const total = p.tokenUsage?.total as Json | undefined;
+        if (total && typeof total.inputTokens === "number") {
+          this.baseline ??= minus(total, last);
+          this.latest = total;
+        } else {
+          this.summed = addTokens(this.summed, readTokens(last));
+        }
         return;
       }
     }

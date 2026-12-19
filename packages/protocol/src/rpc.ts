@@ -14,6 +14,7 @@ import type {
   Settings,
   TerminalSession,
   Thread,
+  UsageReport,
 } from "./entities.ts";
 import type { DaemonEvent } from "./events.ts";
 
@@ -123,6 +124,7 @@ export const rpcParamSchemas = {
   }),
   /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
   "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
+  "usage.models": z.object({ period: z.enum(["7d", "30d", "all"]) }),
   "mcp.list": z.object({}),
   "mcp.add": z.object({ name: z.string().min(1).max(80), transport: mcpTransport, enabled: z.boolean().default(true) }),
   "mcp.update": z.object({ serverId: id, enabled: z.boolean().optional(), name: z.string().min(1).max(80).optional() }),
@@ -171,6 +173,7 @@ export interface RpcResults {
   "settings.get": Settings;
   "settings.update": Settings;
   "usage.list": ProviderUsage[];
+  "usage.models": UsageReport;
   "mcp.list": McpServerInfo[];
   "mcp.add": McpServerInfo;
   "mcp.update": McpServerInfo;

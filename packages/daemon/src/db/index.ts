@@ -95,6 +95,14 @@ export const MIGRATIONS: string[] = [
   UPDATE threads SET effort = 'high', model = substr(model, 1, length(model) - 5) WHERE provider_id = 'antigravity' AND model LIKE '%_-high' AND effort IS NULL;
   UPDATE threads SET effort = 'low', model = substr(model, 1, length(model) - 4) WHERE provider_id = 'antigravity' AND model LIKE '%_-low';
   `,
+  // v5: usage per model, with cache reads and writes. A turn that used several models logs one row
+  // per model; turn_id keeps them counted as one turn.
+  `
+  ALTER TABLE usage_log ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_log ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_log ADD COLUMN turn_id TEXT;
+  CREATE INDEX usage_log_time_idx ON usage_log(created_at);
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {
