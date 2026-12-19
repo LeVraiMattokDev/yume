@@ -12,7 +12,8 @@
  *
  * assets.json: the output of `gh release view <tag> --json assets` (or the assets array alone,
  * as `gh api repos/OWNER/REPO/releases/ID/assets` returns it). Prints the fixed latest.json on
- * stdout and fails, without output, when a URL cannot be matched to a file of the release.
+ * stdout and fails, without output, when a URL cannot be matched to a file of the release, or
+ * when the file a signature names is not the one the URL leads to.
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -38,26 +39,44 @@ export function fixLatestJson(latest, { repository, tag, assets }) {
   return fixed;
 }
 
-/** The release file a platform entry points to. */
+/**
+ * The release file a platform entry points to. When the signature names the file it was made for,
+ * that file must be the one found: a signature for the x64 setup never goes out with the ARM64 one.
+ */
 function assetFor(target, entry, assets) {
   const url = String(entry.url ?? "");
   const signed = signedFile(entry.signature);
   // Windows updates install with the NSIS setup (updaterJsonPreferNsis), never the .sig next to it.
   if (target.startsWith("windows") && !target.endsWith("-msi")) {
     const installers = assets.filter((a) => /-setup\.exe$/i.test(a.name));
-    const nsis = installers.find((a) => a.name === signed) ?? (installers.length === 1 ? installers[0] : undefined);
-    if (!nsis) {
-      const names = installers.map((a) => a.name).join(", ") || "none";
-      throw new Error(`${target}: cannot tell the NSIS installer (signed file: ${signed ?? "unknown"}, setup files: ${names})`);
+    const names = installers.map((a) => a.name).join(", ") || "none";
+    if (signed) {
+      const nsis = matching(installers, signed);
+      if (!nsis) throw new Error(`${target}: the signature is for ${signed}, no setup file of the release matches it (setup files: ${names})`);
+      return nsis.name;
     }
-    return nsis.name;
+    // A signature without a file name: only a single setup file is certain.
+    if (installers.length === 1) return installers[0].name;
+    throw new Error(`${target}: cannot tell the NSIS installer (signed file: unknown, setup files: ${names})`);
   }
   const byUrl = assets.find((a) => url !== "" && (a.apiUrl === url || a.url === url || a.browser_download_url === url));
-  if (byUrl) return byUrl.name;
   const last = decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() ?? "");
-  const byName = assets.find((a) => a.name === last) ?? assets.find((a) => a.name === signed);
-  if (byName) return byName.name;
-  throw new Error(`${target}: ${url || "(no url)"} matches no file of the release`);
+  const found = byUrl ?? assets.find((a) => a.name === last) ?? (signed ? matching(assets, signed) : undefined);
+  if (!found) throw new Error(`${target}: ${url || "(no url)"} matches no file of the release`);
+  if (signed && !sameName(found.name, signed)) throw new Error(`${target}: the signature is for ${signed}, the URL points to ${found.name}`);
+  return found.name;
+}
+
+/** GitHub renames some characters on upload (a space becomes a dot): names compare on letters and digits. */
+const loose = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, ".");
+const sameName = (a, b) => a === b || loose(a) === loose(b);
+
+/** The one asset named like the signed file: exactly, else loosely; none when that is ambiguous. */
+function matching(assets, signed) {
+  const exact = assets.filter((a) => a.name === signed);
+  if (exact.length === 1) return exact[0];
+  const near = assets.filter((a) => loose(a.name) === loose(signed));
+  return near.length === 1 ? near[0] : undefined;
 }
 
 /** File name in the minisign trusted comment ("timestamp:...\tfile:NAME\tversion:..."), if any. */

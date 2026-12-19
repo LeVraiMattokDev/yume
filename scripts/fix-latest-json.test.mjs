@@ -54,7 +54,7 @@ describe("fixLatestJson", () => {
   it("accepts the REST assets list (url is the API address there)", () => {
     const rest = ghAssets.map((a, i) => ({ id: 9001 + i, name: a.name, url: a.apiUrl, browser_download_url: a.url }));
     const latest = draftLatest();
-    latest.platforms = { "linux-x86_64": { signature: signature("yume.AppImage"), url: rest[1].url } };
+    latest.platforms = { "linux-x86_64": { signature: signature(), url: rest[1].url } };
     const fixed = fixLatestJson(latest, { repository: REPO, tag: TAG, assets: rest });
     assert.equal(fixed.platforms["linux-x86_64"].url, PUBLIC);
   });
@@ -63,6 +63,32 @@ describe("fixLatestJson", () => {
     const assets = [...ghAssets, { name: "Yume_0.2.3_arm64-setup.exe", apiUrl: "https://api.github.com/x/9", url: "https://github.com/x/9" }];
     const fixed = fixLatestJson(draftLatest(), { repository: REPO, tag: TAG, assets });
     assert.equal(fixed.platforms["windows-x86_64"].url, PUBLIC);
+  });
+
+  it("refuses a signature for another installer than the one in the release", () => {
+    // Signed for x64, but the release only has the ARM64 setup: never point x64 apps at it.
+    const arm = { name: "Yume_0.2.3_arm64-setup.exe", apiUrl: `https://api.github.com/repos/${REPO}/releases/assets/9010` };
+    const latest = draftLatest();
+    for (const entry of Object.values(latest.platforms)) entry.url = arm.apiUrl;
+    assert.throws(
+      () => fixLatestJson(latest, { repository: REPO, tag: TAG, assets: [ghAssets[0], arm] }),
+      /windows-x86_64: the signature is for Yume_0\.2\.3_x64-setup\.exe, no setup file of the release matches it \(setup files: Yume_0\.2\.3_arm64-setup\.exe\)/,
+    );
+  });
+
+  it("refuses a URL that leads to another file than the signed one", () => {
+    const latest = draftLatest();
+    latest.platforms = { "linux-x86_64": { signature: signature("yume_0.2.3_amd64.AppImage"), url: ghAssets[1].apiUrl } };
+    assert.throws(() => fixLatestJson(latest, { repository: REPO, tag: TAG, assets: ghAssets }), /the signature is for yume_0\.2\.3_amd64\.AppImage, the URL points to Yume_0\.2\.3_x64-setup\.exe/);
+  });
+
+  it("finds the signed file after GitHub renamed it on upload", () => {
+    // A space in the built file name becomes a dot in the release.
+    const latest = draftLatest();
+    for (const entry of Object.values(latest.platforms)) entry.signature = signature("Yume Beta_0.2.3_x64-setup.exe");
+    const assets = [{ name: "Yume.Beta_0.2.3_x64-setup.exe", apiUrl: "a" }, { name: "Yume.Beta_0.2.3_arm64-setup.exe", apiUrl: "b" }];
+    const fixed = fixLatestJson(latest, { repository: REPO, tag: TAG, assets });
+    assert.equal(fixed.platforms["windows-x86_64"].url, `https://github.com/${REPO}/releases/download/${TAG}/Yume.Beta_0.2.3_x64-setup.exe`);
   });
 
   it("encodes file names", () => {
@@ -78,7 +104,7 @@ describe("fixLatestJson", () => {
   });
 
   it("refuses when the installer is missing or ambiguous", () => {
-    assert.throws(() => fixLatestJson(draftLatest(), { repository: REPO, tag: TAG, assets: [ghAssets[0]] }), /cannot tell the NSIS installer/);
+    assert.throws(() => fixLatestJson(draftLatest(), { repository: REPO, tag: TAG, assets: [ghAssets[0]] }), /no setup file of the release matches it \(setup files: none\)/);
     const latest = draftLatest();
     for (const entry of Object.values(latest.platforms)) entry.signature = "bm90IGEgc2lnbmF0dXJl";
     const two = [...ghAssets, { name: "Other_0.2.3_x64-setup.exe" }];
