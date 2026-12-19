@@ -93,6 +93,26 @@ export type MessagePart =
       status: "pending" | "allowed" | "denied" | "expired";
     };
 
+/** Message en file d'attente : envoyé automatiquement quand le tour en cours se termine. */
+export interface QueuedMessage {
+  id: Id;
+  threadId: Id;
+  text: string;
+  attachments: { name: string; mime: string; size: number }[];
+  createdAt: number;
+}
+
+/** Demande d'approbation en attente de réponse (tour en cours). */
+export interface PendingApproval {
+  threadId: Id;
+  turnId: Id;
+  requestId: Id;
+  toolName: string;
+  title: string;
+  input?: unknown;
+  createdAt: number;
+}
+
 export interface Message {
   id: Id;
   threadId: Id;
@@ -194,8 +214,12 @@ export interface DaemonInfo {
   /** Dossier personnel côté daemon : l'UI l'abrège en « ~ » dans les chemins. */
   homeDir: string;
   dataDir: string;
-  /** Point d'entrée du serveur MCP de Yume (même jeton que le WebSocket). */
+  /** Point d'entrée du serveur MCP de Yume sur la machine du daemon (même jeton que le WebSocket). */
   mcpUrl: string;
+  /** Port d'écoute du daemon (recettes de tunnel affichées dans l'UI). */
+  port: number;
+  /** Adresse publique du serveur MCP derrière un tunnel ou un reverse proxy (`--public-url`), sinon null. */
+  publicMcpUrl: string | null;
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,4 +1,4 @@
-import type { Id, Message, MessagePart, Project, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
+import type { Id, Message, MessagePart, Project, QueuedMessage, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
  * Événements normalisés diffusés par le daemon.
@@ -28,7 +28,9 @@ export type GlobalEvent =
   | { type: "project.updated"; project: Project }
   | { type: "project.deleted"; projectId: Id }
   | { type: "thread.deleted"; threadId: Id; projectId: Id }
-  | { type: "mcp.updated"; server: McpServerInfo };
+  | { type: "mcp.updated"; server: McpServerInfo }
+  /** File d'attente d'un thread modifiée (ajout, envoi, retrait). */
+  | { type: "thread.queue"; threadId: Id; queue: QueuedMessage[] };
 
 export type DaemonEvent = ThreadEvent | GlobalEvent;
 
