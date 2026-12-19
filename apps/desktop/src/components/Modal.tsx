@@ -48,7 +48,7 @@ export function Modal({
         className="yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]"
       >
         <header className="flex items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4">
-          <h1 className="min-w-0 flex-1 truncate text-lg font-medium text-ink">{title}</h1>
+          <h1 className="min-w-0 flex-1 truncate font-display text-xl font-medium text-ink">{title}</h1>
           {actions}
           <button type="button" onClick={onClose} className="yume-press rounded-icon p-1.5 text-ink-mute hover:bg-cloud-line hover:text-ink" aria-label={t.common.close}>
             <IconClose />

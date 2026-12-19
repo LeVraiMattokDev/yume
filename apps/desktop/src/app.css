@@ -19,10 +19,17 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   font-weight: 400;
-  line-height: 1.55;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
+}
+
+/* Display face: soft terminals, no wonky letters, optical size follows the size */
+.font-display {
+  font-variation-settings: "SOFT" 100, "WONK" 0;
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
 }
 
 @layer base {
@@ -53,7 +60,7 @@ body {
 .yume-prose {
   color: var(--color-ink);
   font-size: var(--text-base);
-  line-height: 1.65;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 .yume-prose > * + * {
@@ -64,7 +71,8 @@ body {
 .yume-prose h3 {
   font-weight: 600;
   line-height: 1.3;
-  margin-top: 1.2em;
+  letter-spacing: -0.005em;
+  margin-top: 1.3em;
 }
 .yume-prose h1 {
   font-size: var(--text-xl);
@@ -101,7 +109,7 @@ body {
 }
 .yume-prose :not(pre) > code {
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: 0.875em;
   background: var(--color-cloud-line);
   color: var(--color-ink);
   border-radius: var(--radius-icon);
@@ -111,7 +119,7 @@ body {
 .yume-prose pre {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  line-height: 1.6;
+  line-height: 1.65;
   background: var(--color-night);
   color: var(--color-night-ink);
   border-radius: var(--radius-control);

@@ -56,7 +56,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
     const term = new Terminal({
       theme: terminalTheme(),
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace",
-      fontSize: 12.5,
+      fontSize: 13.5,
       lineHeight: 1.25,
       cursorBlink: true,
       scrollback: 5000,

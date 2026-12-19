@@ -183,7 +183,7 @@ function Title({ thread }: { thread: Thread }) {
       className="-mx-1 w-full rounded-chip bg-cloud-line/70 px-1 text-lg font-medium text-ink outline-none"
     />
   ) : (
-    <h1 className="truncate text-lg font-medium text-ink" onDoubleClick={() => setEditing(true)} title={t.thread.renameHint}>
+    <h1 className="truncate text-lg font-semibold tracking-[-0.005em] text-ink" onDoubleClick={() => setEditing(true)} title={t.thread.renameHint}>
       {thread.title}
     </h1>
   );
@@ -218,7 +218,7 @@ function ToolbarButton({
     >
       {children}
       {badge !== undefined && !active && (
-        <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.625rem] font-semibold text-ink">{badge}</span>
+        <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-ink">{badge}</span>
       )}
     </button>
   );

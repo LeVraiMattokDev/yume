@@ -15,7 +15,7 @@ export function WhatsNew() {
           const notes = t.whatsNew.notes[version];
           return (
             <section key={version} className="space-y-3">
-              <h2 className="text-sm font-semibold text-ink">{t.whatsNew.version(version)}</h2>
+              <h2 className="font-display text-lg font-medium text-ink">{t.whatsNew.version(version)}</h2>
               <NoteList title={t.whatsNew.added} items={notes.added} />
               {notes.fixed.length > 0 && <NoteList title={t.whatsNew.fixed} items={notes.fixed} />}
             </section>

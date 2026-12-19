@@ -17,7 +17,7 @@ export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
   return (
     <section className="flex h-full flex-col items-center justify-center px-6 pb-[8vh]">
       <Moon size={112} floating />
-      <h1 className="mt-6 text-center text-2xl font-light text-white">{t.welcome.prompt}</h1>
+      <h1 className="mt-6 text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
       <TargetPicker />
       <div className="mt-7 w-full max-w-[680px]">
         <Composer selection={draft} mode={draft.mode} effort={draft.effort} workspace={draft.workspace} running={false} pickerOpen={pickerOpen} autoFocus />

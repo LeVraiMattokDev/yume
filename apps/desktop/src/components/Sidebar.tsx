@@ -118,7 +118,7 @@ export function Sidebar() {
     <aside className="flex h-full min-h-0 flex-col text-white">
       <header className="flex items-center gap-2.5 px-5 pt-5 pb-4">
         <Moon size={30} />
-        <span className="text-[1.0625rem] font-medium tracking-[0.01em]">Yume</span>
+        <span className="font-display text-xl font-medium">Yume</span>
         <span className="text-sm text-white/45" lang="ja">
           夢
         </span>
@@ -208,7 +208,7 @@ export function Sidebar() {
         >
           <IconPlug width={18} height={18} />
           {mcpCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-cloud px-1 text-[0.625rem] font-semibold text-sky-ink">{mcpCount}</span>
+            <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-cloud px-1 text-[0.6875rem] font-semibold text-sky-ink">{mcpCount}</span>
           )}
         </button>
         <FooterButton label={t.sidebar.settings} onClick={() => openScreen("settings")}>
