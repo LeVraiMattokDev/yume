@@ -3,6 +3,7 @@ import type {
   McpServerConfig,
   ModelOption,
   ProviderAvailability,
+  ProviderQuota,
   ProviderCapabilities,
   ProviderId,
   ToolCategory,
@@ -32,6 +33,10 @@ export type ProviderEvent =
     }
   | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; diff?: string }
   | { type: "usage"; usage: TurnUsage }
+  /** Subscription limits reported by the CLI during the turn (Claude Code `rate_limit_event`). */
+  | { type: "quota"; quota: ProviderQuota }
+  /** Models the agent offers, announced when the session opens (ACP `session/new`). */
+  | { type: "models"; models: ModelOption[] }
   /** Raw unstructured output (stderr, non-JSON lines): logged and visible in terminal mode. */
   | { type: "raw"; data: string }
   | { type: "error"; message: string };

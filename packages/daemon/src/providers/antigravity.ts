@@ -1,6 +1,7 @@
 import type { ModelOption } from "@yume/protocol";
 import { CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
+import { withVersion } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
@@ -89,7 +90,7 @@ export function parseAgyModels(out: string): ModelOption[] {
   for (const line of out.split(/\r?\n/)) {
     const [id, label] = line.split("\t");
     if (!id || label === undefined || /\s/.test(id.trim())) continue;
-    models.push({ id: id.trim(), label: label.trim() || id.trim() });
+    models.push({ id: id.trim(), label: withVersion(id.trim(), label.trim() || id.trim()) });
   }
   return models;
 }

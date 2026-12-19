@@ -254,7 +254,8 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
           available: p.availability.state === "ready",
           availability: p.availability,
           defaultModel: p.defaultModel,
-          models: p.models.map((m) => ({ id: m.id || null, label: m.label, hint: m.hint })),
+          enabled: p.enabled,
+          models: p.models.map((m) => ({ id: m.id || null, label: m.label, hint: m.hint, resolved: m.resolved })),
           capabilities: p.capabilities,
         })),
       });
@@ -305,12 +306,13 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "create_thread",
     {
       description:
-        "Creates a thread in a project and, if message is given, starts the first turn right away. " +
+        "Creates a thread in a project (or without one: omit projectId, it then runs in the scratch folder, the home folder by default) " +
+        "and, if message is given, starts the first turn right away. " +
         "workspace=worktree isolates the work in a git worktree (new branch yume/...). " +
         "When called from a Yume thread, the new thread becomes its sub-thread.",
       inputSchema: z.object({
-        projectId: z.string(),
-        providerId: z.string().default("claude-code").describe("See list_providers"),
+        projectId: z.string().optional().describe("Omit for a thread without a project"),
+        providerId: z.string().optional().describe("See list_providers; the default provider of the settings otherwise"),
         model: z.string().optional().describe("Model id (from list_providers); the agent's default otherwise"),
         title: z.string().max(200).optional(),
         mode: z.enum(EXECUTION_MODES as unknown as [string, ...string[]]).optional(),

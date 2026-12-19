@@ -19,7 +19,9 @@ import { gitDiff, gitStatus } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
+import type { SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
+import type { UsageService } from "./usage.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
 export interface ServerDeps {
@@ -32,6 +34,8 @@ export interface ServerDeps {
   terminals: TerminalManager;
   mcp: McpManager;
   bus: EventBus;
+  settings: SettingsService;
+  usage: UsageService;
 }
 
 type Handlers = {
@@ -47,7 +51,7 @@ interface Session {
 const AUTH_TIMEOUT_MS = 5000;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, terminals, mcp, bus, info } = deps;
+  const { config, store, providers, turns, threads, terminals, mcp, bus, info, settings, usage } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -154,6 +158,14 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       terminals.close(p.terminalId);
       return { ok: true };
     },
+    "settings.get": () => settings.get(),
+    "settings.update": (p) => {
+      const next = settings.update(p);
+      // The scratch project follows its folder.
+      if (p.scratchDir !== undefined && store.getScratchProject()) threads.scratchProject();
+      return next;
+    },
+    "usage.list": (p) => usage.list(p),
     "mcp.list": () => mcp.list(),
     "mcp.add": (p) => mcp.add({ name: p.name, transport: p.transport, enabled: p.enabled }),
     "mcp.update": (p) => mcp.update(p.serverId, { enabled: p.enabled, name: p.name }),

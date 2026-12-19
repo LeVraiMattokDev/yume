@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { DaemonEvent, Message, MessagePart, PendingApproval, QueuedMessage, SendDelivery, SendResult, Thread, TurnUsage } from "@yume/protocol";
+import type { DaemonEvent, Message, MessagePart, ModelOption, PendingApproval, ProviderQuota, QueuedMessage, SendDelivery, SendResult, Thread, TurnUsage } from "@yume/protocol";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { newId, type Store } from "./store.ts";
@@ -30,6 +30,12 @@ export interface AttachmentInput {
 }
 
 export interface TurnRunnerOptions {
+  /** Learns model names and subscription limits reported by the CLIs during turns. */
+  learn?: {
+    resolution: (providerId: string, alias: string, full: string) => void;
+    models: (providerId: string, models: ModelOption[]) => void;
+    quota: (providerId: string, quota: ProviderQuota) => void;
+  };
   /** Daemon data folder (attachments under `attachments/<thread>/`). */
   dataDir: string;
   /** Access to Yume's MCP server for a given thread (null if disabled). */
@@ -297,6 +303,14 @@ export class TurnRunner {
           if (e.sessionId !== current.providerSessionId) {
             current = this.store.updateThread(threadId, { providerSessionId: e.sessionId });
           }
+          // The CLI says which model really runs: alias ("opus") or default ("") → exact version.
+          if (e.model && e.model !== (thread.model ?? "")) this.opts.learn?.resolution(thread.providerId, thread.model ?? "", e.model);
+          return;
+        case "models":
+          this.opts.learn?.models(thread.providerId, e.models);
+          return;
+        case "quota":
+          this.opts.learn?.quota(thread.providerId, e.quota);
           return;
         case "usage":
           usage = { ...usage, ...stripUndefined(e.usage) };
@@ -353,6 +367,7 @@ export class TurnRunner {
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };
+          this.store.logUsage(thread.providerId, thread.model, final);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now() });
           this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final });
           this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
@@ -360,6 +375,7 @@ export class TurnRunner {
         (err: unknown) => {
           const message = err instanceof Error ? err.message : String(err);
           drainAfter = turn.steered;
+          if (usage) this.store.logUsage(thread.providerId, thread.model, usage);
           assembler.finish("error");
           this.store.saveMessage(assembler.message);
           this.bus.publish({ type: "turn.failed", threadId, turnId, error: message, at: Date.now() });
