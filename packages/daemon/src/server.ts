@@ -15,7 +15,11 @@ import {
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
+import { gitDiff, gitStatus } from "./git.ts";
+import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
+import type { TerminalManager } from "./terminal.ts";
+import type { ThreadService } from "./threads.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
 export interface ServerDeps {
@@ -24,6 +28,8 @@ export interface ServerDeps {
   store: Store;
   providers: ProviderRegistry;
   turns: TurnRunner;
+  threads: ThreadService;
+  terminals: TerminalManager;
   mcp: McpManager;
   bus: EventBus;
 }
@@ -41,7 +47,13 @@ interface Session {
 const AUTH_TIMEOUT_MS = 5000;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, mcp, bus, info } = deps;
+  const { config, store, providers, turns, threads, terminals, mcp, bus, info } = deps;
+
+  const requireThread = (threadId: string) => {
+    const thread = store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread introuvable");
+    return thread;
+  };
 
   const handlers: Handlers = {
     "daemon.info": () => info,
@@ -53,38 +65,48 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return project;
     },
     "projects.delete": (p) => {
-      for (const t of store.listThreads(p.projectId)) turns.interrupt(t.id);
+      for (const t of store.listThreads({ projectId: p.projectId, includeArchived: true })) {
+        turns.interrupt(t.id);
+        terminals.closeThread(t.id);
+      }
       store.deleteProject(p.projectId);
       bus.publish({ type: "project.deleted", projectId: p.projectId });
       return { ok: true };
     },
-    "threads.list": (p) => store.listThreads(p.projectId),
-    "threads.create": (p) => {
-      if (!store.getProject(p.projectId)) throw new RpcError("not_found", "Projet introuvable");
-      if (!providers.get(p.providerId)) throw new RpcError("bad_request", `Provider inconnu : ${p.providerId}`);
-      const thread = store.createThread({ projectId: p.projectId, providerId: p.providerId, model: p.model ?? null, title: p.title });
-      bus.publish({ type: "thread.updated", thread });
-      return thread;
-    },
+    "threads.list": (p) => store.listThreads({ projectId: p.projectId, includeArchived: p.includeArchived }),
+    "threads.create": (p) =>
+      threads.create({
+        projectId: p.projectId,
+        providerId: p.providerId,
+        model: p.model,
+        title: p.title,
+        mode: p.mode,
+        workspace: p.workspace,
+        parentThreadId: p.parentThreadId,
+      }),
     "threads.update": (p) => {
-      const existing = store.getThread(p.threadId);
-      if (!existing) throw new RpcError("not_found", "Thread introuvable");
+      const existing = requireThread(p.threadId);
       const providerChanged = p.providerId !== undefined && p.providerId !== existing.providerId;
       if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Tour en cours");
+      if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Provider inconnu : ${p.providerId}`);
       const thread = store.updateThread(p.threadId, {
         ...(p.title !== undefined ? { title: p.title } : {}),
         ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
         ...(p.model !== undefined ? { model: p.model } : {}),
+        ...(p.mode !== undefined ? { mode: p.mode } : {}),
+        ...(p.archived !== undefined ? { archivedAt: p.archived ? Date.now() : null } : {}),
         // Changer de provider démarre une nouvelle session côté CLI.
         ...(providerChanged ? { providerSessionId: null } : {}),
       });
       bus.publish({ type: "thread.updated", thread });
       return thread;
     },
-    "threads.delete": (p) => {
-      const thread = store.getThread(p.threadId);
-      if (!thread) throw new RpcError("not_found", "Thread introuvable");
+    "threads.settle": (p) => threads.settle(p.threadId, p.removeWorktree),
+    "threads.delete": async (p) => {
+      const thread = requireThread(p.threadId);
       turns.interrupt(p.threadId);
+      await turns.waitForIdle(p.threadId);
+      terminals.closeThread(p.threadId);
       store.deleteThread(p.threadId);
       bus.publish({ type: "thread.deleted", threadId: p.threadId, projectId: thread.projectId });
       return { ok: true };
@@ -98,10 +120,38 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": (p) => turns.send(p.threadId, p.text),
+    "threads.send": (p) => turns.send(p.threadId, p.text, p.attachments),
     "threads.interrupt": (p) => ({ ok: turns.interrupt(p.threadId) }),
+    "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision) }),
+    "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
+    "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
+    "terminal.open": async (p) => {
+      const thread = requireThread(p.threadId);
+      try {
+        return await terminals.open(thread.id, thread.cwd, p.cols, p.rows);
+      } catch (err) {
+        throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
+      }
+    },
+    "terminal.input": (p) => {
+      try {
+        terminals.write(p.terminalId, p.data);
+      } catch (err) {
+        throw new RpcError("not_found", err instanceof Error ? err.message : String(err));
+      }
+      return { ok: true };
+    },
+    "terminal.resize": (p) => {
+      terminals.resize(p.terminalId, p.cols, p.rows);
+      return { ok: true };
+    },
+    "terminal.close": (p) => {
+      terminals.close(p.terminalId);
+      return { ok: true };
+    },
     "mcp.list": () => mcp.list(),
     "mcp.add": (p) => mcp.add({ name: p.name, transport: p.transport, enabled: p.enabled }),
+    "mcp.update": (p) => mcp.update(p.serverId, { enabled: p.enabled, name: p.name }),
     "mcp.remove": async (p) => {
       await mcp.remove(p.serverId);
       return { ok: true };
@@ -114,15 +164,34 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   const sessions = new Set<Session>();
 
   const http = createServer((req, res) => {
-    if (req.url === "/health") {
-      res.writeHead(200, { "content-type": "application/json" });
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (path === "/health") {
+      res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
       res.end(JSON.stringify({ name: "yume-daemon", version: info.version, protocol: PROTOCOL_VERSION }));
+      return;
+    }
+    if (path === "/mcp") {
+      // Serveur MCP de Yume : même jeton que le WebSocket, en Bearer. Pas d'accès depuis une page web tierce.
+      const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
+      if (!tokenMatches(bearer, config.token)) {
+        res.writeHead(401, { "content-type": "application/json", "www-authenticate": "Bearer" }).end('{"error":"unauthorized"}');
+        return;
+      }
+      if (req.headers.origin && !originAllowed(req, config)) {
+        res.writeHead(403).end();
+        return;
+      }
+      handleYumeMcpRequest({ store, providers, turns, threads, version: info.version }, req, res).catch((err: unknown) => {
+        console.error("[mcp] requête /mcp", err);
+        if (!res.headersSent) res.writeHead(500).end();
+      });
       return;
     }
     res.writeHead(404).end();
   });
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+  // Les pièces jointes passent en base64 dans `threads.send` (jusqu'à 10 fichiers).
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -228,6 +297,9 @@ function threadScope(event: DaemonEvent): string | null {
     case "turn.completed":
     case "turn.failed":
     case "terminal.output":
+    case "terminal.data":
+    case "terminal.exit":
+    case "git.changed":
       return event.threadId;
     default:
       return null;

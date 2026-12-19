@@ -19,6 +19,8 @@ export interface DaemonConfig {
   processMode: "pipe" | "pty";
   /** Active le provider de démonstration « Rêve » (sans appel réseau). */
   enableMock: boolean;
+  /** N'injecte pas le serveur MCP de Yume dans les agents (YUME_NO_AGENT_MCP=1). */
+  disableYumeMcp: boolean;
 }
 
 /** Fichier lu par l'app desktop (Tauri) et par le serveur Vite en dev pour se connecter au daemon local. */
@@ -73,10 +75,11 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
       "http://127.0.0.1:1420",
       ...extraOrigins,
     ],
-    hostname: hostname(),
+    hostname: env.YUME_HOSTNAME || hostname(),
     platform: platform(),
     processMode: values.pty || env.YUME_PROCESS_MODE === "pty" ? "pty" : "pipe",
     enableMock: (values.mock as boolean | undefined) ?? env.YUME_ENABLE_MOCK !== "0",
+    disableYumeMcp: env.YUME_NO_AGENT_MCP === "1",
   };
 }
 

@@ -11,8 +11,8 @@ interface Connection {
 
 /**
  * Client MCP natif du daemon (SDK officiel). Les serveurs déclarés dans Yume sont connectés par le daemon
- * lui-même : l'UI peut lister leurs outils et les appeler, et ils pourront être injectés dans chaque provider
- * (ex. `--mcp-config` de Claude Code, `mcp_servers` de Codex) lors d'une prochaine étape.
+ * lui-même : l'UI peut lister leurs outils et les tester. Les serveurs activés sont aussi injectés dans chaque
+ * agent qui le permet (`--mcp-config` de Claude Code, `mcp_servers` de Codex, réglages de Gemini CLI).
  */
 export class McpManager {
   private readonly connections = new Map<string, Connection>();
@@ -38,6 +38,23 @@ export class McpManager {
     await this.disconnect(id);
     this.store.removeMcpServer(id);
     this.states.delete(id);
+  }
+
+  /** Active/désactive ou renomme un serveur. Désactivé : déconnecté et plus injecté dans les agents. */
+  async update(id: string, patch: { enabled?: boolean; name?: string }): Promise<McpServerInfo> {
+    const before = this.store.listMcpServers().find((s) => s.id === id);
+    if (!before) throw new Error("Serveur MCP introuvable");
+    this.store.updateMcpServer(id, patch);
+    const config = this.store.listMcpServers().find((s) => s.id === id)!;
+    if (patch.enabled === false) {
+      await this.disconnect(id);
+      this.setState(config, { status: "disconnected" });
+    } else if (patch.enabled === true && !before.enabled) {
+      return this.connect(id);
+    } else {
+      this.setState(config, this.states.get(id) ?? { status: "disconnected" });
+    }
+    return this.info(config);
   }
 
   /** Connecte tous les serveurs activés au démarrage, sans bloquer. */

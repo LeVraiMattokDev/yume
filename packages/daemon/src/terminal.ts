@@ -1,0 +1,211 @@
+import { spawn as spawnRaw, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import type { TerminalSession } from "@yume/protocol";
+import { childEnv, killTree } from "./providers/process.ts";
+import { newId } from "./store.ts";
+import type { EventBus } from "./turns.ts";
+
+const BACKLOG_MAX = 256 * 1024;
+
+interface Backend {
+  write(data: string): void;
+  resize(cols: number, rows: number): void;
+  kill(): void;
+}
+
+interface Live {
+  session: Omit<TerminalSession, "backlog">;
+  backlog: string;
+  backend: Backend;
+}
+
+type PtyModule = typeof import("node-pty");
+
+/** Shell par défaut de la machine du daemon. */
+export function defaultShell(): { file: string; args: string[] } {
+  if (process.env.YUME_SHELL) return { file: process.env.YUME_SHELL, args: [] };
+  if (process.platform === "win32") {
+    const pwsh = ["pwsh.exe", "powershell.exe"].find((s) => s === "powershell.exe" || hasOnPath(s));
+    return { file: pwsh ?? process.env.COMSPEC ?? "cmd.exe", args: pwsh ? ["-NoLogo"] : [] };
+  }
+  const shell = process.env.SHELL && existsSync(process.env.SHELL) ? process.env.SHELL : existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
+  return { file: shell, args: [] };
+}
+
+function hasOnPath(cmd: string) {
+  return (process.env.PATH ?? "").split(";").some((d) => d && existsSync(`${d}\\${cmd}`));
+}
+
+/**
+ * Terminaux intégrés : un shell par thread, lancé dans son dossier de travail (racine ou worktree).
+ * node-pty quand il est disponible (vrai TTY, TUI, couleurs) ; sinon repli « pipe » (stdin/stdout simples).
+ * La sortie est diffusée par événements `terminal.data` et gardée en mémoire pour réafficher le terminal.
+ */
+export class TerminalManager {
+  private readonly terminals = new Map<string, Live>();
+  private pty: PtyModule | null | undefined;
+
+  constructor(
+    private readonly bus: EventBus,
+    private readonly opts: { disablePty?: boolean } = {},
+  ) {}
+
+  private async loadPty(): Promise<PtyModule | null> {
+    if (this.pty !== undefined) return this.pty;
+    if (this.opts.disablePty) return (this.pty = null);
+    try {
+      const mod = (await import("node-pty")) as PtyModule & { default?: PtyModule };
+      this.pty = typeof mod.spawn === "function" ? mod : (mod.default ?? null);
+    } catch {
+      this.pty = null;
+    }
+    return this.pty;
+  }
+
+  get(terminalId: string) {
+    return this.terminals.get(terminalId);
+  }
+
+  /** Ouvre le terminal du thread, ou renvoie celui déjà ouvert (avec son historique). */
+  async open(threadId: string, cwd: string, cols: number, rows: number): Promise<TerminalSession> {
+    for (const t of this.terminals.values()) {
+      if (t.session.threadId === threadId) {
+        t.backend.resize(cols, rows);
+        return { ...t.session, backlog: t.backlog };
+      }
+    }
+    if (!existsSync(cwd)) throw new Error(`Dossier introuvable : ${cwd}`);
+    const terminalId = newId("term");
+    const shell = defaultShell();
+    const env = childEnv({ TERM: "xterm-256color", COLORTERM: "truecolor", YUME_THREAD_ID: threadId });
+    // Le terminal est fait pour la couleur : on retire les désactivations imposées aux agents.
+    delete env.NO_COLOR;
+    delete env.FORCE_COLOR;
+
+    let live!: Live;
+    const onData = (data: string) => {
+      live.backlog = (live.backlog + data).slice(-BACKLOG_MAX);
+      this.bus.publish({ type: "terminal.data", threadId, terminalId, data });
+    };
+    const onExit = (exitCode: number | null) => {
+      if (!this.terminals.delete(terminalId)) return;
+      this.bus.publish({ type: "terminal.exit", threadId, terminalId, exitCode });
+    };
+
+    const pty = await this.loadPty();
+    let backend: Backend;
+    let kind: TerminalSession["backend"];
+    if (pty) {
+      const term = pty.spawn(shell.file, shell.args, { name: "xterm-256color", cols, rows, cwd, env: env as Record<string, string> });
+      term.onData(onData);
+      term.onExit(({ exitCode }) => onExit(exitCode));
+      backend = {
+        write: (d) => term.write(d),
+        resize: (c, r) => {
+          try {
+            term.resize(c, r);
+          } catch {
+            // terminal déjà fermé
+          }
+        },
+        kill: () => {
+          killTree(term.pid, "SIGKILL");
+          try {
+            term.kill();
+          } catch {
+            // déjà terminé
+          }
+        },
+      };
+      kind = "pty";
+    } else {
+      backend = this.spawnPipe(shell, cwd, env, onData, onExit);
+      kind = "pipe";
+    }
+
+    live = { session: { terminalId, threadId, cwd, backend: kind, shell: shell.file }, backlog: "", backend };
+    this.terminals.set(terminalId, live);
+    if (kind === "pipe") onData("\x1b[2m(terminal simplifié : node-pty indisponible, pas de programmes plein écran)\x1b[0m\r\n");
+    return { ...live.session, backlog: live.backlog };
+  }
+
+  private spawnPipe(
+    shell: { file: string; args: string[] },
+    cwd: string,
+    env: NodeJS.ProcessEnv,
+    onData: (d: string) => void,
+    onExit: (code: number | null) => void,
+  ): Backend {
+    const args = process.platform === "win32" ? shell.args : [...shell.args, "-i"];
+    const child: ChildProcess = spawnRaw(shell.file, args, {
+      cwd,
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      detached: process.platform !== "win32",
+    });
+    // Sans TTY, les fins de ligne sont des \n nus : xterm.js attend \r\n.
+    const forward = (d: Buffer) => onData(d.toString("utf8").replace(/\r?\n/g, "\r\n"));
+    child.stdout?.on("data", forward);
+    child.stderr?.on("data", forward);
+    child.on("error", (e) => {
+      onData(`\r\n[shell] ${e.message}\r\n`);
+      onExit(null);
+    });
+    child.on("close", (code) => onExit(code));
+    let line = "";
+    return {
+      // Écho local minimal et édition de ligne (pas de TTY pour le faire à notre place).
+      write: (d) => {
+        for (const ch of d) {
+          if (ch === "\r") {
+            onData("\r\n");
+            child.stdin?.write(line + "\n");
+            line = "";
+          } else if (ch === "\x7f" || ch === "\b") {
+            if (line) {
+              line = line.slice(0, -1);
+              onData("\b \b");
+            }
+          } else if (ch === "\x03") {
+            line = "";
+            onData("^C\r\n");
+            // Interrompt les commandes lancées par le shell, pas le shell lui-même.
+            if (child.pid && process.platform !== "win32") spawnRaw("pkill", ["-INT", "-P", String(child.pid)], { stdio: "ignore" }).on("error", () => {});
+          } else if (ch >= " " || ch === "\t") {
+            line += ch;
+            onData(ch);
+          }
+        }
+      },
+      resize: () => {},
+      kill: () => killTree(child.pid, "SIGKILL"),
+    };
+  }
+
+  write(terminalId: string, data: string) {
+    const t = this.terminals.get(terminalId);
+    if (!t) throw new Error("Terminal fermé");
+    t.backend.write(data);
+  }
+
+  resize(terminalId: string, cols: number, rows: number) {
+    this.terminals.get(terminalId)?.backend.resize(cols, rows);
+  }
+
+  close(terminalId: string) {
+    const t = this.terminals.get(terminalId);
+    if (!t) return;
+    t.backend.kill();
+    this.terminals.delete(terminalId);
+    this.bus.publish({ type: "terminal.exit", threadId: t.session.threadId, terminalId, exitCode: null });
+  }
+
+  closeThread(threadId: string) {
+    for (const [id, t] of this.terminals) if (t.session.threadId === threadId) this.close(id);
+  }
+
+  closeAll() {
+    for (const id of [...this.terminals.keys()]) this.close(id);
+  }
+}

@@ -2,10 +2,14 @@
 import type { DaemonInfo } from "@yume/protocol";
 import { loadConfig, writeConnectionFile } from "./config.ts";
 import { openDb } from "./db/index.ts";
+import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
+import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
 import { createRegistry } from "./providers/registry.ts";
 import { startServer } from "./server.ts";
 import { Store } from "./store.ts";
+import { TerminalManager } from "./terminal.ts";
+import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 
 const VERSION = "0.1.0";
@@ -16,7 +20,22 @@ async function main() {
   const store = new Store(db);
   const bus = new EventBus();
   const providers = createRegistry({ processMode: config.processMode, enableMock: config.enableMock });
-  const turns = new TurnRunner(store, providers, bus);
+  const connectHost = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
+  const mcpUrl = `http://${connectHost.includes(":") ? `[${connectHost}]` : connectHost}:${config.port}/mcp`;
+  const turns = new TurnRunner(store, providers, bus, {
+    dataDir: config.dataDir,
+    // Les agents tournent sur la machine du daemon : ils joignent le serveur MCP de Yume en local.
+    yumeMcp: config.disableYumeMcp
+      ? undefined
+      : (threadId) => ({
+          url: mcpUrl,
+          token: config.token,
+          approvalTool: `mcp__yume__${APPROVAL_TOOL}`,
+          headers: { Authorization: `Bearer ${config.token}`, [THREAD_HEADER]: threadId },
+        }),
+  });
+  const terminals = new TerminalManager(bus);
+  const threads = new ThreadService({ store, providers, turns, terminals, bus, dataDir: config.dataDir });
   const mcp = new McpManager(store, bus, VERSION);
 
   const info: DaemonInfo = {
@@ -25,14 +44,16 @@ async function main() {
     mode: config.mode,
     platform: config.platform,
     hostname: config.hostname,
+    homeDir: homedir(),
     dataDir: config.dataDir,
+    mcpUrl,
   };
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN) {
     console.warn("[yume] Mode distant : place le daemon derrière TLS (Caddy, Tailscale…) ; le jeton est dans", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, mcp, bus });
+  const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
 
@@ -44,6 +65,7 @@ async function main() {
     if (closing) return;
     closing = true;
     turns.interruptAll();
+    terminals.closeAll();
     await mcp.closeAll();
     server.close();
     sqlite.close();
