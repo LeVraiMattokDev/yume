@@ -169,7 +169,8 @@ describe("daemon WebSocket", () => {
     const threads = await c.call<{ title: string; status: string }[]>("threads.list", { projectId: project.id });
     expect(threads[0]).toMatchObject({ title: "Add a night mode", status: "idle" });
     c.ws.close();
-  });
+    // Detecting the five agent CLIs, then a full demo turn: about 5 s on a busy machine.
+  }, 20_000);
 
   it("waits for user approval in approval mode and stores attachments", async () => {
     const c = connect();
