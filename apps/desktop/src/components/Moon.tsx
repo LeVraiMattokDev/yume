@@ -1,8 +1,8 @@
 import { cx } from "@yume/ui";
 
 /**
- * Le logo : la lune peinte sur son morceau de ciel, découpée en disque.
- * `floating` ajoute l'ombre encre au sol, comme les objets en suspension des affiches.
+ * The logo: the painted moon on its disc of blue sky. Identical in every theme.
+ * `floating` adds the ink shadow underneath, like the floating objects of the posters.
  */
 export function Moon({ size = 32, floating = false, className }: { size?: number; floating?: boolean; className?: string }) {
   const img = (
@@ -13,17 +13,8 @@ export function Moon({ size = 32, floating = false, className }: { size?: number
       height={size}
       draggable={false}
       className={cx("block rounded-full select-none", floating && "yume-float")}
-      style={{
-        width: size,
-        height: size,
-        ...(floating
-          ? {
-              // Le fond bleu du logo se fond dans le ciel : seule la lune reste.
-              maskImage: "radial-gradient(circle closest-side, #000 62%, transparent 78%)",
-              WebkitMaskImage: "radial-gradient(circle closest-side, #000 62%, transparent 78%)",
-            }
-          : { boxShadow: "0 0 0 1px rgb(255 255 255 / 0.22)" }),
-      }}
+      // The logo always keeps its original blue disc, whatever the sky: never masked or recolored.
+      style={{ width: size, height: size, boxShadow: floating ? "0 0 0 1.5px rgb(255 255 255 / 0.28)" : "0 0 0 1px rgb(255 255 255 / 0.22)" }}
     />
   );
   if (!floating) return <span className={className}>{img}</span>;

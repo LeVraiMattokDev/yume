@@ -1,10 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { McpManager } from "../src/mcp/manager.ts";
@@ -12,11 +14,15 @@ import { createRegistry } from "../src/providers/registry.ts";
 import { runProcess } from "../src/providers/process.ts";
 import { startServer } from "../src/server.ts";
 import { Store } from "../src/store.ts";
+import { TerminalManager } from "../src/terminal.ts";
+import { ThreadService } from "../src/threads.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
 
 let server: Server;
 let dir: string;
 let url: string;
+let mcpUrl: string;
+let repo: string;
 const TOKEN = "t".repeat(43);
 
 beforeAll(async () => {
@@ -26,12 +32,36 @@ beforeAll(async () => {
   const store = new Store(db);
   const bus = new EventBus();
   const providers = createRegistry({ processMode: "pipe", enableMock: true });
-  const turns = new TurnRunner(store, providers, bus);
+  const turns = new TurnRunner(store, providers, bus, { dataDir: dir });
+  const terminals = new TerminalManager(bus);
+  const threads = new ThreadService({ store, providers, turns, terminals, bus, dataDir: dir });
   const mcp = new McpManager(store, bus, "test");
-  const info = { name: "yume-daemon" as const, version: "test", mode: "local" as const, platform: "linux", hostname: "test", dataDir: dir };
-  server = await startServer({ config, info, store, providers, turns, mcp, bus });
+  const info = {
+    name: "yume-daemon" as const,
+    version: "test",
+    mode: "local" as const,
+    platform: "linux",
+    hostname: "test",
+    homeDir: dir,
+    dataDir: dir,
+    mcpUrl: "",
+    port: 0,
+    publicMcpUrl: null,
+  };
+  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus });
   const addr = server.address();
-  url = `ws://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/ws`;
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+  url = `ws://127.0.0.1:${port}/ws`;
+  mcpUrl = `http://127.0.0.1:${port}/mcp`;
+
+  // Small git repo for worktrees and the Git panel.
+  repo = join(dir, "repo");
+  mkdirSync(repo);
+  const g = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+  g("init", "-q", "-b", "main");
+  writeFileSync(join(repo, "a.txt"), "one\ntwo\n");
+  g("add", ".");
+  g("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
 });
 
 afterAll(() => {
@@ -64,22 +94,24 @@ function connect(token = TOKEN) {
 }
 
 describe("daemon WebSocket", () => {
-  it("refuse un mauvais jeton", async () => {
+  it("rejects a bad token", async () => {
     const c = connect("mauvais");
     await expect(c.ready).rejects.toThrow("closed 4401");
   });
 
-  it("joue un tour complet avec le provider démo et persiste le résultat", async () => {
+  it("plays a full turn with the demo provider and persists the result", async () => {
     const c = connect();
     await c.ready;
     const providers = await c.call<{ id: string; availability: { state: string } }[]>("providers.list");
     expect(providers.find((p) => p.id === "mock")?.availability.state).toBe("ready");
-    expect(providers.find((p) => p.id === "gemini")?.availability.state).toBe("planned");
+    for (const id of ["claude-code", "codex", "gemini", "cursor", "antigravity"]) {
+      expect(providers.find((p) => p.id === id)?.availability.state).toMatch(/ready|missing/);
+    }
 
     const project = await c.call<{ id: string }>("projects.create", { name: "Yume", path: dir });
-    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "nuage" });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
     await c.call("threads.subscribe", { threadId: thread.id });
-    await c.call("threads.send", { threadId: thread.id, text: "Ajoute un mode nuit" });
+    await c.call("threads.send", { threadId: thread.id, text: "Add a night mode" });
 
     await waitFor(() => c.events.some((e) => e.type === "turn.completed"), 10_000);
 
@@ -88,29 +120,261 @@ describe("daemon WebSocket", () => {
     const stored = await c.call<Message[]>("threads.messages", { threadId: thread.id });
     expect(stored).toHaveLength(2);
     expect(stored[1]!.state).toBe("complete");
-    expect(stored[1]!.parts.filter((p) => p.kind === "tool")).toHaveLength(2);
-    // Ce que l'UI reconstruit à partir du flux est identique à ce qui est persisté.
+    const tools = stored[1]!.parts.filter((p) => p.kind === "tool");
+    expect(tools.map((t) => t.category)).toEqual(["read", "command", "edit"]);
+    expect(tools[2]!.diff).toContain("+bus.publish");
+    // What the UI rebuilds from the stream matches what is persisted.
     expect(live.map((m) => m.parts)).toEqual(stored.map((m) => m.parts));
 
     const threads = await c.call<{ title: string; status: string }[]>("threads.list", { projectId: project.id });
-    expect(threads[0]).toMatchObject({ title: "Ajoute un mode nuit", status: "idle" });
+    expect(threads[0]).toMatchObject({ title: "Add a night mode", status: "idle" });
+    c.ws.close();
+  });
+
+  it("waits for user approval in approval mode and stores attachments", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Approval", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", {
+      projectId: project.id,
+      providerId: "mock",
+      model: "cloud",
+      mode: "approval-required",
+    });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    const attachment = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("goodbye").toString("base64") };
+    await c.call("threads.send", { threadId: thread.id, text: "Make the change", attachments: [attachment] });
+
+    await waitFor(() => c.events.some((e) => e.type === "message.part" && e.part.kind === "approval" && e.part.status === "pending"), 5000);
+    const pending = c.events.find((e) => e.type === "message.part" && e.part.kind === "approval");
+    const requestId = pending?.type === "message.part" && pending.part.kind === "approval" ? pending.part.requestId : "";
+    expect(await c.call<{ ok: boolean }>("approvals.respond", { threadId: thread.id, requestId, decision: "deny" })).toEqual({ ok: true });
+    await waitFor(() => c.events.some((e) => e.type === "turn.completed"), 10_000);
+
+    const stored = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const att = stored[0]!.parts.find((p) => p.kind === "attachment");
+    expect(att).toMatchObject({ name: "note.txt", mime: "text/plain", size: 7 });
+    expect(att?.kind === "attachment" && readFileSync(att.path, "utf8")).toBe("goodbye");
+    expect(stored[1]!.parts.find((p) => p.kind === "approval")).toMatchObject({ status: "denied" });
+    expect(stored[1]!.parts.find((p) => p.kind === "tool" && p.category === "edit")).toMatchObject({ status: "error" });
+    c.ws.close();
+  });
+
+  it("isolates a thread in a git worktree and exposes status and diff", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Repo", path: repo });
+    const thread = await c.call<{ id: string; cwd: string; worktree: { branch: string; path: string; baseRef: string } }>("threads.create", {
+      projectId: project.id,
+      providerId: "mock",
+      title: "Night mode",
+      workspace: "worktree",
+    });
+    expect(thread.worktree.branch).toMatch(/^yume\/night-mode-/);
+    expect(thread.worktree.baseRef).toBe("main");
+    expect(thread.cwd).toBe(thread.worktree.path);
+    expect(existsSync(join(thread.cwd, "a.txt"))).toBe(true);
+
+    writeFileSync(join(thread.cwd, "a.txt"), "one\n2\nthree\n");
+    writeFileSync(join(thread.cwd, "new.md"), "# New\n");
+    const status = await c.call<{ branch: string; files: { path: string; status: string; additions: number; deletions: number }[] }>("git.status", {
+      threadId: thread.id,
+    });
+    expect(status.branch).toBe(thread.worktree.branch);
+    expect(status.files).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "a.txt", status: "modified", additions: 2, deletions: 1 }),
+        expect.objectContaining({ path: "new.md", status: "untracked", additions: 1 }),
+      ]),
+    );
+    const diff = await c.call<{ diff: string }>("git.diff", { threadId: thread.id, path: "a.txt" });
+    expect(diff.diff).toContain("-two");
+    expect(diff.diff).toContain("+three");
+    const untracked = await c.call<{ diff: string }>("git.diff", { threadId: thread.id, path: "new.md" });
+    expect(untracked.diff).toContain("+# New");
+
+    // The main repo did not move.
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\ntwo\n");
+
+    const settled = await c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: true });
+    expect(settled.archivedAt).toBeTypeOf("number");
+    expect(existsSync(thread.worktree.path)).toBe(false);
+    const visible = await c.call<{ id: string }[]>("threads.list", { projectId: project.id });
+    expect(visible.find((t) => t.id === thread.id)).toBeUndefined();
+    const all = await c.call<{ id: string }[]>("threads.list", { projectId: project.id, includeArchived: true });
+    expect(all.find((t) => t.id === thread.id)).toBeDefined();
+    c.ws.close();
+  });
+
+  it("opens a built-in terminal in the thread's folder", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Terminal", path: repo });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    const term = await c.call<{ terminalId: string; backend: string; cwd: string }>("terminal.open", { threadId: thread.id, cols: 80, rows: 24 });
+    expect(term.cwd).toBe(repo);
+    await c.call("terminal.input", { terminalId: term.terminalId, data: "echo yume-$((40+2))\r" });
+    const output = () =>
+      c.events
+        .filter((e) => e.type === "terminal.data")
+        .map((e) => (e.type === "terminal.data" ? e.data : ""))
+        .join("");
+    await waitFor(() => output().includes("yume-42"), 8000);
+    // Reopening: same session, history kept.
+    const again = await c.call<{ terminalId: string; backlog: string }>("terminal.open", { threadId: thread.id, cols: 100, rows: 30 });
+    expect(again.terminalId).toBe(term.terminalId);
+    expect(again.backlog).toContain("yume-42");
+    await c.call("terminal.close", { terminalId: term.terminalId });
+    await waitFor(() => c.events.some((e) => e.type === "terminal.exit"), 3000);
     c.ws.close();
   });
 });
 
+describe("Yume MCP server", () => {
+  it("rejects a request without a token", async () => {
+    const res = await fetch(mcpUrl, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect(res.status).toBe(401);
+  });
+
+  it("lets an external assistant start a thread and read the reply", async () => {
+    const client = new Client({ name: "external-assistant", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["list_projects", "list_threads", "create_thread", "send_message", "read_thread", "interrupt_thread"]),
+    );
+    const parse = (r: Awaited<ReturnType<typeof client.callTool>>) => JSON.parse((r.content as { text: string }[])[0]!.text);
+
+    const projects = parse(await client.callTool({ name: "list_projects", arguments: {} })) as { id: string; name: string }[];
+    const project = projects.find((p) => p.name === "Yume")!;
+    const { thread } = parse(await client.callTool({ name: "create_thread", arguments: { projectId: project.id, providerId: "mock", model: "cloud" } }));
+    const sent = parse(await client.callTool({ name: "send_message", arguments: { threadId: thread.id, text: "Summarize the project" } }));
+    expect(sent.status).toBe("idle");
+    expect(sent.reply).toContain("Summarize the project");
+    const read = parse(await client.callTool({ name: "read_thread", arguments: { threadId: thread.id } }));
+    expect(read.messages).toHaveLength(2);
+    await client.close();
+  });
+
+  it("covers remote control: queue, steering, waiting, pagination, activity, approvals, settling", async () => {
+    const client = new Client({ name: "external-assistant", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        "add_project",
+        "list_providers",
+        "get_thread",
+        "wait_for_thread",
+        "get_thread_activity",
+        "get_thread_changes",
+        "update_thread",
+        "remove_queued_message",
+        "send_queued_now",
+        "settle_thread",
+        "reopen_thread",
+        "list_approvals",
+        "respond_approval",
+      ]),
+    );
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      const body = (r.content as { text: string }[])[0]!.text;
+      if (r.isError) throw new Error(body);
+      return JSON.parse(body);
+    };
+
+    const added = await call("add_project", { path: repo, name: "Repo" });
+    const providers = await call("list_providers", {});
+    expect(providers.providers.find((p: { id: string }) => p.id === "mock").capabilities.interactiveApproval).toBe(true);
+
+    // First turn started on creation, second message queued while it runs.
+    const created = await call("create_thread", {
+      projectId: added.id,
+      providerId: "mock",
+      message: "First",
+      attachments: [{ path: join(repo, "a.txt") }],
+    });
+    expect(created.sent.status).toBe("started");
+    const threadId = created.thread.id as string;
+    const queued = await call("send_message", { threadId, text: "Second", delivery: "queue", wait: false });
+    expect(queued.sent).toMatchObject({ status: "queued", position: 1 });
+    expect(queued.queue).toHaveLength(1);
+    const done = await call("wait_for_thread", { threadId, timeoutSeconds: 30 });
+    expect(done).toMatchObject({ status: "idle", stoppedBecause: "idle", queue: [] });
+    expect(done.reply).toContain("Second");
+
+    // Message pagination: 2 turns = 4 messages.
+    const last = await call("read_thread", { threadId, limit: 2 });
+    expect(last.total).toBe(4);
+    expect(last.messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+    const first = await call("read_thread", { threadId, limit: 2, before: last.olderCursor, detail: "full" });
+    expect(first.messages[0].parts.some((p: { kind: string; name?: string }) => p.kind === "attachment" && p.name === "a.txt")).toBe(true);
+    const newer = await call("read_thread", { threadId, after: first.messages[1].id, limit: 10 });
+    expect(newer.messages).toHaveLength(2);
+
+    // Paginated activity: read, command, edit on each turn.
+    const page = await call("get_thread_activity", { threadId, limit: 4 });
+    expect(page.total).toBe(6);
+    expect(page.items.map((i: { category: string }) => i.category).slice(0, 3)).toEqual(["read", "command", "edit"]);
+    const rest = await call("get_thread_activity", { threadId, limit: 4, cursor: page.nextCursor });
+    expect(rest.items).toHaveLength(2);
+    expect(rest.nextCursor).toBeNull();
+
+    // Steering: the current turn stops and restarts with the new message.
+    await call("send_message", { threadId, text: "Long turn", wait: false });
+    const steered = await call("send_message", { threadId, text: "Change course", delivery: "steer", timeoutSeconds: 30 });
+    expect(steered.status).toBe("idle");
+    expect(steered.reply).toContain("Change course");
+    const history = await call("read_thread", { threadId, limit: 4 });
+    expect(history.messages[1].text).toContain("Steered");
+
+    // "Send now" for a queued message: it jumps ahead and steers the turn.
+    await call("send_message", { threadId, text: "Long turn again", wait: false });
+    await call("send_message", { threadId, text: "Later", delivery: "queue", wait: false });
+    const urgent = await call("send_message", { threadId, text: "Urgent", delivery: "queue", wait: false });
+    expect(urgent.queue.map((q: { text: string }) => q.text)).toEqual(["Later", "Urgent"]);
+    const promoted = await call("send_queued_now", { threadId, queueId: urgent.sent.queueId });
+    expect(promoted.promoted).toBe(true);
+    await call("wait_for_thread", { threadId, timeoutSeconds: 30 });
+    const order = await call("read_thread", { threadId, limit: 6 });
+    expect(order.messages.filter((m: { role: string }) => m.role === "user").map((m: { text: string }) => m.text)).toEqual(["Long turn again", "Urgent", "Later"]);
+
+    // Remote approvals.
+    await call("update_thread", { threadId, mode: "approval-required", title: "Remote controlled" });
+    await call("send_message", { threadId, text: "Edit a.txt", wait: false });
+    const waiting = await call("wait_for_thread", { threadId, timeoutSeconds: 30 });
+    expect(waiting.status).toBe("waiting_approval");
+    const [approval] = await call("list_approvals", { threadId });
+    expect(approval.requestId).toBe(waiting.pendingApprovals[0].requestId);
+    await call("respond_approval", { threadId, requestId: approval.requestId, decision: "allow" });
+    expect((await call("wait_for_thread", { threadId, timeoutSeconds: 30 })).status).toBe("idle");
+
+    const listed = await call("list_threads", { projectId: added.id, query: "remote" });
+    expect(listed.threads.map((t: { id: string }) => t.id)).toEqual([threadId]);
+    const settled = await call("settle_thread", { threadId });
+    expect(settled.archived).toBe(true);
+    const open = await call("list_threads", { projectId: added.id });
+    expect(open.threads.map((t: { id: string }) => t.id)).not.toContain(threadId);
+    expect((await call("reopen_thread", { threadId })).archived).toBe(false);
+    await client.close();
+  }, 60_000);
+});
+
 describe("runProcess", () => {
-  it("lit stdout ligne à ligne en mode pipe et en mode pty", async () => {
+  it("reads stdout line by line in pipe mode and pty mode", async () => {
     for (const mode of ["pipe", "pty"] as const) {
       const lines: string[] = [];
       const res = await runProcess(mode, {
         command: process.execPath,
-        args: ["-e", "console.log(JSON.stringify({a:1}));console.log('fin')"],
+        args: ["-e", "console.log(JSON.stringify({a:1}));console.log('end')"],
         cwd: dir,
         signal: new AbortController().signal,
         onLine: (l) => lines.push(l),
       });
       expect(res.exitCode).toBe(0);
-      expect(lines.filter(Boolean)).toEqual(['{"a":1}', "fin"]);
+      expect(lines.filter(Boolean)).toEqual(['{"a":1}', "end"]);
     }
   });
 });

@@ -1,10 +1,16 @@
-import { CliProvider, contentToText, describeTool, safeJson, type Invocation, type LineParser } from "./cli-provider.ts";
-import type { ProviderEvent, TurnContext } from "./types.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { classifyTool } from "./tools.ts";
+import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+
+const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /**
- * Claude Code en mode headless :
- *   claude -p --output-format stream-json --verbose --include-partial-messages [--model M] [--resume SID]
- * Le prompt arrive sur stdin. Chaque ligne de stdout est un objet JSON (system/assistant/user/stream_event/result).
+ * Claude Code in headless mode:
+ *   claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
+ *          [--model M] [--resume SID] [--mcp-config file] [--permission-mode …]
+ * The user message arrives as NDJSON on stdin (text + base64 images).
  */
 export class ClaudeCodeProvider extends CliProvider {
   readonly descriptor = {
@@ -12,20 +18,49 @@ export class ClaudeCodeProvider extends CliProvider {
     label: "Claude Code",
     command: process.env.YUME_CLAUDE_BIN ?? "claude",
     models: [
-      { id: "opus", label: "Opus", hint: "Le plus capable" },
-      { id: "sonnet", label: "Sonnet", hint: "Équilibré" },
-      { id: "haiku", label: "Haiku", hint: "Rapide" },
+      { id: "opus", label: "Opus", hint: "Most capable" },
+      { id: "sonnet", label: "Sonnet", hint: "Balanced" },
+      { id: "haiku", label: "Haiku", hint: "Fast" },
     ],
     defaultModel: "opus",
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    installHint: "npm install -g @anthropic-ai/claude-code",
   };
 
   protected buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
-    args.push("--permission-mode", process.env.YUME_CLAUDE_PERMISSION_MODE ?? "acceptEdits");
+    if (!promptInArgs) args.push("--input-format", "stream-json");
+
+    switch (ctx.mode) {
+      case "approval-required":
+        args.push("--permission-mode", "default");
+        if (ctx.yumeMcp) args.push("--permission-prompt-tool", ctx.yumeMcp.approvalTool);
+        break;
+      case "auto-accept-edits":
+        args.push("--permission-mode", "acceptEdits");
+        break;
+      case "full-access":
+        args.push("--dangerously-skip-permissions");
+        break;
+    }
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
-    if (promptInArgs) args.push(ctx.prompt);
-    return { args, stdin: ctx.prompt };
+
+    const servers = mcpServersJson(ctx, { includeYume: true });
+    if (Object.keys(servers).length) {
+      const file = join(ctx.scratchDir, "claude-mcp.json");
+      writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2), { mode: 0o600 });
+      args.push("--mcp-config", file);
+    }
+
+    const native = (a: { mime: string }) => !promptInArgs && IMAGE_MIMES.has(a.mime);
+    const text = promptWithAttachments(ctx.prompt, ctx.attachments, native);
+    const content: unknown[] = [{ type: "text", text }];
+    for (const a of ctx.attachments.filter(native)) {
+      content.push({ type: "image", source: { type: "base64", media_type: a.mime, data: readFileSync(a.path).toString("base64") } });
+    }
+    const stdin = JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+    return { args, stdin, promptArgs: [text] };
   }
 
   protected createParser(): LineParser {
@@ -34,7 +69,7 @@ export class ClaudeCodeProvider extends CliProvider {
 }
 
 export class ClaudeStreamParser implements LineParser {
-  /** Messages API dont le texte a déjà été streamé via stream_event (on ignore alors le bloc final). */
+  /** API messages whose text was already streamed via stream_event (the final block is then ignored). */
   private streamedMessages = new Set<string>();
   private currentStreamMessage: string | null = null;
 
@@ -72,7 +107,8 @@ export class ClaudeStreamParser implements LineParser {
           if (b.type === "text" && typeof b.text === "string" && !streamed) {
             out.push({ type: "text", text: b.text });
           } else if (b.type === "tool_use") {
-            out.push({ type: "tool.start", toolId: String(b.id), name: String(b.name), title: describeTool(String(b.name), b.input), input: b.input });
+            const d = classifyTool(String(b.name), b.input);
+            out.push({ type: "tool.start", toolId: String(b.id), name: String(b.name), input: b.input, ...d });
           }
         }
         break;
@@ -101,15 +137,11 @@ export class ClaudeStreamParser implements LineParser {
           },
         });
         if (obj.is_error || (typeof obj.subtype === "string" && obj.subtype.startsWith("error"))) {
-          out.push({ type: "error", message: typeof obj.result === "string" && obj.result ? obj.result : `Claude Code : ${String(obj.subtype)}` });
+          out.push({ type: "error", message: typeof obj.result === "string" && obj.result ? obj.result : `Claude Code: ${String(obj.subtype)}` });
         }
         break;
       }
     }
     return out;
   }
-}
-
-function truncate(s: string, max = 4000) {
-  return s.length > max ? s.slice(0, max) + `\n… (${s.length - max} caractères de plus)` : s;
 }

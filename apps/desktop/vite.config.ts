@@ -6,9 +6,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 /**
- * En développement navigateur (hors Tauri), le serveur Vite expose le fichier de connexion
- * du daemon local (~/.yume/daemon.json) pour que l'UI s'y connecte sans saisie.
- * Jamais inclus dans le build de production.
+ * In browser development (outside Tauri), the Vite server exposes the local daemon's connection
+ * file (~/.yume/daemon.json) so the UI connects without manual input.
+ * Never included in the production build.
  */
 function yumeDevConnection(): Plugin {
   return {
@@ -47,5 +47,20 @@ export default defineConfig({
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari14",
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    rolldownOptions: {
+      output: {
+        // React and the Markdown pipeline rarely change: separate chunks, cached across releases.
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
+            {
+              name: "markdown",
+              test: /node_modules[\\/](react-markdown|remark-|rehype-|micromark|mdast-|hast-|unist-|unified|vfile|property-information|space-separated|comma-separated|decode-named|character-|html-url|devlop|bail|trough|zwitch|ccount|longest-streak|markdown-table|escape-string|estree-|style-to|inline-style|is-plain-obj|trim-lines|extend)/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
   },
 });

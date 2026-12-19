@@ -1,0 +1,634 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { basename, extname, isAbsolute, resolve } from "node:path";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { McpServer } from "@modelcontextprotocol/server";
+import { EXECUTION_MODES, SEND_DELIVERIES, type Message, type MessagePart, type Thread } from "@yume/protocol";
+import { z } from "zod";
+import { gitDiff, gitStatus } from "../git.ts";
+import type { ProviderRegistry } from "../providers/registry.ts";
+import type { Store } from "../store.ts";
+import { messageText, type ThreadService } from "../threads.ts";
+import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
+
+export interface YumeMcpDeps {
+  store: Store;
+  providers: ProviderRegistry;
+  turns: TurnRunner;
+  threads: ThreadService;
+  bus: EventBus;
+  version: string;
+}
+
+/** Header added by Yume when an agent calls the server from a thread (approvals, sub-threads). */
+export const THREAD_HEADER = "x-yume-thread";
+export const APPROVAL_TOOL = "approval_prompt";
+
+/** Default wait time: below the limit of common tunnels and reverse proxies (about 100 s). */
+const DEFAULT_WAIT_SECONDS = 90;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const EXCERPT = 2000;
+
+const text = (value: unknown) => ({
+  content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
+});
+
+const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : null);
+const excerpt = (s: string | undefined, max = EXCERPT) => (s && s.length > max ? `${s.slice(0, max)}… (${s.length - max} more characters)` : s);
+
+const threadSummary = (t: Thread) => ({
+  id: t.id,
+  projectId: t.projectId,
+  title: t.title,
+  providerId: t.providerId,
+  model: t.model,
+  status: t.status,
+  mode: t.mode,
+  cwd: t.cwd,
+  branch: t.worktree?.branch ?? null,
+  worktree: t.worktree ? { path: t.worktree.path, branch: t.worktree.branch, baseRef: t.worktree.baseRef } : null,
+  parentThreadId: t.parentThreadId,
+  archived: t.archivedAt !== null,
+  createdAt: iso(t.createdAt),
+  updatedAt: iso(t.updatedAt),
+});
+
+/** Message part for a remote client: full text, summarized tools (truncated output, optional diff). */
+function partView(p: MessagePart, withDiffs: boolean) {
+  switch (p.kind) {
+    case "text":
+      return { kind: "text", text: p.text };
+    case "reasoning":
+      return { kind: "reasoning", text: excerpt(p.text, 600) };
+    case "tool":
+      return {
+        kind: "tool",
+        toolId: p.toolId,
+        name: p.name,
+        category: p.category ?? "other",
+        title: p.title,
+        status: p.status,
+        output: excerpt(p.output),
+        ...(p.diff ? (withDiffs ? { diff: excerpt(p.diff, 8000) } : { diffLines: p.diff.split("\n").length }) : {}),
+      };
+    case "attachment":
+      return { kind: "attachment", name: p.name, mime: p.mime, size: p.size, path: p.path };
+    case "approval":
+      return { kind: "approval", requestId: p.requestId, toolName: p.toolName, title: p.title, status: p.status };
+  }
+}
+
+function messageView(m: Message, detail: "text" | "full", withDiffs: boolean) {
+  const base = { id: m.id, role: m.role, turnId: m.turnId, state: m.state, at: iso(m.createdAt) };
+  return detail === "text" ? { ...base, text: messageText(m) } : { ...base, parts: m.parts.map((p) => partView(p, withDiffs)) };
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+  ".json": "application/json",
+  ".md": "text/markdown",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".html": "text/html",
+};
+
+const attachmentSchema = z
+  .object({
+    name: z.string().min(1).max(200).optional().describe("File name (derived from the path if omitted)"),
+    mime: z.string().min(1).max(120).optional().describe("MIME type (derived from the extension if omitted)"),
+    dataBase64: z.string().max(14_000_000).optional().describe("Base64-encoded content"),
+    path: z.string().min(1).max(4096).optional().describe("Or: absolute path of a file on the daemon's machine"),
+  })
+  .describe("Attachment: either dataBase64 (+ name) or path");
+
+type AttachmentArg = z.infer<typeof attachmentSchema>;
+
+function resolveAttachments(list: AttachmentArg[] | undefined): AttachmentInput[] {
+  return (list ?? []).map((a) => {
+    if (a.dataBase64) {
+      if (!a.name) throw new Error("Base64 attachment: provide its name (name).");
+      return { name: a.name, mime: a.mime ?? MIME_BY_EXT[extname(a.name).toLowerCase()] ?? "application/octet-stream", dataBase64: a.dataBase64 };
+    }
+    if (!a.path) throw new Error("Attachment: provide dataBase64 or path.");
+    const file = resolve(a.path);
+    if (!isAbsolute(a.path) || !existsSync(file) || !statSync(file).isFile()) throw new Error(`File not found on the daemon's machine: ${a.path}`);
+    if (statSync(file).size > MAX_ATTACHMENT_BYTES) throw new Error(`File too large (10 MB max): ${a.path}`);
+    const name = a.name ?? basename(file);
+    return { name, mime: a.mime ?? MIME_BY_EXT[extname(name).toLowerCase()] ?? "application/octet-stream", dataBase64: readFileSync(file).toString("base64") };
+  });
+}
+
+/** Opaque pagination cursor (offset). */
+const encodeCursor = (offset: number) => Buffer.from(String(offset)).toString("base64url");
+const decodeCursor = (cursor: string | undefined) => {
+  if (!cursor) return 0;
+  const n = Number(Buffer.from(cursor, "base64url").toString());
+  if (!Number.isInteger(n) || n < 0) throw new Error("Invalid cursor");
+  return n;
+};
+
+/**
+ * Yume's MCP server (Streamable HTTP, stateless): an external assistant drives Yume like a user would.
+ * It lists projects, threads and agents; starts a thread (agent, model, mode, worktree, attachments);
+ * sends, queues or steers messages; follows a turn; reads messages and activity; answers
+ * approvals; settles threads. Agents started by Yume also use it for interactive approvals
+ * (Claude Code `--permission-prompt-tool`) and to create sub-threads.
+ */
+export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | null): McpServer {
+  const { store, providers, turns, threads, bus } = deps;
+  const server = new McpServer(
+    { name: "yume", version: deps.version },
+    {
+      instructions: [
+        "Yume orchestrates coding agents (Claude Code, Codex, Gemini CLI, Cursor, Antigravity) in threads that belong to projects.",
+        "To delegate a task: list_projects → list_providers → create_thread (with message) → wait_for_thread until status is idle → read_thread.",
+        "A busy thread still accepts send_message: delivery=queue enqueues it, steer interrupts the turn and restarts with the new message.",
+        "If wait_for_thread returns pending approvals, answer with respond_approval (or let the user do it in the app).",
+        "Waits are bounded (90 s by default): call wait_for_thread again while status is running.",
+      ].join("\n"),
+    },
+  );
+
+  const requireThread = (threadId: string) => {
+    const thread = store.getThread(threadId);
+    if (!thread) throw new Error(`Thread not found: ${threadId}`);
+    return thread;
+  };
+
+  /** Waits for the turn to end, a pending approval, or the timeout. */
+  const waitFor = async (threadId: string, timeoutSeconds: number, stopOnApproval: boolean) => {
+    const deadline = Date.now() + timeoutSeconds * 1000;
+    let reason: "idle" | "approval" | "timeout" = "timeout";
+    while (Date.now() < deadline) {
+      if (!turns.isBusy(threadId)) {
+        reason = "idle";
+        break;
+      }
+      if (stopOnApproval && turns.listApprovals(threadId).length) {
+        reason = "approval";
+        break;
+      }
+      const tick = new Promise((r) => setTimeout(r, turns.isRunning(threadId) ? 400 : 50).unref());
+      // Between two turns (queue draining), let the event loop move on.
+      await (turns.isRunning(threadId) ? Promise.race([turns.waitForIdle(threadId), tick]) : tick);
+    }
+    if (reason === "timeout" && !turns.isBusy(threadId)) reason = "idle";
+    return reason;
+  };
+
+  /** A thread's state after a wait: status, last reply, queue, pending approvals. */
+  const threadState = (threadId: string, reason?: string) => {
+    const thread = requireThread(threadId);
+    const running = turns.isBusy(threadId);
+    const approvals = turns.listApprovals(threadId);
+    const { text: reply, state } = threads.lastAssistantText(threadId);
+    return {
+      threadId,
+      status: running ? (approvals.length ? "waiting_approval" : "running") : thread.status,
+      ...(reason ? { stoppedBecause: reason } : {}),
+      reply,
+      replyState: state,
+      queue: turns.queue(threadId).map((q) => ({ id: q.id, text: excerpt(q.text, 300), attachments: q.attachments.length })),
+      pendingApprovals: approvals.map((a) => ({ requestId: a.requestId, toolName: a.toolName, title: a.title, input: a.input, at: iso(a.createdAt) })),
+      ...(running ? { hint: "Turn in progress: call wait_for_thread again." } : {}),
+    };
+  };
+
+  /* Projects and agents */
+
+  server.registerTool(
+    "list_projects",
+    { description: "Lists the projects (code folders on the daemon's machine) known to Yume.", inputSchema: z.object({}) },
+    async () =>
+      text(
+        store.listProjects().map((p) => ({
+          id: p.id,
+          name: p.name,
+          path: p.path,
+          threads: store.listThreads({ projectId: p.id }).length,
+          updatedAt: iso(p.updatedAt),
+        })),
+      ),
+  );
+
+  server.registerTool(
+    "add_project",
+    {
+      description: "Adds a project: an existing folder on the daemon's machine (absolute path).",
+      inputSchema: z.object({ path: z.string().min(1).max(4096), name: z.string().min(1).max(120).optional() }),
+    },
+    async ({ path, name }) => {
+      const dir = resolve(path);
+      if (!isAbsolute(path) || !existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`Folder not found on the daemon's machine: ${path}`);
+      const existing = store.listProjects().find((p) => p.path === dir);
+      if (existing) return text({ ...existing, alreadyKnown: true });
+      const project = store.createProject({ name: name ?? basename(dir), path: dir });
+      bus.publish({ type: "project.updated", project });
+      return text(project);
+    },
+  );
+
+  server.registerTool(
+    "list_providers",
+    {
+      description: "Lists the agents (providers): availability, models, capabilities (resume, MCP, interactive approvals, images).",
+      inputSchema: z.object({ refresh: z.boolean().optional().describe("Re-run CLI detection") }),
+    },
+    async ({ refresh }) => {
+      if (refresh) providers.invalidate();
+      return text({
+        modes: {
+          "approval-required": "The agent asks for approval before editing or running anything",
+          "auto-accept-edits": "Edits accepted automatically, everything else gated",
+          "full-access": "Full access, no confirmation",
+        },
+        providers: (await providers.list()).map((p) => ({
+          id: p.id,
+          label: p.label,
+          available: p.availability.state === "ready",
+          availability: p.availability,
+          defaultModel: p.defaultModel,
+          models: p.models.map((m) => ({ id: m.id || null, label: m.label, hint: m.hint })),
+          capabilities: p.capabilities,
+        })),
+      });
+    },
+  );
+
+  /* Threads */
+
+  server.registerTool(
+    "list_threads",
+    {
+      description: "Lists threads (most recent first), filterable by project, status or title text. Paginated.",
+      inputSchema: z.object({
+        projectId: z.string().optional(),
+        status: z.enum(["idle", "running", "error"]).optional(),
+        query: z.string().max(200).optional().describe("Title filter (case-insensitive)"),
+        includeArchived: z.boolean().optional().describe("Include settled threads"),
+        limit: z.number().int().min(1).max(200).default(50),
+        cursor: z.string().optional().describe("nextCursor from a previous call"),
+      }),
+    },
+    async ({ projectId, status, query, includeArchived, limit, cursor }) => {
+      const q = query?.trim().toLowerCase();
+      const all = store
+        .listThreads({ projectId, includeArchived })
+        .filter((t) => (!status || t.status === status) && (!q || t.title.toLowerCase().includes(q)))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      const offset = decodeCursor(cursor);
+      const page = all.slice(offset, offset + limit);
+      return text({
+        total: all.length,
+        threads: page.map((t) => ({ ...threadSummary(t), queued: turns.queue(t.id).length, pendingApprovals: turns.listApprovals(t.id).length })),
+        nextCursor: offset + limit < all.length ? encodeCursor(offset + limit) : null,
+      });
+    },
+  );
+
+  server.registerTool(
+    "get_thread",
+    {
+      description: "Full state of a thread: summary, last reply, queue, pending approvals.",
+      inputSchema: z.object({ threadId: z.string() }),
+    },
+    async ({ threadId }) => text({ thread: threadSummary(requireThread(threadId)), ...threadState(threadId) }),
+  );
+
+  server.registerTool(
+    "create_thread",
+    {
+      description:
+        "Creates a thread in a project and, if message is given, starts the first turn right away. " +
+        "workspace=worktree isolates the work in a git worktree (new branch yume/...). " +
+        "When called from a Yume thread, the new thread becomes its sub-thread.",
+      inputSchema: z.object({
+        projectId: z.string(),
+        providerId: z.string().default("claude-code").describe("See list_providers"),
+        model: z.string().optional().describe("Model id (from list_providers); the agent's default otherwise"),
+        title: z.string().max(200).optional(),
+        mode: z.enum(EXECUTION_MODES as unknown as [string, ...string[]]).optional(),
+        workspace: z.enum(["root", "worktree"]).default("root"),
+        parentThreadId: z.string().optional().describe("Attach as a sub-thread of an existing thread"),
+        message: z.string().max(200_000).optional().describe("First message, sent immediately"),
+        attachments: z.array(attachmentSchema).max(10).optional(),
+        wait: z.boolean().default(false).describe("Wait for the first turn to end (bounded by timeoutSeconds)"),
+        timeoutSeconds: z.number().int().min(1).max(3600).default(DEFAULT_WAIT_SECONDS),
+      }),
+    },
+    async (args) => {
+      const attachments = resolveAttachments(args.attachments);
+      const thread = await threads.create({
+        projectId: args.projectId,
+        providerId: args.providerId,
+        model: args.model,
+        title: args.title,
+        mode: args.mode as Thread["mode"] | undefined,
+        workspace: args.workspace,
+        parentThreadId: args.parentThreadId ?? callerThreadId,
+      });
+      if (!args.message?.trim() && !attachments.length) return text({ thread: threadSummary(thread) });
+      const sent = turns.submit(thread.id, args.message ?? "", attachments, "now");
+      if (!args.wait) return text({ thread: threadSummary(requireThread(thread.id)), sent });
+      const reason = await waitFor(thread.id, args.timeoutSeconds, true);
+      return text({ thread: threadSummary(requireThread(thread.id)), sent, ...threadState(thread.id, reason) });
+    },
+  );
+
+  server.registerTool(
+    "send_message",
+    {
+      description:
+        "Sends a message to a thread. Idle thread: the turn starts. Busy thread: delivery=auto or queue enqueues it " +
+        "(sent when the turn ends), steer interrupts the current turn and restarts with this message, now fails. " +
+        "wait=true waits for the turn to end (or for an approval) and returns the reply.",
+      inputSchema: z.object({
+        threadId: z.string(),
+        text: z.string().max(200_000),
+        attachments: z.array(attachmentSchema).max(10).optional(),
+        delivery: z.enum(SEND_DELIVERIES).default("auto"),
+        wait: z.boolean().default(true),
+        timeoutSeconds: z.number().int().min(1).max(3600).default(DEFAULT_WAIT_SECONDS),
+      }),
+    },
+    async ({ threadId, text: message, attachments, delivery, wait, timeoutSeconds }) => {
+      if (threadId === callerThreadId) throw new Error("A thread cannot send a message to itself.");
+      requireThread(threadId);
+      const sent = turns.submit(threadId, message, resolveAttachments(attachments), delivery);
+      if (!wait) return text({ sent, ...threadState(threadId) });
+      // A queued message is only handled after the current turn: wait until its own turn.
+      const reason = await waitFor(threadId, timeoutSeconds, true);
+      return text({ sent, ...threadState(threadId, reason) });
+    },
+  );
+
+  server.registerTool(
+    "wait_for_thread",
+    {
+      description:
+        "Waits until the thread is idle again (or an approval is waiting for an answer), for at most timeoutSeconds. " +
+        "Returns the status, the last reply, the queue and pending approvals.",
+      inputSchema: z.object({
+        threadId: z.string(),
+        timeoutSeconds: z.number().int().min(1).max(3600).default(DEFAULT_WAIT_SECONDS),
+        stopOnApproval: z.boolean().default(true).describe("Return as soon as an approval is requested"),
+      }),
+    },
+    async ({ threadId, timeoutSeconds, stopOnApproval }) => {
+      if (threadId === callerThreadId) throw new Error("A thread cannot wait for itself.");
+      requireThread(threadId);
+      const reason = await waitFor(threadId, timeoutSeconds, stopOnApproval);
+      return text(threadState(threadId, reason));
+    },
+  );
+
+  server.registerTool(
+    "read_thread",
+    {
+      description:
+        "Reads a thread's messages, oldest to newest, in pages. before (message id) goes back in history, " +
+        "after returns only later messages. detail=full returns the parts (text, tools, approvals, attachments).",
+      inputSchema: z.object({
+        threadId: z.string(),
+        limit: z.number().int().min(1).max(200).default(20),
+        before: z.string().optional().describe("Messages before this id (previous page)"),
+        after: z.string().optional().describe("Messages after this id (incremental follow-up)"),
+        detail: z.enum(["text", "full"]).default("text"),
+        includeDiffs: z.boolean().default(false).describe("With detail=full: include edit diffs"),
+      }),
+    },
+    async ({ threadId, limit, before, after, detail, includeDiffs }) => {
+      const thread = requireThread(threadId);
+      const all = store.listMessages(threadId);
+      let start = 0;
+      let end = all.length;
+      if (after) {
+        const i = all.findIndex((m) => m.id === after);
+        if (i < 0) throw new Error(`Message not found: ${after}`);
+        start = i + 1;
+        end = Math.min(all.length, start + limit);
+      } else {
+        if (before) {
+          const i = all.findIndex((m) => m.id === before);
+          if (i < 0) throw new Error(`Message not found: ${before}`);
+          end = i;
+        }
+        start = Math.max(0, end - limit);
+      }
+      const page = all.slice(start, end);
+      return text({
+        thread: threadSummary(thread),
+        running: turns.isRunning(threadId),
+        total: all.length,
+        messages: page.map((m) => messageView(m, detail, includeDiffs)),
+        olderCursor: start > 0 ? page[0]?.id : null,
+        newerCursor: end < all.length ? page.at(-1)?.id ?? null : null,
+      });
+    },
+  );
+
+  server.registerTool(
+    "get_thread_activity",
+    {
+      description:
+        "A thread's activity: tool calls (read, command, edit, MCP, ...) and approvals, oldest to newest, paginated. " +
+        "turnId restricts to one turn.",
+      inputSchema: z.object({
+        threadId: z.string(),
+        turnId: z.string().optional(),
+        limit: z.number().int().min(1).max(500).default(50),
+        cursor: z.string().optional().describe("nextCursor from a previous call"),
+        includeDiffs: z.boolean().default(false),
+      }),
+    },
+    async ({ threadId, turnId, limit, cursor, includeDiffs }) => {
+      requireThread(threadId);
+      const items = store
+        .listMessages(threadId)
+        .filter((m) => m.role === "assistant" && (!turnId || m.turnId === turnId))
+        .flatMap((m) =>
+          m.parts
+            .filter((p) => p.kind === "tool" || p.kind === "approval")
+            .map((p) => ({ turnId: m.turnId, messageId: m.id, at: iso(m.createdAt), ...partView(p, includeDiffs) })),
+        );
+      const offset = decodeCursor(cursor);
+      return text({
+        total: items.length,
+        items: items.slice(offset, offset + limit),
+        nextCursor: offset + limit < items.length ? encodeCursor(offset + limit) : null,
+      });
+    },
+  );
+
+  server.registerTool(
+    "get_thread_changes",
+    {
+      description: "Git changes in the thread's folder (branch, A/M/D files) and, if path is given, that file's diff.",
+      inputSchema: z.object({ threadId: z.string(), path: z.string().max(4096).optional() }),
+    },
+    async ({ threadId, path }) => {
+      const thread = requireThread(threadId);
+      const status = await gitStatus(thread.cwd);
+      return text(path ? { status, diff: await gitDiff(thread.cwd, path) } : { status });
+    },
+  );
+
+  server.registerTool(
+    "update_thread",
+    {
+      description: "Renames a thread or changes its agent, model or mode (applies from the next turn).",
+      inputSchema: z.object({
+        threadId: z.string(),
+        title: z.string().min(1).max(200).optional(),
+        providerId: z.string().optional(),
+        model: z.string().nullable().optional(),
+        mode: z.enum(EXECUTION_MODES as unknown as [string, ...string[]]).optional(),
+      }),
+    },
+    async ({ threadId, title, providerId, model, mode }) => {
+      const existing = requireThread(threadId);
+      if (providerId !== undefined && providerId !== existing.providerId) {
+        if (turns.isRunning(threadId)) throw new Error("Turn in progress: wait for it to end before switching agents.");
+        if (!providers.get(providerId)) throw new Error(`Unknown provider: ${providerId}`);
+      }
+      const thread = store.updateThread(threadId, {
+        ...(title !== undefined ? { title } : {}),
+        ...(providerId !== undefined && providerId !== existing.providerId ? { providerId, providerSessionId: null } : {}),
+        ...(model !== undefined ? { model } : {}),
+        ...(mode !== undefined ? { mode: mode as Thread["mode"] } : {}),
+      });
+      bus.publish({ type: "thread.updated", thread });
+      return text(threadSummary(thread));
+    },
+  );
+
+  server.registerTool(
+    "interrupt_thread",
+    {
+      description: "Interrupts a thread's current turn (the queue is kept).",
+      inputSchema: z.object({ threadId: z.string() }),
+    },
+    async ({ threadId }) => text({ interrupted: turns.interrupt(threadId) }),
+  );
+
+  server.registerTool(
+    "remove_queued_message",
+    {
+      description: "Removes a message from a thread's queue.",
+      inputSchema: z.object({ threadId: z.string(), queueId: z.string() }),
+    },
+    async ({ threadId, queueId }) => text({ removed: turns.dequeue(threadId, queueId), queue: turns.queue(threadId) }),
+  );
+
+  server.registerTool(
+    "send_queued_now",
+    {
+      description:
+        "Sends a queued message (with its attachments) right away: the current turn is steered to this message.",
+      inputSchema: z.object({ threadId: z.string(), queueId: z.string() }),
+    },
+    async ({ threadId, queueId }) => {
+      if (threadId === callerThreadId) throw new Error("A thread cannot steer itself.");
+      return text({ promoted: turns.promote(threadId, queueId), queue: turns.queue(threadId) });
+    },
+  );
+
+  server.registerTool(
+    "settle_thread",
+    {
+      description:
+        "Settles a thread: stops the turn and the terminal, clears the queue, archives the thread. removeWorktree also deletes the worktree folder (the branch stays).",
+      inputSchema: z.object({ threadId: z.string(), removeWorktree: z.boolean().default(false) }),
+    },
+    async ({ threadId, removeWorktree }) => {
+      if (threadId === callerThreadId) throw new Error("A thread cannot settle itself.");
+      return text(threadSummary(await threads.settle(threadId, removeWorktree)));
+    },
+  );
+
+  server.registerTool(
+    "reopen_thread",
+    { description: "Reopens a settled thread.", inputSchema: z.object({ threadId: z.string() }) },
+    async ({ threadId }) => {
+      requireThread(threadId);
+      const thread = store.updateThread(threadId, { archivedAt: null });
+      bus.publish({ type: "thread.updated", thread });
+      return text(threadSummary(thread));
+    },
+  );
+
+  /* Approvals */
+
+  server.registerTool(
+    "list_approvals",
+    {
+      description: "Pending approval requests (\"approval required\" mode), for one thread or for all.",
+      inputSchema: z.object({ threadId: z.string().optional() }),
+    },
+    async ({ threadId }) =>
+      text(turns.listApprovals(threadId).map((a) => ({ ...a, createdAt: iso(a.createdAt), threadTitle: store.getThread(a.threadId)?.title }))),
+  );
+
+  server.registerTool(
+    "respond_approval",
+    {
+      description: "Allows or denies a pending approval request (like the card buttons in the app).",
+      inputSchema: z.object({ threadId: z.string(), requestId: z.string(), decision: z.enum(["allow", "deny"]) }),
+    },
+    async ({ threadId, requestId, decision }) => {
+      if (threadId === callerThreadId) throw new Error("An agent cannot approve its own requests.");
+      const ok = turns.respondApproval(threadId, requestId, decision);
+      if (!ok) throw new Error("Request not found or already handled.");
+      return text({ ok, decision });
+    },
+  );
+
+  // Approval tool in the format Claude Code expects (`--permission-prompt-tool`).
+  server.registerTool(
+    APPROVAL_TOOL,
+    {
+      description: "Reserved for Yume: asks the user to allow a tool (approval card in the thread).",
+      inputSchema: z.object({
+        tool_name: z.string(),
+        input: z.record(z.string(), z.unknown()).default({}),
+        tool_use_id: z.string().optional(),
+      }),
+    },
+    async ({ tool_name, input }) => {
+      if (!callerThreadId) return text({ behavior: "deny", message: "Approval requested outside a Yume thread." });
+      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: approvalTitle(tool_name, input), input });
+      return text(
+        decision === "allow"
+          ? { behavior: "allow", updatedInput: input }
+          : { behavior: "deny", message: "The user denied this action in Yume." },
+      );
+    },
+  );
+
+  return server;
+}
+
+function approvalTitle(tool: string, input: Record<string, unknown>) {
+  const target = [input.command, input.file_path, input.path, input.url].find((v) => typeof v === "string") as string | undefined;
+  return target ? `${tool} · ${target.length > 90 ? target.slice(0, 89) + "…" : target}` : tool;
+}
+
+/** Handles an HTTP request on /mcp (authentication done upstream). */
+export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessage, res: ServerResponse) {
+  const header = req.headers[THREAD_HEADER];
+  const callerThreadId = typeof header === "string" && deps.store.getThread(header) ? header : null;
+  const server = createYumeMcpServer(deps, callerThreadId);
+  const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: false });
+  res.on("close", () => {
+    void transport.close();
+    void server.close();
+  });
+  await server.connect(transport);
+  await transport.handleRequest(req, res);
+}

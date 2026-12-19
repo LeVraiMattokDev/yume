@@ -11,17 +11,24 @@ export interface DaemonConfig {
   dataDir: string;
   dbPath: string;
   token: string;
-  /** Origines autorisées pour la connexion WebSocket (navigateur / webview Tauri). */
+  /** Origins allowed to open the WebSocket connection (browser / Tauri webview). */
   allowedOrigins: string[];
   hostname: string;
   platform: string;
-  /** "pipe" (défaut, robuste pour les flux JSON) ou "pty" (node-pty, pour le mode terminal). */
+  /** "pipe" (default, robust for JSON streams) or "pty" (node-pty, for terminal mode). */
   processMode: "pipe" | "pty";
-  /** Active le provider de démonstration « Rêve » (sans appel réseau). */
+  /** Enables the "Dream" demo provider (no network calls). */
   enableMock: boolean;
+  /** Do not inject Yume's MCP server into agents (YUME_NO_AGENT_MCP=1). */
+  disableYumeMcp: boolean;
+  /**
+   * Public address of the daemon behind a tunnel or reverse proxy (e.g. https://yume.example.com),
+   * shown on the MCP screen to connect a remote assistant. `--public-url` or YUME_PUBLIC_URL.
+   */
+  publicUrl: string | null;
 }
 
-/** Fichier lu par l'app desktop (Tauri) et par le serveur Vite en dev pour se connecter au daemon local. */
+/** File read by the desktop app (Tauri) and by the Vite dev server to connect to the local daemon. */
 export interface ConnectionFile {
   url: string;
   token: string;
@@ -42,6 +49,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
       "allow-origin": { type: "string", multiple: true },
       pty: { type: "boolean", default: false },
       mock: { type: "boolean" },
+      "public-url": { type: "string" },
     },
     strict: false,
   });
@@ -73,11 +81,25 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
       "http://127.0.0.1:1420",
       ...extraOrigins,
     ],
-    hostname: hostname(),
+    hostname: env.YUME_HOSTNAME || hostname(),
     platform: platform(),
     processMode: values.pty || env.YUME_PROCESS_MODE === "pty" ? "pty" : "pipe",
     enableMock: (values.mock as boolean | undefined) ?? env.YUME_ENABLE_MOCK !== "0",
+    disableYumeMcp: env.YUME_NO_AGENT_MCP === "1",
+    publicUrl: normalizePublicUrl((values["public-url"] as string | undefined) ?? env.YUME_PUBLIC_URL),
   };
+}
+
+function normalizePublicUrl(value: string | undefined): string | null {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    console.warn(`[yume] Ignoring public address (invalid URL): ${value}`);
+    return null;
+  }
 }
 
 function loadOrCreateToken(dataDir: string): string {
@@ -91,7 +113,7 @@ function loadOrCreateToken(dataDir: string): string {
   try {
     chmodSync(file, 0o600);
   } catch {
-    // Windows : les permissions POSIX ne s'appliquent pas, le dossier utilisateur protège le fichier.
+    // Windows: POSIX permissions do not apply, the user folder protects the file.
   }
   return token;
 }

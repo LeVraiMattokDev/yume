@@ -1,39 +1,143 @@
 # Yume
 
-<img src="assets/brand/yume-logo-lune-peinte.png" width="96" alt="Logo de Yume : lune blanche peinte sur ciel cobalt" />
+<img src="assets/brand/yume-logo-painted-moon.png" width="96" alt="Yume logo: a painted white moon on a cobalt sky" />
 
-Yume (夢, « rêve ») pilote des agents de code (Claude Code, Codex, puis Gemini, Cursor, Antigravity…) depuis une seule interface, en local sur Windows ou à distance sur un VPS.
+Yume (夢, "dream") drives coding agents from one interface, locally (Windows, Linux, macOS) or on a remote VPS. It supports five agents: **Claude Code**, **Codex**, **Gemini CLI**, **Cursor Agent** and **Antigravity**.
 
-## Démarrer
+The desktop app is built with Tauri v2. It talks to a Node daemon that runs the agents, stores everything in SQLite and can also be driven by another assistant over MCP.
 
-Prérequis : Node 22.12+, pnpm 10, et pour l'app desktop Rust + les prérequis Tauri v2 de ta plateforme.
+![A thread in its own worktree, with the Git panel](docs/screenshots/02-thread-git.png)
+
+## Features
+
+- **Five agents, one thread list.** Installed CLIs are detected, models are listed, text and tool calls stream live, and the whole process tree stops cleanly. Each thread keeps its agent, model and session.
+- **Native protocols.** ACP for Gemini CLI, Cursor Agent and Antigravity, app-server for Codex, stream-json for Claude Code. Headless JSON is the fallback.
+- **Execution modes.** **Ask** (the agent asks before edits and commands, with an Allow/Deny card in the thread, for all five agents), **Auto-edit** (edits accepted, the rest gated) and **Full access**.
+- **Queue and steer.** While a turn runs, Enter **queues** the message for the end of the turn. `Ctrl+Enter` or **Steer** stops the turn and restarts with that message. Queued items have **Send now**.
+- **Git worktree per thread.** Start in the project root or in an isolated worktree on its own branch (`yume/<title>-<id>`). The Git panel shows the branch, changed files and a readable diff, refreshed after each agent edit.
+- **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
+- **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
+- **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads.
+- **Attachments.** Drop images and files into the composer. Images are sent natively where the agent supports it, otherwise paths are listed in the prompt.
+- **Thread management.** Search (`Ctrl+K`), rename, close and reopen, and sub-threads created by an agent over MCP.
+- **Five skies.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked from the sidebar. Matte gouache, no neon. The logo always keeps its original blue.
+
+| | |
+| --- | --- |
+| ![New thread: pick a project and a worktree](docs/screenshots/01-home.png) | ![Built-in terminal](docs/screenshots/03-terminal.png) |
+| ![MCP servers](docs/screenshots/04-mcp.png) | ![Agent picker with five agents](docs/screenshots/05-agent-picker.png) |
+| ![Approval card](docs/screenshots/06-approval.png) | ![Live streaming](docs/screenshots/07-streaming.png) |
+| ![Dusk sky](docs/screenshots/08-dusk.png) | ![Daemon unreachable screen](docs/screenshots/09-connect.png) |
+| ![Sunrise sky, the logo stays blue](docs/screenshots/11-sunrise.png) | ![Sky picker](docs/screenshots/12-sky-picker.png) |
+| ![Sunset sky](docs/screenshots/13-sunset.png) | ![Mist sky](docs/screenshots/14-mist.png) |
+| ![Queued messages during a turn](docs/screenshots/15-queue.png) | ![Remote MCP connection recipes](docs/screenshots/16-mcp-remote.png) |
+
+## Getting started
+
+Requirements: Node 22.12+, pnpm 10, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`).
 
 ```bash
 pnpm install
-pnpm dev:daemon        # daemon local sur ws://127.0.0.1:7420/ws
-pnpm dev:ui            # UI dans le navigateur : http://localhost:1420
-pnpm tauri dev         # ou l'app desktop Tauri
+pnpm dev:daemon        # local daemon on ws://127.0.0.1:7420/ws
+pnpm dev:ui            # UI in the browser at http://localhost:1420
+pnpm tauri dev         # or the Tauri desktop app
 ```
 
-Le daemon écrit `~/.yume/daemon.json` (adresse + jeton) ; l'app Tauri et le serveur Vite le lisent pour se connecter sans saisie.
+The daemon writes `~/.yume/daemon.json` (address and token). The Tauri app and the Vite dev server read it, so no manual setup is needed.
 
-Données de démonstration (provider « Rêve », sans quota) : `pnpm --filter @yume/daemon seed:demo`.
+The Tauri app starts the local daemon itself if it does not respond. A packaged build runs the bundled daemon (`resources/daemon/yume-daemon.mjs`) with `node`. In development it runs `pnpm --filter @yume/daemon start`.
 
-## Daemon distant (VPS)
+Demo data with the "Dream (demo)" provider, no agent quota needed:
 
 ```bash
-YUME_DATA_DIR=/srv/yume pnpm --filter @yume/daemon start --remote --allow-origin https://ton-domaine
+pnpm --filter @yume/daemon seed:demo
 ```
 
-En mode distant le daemon écoute sur `0.0.0.0`. Place-le derrière TLS (Caddy, Tailscale…) et connecte l'app avec `wss://…/ws` et le jeton de `/srv/yume/token`.
+## Remote daemon (VPS)
 
-## Commandes utiles
+```bash
+YUME_DATA_DIR=/srv/yume pnpm --filter @yume/daemon start --remote --allow-origin https://your-domain
+```
 
-| Commande | Rôle |
+In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailscale, ...). Then, in the app's connect screen, enter `wss://.../ws` and the token from `/srv/yume/token`.
+
+## Connect an assistant over MCP
+
+The **MCP servers** screen shows the address, the token, a config to copy and remote connection recipes.
+
+```json
+{
+  "mcpServers": {
+    "yume": {
+      "type": "http",
+      "url": "http://127.0.0.1:7420/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+| Group | Tools |
 | --- | --- |
-| `pnpm test` | Tests du daemon (parseurs Claude/Codex, tour complet WebSocket, pty) |
-| `pnpm typecheck` | Vérification TypeScript de tous les paquets |
-| `pnpm screenshots` | Captures de l'UI dans `docs/screenshots/` (daemon + Vite lancés) |
-| `pnpm tauri build` | Paquet desktop (NSIS/MSI sous Windows, deb/AppImage sous Linux) |
+| Discover | `list_projects`, `add_project`, `list_providers` (models, modes, capabilities), `list_threads` (filter, search, paging), `get_thread` |
+| Start and write | `create_thread` (agent, model, mode, worktree, sub-thread, first message, attachments), `send_message` (`delivery`: `auto`, `now`, `queue`, `steer`), `send_queued_now`, `remove_queued_message`, `update_thread`, `interrupt_thread` |
+| Follow | `wait_for_thread` (also returns on an approval request), `read_thread` (`before`/`after` cursors, `text` or `full` detail), `get_thread_activity` (tools and approvals, paged), `get_thread_changes` (git status and diff) |
+| Approve and close | `list_approvals`, `respond_approval`, `settle_thread` (archives, optionally removes the worktree), `reopen_thread` |
 
-Architecture : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Waits last at most 90 s by default so they pass through proxies. The assistant calls `wait_for_thread` again while the turn is still running. Attachments are sent as base64 or as an absolute path on the daemon machine (10 MB max).
+
+### From another machine
+
+The daemon listens on `127.0.0.1`. Pick one:
+
+```bash
+# SSH tunnel (nothing exposed), on the assistant's machine:
+ssh -N -L 7420:127.0.0.1:7420 you@yume-local      # then http://127.0.0.1:7420/mcp
+# Tailscale (HTTPS inside your tailnet):
+tailscale serve --bg 7420                          # then https://yume-local.<tailnet>.ts.net/mcp
+# Cloudflare quick tunnel (public, the token is the only protection):
+cloudflared tunnel --url http://127.0.0.1:7420     # then https://<name>.trycloudflare.com/mcp
+```
+
+Behind a reverse proxy, for example Caddy:
+
+```
+yume.example.com {
+  reverse_proxy 127.0.0.1:7420
+}
+```
+
+Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.example.com` or `--public-url https://yume.example.com`.
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `YUME_DATA_DIR` | Data directory (default `~/.yume`): SQLite database, token, worktrees, attachments |
+| `YUME_PORT`, `YUME_HOST`, `YUME_MODE` | Daemon listen address and mode (default `127.0.0.1:7420`, `local`) |
+| `YUME_HOSTNAME` | Machine name shown in the UI |
+| `YUME_SHELL` | Shell for the built-in terminal (default `$SHELL`, `pwsh`/`powershell.exe` on Windows) |
+| `YUME_PUBLIC_URL` (or `--public-url`) | Public daemon address behind a tunnel or reverse proxy, shown in the MCP screen |
+| `YUME_NO_AGENT_MCP=1` | Do not give Yume's MCP server to agents (disables interactive approvals for Claude Code) |
+| `YUME_NO_ACP` | `1`: headless mode for all agents. Or a list (`cursor,gemini,codex`): only for those (for Codex, disables app-server) |
+| `YUME_CLAUDE_BIN`, `YUME_CODEX_BIN`, `YUME_GEMINI_BIN`, `YUME_CURSOR_BIN`, `YUME_AGY_BIN` | Path to an agent CLI |
+| `YUME_CODEX_SANDBOX` | Force the Codex sandbox (`read-only`, `workspace-write`, `danger-full-access`) whatever the mode |
+| `YUME_DAEMON_COMMAND` | (Tauri app) command used to start the local daemon |
+
+## Useful commands
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm -r test` | Daemon tests: parsers for the five agents, full WebSocket turn, approvals, worktrees, terminal, MCP server |
+| `pnpm -r typecheck` | TypeScript check for all packages |
+| `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
+| `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
+| `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
+
+Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, ``Ctrl+` `` terminal, `Ctrl+Shift+G` Git panel, `Esc` closes the open panel.
+
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)

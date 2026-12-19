@@ -5,9 +5,9 @@ import * as schema from "./schema.ts";
 export type Db = BetterSQLite3Database<typeof schema>;
 
 /**
- * Migrations embarquées, versionnées par `PRAGMA user_version`.
- * Le schéma Drizzle (schema.ts) reste la source de vérité pour les requêtes ;
- * `drizzle-kit generate` pourra produire les prochaines migrations.
+ * Embedded migrations, versioned with `PRAGMA user_version`.
+ * The Drizzle schema (schema.ts) remains the source of truth for queries;
+ * `drizzle-kit generate` can produce future migrations.
  */
 const MIGRATIONS: string[] = [
   `
@@ -58,6 +58,16 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // v2: execution modes, worktrees, sub-threads, archiving
+  `
+  ALTER TABLE threads ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto-accept-edits';
+  ALTER TABLE threads ADD COLUMN cwd TEXT NOT NULL DEFAULT '';
+  ALTER TABLE threads ADD COLUMN worktree TEXT;
+  ALTER TABLE threads ADD COLUMN parent_thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL;
+  ALTER TABLE threads ADD COLUMN archived_at INTEGER;
+  UPDATE threads SET cwd = (SELECT path FROM projects WHERE projects.id = threads.project_id) WHERE cwd = '';
+  CREATE INDEX threads_parent_idx ON threads(parent_thread_id);
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {
@@ -66,7 +76,7 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
   migrate(sqlite);
-  // Un thread ne peut pas rester "running" après un redémarrage du daemon.
+  // A thread cannot stay "running" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status = 'running'").run();
   sqlite.prepare("UPDATE messages SET state = 'error' WHERE state = 'streaming'").run();
   return { db: drizzle(sqlite, { schema }), sqlite };

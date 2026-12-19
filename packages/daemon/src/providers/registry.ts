@@ -1,29 +1,12 @@
 import type { ProviderInfo } from "@yume/protocol";
+import { AntigravityProvider } from "./antigravity.ts";
 import { ClaudeCodeProvider } from "./claude-code.ts";
 import { CodexProvider } from "./codex.ts";
+import { CursorProvider } from "./cursor.ts";
+import { GeminiProvider } from "./gemini.ts";
 import { MockProvider } from "./mock.ts";
 import type { ProcessMode } from "./process.ts";
-import type { ProviderAdapter, ProviderDescriptor } from "./types.ts";
-
-/**
- * Providers annoncés mais pas encore branchés. Les ajouter = écrire une sous-classe de CliProvider
- * (arguments + parseur JSON) puis la déclarer dans `createRegistry`.
- */
-const PLANNED: ProviderDescriptor[] = [
-  { id: "gemini", label: "Gemini CLI", command: "gemini", models: [], defaultModel: null },
-  { id: "cursor", label: "Cursor Agent", command: "cursor-agent", models: [], defaultModel: null },
-  { id: "antigravity", label: "Antigravity", command: "agy", models: [], defaultModel: null },
-];
-
-class PlannedProvider implements ProviderAdapter {
-  constructor(readonly descriptor: ProviderDescriptor) {}
-  async detect() {
-    return { state: "planned" as const };
-  }
-  async runTurn(): Promise<void> {
-    throw new Error(`${this.descriptor.label} n'est pas encore pris en charge par Yume.`);
-  }
-}
+import type { ProviderAdapter } from "./types.ts";
 
 export class ProviderRegistry {
   private readonly adapters = new Map<string, ProviderAdapter>();
@@ -38,7 +21,12 @@ export class ProviderRegistry {
     return this.adapters.get(id);
   }
 
-  /** Infos des providers avec détection des CLI (mise en cache 30 s). */
+  /** Forgets the cached detection (after installing a CLI, for example). */
+  invalidate() {
+    this.cache = null;
+  }
+
+  /** Provider infos with CLI detection (cached for 30 s). */
   async list(): Promise<ProviderInfo[]> {
     if (this.cache && Date.now() - this.cache.at < 30_000) return this.cache.infos;
     const infos = await Promise.all(
@@ -56,7 +44,9 @@ export function createRegistry(opts: { processMode: ProcessMode; enableMock: boo
   const registry = new ProviderRegistry();
   registry.register(new ClaudeCodeProvider(opts.processMode));
   registry.register(new CodexProvider(opts.processMode));
-  for (const d of PLANNED) registry.register(new PlannedProvider(d));
+  registry.register(new GeminiProvider(opts.processMode));
+  registry.register(new CursorProvider(opts.processMode));
+  registry.register(new AntigravityProvider(opts.processMode));
   if (opts.enableMock) registry.register(new MockProvider());
   return registry;
 }

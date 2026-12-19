@@ -1,44 +1,127 @@
-import type { ProviderAvailability } from "@yume/protocol";
-import { readVersion, resolveCommand, runProcess, type ProcessMode } from "./process.ts";
+import type { ProviderAvailability, ProviderCapabilities } from "@yume/protocol";
+import { runAcpTurn } from "./acp.ts";
+import { captureHelp, readVersion, resolveCommand, runProcess, type ProcessMode } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, ProviderEvent, TurnContext } from "./types.ts";
 
 export interface Invocation {
   args: string[];
-  /** Prompt envoyé sur stdin (mode pipe). En mode pty il est ajouté aux arguments. */
+  /**
+   * Content sent on stdin (pipe mode). If `promptArg` is set, it replaces stdin in pty mode
+   * (a pseudo-terminal cannot close stdin cleanly).
+   */
   stdin?: string;
+  /** Argument(s) added in pty mode instead of stdin. */
+  promptArgs?: string[];
+  /** Argument added in pipe mode to tell the CLI to read stdin (e.g. "-" for Codex). */
+  stdinMarker?: string;
   env?: NodeJS.ProcessEnv;
 }
 
-/** Transforme les lignes JSON d'un CLI en ProviderEvents. Un parseur par tour. */
+/** Turns a CLI's JSON lines into ProviderEvents. One parser per turn. */
 export interface LineParser {
   push(line: string): ProviderEvent[];
-  /** Appelé à la fin du processus : derniers événements éventuels. */
+  /** Called when the process ends: any final events. */
   end?(): ProviderEvent[];
 }
 
+/** ACP (Agent Client Protocol) support by a CLI, detected at runtime. */
+export interface AcpSupport {
+  /** Reads the CLI's help and returns the arguments that start its ACP server (e.g. ["acp"]), or null. */
+  detectArgs(help: string): string[] | null;
+  /** Capabilities in ACP mode (per-session MCP, interactive approvals, images). */
+  capabilities: ProviderCapabilities;
+  loginHint: string;
+  acceptsHttpMcp?: boolean;
+  preferResume?: boolean;
+  env?: NodeJS.ProcessEnv;
+  /** Rich protocol other than ACP (e.g. `codex app-server`): replaces the generic ACP client. */
+  run?: (ctx: TurnContext, launch: { command: string; args: string[]; env?: NodeJS.ProcessEnv }) => Promise<void>;
+}
+
+/** `YUME_NO_ACP=1` disables ACP everywhere; `YUME_NO_ACP=cursor,gemini` for some agents only. */
+function acpDisabled(id: string) {
+  const value = process.env.YUME_NO_ACP?.trim();
+  if (!value) return false;
+  return value === "1" || value === "true" || value.split(",").map((s) => s.trim()).includes(id);
+}
+
+export const CLIENT_VERSION = "0.2.0";
+
 /**
- * Base commune des providers pilotant un CLI en mode « headless JSON ».
- * Ajouter un nouvel agent = décrire ses arguments + écrire son parseur.
+ * Shared base for providers driving a CLI in "headless JSON" mode.
+ * Adding a new agent = describe its arguments + write its parser.
+ * If the CLI speaks ACP (`acp`), Yume prefers it: per-session MCP, interactive approvals, images.
  */
 export abstract class CliProvider implements ProviderAdapter {
   abstract readonly descriptor: ProviderDescriptor & { command: string };
 
   constructor(protected readonly processMode: ProcessMode) {}
 
-  protected abstract buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation;
-  protected abstract createParser(): LineParser;
+  protected abstract buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation | Promise<Invocation>;
+  protected abstract createParser(ctx: TurnContext): LineParser;
+
+  /** Version command arguments (some CLIs have no `--version`). */
+  protected versionArgs = ["--version"];
+
+  /** Optional ACP support (Antigravity, Gemini CLI, Cursor). */
+  protected readonly acp: AcpSupport | null = null;
+  /** Detected ACP arguments: undefined until the CLI's help has been read, null if no ACP. */
+  private acpArgs: string[] | null | undefined;
+  private headlessCapabilities: ProviderCapabilities | null = null;
+
+  /** Protocol used for turns: "acp" or "headless". */
+  get protocol(): "acp" | "headless" {
+    return this.acpArgs ? "acp" : "headless";
+  }
 
   async detect(): Promise<ProviderAvailability> {
     const path = resolveCommand(this.descriptor.command);
-    if (!path) return { state: "missing", reason: `« ${this.descriptor.command} » introuvable dans le PATH du daemon` };
-    const version = await readVersion(path);
+    if (!path) {
+      return {
+        state: "missing",
+        reason: `"${this.descriptor.command}" not found in the daemon's PATH`,
+        installHint: this.descriptor.installHint,
+      };
+    }
+    const [version] = await Promise.all([readVersion(path, this.versionArgs), this.probeAcp(path)]);
     return version ? { state: "ready", version } : { state: "ready" };
   }
 
+  /** Reads the CLI's help to know whether it speaks ACP, and adjusts the displayed capabilities. */
+  private async probeAcp(path: string | null = resolveCommand(this.descriptor.command)) {
+    if (!this.acp) return;
+    this.headlessCapabilities ??= { ...this.descriptor.capabilities };
+    let args: string[] | null = null;
+    if (path && !acpDisabled(this.descriptor.id)) {
+      const help = await captureHelp(path);
+      args = help ? this.acp.detectArgs(help) : null;
+    }
+    this.acpArgs = args;
+    this.descriptor.capabilities = args ? { ...this.acp.capabilities } : { ...this.headlessCapabilities };
+  }
+
   async runTurn(ctx: TurnContext): Promise<void> {
+    if (this.acp && this.acpArgs === undefined) await this.probeAcp();
+    if (this.acp && this.acpArgs) {
+      const path = resolveCommand(this.descriptor.command) ?? this.descriptor.command;
+      const launch = { command: path, args: this.acpArgs, env: this.acp.env };
+      if (this.acp.run) return this.acp.run(ctx, launch);
+      await runAcpTurn(ctx, {
+        launch,
+        acceptsHttpMcp: this.acp.acceptsHttpMcp,
+        preferResume: this.acp.preferResume,
+        loginHint: this.acp.loginHint,
+        clientVersion: CLIENT_VERSION,
+      });
+      return;
+    }
+    await this.runHeadless(ctx);
+  }
+
+  private async runHeadless(ctx: TurnContext): Promise<void> {
     const promptInArgs = this.processMode === "pty";
-    const inv = this.buildInvocation(ctx, promptInArgs);
-    const parser = this.createParser();
+    const inv = await this.buildInvocation(ctx, promptInArgs);
+    const parser = this.createParser(ctx);
     let sawError: string | null = null;
 
     const dispatch = (events: ProviderEvent[]) => {
@@ -48,12 +131,18 @@ export abstract class CliProvider implements ProviderAdapter {
       }
     };
 
+    const args =
+      promptInArgs && inv.promptArgs
+        ? [...inv.args, ...inv.promptArgs]
+        : inv.stdinMarker
+          ? [...inv.args, inv.stdinMarker]
+          : inv.args;
     const result = await runProcess(this.processMode, {
       command: this.descriptor.command,
-      args: inv.args,
+      args,
       cwd: ctx.cwd,
       env: inv.env,
-      stdin: promptInArgs ? undefined : inv.stdin,
+      stdin: promptInArgs && inv.promptArgs ? undefined : inv.stdin,
       signal: ctx.signal,
       onLine: (line) => {
         if (!line.trim()) return;
@@ -74,43 +163,9 @@ export abstract class CliProvider implements ProviderAdapter {
     if (result.aborted) return;
     if (result.exitCode !== 0) {
       const detail = sawError ?? (result.stderrTail.trim().split("\n").slice(-3).join("\n") || `code ${result.exitCode}`);
-      throw new Error(`${this.descriptor.label} s'est arrêté : ${detail}`);
+      throw new Error(`${this.descriptor.label} stopped: ${detail}`);
     }
     if (sawError) throw new Error(sawError);
-  }
-}
-
-/** Résumé court et lisible d'un appel d'outil, pour l'UI. */
-export function describeTool(name: string, input: unknown): string {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const str = (k: string) => (typeof i[k] === "string" ? (i[k] as string) : undefined);
-  const short = (s: string | undefined, n = 72) => (s && s.length > n ? s.slice(0, n - 1) + "…" : s);
-  const file = str("file_path") ?? str("path") ?? str("notebook_path");
-  switch (name) {
-    case "Read":
-      return `Lecture · ${short(file) ?? "fichier"}`;
-    case "Write":
-      return `Écriture · ${short(file) ?? "fichier"}`;
-    case "Edit":
-    case "MultiEdit":
-      return `Modification · ${short(file) ?? "fichier"}`;
-    case "Bash":
-      return `Commande · ${short(str("command")) ?? ""}`;
-    case "Grep":
-      return `Recherche · ${short(str("pattern")) ?? ""}`;
-    case "Glob":
-      return `Fichiers · ${short(str("pattern")) ?? ""}`;
-    case "WebFetch":
-      return `Web · ${short(str("url")) ?? ""}`;
-    case "WebSearch":
-      return `Recherche web · ${short(str("query")) ?? ""}`;
-    case "TodoWrite":
-      return "Plan de travail";
-    case "Task":
-    case "Agent":
-      return `Sous-agent · ${short(str("description")) ?? ""}`;
-    default:
-      return name.startsWith("mcp__") ? `MCP · ${name.split("__").slice(1).join(" · ")}` : name;
   }
 }
 
@@ -132,4 +187,24 @@ export function contentToText(content: unknown): string {
       .join("\n");
   }
   return content == null ? "" : JSON.stringify(content);
+}
+
+export function truncate(s: string, max = 6000) {
+  return s.length > max ? s.slice(0, max) + `\n… (${s.length - max} more characters)` : s;
+}
+
+/** Converts Yume's MCP servers to the common `mcpServers` format (Claude Code, Gemini, Cursor). */
+export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; includeYume?: boolean } = {}) {
+  const out: Record<string, unknown> = {};
+  for (const s of ctx.mcpServers) {
+    const key = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
+    out[key] =
+      s.transport.type === "stdio"
+        ? { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env ?? {}, ...(s.transport.cwd ? { cwd: s.transport.cwd } : {}) }
+        : { type: opts.httpType ?? "http", url: s.transport.url, headers: s.transport.headers ?? {} };
+  }
+  if (opts.includeYume && ctx.yumeMcp) {
+    out.yume = { type: opts.httpType ?? "http", url: ctx.yumeMcp.url, headers: ctx.yumeMcp.headers };
+  }
+  return out;
 }

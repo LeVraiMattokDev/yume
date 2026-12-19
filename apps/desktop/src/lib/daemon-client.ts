@@ -23,8 +23,8 @@ export interface ConnectionTarget {
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 /**
- * Client WebSocket du daemon : authentification, RPC typé, événements, reconnexion avec backoff.
- * Identique en local (Tauri / navigateur) et en distant (VPS derrière wss://).
+ * Daemon WebSocket client: auth, typed RPC, events, reconnect with backoff.
+ * Same for local (Tauri / browser) and remote (wss://) daemons.
  */
 export class DaemonClient {
   private ws: WebSocket | null = null;
@@ -61,7 +61,7 @@ export class DaemonClient {
     return () => this.statusListeners.delete(fn);
   }
 
-  /** Appelé à chaque (re)connexion authentifiée : l'app y recharge son état. */
+  /** Called on every authenticated (re)connection: the app reloads its state. */
   onOpen(fn: () => void) {
     this.openListeners.add(fn);
     return () => this.openListeners.delete(fn);
@@ -70,13 +70,13 @@ export class DaemonClient {
   call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResult<M>> {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN || this.status.state !== "open") {
-      return Promise.reject(new Error("Daemon non connecté"));
+      return Promise.reject(new Error("Daemon not connected"));
     }
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Délai dépassé : ${method}`));
+        reject(new Error(`Timed out: ${method}`));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       ws.send(JSON.stringify({ t: "req", id, method, params }));
@@ -120,7 +120,7 @@ export class DaemonClient {
         this.pending.delete(frame.id);
         clearTimeout(p.timer);
         if (frame.ok) p.resolve(frame.result);
-        else p.reject(new Error(frame.error?.message ?? "Erreur du daemon"));
+        else p.reject(new Error(frame.error?.message ?? "Daemon error"));
       } else if (frame.t === "evt") {
         for (const fn of this.eventListeners) fn(frame.event);
       }
@@ -128,19 +128,19 @@ export class DaemonClient {
     ws.onclose = (ev) => {
       for (const p of this.pending.values()) {
         clearTimeout(p.timer);
-        p.reject(new Error("Connexion fermée"));
+        p.reject(new Error("Connection closed"));
       }
       this.pending.clear();
       if (this.stopped) {
-        this.setStatus({ state: "closed", reason: "Déconnecté", retryInMs: null });
+        this.setStatus({ state: "closed", reason: "Disconnected", retryInMs: null });
         return;
       }
       if (ev.code === CloseCodes.unauthorized) {
-        this.setStatus({ state: "closed", reason: "Jeton refusé par le daemon", retryInMs: null });
+        this.setStatus({ state: "closed", reason: "Token rejected", retryInMs: null });
         return;
       }
       if (ev.code === CloseCodes.protocolMismatch) {
-        this.setStatus({ state: "closed", reason: "Version du daemon incompatible", retryInMs: null });
+        this.setStatus({ state: "closed", reason: "Incompatible daemon version", retryInMs: null });
         return;
       }
       this.scheduleRetry("Daemon injoignable");

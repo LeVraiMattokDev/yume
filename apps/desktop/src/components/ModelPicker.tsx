@@ -1,18 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ProviderInfo } from "@yume/protocol";
-import type { Selection } from "../state/store.ts";
-import { IconCheck, IconChevron } from "./icons.tsx";
+import { refreshProviders, type Selection } from "../state/store.ts";
+import { IconCheck, IconChevron, IconCopy } from "./icons.tsx";
+import { Popover } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection) {
   const p = providers.find((x) => x.id === sel.providerId);
   const m = p?.models.find((x) => x.id === (sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
-  return { provider: p?.label ?? sel.providerId, model: m?.label ?? "Par défaut" };
+  return { provider: p?.label ?? sel.providerId, model: m?.label ?? "Default" };
+}
+
+function statusText(p: ProviderInfo) {
+  if (p.availability.state === "ready") {
+    // "codex-cli 0.179.0", "2.1.353 (Claude Code)": keep the version number.
+    const version = p.availability.version?.split(/\s+/).find((w) => /\d/.test(w));
+    return version ?? p.availability.version ?? "Ready";
+  }
+  return p.availability.state === "planned" ? "Soon" : "Not installed";
 }
 
 /**
- * Sélecteur provider + modèle. S'ouvre vers le haut depuis la zone de saisie.
- * Les agents non installés ou à venir restent visibles (on sait ce qui existe), mais désactivés.
+ * Agent + model picker in two columns: agents on the left, models (or the install command)
+ * on the right. Rendered above everything in a popover, placed where there is room.
  */
 export function ModelPicker({
   providers,
@@ -20,82 +30,88 @@ export function ModelPicker({
   onChange,
   disabled,
   defaultOpen = false,
+  prefer = "up",
 }: {
   providers: ProviderInfo[];
   value: Selection;
   onChange: (sel: Selection) => void;
   disabled?: boolean;
   defaultOpen?: boolean;
+  /** Preferred direction: down on the home screen (room below the composer). */
+  prefer?: "up" | "down";
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const root = useRef<HTMLDivElement>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
   const label = modelLabel(providers, value);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (open) root.current?.querySelector<HTMLButtonElement>("[aria-checked='true']")?.focus();
-  }, [open]);
+  const shown = providers.find((p) => p.id === (focused ?? value.providerId)) ?? providers[0];
 
   return (
-    <div ref={root} className="relative">
+    <>
       <button
+        ref={anchor}
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="listbox"
+        onClick={() => {
+          setFocused(null);
+          if (!open) void refreshProviders().catch(() => {});
+          setOpen((v) => !v);
+        }}
+        aria-haspopup="dialog"
         aria-expanded={open}
-        className="flex items-center gap-1.5 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+        className="flex min-w-0 items-center gap-1.5 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
       >
         <span className="font-medium text-ink">{label.provider}</span>
-        <span className="text-ink-mute">{label.model}</span>
-        <IconChevron width={16} height={16} className={cx("text-ink-mute transition-transform", open && "rotate-180")} />
+        <span className="truncate text-ink-mute">{label.model}</span>
+        <IconChevron width={16} height={16} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          aria-label="Agent et modèle"
-          className="yume-enter yume-scroll absolute bottom-full left-0 z-30 mb-2 max-h-[min(460px,60vh)] w-[320px] overflow-y-auto rounded-[var(--radius-bubble)] bg-cloud-warm p-1.5 shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
-        >
-          {providers.map((p) => {
-            const ready = p.availability.state === "ready";
-            return (
-              <div key={p.id} className="py-1">
-                <div className="flex items-baseline justify-between px-2.5 pt-1 pb-1">
-                  <span className={cx("text-sm font-semibold", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
-                  <span className="text-2xs text-ink-mute">
-                    {p.availability.state === "ready"
-                      ? p.availability.version?.split(" ")[0]
-                      : p.availability.state === "planned"
-                        ? "Bientôt"
-                        : "Non installé"}
-                  </span>
-                </div>
-                {ready &&
-                  p.models.map((m) => {
-                    const checked = value.providerId === p.id && (value.model ?? "") === m.id;
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={480} prefer={prefer} label="Agent and model">
+        <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
+          <ul className="yume-scroll min-h-0 overflow-y-auto border-r border-cloud-line bg-cloud p-1.5" role="listbox" aria-label="Agents">
+            {providers.map((p) => {
+              const active = p.id === shown?.id;
+              const ready = p.availability.state === "ready";
+              return (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={value.providerId === p.id}
+                    onMouseEnter={() => setFocused(p.id)}
+                    onFocus={() => setFocused(p.id)}
+                    onClick={() => setFocused(p.id)}
+                    className={cx(
+                      "flex w-full items-center gap-2.5 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
+                      active ? "bg-cloud-line" : "hover:bg-cloud-line/60 focus-visible:bg-cloud-line/60",
+                    )}
+                  >
+                    <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      <span className={cx("block truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
+                      <span className="block truncate text-2xs text-ink-mute">{statusText(p)}</span>
+                    </span>
+                    {value.providerId === p.id && <IconCheck width={15} height={15} className="shrink-0 text-sky-ink" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          {shown && (
+            <div className="flex min-h-0 flex-col">
+              {shown.availability.state === "ready" ? (
+                <div className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={`${shown.label} models`}>
+                  {shown.models.map((m) => {
+                    const checked = value.providerId === shown.id && (value.model ?? "") === m.id;
                     return (
                       <button
                         key={m.id || "default"}
                         type="button"
                         role="option"
                         aria-selected={checked}
-                        aria-checked={checked}
                         onClick={() => {
-                          onChange({ providerId: p.id, model: m.id || null });
+                          onChange({ providerId: shown.id, model: m.id || null });
                           setOpen(false);
                         }}
                         className={cx(
@@ -104,17 +120,46 @@ export function ModelPicker({
                         )}
                       >
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium">{m.label}</span>
+                          <span className="block truncate text-sm font-medium">{m.label}</span>
                           {m.hint && <span className={cx("block truncate text-xs", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>}
                         </span>
                         {checked && <IconCheck width={16} height={16} />}
                       </button>
                     );
                   })}
-                {p.availability.state === "missing" && <p className="px-2.5 pb-1 text-xs text-ink-mute">{p.availability.reason}</p>}
-              </div>
-            );
-          })}
+                </div>
+              ) : (
+                <InstallHint provider={shown} />
+              )}
+            </div>
+          )}
+        </div>
+      </Popover>
+    </>
+  );
+}
+
+function InstallHint({ provider }: { provider: ProviderInfo }) {
+  const [copied, setCopied] = useState(false);
+  const hint = provider.availability.state === "missing" ? provider.availability.installHint : undefined;
+  return (
+    <div className="space-y-3 p-4 text-sm">
+      <p className="font-medium text-ink">Not installed</p>
+      {hint && (
+        <div className="flex items-start gap-2 rounded-[var(--radius-chip)] bg-night px-3 py-2.5 font-mono text-xs leading-relaxed text-night-ink">
+          <code className="min-w-0 flex-1 break-words">{hint}</code>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(hint).then(() => setCopied(true));
+              setTimeout(() => setCopied(false), 1500);
+            }}
+            className="shrink-0 rounded-md p-0.5 text-white/60 hover:text-white"
+            aria-label="Copy command"
+            title={copied ? "Copied" : "Copy"}
+          >
+            {copied ? <IconCheck width={15} height={15} /> : <IconCopy width={15} height={15} />}
+          </button>
         </div>
       )}
     </div>
