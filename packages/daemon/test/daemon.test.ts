@@ -109,6 +109,19 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** A fresh git repo with one commit, and a git runner in it. */
+function newRepo(prefix: string) {
+  const folder = mkdtempSync(join(dir, prefix));
+  const g = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  writeFileSync(join(folder, "a.txt"), "a\n");
+  g("add", ".");
+  g("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
+  /** Nothing left by Yume: no yume/* branch, no worktree but the main one. */
+  const clean = () => g("branch", "--list", "yume/*").trim() === "" && (g("worktree", "list", "--porcelain").match(/^worktree /gm) ?? []).length === 1;
+  return { folder, g, clean };
+}
+
 function connect(token = TOKEN) {
   const ws = new WebSocket(url);
   const events: DaemonEvent[] = [];
@@ -563,12 +576,7 @@ describe("v0.2.2: renaming and removing a project", () => {
   it("drops the worktree and branch of a thread created while its project is being removed", async () => {
     const c = connect();
     await c.ready;
-    const folder = mkdtempSync(join(dir, "racing-"));
-    const g = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" });
-    g("init", "-q", "-b", "main");
-    writeFileSync(join(folder, "a.txt"), "a\n");
-    g("add", ".");
-    g("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
+    const { folder, clean } = newRepo("racing-");
     const project = await c.call<{ id: string }>("projects.create", { name: "Racing", path: folder });
 
     // Same tick: the creation starts its worktree, then the removal begins before the thread is saved.
@@ -576,8 +584,7 @@ describe("v0.2.2: renaming and removing a project", () => {
     const removal = c.call("projects.delete", { projectId: project.id });
     await expect(creation).rejects.toThrow(/conflict.*being removed/);
     expect(await removal).toEqual({ ok: true });
-    expect(g("branch", "--list", "yume/*").trim()).toBe("");
-    expect(g("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(clean()).toBe(true);
     c.ws.close();
   });
 
@@ -599,6 +606,39 @@ describe("v0.2.2: renaming and removing a project", () => {
     }
     expect(branches()).toBe(before.branches);
     expect(worktrees()).toBe(before.worktrees);
+    c.ws.close();
+  });
+
+  it("refuses a sub-agent whose parent's project is being removed, in another project", async () => {
+    const c = connect();
+    await c.ready;
+    const parentProject = await c.call<{ id: string }>("projects.create", { name: "Parent side", path: mkdtempSync(join(dir, "parent-")) });
+    const parent = await c.call<{ id: string }>("threads.create", { projectId: parentProject.id, providerId: "mock" });
+    const { folder, clean } = newRepo("child-");
+    const childProject = await c.call<{ id: string }>("projects.create", { name: "Child side", path: folder });
+
+    // Same tick: the sub-agent's worktree is being made when the parent's project starts going away.
+    const creation = c.call("threads.create", { projectId: childProject.id, providerId: "mock", title: "Sub", workspace: "worktree", parentThreadId: parent.id });
+    const removal = c.call("projects.delete", { projectId: parentProject.id });
+    await expect(creation).rejects.toThrow(/conflict.*being removed/);
+    expect(await removal).toEqual({ ok: true });
+    expect(await c.call<unknown[]>("threads.list", { projectId: childProject.id, includeArchived: true })).toEqual([]);
+    expect(clean()).toBe(true);
+    c.ws.close();
+  });
+
+  it("refuses a sub-agent whose parent thread was deleted while its worktree was being made", async () => {
+    const c = connect();
+    await c.ready;
+    const { folder, clean } = newRepo("orphan-");
+    const project = await c.call<{ id: string }>("projects.create", { name: "Orphan", path: folder });
+    const parent = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", title: "Parent" });
+
+    const creation = c.call("threads.create", { projectId: project.id, providerId: "mock", title: "Sub", workspace: "worktree", parentThreadId: parent.id });
+    expect(await c.call("threads.delete", { threadId: parent.id })).toEqual({ ok: true });
+    await expect(creation).rejects.toThrow(/not_found.*Parent thread not found/);
+    expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
+    expect(clean()).toBe(true);
     c.ws.close();
   });
 });

@@ -39,17 +39,20 @@ export class ThreadService {
     const { store, turns } = this.deps;
     const project = input.projectId ? store.getProject(input.projectId) : this.scratchProject();
     if (!project) throw new RpcError("not_found", "Project not found");
-    // Refused while the project is being removed; a removal waits for this creation to end.
-    return turns.gate.run(project.id, () => this.createIn(project, input));
+    const parent = input.parentThreadId ? store.getThread(input.parentThreadId) : null;
+    if (input.parentThreadId && !parent) throw new RpcError("not_found", "Parent thread not found");
+    // The thread's project and its parent's (a sub-agent can live in another one): refused while either
+    // is being removed, and such a removal waits for this creation to end.
+    const projectIds = parent ? [project.id, parent.projectId] : [project.id];
+    return turns.gate.run(projectIds, () => this.createIn(project, projectIds, input));
   }
 
-  private async createIn(project: Project, input: CreateThreadInput): Promise<Thread> {
+  private async createIn(project: Project, projectIds: string[], input: CreateThreadInput): Promise<Thread> {
     const { store, providers, bus, dataDir, settings, turns } = this.deps;
     if (project.scratch && input.workspace === "worktree") throw new RpcError("bad_request", "No worktree without a project");
     const providerId = input.providerId ?? settings.get().defaultProviderId ?? "claude-code";
     const adapter = providers.get(providerId);
     if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${providerId}`);
-    if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
 
     const id = newId("thr");
     let worktree = null;
@@ -68,8 +71,9 @@ export class ThreadService {
     }
     let thread: Thread;
     try {
-      // The project's removal began while the worktree was being made.
-      turns.gate.assertOpen(project.id);
+      // While the worktree was being made, a removal began or the parent thread was deleted.
+      turns.gate.assertOpen(...projectIds);
+      if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
       thread = store.createThread({
         id,
         projectId: project.id,
