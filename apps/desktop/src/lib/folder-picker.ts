@@ -1,11 +1,17 @@
+import type { DaemonInfo } from "@yume/protocol";
 import { isTauri } from "./connection.ts";
 
-/** The native folder picker only makes sense when the daemon runs on this machine. */
-export function canPickFolder(daemonUrl: string | undefined): boolean {
-  if (!isTauri() || !daemonUrl) return false;
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+
+/**
+ * The native folder picker only makes sense when the daemon runs on this machine: reached on a
+ * loopback address and started in local mode. A remote daemon behind an SSH tunnel also answers
+ * on 127.0.0.1, but its mode says "remote". Unknown mode (not connected yet): no picker.
+ */
+export function canPickFolder(daemonUrl: string | undefined, mode: DaemonInfo["mode"] | undefined, tauri: boolean = isTauri()): boolean {
+  if (!tauri || !daemonUrl || mode !== "local") return false;
   try {
-    const host = new URL(daemonUrl).hostname;
-    return host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1";
+    return LOOPBACK.has(new URL(daemonUrl).hostname);
   } catch {
     return false;
   }

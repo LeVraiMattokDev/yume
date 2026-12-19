@@ -13,7 +13,7 @@ export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Native picker in the app with a local daemon; typing the path always works (web, remote daemon).
-  const canBrowse = canPickFolder(useApp((s) => s.target?.url));
+  const canBrowse = canPickFolder(useApp((s) => s.target?.url), useApp((s) => s.daemon?.mode));
 
   async function browse() {
     try {
