@@ -126,6 +126,80 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
+// 11. Ciel « Lever du soleil » : accueil, le logo garde son disque bleu
+{
+  const page = await open("sunrise");
+  await thread(page, "Mode nuit");
+  await page.keyboard.press("Control+n");
+  await page.getByText("Qu'est-ce qu'on construit ?").waitFor();
+  await shot(page, "11-lever-du-soleil");
+  await page.context().close();
+}
+
+// 12. Sélecteur de ciel
+{
+  const page = await open();
+  await thread(page, "Reconnexion WebSocket");
+  await page.getByRole("button", { name: /^Ciel :/ }).click();
+  await page.getByRole("listbox", { name: "Ciel" }).waitFor();
+  await page.getByRole("option", { name: /Lever du soleil/ }).hover();
+  await shot(page, "12-selecteur-ciel");
+  await page.context().close();
+}
+
+// 13. Ciel « Coucher de soleil » : carte d'approbation
+{
+  const page = await open("sunset");
+  await thread(page, "Publier git.changed");
+  await page.getByRole("alertdialog").waitFor();
+  await shot(page, "13-coucher-de-soleil");
+  await page.context().close();
+}
+
+// 14. Ciel « Brume » : thread et panneau Git
+{
+  const page = await open("mist");
+  await thread(page, "Panneau terminal");
+  await toolbar(page, "Modifications git");
+  await page.locator("table").last().waitFor();
+  await shot(page, "14-brume", { settle: 900 });
+  await page.context().close();
+}
+
+// 15. File d'attente : messages écrits pendant que le tour attend un accord
+{
+  const page = await open();
+  await thread(page, "Publier git.changed");
+  await page.getByRole("alertdialog").waitFor();
+  const box = page.getByRole("textbox", { name: "Message" });
+  for (const text of ["Ajoute aussi un test pour la reconnexion", "Puis mets à jour le README"]) {
+    await box.fill(text);
+    await box.press("Enter");
+    await page.getByText(text).last().waitFor();
+  }
+  await box.fill("Et note le changement dans le changelog");
+  await shot(page, "15-file-attente");
+  // On vide la file pour laisser la démo intacte.
+  const remove = page.getByRole("button", { name: /de la file$/ });
+  while (await remove.count()) {
+    await remove.first().click();
+    await page.waitForTimeout(150);
+  }
+  await page.context().close();
+}
+
+// 16. Écran MCP : connexion à distance et outils exposés
+{
+  const page = await open();
+  await thread(page, "Mode nuit");
+  await page.getByRole("button", { name: "Serveurs MCP" }).click();
+  await page.getByRole("dialog", { name: "Serveurs MCP" }).waitFor();
+  await page.getByRole("tab", { name: "Tailscale" }).click();
+  await page.getByRole("region", { name: "Connexion à distance" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await shot(page, "16-mcp-distance");
+  await page.context().close();
+}
+
 // 9. Écran de connexion (daemon introuvable)
 {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "fr-FR" });

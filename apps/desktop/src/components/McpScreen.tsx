@@ -466,7 +466,7 @@ function RemoteAccess() {
               Puis donne l'adresse <code className="font-mono text-ink">{publicUrl}</code> et le jeton à l'assistant. Pour qu'elle s'affiche ici et
               dans ses réponses, relance le daemon avec :
             </p>
-            <CopyBlock label="2. Déclarer l'adresse" text={`YUME_PUBLIC_URL=${base} \\\n  pnpm --filter @yume/daemon start`} id="env" copied={copied} copy={copy} />
+            <CopyBlock label="2. Déclarer l'adresse" text={`export YUME_PUBLIC_URL=${base}\npnpm --filter @yume/daemon start`} id="env" copied={copied} copy={copy} />
           </div>
         </div>
       </div>
