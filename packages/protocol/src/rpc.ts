@@ -3,11 +3,14 @@ import type {
   PendingApproval,
   QueuedMessage,
   DaemonInfo,
+  FileListing,
+  FilePreview,
   GitDiff,
   GitStatus,
   McpServerInfo,
   McpToolInfo,
   Message,
+  PageProbe,
   Project,
   ProviderInfo,
   ProviderUsage,
@@ -110,6 +113,11 @@ export const rpcParamSchemas = {
   "approvals.list": z.object({ threadId: id.optional() }),
   "git.status": z.object({ threadId: id }),
   "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /** Folder of the thread ("" for its root); paths always relative, never outside it. */
+  "files.list": z.object({ threadId: id, path: z.string().max(4096) }),
+  "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /** Reads a page's headers to tell whether it can be framed. http and https only. */
+  "browser.probe": z.object({ url: z.string().url().max(4096) }),
   "terminal.open": z.object({ threadId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.input": z.object({ terminalId: id, data: z.string().max(1_000_000) }),
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
@@ -166,6 +174,9 @@ export interface RpcResults {
   "approvals.list": PendingApproval[];
   "git.status": GitStatus;
   "git.diff": GitDiff;
+  "files.list": FileListing;
+  "files.read": FilePreview;
+  "browser.probe": PageProbe;
   "terminal.open": TerminalSession;
   "terminal.input": { ok: true };
   "terminal.resize": { ok: true };

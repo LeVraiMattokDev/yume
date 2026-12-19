@@ -278,6 +278,48 @@ export interface LocalUsage {
   costUsd: number | null;
 }
 
+/** One entry of a project folder (Files tool). Paths are relative to the thread's folder, with "/". */
+export interface FileEntry {
+  name: string;
+  path: string;
+  /** "outside": a link that leads out of the folder, never opened. */
+  kind: "dir" | "file" | "outside";
+  size?: number;
+}
+
+export interface FileListing {
+  path: string;
+  entries: FileEntry[];
+  /** More entries than shown. */
+  truncated: boolean;
+}
+
+export interface FilePreview {
+  path: string;
+  size: number;
+  /**
+   * - text: `content` holds the start of the file (UTF-8), `truncated` when it goes on;
+   * - image: `dataUrl` holds it;
+   * - binary: not shown;
+   * - large: an image too large to show.
+   */
+  kind: "text" | "image" | "binary" | "large";
+  content?: string;
+  dataUrl?: string;
+  truncated?: boolean;
+}
+
+/** Whether a page can be shown inside Yume, read from its headers by the daemon (Browser tool). */
+export interface PageProbe {
+  url: string;
+  /** "ok": can be framed; "blocked": X-Frame-Options or CSP refuse it; "unreachable": no answer. */
+  status: "ok" | "blocked" | "unreachable";
+  /** HTTP status, when there was an answer. */
+  httpStatus?: number;
+  /** Header that refuses framing ("x-frame-options: DENY"), or the network error. */
+  reason?: string;
+}
+
 export type UsagePeriod = "7d" | "30d" | "all";
 
 /** Tokens one model spent through Yume over a period, with what they would cost on the public API. */

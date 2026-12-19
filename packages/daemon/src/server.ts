@@ -21,6 +21,8 @@ import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
 import type { SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
+import { probePage } from "./browser.ts";
+import { listFolder, readPreview } from "./files.ts";
 import type { UsageService } from "./usage.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
@@ -147,6 +149,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
     "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
+    "files.list": (p) => listFolder(requireThread(p.threadId).cwd, p.path),
+    "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
+    "browser.probe": (p) => probePage(p.url),
     "terminal.open": (p) => {
       const thread = requireThread(p.threadId);
       // No terminal left open on a project being removed.
