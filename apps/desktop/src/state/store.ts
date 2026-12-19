@@ -23,6 +23,8 @@ import {
   type Settings,
   type Thread,
   type TurnUsage,
+  type UsagePeriod,
+  type UsageReport,
 } from "@yume/protocol";
 import { resolveConnection, saveConnection } from "../lib/connection.ts";
 import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
@@ -88,6 +90,9 @@ export interface AppState {
   usage: ProviderUsage[] | null;
   /** Usage read in progress: "all" or one provider id. */
   usageBusy: string | null;
+  /** Tokens per model over `usagePeriod` (Usage screen), null until loaded or on an older daemon. */
+  usageReport: UsageReport | null;
+  usagePeriod: UsagePeriod;
   /** Full-screen panel open over the app. */
   screen: Screen | null;
   /** Settings section to bring into view when Settings opens ("agents" from the model picker). */
@@ -123,6 +128,8 @@ const initial: AppState = {
   settings: null,
   usage: null,
   usageBusy: null,
+  usageReport: null,
+  usagePeriod: readPeriod(),
   screen: null,
   screenSection: null,
   whatsNew: [],
@@ -140,6 +147,11 @@ function readJson<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function readPeriod(): UsagePeriod {
+  const period = readJson<unknown>("yume.usagePeriod", "30d");
+  return period === "7d" || period === "all" ? period : "30d";
 }
 
 function writeJson(key: string, value: unknown) {
@@ -302,6 +314,7 @@ function onEvent(e: DaemonEvent) {
       return;
     case "turn.completed":
       set((s) => ({ lastUsage: { ...s.lastUsage, [e.threadId]: e.usage } }));
+      if (state.screen === "usage") void loadUsageReport();
       return;
     case "turn.failed":
       set((s) => ({ turnErrors: { ...s.turnErrors, [e.threadId]: e.error } }));
@@ -627,7 +640,10 @@ export async function loadMcpTools(serverId: string) {
 export function openScreen(screen: Screen | null, section: string | null = null) {
   set({ screen, screenSection: section });
   if (!screen) return showWaitingReleases();
-  if (screen === "usage") void loadUsage();
+  if (screen === "usage") {
+    void loadUsage();
+    void loadUsageReport();
+  }
   // Settings that failed to load (older or unreachable daemon) are retried when the panel opens.
   if (screen === "settings" && !state.settings) void reloadSettings();
 }
@@ -662,6 +678,22 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string }
     set({ usage });
   } finally {
     set({ usageBusy: null });
+  }
+}
+
+/** Tokens per model and their API equivalent over a period (remembered). */
+export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
+  if (period !== state.usagePeriod) {
+    set({ usagePeriod: period });
+    writeJson("yume.usagePeriod", period);
+  }
+  try {
+    const report = await rpc().call("usage.models", { period });
+    // A slower answer for a period no longer selected is dropped.
+    if (state.usagePeriod === period) set({ usageReport: report });
+  } catch {
+    // older daemon: the Models tab says nothing is known
+    if (state.usagePeriod === period) set({ usageReport: null });
   }
 }
 

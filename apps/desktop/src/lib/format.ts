@@ -22,7 +22,16 @@ export function relativeTime(ts: number, now = Date.now()): string {
 
 export function formatTokens(n?: number): string | null {
   if (n == null) return null;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)} M`;
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)} k` : String(n);
+}
+
+/** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. */
+export function formatUsd(n: number, locale = getLocale()): string {
+  const money = (v: number, digits: number) =>
+    new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+  if (n > 0 && n < 0.01) return `< ${money(0.01, 2)}`;
+  return money(n, n >= 1000 ? 0 : 2);
 }
 
 export function formatDuration(ms?: number): string | null {

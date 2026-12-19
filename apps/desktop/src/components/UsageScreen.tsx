@@ -1,16 +1,211 @@
+import { useState } from "react";
 import { StreamingMark, cx } from "@yume/ui";
-import type { LocalUsage, ProviderUsage, QuotaWindow } from "@yume/protocol";
-import { useT, type Messages } from "../i18n/index.ts";
-import { formatTokens, relativeTime } from "../lib/format.ts";
-import { loadUsage, openScreen, useApp } from "../state/store.ts";
+import type { LocalUsage, ModelUsage, ProviderUsage, QuotaWindow, UsagePeriod, UsageReport } from "@yume/protocol";
+import { getLocale, useT, type Messages } from "../i18n/index.ts";
+import { formatTokens, formatUsd, relativeTime } from "../lib/format.ts";
+import { loadUsage, loadUsageReport, openScreen, useApp } from "../state/store.ts";
 import { IconRefresh } from "./icons.tsx";
 import { Modal, SoftButton } from "./Modal.tsx";
+import { Segmented } from "./Segmented.tsx";
+
+type Tab = "models" | "limits";
+const PERIODS: UsagePeriod[] = ["7d", "30d", "all"];
+
+function readTab(): Tab {
+  try {
+    return localStorage.getItem("yume.usageTab") === "limits" ? "limits" : "models";
+  } catch {
+    return "models";
+  }
+}
 
 /**
- * Subscription usage: the limits each CLI really reports (bars show what is left), and the tokens
- * Yume counted itself. A provider that reports nothing says so; nothing is estimated.
+ * Usage, two views:
+ * - Models: tokens Yume counted per model, with what they would cost on the public API (an
+ *   estimate, labelled as such);
+ * - Limits: what each CLI really reports about its subscription (bars show what is left).
  */
 export function UsageScreen() {
+  const t = useT();
+  const busy = useApp((s) => s.usageBusy);
+  const period = useApp((s) => s.usagePeriod);
+  const [tab, setTab] = useState<Tab>(readTab);
+  const choose = (next: Tab) => {
+    setTab(next);
+    try {
+      localStorage.setItem("yume.usageTab", next);
+    } catch {
+      // private mode: the tab is not remembered
+    }
+  };
+
+  return (
+    <Modal
+      title={t.usage.title}
+      onClose={() => openScreen(null)}
+      width={680}
+      actions={
+        <SoftButton
+          onClick={() => {
+            void loadUsage({ refresh: true });
+            void loadUsageReport();
+          }}
+          disabled={busy !== null}
+          title={t.common.refresh}
+        >
+          <IconRefresh width={16} height={16} className={cx(busy === "all" && "animate-spin")} />
+        </SoftButton>
+      }
+    >
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Segmented<Tab>
+          label={t.usage.title}
+          value={tab}
+          onChange={choose}
+          options={[
+            { id: "models", label: t.usage.tabs.models },
+            { id: "limits", label: t.usage.tabs.limits },
+          ]}
+        />
+        {tab === "models" && (
+          <Segmented<UsagePeriod>
+            className="ml-auto"
+            label={t.usage.period}
+            value={period}
+            onChange={(p) => void loadUsageReport(p)}
+            options={PERIODS.map((id) => ({ id, label: t.usage.periods[id] }))}
+          />
+        )}
+      </div>
+      {tab === "models" ? <ModelsView /> : <LimitsView />}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Models                                                              */
+/* ------------------------------------------------------------------ */
+
+function ModelsView() {
+  const t = useT();
+  const report = useApp((s) => s.usageReport);
+  const providers = useApp((s) => s.providers);
+  const usage = useApp((s) => s.usage);
+  const agentName = (id: string) => providers.find((p) => p.id === id)?.label ?? usage?.find((u) => u.providerId === id)?.label ?? id;
+
+  if (!report) {
+    return (
+      <div className="grid place-items-center py-10">
+        <StreamingMark label={t.common.loading} />
+      </div>
+    );
+  }
+  if (!report.models.length) {
+    return (
+      <div className="rounded-bubble bg-cloud-warm px-5 py-10 text-center shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
+        <p className="text-base font-medium text-ink">{t.usage.empty}</p>
+        <p className="mt-1 text-sm text-ink-mute">{t.usage.emptyHint}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <Summary report={report} />
+      <div role="table" aria-label={t.usage.tabs.models} className="overflow-hidden rounded-bubble bg-cloud-warm shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
+        <div role="row" className={cx(GRID, "border-b border-cloud-line px-4 py-2 text-2xs font-semibold tracking-wide text-ink-mute uppercase")}>
+          <span role="columnheader">{t.usage.cols.model}</span>
+          <span role="columnheader" className="text-right">
+            {t.usage.cols.input}
+          </span>
+          <span role="columnheader" className="text-right">
+            {t.usage.cols.output}
+          </span>
+          <span role="columnheader" className="text-right">
+            {t.usage.cols.cache}
+          </span>
+          <span role="columnheader" className="text-right">
+            {t.usage.cols.cost}
+          </span>
+        </div>
+        {report.models.map((m) => (
+          <ModelRow key={`${m.providerId}/${m.model ?? ""}`} row={m} agent={agentName(m.providerId)} />
+        ))}
+      </div>
+      <p className="px-1 text-xs leading-relaxed text-ink-mute">{t.usage.footnote(priceDate(report.pricesAsOf))}</p>
+    </div>
+  );
+}
+
+const GRID = "grid grid-cols-[minmax(0,1fr)_68px_68px_76px_96px] items-center gap-3";
+
+function Summary({ report }: { report: UsageReport }) {
+  const t = useT();
+  const tokens = report.models.reduce((n, m) => n + m.inputTokens + m.outputTokens + m.cacheReadTokens + m.cacheWriteTokens, 0);
+  const partial = report.models.some((m) => !m.complete);
+  return (
+    <div className="flex items-end gap-4 rounded-bubble bg-cloud-warm px-5 py-4 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
+      <div className="min-w-0">
+        <div className="text-xs font-medium text-ink-soft">{t.usage.apiCost}</div>
+        <div className="mt-0.5 font-display text-3xl font-semibold tracking-tight text-ink tabular-nums" title={partial ? t.usage.partial : undefined}>
+          {report.costUsd === null ? "-" : formatUsd(report.costUsd)}
+          {partial && report.costUsd !== null ? <span className="text-ink-mute">+</span> : null}
+        </div>
+        <div className="mt-0.5 text-xs text-ink-mute">{t.usage.estimate}</div>
+      </div>
+      <div className="ml-auto text-right text-sm text-ink-soft tabular-nums">{t.usage.summary(report.turns, formatTokens(tokens) ?? "0")}</div>
+    </div>
+  );
+}
+
+function ModelRow({ row, agent }: { row: ModelUsage; agent: string }) {
+  const t = useT();
+  const cache = row.cacheReadTokens + row.cacheWriteTokens;
+  const source = row.source === "agent" ? t.usage.fromAgent(agent) : row.source === "both" ? t.usage.fromBoth(agent) : row.source === "prices" ? t.usage.fromPrices : undefined;
+  return (
+    <div role="row" className={cx(GRID, "border-b border-cloud-line/70 px-4 py-2.5 last:border-b-0")}>
+      <div role="cell" className="min-w-0">
+        <div className="truncate text-sm font-medium text-ink" title={row.model ?? undefined}>
+          {row.model ? row.label : t.usage.unknownModel}
+        </div>
+        <div className="truncate text-xs text-ink-mute">
+          {agent} · {t.usage.turns(row.turns)}
+        </div>
+      </div>
+      <Num value={row.inputTokens} />
+      <Num value={row.outputTokens} />
+      <Num value={cache} title={cache ? t.usage.cacheHint(formatTokens(row.cacheReadTokens) ?? "0", formatTokens(row.cacheWriteTokens) ?? "0") : undefined} />
+      <div role="cell" className="text-right text-sm tabular-nums" title={row.complete ? source : t.usage.partial}>
+        {row.costUsd === null ? (
+          <span className="text-xs text-ink-mute">{t.usage.noPrice}</span>
+        ) : (
+          <span className="font-medium text-ink">
+            {formatUsd(row.costUsd)}
+            {!row.complete && <span className="text-ink-mute">+</span>}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Num({ value, title }: { value: number; title?: string }) {
+  return (
+    <div role="cell" className={cx("text-right text-sm tabular-nums", value ? "text-ink-soft" : "text-ink-mute/60")} title={title}>
+      {value ? formatTokens(value) : "0"}
+    </div>
+  );
+}
+
+function priceDate(day: string): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString(getLocale(), { day: "numeric", month: "short", year: "numeric" });
+}
+
+/* ------------------------------------------------------------------ */
+/* Limits                                                              */
+/* ------------------------------------------------------------------ */
+
+function LimitsView() {
   const t = useT();
   const usage = useApp((s) => s.usage);
   const providers = useApp((s) => s.providers);
@@ -19,31 +214,21 @@ export function UsageScreen() {
   // Agents that are off or not installed have nothing to show.
   const shown = (usage ?? []).filter((u) => enabled.has(u.providerId) && u.status !== "missing");
 
+  if (!usage) {
+    return (
+      <div className="grid place-items-center py-10">
+        <StreamingMark label={t.common.loading} />
+      </div>
+    );
+  }
   return (
-    <Modal
-      title={t.usage.title}
-      onClose={() => openScreen(null)}
-      width={620}
-      actions={
-        <SoftButton onClick={() => void loadUsage({ refresh: true })} disabled={busy !== null} title={t.common.refresh}>
-          <IconRefresh width={16} height={16} className={cx(busy === "all" && "animate-spin")} />
-        </SoftButton>
-      }
-    >
-      {!usage ? (
-        <div className="grid place-items-center py-10">
-          <StreamingMark label={t.common.loading} />
-        </div>
-      ) : (
-        <ul className="space-y-3">
-          {shown.map((u) => (
-            <li key={u.providerId}>
-              <ProviderCard usage={u} busy={busy === u.providerId} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </Modal>
+    <ul className="space-y-3">
+      {shown.map((u) => (
+        <li key={u.providerId}>
+          <ProviderCard usage={u} busy={busy === u.providerId} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -53,9 +238,9 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
   return (
     <article className="rounded-bubble bg-cloud-warm px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
       <header className="flex items-center gap-2">
-        <h2 className="text-sm font-semibold text-ink">{usage.label}</h2>
+        <h2 className="text-base font-semibold text-ink">{usage.label}</h2>
         {plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{plan}</span>}
-        <span className="ml-auto text-2xs text-ink-mute">{usage.quota ? relativeTime(usage.quota.checkedAt) : null}</span>
+        <span className="ml-auto text-xs text-ink-mute">{usage.quota ? relativeTime(usage.quota.checkedAt) : null}</span>
         {usage.refresh === "request" && usage.status !== "missing" && (
           <SoftButton onClick={() => void loadUsage({ refresh: true, providerId: usage.providerId })} disabled={busy} title={t.usage.checkHint}>
             {busy ? t.usage.checking : t.usage.check}
@@ -101,7 +286,7 @@ function statusText(u: ProviderUsage, t: Messages) {
 function WindowBar({ window: w, t }: { window: QuotaWindow; t: Messages }) {
   const left = Math.round((1 - w.usedFraction) * 100);
   return (
-    <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-3">
+    <div className="grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-3">
       <span className="text-xs text-ink-soft">{t.usage.windows[w.kind]}</span>
       <div
         className="h-1.5 overflow-hidden rounded-full bg-cloud-line"
