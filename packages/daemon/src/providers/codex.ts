@@ -7,13 +7,13 @@ import { runCodexAppServerTurn } from "./codex-app-server.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 const SANDBOX: Record<TurnContext["mode"], string> = {
-  // Repli `codex exec` : pas d'accord possible en cours de tour, le mode « approbation » reste en lecture seule.
+  // `codex exec` fallback: no consent possible mid-turn, so "approval" mode stays read-only.
   "approval-required": "read-only",
   "auto-accept-edits": "workspace-write",
   "full-access": "danger-full-access",
 };
 
-/** Valeur TOML pour `-c clé=valeur`. */
+/** TOML value for `-c key=value`. */
 const toml = (v: unknown): string =>
   typeof v === "string"
     ? JSON.stringify(v)
@@ -23,7 +23,7 @@ const toml = (v: unknown): string =>
         ? `{ ${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)} = ${toml(x)}`).join(", ")} }`
         : String(v);
 
-/** Serveurs MCP de Yume en surcharges de configuration Codex (`mcp_servers.<nom>`). */
+/** Yume's MCP servers as Codex configuration overrides (`mcp_servers.<name>`). */
 export function codexMcpOverrides(ctx: TurnContext): string[] {
   const args: string[] = [];
   const add = (name: string, value: Record<string, unknown>) => {
@@ -39,18 +39,18 @@ export function codexMcpOverrides(ctx: TurnContext): string[] {
 }
 
 /**
- * Codex CLI. De préférence via `codex app-server` (JSON-RPC : approbations interactives, MCP par thread,
- * interruption propre) ; sinon, repli sur le mode headless :
- *   codex exec --json --skip-git-repo-check --sandbox workspace-write [-m M] -          (premier tour)
- *   codex exec resume <thread_id> --json --skip-git-repo-check [-m M] -                (tours suivants)
- * Le « - » final lit le prompt sur stdin. Sortie : JSONL (thread.started, item.*, turn.*).
+ * Codex CLI. Preferably via `codex app-server` (JSON-RPC: interactive approvals, per-thread MCP,
+ * clean interruption); otherwise, falls back to headless mode:
+ *   codex exec --json --skip-git-repo-check --sandbox workspace-write [-m M] -          (first turn)
+ *   codex exec resume <thread_id> --json --skip-git-repo-check [-m M] -                (next turns)
+ * The trailing "-" reads the prompt from stdin. Output: JSONL (thread.started, item.*, turn.*).
  */
 export class CodexProvider extends CliProvider {
   readonly descriptor = {
     id: "codex",
     label: "Codex",
     command: process.env.YUME_CODEX_BIN ?? "codex",
-    models: [{ id: "", label: "Modèle par défaut", hint: "config.toml" }] as ModelOption[],
+    models: [{ id: "", label: "Default model", hint: "config.toml" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: true, interactiveApproval: false, images: true },
     installHint: "npm install -g @openai/codex",
@@ -63,7 +63,7 @@ export class CodexProvider extends CliProvider {
     run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: CLIENT_VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
   };
 
-  /** Liste des modèles lue dans le cache local de Codex, s'il existe. */
+  /** Model list read from Codex's local cache, if present. */
   async listModels(): Promise<ModelOption[]> {
     try {
       const codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex");
@@ -87,7 +87,7 @@ export class CodexProvider extends CliProvider {
       "--json",
       "--skip-git-repo-check",
       ...(ctx.model ? ["-m", ctx.model] : []),
-      // `exec resume` n'accepte pas --sandbox : on passe par la configuration.
+      // `exec resume` does not accept --sandbox: go through the configuration.
       "-c",
       `sandbox_mode=${toml(sandbox)}`,
       "-c",
@@ -96,7 +96,7 @@ export class CodexProvider extends CliProvider {
       ...ctx.attachments.filter(isImage).flatMap((a) => ["-i", a.path]),
     ];
     const head = ctx.sessionId ? ["exec", "resume", ctx.sessionId] : ["exec"];
-    // « - » : le prompt est lu sur stdin (mode pipe) ; en pty il est passé en argument.
+    // "-": the prompt is read from stdin (pipe mode); in pty it is passed as an argument.
     return { args: [...head, ...common], stdin: text, promptArgs: [text], stdinMarker: "-" };
   }
 
@@ -133,11 +133,11 @@ export class CodexJsonParser implements LineParser {
       }
       case "turn.failed": {
         const err = obj.error as { message?: string } | undefined;
-        out.push({ type: "error", message: err?.message ?? "Codex : échec du tour" });
+        out.push({ type: "error", message: err?.message ?? "Codex: turn failed" });
         break;
       }
       case "error":
-        out.push({ type: "error", message: typeof obj.message === "string" ? obj.message : "Codex : erreur" });
+        out.push({ type: "error", message: typeof obj.message === "string" ? obj.message : "Codex: error" });
         break;
     }
     return out;
@@ -151,13 +151,13 @@ export class CodexJsonParser implements LineParser {
       case "reasoning":
         return completed && typeof item.text === "string" ? [{ type: "reasoning.delta", text: item.text + "\n" }] : [];
       case "command_execution":
-        return this.tool(id, completed, "shell", `Commande · ${short(String(item.command ?? ""))}`, item, () => ({
+        return this.tool(id, completed, "shell", `Run · ${short(String(item.command ?? ""))}`, item, () => ({
           output: typeof item.aggregated_output === "string" ? truncate(item.aggregated_output) : undefined,
           isError: item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0),
         }));
       case "file_change": {
         const changes = Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: string }[]) : [];
-        const title = `Modification · ${short(changes.map((c) => c.path).filter(Boolean).join(", ")) || "fichiers"}`;
+        const title = `Edit · ${short(changes.map((c) => c.path).filter(Boolean).join(", ")) || "files"}`;
         return this.tool(id, completed, "file_change", title, item, () => ({
           output: changes.map((c) => `${c.kind ?? "update"} ${c.path ?? ""}`).join("\n"),
           isError: item.status === "failed",
@@ -169,9 +169,9 @@ export class CodexJsonParser implements LineParser {
           isError: item.status === "failed",
         }));
       case "web_search":
-        return this.tool(id, completed, "web_search", `Recherche web · ${short(String(item.query ?? ""))}`, item, () => ({}));
+        return this.tool(id, completed, "web_search", `Web search · ${short(String(item.query ?? ""))}`, item, () => ({}));
       case "todo_list":
-        return this.tool(id, completed, "todo_list", "Plan de travail", item, () => ({
+        return this.tool(id, completed, "todo_list", "Plan", item, () => ({
           output: Array.isArray(item.items) ? item.items.map((t: any) => `${t.completed ? "✓" : "·"} ${t.text}`).join("\n") : undefined,
         }));
       case "error":

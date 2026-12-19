@@ -25,17 +25,17 @@ export interface CreateThreadInput {
   parentThreadId?: string | null;
 }
 
-/** Création, clôture et lecture des threads : partagé par le WebSocket et le serveur MCP de Yume. */
+/** Creating, settling and reading threads: shared by the WebSocket and Yume's MCP server. */
 export class ThreadService {
   constructor(private readonly deps: ThreadServiceDeps) {}
 
   async create(input: CreateThreadInput): Promise<Thread> {
     const { store, providers, bus, dataDir } = this.deps;
     const project = store.getProject(input.projectId);
-    if (!project) throw new RpcError("not_found", "Projet introuvable");
+    if (!project) throw new RpcError("not_found", "Project not found");
     const adapter = providers.get(input.providerId);
-    if (!adapter) throw new RpcError("bad_request", `Provider inconnu : ${input.providerId}`);
-    if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Thread parent introuvable");
+    if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${input.providerId}`);
+    if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
 
     const id = newId("thr");
     let worktree = null;
@@ -67,11 +67,11 @@ export class ThreadService {
     return thread;
   }
 
-  /** Clôture : arrête le tour et le terminal, archive le thread, supprime le worktree si demandé (la branche reste). */
+  /** Settle: stops the turn and the terminal, archives the thread, removes the worktree if asked (the branch stays). */
   async settle(threadId: string, removeWorktreeDir: boolean): Promise<Thread> {
     const { store, turns, terminals, bus } = this.deps;
     const thread = store.getThread(threadId);
-    if (!thread) throw new RpcError("not_found", "Thread introuvable");
+    if (!thread) throw new RpcError("not_found", "Thread not found");
     turns.clearQueue(threadId);
     turns.interrupt(threadId);
     await turns.waitForIdle(threadId);
@@ -87,7 +87,7 @@ export class ThreadService {
     return updated;
   }
 
-  /** Dernière réponse de l'assistant d'un thread, en texte. */
+  /** A thread's last assistant reply, as text. */
   lastAssistantText(threadId: string): { text: string; state: Message["state"] | null } {
     const messages = this.deps.store.listMessages(threadId);
     const last = [...messages].reverse().find((m) => m.role === "assistant");
@@ -95,7 +95,7 @@ export class ThreadService {
   }
 }
 
-/** Rendu texte d'un message (texte + outils résumés), pour les clients MCP. */
+/** Text rendering of a message (text + summarized tools), for MCP clients. */
 export function messageText(m: Message): string {
   return m.parts
     .map((p) => {
@@ -105,9 +105,9 @@ export function messageText(m: Message): string {
         case "tool":
           return `[${p.status === "error" ? "✗" : "✓"} ${p.title}]`;
         case "attachment":
-          return `[pièce jointe : ${p.name}]`;
+          return `[attachment: ${p.name}]`;
         case "approval":
-          return `[approbation ${p.status} : ${p.title}]`;
+          return `[approval ${p.status}: ${p.title}]`;
         default:
           return "";
       }

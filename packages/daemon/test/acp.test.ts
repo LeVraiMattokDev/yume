@@ -7,15 +7,15 @@ import { afterAll, describe, expect, it } from "vitest";
 import { acpMcpServers, AcpUpdateMapper, autoPermission, permissionOutcome, pickMode, runAcpTurn } from "../src/providers/acp.ts";
 import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
 
-const CWD = "/home/dev/projets/demo";
+const CWD = "/home/dev/projects/demo";
 const FAKE_AGENT = fileURLToPath(new URL("./fixtures/fake-acp-agent.mjs", import.meta.url));
 
-describe("ACP : traduction des session/update (messages réels d'agy, chemins neutralisés)", () => {
-  it("texte, réflexion, commande refusée, écriture de fichier et usage", () => {
+describe("ACP: mapping session/update (real agy messages, paths anonymized)", () => {
+  it("text, reasoning, denied command, file write and usage", () => {
     const events: ProviderEvent[] = [];
     const m = new AcpUpdateMapper(CWD, (e) => events.push(e));
     m.apply({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "goal" }] });
-    m.apply({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Je crée le fichier." }, messageId: "step-1" });
+    m.apply({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Creating the file." }, messageId: "step-1" });
     m.apply({
       sessionUpdate: "tool_call",
       toolCallId: "call_1",
@@ -34,7 +34,7 @@ describe("ACP : traduction des session/update (messages réels d'agy, chemins ne
       kind: "edit",
       title: "File hello.txt",
       locations: [{ path: `${CWD}/hello.txt` }],
-      rawInput: { Path: `${CWD}/hello.txt`, Content: "salut" },
+      rawInput: { Path: `${CWD}/hello.txt`, Content: "hello" },
     });
     m.apply({
       sessionUpdate: "tool_call_update",
@@ -43,9 +43,9 @@ describe("ACP : traduction des session/update (messages réels d'agy, chemins ne
       kind: "edit",
       title: "File hello.txt",
       locations: [{ path: `${CWD}/hello.txt` }],
-      content: [{ type: "diff", path: `${CWD}/hello.txt`, newText: "salut" }],
+      content: [{ type: "diff", path: `${CWD}/hello.txt`, newText: "hello" }],
     });
-    m.apply({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Le fichier a été créé" }, messageId: "step-3" });
+    m.apply({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "The file was created" }, messageId: "step-3" });
     m.apply({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "." }, messageId: "step-3" });
     m.apply({
       sessionUpdate: "usage_update",
@@ -55,12 +55,12 @@ describe("ACP : traduction des session/update (messages réels d'agy, chemins ne
     });
 
     expect(events.filter((e) => e.type === "reasoning.delta")).toHaveLength(1);
-    expect(events.filter((e) => e.type === "text.delta").map((e) => (e as { text: string }).text).join("")).toBe("Le fichier a été créé.");
+    expect(events.filter((e) => e.type === "text.delta").map((e) => (e as { text: string }).text).join("")).toBe("The file was created.");
     const starts = events.filter((e) => e.type === "tool.start") as Extract<ProviderEvent, { type: "tool.start" }>[];
-    expect(starts[0]).toMatchObject({ toolId: "call_1", category: "command", title: "Commande · curl -s https://example.com -o page.html" });
+    expect(starts[0]).toMatchObject({ toolId: "call_1", category: "command", title: "Run · curl -s https://example.com -o page.html" });
     const edit = starts.filter((s) => s.toolId === "call_2").at(-1)!;
-    expect(edit).toMatchObject({ category: "edit", title: "Modification · hello.txt" });
-    expect(edit.diff).toContain("+salut");
+    expect(edit).toMatchObject({ category: "edit", title: "Edit · hello.txt" });
+    expect(edit.diff).toContain("+hello");
     const ends = events.filter((e) => e.type === "tool.end") as Extract<ProviderEvent, { type: "tool.end" }>[];
     expect(ends.map((e) => [e.toolId, e.isError])).toEqual([
       ["call_1", true],
@@ -69,16 +69,16 @@ describe("ACP : traduction des session/update (messages réels d'agy, chemins ne
     expect(m.usage).toEqual({ inputTokens: 14206, outputTokens: 522 });
   });
 
-  it("reconnaît les outils MCP d'agy et le plan", () => {
+  it("recognizes agy MCP tools and the plan", () => {
     const events: ProviderEvent[] = [];
     const m = new AcpUpdateMapper(CWD, (e) => events.push(e));
     m.apply({ sessionUpdate: "tool_call", toolCallId: "t", kind: "execute", title: "MCP Tool list_projects", status: "completed" });
-    m.apply({ sessionUpdate: "plan", entries: [{ content: "Lire", status: "completed" }, { content: "Écrire", status: "pending" }] });
+    m.apply({ sessionUpdate: "plan", entries: [{ content: "Read", status: "completed" }, { content: "Write", status: "pending" }] });
     expect(events[0]).toMatchObject({ type: "tool.start", category: "mcp", title: "MCP · list_projects" });
-    expect(events.find((e) => e.type === "tool.end" && e.toolId === "acp-plan")).toMatchObject({ output: "✓ Lire\n· Écrire" });
+    expect(events.find((e) => e.type === "tool.end" && e.toolId === "acp-plan")).toMatchObject({ output: "✓ Read\n· Write" });
   });
 
-  it("choisit modes, permissions et serveurs MCP", () => {
+  it("picks modes, permissions and MCP servers", () => {
     const agy = [{ id: "default" }, { id: "accept-edits" }, { id: "auto" }, { id: "plan" }];
     expect(pickMode("approval-required", agy)).toBe("default");
     expect(pickMode("auto-accept-edits", agy)).toBe("accept-edits");
@@ -99,12 +99,12 @@ describe("ACP : traduction des session/update (messages réels d'agy, chemins ne
     expect(permissionOutcome("cancel", options)).toEqual({ outcome: { outcome: "cancelled" } });
 
     const servers: McpServerConfig[] = [
-      { id: "1", name: "carnet", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"], env: { K: "V" } } },
+      { id: "1", name: "notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"], env: { K: "V" } } },
       { id: "2", name: "web site", enabled: true, transport: { type: "http", url: "https://x/mcp", headers: { A: "b" } } },
     ];
     const yume = { url: "http://127.0.0.1:7420/mcp", token: "t", approvalTool: "x", headers: { Authorization: "Bearer t" } };
     expect(acpMcpServers(servers, yume, true)).toEqual([
-      { name: "carnet", command: "node", args: ["s.js"], env: [{ name: "K", value: "V" }] },
+      { name: "notes", command: "node", args: ["s.js"], env: [{ name: "K", value: "V" }] },
       { type: "http", name: "web_site", url: "https://x/mcp", headers: [{ name: "A", value: "b" }] },
       { type: "http", name: "yume", url: "http://127.0.0.1:7420/mcp", headers: [{ name: "Authorization", value: "Bearer t" }] },
     ]);
@@ -112,7 +112,7 @@ describe("ACP : traduction des session/update (messages réels d'agy, chemins ne
   });
 });
 
-describe("ACP : tour complet avec un agent factice", () => {
+describe("ACP: full turn with a fake agent", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-acp-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -126,11 +126,11 @@ describe("ACP : tour complet avec un agent factice", () => {
         threadId: "thr",
         turnId: "turn",
         cwd: dir,
-        prompt: "Liste les fichiers",
+        prompt: "List the files",
         model: opts.model ?? null,
         mode: opts.mode,
         sessionId: opts.sessionId ?? null,
-        mcpServers: [{ id: "1", name: "carnet", enabled: true, transport: { type: "stdio", command: "node" } }],
+        mcpServers: [{ id: "1", name: "notes", enabled: true, transport: { type: "stdio", command: "node" } }],
         attachments: opts.image ? [{ name: "capture.png", mime: "image/png", size: 8, path: image, isImage: true }] : [],
         yumeMcp: { url: "http://127.0.0.1:1/mcp", token: "t", approvalTool: "x", headers: { Authorization: "Bearer t" } },
         scratchDir: dir,
@@ -141,34 +141,34 @@ describe("ACP : tour complet avec un agent factice", () => {
         signal: new AbortController().signal,
         emit: (e) => events.push(e),
       },
-      { launch: { command: process.execPath, args: [FAKE_AGENT] }, loginHint: "connecte-toi", clientVersion: "test" },
+      { launch: { command: process.execPath, args: [FAKE_AGENT] }, loginHint: "sign in", clientVersion: "test" },
     );
     const text = events.filter((e) => e.type === "text.delta").map((e) => (e as { text: string }).text).join("");
     return { events, approvals, text };
   };
 
-  it("relaie l'approbation, injecte les serveurs MCP, règle mode et modèle, envoie les images", async () => {
+  it("relays approval, injects MCP servers, sets mode and model, sends images", async () => {
     const { events, approvals, text } = await turn({ mode: "approval-required", decision: "allow", model: "fake-large", image: true });
     expect(approvals).toEqual([{ toolName: "execute", title: "ls -1", input: { CommandLine: "ls -1" } }]);
     expect(text).toContain("decision=allow");
-    expect(text).toContain("mcp=carnet:stdio,yume:http");
+    expect(text).toContain("mcp=notes:stdio,yume:http");
     expect(text).toContain("mode=default model=fake-large");
     expect(text).toContain("images=1");
     expect(events.find((e) => e.type === "session")).toMatchObject({ sessionId: "sess-1" });
     expect(events.find((e) => e.type === "usage")).toMatchObject({ usage: { inputTokens: 12, outputTokens: 34 } });
-    expect(events.find((e) => e.type === "tool.start" && e.toolId === "call_2")).toMatchObject({ category: "edit", title: "Modification · notes.md" });
+    expect(events.find((e) => e.type === "tool.start" && e.toolId === "call_2")).toMatchObject({ category: "edit", title: "Edit · notes.md" });
   });
 
-  it("refuse sur décision de l'utilisateur, accepte tout seul en accès complet, repart si la session est perdue", async () => {
+  it("denies on user decision, auto-accepts in full access, recovers when the session is lost", async () => {
     const denied = await turn({ mode: "approval-required", decision: "deny" });
     expect(denied.text).toContain("decision=deny");
     expect(denied.events.some((e) => e.type === "tool.end" && e.toolId === "call_1" && e.isError)).toBe(true);
 
-    const full = await turn({ mode: "full-access", decision: "deny", sessionId: "sess-ancienne" });
+    const full = await turn({ mode: "full-access", decision: "deny", sessionId: "sess-old" });
     expect(full.approvals).toHaveLength(0);
     expect(full.text).toContain("decision=allow");
     expect(full.text).toContain("mode=auto");
-    // Session inconnue de l'agent : Yume ouvre une nouvelle session au lieu d'échouer.
+    // Session unknown to the agent: Yume opens a new session instead of failing.
     expect(full.events.find((e) => e.type === "session")).toMatchObject({ sessionId: "sess-1" });
   });
 });

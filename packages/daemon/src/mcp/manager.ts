@@ -10,9 +10,9 @@ interface Connection {
 }
 
 /**
- * Client MCP natif du daemon (SDK officiel). Les serveurs déclarés dans Yume sont connectés par le daemon
- * lui-même : l'UI peut lister leurs outils et les tester. Les serveurs activés sont aussi injectés dans chaque
- * agent qui le permet (`--mcp-config` de Claude Code, `mcp_servers` de Codex, réglages de Gemini CLI).
+ * The daemon's native MCP client (official SDK). Servers declared in Yume are connected by the daemon
+ * itself: the UI can list their tools and test them. Enabled servers are also injected into every
+ * agent that supports it (Claude Code's `--mcp-config`, Codex's `mcp_servers`, Gemini CLI settings).
  */
 export class McpManager {
   private readonly connections = new Map<string, Connection>();
@@ -40,10 +40,10 @@ export class McpManager {
     this.states.delete(id);
   }
 
-  /** Active/désactive ou renomme un serveur. Désactivé : déconnecté et plus injecté dans les agents. */
+  /** Enables/disables or renames a server. Disabled: disconnected and no longer injected into agents. */
   async update(id: string, patch: { enabled?: boolean; name?: string }): Promise<McpServerInfo> {
     const before = this.store.listMcpServers().find((s) => s.id === id);
-    if (!before) throw new Error("Serveur MCP introuvable");
+    if (!before) throw new Error("MCP server not found");
     this.store.updateMcpServer(id, patch);
     const config = this.store.listMcpServers().find((s) => s.id === id)!;
     if (patch.enabled === false) {
@@ -57,14 +57,14 @@ export class McpManager {
     return this.info(config);
   }
 
-  /** Connecte tous les serveurs activés au démarrage, sans bloquer. */
+  /** Connects all enabled servers at startup, without blocking. */
   connectEnabled() {
     for (const s of this.store.listMcpServers()) if (s.enabled) void this.connect(s.id).catch(() => {});
   }
 
   async connect(id: string): Promise<McpServerInfo> {
     const config = this.store.listMcpServers().find((s) => s.id === id);
-    if (!config) throw new Error("Serveur MCP introuvable");
+    if (!config) throw new Error("MCP server not found");
     await this.disconnect(id);
     this.setState(config, { status: "connecting" });
 
@@ -111,7 +111,7 @@ export class McpManager {
 
   async callTool(serverId: string, name: string, args: Record<string, unknown> = {}) {
     const conn = this.connections.get(serverId);
-    if (!conn) throw new Error("Serveur MCP non connecté");
+    if (!conn) throw new Error("MCP server not connected");
     const result = await conn.client.callTool({ name, arguments: args });
     return { content: result.content, isError: Boolean(result.isError) };
   }

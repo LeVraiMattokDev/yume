@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Moteur local de Yume : threads, providers d'agents, MCP, WebSocket.",
+  "description": "Yume's local engine: threads, agent providers, MCP, WebSocket.",
   "bin": {
     "yume-daemon": "./src/main.ts"
   },

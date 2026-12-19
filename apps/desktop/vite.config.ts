@@ -6,9 +6,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 /**
- * En développement navigateur (hors Tauri), le serveur Vite expose le fichier de connexion
- * du daemon local (~/.yume/daemon.json) pour que l'UI s'y connecte sans saisie.
- * Jamais inclus dans le build de production.
+ * In browser development (outside Tauri), the Vite server exposes the local daemon's connection
+ * file (~/.yume/daemon.json) so the UI connects without manual input.
+ * Never included in the production build.
  */
 function yumeDevConnection(): Plugin {
   return {
@@ -49,7 +49,7 @@ export default defineConfig({
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
     rolldownOptions: {
       output: {
-        // React et la chaîne Markdown changent rarement : chunks séparés, mis en cache entre deux versions.
+        // React and the Markdown pipeline rarely change: separate chunks, cached across releases.
         codeSplitting: {
           groups: [
             { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },

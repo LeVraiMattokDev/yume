@@ -11,24 +11,24 @@ export interface DaemonConfig {
   dataDir: string;
   dbPath: string;
   token: string;
-  /** Origines autorisées pour la connexion WebSocket (navigateur / webview Tauri). */
+  /** Origins allowed to open the WebSocket connection (browser / Tauri webview). */
   allowedOrigins: string[];
   hostname: string;
   platform: string;
-  /** "pipe" (défaut, robuste pour les flux JSON) ou "pty" (node-pty, pour le mode terminal). */
+  /** "pipe" (default, robust for JSON streams) or "pty" (node-pty, for terminal mode). */
   processMode: "pipe" | "pty";
-  /** Active le provider de démonstration « Rêve » (sans appel réseau). */
+  /** Enables the "Dream" demo provider (no network calls). */
   enableMock: boolean;
-  /** N'injecte pas le serveur MCP de Yume dans les agents (YUME_NO_AGENT_MCP=1). */
+  /** Do not inject Yume's MCP server into agents (YUME_NO_AGENT_MCP=1). */
   disableYumeMcp: boolean;
   /**
-   * Adresse publique du daemon derrière un tunnel ou un reverse proxy (ex. https://yume.exemple.ch),
-   * affichée dans l'écran MCP pour brancher un assistant distant. `--public-url` ou YUME_PUBLIC_URL.
+   * Public address of the daemon behind a tunnel or reverse proxy (e.g. https://yume.example.com),
+   * shown on the MCP screen to connect a remote assistant. `--public-url` or YUME_PUBLIC_URL.
    */
   publicUrl: string | null;
 }
 
-/** Fichier lu par l'app desktop (Tauri) et par le serveur Vite en dev pour se connecter au daemon local. */
+/** File read by the desktop app (Tauri) and by the Vite dev server to connect to the local daemon. */
 export interface ConnectionFile {
   url: string;
   token: string;
@@ -97,7 +97,7 @@ function normalizePublicUrl(value: string | undefined): string | null {
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     return url.toString().replace(/\/+$/, "");
   } catch {
-    console.warn(`[yume] Adresse publique ignorée (URL invalide) : ${value}`);
+    console.warn(`[yume] Ignoring public address (invalid URL): ${value}`);
     return null;
   }
 }
@@ -113,7 +113,7 @@ function loadOrCreateToken(dataDir: string): string {
   try {
     chmodSync(file, 0o600);
   } catch {
-    // Windows : les permissions POSIX ne s'appliquent pas, le dossier utilisateur protège le fichier.
+    // Windows: POSIX permissions do not apply, the user folder protects the file.
   }
   return token;
 }

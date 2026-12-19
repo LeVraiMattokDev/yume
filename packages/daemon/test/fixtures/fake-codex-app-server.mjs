@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Faux `codex app-server` pour les tests : JSON-RPC ligne à ligne, scénario fixe.
+// Fake `codex app-server` for tests: line-by-line JSON-RPC, fixed scenario.
 import { createInterface } from "node:readline";
 
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
@@ -21,12 +21,12 @@ async function playTurn(turnId, params) {
   const base = { threadId: thread.id, turnId };
   const text = params.input.find((i) => i.type === "text")?.text ?? "";
   const images = params.input.filter((i) => i.type === "localImage").length;
-  if (text.includes("attends")) {
+  if (text.includes("wait")) {
     await new Promise((r) => (interrupt = r));
     notify("turn/completed", { threadId: thread.id, turn: { id: turnId, status: "interrupted", error: null } });
     return;
   }
-  notify("turn/plan/updated", { ...base, explanation: null, plan: [{ step: "Lister", status: "inProgress" }, { step: "Écrire", status: "pending" }] });
+  notify("turn/plan/updated", { ...base, explanation: null, plan: [{ step: "List", status: "inProgress" }, { step: "Write", status: "pending" }] });
   const cmd = { type: "commandExecution", id: "exec-1", command: "/bin/bash -lc 'ls -1'", cwd: thread.cwd, status: "inProgress", commandActions: [{ type: "listFiles", command: "ls -1", path: null }], aggregatedOutput: null, exitCode: null };
   notify("item/started", { ...base, item: cmd });
   let cmdDecision = "auto";
@@ -34,7 +34,7 @@ async function playTurn(turnId, params) {
   const ran = cmdDecision === "auto" || cmdDecision === "accept";
   notify("item/completed", { ...base, item: { ...cmd, status: ran ? "completed" : "declined", aggregatedOutput: ran ? "notes.md\n" : null, exitCode: ran ? 0 : null } });
 
-  const change = { type: "fileChange", id: "patch-1", status: "inProgress", changes: [{ path: `${thread.cwd}/notes.md`, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-avant\n+après\n" }] };
+  const change = { type: "fileChange", id: "patch-1", status: "inProgress", changes: [{ path: `${thread.cwd}/notes.md`, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-before\n+after\n" }] };
   notify("item/started", { ...base, item: change });
   let fileDecision = "auto";
   if (thread.approvalPolicy !== "never") fileDecision = (await ask("item/fileChange/requestApproval", { ...base, itemId: "patch-1", reason: null })).decision;
@@ -44,8 +44,8 @@ async function playTurn(turnId, params) {
   notify("item/started", { ...base, item: mcp });
   notify("item/completed", { ...base, item: { ...mcp, status: "completed", result: { content: [{ type: "text", text: "demo" }] } } });
 
-  notify("item/reasoning/summaryTextDelta", { ...base, itemId: "r-1", delta: "Je réfléchis.", summaryIndex: 0 });
-  notify("item/completed", { ...base, item: { type: "agentMessage", id: "m-1", text: "Commentaire.", phase: "commentary" } });
+  notify("item/reasoning/summaryTextDelta", { ...base, itemId: "r-1", delta: "Thinking.", summaryIndex: 0 });
+  notify("item/completed", { ...base, item: { type: "agentMessage", id: "m-1", text: "Commentary.", phase: "commentary" } });
   const servers = Object.keys(thread.config ?? {}).map((k) => k.replace("mcp_servers.", "")).join(",");
   const reply = `policy=${thread.approvalPolicy} sandbox=${thread.sandbox} model=${thread.model ?? "-"} mcp=${servers} cmd=${cmdDecision} file=${fileDecision} images=${images} resumed=${resumed}`;
   notify("item/started", { ...base, item: { type: "agentMessage", id: "m-2", text: "" } });
@@ -70,12 +70,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "initialized":
       return;
     case "thread/resume":
-      if (params.threadId !== "thr-connu") return send({ id, error: { code: -32600, message: "thread introuvable" } });
+      if (params.threadId !== "thr-known") return send({ id, error: { code: -32600, message: "thread not found" } });
       resumed = true;
       thread = { ...params, id: params.threadId };
       return send({ id, result: { thread: { id: thread.id }, model: params.model ?? "fake-codex" } });
     case "thread/start":
-      thread = { ...params, id: "thr-neuf" };
+      thread = { ...params, id: "thr-new" };
       return send({ id, result: { thread: { id: thread.id }, model: params.model ?? "fake-codex" } });
     case "turn/start": {
       const turnId = "turn-1";
@@ -88,6 +88,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       interrupt?.();
       return;
     default:
-      return send({ id, error: { code: -32601, message: `inconnu: ${method}` } });
+      return send({ id, error: { code: -32601, message: `unknown: ${method}` } });
   }
 });

@@ -51,7 +51,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
-    if (!thread) throw new RpcError("not_found", "Thread introuvable");
+    if (!thread) throw new RpcError("not_found", "Thread not found");
     return thread;
   };
 
@@ -87,15 +87,15 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.update": (p) => {
       const existing = requireThread(p.threadId);
       const providerChanged = p.providerId !== undefined && p.providerId !== existing.providerId;
-      if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Tour en cours");
-      if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Provider inconnu : ${p.providerId}`);
+      if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Turn in progress");
+      if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Unknown provider: ${p.providerId}`);
       const thread = store.updateThread(p.threadId, {
         ...(p.title !== undefined ? { title: p.title } : {}),
         ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
         ...(p.model !== undefined ? { model: p.model } : {}),
         ...(p.mode !== undefined ? { mode: p.mode } : {}),
         ...(p.archived !== undefined ? { archivedAt: p.archived ? Date.now() : null } : {}),
-        // Changer de provider démarre une nouvelle session côté CLI.
+        // Switching provider starts a new session on the CLI side.
         ...(providerChanged ? { providerSessionId: null } : {}),
       });
       bus.publish({ type: "thread.updated", thread });
@@ -176,7 +176,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return;
     }
     if (path === "/mcp") {
-      // Serveur MCP de Yume : même jeton que le WebSocket, en Bearer. Pas d'accès depuis une page web tierce.
+      // Yume's MCP server: same token as the WebSocket, as a Bearer. No access from third-party web pages.
       const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
       if (!tokenMatches(bearer, config.token)) {
         res.writeHead(401, { "content-type": "application/json", "www-authenticate": "Bearer" }).end('{"error":"unauthorized"}');
@@ -187,7 +187,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         return;
       }
       handleYumeMcpRequest({ store, providers, turns, threads, bus, version: info.version }, req, res).catch((err: unknown) => {
-        console.error("[mcp] requête /mcp", err);
+        console.error("[mcp] /mcp request", err);
         if (!res.headersSent) res.writeHead(500).end();
       });
       return;
@@ -195,7 +195,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     res.writeHead(404).end();
   });
 
-  // Les pièces jointes passent en base64 dans `threads.send` (jusqu'à 10 fichiers).
+  // Attachments travel as base64 in `threads.send` (up to 10 files).
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
@@ -212,7 +212,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     const session: Session = { ws, authed: false, subscriptions: new Set() };
     sessions.add(session);
 
-    // Clients non-navigateur (app Tauri côté Rust, CLI) : en-tête Authorization accepté.
+    // Non-browser clients (Tauri app on the Rust side, CLI): Authorization header accepted.
     const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "");
     if (bearer && tokenMatches(bearer, config.token)) authenticate(session);
 
@@ -255,7 +255,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   async function handleRequest(session: Session, id: number, method: string, params: unknown) {
     const schema = rpcParamSchemas[method as RpcMethod];
     if (!schema) {
-      send(session.ws, { t: "res", id, ok: false, error: { code: "bad_request", message: `Méthode inconnue : ${method}` } });
+      send(session.ws, { t: "res", id, ok: false, error: { code: "bad_request", message: `Unknown method: ${method}` } });
       return;
     }
     const parsed = schema.safeParse(params ?? {});
@@ -290,7 +290,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   });
 }
 
-/** Les événements de flux (deltas, terminal) ne partent qu'aux clients abonnés au thread. */
+/** Stream events (deltas, terminal) only go to clients subscribed to the thread. */
 function threadScope(event: DaemonEvent): string | null {
   switch (event.type) {
     case "message.created":
@@ -323,10 +323,10 @@ function tokenMatches(given: string, expected: string): boolean {
 
 function originAllowed(req: IncomingMessage, config: DaemonConfig): boolean {
   const origin = req.headers.origin;
-  // Pas d'Origin : client natif (Tauri côté Rust, CLI, mobile). Le jeton reste obligatoire.
+  // No Origin: native client (Tauri on the Rust side, CLI, mobile). The token is still required.
   if (!origin) return true;
   if (config.allowedOrigins.includes(origin)) return true;
-  // En local, toute page servie depuis la boucle locale (Vite sur un autre port, preview) est acceptée.
+  // Locally, any page served from loopback (Vite on another port, preview) is accepted.
   try {
     const host = new URL(origin).hostname;
     return config.mode === "local" && (host === "localhost" || host === "127.0.0.1");

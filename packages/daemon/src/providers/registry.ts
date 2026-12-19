@@ -21,12 +21,12 @@ export class ProviderRegistry {
     return this.adapters.get(id);
   }
 
-  /** Oublie la détection en cache (après installation d'un CLI, par exemple). */
+  /** Forgets the cached detection (after installing a CLI, for example). */
   invalidate() {
     this.cache = null;
   }
 
-  /** Infos des providers avec détection des CLI (mise en cache 30 s). */
+  /** Provider infos with CLI detection (cached for 30 s). */
   async list(): Promise<ProviderInfo[]> {
     if (this.cache && Date.now() - this.cache.at < 30_000) return this.cache.infos;
     const infos = await Promise.all(

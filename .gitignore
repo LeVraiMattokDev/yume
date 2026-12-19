@@ -5,11 +5,11 @@ target/
 .DS_Store
 .env
 .env.*
-# Données locales du daemon (dev)
+# Local daemon data (dev)
 .yume/
 *.sqlite
 *.sqlite-*
 apps/desktop/src-tauri/gen/schemas/
 
-# Planche de référence DA (œuvres tierces) : locale uniquement
+# Art direction reference board (third-party works): local only
 assets/brand/reference/

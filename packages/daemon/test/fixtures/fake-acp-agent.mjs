@@ -1,4 +1,4 @@
-// Agent ACP minimal pour les tests : rejoue un tour avec une commande soumise à approbation.
+// Minimal ACP agent for tests: replays a turn with a command subject to approval.
 import { createInterface } from "node:readline";
 
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
@@ -14,7 +14,7 @@ async function prompt(params) {
   const { sessionId, prompt } = params;
   const text = prompt.filter((b) => b.type === "text").map((b) => b.text).join(" ");
   const images = prompt.filter((b) => b.type === "image").length;
-  update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Je regarde." } });
+  update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Looking." } });
   update(sessionId, {
     sessionUpdate: "tool_call",
     toolCallId: "call_1",
@@ -43,7 +43,7 @@ async function prompt(params) {
     sessionUpdate: "tool_call_update",
     toolCallId: "call_1",
     status: decision === "allow" ? "completed" : "failed",
-    content: [{ type: "content", content: { type: "text", text: decision === "allow" ? "README.md" : "refusé" } }],
+    content: [{ type: "content", content: { type: "text", text: decision === "allow" ? "README.md" : "denied" } }],
   });
   update(sessionId, {
     sessionUpdate: "tool_call",
@@ -58,7 +58,7 @@ async function prompt(params) {
   const mcp = s.mcpServers.map((m) => `${m.name}:${m.type ?? "stdio"}`).join(",");
   update(sessionId, {
     sessionUpdate: "agent_message_chunk",
-    content: { type: "text", text: `mode=${mode} model=${model} mcp=${mcp} decision=${decision} images=${images} turns=${++s.turns} texte=${text.split("\n")[0]}` },
+    content: { type: "text", text: `mode=${mode} model=${model} mcp=${mcp} decision=${decision} images=${images} turns=${++s.turns} text=${text.split("\n")[0]}` },
   });
   return { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 34 } };
 }
@@ -75,7 +75,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       return reply({
         protocolVersion: 1,
         agentCapabilities: { loadSession: false, promptCapabilities: { image: true }, sessionCapabilities: { resume: {} }, mcpCapabilities: { http: true } },
-        agentInfo: { name: "Faux agent", version: "1.0.0" },
+        agentInfo: { name: "Fake agent", version: "1.0.0" },
       });
     case "session/new": {
       const sessionId = `sess-${sessions.size + 1}`;
@@ -88,7 +88,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     }
     case "session/resume": {
       const s = sessions.get(msg.params.sessionId);
-      if (!s) return send({ id: msg.id, error: { code: -32002, message: "session inconnue" } });
+      if (!s) return send({ id: msg.id, error: { code: -32002, message: "unknown session" } });
       s.mcpServers = msg.params.mcpServers;
       return reply({ modes: { currentModeId: mode, availableModes: [{ id: "default" }, { id: "accept-edits" }, { id: "auto" }] } });
     }
@@ -101,6 +101,6 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     case "session/prompt":
       return reply(await prompt(msg.params));
     default:
-      return send({ id: msg.id, error: { code: -32601, message: "inconnu" } });
+      return send({ id: msg.id, error: { code: -32601, message: "unknown" } });
   }
 });

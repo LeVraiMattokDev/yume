@@ -20,11 +20,11 @@ export interface YumeMcpDeps {
   version: string;
 }
 
-/** En-tête ajouté par Yume quand un agent appelle le serveur depuis un thread (approbations, sous-threads). */
+/** Header added by Yume when an agent calls the server from a thread (approvals, sub-threads). */
 export const THREAD_HEADER = "x-yume-thread";
 export const APPROVAL_TOOL = "approval_prompt";
 
-/** Délai d'attente par défaut : sous la limite des tunnels et reverse proxies courants (≈ 100 s). */
+/** Default wait time: below the limit of common tunnels and reverse proxies (about 100 s). */
 const DEFAULT_WAIT_SECONDS = 90;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const EXCERPT = 2000;
@@ -34,7 +34,7 @@ const text = (value: unknown) => ({
 });
 
 const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : null);
-const excerpt = (s: string | undefined, max = EXCERPT) => (s && s.length > max ? `${s.slice(0, max)}… (${s.length - max} caractères de plus)` : s);
+const excerpt = (s: string | undefined, max = EXCERPT) => (s && s.length > max ? `${s.slice(0, max)}… (${s.length - max} more characters)` : s);
 
 const threadSummary = (t: Thread) => ({
   id: t.id,
@@ -53,7 +53,7 @@ const threadSummary = (t: Thread) => ({
   updatedAt: iso(t.updatedAt),
 });
 
-/** Partie de message pour un client distant : texte intégral, outils résumés (sortie tronquée, diff en option). */
+/** Message part for a remote client: full text, summarized tools (truncated output, optional diff). */
 function partView(p: MessagePart, withDiffs: boolean) {
   switch (p.kind) {
     case "text":
@@ -100,45 +100,45 @@ const MIME_BY_EXT: Record<string, string> = {
 
 const attachmentSchema = z
   .object({
-    name: z.string().min(1).max(200).optional().describe("Nom du fichier (déduit du chemin si absent)"),
-    mime: z.string().min(1).max(120).optional().describe("Type MIME (déduit de l'extension si absent)"),
-    dataBase64: z.string().max(14_000_000).optional().describe("Contenu encodé en base64"),
-    path: z.string().min(1).max(4096).optional().describe("Ou : chemin absolu d'un fichier sur la machine du daemon"),
+    name: z.string().min(1).max(200).optional().describe("File name (derived from the path if omitted)"),
+    mime: z.string().min(1).max(120).optional().describe("MIME type (derived from the extension if omitted)"),
+    dataBase64: z.string().max(14_000_000).optional().describe("Base64-encoded content"),
+    path: z.string().min(1).max(4096).optional().describe("Or: absolute path of a file on the daemon's machine"),
   })
-  .describe("Pièce jointe : soit dataBase64 (+ name), soit path");
+  .describe("Attachment: either dataBase64 (+ name) or path");
 
 type AttachmentArg = z.infer<typeof attachmentSchema>;
 
 function resolveAttachments(list: AttachmentArg[] | undefined): AttachmentInput[] {
   return (list ?? []).map((a) => {
     if (a.dataBase64) {
-      if (!a.name) throw new Error("Pièce jointe en base64 : précise son nom (name).");
+      if (!a.name) throw new Error("Base64 attachment: provide its name (name).");
       return { name: a.name, mime: a.mime ?? MIME_BY_EXT[extname(a.name).toLowerCase()] ?? "application/octet-stream", dataBase64: a.dataBase64 };
     }
-    if (!a.path) throw new Error("Pièce jointe : fournis dataBase64 ou path.");
+    if (!a.path) throw new Error("Attachment: provide dataBase64 or path.");
     const file = resolve(a.path);
-    if (!isAbsolute(a.path) || !existsSync(file) || !statSync(file).isFile()) throw new Error(`Fichier introuvable sur la machine du daemon : ${a.path}`);
-    if (statSync(file).size > MAX_ATTACHMENT_BYTES) throw new Error(`Fichier trop lourd (10 Mo maximum) : ${a.path}`);
+    if (!isAbsolute(a.path) || !existsSync(file) || !statSync(file).isFile()) throw new Error(`File not found on the daemon's machine: ${a.path}`);
+    if (statSync(file).size > MAX_ATTACHMENT_BYTES) throw new Error(`File too large (10 MB max): ${a.path}`);
     const name = a.name ?? basename(file);
     return { name, mime: a.mime ?? MIME_BY_EXT[extname(name).toLowerCase()] ?? "application/octet-stream", dataBase64: readFileSync(file).toString("base64") };
   });
 }
 
-/** Curseur opaque de pagination (décalage). */
+/** Opaque pagination cursor (offset). */
 const encodeCursor = (offset: number) => Buffer.from(String(offset)).toString("base64url");
 const decodeCursor = (cursor: string | undefined) => {
   if (!cursor) return 0;
   const n = Number(Buffer.from(cursor, "base64url").toString());
-  if (!Number.isInteger(n) || n < 0) throw new Error("Curseur invalide");
+  if (!Number.isInteger(n) || n < 0) throw new Error("Invalid cursor");
   return n;
 };
 
 /**
- * Serveur MCP de Yume (Streamable HTTP, sans état) : un assistant externe pilote Yume comme un utilisateur.
- * Il liste projets, threads et agents ; lance un thread (agent, modèle, mode, worktree, pièces jointes) ;
- * envoie, met en file ou redirige des messages ; suit un tour ; lit messages et activité ; répond aux
- * approbations ; clôture. Les agents lancés par Yume l'utilisent aussi pour les approbations interactives
- * (Claude Code `--permission-prompt-tool`) et pour créer des sous-threads.
+ * Yume's MCP server (Streamable HTTP, stateless): an external assistant drives Yume like a user would.
+ * It lists projects, threads and agents; starts a thread (agent, model, mode, worktree, attachments);
+ * sends, queues or steers messages; follows a turn; reads messages and activity; answers
+ * approvals; settles threads. Agents started by Yume also use it for interactive approvals
+ * (Claude Code `--permission-prompt-tool`) and to create sub-threads.
  */
 export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | null): McpServer {
   const { store, providers, turns, threads, bus } = deps;
@@ -146,22 +146,22 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     { name: "yume", version: deps.version },
     {
       instructions: [
-        "Yume orchestre des agents de code (Claude Code, Codex, Gemini CLI, Cursor, Antigravity) dans des threads rattachés à des projets.",
-        "Déléguer une tâche : list_projects → list_providers → create_thread (avec message) → wait_for_thread jusqu'à status idle → read_thread.",
-        "Un thread occupé accepte quand même send_message : delivery=queue le met en file, steer interrompt le tour et repart avec le nouveau message.",
-        "Si wait_for_thread renvoie des approbations en attente, réponds avec respond_approval (ou laisse l'utilisateur le faire dans l'app).",
-        "Les attentes sont bornées (90 s par défaut) : rappelle wait_for_thread tant que status vaut running.",
+        "Yume orchestrates coding agents (Claude Code, Codex, Gemini CLI, Cursor, Antigravity) in threads that belong to projects.",
+        "To delegate a task: list_projects → list_providers → create_thread (with message) → wait_for_thread until status is idle → read_thread.",
+        "A busy thread still accepts send_message: delivery=queue enqueues it, steer interrupts the turn and restarts with the new message.",
+        "If wait_for_thread returns pending approvals, answer with respond_approval (or let the user do it in the app).",
+        "Waits are bounded (90 s by default): call wait_for_thread again while status is running.",
       ].join("\n"),
     },
   );
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
-    if (!thread) throw new Error(`Thread introuvable : ${threadId}`);
+    if (!thread) throw new Error(`Thread not found: ${threadId}`);
     return thread;
   };
 
-  /** Attend la fin du tour, une approbation en attente ou l'expiration du délai. */
+  /** Waits for the turn to end, a pending approval, or the timeout. */
   const waitFor = async (threadId: string, timeoutSeconds: number, stopOnApproval: boolean) => {
     const deadline = Date.now() + timeoutSeconds * 1000;
     let reason: "idle" | "approval" | "timeout" = "timeout";
@@ -175,14 +175,14 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         break;
       }
       const tick = new Promise((r) => setTimeout(r, turns.isRunning(threadId) ? 400 : 50).unref());
-      // Entre deux tours (file en cours de vidage), on laisse la boucle d'événements avancer.
+      // Between two turns (queue draining), let the event loop move on.
       await (turns.isRunning(threadId) ? Promise.race([turns.waitForIdle(threadId), tick]) : tick);
     }
     if (reason === "timeout" && !turns.isBusy(threadId)) reason = "idle";
     return reason;
   };
 
-  /** État d'un thread après une attente : statut, dernière réponse, file, approbations en attente. */
+  /** A thread's state after a wait: status, last reply, queue, pending approvals. */
   const threadState = (threadId: string, reason?: string) => {
     const thread = requireThread(threadId);
     const running = turns.isBusy(threadId);
@@ -196,15 +196,15 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       replyState: state,
       queue: turns.queue(threadId).map((q) => ({ id: q.id, text: excerpt(q.text, 300), attachments: q.attachments.length })),
       pendingApprovals: approvals.map((a) => ({ requestId: a.requestId, toolName: a.toolName, title: a.title, input: a.input, at: iso(a.createdAt) })),
-      ...(running ? { hint: "Tour en cours : rappelle wait_for_thread." } : {}),
+      ...(running ? { hint: "Turn in progress: call wait_for_thread again." } : {}),
     };
   };
 
-  /* Projets et agents */
+  /* Projects and agents */
 
   server.registerTool(
     "list_projects",
-    { description: "Liste les projets (dossiers de code sur la machine du daemon) connus de Yume.", inputSchema: z.object({}) },
+    { description: "Lists the projects (code folders on the daemon's machine) known to Yume.", inputSchema: z.object({}) },
     async () =>
       text(
         store.listProjects().map((p) => ({
@@ -220,12 +220,12 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "add_project",
     {
-      description: "Ajoute un projet : un dossier existant sur la machine du daemon (chemin absolu).",
+      description: "Adds a project: an existing folder on the daemon's machine (absolute path).",
       inputSchema: z.object({ path: z.string().min(1).max(4096), name: z.string().min(1).max(120).optional() }),
     },
     async ({ path, name }) => {
       const dir = resolve(path);
-      if (!isAbsolute(path) || !existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`Dossier introuvable sur la machine du daemon : ${path}`);
+      if (!isAbsolute(path) || !existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`Folder not found on the daemon's machine: ${path}`);
       const existing = store.listProjects().find((p) => p.path === dir);
       if (existing) return text({ ...existing, alreadyKnown: true });
       const project = store.createProject({ name: name ?? basename(dir), path: dir });
@@ -237,16 +237,16 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "list_providers",
     {
-      description: "Liste les agents (providers) : disponibilité, modèles, capacités (reprise, MCP, approbations interactives, images).",
-      inputSchema: z.object({ refresh: z.boolean().optional().describe("Relancer la détection des CLI") }),
+      description: "Lists the agents (providers): availability, models, capabilities (resume, MCP, interactive approvals, images).",
+      inputSchema: z.object({ refresh: z.boolean().optional().describe("Re-run CLI detection") }),
     },
     async ({ refresh }) => {
       if (refresh) providers.invalidate();
       return text({
         modes: {
-          "approval-required": "L'agent demande l'accord avant d'éditer ou d'exécuter",
-          "auto-accept-edits": "Éditions acceptées, le reste encadré",
-          "full-access": "Accès complet, sans confirmation",
+          "approval-required": "The agent asks for approval before editing or running anything",
+          "auto-accept-edits": "Edits accepted automatically, everything else gated",
+          "full-access": "Full access, no confirmation",
         },
         providers: (await providers.list()).map((p) => ({
           id: p.id,
@@ -266,14 +266,14 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "list_threads",
     {
-      description: "Liste les threads (les plus récents d'abord), filtrables par projet, statut ou texte du titre. Paginé.",
+      description: "Lists threads (most recent first), filterable by project, status or title text. Paginated.",
       inputSchema: z.object({
         projectId: z.string().optional(),
         status: z.enum(["idle", "running", "error"]).optional(),
-        query: z.string().max(200).optional().describe("Filtre sur le titre (insensible à la casse)"),
-        includeArchived: z.boolean().optional().describe("Inclure les threads clôturés"),
+        query: z.string().max(200).optional().describe("Title filter (case-insensitive)"),
+        includeArchived: z.boolean().optional().describe("Include settled threads"),
         limit: z.number().int().min(1).max(200).default(50),
-        cursor: z.string().optional().describe("nextCursor d'un appel précédent"),
+        cursor: z.string().optional().describe("nextCursor from a previous call"),
       }),
     },
     async ({ projectId, status, query, includeArchived, limit, cursor }) => {
@@ -295,7 +295,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "get_thread",
     {
-      description: "État complet d'un thread : résumé, dernière réponse, file d'attente, approbations en attente.",
+      description: "Full state of a thread: summary, last reply, queue, pending approvals.",
       inputSchema: z.object({ threadId: z.string() }),
     },
     async ({ threadId }) => text({ thread: threadSummary(requireThread(threadId)), ...threadState(threadId) }),
@@ -305,20 +305,20 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "create_thread",
     {
       description:
-        "Crée un thread dans un projet et, si message est fourni, lance aussitôt le premier tour. " +
-        "workspace=worktree isole le travail dans un worktree git (nouvelle branche yume/…). " +
-        "Appelé depuis un thread Yume, le nouveau thread devient son sous-thread.",
+        "Creates a thread in a project and, if message is given, starts the first turn right away. " +
+        "workspace=worktree isolates the work in a git worktree (new branch yume/...). " +
+        "When called from a Yume thread, the new thread becomes its sub-thread.",
       inputSchema: z.object({
         projectId: z.string(),
-        providerId: z.string().default("claude-code").describe("Voir list_providers"),
-        model: z.string().optional().describe("Identifiant de modèle (list_providers) ; défaut de l'agent sinon"),
+        providerId: z.string().default("claude-code").describe("See list_providers"),
+        model: z.string().optional().describe("Model id (from list_providers); the agent's default otherwise"),
         title: z.string().max(200).optional(),
         mode: z.enum(EXECUTION_MODES as unknown as [string, ...string[]]).optional(),
         workspace: z.enum(["root", "worktree"]).default("root"),
-        parentThreadId: z.string().optional().describe("Rattacher comme sous-thread d'un thread existant"),
-        message: z.string().max(200_000).optional().describe("Premier message, envoyé tout de suite"),
+        parentThreadId: z.string().optional().describe("Attach as a sub-thread of an existing thread"),
+        message: z.string().max(200_000).optional().describe("First message, sent immediately"),
         attachments: z.array(attachmentSchema).max(10).optional(),
-        wait: z.boolean().default(false).describe("Attendre la fin du premier tour (borné par timeoutSeconds)"),
+        wait: z.boolean().default(false).describe("Wait for the first turn to end (bounded by timeoutSeconds)"),
         timeoutSeconds: z.number().int().min(1).max(3600).default(DEFAULT_WAIT_SECONDS),
       }),
     },
@@ -345,9 +345,9 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "send_message",
     {
       description:
-        "Envoie un message à un thread. Thread libre : le tour démarre. Thread occupé : delivery=auto ou queue le met en file " +
-        "(envoyé à la fin du tour), steer interrompt le tour en cours et repart avec ce message, now échoue. " +
-        "wait=true attend la fin du tour (ou une approbation) et renvoie la réponse.",
+        "Sends a message to a thread. Idle thread: the turn starts. Busy thread: delivery=auto or queue enqueues it " +
+        "(sent when the turn ends), steer interrupts the current turn and restarts with this message, now fails. " +
+        "wait=true waits for the turn to end (or for an approval) and returns the reply.",
       inputSchema: z.object({
         threadId: z.string(),
         text: z.string().max(200_000),
@@ -358,11 +358,11 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       }),
     },
     async ({ threadId, text: message, attachments, delivery, wait, timeoutSeconds }) => {
-      if (threadId === callerThreadId) throw new Error("Un thread ne peut pas s'envoyer un message à lui-même.");
+      if (threadId === callerThreadId) throw new Error("A thread cannot send a message to itself.");
       requireThread(threadId);
       const sent = turns.submit(threadId, message, resolveAttachments(attachments), delivery);
       if (!wait) return text({ sent, ...threadState(threadId) });
-      // Un message en file n'est traité qu'après le tour courant : on attend jusqu'à son propre tour.
+      // A queued message is only handled after the current turn: wait until its own turn.
       const reason = await waitFor(threadId, timeoutSeconds, true);
       return text({ sent, ...threadState(threadId, reason) });
     },
@@ -372,16 +372,16 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "wait_for_thread",
     {
       description:
-        "Attend que le thread redevienne libre (ou qu'une approbation attende une réponse), au plus timeoutSeconds. " +
-        "Renvoie le statut, la dernière réponse, la file et les approbations en attente.",
+        "Waits until the thread is idle again (or an approval is waiting for an answer), for at most timeoutSeconds. " +
+        "Returns the status, the last reply, the queue and pending approvals.",
       inputSchema: z.object({
         threadId: z.string(),
         timeoutSeconds: z.number().int().min(1).max(3600).default(DEFAULT_WAIT_SECONDS),
-        stopOnApproval: z.boolean().default(true).describe("Rendre la main dès qu'une approbation est demandée"),
+        stopOnApproval: z.boolean().default(true).describe("Return as soon as an approval is requested"),
       }),
     },
     async ({ threadId, timeoutSeconds, stopOnApproval }) => {
-      if (threadId === callerThreadId) throw new Error("Un thread ne peut pas s'attendre lui-même.");
+      if (threadId === callerThreadId) throw new Error("A thread cannot wait for itself.");
       requireThread(threadId);
       const reason = await waitFor(threadId, timeoutSeconds, stopOnApproval);
       return text(threadState(threadId, reason));
@@ -392,15 +392,15 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "read_thread",
     {
       description:
-        "Lit les messages d'un thread, du plus ancien au plus récent, par pages. before (id de message) remonte dans l'historique, " +
-        "after ne renvoie que les messages postérieurs. detail=full donne les parties (texte, outils, approbations, pièces jointes).",
+        "Reads a thread's messages, oldest to newest, in pages. before (message id) goes back in history, " +
+        "after returns only later messages. detail=full returns the parts (text, tools, approvals, attachments).",
       inputSchema: z.object({
         threadId: z.string(),
         limit: z.number().int().min(1).max(200).default(20),
-        before: z.string().optional().describe("Messages antérieurs à cet id (page précédente)"),
-        after: z.string().optional().describe("Messages postérieurs à cet id (suivi incrémental)"),
+        before: z.string().optional().describe("Messages before this id (previous page)"),
+        after: z.string().optional().describe("Messages after this id (incremental follow-up)"),
         detail: z.enum(["text", "full"]).default("text"),
-        includeDiffs: z.boolean().default(false).describe("Avec detail=full : inclure les diffs des éditions"),
+        includeDiffs: z.boolean().default(false).describe("With detail=full: include edit diffs"),
       }),
     },
     async ({ threadId, limit, before, after, detail, includeDiffs }) => {
@@ -410,13 +410,13 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       let end = all.length;
       if (after) {
         const i = all.findIndex((m) => m.id === after);
-        if (i < 0) throw new Error(`Message introuvable : ${after}`);
+        if (i < 0) throw new Error(`Message not found: ${after}`);
         start = i + 1;
         end = Math.min(all.length, start + limit);
       } else {
         if (before) {
           const i = all.findIndex((m) => m.id === before);
-          if (i < 0) throw new Error(`Message introuvable : ${before}`);
+          if (i < 0) throw new Error(`Message not found: ${before}`);
           end = i;
         }
         start = Math.max(0, end - limit);
@@ -437,13 +437,13 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "get_thread_activity",
     {
       description:
-        "Activité d'un thread : appels d'outils (lecture, commande, édition, MCP…) et approbations, du plus ancien au plus récent, paginés. " +
-        "turnId restreint à un tour.",
+        "A thread's activity: tool calls (read, command, edit, MCP, ...) and approvals, oldest to newest, paginated. " +
+        "turnId restricts to one turn.",
       inputSchema: z.object({
         threadId: z.string(),
         turnId: z.string().optional(),
         limit: z.number().int().min(1).max(500).default(50),
-        cursor: z.string().optional().describe("nextCursor d'un appel précédent"),
+        cursor: z.string().optional().describe("nextCursor from a previous call"),
         includeDiffs: z.boolean().default(false),
       }),
     },
@@ -469,7 +469,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "get_thread_changes",
     {
-      description: "Modifications git du dossier du thread (branche, fichiers A/M/D) et, si path est fourni, le diff de ce fichier.",
+      description: "Git changes in the thread's folder (branch, A/M/D files) and, if path is given, that file's diff.",
       inputSchema: z.object({ threadId: z.string(), path: z.string().max(4096).optional() }),
     },
     async ({ threadId, path }) => {
@@ -482,7 +482,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "update_thread",
     {
-      description: "Renomme un thread ou change son agent, son modèle ou son mode (pris en compte au tour suivant).",
+      description: "Renames a thread or changes its agent, model or mode (applies from the next turn).",
       inputSchema: z.object({
         threadId: z.string(),
         title: z.string().min(1).max(200).optional(),
@@ -494,8 +494,8 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     async ({ threadId, title, providerId, model, mode }) => {
       const existing = requireThread(threadId);
       if (providerId !== undefined && providerId !== existing.providerId) {
-        if (turns.isRunning(threadId)) throw new Error("Tour en cours : attends la fin avant de changer d'agent.");
-        if (!providers.get(providerId)) throw new Error(`Provider inconnu : ${providerId}`);
+        if (turns.isRunning(threadId)) throw new Error("Turn in progress: wait for it to end before switching agents.");
+        if (!providers.get(providerId)) throw new Error(`Unknown provider: ${providerId}`);
       }
       const thread = store.updateThread(threadId, {
         ...(title !== undefined ? { title } : {}),
@@ -511,7 +511,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "interrupt_thread",
     {
-      description: "Interrompt le tour en cours d'un thread (la file d'attente est conservée).",
+      description: "Interrupts a thread's current turn (the queue is kept).",
       inputSchema: z.object({ threadId: z.string() }),
     },
     async ({ threadId }) => text({ interrupted: turns.interrupt(threadId) }),
@@ -520,7 +520,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "remove_queued_message",
     {
-      description: "Retire un message de la file d'attente d'un thread.",
+      description: "Removes a message from a thread's queue.",
       inputSchema: z.object({ threadId: z.string(), queueId: z.string() }),
     },
     async ({ threadId, queueId }) => text({ removed: turns.dequeue(threadId, queueId), queue: turns.queue(threadId) }),
@@ -530,11 +530,11 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "send_queued_now",
     {
       description:
-        "Envoie tout de suite un message de la file d'attente (avec ses pièces jointes) : le tour en cours est redirigé vers ce message.",
+        "Sends a queued message (with its attachments) right away: the current turn is steered to this message.",
       inputSchema: z.object({ threadId: z.string(), queueId: z.string() }),
     },
     async ({ threadId, queueId }) => {
-      if (threadId === callerThreadId) throw new Error("Un thread ne peut pas se rediriger lui-même.");
+      if (threadId === callerThreadId) throw new Error("A thread cannot steer itself.");
       return text({ promoted: turns.promote(threadId, queueId), queue: turns.queue(threadId) });
     },
   );
@@ -543,18 +543,18 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "settle_thread",
     {
       description:
-        "Clôture un thread : arrête le tour et le terminal, vide la file, archive le thread. removeWorktree supprime aussi le dossier du worktree (la branche reste).",
+        "Settles a thread: stops the turn and the terminal, clears the queue, archives the thread. removeWorktree also deletes the worktree folder (the branch stays).",
       inputSchema: z.object({ threadId: z.string(), removeWorktree: z.boolean().default(false) }),
     },
     async ({ threadId, removeWorktree }) => {
-      if (threadId === callerThreadId) throw new Error("Un thread ne peut pas se clôturer lui-même.");
+      if (threadId === callerThreadId) throw new Error("A thread cannot settle itself.");
       return text(threadSummary(await threads.settle(threadId, removeWorktree)));
     },
   );
 
   server.registerTool(
     "reopen_thread",
-    { description: "Rouvre un thread clôturé.", inputSchema: z.object({ threadId: z.string() }) },
+    { description: "Reopens a settled thread.", inputSchema: z.object({ threadId: z.string() }) },
     async ({ threadId }) => {
       requireThread(threadId);
       const thread = store.updateThread(threadId, { archivedAt: null });
@@ -563,12 +563,12 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
   );
 
-  /* Approbations */
+  /* Approvals */
 
   server.registerTool(
     "list_approvals",
     {
-      description: "Demandes d'approbation en attente (mode « approbation requise »), pour un thread ou pour tous.",
+      description: "Pending approval requests (\"approval required\" mode), for one thread or for all.",
       inputSchema: z.object({ threadId: z.string().optional() }),
     },
     async ({ threadId }) =>
@@ -578,22 +578,22 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "respond_approval",
     {
-      description: "Autorise ou refuse une demande d'approbation en attente (comme les boutons de la carte dans l'app).",
+      description: "Allows or denies a pending approval request (like the card buttons in the app).",
       inputSchema: z.object({ threadId: z.string(), requestId: z.string(), decision: z.enum(["allow", "deny"]) }),
     },
     async ({ threadId, requestId, decision }) => {
-      if (threadId === callerThreadId) throw new Error("Un agent ne peut pas approuver ses propres demandes.");
+      if (threadId === callerThreadId) throw new Error("An agent cannot approve its own requests.");
       const ok = turns.respondApproval(threadId, requestId, decision);
-      if (!ok) throw new Error("Demande introuvable ou déjà traitée.");
+      if (!ok) throw new Error("Request not found or already handled.");
       return text({ ok, decision });
     },
   );
 
-  // Outil d'approbation au format attendu par Claude Code (`--permission-prompt-tool`).
+  // Approval tool in the format Claude Code expects (`--permission-prompt-tool`).
   server.registerTool(
     APPROVAL_TOOL,
     {
-      description: "Réservé à Yume : demande à l'utilisateur d'autoriser un outil (carte d'approbation dans le thread).",
+      description: "Reserved for Yume: asks the user to allow a tool (approval card in the thread).",
       inputSchema: z.object({
         tool_name: z.string(),
         input: z.record(z.string(), z.unknown()).default({}),
@@ -601,12 +601,12 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       }),
     },
     async ({ tool_name, input }) => {
-      if (!callerThreadId) return text({ behavior: "deny", message: "Approbation hors d'un thread Yume." });
+      if (!callerThreadId) return text({ behavior: "deny", message: "Approval requested outside a Yume thread." });
       const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: approvalTitle(tool_name, input), input });
       return text(
         decision === "allow"
           ? { behavior: "allow", updatedInput: input }
-          : { behavior: "deny", message: "L'utilisateur a refusé cette action dans Yume." },
+          : { behavior: "deny", message: "The user denied this action in Yume." },
       );
     },
   );
@@ -619,7 +619,7 @@ function approvalTitle(tool: string, input: Record<string, unknown>) {
   return target ? `${tool} · ${target.length > 90 ? target.slice(0, 89) + "…" : target}` : tool;
 }
 
-/** Traite une requête HTTP sur /mcp (authentification faite en amont). */
+/** Handles an HTTP request on /mcp (authentication done upstream). */
 export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessage, res: ServerResponse) {
   const header = req.headers[THREAD_HEADER];
   const callerThreadId = typeof header === "string" && deps.store.getThread(header) ? header : null;

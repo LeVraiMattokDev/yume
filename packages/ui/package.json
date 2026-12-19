@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Design system « ciel bleu peint » de Yume : tokens, textures et primitives React.",
+  "description": "Yume's \"painted blue sky\" design system: tokens, textures and React primitives.",
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css"

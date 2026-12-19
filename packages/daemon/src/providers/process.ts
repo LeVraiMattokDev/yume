@@ -4,13 +4,13 @@ import { delimiter, isAbsolute, join } from "node:path";
 import spawn from "cross-spawn";
 
 /**
- * Lancement des CLI d'agents.
+ * Launching agent CLIs.
  *
- * Deux stratégies derrière une même interface :
- * - "pipe" (défaut) : stdin/stdout séparés. Idéal pour les flux JSON (`claude -p --output-format stream-json`,
- *   `codex exec --json`) : pas d'écho, pas de reflow de lignes (ConPTY sur Windows recoupe les lignes longues).
- * - "pty" : pseudo-terminal via node-pty. Nécessaire pour les CLI interactifs (TUI) et pour un futur panneau
- *   xterm.js ; le prompt est alors passé en argument.
+ * Two strategies behind one interface:
+ * - "pipe" (default): separate stdin/stdout. Ideal for JSON streams (`claude -p --output-format stream-json`,
+ *   `codex exec --json`): no echo, no line reflow (ConPTY on Windows re-wraps long lines).
+ * - "pty": pseudo-terminal via node-pty. Needed for interactive CLIs (TUI) and for a future xterm.js
+ *   panel; the prompt is then passed as an argument.
  */
 export type ProcessMode = "pipe" | "pty";
 
@@ -19,12 +19,12 @@ export interface RunProcessOptions {
   args: string[];
   cwd: string;
   env?: NodeJS.ProcessEnv;
-  /** Contenu envoyé sur stdin puis fermé (mode pipe uniquement). */
+  /** Content sent on stdin, then closed (pipe mode only). */
   stdin?: string;
   signal: AbortSignal;
-  /** Chaque ligne complète de stdout, sans fin de ligne ni séquences ANSI. */
+  /** Each complete stdout line, without line ending or ANSI sequences. */
   onLine: (line: string) => void;
-  /** Données brutes (stderr en mode pipe, tout le flux en mode pty). */
+  /** Raw data (stderr in pipe mode, the whole stream in pty mode). */
   onRaw?: (data: string) => void;
 }
 
@@ -42,7 +42,7 @@ export function stripAnsi(s: string): string {
   return s.replace(ANSI_RE, "");
 }
 
-/** Découpe un flux en lignes, en gérant les fragments et les fins de ligne \r\n. */
+/** Splits a stream into lines, handling fragments and \r\n line endings. */
 export class LineSplitter {
   private buffer = "";
   constructor(private readonly onLine: (line: string) => void) {}
@@ -66,7 +66,7 @@ export class LineSplitter {
   }
 }
 
-/** Résout un exécutable dans le PATH (gère PATHEXT sous Windows : claude.cmd, codex.exe…). */
+/** Resolves an executable in the PATH (handles PATHEXT on Windows: claude.cmd, codex.exe…). */
 export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
   const isFile = (p: string) => {
     try {
@@ -90,7 +90,7 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
   return null;
 }
 
-/** Environnement commun des CLI : UTF-8 partout, pas de couleurs ni de pager (sortie JSON). */
+/** Common CLI environment: UTF-8 everywhere, no colors or pager (JSON output). */
 export function childEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...process.env,
@@ -106,9 +106,9 @@ export function childEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * Arrête un processus et tous ses descendants.
- * POSIX : le CLI est lancé dans son propre groupe (detached) → signal au groupe entier.
- * Windows : `taskkill /T /F` (SIGTERM n'atteint pas les sous-processus).
+ * Stops a process and all its descendants.
+ * POSIX: the CLI runs in its own group (detached) → signal the whole group.
+ * Windows: `taskkill /T /F` (SIGTERM does not reach subprocesses).
  */
 export function killTree(pid: number | undefined, signal: NodeJS.Signals = "SIGTERM") {
   if (!pid) return;
@@ -118,7 +118,7 @@ export function killTree(pid: number | undefined, signal: NodeJS.Signals = "SIGT
     try {
       spawnRaw("taskkill", args, { stdio: "ignore", windowsHide: true }).on("error", () => {});
     } catch {
-      // processus déjà terminé
+      // process already exited
     }
     return;
   }
@@ -128,12 +128,12 @@ export function killTree(pid: number | undefined, signal: NodeJS.Signals = "SIGT
     try {
       process.kill(pid, signal);
     } catch {
-      // processus déjà terminé
+      // process already exited
     }
   }
 }
 
-/** Délai entre l'arrêt gracieux et l'arrêt forcé. */
+/** Delay between graceful and forced shutdown. */
 export const KILL_GRACE_MS = 1500;
 
 export function runProcess(mode: ProcessMode, opts: RunProcessOptions): Promise<ProcessResult> {
@@ -149,7 +149,7 @@ function runPipe(opts: RunProcessOptions): Promise<ProcessResult> {
       env: childEnv(opts.env),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      // Groupe de processus dédié (POSIX) pour pouvoir arrêter l'arbre entier.
+      // Dedicated process group (POSIX) so the whole tree can be stopped.
       detached: process.platform !== "win32",
     });
 
@@ -164,7 +164,7 @@ function runPipe(opts: RunProcessOptions): Promise<ProcessResult> {
 
     const onAbort = () => {
       aborted = true;
-      // Windows : pas de SIGINT fiable → arrêt de l'arbre directement.
+      // Windows: no reliable SIGINT → stop the tree directly.
       killTree(child.pid, process.platform === "win32" ? "SIGTERM" : "SIGINT");
       setTimeout(() => {
         if (child.exitCode === null && child.signalCode === null) killTree(child.pid, "SIGKILL");
@@ -190,7 +190,7 @@ function runPipe(opts: RunProcessOptions): Promise<ProcessResult> {
 
 async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
   const pty = await import("node-pty").catch((err: unknown) => {
-    throw new Error(`node-pty indisponible (${String(err)}). Relance le daemon sans --pty.`);
+    throw new Error(`node-pty unavailable (${String(err)}). Restart the daemon without --pty.`);
   });
   const file = resolveCommand(opts.command, { ...process.env, ...opts.env }) ?? opts.command;
   return new Promise((resolve) => {
@@ -198,7 +198,7 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
     let aborted = false;
     const term = pty.spawn(file, opts.args, {
       name: "xterm-256color",
-      // Très large : limite le reflow des longues lignes JSON par ConPTY (Windows).
+      // Very wide: limits ConPTY (Windows) reflow of long JSON lines.
       cols: 8000,
       rows: 40,
       cwd: opts.cwd,
@@ -231,10 +231,9 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
   });
 }
 
-/** Exécute une commande courte et renvoie sa sortie standard (null si échec ou délai dépassé). */
 /**
- * Texte d'aide d'un CLI : stdout et stderr réunis, quel que soit le code de sortie
- * (les CLI en Go impriment l'aide sur stderr).
+ * A CLI's help text: stdout and stderr combined, whatever the exit code
+ * (Go CLIs print their help on stderr).
  */
 export function captureHelp(command: string, args = ["--help"], timeoutMs = 8000): Promise<string | null> {
   return new Promise((resolve) => {
@@ -259,6 +258,7 @@ export function captureHelp(command: string, args = ["--help"], timeoutMs = 8000
   });
 }
 
+/** Runs a short command and returns its stdout (null on failure or timeout). */
 export function captureOutput(command: string, args: string[], timeoutMs = 4000, cwd?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, env: childEnv(), cwd });
@@ -280,7 +280,7 @@ export function captureOutput(command: string, args: string[], timeoutMs = 4000,
   });
 }
 
-/** Lit la version d'un CLI (`<cmd> --version`), avec délai maximal. */
+/** Reads a CLI's version (`<cmd> --version`), with a timeout. */
 export async function readVersion(command: string, args = ["--version"], timeoutMs = 4000): Promise<string | null> {
   const out = await captureOutput(command, args, timeoutMs);
   return out?.trim().split("\n")[0]?.trim() || null;

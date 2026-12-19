@@ -1,9 +1,9 @@
 /**
- * Construit le daemon autonome embarqué dans l'app Tauri :
- *   dist/yume-daemon.mjs       (tout le JS, bundlé par esbuild)
- *   dist/node_modules/…        (modules natifs : better-sqlite3, node-pty, pour la plateforme courante)
- * Lancement : node dist/yume-daemon.mjs [--remote] (Node 22 ou plus).
- * Les binaires natifs dépendent de la plateforme : construire sur chaque OS cible (Windows, Linux).
+ * Builds the standalone daemon embedded in the Tauri app:
+ *   dist/yume-daemon.mjs       (all the JS, bundled by esbuild)
+ *   dist/node_modules/...      (native modules: better-sqlite3, node-pty, for the current platform)
+ * Run: node dist/yume-daemon.mjs [--remote] (Node 22 or later).
+ * Native binaries are platform-specific: build on each target OS (Windows, Linux).
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -25,7 +25,7 @@ await build({
   format: "esm",
   target: "node22",
   external: [...NATIVE, "bufferutil", "utf-8-validate"],
-  // Les dépendances CommonJS bundlées en ESM ont besoin de require/__dirname.
+  // CommonJS dependencies bundled as ESM need require/__dirname.
   banner: {
     js: [
       'import { createRequire as __yumeCreateRequire } from "node:module";',
@@ -40,7 +40,7 @@ await build({
   logLevel: "warning",
 });
 
-// Modules natifs : uniquement ce qui sert à l'exécution (pas les sources C++ ni les autres plateformes).
+// Native modules: only what is needed at runtime (no C++ sources, no other platforms).
 const requireFromDaemon = createRequire(join(root, "package.json"));
 const copied = new Set();
 
@@ -61,7 +61,7 @@ function copyPackage(name, from, keep) {
   }
   const pkg = JSON.parse(readFileSync(join(src, "package.json"), "utf8"));
   for (const dep of Object.keys(pkg.dependencies ?? {})) {
-    if (dep === "prebuild-install" || dep === "node-addon-api") continue; // outils de compilation
+    if (dep === "prebuild-install" || dep === "node-addon-api") continue; // build tools
     copyPackage(dep, src, ["package.json", "index.js", "bindings.js", "lib", "dist", "LICENSE"]);
   }
 }
@@ -73,4 +73,4 @@ copyPackage("node-pty", dirname(requireFromDaemon.resolve("node-pty/package.json
 writeFileSync(join(out, "package.json"), JSON.stringify({ name: "yume-daemon", private: true, type: "module", main: "yume-daemon.mjs" }, null, 2) + "\n");
 
 const size = (p) => (statSync(p).size / 1024 / 1024).toFixed(1);
-console.log(`[bundle] dist/yume-daemon.mjs (${size(join(out, "yume-daemon.mjs"))} Mo) + ${[...copied].join(", ")}`);
+console.log(`[bundle] dist/yume-daemon.mjs (${size(join(out, "yume-daemon.mjs"))} MB) + ${[...copied].join(", ")}`);

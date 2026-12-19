@@ -49,7 +49,7 @@ export const messages = sqliteTable(
   (t) => [index("messages_thread_idx").on(t.threadId, t.createdAt)],
 );
 
-/** Journal append-only des événements de tour (début, fin, erreurs, outils). */
+/** Append-only log of turn events (start, end, errors, tools). */
 export const events = sqliteTable(
   "events",
   {

@@ -12,7 +12,7 @@ interface GitResult {
   stderr: string;
 }
 
-/** Exécute git sans shell ni pager, sortie brute (les chemins peuvent contenir n'importe quoi). */
+/** Runs git without a shell or pager, raw output (paths may contain anything). */
 export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
@@ -28,12 +28,12 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     child.stderr.on("data", (d: Buffer) => err.push(d));
     child.on("error", (e) => {
       clearTimeout(timer);
-      reject(new GitError(`git introuvable : ${e.message}`));
+      reject(new GitError(`git not found: ${e.message}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       const r = { code: code ?? 1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") };
-      if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]} : code ${r.code}`));
+      if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]}: code ${r.code}`));
       else resolve(r);
     });
   });
@@ -58,8 +58,8 @@ function slugify(s: string) {
 }
 
 /**
- * Crée un worktree isolé pour un thread : `git worktree add -b yume/<slug>-<id> <dossier> HEAD`.
- * Le dossier vit sous le dossier de données du daemon, hors du dépôt : <données>/worktrees/<projet>/<branche>.
+ * Creates an isolated worktree for a thread: `git worktree add -b yume/<slug>-<id> <dir> HEAD`.
+ * The folder lives under the daemon's data folder, outside the repo: <data>/worktrees/<project>/<branch>.
  */
 export async function createWorktree(opts: {
   repo: string;
@@ -68,23 +68,23 @@ export async function createWorktree(opts: {
   threadId: string;
   title: string;
 }): Promise<ThreadWorktree> {
-  if (!(await isGitRepo(opts.repo))) throw new GitError("Ce projet n'est pas un dépôt git : impossible de créer un worktree.");
+  if (!(await isGitRepo(opts.repo))) throw new GitError("This project is not a git repository: cannot create a worktree.");
   const head = await git(opts.repo, ["rev-parse", "--verify", "HEAD"], { allowFail: true });
-  if (head.code !== 0) throw new GitError("Le dépôt n'a encore aucun commit : créez-en un avant d'isoler un thread.");
+  if (head.code !== 0) throw new GitError("The repository has no commits yet: create one before isolating a thread.");
   const baseBranch = (await git(opts.repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
   const baseRef = baseBranch && baseBranch !== "HEAD" ? baseBranch : head.stdout.trim().slice(0, 12);
   let name = `${slugify(opts.title)}-${opts.threadId.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
   const taken = await git(opts.repo, ["show-ref", "--verify", "--quiet", `refs/heads/yume/${name}`], { allowFail: true });
   if (taken.code === 0) name += `-${Date.now().toString(36)}`;
   const branch = `yume/${name}`;
-  // Dossier lisible : <données>/worktrees/<projet>/<branche>.
+  // Readable folder: <data>/worktrees/<project>/<branch>.
   const path = join(opts.root, slugify(opts.projectName), name);
   mkdirSync(dirname(path), { recursive: true });
   await git(opts.repo, ["worktree", "add", "-b", branch, path, "HEAD"], { timeoutMs: 120_000 });
   return { path, branch, baseRef };
 }
 
-/** Supprime le worktree d'un thread (la branche est conservée : le travail n'est jamais perdu). */
+/** Removes a thread's worktree (the branch is kept: work is never lost). */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
   await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
   await git(repo, ["worktree", "prune"], { allowFail: true });
@@ -100,7 +100,7 @@ const STATUS_CODES: Record<string, GitFileStatus> = {
   U: "conflicted",
 };
 
-/** Statut complet : branche, avance/retard, fichiers modifiés avec +/-. */
+/** Full status: branch, ahead/behind, changed files with +/-. */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
   if (!(await isGitRepo(cwd))) return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const [status, unstaged, staged] = await Promise.all([
@@ -169,7 +169,7 @@ export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
   return status;
 }
 
-/** `git diff --numstat -z` : « a\td\tchemin\0 » ou, pour un renommage, « a\td\t\0ancien\0nouveau\0 ». */
+/** `git diff --numstat -z`: "a\td\tpath\0" or, for a rename, "a\td\t\0old\0new\0". */
 export function parseNumstatZ(out: string): [string, number, number][] {
   const rows: [string, number, number][] = [];
   const fields = out.split("\0");
@@ -180,7 +180,7 @@ export function parseNumstatZ(out: string): [string, number, number][] {
     if (!m) continue;
     let path = m[3]!;
     if (!path) {
-      i++; // ancien chemin
+      i++; // old path
       path = fields[++i] ?? "";
     }
     rows.push([path, m[1] === "-" ? 0 : Number(m[1]), m[2] === "-" ? 0 : Number(m[2])]);
@@ -201,21 +201,21 @@ function countLines(path: string): number {
 
 const MAX_DIFF = 400_000;
 
-/** Diff d'un fichier par rapport à HEAD (index + arbre de travail), y compris les fichiers non suivis. */
+/** Diff of a file against HEAD (index + working tree), including untracked files. */
 export async function gitDiff(cwd: string, path: string): Promise<GitDiff> {
-  if (path.includes("\0") || path.split(/[\\/]/).includes("..")) throw new GitError("Chemin invalide");
+  if (path.includes("\0") || path.split(/[\\/]/).includes("..")) throw new GitError("Invalid path");
   const hasHead = (await git(cwd, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
   const tracked = (await git(cwd, ["ls-files", "--error-unmatch", "--", path], { allowFail: true })).code === 0;
   let diff: string;
   if (!tracked && existsSync(join(cwd, path))) {
-    // Fichier non suivi : diff contre un fichier vide (code 1 = différences trouvées).
+    // Untracked file: diff against an empty file (code 1 = differences found).
     diff = (await git(cwd, ["diff", "--no-index", "--no-color", "--", nullDevice(), path], { allowFail: true })).stdout;
   } else {
     const args = hasHead ? ["diff", "--no-color", "HEAD", "--", path] : ["diff", "--no-color", "--cached", "--", path];
     diff = (await git(cwd, args, { allowFail: true })).stdout;
   }
   const binary = /^Binary files .* differ$/m.test(diff) || /^GIT binary patch$/m.test(diff);
-  if (diff.length > MAX_DIFF) diff = diff.slice(0, MAX_DIFF) + "\n… (diff tronqué)";
+  if (diff.length > MAX_DIFF) diff = diff.slice(0, MAX_DIFF) + "\n... (diff truncated)";
   return { path, diff, binary };
 }
 

@@ -1,8 +1,8 @@
 /**
- * Remplit un daemon en marche avec des données de démonstration (provider « Rêve », sans quota).
- *   YUME_DATA_DIR=/chemin pnpm --filter @yume/daemon seed:demo
- * Crée : un thread isolé dans un worktree (avec des modifications), des threads à la racine,
- * une approbation en attente, un sous-thread, un thread clôturé et des serveurs MCP.
+ * Fills a running daemon with demo data ("Dream" provider, no quota).
+ *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
+ * Creates: a thread isolated in a worktree (with changes), root threads,
+ * a pending approval, a sub-thread, a settled thread and MCP servers.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -12,8 +12,8 @@ import { PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol"
 
 const dataDir = process.env.YUME_DATA_DIR ?? join(homedir(), ".yume");
 const { url, token } = JSON.parse(readFileSync(join(dataDir, "daemon.json"), "utf8")) as { url: string; token: string };
-const projectRoot = resolve(process.env.YUME_DEMO_PROJECT ?? join(homedir(), "projets", "yume"));
-const secondProject = resolve(process.env.YUME_DEMO_PROJECT_2 ?? join(homedir(), "projets", "portfolio"));
+const projectRoot = resolve(process.env.YUME_DEMO_PROJECT ?? join(homedir(), "projects", "yume"));
+const secondProject = resolve(process.env.YUME_DEMO_PROJECT_2 ?? join(homedir(), "projects", "portfolio"));
 
 const ws = new WebSocket(url);
 let seq = 0;
@@ -50,34 +50,34 @@ const thread = (p: Record<string, unknown>) => call<Thread>("threads.create", p)
 const yume = await call<{ id: string }>("projects.create", { name: "yume", path: projectRoot });
 await call("projects.create", { name: "portfolio", path: secondProject });
 
-// Un thread isolé dans son worktree, avec de vraies modifications à relire dans le panneau Git.
-const iso = await thread({ projectId: yume.id, providerId: "mock", model: "lune", workspace: "worktree", title: "Panneau terminal xterm.js" });
-await turn(iso.id, "Prépare le panneau terminal xterm.js du thread");
+// A thread isolated in its worktree, with real changes to review in the Git panel.
+const iso = await thread({ projectId: yume.id, providerId: "mock", model: "moon", workspace: "worktree", title: "xterm.js terminal panel" });
+await turn(iso.id, "Set up the thread's xterm.js terminal panel");
 const wt = iso.cwd;
 const css = join(wt, "apps/desktop/src/app.css");
-appendFileSync(css, "\n/* Terminal : marge intérieure sur le ciel de nuit */\n.yume-term {\n  padding-inline: 0.75rem;\n}\n");
+appendFileSync(css, "\n/* Terminal: inner padding over the night sky */\n.yume-term {\n  padding-inline: 0.75rem;\n}\n");
 const fmt = join(wt, "apps/desktop/src/lib/format.ts");
-writeFileSync(fmt, readFileSync(fmt, "utf8").replace("if (abs < 45) return \"à l'instant\";", "if (abs < 30) return \"à l'instant\";\n  if (abs < 45) return \"il y a quelques secondes\";"));
-writeFileSync(join(wt, "apps/desktop/src/lib/terminal-theme.ts"), "/** Palette du terminal intégré. */\nexport const NIGHT = \"#10285c\";\nexport const GLOW = \"#f5c25a\";\n");
+writeFileSync(fmt, readFileSync(fmt, "utf8").replace('if (abs < 45) return "now";', 'if (abs < 30) return "now";\n  if (abs < 45) return "seconds ago";'));
+writeFileSync(join(wt, "apps/desktop/src/lib/terminal-theme.ts"), "/** Built-in terminal palette. */\nexport const NIGHT = \"#10285c\";\nexport const GLOW = \"#f5c25a\";\n");
 
-const root = await thread({ projectId: yume.id, providerId: "mock", model: "lune", title: "Mode nuit du design system" });
-await turn(root.id, "Ajoute un mode nuit au design system");
-await turn(root.id, "Et pour les blocs de code ?");
+const root = await thread({ projectId: yume.id, providerId: "mock", model: "moon", title: "Design system night mode" });
+await turn(root.id, "Add a night mode to the design system");
+await turn(root.id, "What about code blocks?");
 
-const child = await thread({ projectId: yume.id, providerId: "mock", model: "nuage", parentThreadId: root.id, title: "Contrastes du crépuscule" });
-await turn(child.id, "Vérifie les contrastes du thème crépuscule");
+const child = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", parentThreadId: root.id, title: "Dusk contrast" });
+await turn(child.id, "Check the dusk theme contrast");
 
-const reconnect = await thread({ projectId: yume.id, providerId: "mock", model: "nuage", title: "Reconnexion WebSocket après veille" });
-await turn(reconnect.id, "Reconnexion WebSocket après mise en veille");
+const reconnect = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "WebSocket reconnect after sleep" });
+await turn(reconnect.id, "Reconnect the WebSocket after the machine sleeps");
 
-const old = await thread({ projectId: yume.id, providerId: "mock", model: "nuage", title: "Ancienne maquette du sélecteur" });
-await turn(old.id, "Revois la maquette du sélecteur de modèle");
+const old = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "Old picker mockup" });
+await turn(old.id, "Rework the model picker mockup");
 await call("threads.settle", { threadId: old.id });
 
-// Serveurs MCP : un serveur stdio local, Yume lui-même en HTTP, et un serveur désactivé.
+// MCP servers: a local stdio server, Yume itself over HTTP, and a disabled server.
 const inProject = join(projectRoot, "packages/daemon/scripts/demo-mcp-server.ts");
 const demoServer = existsSync(inProject) ? inProject : resolve(import.meta.dirname, "demo-mcp-server.ts");
-const carnet = await call<{ id: string }>("mcp.add", { name: "carnet", transport: { type: "stdio", command: "node", args: [demoServer] }, enabled: true });
+const notes = await call<{ id: string }>("mcp.add", { name: "notes", transport: { type: "stdio", command: "node", args: [demoServer] }, enabled: true });
 const httpUrl = url.replace(/^ws/, "http").replace(/\/ws$/, "/mcp");
 const loop = await call<{ id: string }>("mcp.add", {
   name: "yume",
@@ -85,12 +85,12 @@ const loop = await call<{ id: string }>("mcp.add", {
   enabled: true,
 });
 await call("mcp.add", { name: "github", transport: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }, enabled: false });
-await call("mcp.connect", { serverId: carnet.id });
+await call("mcp.connect", { serverId: notes.id });
 await call("mcp.connect", { serverId: loop.id });
 
-// En dernier : un thread en mode approbation, arrêté sur sa carte d'accord (tour en cours).
-const ask = await thread({ projectId: yume.id, providerId: "mock", model: "lune", mode: "approval-required", title: "Publier git.changed après les éditions" });
-await turn(ask.id, "Publie git.changed après chaque édition de fichier", false);
+// Last: a thread in approval mode, stopped on its approval card (turn in progress).
+const ask = await thread({ projectId: yume.id, providerId: "mock", model: "moon", mode: "approval-required", title: "Emit git.changed after edits" });
+await turn(ask.id, "Emit git.changed after every file edit", false);
 
-console.log(`démo prête : ${iso.id} (worktree), ${root.id}, ${ask.id} (approbation en attente)`);
+console.log(`demo ready: ${iso.id} (worktree), ${root.id}, ${ask.id} (pending approval)`);
 ws.close();

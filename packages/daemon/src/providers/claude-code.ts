@@ -7,10 +7,10 @@ import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./t
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /**
- * Claude Code en mode headless :
+ * Claude Code in headless mode:
  *   claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
- *          [--model M] [--resume SID] [--mcp-config fichier] [--permission-mode …]
- * Le message utilisateur arrive en NDJSON sur stdin (texte + images en base64).
+ *          [--model M] [--resume SID] [--mcp-config file] [--permission-mode …]
+ * The user message arrives as NDJSON on stdin (text + base64 images).
  */
 export class ClaudeCodeProvider extends CliProvider {
   readonly descriptor = {
@@ -18,9 +18,9 @@ export class ClaudeCodeProvider extends CliProvider {
     label: "Claude Code",
     command: process.env.YUME_CLAUDE_BIN ?? "claude",
     models: [
-      { id: "opus", label: "Opus", hint: "Le plus capable" },
-      { id: "sonnet", label: "Sonnet", hint: "Équilibré" },
-      { id: "haiku", label: "Haiku", hint: "Rapide" },
+      { id: "opus", label: "Opus", hint: "Most capable" },
+      { id: "sonnet", label: "Sonnet", hint: "Balanced" },
+      { id: "haiku", label: "Haiku", hint: "Fast" },
     ],
     defaultModel: "opus",
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
@@ -69,7 +69,7 @@ export class ClaudeCodeProvider extends CliProvider {
 }
 
 export class ClaudeStreamParser implements LineParser {
-  /** Messages API dont le texte a déjà été streamé via stream_event (on ignore alors le bloc final). */
+  /** API messages whose text was already streamed via stream_event (the final block is then ignored). */
   private streamedMessages = new Set<string>();
   private currentStreamMessage: string | null = null;
 
@@ -137,7 +137,7 @@ export class ClaudeStreamParser implements LineParser {
           },
         });
         if (obj.is_error || (typeof obj.subtype === "string" && obj.subtype.startsWith("error"))) {
-          out.push({ type: "error", message: typeof obj.result === "string" && obj.result ? obj.result : `Claude Code : ${String(obj.subtype)}` });
+          out.push({ type: "error", message: typeof obj.result === "string" && obj.result ? obj.result : `Claude Code: ${String(obj.subtype)}` });
         }
         break;
       }

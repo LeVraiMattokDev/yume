@@ -1,6 +1,6 @@
 /**
- * Entités persistées par le daemon et exposées à l'UI.
- * Les dates sont des timestamps en millisecondes (epoch).
+ * Entities persisted by the daemon and exposed to the UI.
+ * Dates are timestamps in milliseconds (epoch).
  */
 
 export type Id = string;
@@ -8,7 +8,7 @@ export type Id = string;
 export interface Project {
   id: Id;
   name: string;
-  /** Chemin absolu du dossier de travail, côté machine du daemon. */
+  /** Absolute path of the working directory, on the daemon's machine. */
   path: string;
   createdAt: number;
   updatedAt: number;
@@ -17,20 +17,20 @@ export interface Project {
 export type ThreadStatus = "idle" | "running" | "error";
 
 /**
- * Niveau d'autonomie accordé à l'agent pour un thread.
- * - approval-required : chaque outil sensible attend un accord (carte d'approbation dans le thread).
- * - auto-accept-edits : les éditions de fichiers passent, les commandes restent encadrées.
- * - full-access : aucune demande, sandbox désactivée quand le CLI le permet.
+ * Autonomy level granted to the agent for a thread.
+ * - approval-required: every sensitive tool waits for consent (approval card in the thread).
+ * - auto-accept-edits: file edits go through, commands stay gated.
+ * - full-access: no prompts, sandbox disabled when the CLI allows it.
  */
 export type ExecutionMode = "approval-required" | "auto-accept-edits" | "full-access";
 
 export const EXECUTION_MODES: ExecutionMode[] = ["approval-required", "auto-accept-edits", "full-access"];
 
 export interface ThreadWorktree {
-  /** Chemin absolu du worktree git dédié au thread. */
+  /** Absolute path of the thread's dedicated git worktree. */
   path: string;
   branch: string;
-  /** Référence de départ (branche ou commit) au moment de la création. */
+  /** Base ref (branch or commit) at creation time. */
   baseRef: string;
 }
 
@@ -42,14 +42,14 @@ export interface Thread {
   model: string | null;
   status: ThreadStatus;
   mode: ExecutionMode;
-  /** Dossier où travaille l'agent : racine du projet ou worktree du thread. */
+  /** Directory where the agent works: project root or the thread's worktree. */
   cwd: string;
   worktree: ThreadWorktree | null;
-  /** Thread parent (sous-agent lancé depuis un autre thread). */
+  /** Parent thread (subagent launched from another thread). */
   parentThreadId: Id | null;
-  /** Thread clôturé : masqué de la liste par défaut, toujours consultable. */
+  /** Settled thread: hidden from the list by default, still viewable. */
   archivedAt: number | null;
-  /** Identifiant de session côté CLI (session Claude Code, thread Codex…) pour reprendre la conversation. */
+  /** CLI-side session id (Claude Code session, Codex thread...) used to resume the conversation. */
   providerSessionId: string | null;
   createdAt: number;
   updatedAt: number;
@@ -57,7 +57,7 @@ export interface Thread {
 
 export type MessageRole = "user" | "assistant" | "system";
 
-/** Famille d'un appel d'outil, pour choisir le bon bloc d'activité dans l'UI. */
+/** Tool call family, used to pick the right activity block in the UI. */
 export type ToolCategory = "command" | "read" | "edit" | "search" | "web" | "mcp" | "agent" | "plan" | "other";
 
 export type MessagePart =
@@ -68,11 +68,11 @@ export type MessagePart =
       toolId: string;
       name: string;
       category?: ToolCategory;
-      /** Résumé court lisible (« Lecture · src/app.ts »). */
+      /** Short readable summary ("Read · src/app.ts"). */
       title: string;
       input?: unknown;
       output?: string;
-      /** Diff unifié pour les éditions de fichiers, quand le provider le fournit ou qu'on peut le déduire. */
+      /** Unified diff for file edits, when the provider supplies it or it can be inferred. */
       diff?: string;
       status: "running" | "done" | "error";
     }
@@ -81,7 +81,7 @@ export type MessagePart =
       name: string;
       mime: string;
       size: number;
-      /** Chemin du fichier côté daemon (transmis à l'agent). */
+      /** File path on the daemon side (passed to the agent). */
       path: string;
     }
   | {
@@ -93,7 +93,7 @@ export type MessagePart =
       status: "pending" | "allowed" | "denied" | "expired";
     };
 
-/** Message en file d'attente : envoyé automatiquement quand le tour en cours se termine. */
+/** Queued message: sent automatically when the current turn ends. */
 export interface QueuedMessage {
   id: Id;
   threadId: Id;
@@ -102,7 +102,7 @@ export interface QueuedMessage {
   createdAt: number;
 }
 
-/** Demande d'approbation en attente de réponse (tour en cours). */
+/** Approval request awaiting an answer (turn in progress). */
 export interface PendingApproval {
   threadId: Id;
   turnId: Id;
@@ -119,7 +119,7 @@ export interface Message {
   turnId: Id | null;
   role: MessageRole;
   parts: MessagePart[];
-  /** "streaming" tant que le provider écrit encore dans ce message. */
+  /** "streaming" while the provider is still writing to this message. */
   state: "streaming" | "complete" | "error";
   createdAt: number;
   updatedAt: number;
@@ -132,7 +132,7 @@ export interface TurnUsage {
   durationMs?: number;
 }
 
-/** Identifiants des providers connus. La liste est ouverte : un provider tiers peut s'enregistrer. */
+/** Known provider ids. The list is open: a third-party provider can register itself. */
 export type ProviderId =
   | "claude-code"
   | "codex"
@@ -153,22 +153,22 @@ export type ProviderAvailability =
   | { state: "missing"; reason: string; installHint?: string }
   | { state: "planned" };
 
-/** Ce que Yume sait faire avec un provider donné. */
+/** What Yume can do with a given provider. */
 export interface ProviderCapabilities {
-  /** Reprise de la conversation au tour suivant. */
+  /** Resumes the conversation on the next turn. */
   resume: boolean;
-  /** Serveurs MCP de Yume injectés dans le CLI. */
+  /** Yume's MCP servers injected into the CLI. */
   mcp: boolean;
-  /** Cartes d'approbation interactives (sinon le mode « approbation » refuse les outils sensibles). */
+  /** Interactive approval cards (otherwise "approval" mode rejects sensitive tools). */
   interactiveApproval: boolean;
-  /** Images transmises comme images (sinon : chemin du fichier dans le prompt). */
+  /** Images passed as images (otherwise: file path in the prompt). */
   images: boolean;
 }
 
 export interface ProviderInfo {
   id: ProviderId;
   label: string;
-  /** Binaire CLI piloté (claude, codex, gemini…). */
+  /** CLI binary being driven (claude, codex, gemini...). */
   command: string | null;
   models: ModelOption[];
   defaultModel: string | null;
@@ -207,18 +207,18 @@ export interface McpToolInfo {
 export interface DaemonInfo {
   name: "yume-daemon";
   version: string;
-  /** "local" : écoute sur la boucle locale. "remote" : exposé sur le réseau (VPS). */
+  /** "local": listens on loopback. "remote": exposed on the network (VPS). */
   mode: "local" | "remote";
   platform: string;
   hostname: string;
-  /** Dossier personnel côté daemon : l'UI l'abrège en « ~ » dans les chemins. */
+  /** Home directory on the daemon side: the UI shortens it to "~" in paths. */
   homeDir: string;
   dataDir: string;
-  /** Point d'entrée du serveur MCP de Yume sur la machine du daemon (même jeton que le WebSocket). */
+  /** Endpoint of Yume's MCP server on the daemon's machine (same token as the WebSocket). */
   mcpUrl: string;
-  /** Port d'écoute du daemon (recettes de tunnel affichées dans l'UI). */
+  /** Daemon listening port (for the tunnel recipes shown in the UI). */
   port: number;
-  /** Adresse publique du serveur MCP derrière un tunnel ou un reverse proxy (`--public-url`), sinon null. */
+  /** Public URL of the MCP server behind a tunnel or reverse proxy (`--public-url`), otherwise null. */
   publicMcpUrl: string | null;
 }
 
@@ -244,13 +244,13 @@ export interface GitStatus {
   ahead: number;
   behind: number;
   files: GitFileChange[];
-  /** Horodatage de la lecture (statut « en direct »). */
+  /** Timestamp of the read ("live" status). */
   at: number;
 }
 
 export interface GitDiff {
   path: string;
-  /** Diff unifié (vide si binaire). */
+  /** Unified diff (empty if binary). */
   diff: string;
   binary: boolean;
 }
@@ -263,9 +263,9 @@ export interface TerminalSession {
   terminalId: Id;
   threadId: Id;
   cwd: string;
-  /** "pty" : vrai terminal (node-pty). "pipe" : repli sans pseudo-terminal (pas de TUI). */
+  /** "pty": real terminal (node-pty). "pipe": fallback without a pseudo-terminal (no TUIs). */
   backend: "pty" | "pipe";
   shell: string;
-  /** Sortie déjà émise, pour réafficher le terminal après un rechargement de l'UI. */
+  /** Output already emitted, to redraw the terminal after a UI reload. */
   backlog: string;
 }

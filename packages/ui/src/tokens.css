@@ -1,9 +1,9 @@
 /*
- * Yume — design system « ciel bleu peint »
+ * Yume: "painted blue sky" design system
  *
- * Gouache mate : aplats saturés, pas de dégradés brillants, pas de halo.
- * Les objets flottent sur le ciel et posent une ombre encre nette, décalée vers le bas.
- * Le ciel est une ambiance : le travail se lit sur le « papier nuage ».
+ * Matte gouache: saturated flat colors, no glossy gradients, no glow.
+ * Objects float on the sky and cast a crisp ink shadow, offset downward.
+ * The sky is ambience: work is read on "cloud paper".
  */
 
 @theme {
@@ -12,7 +12,7 @@
   --color-sky: #2b62c4;
   --color-sky-soft: #3f75d1;
   --color-sky-haze: #6f9be0;
-  /* Texte d'accent sur le papier (liens, puces) : le cobalt le jour, un bleu clair au crépuscule */
+  /* Accent text on paper (links, bullets): cobalt by day, light blue at dusk */
   --color-sky-ink: #2b62c4;
 
   /* Nuage / papier */
@@ -21,12 +21,12 @@
   --color-cloud-shade: #d6e1f2;
   --color-cloud-line: #e3eaf6;
 
-  /* Encre (texte sur papier, ombres) */
+  /* Ink (text on paper, shadows) */
   --color-ink: #0d1f47;
   --color-ink-soft: #3d4f78;
   --color-ink-mute: #6b7a9c;
 
-  /* Seule couleur chaude : la lueur du soleil, réservée à « en cours » */
+  /* The only warm color: sunlight, reserved for "in progress" */
   --color-glow: #f5c25a;
   --color-ember: #d9543f;
   --color-leaf: #3f9a6b;
@@ -40,7 +40,7 @@
   --font-sans: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  /* Échelle typographique (base 15px, rapport ~1.2) */
+  /* Type scale (15px base, ~1.2 ratio) */
   --text-2xs: 0.6875rem;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
@@ -49,13 +49,13 @@
   --text-xl: 1.375rem;
   --text-2xl: 1.75rem;
 
-  /* Rayons : la hiérarchie se lit à la forme */
+  /* Radii: hierarchy reads through shape */
   --radius-chip: 0.5rem;
   --radius-control: 0.875rem;
   --radius-bubble: 1.25rem;
   --radius-panel: 1.75rem;
 
-  /* Ombres encre : nettes, bleu nuit, toujours vers le bas (lumière zénithale) */
+  /* Ink shadows: crisp, midnight blue, always downward (overhead light) */
   --shadow-ink-sm: 0 2px 0 rgb(13 31 71 / 0.10), 0 6px 14px -8px rgb(13 31 71 / 0.35);
   --shadow-ink: 0 3px 0 rgb(13 31 71 / 0.08), 0 22px 40px -22px rgb(9 24 61 / 0.55);
   --shadow-ink-lg: 0 4px 0 rgb(13 31 71 / 0.06), 0 40px 70px -36px rgb(6 18 48 / 0.7);
@@ -66,21 +66,21 @@
 :root {
   color-scheme: light;
   --sky-texture-opacity: 1;
-  /* Couleurs de la peinture du ciel (séparées des couleurs d'interface pour le crépuscule) */
+  /* Sky painting colors (kept separate from interface colors for dusk) */
   --paint-sky: var(--color-sky);
   --paint-zenith: var(--color-sky-zenith);
   --paint-soft: var(--color-sky-soft);
   --paint-haze: var(--color-sky-haze);
   --paint-cloud: var(--color-cloud);
   --paint-cloud-shade: var(--color-cloud-shade);
-  /* Lavis des diffs sur le papier */
+  /* Diff washes on paper */
   --diff-add: rgb(63 154 107 / 0.11);
   --diff-del: rgb(217 84 63 / 0.09);
 }
 
 /*
- * Crépuscule : même gouache, lumière tombée. Ciel indigo, papier bleu nuit, texte papier clair.
- * Accents ocre, sauge et vermillon ; aucun néon, aucun halo.
+ * Dusk: same gouache, fading light. Indigo sky, midnight blue paper, light paper text.
+ * Ochre, sage and vermilion accents; no neon, no glow.
  */
 :root[data-theme="dusk"] {
   color-scheme: dark;
@@ -123,8 +123,8 @@
 }
 
 /*
- * Lever du soleil : aube douce. Zénith pervenche, ciel mauve, rose puis pêche à l'horizon.
- * Le papier se réchauffe à peine ; l'encre tire vers la prune.
+ * Sunrise: soft dawn. Periwinkle zenith, mauve sky, pink then peach at the horizon.
+ * The paper warms only slightly; the ink leans toward plum.
  */
 :root[data-theme="sunrise"] {
   --color-sky-zenith: #4d4f8f;
@@ -163,8 +163,8 @@
 }
 
 /*
- * Coucher de soleil : doré et corail, calme. Zénith prune, ciel brique, terre cuite, or à l'horizon.
- * L'erreur passe au carmin pour rester distincte du corail.
+ * Sunset: golden and coral, calm. Plum zenith, brick sky, terracotta, gold at the horizon.
+ * Error shifts to carmine to stay distinct from coral.
  */
 :root[data-theme="sunset"] {
   --color-sky-zenith: #6a3a5e;
@@ -207,7 +207,7 @@
 }
 
 /*
- * Brume : ciel couvert, gris ardoise bleuté, nuages laiteux. La même lumière, en sourdine.
+ * Mist: overcast sky, bluish slate gray, milky clouds. The same light, muted.
  */
 :root[data-theme="mist"] {
   --color-sky-zenith: #4b5a75;

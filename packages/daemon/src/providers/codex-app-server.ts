@@ -8,29 +8,29 @@ import { childEnv, KILL_GRACE_MS, killTree, LineSplitter } from "./process.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /*
- * Codex via `codex app-server` : JSON-RPC 2.0 sur stdio, comme ACP mais avec le vocabulaire de Codex
- * (thread/start|resume, turn/start, turn/interrupt, item/*, demandes d'approbation par élément).
+ * Codex via `codex app-server`: JSON-RPC 2.0 over stdio, like ACP but with Codex's vocabulary
+ * (thread/start|resume, turn/start, turn/interrupt, item/*, per-item approval requests).
  *
- * Par rapport à `codex exec --json`, on gagne :
- *   - les approbations interactives (commande, modification de fichiers, appel MCP) ;
- *   - un vrai mode « approbation requise » (politique `untrusted`), au lieu d'une simple lecture seule ;
- *   - l'interruption propre (`turn/interrupt`) et le texte en streaming.
- * Un processus par tour ; le thread Codex est repris au tour suivant (`thread/resume`).
+ * Compared with `codex exec --json`, we gain:
+ *   - interactive approvals (command, file changes, MCP call);
+ *   - a real "approval required" mode (`untrusted` policy), instead of plain read-only;
+ *   - clean interruption (`turn/interrupt`) and streamed text.
+ * One process per turn; the Codex thread is resumed on the next turn (`thread/resume`).
  */
 
 type Json = Record<string, any>;
 
-/** Délai laissé à Codex pour clore le tour après `turn/interrupt`. */
+/** Time given to Codex to close the turn after `turn/interrupt`. */
 const INTERRUPT_TIMEOUT_MS = 5000;
 
-/** Politique d'approbation et bac à sable par mode d'exécution. */
+/** Approval policy and sandbox per execution mode. */
 export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandbox: string }> = {
   "approval-required": { approvalPolicy: "untrusted", sandbox: "read-only" },
   "auto-accept-edits": { approvalPolicy: "on-request", sandbox: "workspace-write" },
   "full-access": { approvalPolicy: "never", sandbox: "danger-full-access" },
 };
 
-/** Serveurs MCP (Yume compris) dans la configuration du thread Codex : `mcp_servers.<nom>`. */
+/** MCP servers (Yume included) in the Codex thread configuration: `mcp_servers.<name>`. */
 export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">): Record<string, Json> {
   const config: Record<string, Json> = {};
   const clean = (v: Json) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
@@ -45,7 +45,7 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">)
   return config;
 }
 
-/** Chemin relatif au dossier de travail quand il s'y trouve. */
+/** Path relative to the working folder when inside it. */
 const shortPath = (path: string, cwd: string) => {
   if (!path || !isAbsolute(path)) return path;
   const rel = relative(cwd, path);
@@ -54,13 +54,13 @@ const shortPath = (path: string, cwd: string) => {
 
 const short = (s: string, n = 72) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-/** Retire l'enveloppe `/bin/bash -lc '…'` que Codex ajoute autour des commandes. */
+/** Strips the `/bin/bash -lc '…'` wrapper Codex adds around commands. */
 export function plainCommand(command: string) {
   const m = /^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command.trim());
   return m?.[2] ?? command;
 }
 
-/** Transforme les notifications `item/*` de Codex en événements Yume. Sans état réseau : testable à part. */
+/** Turns Codex `item/*` notifications into Yume events. No network state: testable on its own. */
 export class CodexItemMapper {
   private readonly tools = new Map<string, { title: string; done: boolean }>();
   private readonly streamed = new Set<string>();
@@ -125,7 +125,7 @@ export class CodexItemMapper {
     const id = String(item.id ?? "");
     switch (item.type) {
       case "agentMessage":
-        // Texte complet si aucun fragment n'a été streamé pour ce message.
+        // Full text if no fragment was streamed for this message.
         if (completed && !this.streamed.has(id) && typeof item.text === "string" && item.text) {
           this.startMessage(id);
           this.emit({ type: "text.delta", text: item.text });
@@ -138,10 +138,10 @@ export class CodexItemMapper {
         const actions = Array.isArray(item.commandActions) ? (item.commandActions as Json[]) : [];
         const kinds = new Set(actions.map((a) => a.type));
         const category: ToolCategory = kinds.size === 1 && kinds.has("read") ? "read" : kinds.size && [...kinds].every((k) => k === "search" || k === "listFiles") ? "search" : "command";
-        this.tool(id, "shell", `Commande · ${short(command)}`, category, { command, cwd: item.cwd });
+        this.tool(id, "shell", `Run · ${short(command)}`, category, { command, cwd: item.cwd });
         if (completed) {
           const failed = item.status === "failed" || item.status === "declined" || (typeof item.exitCode === "number" && item.exitCode !== 0);
-          const output = typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : item.status === "declined" ? "Refusé" : undefined;
+          const output = typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : item.status === "declined" ? "Declined" : undefined;
           this.end(id, { output: output === undefined ? undefined : truncate(output), isError: failed });
         }
         return;
@@ -150,7 +150,7 @@ export class CodexItemMapper {
         const changes = Array.isArray(item.changes) ? (item.changes as { path: string; kind?: { type?: string }; diff?: string }[]) : [];
         const paths = changes.map((c) => shortPath(c.path, this.cwd));
         const diff = changes.map((c) => fileDiff(c.path, this.cwd, c.kind?.type, c.diff ?? "")).join("\n") || undefined;
-        this.tool(id, "file_change", `Modification · ${short(paths.join(", ")) || "fichiers"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
+        this.tool(id, "file_change", `Edit · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
         if (completed) this.end(id, { output: changes.map((c, i) => `${c.kind?.type ?? "update"} ${paths[i]}`).join("\n"), isError: item.status === "failed" || item.status === "declined", diff });
         return;
       }
@@ -164,12 +164,12 @@ export class CodexItemMapper {
         return;
       }
       case "dynamicToolCall":
-        this.tool(id, String(item.tool ?? "tool"), `Outil · ${item.tool ?? "?"}`, "other", item.arguments);
+        this.tool(id, String(item.tool ?? "tool"), `Tool · ${item.tool ?? "?"}`, "other", item.arguments);
         if (completed) this.end(id, { isError: item.success === false });
         return;
       case "webSearch": {
         const query = typeof item.query === "string" ? item.query : "";
-        this.tool(id, "web_search", `Recherche web${query ? ` · ${short(query)}` : ""}`, "web", { query });
+        this.tool(id, "web_search", `Web search${query ? ` · ${short(query)}` : ""}`, "web", { query });
         if (completed) this.end(id, {});
         return;
       }
@@ -178,7 +178,7 @@ export class CodexItemMapper {
         if (completed) this.end(id, {});
         return;
       case "contextCompaction":
-        if (completed) this.emit({ type: "raw", data: "[codex] contexte compacté\n" });
+        if (completed) this.emit({ type: "raw", data: "[codex] context compacted\n" });
         return;
     }
   }
@@ -197,20 +197,20 @@ export class CodexItemMapper {
     this.emit({ type: "tool.end", toolId: id, ...e });
   }
 
-  /** Ferme les outils restés ouverts (tour interrompu ou en échec). */
+  /** Closes tools left open (interrupted or failed turn). */
   closeOpenTools(reason: string) {
     for (const [id, t] of this.tools) if (!t.done) this.end(id, { output: reason, isError: true });
   }
 }
 
-/** Codex fournit des hunks sans en-tête ; on y ajoute `---`/`+++` pour le panneau de diff. */
+/** Codex provides headerless hunks; we add `---`/`+++` for the diff panel. */
 function fileDiff(path: string, cwd: string, kind: string | undefined, body: string) {
   const rel = shortPath(path, cwd);
   if (body.startsWith("---") || body.startsWith("diff ")) return body;
   const from = kind === "add" ? "/dev/null" : `a/${rel}`;
   const to = kind === "delete" ? "/dev/null" : `b/${rel}`;
   if (!body.includes("@@") && body) {
-    // Fichier ajouté ou supprimé : Codex donne le contenu brut.
+    // Added or deleted file: Codex gives the raw content.
     const lines = body.replace(/\n$/, "").split("\n");
     const sign = kind === "delete" ? "-" : "+";
     const range = kind === "delete" ? `-1,${lines.length} +0,0` : `-0,0 +1,${lines.length}`;
@@ -222,11 +222,11 @@ function fileDiff(path: string, cwd: string, kind: string | undefined, body: str
 export interface CodexAppServerOptions {
   launch: AcpLaunch;
   clientVersion: string;
-  /** Surcharge du bac à sable (`YUME_CODEX_SANDBOX`). */
+  /** Sandbox override (`YUME_CODEX_SANDBOX`). */
   sandbox?: string;
 }
 
-/** Joue un tour Codex via `codex app-server`. */
+/** Plays a Codex turn via `codex app-server`. */
 export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServerOptions): Promise<void> {
   const child = spawn(opts.launch.command, opts.launch.args, {
     cwd: ctx.cwd,
@@ -255,7 +255,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     child.on("close", (code, signal) => {
       lines.flush();
       const tail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(-400);
-      const err = new Error(`Codex s'est arrêté (${signal ?? `code ${code}`})${tail ? ` : ${tail}` : ""}`);
+      const err = new Error(`Codex stopped (${signal ?? `code ${code}`})${tail ? `: ${tail}` : ""}`);
       conn.close(err);
       turnDone(err);
       resolve();
@@ -305,36 +305,36 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     switch (method) {
       case "item/commandExecution/requestApproval": {
         const command = plainCommand(String(p.command ?? ""));
-        const title = `${p.reason ? `${p.reason} — ` : ""}Commande · ${short(command)}`;
+        const title = `${p.reason ? `${p.reason}: ` : ""}Run · ${short(command)}`;
         return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }));
       }
       case "item/fileChange/requestApproval": {
-        const title = mapper.titleOf(String(p.itemId)) ?? "Modification de fichiers";
-        return decision(await ask("file_change", p.reason ? `${title} — ${p.reason}` : title, { itemId: p.itemId, reason: p.reason ?? undefined }));
+        const title = mapper.titleOf(String(p.itemId)) ?? "File changes";
+        return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { itemId: p.itemId, reason: p.reason ?? undefined }));
       }
       case "mcpServer/elicitation/request": {
-        // Confirmation simple (ex. appel d'outil MCP) : un formulaire sans champ obligatoire.
+        // Simple confirmation (e.g. MCP tool call): a form with no required field.
         const schema = (p.requestedSchema ?? {}) as Json;
         const simple = p.mode !== "url" && !(Array.isArray(schema.required) && schema.required.length);
         if (!simple) return { action: "decline", content: null, _meta: null };
-        const d = await ask("mcp", `MCP · ${p.serverName ?? "?"} — ${short(String(p.message ?? "confirmation"), 120)}`, { server: p.serverName, message: p.message });
+        const d = await ask("mcp", `MCP · ${p.serverName ?? "?"}: ${short(String(p.message ?? "confirmation"), 120)}`, { server: p.serverName, message: p.message });
         return { action: d === "allow" ? "accept" : d === "deny" ? "decline" : "cancel", content: d === "allow" ? {} : null, _meta: null };
       }
       case "item/permissions/requestApproval":
-        // Élargissement des permissions du bac à sable : refusé (changer de mode dans Yume à la place).
-        ctx.emit({ type: "raw", data: `[yume] demande d'élargissement des permissions refusée${p.reason ? ` (${p.reason})` : ""}\n` });
+        // Widening sandbox permissions: denied (switch mode in Yume instead).
+        ctx.emit({ type: "raw", data: `[yume] permission widening request denied${p.reason ? ` (${p.reason})` : ""}\n` });
         return { permissions: {}, scope: "turn" };
       case "item/tool/requestUserInput":
         return { answers: {} };
       default:
-        throw new Error(`Méthode non prise en charge : ${method}`);
+        throw new Error(`Unsupported method: ${method}`);
     }
   };
 
   const onAbort = () => {
     for (const cancel of pendingApprovals) cancel();
     if (threadId && turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
-    setTimeout(() => turnDone(new Error("interrompu")), INTERRUPT_TIMEOUT_MS).unref();
+    setTimeout(() => turnDone(new Error("interrupted")), INTERRUPT_TIMEOUT_MS).unref();
   };
   ctx.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -360,14 +360,14 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       try {
         thread = await conn.request<Json>("thread/resume", { threadId: ctx.sessionId, ...threadParams, excludeTurns: true });
       } catch (err) {
-        ctx.emit({ type: "raw", data: `[yume] reprise du thread Codex impossible (${(err as Error).message}), nouveau thread\n` });
+        ctx.emit({ type: "raw", data: `[yume] could not resume the Codex thread (${(err as Error).message}), starting a new thread\n` });
       }
     }
     thread ??= await conn.request<Json>("thread/start", threadParams).catch((err: Error) => {
-      throw /auth|login|sign in|api key/i.test(err.message) ? new Error("Codex n'est pas connecté : lancez « codex login ».") : err;
+      throw /auth|login|sign in|api key/i.test(err.message) ? new Error("Codex is not signed in: run `codex login`.") : err;
     });
     threadId = String(thread.thread?.id ?? "");
-    if (!threadId) throw new Error("Codex n'a pas ouvert de thread.");
+    if (!threadId) throw new Error("Codex did not open a thread.");
     ctx.emit({ type: "session", sessionId: threadId, ...(thread.model ? { model: String(thread.model) } : {}) });
 
     if (ctx.signal.aborted) return;
@@ -384,13 +384,13 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     if (Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });
     if (ctx.signal.aborted) return;
     if (turn instanceof Error) throw turn;
-    if (turn.status === "failed") throw new Error(String(turn.error?.message ?? "Codex : échec du tour"));
+    if (turn.status === "failed") throw new Error(String(turn.error?.message ?? "Codex: turn failed"));
   } catch (err) {
     if (ctx.signal.aborted) return;
     throw err instanceof Error ? err : new Error(String(err));
   } finally {
     ctx.signal.removeEventListener("abort", onAbort);
-    mapper.closeOpenTools(ctx.signal.aborted ? "Interrompu" : "Terminé sans résultat");
+    mapper.closeOpenTools(ctx.signal.aborted ? "Interrupted" : "Finished without result");
     child.stdin?.end();
     if (child.exitCode === null && child.signalCode === null) {
       killTree(child.pid, "SIGTERM");

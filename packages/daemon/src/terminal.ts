@@ -21,7 +21,7 @@ interface Live {
 
 type PtyModule = typeof import("node-pty");
 
-/** Shell par défaut de la machine du daemon. */
+/** Default shell of the daemon's machine. */
 export function defaultShell(): { file: string; args: string[] } {
   if (process.env.YUME_SHELL) return { file: process.env.YUME_SHELL, args: [] };
   if (process.platform === "win32") {
@@ -37,9 +37,9 @@ function hasOnPath(cmd: string) {
 }
 
 /**
- * Terminaux intégrés : un shell par thread, lancé dans son dossier de travail (racine ou worktree).
- * node-pty quand il est disponible (vrai TTY, TUI, couleurs) ; sinon repli « pipe » (stdin/stdout simples).
- * La sortie est diffusée par événements `terminal.data` et gardée en mémoire pour réafficher le terminal.
+ * Built-in terminals: one shell per thread, started in its working folder (root or worktree).
+ * node-pty when available (real TTY, TUIs, colors); otherwise a "pipe" fallback (plain stdin/stdout).
+ * Output is broadcast as `terminal.data` events and kept in memory to redraw the terminal.
  */
 export class TerminalManager {
   private readonly terminals = new Map<string, Live>();
@@ -66,7 +66,7 @@ export class TerminalManager {
     return this.terminals.get(terminalId);
   }
 
-  /** Ouvre le terminal du thread, ou renvoie celui déjà ouvert (avec son historique). */
+  /** Opens the thread's terminal, or returns the one already open (with its history). */
   async open(threadId: string, cwd: string, cols: number, rows: number): Promise<TerminalSession> {
     for (const t of this.terminals.values()) {
       if (t.session.threadId === threadId) {
@@ -74,11 +74,11 @@ export class TerminalManager {
         return { ...t.session, backlog: t.backlog };
       }
     }
-    if (!existsSync(cwd)) throw new Error(`Dossier introuvable : ${cwd}`);
+    if (!existsSync(cwd)) throw new Error(`Folder not found: ${cwd}`);
     const terminalId = newId("term");
     const shell = defaultShell();
     const env = childEnv({ TERM: "xterm-256color", COLORTERM: "truecolor", YUME_THREAD_ID: threadId });
-    // Le terminal est fait pour la couleur : on retire les désactivations imposées aux agents.
+    // The terminal is meant for color: drop the color-disabling settings imposed on agents.
     delete env.NO_COLOR;
     delete env.FORCE_COLOR;
 
@@ -105,7 +105,7 @@ export class TerminalManager {
           try {
             term.resize(c, r);
           } catch {
-            // terminal déjà fermé
+            // terminal already closed
           }
         },
         kill: () => {
@@ -113,7 +113,7 @@ export class TerminalManager {
           try {
             term.kill();
           } catch {
-            // déjà terminé
+            // already exited
           }
         },
       };
@@ -125,7 +125,7 @@ export class TerminalManager {
 
     live = { session: { terminalId, threadId, cwd, backend: kind, shell: shell.file }, backlog: "", backend };
     this.terminals.set(terminalId, live);
-    if (kind === "pipe") onData("\x1b[2m(terminal simplifié : node-pty indisponible, pas de programmes plein écran)\x1b[0m\r\n");
+    if (kind === "pipe") onData("\x1b[2m(basic terminal: node-pty unavailable, no full-screen programs)\x1b[0m\r\n");
     return { ...live.session, backlog: live.backlog };
   }
 
@@ -144,7 +144,7 @@ export class TerminalManager {
       windowsHide: true,
       detached: process.platform !== "win32",
     });
-    // Sans TTY, les fins de ligne sont des \n nus : xterm.js attend \r\n.
+    // Without a TTY, line endings are bare \n: xterm.js expects \r\n.
     const forward = (d: Buffer) => onData(d.toString("utf8").replace(/\r?\n/g, "\r\n"));
     child.stdout?.on("data", forward);
     child.stderr?.on("data", forward);
@@ -155,7 +155,7 @@ export class TerminalManager {
     child.on("close", (code) => onExit(code));
     let line = "";
     return {
-      // Écho local minimal et édition de ligne (pas de TTY pour le faire à notre place).
+      // Minimal local echo and line editing (no TTY to do it for us).
       write: (d) => {
         for (const ch of d) {
           if (ch === "\r") {
@@ -170,7 +170,7 @@ export class TerminalManager {
           } else if (ch === "\x03") {
             line = "";
             onData("^C\r\n");
-            // Interrompt les commandes lancées par le shell, pas le shell lui-même.
+            // Interrupts commands started by the shell, not the shell itself.
             if (child.pid && process.platform !== "win32") spawnRaw("pkill", ["-INT", "-P", String(child.pid)], { stdio: "ignore" }).on("error", () => {});
           } else if (ch >= " " || ch === "\t") {
             line += ch;
@@ -185,7 +185,7 @@ export class TerminalManager {
 
   write(terminalId: string, data: string) {
     const t = this.terminals.get(terminalId);
-    if (!t) throw new Error("Terminal fermé");
+    if (!t) throw new Error("Terminal closed");
     t.backend.write(data);
   }
 

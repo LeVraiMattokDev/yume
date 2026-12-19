@@ -7,13 +7,13 @@ import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 const APPROVAL: Record<TurnContext["mode"], string> = {
-  // En headless, « default » refuse les outils non sûrs (pas d'invite) : lecture et recherche seulement.
+  // In headless mode, "default" denies unsafe tools (no prompt): read and search only.
   "approval-required": "default",
   "auto-accept-edits": "auto_edit",
   "full-access": "yolo",
 };
 
-/** Fichier de réglages « système » de Gemini CLI (réglages globaux, prioritaires sur ceux de l'utilisateur). */
+/** Gemini CLI "system" settings file (global settings, taking precedence over the user's). */
 function defaultSystemSettingsPath() {
   if (process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH) return process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
   if (platform() === "darwin") return "/Library/Application Support/GeminiCli/settings.json";
@@ -22,20 +22,20 @@ function defaultSystemSettingsPath() {
 }
 
 /**
- * Gemini CLI en mode headless :
- *   gemini --output-format stream-json --approval-mode auto_edit [-m M] [--resume UUID]   (prompt sur stdin)
- * Sortie : init, message (delta), tool_use, tool_result, error, result.
+ * Gemini CLI in headless mode:
+ *   gemini --output-format stream-json --approval-mode auto_edit [-m M] [--resume UUID]   (prompt on stdin)
+ * Output: init, message (delta), tool_use, tool_result, error, result.
  *
- * MCP : Yume écrit un fichier de réglages propre au tour (réglages système existants + `mcpServers`)
- * et le désigne via GEMINI_CLI_SYSTEM_SETTINGS_PATH. Les réglages de l'utilisateur ne sont pas touchés.
- * Images et fichiers : référencés avec la syntaxe `@chemin`, que Gemini lit lui-même.
+ * MCP: Yume writes a turn-specific settings file (existing system settings + `mcpServers`)
+ * and points GEMINI_CLI_SYSTEM_SETTINGS_PATH at it. The user's settings are left untouched.
+ * Images and files: referenced with the `@path` syntax, which Gemini reads itself.
  */
 export class GeminiProvider extends CliProvider {
-  /** Protocole préféré : ACP (`gemini --acp`, anciennement `--experimental-acp`). */
+  /** Preferred protocol: ACP (`gemini --acp`, formerly `--experimental-acp`). */
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/--acp\b/.test(help) ? ["--acp"] : /--experimental-acp\b/.test(help) ? ["--experimental-acp"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    loginHint: "Gemini CLI n'est pas connecté : lance « gemini » une fois sur la machine du daemon pour t'identifier.",
+    loginHint: "Gemini CLI is not signed in: run `gemini` once on the daemon's machine to sign in.",
   };
 
   readonly descriptor = {
@@ -43,16 +43,16 @@ export class GeminiProvider extends CliProvider {
     label: "Gemini CLI",
     command: process.env.YUME_GEMINI_BIN ?? "gemini",
     models: [
-      { id: "", label: "Modèle par défaut", hint: "Choix automatique de Gemini CLI" },
-      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", hint: "Raisonnement" },
-      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", hint: "Rapide" },
+      { id: "", label: "Default model", hint: "Chosen automatically by Gemini CLI" },
+      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", hint: "Reasoning" },
+      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", hint: "Fast" },
     ] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: true, interactiveApproval: false, images: true },
     installHint: "npm install -g @google/gemini-cli",
   };
 
-  /** Ajoute le modèle configuré par l'utilisateur (~/.gemini/settings.json) s'il n'est pas déjà listé. */
+  /** Adds the model the user configured (~/.gemini/settings.json) if it is not already listed. */
   async listModels(): Promise<ModelOption[]> {
     const models = [...this.descriptor.models];
     try {
@@ -60,7 +60,7 @@ export class GeminiProvider extends CliProvider {
       const configured = typeof settings.model === "string" ? settings.model : settings.model?.name;
       if (configured && !models.some((m) => m.id === configured)) models.splice(1, 0, { id: configured, label: configured, hint: "settings.json" });
     } catch {
-      // pas de réglages utilisateur
+      // no user settings
     }
     return models;
   }
@@ -71,7 +71,7 @@ export class GeminiProvider extends CliProvider {
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
 
     const env: NodeJS.ProcessEnv = {};
-    // Gemini : `url` + `type: "http"` pour le Streamable HTTP (format par défaut de mcpServersJson).
+    // Gemini: `url` + `type: "http"` for Streamable HTTP (mcpServersJson's default format).
     const servers = mcpServersJson(ctx, { includeYume: true });
     if (Object.keys(servers).length) {
       let base: Record<string, unknown> = {};
@@ -79,7 +79,7 @@ export class GeminiProvider extends CliProvider {
       try {
         if (existsSync(current)) base = JSON.parse(readFileSync(current, "utf8")) as Record<string, unknown>;
       } catch {
-        // réglages système illisibles : on repart de zéro
+        // unreadable system settings: start from scratch
       }
       const file = join(ctx.scratchDir, "gemini-settings.json");
       const mcpServers = { ...((base.mcpServers as Record<string, unknown>) ?? {}), ...servers };
@@ -133,7 +133,7 @@ export class GeminiStreamParser implements LineParser {
         break;
       }
       case "error":
-        if (obj.severity === "error") out.push({ type: "error", message: `Gemini CLI : ${String(obj.message)}` });
+        if (obj.severity === "error") out.push({ type: "error", message: `Gemini CLI: ${String(obj.message)}` });
         else out.push({ type: "raw", data: `[gemini] ${String(obj.message)}\n` });
         break;
       case "result": {
@@ -144,7 +144,7 @@ export class GeminiStreamParser implements LineParser {
         });
         if (obj.status === "error") {
           const err = obj.error as { message?: string } | undefined;
-          out.push({ type: "error", message: `Gemini CLI : ${err?.message ?? "échec du tour"}` });
+          out.push({ type: "error", message: `Gemini CLI: ${err?.message ?? "turn failed"}` });
         }
         break;
       }
@@ -153,7 +153,7 @@ export class GeminiStreamParser implements LineParser {
   }
 
   end(): ProviderEvent[] {
-    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrompu" }));
+    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted" }));
     this.openTools.clear();
     return out;
   }

@@ -24,7 +24,7 @@ async function main() {
   const mcpUrl = `http://${connectHost.includes(":") ? `[${connectHost}]` : connectHost}:${config.port}/mcp`;
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: config.dataDir,
-    // Les agents tournent sur la machine du daemon : ils joignent le serveur MCP de Yume en local.
+    // Agents run on the daemon's machine: they reach Yume's MCP server locally.
     yumeMcp: config.disableYumeMcp
       ? undefined
       : (threadId) => ({
@@ -52,15 +52,15 @@ async function main() {
   };
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN) {
-    console.warn("[yume] Mode distant : place le daemon derrière TLS (Caddy, Tailscale…) ; le jeton est dans", config.dataDir);
+    console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
   const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
 
-  console.log(`[yume] daemon ${VERSION} prêt sur ws://${config.host}:${config.port}/ws (${config.mode}, ${config.processMode})`);
-  console.log(`[yume] données : ${config.dataDir} — connexion : ${connectionFile}`);
+  console.log(`[yume] daemon ${VERSION} ready on ws://${config.host}:${config.port}/ws (${config.mode}, ${config.processMode})`);
+  console.log(`[yume] data: ${config.dataDir}, connection: ${connectionFile}`);
 
   let closing = false;
   const shutdown = async () => {
@@ -78,6 +78,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("[yume] échec du démarrage :", err);
+  console.error("[yume] startup failed:", err);
   process.exit(1);
 });

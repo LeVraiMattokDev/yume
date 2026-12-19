@@ -1,8 +1,8 @@
 import { cx } from "./cx.ts";
 
 /**
- * Indicateur « en train d'écrire » : trois touches de peinture qui respirent.
- * Seule animation permanente de l'app ; désactivée si l'utilisateur réduit les animations.
+ * "Typing" indicator: three breathing paint dabs.
+ * The app's only permanent animation; disabled when the user prefers reduced motion.
  */
 export function StreamingMark({ className, label = "En cours" }: { className?: string; label?: string }) {
   return (

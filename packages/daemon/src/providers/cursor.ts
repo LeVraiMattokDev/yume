@@ -4,36 +4,36 @@ import { captureOutput, resolveCommand } from "./process.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
-/** Nom historique d'abord (`cursor-agent`), puis le nom actuel (`agent`). */
+/** Legacy name first (`cursor-agent`), then the current name (`agent`). */
 const CANDIDATES = process.env.YUME_CURSOR_BIN ? [process.env.YUME_CURSOR_BIN] : ["cursor-agent", "agent"];
 
 /**
  * Cursor Agent.
  *
- * Protocole préféré : ACP (`cursor-agent acp` / `agent acp`) : MCP par session, approbations interactives.
- * Repli si la commande `acp` n'existe pas, mode headless :
+ * Preferred protocol: ACP (`cursor-agent acp` / `agent acp`): per-session MCP, interactive approvals.
+ * Fallback when the `acp` command does not exist, headless mode:
  *   cursor-agent -p --output-format stream-json --stream-partial-output --trust
  *                [--model M] [--resume CHAT] [--force | --mode plan] "<prompt>"
- * Sortie : system/init, assistant (deltas), tool_call started/completed, result.
+ * Output: system/init, assistant (deltas), tool_call started/completed, result.
  *
- * MCP : Cursor lit `.cursor/mcp.json` (projet) puis `~/.cursor/mcp.json` ; aucune option ne permet
- * d'en fournir un par session. Yume ne réécrit ni le projet ni la configuration globale.
+ * MCP: Cursor reads `.cursor/mcp.json` (project) then `~/.cursor/mcp.json`; no option allows
+ * providing one per session. Yume rewrites neither the project nor the global configuration.
  */
 export class CursorProvider extends CliProvider {
   readonly descriptor = {
     id: "cursor",
     label: "Cursor Agent",
     command: CANDIDATES.find((c) => resolveCommand(c)) ?? CANDIDATES[0]!,
-    models: [{ id: "", label: "Modèle par défaut", hint: "Réglage de Cursor" }] as ModelOption[],
+    models: [{ id: "", label: "Default model", hint: "Cursor setting" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
-    installHint: "curl https://cursor.com/install -fsS | bash  (Windows : irm 'https://cursor.com/install?win32=true' | iex)",
+    installHint: "curl https://cursor.com/install -fsS | bash  (Windows: irm 'https://cursor.com/install?win32=true' | iex)",
   };
 
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/^\s+acp\b/m.test(help) ? ["acp"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    loginHint: "Cursor Agent n'est pas connecté : lance « cursor-agent login » sur la machine du daemon.",
+    loginHint: "Cursor Agent is not signed in: run `cursor-agent login` on the daemon's machine.",
   };
 
   private modelsCache: { at: number; models: ModelOption[] } | null = null;
@@ -60,7 +60,7 @@ export class CursorProvider extends CliProvider {
     else if (ctx.mode === "approval-required") args.push("--mode", "plan");
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
-    // Cursor ne lit le prompt qu'en argument positionnel.
+    // Cursor only reads the prompt as a positional argument.
     return { args: [...args, promptWithAttachments(ctx.prompt, ctx.attachments)] };
   }
 
@@ -69,12 +69,12 @@ export class CursorProvider extends CliProvider {
   }
 }
 
-/** Sortie de `--list-models` : une ligne par modèle, « id - Libellé » (marqueurs « (current) » ignorés). */
+/** `--list-models` output: one line per model, "id - Label" ("(current)" markers ignored). */
 export function parseCursorModels(out: string): ModelOption[] {
   const models: ModelOption[] = [];
   for (const raw of out.replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n/)) {
     const line = raw.replace(/^[\s*•-]+/, "").trim();
-    const m = /^([a-z0-9][\w.:/-]*)(?:\s+[-–—]\s+(.+?))?(?:\s+\((?:current|default)\))?$/i.exec(line);
+    const m = /^([a-z0-9][\w.:/-]*)(?:\s+[-\u2013\u2014]\s+(.+?))?(?:\s+\((?:current|default)\))?$/i.exec(line);
     if (!m || /^(available|models?|tip|loading)$/i.test(m[1]!)) continue;
     if (!m[2] && !/[\d-]/.test(m[1]!)) continue;
     models.push({ id: m[1]!, label: (m[2] ?? m[1]!).replace(/\s+\((?:current|default)\)$/i, "") });
@@ -102,7 +102,7 @@ export class CursorStreamParser implements LineParser {
         if (obj.subtype === "delta" && typeof obj.text === "string" && obj.text) out.push({ type: "reasoning.delta", text: obj.text });
         break;
       case "assistant": {
-        // Seuls les deltas (timestamp_ms présent, model_call_id absent) portent du texte neuf.
+        // Only deltas (timestamp_ms present, model_call_id absent) carry new text.
         if (!("timestamp_ms" in obj) || "model_call_id" in obj) break;
         const text = contentToText((obj.message as { content?: unknown } | undefined)?.content);
         if (text) out.push({ type: "text.delta", text });
@@ -111,10 +111,10 @@ export class CursorStreamParser implements LineParser {
       case "tool_call": {
         const toolId = String(obj.call_id ?? "");
         const payload = (obj.tool_call ?? {}) as ToolCallPayload;
-        const [kind, call] = Object.entries(payload)[0] ?? ["outil", {}];
+        const [kind, call] = Object.entries(payload)[0] ?? ["tool", {}];
         const isMcp = kind === "mcpToolCall";
         const args = call?.args ?? {};
-        const name = isMcp ? `mcp__${String(args.providerIdentifier ?? args.serverName ?? "mcp")}__${String(args.toolName ?? args.name ?? "outil")}` : kind;
+        const name = isMcp ? `mcp__${String(args.providerIdentifier ?? args.serverName ?? "mcp")}__${String(args.toolName ?? args.name ?? "tool")}` : kind;
         const input = isMcp ? (args.args ?? args) : args;
         if (obj.subtype === "started") {
           this.openTools.add(toolId);
@@ -139,25 +139,25 @@ export class CursorStreamParser implements LineParser {
           },
         });
         if (obj.is_error || obj.subtype === "error") {
-          out.push({ type: "error", message: `Cursor Agent : ${typeof obj.result === "string" && obj.result ? obj.result : "échec du tour"}` });
+          out.push({ type: "error", message: `Cursor Agent: ${typeof obj.result === "string" && obj.result ? obj.result : "turn failed"}` });
         }
         break;
       }
       case "error":
-        out.push({ type: "error", message: `Cursor Agent : ${String(obj.message ?? obj.error ?? "erreur")}` });
+        out.push({ type: "error", message: `Cursor Agent: ${String(obj.message ?? obj.error ?? "error")}` });
         break;
     }
     return out;
   }
 
   end(): ProviderEvent[] {
-    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrompu" }));
+    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted" }));
     this.openTools.clear();
     return out;
   }
 }
 
-/** Résumé lisible du résultat d'un outil Cursor (contenu, sortie shell, message d'erreur…). */
+/** Readable summary of a Cursor tool result (content, shell output, error message…). */
 function toolOutput(value: unknown): string {
   if (typeof value === "string") return value;
   if (value && typeof value === "object") {

@@ -7,36 +7,36 @@ import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./t
 /**
  * Antigravity CLI (`agy`).
  *
- * Protocole préféré : ACP (`agy acp`, comme T3 Code). Sessions reprises par `session/resume`, serveurs MCP
- * (stdio et http, dont celui de Yume) passés à chaque session, approbations via `session/request_permission`,
- * modes `default` / `accept-edits` / `auto`, modèle par `session/set_model`, images en ligne.
- * À noter : en mode `default`, agy n'interroge pas pour les éditions dans le dossier de travail ; il demande
- * l'accord pour les commandes et les outils MCP.
+ * Preferred protocol: ACP (`agy acp`, like T3 Code). Sessions resumed via `session/resume`, MCP servers
+ * (stdio and http, including Yume's) passed to each session, approvals via `session/request_permission`,
+ * modes `default` / `accept-edits` / `auto`, model via `session/set_model`, inline images.
+ * Note: in `default` mode, agy does not ask about edits inside the working folder; it asks
+ * for consent for commands and MCP tools.
  *
- * Repli si `agy acp` n'existe pas, mode headless :
+ * Fallback when `agy acp` does not exist, headless mode:
  *   agy --output-format stream-json --input-format stream-json --mode accept-edits [--model M]
  *       [--conversation ID] -p ""
- * Le message arrive en NDJSON sur stdin : {"event":"user","message":{"role":"user","content":"…"}}.
- * Sortie : {"event":"init"}, {"event":"step_update"} (texte, outils), {"event":"result"}.
+ * The message arrives as NDJSON on stdin: {"event":"user","message":{"role":"user","content":"…"}}.
+ * Output: {"event":"init"}, {"event":"step_update"} (text, tools), {"event":"result"}.
  *
- * MCP : agy ne lit que sa configuration globale (~/.gemini/config/mcp_config.json, `agy mcp add`) ;
- * `--settings` refuse `mcpServers`. Yume n'y injecte donc rien et ne modifie pas cette configuration.
+ * MCP: agy only reads its global configuration (~/.gemini/config/mcp_config.json, `agy mcp add`);
+ * `--settings` rejects `mcpServers`. So Yume injects nothing there and leaves that configuration alone.
  */
 export class AntigravityProvider extends CliProvider {
   readonly descriptor = {
     id: "antigravity",
     label: "Antigravity",
     command: process.env.YUME_AGY_BIN ?? "agy",
-    models: [{ id: "", label: "Modèle par défaut", hint: "Réglage d'agy" }] as ModelOption[],
+    models: [{ id: "", label: "Default model", hint: "agy setting" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
-    installHint: "Installer Antigravity CLI puis lancer « agy install » (ajoute agy au PATH)",
+    installHint: "Install Antigravity CLI, then run `agy install` (adds agy to the PATH)",
   };
 
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/^\s+acp\s/m.test(help) ? ["acp"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    loginHint: "Antigravity n'est pas connecté : lance « agy login » sur la machine du daemon.",
+    loginHint: "Antigravity is not signed in: run `agy login` on the daemon's machine.",
     acceptsHttpMcp: true,
     preferResume: true,
     env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
@@ -44,7 +44,7 @@ export class AntigravityProvider extends CliProvider {
 
   private modelsCache: { at: number; models: ModelOption[] } | null = null;
 
-  /** `agy models` : une ligne « id<TAB>libellé » par modèle (après une ligne d'en-tête). */
+  /** `agy models`: one "id<TAB>label" line per model (after a header line). */
   async listModels(): Promise<ModelOption[]> {
     if (this.modelsCache && Date.now() - this.modelsCache.at < 10 * 60_000) return this.modelsCache.models;
     const path = resolveCommand(this.descriptor.command);
@@ -59,7 +59,7 @@ export class AntigravityProvider extends CliProvider {
     const args = ["--output-format", "stream-json"];
     switch (ctx.mode) {
       case "approval-required":
-        // Pas de canal d'approbation en mode headless : agy planifie sans rien modifier.
+        // No approval channel in headless mode: agy plans without changing anything.
         args.push("--mode", "plan");
         break;
       case "auto-accept-edits":
@@ -75,7 +75,7 @@ export class AntigravityProvider extends CliProvider {
     const text = promptWithAttachments(ctx.prompt, ctx.attachments);
     if (promptInArgs) return { args: [...args, "-p", text] };
     const stdin = JSON.stringify({ event: "user", message: { role: "user", content: text } }) + "\n";
-    // `-p` exige une valeur : la vraie consigne arrive sur stdin.
+    // `-p` requires a value: the real prompt arrives on stdin.
     return { args: [...args, "--input-format", "stream-json", "-p", ""], stdin };
   }
 
@@ -132,7 +132,7 @@ export class AgyStreamParser implements LineParser {
           if (step.text_delta) out.push({ type: "text.delta", text: step.text_delta });
         } else if (step.step_type === "tool") {
           const toolId = `${step.conversation_id ?? this.conversation}:${step.step_index ?? 0}`;
-          const name = step.tool_info?.name ?? step.tool_name ?? "outil";
+          const name = step.tool_info?.name ?? step.tool_name ?? "tool";
           if (!this.openTools.has(toolId)) {
             this.openTools.add(toolId);
             const input = step.tool_info?.parameters;
@@ -165,13 +165,13 @@ export class AgyStreamParser implements LineParser {
         });
         if (r.status && r.status !== "SUCCESS") {
           const msg = typeof r.error === "string" ? r.error : r.error?.message ?? r.error_message;
-          out.push({ type: "error", message: msg ? `Antigravity : ${msg}` : `Antigravity : ${String(r.status)}` });
+          out.push({ type: "error", message: msg ? `Antigravity: ${msg}` : `Antigravity: ${String(r.status)}` });
         }
         break;
       }
       case "error": {
         const e = obj.error as Record<string, any> | string | undefined;
-        out.push({ type: "error", message: `Antigravity : ${typeof e === "string" ? e : e?.message ?? JSON.stringify(obj)}` });
+        out.push({ type: "error", message: `Antigravity: ${typeof e === "string" ? e : e?.message ?? JSON.stringify(obj)}` });
         break;
       }
     }
@@ -179,7 +179,7 @@ export class AgyStreamParser implements LineParser {
   }
 
   end(): ProviderEvent[] {
-    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrompu" }));
+    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted" }));
     this.openTools.clear();
     return out;
   }

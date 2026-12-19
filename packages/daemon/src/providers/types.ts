@@ -10,15 +10,15 @@ import type {
 } from "@yume/protocol";
 
 /**
- * Vocabulaire minimal qu'un provider remonte pendant un tour.
- * Le TurnRunner le transforme en messages persistés et en ThreadEvents.
+ * Minimal vocabulary a provider reports during a turn.
+ * The TurnRunner turns it into persisted messages and ThreadEvents.
  */
 export type ProviderEvent =
-  /** Identifiant de session du CLI, à réutiliser pour le tour suivant. */
+  /** CLI session id, reused for the next turn. */
   | { type: "session"; sessionId: string; model?: string }
-  /** Fragment de texte de l'assistant (streaming). */
+  /** Assistant text fragment (streaming). */
   | { type: "text.delta"; text: string }
-  /** Bloc de texte complet de l'assistant (si le CLI ne streame pas). */
+  /** Complete assistant text block (if the CLI does not stream). */
   | { type: "text"; text: string }
   | { type: "reasoning.delta"; text: string }
   | {
@@ -32,27 +32,27 @@ export type ProviderEvent =
     }
   | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; diff?: string }
   | { type: "usage"; usage: TurnUsage }
-  /** Sortie brute non structurée (stderr, lignes non JSON) : journalisée et visible en mode terminal. */
+  /** Raw unstructured output (stderr, non-JSON lines): logged and visible in terminal mode. */
   | { type: "raw"; data: string }
   | { type: "error"; message: string };
 
-/** Pièce jointe enregistrée côté daemon pour ce tour. */
+/** Attachment stored on the daemon side for this turn. */
 export interface StoredAttachment {
   name: string;
   mime: string;
   size: number;
-  /** Chemin absolu du fichier. */
+  /** Absolute file path. */
   path: string;
   isImage: boolean;
 }
 
-/** Accès au serveur MCP de Yume pendant un tour (outils Yume + approbations interactives). */
+/** Access to Yume's MCP server during a turn (Yume tools + interactive approvals). */
 export interface YumeMcpAccess {
   url: string;
   token: string;
-  /** Nom complet de l'outil d'approbation tel que le CLI le voit (ex. mcp__yume__approval_prompt). */
+  /** Full name of the approval tool as the CLI sees it (e.g. mcp__yume__approval_prompt). */
   approvalTool: string;
-  /** En-têtes HTTP à joindre (jeton + thread d'origine, pour rattacher les approbations au bon thread). */
+  /** HTTP headers to attach (token + originating thread, so approvals land on the right thread). */
   headers: Record<string, string>;
 }
 
@@ -71,17 +71,17 @@ export interface TurnContext {
   prompt: string;
   model: string | null;
   mode: ExecutionMode;
-  /** Session à reprendre (null au premier tour). */
+  /** Session to resume (null on the first turn). */
   sessionId: string | null;
-  /** Serveurs MCP activés dans Yume, à injecter dans le CLI si possible. */
+  /** MCP servers enabled in Yume, injected into the CLI when possible. */
   mcpServers: McpServerConfig[];
   attachments: StoredAttachment[];
   yumeMcp: YumeMcpAccess | null;
-  /** Dossier temporaire propre au tour (fichiers de config MCP…), supprimé à la fin. */
+  /** Turn-specific temporary folder (MCP config files…), deleted at the end. */
   scratchDir: string;
   /**
-   * Demande l'accord de l'utilisateur (carte d'approbation dans le thread).
-   * Résout « allow » ou « deny » ; « deny » aussi si le tour est interrompu.
+   * Asks the user for consent (approval card in the thread).
+   * Resolves "allow" or "deny"; also "deny" if the turn is interrupted.
    */
   requestApproval: (req: ApprovalRequest) => Promise<ApprovalDecision>;
   signal: AbortSignal;
@@ -95,24 +95,24 @@ export interface ProviderDescriptor {
   models: ModelOption[];
   defaultModel: string | null;
   capabilities: ProviderCapabilities;
-  /** Indication d'installation affichée quand le CLI est absent. */
+  /** Install hint shown when the CLI is missing. */
   installHint?: string;
 }
 
 export interface ProviderAdapter {
   readonly descriptor: ProviderDescriptor;
-  /** Détecte si le CLI est installé et utilisable sur la machine du daemon. */
+  /** Detects whether the CLI is installed and usable on the daemon's machine. */
   detect(): Promise<ProviderAvailability>;
-  /** Modèles proposés ; par défaut ceux du descripteur. */
+  /** Offered models; defaults to the descriptor's. */
   listModels?(): Promise<ModelOption[]>;
-  /** Exécute un tour complet. Résout à la fin du tour, rejette en cas d'échec. */
+  /** Runs a full turn. Resolves when the turn ends, rejects on failure. */
   runTurn(ctx: TurnContext): Promise<void>;
 }
 
-/** Texte du prompt enrichi des pièces jointes que le CLI ne sait pas recevoir nativement. */
+/** Prompt text extended with the attachments the CLI cannot receive natively. */
 export function promptWithAttachments(prompt: string, attachments: StoredAttachment[], native: (a: StoredAttachment) => boolean = () => false) {
   const listed = attachments.filter((a) => !native(a));
   if (!listed.length) return prompt;
-  const lines = listed.map((a) => `- ${a.name} (${a.mime}) : ${a.path}`);
-  return `${prompt}\n\nPièces jointes (fichiers locaux à lire si utile) :\n${lines.join("\n")}`;
+  const lines = listed.map((a) => `- ${a.name} (${a.mime}): ${a.path}`);
+  return `${prompt}\n\nAttachments (local files to read if useful):\n${lines.join("\n")}`;
 }

@@ -18,13 +18,13 @@ import type { DaemonEvent } from "./events.ts";
 export const PROTOCOL_VERSION = 1;
 
 /* ------------------------------------------------------------------ */
-/* Schémas des paramètres (validés côté daemon)                        */
+/* Parameter schemas (validated by the daemon)                        */
 /* ------------------------------------------------------------------ */
 
 const id = z.string().min(1).max(128);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
 
-/** Pièce jointe envoyée avec un message (10 Mo max par fichier). */
+/** Attachment sent with a message (10 MB max per file). */
 export const SEND_DELIVERIES = ["auto", "now", "queue", "steer"] as const;
 export type SendDelivery = (typeof SEND_DELIVERIES)[number];
 const sendDelivery = z.enum(SEND_DELIVERIES);
@@ -63,7 +63,7 @@ export const rpcParamSchemas = {
     model: z.string().nullable().optional(),
     title: z.string().max(200).optional(),
     mode: mode.optional(),
-    /** "root" : racine du projet. "worktree" : worktree git isolé avec sa branche. */
+    /** "root": project root. "worktree": isolated git worktree with its own branch. */
     workspace: z.enum(["root", "worktree"]).optional(),
     parentThreadId: id.optional(),
   }),
@@ -75,7 +75,7 @@ export const rpcParamSchemas = {
     mode: mode.optional(),
     archived: z.boolean().optional(),
   }),
-  /** Clôture : archive le thread et, si demandé, supprime son worktree (la branche est conservée). */
+  /** Settle: archives the thread and, if requested, removes its worktree (the branch is kept). */
   "threads.settle": z.object({ threadId: id, removeWorktree: z.boolean().default(false) }),
   "threads.delete": z.object({ threadId: id }),
   "threads.messages": z.object({ threadId: id }),
@@ -86,8 +86,8 @@ export const rpcParamSchemas = {
     text: z.string().max(200_000),
     attachments: z.array(attachmentInput).max(10).optional(),
     /**
-     * Si un tour est déjà en cours : "auto" et "queue" mettent le message en file (envoyé à la fin du tour),
-     * "steer" interrompt le tour et repart aussitôt avec ce message, "now" refuse.
+     * If a turn is already running: "auto" and "queue" queue the message (sent when the turn ends),
+     * "steer" interrupts the turn and restarts right away with this message, "now" rejects.
      */
     delivery: sendDelivery.optional(),
   }),
@@ -115,7 +115,7 @@ export const rpcParamSchemas = {
 export type RpcMethod = keyof typeof rpcParamSchemas;
 export type RpcParams<M extends RpcMethod> = z.input<(typeof rpcParamSchemas)[M]>;
 
-/** Résultat d'un envoi : tour lancé tout de suite, ou message mis en file d'attente. */
+/** Result of a send: turn started right away, or message queued. */
 export type SendResult =
   | { status: "started"; turnId: string; messageId: string }
   | { status: "queued"; queueId: string; position: number };
@@ -162,7 +162,7 @@ export type RpcResult<M extends RpcMethod> = RpcResults[M];
 /* Trames WebSocket                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Première trame obligatoire du client : le jeton du daemon. */
+/** Mandatory first frame from the client: the daemon token. */
 export interface AuthFrame {
   t: "auth";
   token: string;
@@ -202,7 +202,7 @@ export interface EventFrame {
 
 export type ServerFrame = HelloFrame | ResponseFrame | EventFrame;
 
-/** Codes de fermeture WebSocket spécifiques à Yume. */
+/** Yume-specific WebSocket close codes. */
 export const CloseCodes = {
   unauthorized: 4401,
   authTimeout: 4408,

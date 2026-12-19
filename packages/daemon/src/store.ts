@@ -6,11 +6,11 @@ import { events, mcpServers, messages, projects, threads } from "./db/schema.ts"
 
 export const newId = (prefix: string) => `${prefix}_${nanoid(16)}`;
 
-/** Accès aux données. Toutes les opérations sont synchrones (better-sqlite3). */
+/** Data access. All operations are synchronous (better-sqlite3). */
 export class Store {
   constructor(private readonly db: Db) {}
 
-  /* Projets */
+  /* Projects */
 
   listProjects(): Project[] {
     return this.db.select().from(projects).orderBy(desc(projects.updatedAt)).all();
@@ -69,7 +69,7 @@ export class Store {
     const thread: Thread = {
       id: input.id ?? newId("thr"),
       projectId: input.projectId,
-      title: input.title?.trim() || "Nouveau thread",
+      title: input.title?.trim() || "New thread",
       providerId: input.providerId,
       model: input.model,
       status: "idle",
@@ -94,7 +94,7 @@ export class Store {
       .where(eq(threads.id, id))
       .run();
     const thread = this.getThread(id);
-    if (!thread) throw new Error(`Thread introuvable : ${id}`);
+    if (!thread) throw new Error(`Thread not found: ${id}`);
     return thread;
   }
 
@@ -129,7 +129,7 @@ export class Store {
       .run();
   }
 
-  /* Journal d'événements */
+  /* Event log */
 
   appendEvent(threadId: string, turnId: string | null, type: string, payload: unknown) {
     this.db.insert(events).values({ threadId, turnId, type, payload, createdAt: Date.now() }).run();
@@ -140,7 +140,7 @@ export class Store {
     return this.db.select().from(events).where(where).orderBy(asc(events.seq)).all();
   }
 
-  /* Serveurs MCP */
+  /* MCP servers */
 
   listMcpServers(): McpServerConfig[] {
     return this.db

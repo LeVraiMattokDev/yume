@@ -7,7 +7,7 @@ import type { ProviderRegistry } from "./providers/registry.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { newId, type Store } from "./store.ts";
 
-/** Bus d'événements interne : le serveur WebSocket s'y abonne pour diffuser aux clients. */
+/** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
 export class EventBus extends EventEmitter<{ event: [DaemonEvent] }> {
   publish(event: DaemonEvent) {
     this.emit("event", event);
@@ -30,9 +30,9 @@ export interface AttachmentInput {
 }
 
 export interface TurnRunnerOptions {
-  /** Dossier de données du daemon (pièces jointes sous `attachments/<thread>/`). */
+  /** Daemon data folder (attachments under `attachments/<thread>/`). */
   dataDir: string;
-  /** Accès au serveur MCP de Yume pour un thread donné (null si désactivé). */
+  /** Access to Yume's MCP server for a given thread (null if disabled). */
   yumeMcp?: (threadId: string) => YumeMcpAccess | null;
 }
 
@@ -42,7 +42,7 @@ interface ActiveTurn {
   assembler: MessageAssembler;
   pending: Map<string, (d: ApprovalDecision) => void>;
   approvals: Map<string, PendingApproval>;
-  /** Fin du tour décidée par Yume pour enchaîner sur un message « steer ». */
+  /** Turn ended by Yume to move on to a "steer" message. */
   steered: boolean;
   done: Promise<void>;
 }
@@ -51,18 +51,18 @@ interface QueueEntry extends QueuedMessage {
   inputs: AttachmentInput[];
 }
 
-/** Catégories d'outils qui peuvent modifier l'arbre de travail : on prévient le panneau Git. */
+/** Tool categories that can change the working tree: notify the Git panel. */
 const TOUCHES_GIT = new Set(["edit", "command"]);
 
 /**
- * Orchestration d'un tour : message utilisateur → provider → message assistant streamé.
- * Traduit les ProviderEvents en messages persistés et en ThreadEvents normalisés.
- * Gère aussi les pièces jointes, l'injection MCP, les approbations et le dossier temporaire du tour.
+ * Turn orchestration: user message → provider → streamed assistant message.
+ * Translates ProviderEvents into persisted messages and normalized ThreadEvents.
+ * Also handles attachments, MCP injection, approvals and the turn's temporary folder.
  */
 export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
   private readonly queues = new Map<string, QueueEntry[]>();
-  /** Threads dont le prochain message en file va partir (entre deux tours). */
+  /** Threads whose next queued message is about to be sent (between two turns). */
   private readonly draining = new Set<string>();
 
   constructor(
@@ -76,7 +76,7 @@ export class TurnRunner {
     return this.running.has(threadId);
   }
 
-  /** Tour en cours, ou message en file sur le point de partir. */
+  /** Turn in progress, or a queued message about to be sent. */
   isBusy(threadId: string) {
     return this.running.has(threadId) || this.draining.has(threadId);
   }
@@ -92,14 +92,14 @@ export class TurnRunner {
     for (const turn of this.running.values()) turn.ctrl.abort();
   }
 
-  /** Attend la fin du tour en cours sur ce thread (résout tout de suite s'il n'y en a pas). */
+  /** Waits for the thread's current turn to end (resolves immediately if there is none). */
   waitForIdle(threadId: string): Promise<void> {
     return this.running.get(threadId)?.done ?? Promise.resolve();
   }
 
   /**
-   * Demande d'approbation pour le tour en cours d'un thread : ajoute une carte au message assistant
-   * et attend la réponse de l'utilisateur (`respondApproval`). Refus automatique si le tour s'arrête.
+   * Approval request for a thread's current turn: adds a card to the assistant message
+   * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops.
    */
   requestApproval(threadId: string, req: ApprovalRequest): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
@@ -127,24 +127,24 @@ export class TurnRunner {
     });
   }
 
-  /** Demandes d'approbation en attente, pour un thread ou pour tous. */
+  /** Pending approval requests, for one thread or for all. */
   listApprovals(threadId?: string): PendingApproval[] {
     const turns = threadId ? [this.running.get(threadId)].filter((t): t is ActiveTurn => !!t) : [...this.running.values()];
     return turns.flatMap((t) => [...t.approvals.values()]).sort((a, b) => a.createdAt - b.createdAt);
   }
 
   /**
-   * Envoi d'un message, que le thread soit libre ou non. Libre : le tour démarre.
-   * Occupé : "auto"/"queue" le mettent en file, "steer" interrompt le tour et repart avec ce message, "now" refuse.
+   * Sends a message whether or not the thread is busy. Idle: the turn starts.
+   * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
    */
   submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now"): SendResult {
     const turn = this.running.get(threadId);
     if (!turn) return { status: "started", ...this.send(threadId, text, attachments) };
-    if (delivery === "now") throw new RpcError("conflict", "Un tour est déjà en cours sur ce thread");
+    if (delivery === "now") throw new RpcError("conflict", "A turn is already running on this thread");
     const thread = this.store.getThread(threadId);
-    if (!thread) throw new RpcError("not_found", "Thread introuvable");
-    if (thread.archivedAt) throw new RpcError("conflict", "Ce thread est clôturé");
-    if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Message vide");
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
+    if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const entry: QueueEntry = {
       id: newId("que"),
       threadId,
@@ -180,8 +180,8 @@ export class TurnRunner {
   }
 
   /**
-   * « Envoyer maintenant » un message de la file : il passe en tête et redirige le tour en cours
-   * (ou part tout de suite si le thread est libre). Les pièces jointes sont conservées.
+   * "Send now" for a queued message: it moves to the front and steers the current turn
+   * (or goes out immediately if the thread is idle). Attachments are kept.
    */
   promote(threadId: string, queueId: string): boolean {
     const queue = this.queues.get(threadId);
@@ -198,13 +198,13 @@ export class TurnRunner {
     return true;
   }
 
-  /** Vide la file (thread clôturé ou supprimé). */
+  /** Clears the queue (thread settled or deleted). */
   clearQueue(threadId: string) {
     if (!this.queues.delete(threadId)) return;
     this.publishQueue(threadId);
   }
 
-  /** Envoie le message suivant de la file si le thread est libre. */
+  /** Sends the next queued message if the thread is idle. */
   private drain(threadId: string) {
     this.draining.delete(threadId);
     if (this.running.has(threadId)) return;
@@ -216,7 +216,7 @@ export class TurnRunner {
     try {
       this.send(threadId, next.text, next.inputs);
     } catch (err) {
-      console.error("[turns] envoi depuis la file", err);
+      console.error("[turns] send from queue", err);
     }
   }
 
@@ -233,16 +233,16 @@ export class TurnRunner {
 
   send(threadId: string, text: string, attachments: AttachmentInput[] = []): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
-    if (!thread) throw new RpcError("not_found", "Thread introuvable");
-    if (this.running.has(threadId)) throw new RpcError("conflict", "Un tour est déjà en cours sur ce thread");
-    if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Message vide");
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    if (this.running.has(threadId)) throw new RpcError("conflict", "A turn is already running on this thread");
+    if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const project = this.store.getProject(thread.projectId);
-    if (!project) throw new RpcError("not_found", "Projet introuvable");
+    if (!project) throw new RpcError("not_found", "Project not found");
     const adapter = this.providers.get(thread.providerId);
-    if (!adapter) throw new RpcError("bad_request", `Provider inconnu : ${thread.providerId}`);
+    if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${thread.providerId}`);
     const cwd = thread.cwd || project.path;
-    if (!existsSync(cwd)) throw new RpcError("bad_request", `Dossier de travail introuvable : ${cwd}`);
-    if (thread.archivedAt) throw new RpcError("conflict", "Ce thread est clôturé");
+    if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
+    if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
 
     const turnId = newId("turn");
     const stored = this.saveAttachments(threadId, attachments);
@@ -253,7 +253,7 @@ export class TurnRunner {
     const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
     this.bus.publish({ type: "message.created", message: userMessage });
 
-    const isFirst = thread.title === "Nouveau thread";
+    const isFirst = thread.title === "New thread";
     let current = this.store.updateThread(threadId, {
       status: "running",
       ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") } : {}),
@@ -307,7 +307,7 @@ export class TurnRunner {
         case "error":
           return;
         case "tool.start":
-          // Chemins affichés relativement au dossier du thread.
+          // Paths shown relative to the thread's folder.
           e = { ...e, title: relativeTitle(e.title, cwd) };
           toolCategories.set(e.toolId, e.category);
           this.store.appendEvent(threadId, turnId, e.type, e);
@@ -334,7 +334,7 @@ export class TurnRunner {
           model: thread.model,
           mode: thread.mode,
           sessionId: thread.providerSessionId,
-          // Chaque provider décide de ce qu'il sait injecter (ACP détecté à la volée, CLI sans MCP…).
+          // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
           mcpServers,
           attachments: stored,
           yumeMcp: this.opts.yumeMcp?.(threadId) ?? null,
@@ -347,9 +347,9 @@ export class TurnRunner {
       .then(
         () => {
           const interrupted = ctrl.signal.aborted;
-          // File d'attente : on enchaîne après un tour terminé, ou après un tour interrompu pour un message « steer ».
+          // Queue: continue after a completed turn, or after a turn interrupted for a "steer" message.
           drainAfter = !interrupted || turn.steered;
-          if (interrupted) assembler.apply({ type: "text", text: turn.steered ? "_Redirigé par un nouveau message._" : "_Interrompu._" });
+          if (interrupted) assembler.apply({ type: "text", text: turn.steered ? "_Steered to a new message._" : "_Interrupted._" });
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };
@@ -388,7 +388,7 @@ export class TurnRunner {
     mkdirSync(dir, { recursive: true });
     return inputs.map((a) => {
       const data = Buffer.from(a.dataBase64, "base64");
-      const safe = basename(a.name).replace(/[^\w.\- ]+/g, "_").slice(-120) || "fichier";
+      const safe = basename(a.name).replace(/[^\w.\- ]+/g, "_").slice(-120) || "file";
       const path = join(dir, `${newId("att").slice(-8)}-${safe}`);
       writeFileSync(path, data);
       return { name: a.name, mime: a.mime || "application/octet-stream", size: data.length, path, isImage: a.mime.startsWith("image/") };
@@ -400,7 +400,7 @@ export class TurnRunner {
   }
 }
 
-/** Construit le message assistant partie par partie et émet les ThreadEvents correspondants. */
+/** Builds the assistant message part by part and emits the matching ThreadEvents. */
 export class MessageAssembler {
   readonly message: Message;
   private readonly toolIndex = new Map<string, number>();
@@ -452,7 +452,7 @@ export class MessageAssembler {
           ...(e.category ? { category: e.category } : {}),
           ...(e.diff ? { diff: e.diff } : {}),
         };
-        // Même outil annoncé de nouveau (titre ou diff précisés en cours de route) : mise à jour sur place.
+        // Same tool announced again (title or diff refined along the way): update in place.
         const known = this.toolIndex.get(e.toolId);
         const prev = known === undefined ? undefined : parts[known];
         if (known !== undefined && prev?.kind === "tool") {
@@ -478,7 +478,7 @@ export class MessageAssembler {
     }
   }
 
-  /** Ajoute (ou remplace) une carte d'approbation dans le message. */
+  /** Adds (or replaces) an approval card in the message. */
   upsertApproval(part: Extract<MessagePart, { kind: "approval" }>) {
     const parts = this.message.parts;
     let index = parts.findIndex((p) => p.kind === "approval" && p.requestId === part.requestId);
@@ -495,7 +495,7 @@ export class MessageAssembler {
   }
 
   finish(state: Message["state"]) {
-    // Un outil encore « running » à la fin du tour est considéré comme terminé.
+    // A tool still "running" at the end of the turn is considered finished.
     this.message.parts.forEach((p, i) => {
       if (p.kind === "tool" && p.status === "running") {
         const part: MessagePart = { ...p, status: state === "error" ? "error" : "done" };
@@ -515,7 +515,7 @@ function relativeTitle(title: string, cwd: string) {
 
 function titleFrom(text: string): string {
   const line = text.trim().split("\n")[0] ?? "";
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line || "Nouveau thread";
+  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line || "New thread";
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {

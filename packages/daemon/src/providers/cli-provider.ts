@@ -6,39 +6,39 @@ import type { ProviderAdapter, ProviderDescriptor, ProviderEvent, TurnContext } 
 export interface Invocation {
   args: string[];
   /**
-   * Contenu envoyé sur stdin (mode pipe). Si `promptArg` est défini, il remplace stdin en mode pty
-   * (un pseudo-terminal ne permet pas de fermer stdin proprement).
+   * Content sent on stdin (pipe mode). If `promptArg` is set, it replaces stdin in pty mode
+   * (a pseudo-terminal cannot close stdin cleanly).
    */
   stdin?: string;
-  /** Argument(s) à ajouter en mode pty à la place de stdin. */
+  /** Argument(s) added in pty mode instead of stdin. */
   promptArgs?: string[];
-  /** Argument ajouté en mode pipe pour dire au CLI de lire stdin (ex. « - » pour Codex). */
+  /** Argument added in pipe mode to tell the CLI to read stdin (e.g. "-" for Codex). */
   stdinMarker?: string;
   env?: NodeJS.ProcessEnv;
 }
 
-/** Transforme les lignes JSON d'un CLI en ProviderEvents. Un parseur par tour. */
+/** Turns a CLI's JSON lines into ProviderEvents. One parser per turn. */
 export interface LineParser {
   push(line: string): ProviderEvent[];
-  /** Appelé à la fin du processus : derniers événements éventuels. */
+  /** Called when the process ends: any final events. */
   end?(): ProviderEvent[];
 }
 
-/** Prise en charge d'ACP (Agent Client Protocol) par un CLI, détectée à l'exécution. */
+/** ACP (Agent Client Protocol) support by a CLI, detected at runtime. */
 export interface AcpSupport {
-  /** Lit l'aide du CLI et renvoie les arguments qui lancent son serveur ACP (ex. ["acp"]), ou null. */
+  /** Reads the CLI's help and returns the arguments that start its ACP server (e.g. ["acp"]), or null. */
   detectArgs(help: string): string[] | null;
-  /** Capacités en mode ACP (MCP par session, approbations interactives, images). */
+  /** Capabilities in ACP mode (per-session MCP, interactive approvals, images). */
   capabilities: ProviderCapabilities;
   loginHint: string;
   acceptsHttpMcp?: boolean;
   preferResume?: boolean;
   env?: NodeJS.ProcessEnv;
-  /** Protocole riche autre qu'ACP (ex. `codex app-server`) : remplace le client ACP générique. */
+  /** Rich protocol other than ACP (e.g. `codex app-server`): replaces the generic ACP client. */
   run?: (ctx: TurnContext, launch: { command: string; args: string[]; env?: NodeJS.ProcessEnv }) => Promise<void>;
 }
 
-/** `YUME_NO_ACP=1` désactive ACP partout ; `YUME_NO_ACP=cursor,gemini` pour certains agents seulement. */
+/** `YUME_NO_ACP=1` disables ACP everywhere; `YUME_NO_ACP=cursor,gemini` for some agents only. */
 function acpDisabled(id: string) {
   const value = process.env.YUME_NO_ACP?.trim();
   if (!value) return false;
@@ -48,9 +48,9 @@ function acpDisabled(id: string) {
 export const CLIENT_VERSION = "0.2.0";
 
 /**
- * Base commune des providers pilotant un CLI en mode « headless JSON ».
- * Ajouter un nouvel agent = décrire ses arguments + écrire son parseur.
- * Si le CLI parle ACP (`acp`), Yume l'utilise de préférence : MCP par session, approbations interactives, images.
+ * Shared base for providers driving a CLI in "headless JSON" mode.
+ * Adding a new agent = describe its arguments + write its parser.
+ * If the CLI speaks ACP (`acp`), Yume prefers it: per-session MCP, interactive approvals, images.
  */
 export abstract class CliProvider implements ProviderAdapter {
   abstract readonly descriptor: ProviderDescriptor & { command: string };
@@ -60,16 +60,16 @@ export abstract class CliProvider implements ProviderAdapter {
   protected abstract buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation | Promise<Invocation>;
   protected abstract createParser(ctx: TurnContext): LineParser;
 
-  /** Arguments de la commande de version (certains CLI n'ont pas `--version`). */
+  /** Version command arguments (some CLIs have no `--version`). */
   protected versionArgs = ["--version"];
 
-  /** Prise en charge ACP éventuelle (Antigravity, Gemini CLI, Cursor). */
+  /** Optional ACP support (Antigravity, Gemini CLI, Cursor). */
   protected readonly acp: AcpSupport | null = null;
-  /** Arguments ACP détectés : undefined tant que l'aide du CLI n'a pas été lue, null si pas d'ACP. */
+  /** Detected ACP arguments: undefined until the CLI's help has been read, null if no ACP. */
   private acpArgs: string[] | null | undefined;
   private headlessCapabilities: ProviderCapabilities | null = null;
 
-  /** Protocole utilisé pour les tours : « acp » ou « headless ». */
+  /** Protocol used for turns: "acp" or "headless". */
   get protocol(): "acp" | "headless" {
     return this.acpArgs ? "acp" : "headless";
   }
@@ -79,7 +79,7 @@ export abstract class CliProvider implements ProviderAdapter {
     if (!path) {
       return {
         state: "missing",
-        reason: `« ${this.descriptor.command} » introuvable dans le PATH du daemon`,
+        reason: `"${this.descriptor.command}" not found in the daemon's PATH`,
         installHint: this.descriptor.installHint,
       };
     }
@@ -87,7 +87,7 @@ export abstract class CliProvider implements ProviderAdapter {
     return version ? { state: "ready", version } : { state: "ready" };
   }
 
-  /** Lit l'aide du CLI pour savoir s'il parle ACP, et ajuste les capacités affichées. */
+  /** Reads the CLI's help to know whether it speaks ACP, and adjusts the displayed capabilities. */
   private async probeAcp(path: string | null = resolveCommand(this.descriptor.command)) {
     if (!this.acp) return;
     this.headlessCapabilities ??= { ...this.descriptor.capabilities };
@@ -163,7 +163,7 @@ export abstract class CliProvider implements ProviderAdapter {
     if (result.aborted) return;
     if (result.exitCode !== 0) {
       const detail = sawError ?? (result.stderrTail.trim().split("\n").slice(-3).join("\n") || `code ${result.exitCode}`);
-      throw new Error(`${this.descriptor.label} s'est arrêté : ${detail}`);
+      throw new Error(`${this.descriptor.label} stopped: ${detail}`);
     }
     if (sawError) throw new Error(sawError);
   }
@@ -190,10 +190,10 @@ export function contentToText(content: unknown): string {
 }
 
 export function truncate(s: string, max = 6000) {
-  return s.length > max ? s.slice(0, max) + `\n… (${s.length - max} caractères de plus)` : s;
+  return s.length > max ? s.slice(0, max) + `\n… (${s.length - max} more characters)` : s;
 }
 
-/** Convertit les serveurs MCP de Yume au format `mcpServers` commun (Claude Code, Gemini, Cursor). */
+/** Converts Yume's MCP servers to the common `mcpServers` format (Claude Code, Gemini, Cursor). */
 export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; includeYume?: boolean } = {}) {
   const out: Record<string, unknown> = {};
   for (const s of ctx.mcpServers) {

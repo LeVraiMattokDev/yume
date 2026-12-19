@@ -9,18 +9,18 @@ import { shortPath, unifiedDiff } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
 
 /*
- * Client ACP (Agent Client Protocol) : JSON-RPC 2.0 sur l'entrée/sortie standard de l'agent, un message par ligne.
- * Utilisé pour Antigravity (`agy acp`), Gemini CLI (`gemini --acp`) et Cursor (`cursor-agent acp`).
+ * ACP (Agent Client Protocol) client: JSON-RPC 2.0 over the agent's standard input/output, one message per line.
+ * Used for Antigravity (`agy acp`), Gemini CLI (`gemini --acp`) and Cursor (`cursor-agent acp`).
  *
- * Par rapport au mode « headless » de chaque CLI, ACP apporte d'un coup :
- *   - l'injection des serveurs MCP par session (`session/new { mcpServers }`), sans toucher la config globale ;
- *   - les approbations interactives (`session/request_permission` → carte Autoriser/Refuser dans Yume) ;
- *   - les images en ligne, la reprise de session, le choix du mode et du modèle par méthode dédiée.
- * Un processus est lancé par tour ; la session de l'agent est reprise au tour suivant (`session/resume` ou `session/load`).
+ * Compared with each CLI's "headless" mode, ACP brings all at once:
+ *   - per-session MCP server injection (`session/new { mcpServers }`), without touching the global config;
+ *   - interactive approvals (`session/request_permission` → Allow/Deny card in Yume);
+ *   - inline images, session resume, and choosing mode and model through dedicated methods.
+ * One process is launched per turn; the agent's session is resumed on the next turn (`session/resume` or `session/load`).
  */
 
 const PROTOCOL_VERSION = 1;
-/** Délai laissé à l'agent pour finir proprement après `session/cancel`. */
+/** Time given to the agent to finish cleanly after `session/cancel`. */
 const CANCEL_TIMEOUT_MS = 5000;
 const MAX_INLINE_IMAGE = 10 * 1024 * 1024;
 
@@ -42,14 +42,14 @@ class RpcFailure extends Error {
   }
 }
 
-/** Connexion JSON-RPC ligne à ligne sur les flux d'un processus. */
+/** Line-by-line JSON-RPC connection over a process's streams. */
 export class AcpConnection {
   private seq = 0;
   private readonly pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private closedError: Error | null = null;
   onNotification: (method: string, params: Json) => void = () => {};
   onRequest: (method: string, params: Json) => Promise<unknown> = async (method) => {
-    throw new RpcFailure(-32601, `Méthode non prise en charge : ${method}`);
+    throw new RpcFailure(-32601, `Unsupported method: ${method}`);
   };
 
   constructor(private readonly write: (line: string) => void) {}
@@ -67,7 +67,7 @@ export class AcpConnection {
     if (!this.closedError) this.write(JSON.stringify({ jsonrpc: "2.0", method, params }));
   }
 
-  /** Une ligne reçue de l'agent. */
+  /** One line received from the agent. */
   handleLine(line: string) {
     const trimmed = line.trim();
     if (!trimmed.startsWith("{")) return;
@@ -84,7 +84,7 @@ export class AcpConnection {
         this.onNotification(msg.method, params);
         return;
       }
-      // Requête de l'agent : les identifiants peuvent être des chaînes (agy), on les renvoie tels quels.
+      // Request from the agent: ids may be strings (agy), echo them back as-is.
       this.onRequest(msg.method, params).then(
         (result) => this.write(JSON.stringify({ jsonrpc: "2.0", id, result: result ?? null })),
         (err: unknown) => {
@@ -100,7 +100,7 @@ export class AcpConnection {
     this.pending.delete(String(id));
     if (msg.error) {
       const e = msg.error as { code?: number; message?: string; data?: unknown };
-      waiter.reject(new RpcFailure(e.code ?? -32603, e.message ?? "Erreur ACP", e.data));
+      waiter.reject(new RpcFailure(e.code ?? -32603, e.message ?? "ACP error", e.data));
     } else waiter.resolve(msg.result);
   }
 
@@ -112,7 +112,7 @@ export class AcpConnection {
 }
 
 /* ------------------------------------------------------------------ */
-/* Traduction des notifications `session/update`                        */
+/* Translating `session/update` notifications                          */
 /* ------------------------------------------------------------------ */
 
 const KIND_CATEGORY: Record<string, ToolCategory> = {
@@ -128,14 +128,14 @@ const KIND_CATEGORY: Record<string, ToolCategory> = {
 };
 
 const KIND_VERB: Record<string, string> = {
-  read: "Lecture",
-  edit: "Modification",
-  delete: "Suppression",
-  move: "Déplacement",
-  search: "Recherche",
-  execute: "Commande",
-  fetch: "Web",
-  think: "Réflexion",
+  read: "Read",
+  edit: "Edit",
+  delete: "Delete",
+  move: "Move",
+  search: "Search",
+  execute: "Run",
+  fetch: "Fetch",
+  think: "Think",
 };
 
 interface ToolState {
@@ -144,7 +144,7 @@ interface ToolState {
   done: boolean;
 }
 
-/** Transforme les `session/update` ACP en événements Yume. Sans état réseau : testable à part. */
+/** Turns ACP `session/update` into Yume events. No network state: testable on its own. */
 export class AcpUpdateMapper {
   private readonly tools = new Map<string, ToolState>();
   usage: TurnUsage = {};
@@ -188,14 +188,14 @@ export class AcpUpdateMapper {
     }
   }
 
-  /** Usage final renvoyé par `session/prompt` (`{ usage: { inputTokens, outputTokens, … } }`). */
+  /** Final usage returned by `session/prompt` (`{ usage: { inputTokens, outputTokens, … } }`). */
   addUsage(u: Json) {
     const input = num(u.inputTokens) ?? num(u.input_tokens);
     const output = num(u.outputTokens) ?? num(u.output_tokens);
     this.usage = { ...this.usage, ...(input !== undefined ? { inputTokens: input } : {}), ...(output !== undefined ? { outputTokens: output } : {}) };
   }
 
-  /** Les outils encore ouverts à la fin du tour sont clos (interruption, agent silencieux). */
+  /** Tools still open at the end of the turn are closed (interruption, silent agent). */
   closeOpenTools(reason: string) {
     for (const [toolId, t] of this.tools) {
       if (!t.done) {
@@ -215,12 +215,12 @@ export class AcpUpdateMapper {
     const rawTitle = typeof u.title === "string" && u.title.trim() ? u.title.trim() : null;
     const title = rawTitle ? this.title(kind, rawTitle, u) : (known?.title ?? this.title(kind, kind, u));
 
-    // Outils MCP : agy les annonce « MCP Tool <nom> » (kind execute).
+    // MCP tools: agy announces them as "MCP Tool <name>" (kind execute).
     const mcpName = rawTitle?.match(/^MCP Tool\s+(.+)$/i)?.[1];
     const finalTitle = mcpName ? `MCP · ${mcpName}` : title;
     const category: ToolCategory = mcpName ? "mcp" : (KIND_CATEGORY[kind] ?? "other");
     if (!known || rawTitle || diff) {
-      // Annonce (ou précision) de l'outil : titre, catégorie, entrée, diff.
+      // Tool announcement (or refinement): title, category, input, diff.
       this.emit({
         type: "tool.start",
         toolId,
@@ -247,7 +247,7 @@ export class AcpUpdateMapper {
     const location = Array.isArray(u.locations) ? ((u.locations as Json[])[0]?.path as string | undefined) : undefined;
     const target = location ? shortPath(relative(this.cwd, location) || location) : raw;
     if (!verb) return raw;
-    // agy titre « File hello.txt » ; on préfère « Modification · hello.txt ».
+    // agy titles it "File hello.txt"; we prefer "Edit · hello.txt".
     return `${verb} · ${target}`;
   }
 }
@@ -289,10 +289,10 @@ function stringify(v: unknown): string {
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 /* ------------------------------------------------------------------ */
-/* Choix du mode, du modèle, des serveurs MCP                           */
+/* Choosing the mode, the model, the MCP servers                       */
 /* ------------------------------------------------------------------ */
 
-/** Identifiants de mode ACP candidats pour chaque mode Yume, par ordre de préférence (agy, Gemini, Cursor). */
+/** Candidate ACP mode ids for each Yume mode, in order of preference (agy, Gemini, Cursor). */
 export const MODE_CANDIDATES: Record<ExecutionMode, string[]> = {
   "approval-required": ["default", "ask", "normal"],
   "auto-accept-edits": ["accept-edits", "acceptEdits", "auto_edit", "autoEdit", "auto-edit", "default"],
@@ -305,9 +305,9 @@ export function pickMode(mode: ExecutionMode, available: { id: string }[]): stri
 }
 
 /**
- * Réponse à `session/request_permission` sans demander à l'utilisateur, selon le mode Yume :
- * accès complet → tout est autorisé ; éditions acceptées → les éditions de fichiers passent.
- * `null` : il faut demander (carte d'approbation).
+ * Answer to `session/request_permission` without asking the user, based on the Yume mode:
+ * full access → everything is allowed; accept edits → file edits go through.
+ * `null`: the user must be asked (approval card).
  */
 export function autoPermission(mode: ExecutionMode, toolKind: string | undefined): "allow" | null {
   if (mode === "full-access") return "allow";
@@ -315,7 +315,7 @@ export function autoPermission(mode: ExecutionMode, toolKind: string | undefined
   return null;
 }
 
-/** Choisit l'option correspondant à la décision ; on renvoie toujours l'`optionId` donné par l'agent. */
+/** Picks the option matching the decision; always returns the `optionId` given by the agent. */
 export function permissionOutcome(decision: "allow" | "deny" | "cancel", options: { optionId: string; kind?: string }[]) {
   if (decision === "cancel") return { outcome: { outcome: "cancelled" } };
   const wanted = decision === "allow" ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
@@ -325,7 +325,7 @@ export function permissionOutcome(decision: "allow" | "deny" | "cancel", options
 
 const pairs = (record: Record<string, string> | undefined) => Object.entries(record ?? {}).map(([name, value]) => ({ name, value }));
 
-/** Serveurs MCP au format ACP : stdio (env en tableau) et http (en-têtes en tableau) si l'agent sait les joindre. */
+/** MCP servers in ACP format: stdio (env as array) and http (headers as array) if the agent can reach them. */
 export function acpMcpServers(servers: McpServerConfig[], yume: TurnContext["yumeMcp"], http: boolean): Json[] {
   const list: Json[] = [];
   for (const s of servers) {
@@ -350,23 +350,23 @@ function promptBlocks(ctx: TurnContext, imageSupport: boolean): Json[] {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tour complet                                                         */
+/* Full turn                                                            */
 /* ------------------------------------------------------------------ */
 
 export interface AcpTurnOptions {
   launch: AcpLaunch;
-  /** Accepte des serveurs MCP http même si l'agent ne l'annonce pas. */
+  /** Accepts http MCP servers even if the agent does not advertise it. */
   acceptsHttpMcp?: boolean;
-  /** Préférer `session/resume` (sans rejouer l'historique) à `session/load`. */
+  /** Prefer `session/resume` (no history replay) over `session/load`. */
   preferResume?: boolean;
-  /** Message d'aide si l'agent exige une connexion. */
+  /** Help message if the agent requires signing in. */
   loginHint: string;
   clientVersion: string;
 }
 
 /**
- * Joue un tour ACP : lance l'agent, ouvre ou reprend la session, règle mode et modèle, envoie le prompt,
- * relaie le flux et les demandes d'approbation, puis arrête le processus.
+ * Plays an ACP turn: launches the agent, opens or resumes the session, sets mode and model, sends the prompt,
+ * relays the stream and approval requests, then stops the process.
  */
 export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promise<void> {
   const child = spawn(opts.launch.command, opts.launch.args, {
@@ -414,16 +414,16 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   };
 
   conn.onRequest = async (method, params) => {
-    if (method !== "session/request_permission") throw new RpcFailure(-32601, `Méthode non prise en charge : ${method}`);
+    if (method !== "session/request_permission") throw new RpcFailure(-32601, `Unsupported method: ${method}`);
     const toolCall = (params.toolCall ?? {}) as Json;
     const options = (Array.isArray(params.options) ? params.options : []) as { optionId: string; kind?: string }[];
     if (ctx.signal.aborted) return permissionOutcome("cancel", options);
-    // L'outil concerné apparaît dans le fil avant la carte d'approbation.
+    // The tool in question shows up in the feed before the approval card.
     mapper.apply({ ...toolCall, sessionUpdate: "tool_call_update" });
     const kind = typeof toolCall.kind === "string" ? toolCall.kind : undefined;
     const auto = autoPermission(ctx.mode, kind);
     if (auto) return permissionOutcome(auto, options);
-    const title = typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Action de l'agent");
+    const title = typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Agent action");
     let cancel!: () => void;
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingPermissions.add(cancel);
@@ -439,7 +439,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   const onAbort = () => {
     if (sessionId) conn.notify("session/cancel", { sessionId });
     for (const cancel of pendingPermissions) cancel();
-    // L'agent doit rendre la main (stopReason « cancelled ») ; sinon on arrête le processus.
+    // The agent should hand back control (stopReason "cancelled"); otherwise we stop the process.
     setTimeout(() => {
       if (!promptDone) stop(child);
     }, CANCEL_TIMEOUT_MS).unref();
@@ -458,7 +458,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     const sessionCaps = (caps.sessionCapabilities ?? {}) as Json;
     const mcpServers = acpMcpServers(ctx.mcpServers, ctx.yumeMcp, httpMcp);
 
-    // Session : reprise si possible, sinon nouvelle.
+    // Session: resume if possible, otherwise a new one.
     let session: Json | null = null;
     if (ctx.sessionId) {
       const canResume = Boolean(sessionCaps.resume);
@@ -471,7 +471,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
           sessionId = ctx.sessionId;
         } catch (err) {
           if (isAuthError(err)) throw new Error(opts.loginHint);
-          ctx.emit({ type: "raw", data: `[yume] reprise de session impossible (${(err as Error).message}), nouvelle session\n` });
+          ctx.emit({ type: "raw", data: `[yume] could not resume the session (${(err as Error).message}), starting a new session\n` });
         } finally {
           replaying = false;
         }
@@ -484,20 +484,20 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
         throw isAuthError(err) ? new Error(opts.loginHint) : err;
       }
       sessionId = String(session.sessionId ?? "");
-      if (!sessionId) throw new Error("L'agent n'a pas ouvert de session ACP.");
+      if (!sessionId) throw new Error("The agent did not open an ACP session.");
     }
     ctx.emit({ type: "session", sessionId, ...(ctx.model ? { model: ctx.model } : {}) });
 
-    // Mode d'exécution.
+    // Execution mode.
     const modes = (session?.modes ?? {}) as { currentModeId?: string; availableModes?: { id: string }[] };
     const wantedMode = pickMode(ctx.mode, modes.availableModes ?? []);
     if (wantedMode && wantedMode !== modes.currentModeId) {
       await conn.request("session/set_mode", { sessionId, modeId: wantedMode }).catch((err: Error) => {
-        ctx.emit({ type: "raw", data: `[yume] mode ${wantedMode} refusé : ${err.message}\n` });
+        ctx.emit({ type: "raw", data: `[yume] mode ${wantedMode} rejected: ${err.message}\n` });
       });
     }
 
-    // Modèle : liste « models » (identifiants combinés) ou option de configuration « model ».
+    // Model: "models" list (combined ids) or "model" config option.
     if (ctx.model) await setModel(conn, sessionId, ctx.model, session ?? {}, ctx);
 
     if (ctx.signal.aborted) return;
@@ -506,15 +506,15 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (result?.usage) mapper.addUsage(result.usage as Json);
     if (Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });
     const stop = result?.stopReason;
-    if (stop === "refusal") ctx.emit({ type: "text", text: "_L'agent a refusé de poursuivre._" });
-    else if (stop === "max_tokens" || stop === "max_turn_requests") ctx.emit({ type: "text", text: "_Tour arrêté : limite de l'agent atteinte._" });
+    if (stop === "refusal") ctx.emit({ type: "text", text: "_The agent refused to continue._" });
+    else if (stop === "max_tokens" || stop === "max_turn_requests") ctx.emit({ type: "text", text: "_Turn stopped: agent limit reached._" });
   } catch (err) {
     if (ctx.signal.aborted) return;
     throw err instanceof Error ? err : new Error(String(err));
   } finally {
     promptDone = true;
     ctx.signal.removeEventListener("abort", onAbort);
-    mapper.closeOpenTools(ctx.signal.aborted ? "Interrompu" : "Terminé sans résultat");
+    mapper.closeOpenTools(ctx.signal.aborted ? "Interrupted" : "Finished without result");
     child.stdin?.end();
     stop(child);
     await exited;
@@ -532,10 +532,10 @@ async function setModel(conn: AcpConnection, sessionId: string, model: string, s
     } else if (option && optionValues.includes(model)) {
       if (option.currentValue !== model) await conn.request("session/set_config_option", { sessionId, configId: option.id, value: model });
     } else {
-      ctx.emit({ type: "raw", data: `[yume] modèle ${model} inconnu de l'agent, modèle par défaut conservé\n` });
+      ctx.emit({ type: "raw", data: `[yume] model ${model} unknown to the agent, keeping the default model\n` });
     }
   } catch (err) {
-    ctx.emit({ type: "raw", data: `[yume] changement de modèle refusé : ${(err as Error).message}\n` });
+    ctx.emit({ type: "raw", data: `[yume] model change rejected: ${(err as Error).message}\n` });
   }
 }
 
@@ -553,5 +553,5 @@ function isAuthError(err: unknown) {
 
 function exitMessage(code: number | null, signal: NodeJS.Signals | null, stderr: string) {
   const tail = stderr.trim().split("\n").slice(-3).join(" ").slice(-400);
-  return `L'agent s'est arrêté (${signal ?? `code ${code}`})${tail ? ` : ${tail}` : ""}`;
+  return `The agent stopped (${signal ?? `code ${code}`})${tail ? `: ${tail}` : ""}`;
 }

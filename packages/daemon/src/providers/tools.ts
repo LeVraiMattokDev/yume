@@ -16,20 +16,20 @@ const str = (i: Input, ...keys: string[]) => {
 
 export const short = (s: string | undefined, n = 80) => (s && s.length > n ? s.slice(0, n - 1) + "…" : (s ?? ""));
 
-/** Raccourcit un chemin par le début pour garder le nom du fichier visible. */
+/** Shortens a path from the start so the file name stays visible. */
 export const shortPath = (s: string | undefined, n = 200) => (s && s.length > n ? "…" + s.slice(s.length - n + 1) : (s ?? ""));
 
-/** Diff unifié entre deux versions d'un texte (édition de fichier). */
+/** Unified diff between two versions of a text (file edit). */
 export function unifiedDiff(path: string, before: string, after: string): string {
   return createTwoFilesPatch(`a/${path}`, `b/${path}`, before, after, "", "", { context: 3 })
     .split("\n")
-    .slice(2) // retire l'en-tête « Index / === » ajouté par la lib
+    .slice(2) // drops the "Index / ===" header added by the lib
     .join("\n");
 }
 
 /**
- * Normalise les outils des différents CLI (Claude Code, Codex, Gemini, Cursor, Antigravity)
- * vers un titre lisible « Verbe · cible » et une catégorie d'affichage.
+ * Normalizes the tools of the various CLIs (Claude Code, Codex, Gemini, Cursor, Antigravity)
+ * into a readable "Verb · target" title and a display category.
  */
 export function classifyTool(rawName: string, rawInput: unknown): ToolDescription {
   const name = rawName.replace(/ToolCall$/, "");
@@ -50,18 +50,18 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "read_many_files":
     case "view_file":
     case "readfile":
-      return { title: `Lecture · ${shortPath(file) || "fichier"}`, category: "read" };
+      return { title: `Read · ${shortPath(file) || "file"}`, category: "read" };
     case "ls":
     case "list_dir":
     case "list_directory":
-      return { title: `Dossier · ${shortPath(file ?? str(i, "DirectoryPath", "dir_path")) || "."}`, category: "read" };
+      return { title: `List · ${shortPath(file ?? str(i, "DirectoryPath", "dir_path")) || "."}`, category: "read" };
     case "write":
     case "write_file":
     case "write_to_file":
     case "create_file": {
       const content = str(i, "content", "CodeContent", "fileText", "contents");
       return {
-        title: `Écriture · ${shortPath(file) || "fichier"}`,
+        title: `Write · ${shortPath(file) || "file"}`,
         category: "edit",
         diff: file && content !== undefined ? unifiedDiff(file, "", content) : undefined,
       };
@@ -77,9 +77,9 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "delete_file": {
       const before = str(i, "old_string", "TargetContent", "old_str");
       const after = str(i, "new_string", "ReplacementContent", "new_str");
-      const verb = key.startsWith("delete") ? "Suppression" : "Modification";
+      const verb = key.startsWith("delete") ? "Delete" : "Edit";
       return {
-        title: `${verb} · ${shortPath(file) || "fichier"}`,
+        title: `${verb} · ${shortPath(file) || "file"}`,
         category: "edit",
         diff: file && before !== undefined && after !== undefined ? unifiedDiff(file, before, after) : undefined,
       };
@@ -89,7 +89,7 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "run_shell_command":
     case "run_command":
     case "local_shell":
-      return { title: `Commande · ${short(cmd) || "shell"}`, category: "command" };
+      return { title: `Run · ${short(cmd) || "shell"}`, category: "command" };
     case "grep":
     case "glob":
     case "search_file_content":
@@ -97,26 +97,26 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "find_by_name":
     case "codebase_search":
     case "semsearch":
-      return { title: `Recherche · ${short(pattern) || "projet"}`, category: "search" };
+      return { title: `Search · ${short(pattern) || "project"}`, category: "search" };
     case "webfetch":
     case "web_fetch":
     case "read_url_content":
-      return { title: `Web · ${short(str(i, "url", "Url", "prompt"))}`, category: "web" };
+      return { title: `Fetch · ${short(str(i, "url", "Url", "prompt"))}`, category: "web" };
     case "websearch":
     case "web_search":
     case "google_web_search":
     case "search_web":
-      return { title: `Recherche web · ${short(str(i, "query", "Query"))}`, category: "web" };
+      return { title: `Web search · ${short(str(i, "query", "Query"))}`, category: "web" };
     case "todowrite":
     case "todo_list":
     case "update_plan":
     case "write_todos":
-      return { title: "Plan de travail", category: "plan" };
+      return { title: "Plan", category: "plan" };
     case "task":
     case "agent":
-      return { title: `Sous-agent · ${short(str(i, "description", "prompt"))}`, category: "agent" };
+      return { title: `Subagent · ${short(str(i, "description", "prompt"))}`, category: "agent" };
     default:
-      if (key.startsWith("browser_")) return { title: `Navigateur · ${name.slice(8).replace(/_/g, " ")}`, category: "web" };
+      if (key.startsWith("browser_")) return { title: `Browser · ${name.slice(8).replace(/_/g, " ")}`, category: "web" };
       return { title: name, category: "other" };
   }
 }
