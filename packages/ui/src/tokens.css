@@ -87,12 +87,7 @@
 
 :root {
   color-scheme: light;
-  --sky-texture-opacity: 1;
-  /* Sky painting colors (kept separate from interface colors for dusk) */
-  --paint-sky: var(--color-sky);
-  --paint-zenith: var(--color-sky-zenith);
-  --paint-soft: var(--color-sky-soft);
-  --paint-haze: var(--color-sky-haze);
+  /* Painted cloud colors (PaintedCloud), kept separate from interface colors for dusk */
   --paint-cloud: var(--color-cloud);
   --paint-cloud-shade: var(--color-cloud-shade);
   /* Diff washes on paper */
@@ -132,13 +127,8 @@
   --shadow-ink: 0 3px 0 rgb(7 13 28 / 0.3), 0 22px 40px -22px rgb(4 8 18 / 0.85);
   --shadow-ink-lg: 0 4px 0 rgb(7 13 28 / 0.28), 0 40px 70px -36px rgb(3 6 14 / 0.95);
 
-  --paint-sky: #1e2b52;
-  --paint-zenith: #141f3f;
-  --paint-soft: #2a3a68;
-  --paint-haze: #6b5f86;
   --paint-cloud: #3a4672;
   --paint-cloud-shade: #2c375f;
-  --sky-texture-opacity: 0.7;
 
   --diff-add: rgb(106 174 128 / 0.14);
   --diff-del: rgb(232 112 90 / 0.13);
@@ -173,10 +163,6 @@
   --shadow-ink: 0 3px 0 rgb(42 29 64 / 0.08), 0 22px 40px -22px rgb(33 22 58 / 0.5);
   --shadow-ink-lg: 0 4px 0 rgb(42 29 64 / 0.06), 0 40px 70px -36px rgb(26 17 48 / 0.65);
 
-  --paint-sky: #6f5896;
-  --paint-zenith: #4a4b8c;
-  --paint-soft: #b06f98;
-  --paint-haze: #e7a585;
   --paint-cloud: #fbeee8;
   --paint-cloud-shade: #eccbc8;
 
@@ -217,10 +203,6 @@
   --shadow-ink: 0 3px 0 rgb(54 32 27 / 0.08), 0 22px 40px -22px rgb(58 26 24 / 0.5);
   --shadow-ink-lg: 0 4px 0 rgb(54 32 27 / 0.06), 0 40px 70px -36px rgb(48 20 20 / 0.65);
 
-  --paint-sky: #a24f48;
-  --paint-zenith: #643a5f;
-  --paint-soft: #c26a4a;
-  --paint-haze: #e8ad5f;
   --paint-cloud: #fbe6d3;
   --paint-cloud-shade: #ecc1a3;
 
@@ -256,13 +238,8 @@
   --shadow-ink: 0 3px 0 rgb(28 37 54 / 0.08), 0 22px 40px -22px rgb(22 30 46 / 0.5);
   --shadow-ink-lg: 0 4px 0 rgb(28 37 54 / 0.06), 0 40px 70px -36px rgb(18 24 38 / 0.62);
 
-  --paint-sky: #5f7090;
-  --paint-zenith: #4a5874;
-  --paint-soft: #7a89a3;
-  --paint-haze: #b3bccb;
   --paint-cloud: #f1f3f6;
   --paint-cloud-shade: #d3d9e2;
-  --sky-texture-opacity: 0.85;
 }
 
 @media (prefers-reduced-motion: reduce) {

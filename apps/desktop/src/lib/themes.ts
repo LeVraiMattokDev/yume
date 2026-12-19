@@ -8,16 +8,18 @@ export type Theme = "day" | "sunrise" | "sunset" | "dusk" | "mist";
 export type ThemeInfo = {
   id: Theme;
   dark: boolean;
-  /** Painted preview: zenith, sky, horizon, cloud. */
-  swatch: [string, string, string, string];
+  /** The painting's mean color: fills the window until the painting is decoded. */
+  background: string;
+  /** The painting's zenith: deepens the clouds under the sidebar so its list stays readable. */
+  shade: string;
 };
 
 export const THEMES: ThemeInfo[] = [
-  { id: "day", dark: false, swatch: ["#1d4a9f", "#2b62c4", "#6f9be0", "#f7f9fd"] },
-  { id: "sunrise", dark: false, swatch: ["#4a4b8c", "#6f5896", "#e7a585", "#fbeee8"] },
-  { id: "sunset", dark: false, swatch: ["#643a5f", "#a24f48", "#e8ad5f", "#fbe6d3"] },
-  { id: "dusk", dark: true, swatch: ["#141f3f", "#1e2b52", "#6b5f86", "#3a4672"] },
-  { id: "mist", dark: false, swatch: ["#4a5874", "#5f7090", "#b3bccb", "#f1f3f6"] },
+  { id: "day", dark: false, background: "#427fce", shade: "#124eb0" },
+  { id: "sunrise", dark: false, background: "#a68aa7", shade: "#50599c" },
+  { id: "sunset", dark: false, background: "#b15f51", shade: "#5a315f" },
+  { id: "dusk", dark: true, background: "#28325e", shade: "#0c1633" },
+  { id: "mist", dark: false, background: "#8899ae", shade: "#415673" },
 ];
 
 export function isTheme(value: unknown): value is Theme {
@@ -28,7 +30,15 @@ export function themeInfo(id: Theme): ThemeInfo {
   return THEMES.find((t) => t.id === id) ?? THEMES[0]!;
 }
 
-/** Native window background (before the sky first renders). */
+/** Color behind the sky while its painting loads. */
 export function themeBackground(id: Theme): string {
-  return themeInfo(id).swatch[1];
+  return themeInfo(id).background;
+}
+
+/**
+ * The theme's sky, a matte gouache painting (1280x720 JPEG, kept as delivered) in `public/skies`.
+ * Vite serves that folder at the root and copies it as is into the build Tauri bundles.
+ */
+export function skyImage(id: Theme): string {
+  return `${import.meta.env.BASE_URL}skies/${id}.jpg`;
 }

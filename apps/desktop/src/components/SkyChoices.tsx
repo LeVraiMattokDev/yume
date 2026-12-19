@@ -1,6 +1,6 @@
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
-import { THEMES, themeInfo, type Theme } from "../lib/themes.ts";
+import { skyImage, THEMES, themeBackground, type Theme } from "../lib/themes.ts";
 import { setTheme, useApp } from "../state/store.ts";
 
 /** Sky choice: one painted swatch per theme. The logo stays blue whatever the sky. */
@@ -31,22 +31,13 @@ export function SkyChoices() {
   );
 }
 
-/** Small painted sky disc: zenith on top, horizon below, one cloud. */
+/** Small disc cut from the theme's own painting: its sky on top, the clouds of its left edge below. */
 export function SkySwatch({ theme, size }: { theme: Theme; size: number }) {
-  const [zenith, sky, horizon, cloud] = themeInfo(theme).swatch;
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="shrink-0 rounded-full shadow-[0_0_0_1px_rgb(255_255_255_/_0.35)]">
-      <clipPath id={`sky-${theme}-${size}`}>
-        <circle cx="16" cy="16" r="16" />
-      </clipPath>
-      <g clipPath={`url(#sky-${theme}-${size})`}>
-        <rect width="32" height="32" fill={sky} />
-        <path d="M0 0h32v9C22 11 10 7 0 10Z" fill={zenith} />
-        <path d="M0 24c10-3 20 2 32-1v9H0Z" fill={horizon} />
-        <ellipse cx="13" cy="19" rx="8" ry="3.2" fill={cloud} />
-        <circle cx="12" cy="16.5" r="3.4" fill={cloud} />
-        <circle cx="16.5" cy="16" r="4" fill={cloud} />
-      </g>
-    </svg>
+    <span
+      aria-hidden
+      className="block shrink-0 rounded-full bg-cover bg-no-repeat shadow-[0_0_0_1px_rgb(255_255_255_/_0.35)]"
+      style={{ width: size, height: size, backgroundColor: themeBackground(theme), backgroundImage: `url("${skyImage(theme)}")`, backgroundPosition: "12% bottom" }}
+    />
   );
 }

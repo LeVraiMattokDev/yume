@@ -65,7 +65,16 @@ async function open(theme = "day", seen = "999.0.0") {
   const page = await context.newPage();
   await page.goto(url);
   await page.getByRole("navigation", { name: "Projects and threads" }).waitFor();
+  await skyPainted(page);
   return page;
+}
+
+/** The theme's painting is decoded and has finished fading in over its color. */
+async function skyPainted(page) {
+  await page.waitForFunction(() => {
+    const sky = document.querySelector(".yume-sky-in");
+    return sky !== null && sky.getAnimations().every((a) => a.playState === "finished");
+  });
 }
 
 async function shot(page, name, opts = {}) {
@@ -397,6 +406,7 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.route("**/__yume/daemon.json", (r) => r.fulfill({ status: 404, body: "{}" }));
   await page.goto(url);
   await page.getByText("Daemon offline").waitFor();
+  await skyPainted(page);
   await shot(page, "09-connect");
   await context.close();
 }
