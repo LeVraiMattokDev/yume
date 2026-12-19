@@ -200,3 +200,9 @@ export const IconSparkle = (p: SVGProps<SVGSVGElement>) => (
     <path d="M10 3.2c.5 3.3 1.8 4.7 5 5.2-3.2.6-4.5 1.9-5 5.2-.5-3.3-1.8-4.6-5-5.2 3.2-.5 4.5-1.9 5-5.2Z" />
   </Icon>
 );
+
+export const IconDownload = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M10 3.5v9M6 8.8l4 3.7 4-3.7M4.5 16h11" />
+  </Icon>
+);

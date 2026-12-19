@@ -165,12 +165,68 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
     .map_err(|e| e.to_string())?
 }
 
+/// Stops the local daemon before an update, so the installer can replace the bundled Node
+/// and native modules (Windows locks files in use). The relaunched app starts it again.
+#[tauri::command]
+async fn stop_local_daemon() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[derive(Deserialize)]
+        struct Pid {
+            url: String,
+            pid: u32,
+        }
+        let Some(dir) = data_dir() else { return Ok(()) };
+        let Ok(raw) = std::fs::read_to_string(dir.join("daemon.json")) else {
+            return Ok(());
+        };
+        let Ok(Pid { url, pid }) = serde_json::from_str::<Pid>(&raw) else {
+            return Ok(());
+        };
+        // Only a daemon that answers: a stale pid may belong to another process by now.
+        if !healthy(&url) {
+            return Ok(());
+        }
+        let status = if cfg!(windows) {
+            Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+        } else {
+            Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status()
+        };
+        status.map_err(|e| format!("Could not stop the daemon: {e}"))?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while healthy(&url) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        // Give Windows a moment to release the file handles.
+        std::thread::sleep(Duration::from_millis(500));
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            // The updater is configured only in release builds (see .github/workflows/release.yml).
+            #[cfg(desktop)]
+            if app.config().plugins.0.contains_key("updater") {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             local_daemon_info,
-            ensure_local_daemon
+            ensure_local_daemon,
+            stop_local_daemon
         ])
         .run(tauri::generate_context!())
         .expect("error while starting Yume");
