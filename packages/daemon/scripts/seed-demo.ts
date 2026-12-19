@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import Database from "better-sqlite3";
 import WebSocket from "ws";
 import { PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
 
@@ -57,7 +58,7 @@ const wt = iso.cwd;
 const css = join(wt, "apps/desktop/src/app.css");
 appendFileSync(css, "\n/* Terminal: inner padding over the night sky */\n.yume-term {\n  padding-inline: 0.75rem;\n}\n");
 const fmt = join(wt, "apps/desktop/src/lib/format.ts");
-writeFileSync(fmt, readFileSync(fmt, "utf8").replace('if (abs < 45) return "now";', 'if (abs < 30) return "now";\n  if (abs < 45) return "seconds ago";'));
+writeFileSync(fmt, readFileSync(fmt, "utf8").replace("if (abs < 45) return getT().time.now;", "if (abs < 30) return getT().time.now;\n  if (abs < 45) return getT().time.seconds;"));
 writeFileSync(join(wt, "apps/desktop/src/lib/terminal-theme.ts"), "/** Built-in terminal palette. */\nexport const NIGHT = \"#10285c\";\nexport const GLOW = \"#f5c25a\";\n");
 
 const root = await thread({ projectId: yume.id, providerId: "mock", model: "moon", title: "Design system night mode" });
@@ -91,6 +92,42 @@ await call("mcp.connect", { serverId: loop.id });
 // Last: a thread in approval mode, stopped on its approval card (turn in progress).
 const ask = await thread({ projectId: yume.id, providerId: "mock", model: "moon", mode: "approval-required", title: "Emit git.changed after edits" });
 await turn(ask.id, "Emit git.changed after every file edit", false);
+
+// A thread without a project (runs in the home folder).
+const loose = await thread({ providerId: "mock", model: "cloud", title: "Rename vacation photos" });
+await turn(loose.id, "Rename the photos in ~/Pictures/2026 by date");
+
+// Illustrative subscription limits and local usage for the Usage screen: the demo HOME has no
+// CLI logins, so real limits cannot be read there. Never used outside the demo data folder.
+{
+  const db = new Database(join(dataDir, "yume.sqlite"));
+  const now = Date.now();
+  const h = 3_600_000;
+  const quota = (groups: unknown, plan: string | null) => JSON.stringify({ groups, plan, checkedAt: now });
+  const put = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  put.run(
+    "quota.claude-code",
+    quota([{ name: null, windows: [{ kind: "5h", usedFraction: 0.36, resetsAt: now + 2.2 * h }, { kind: "week", usedFraction: 0.18, resetsAt: now + 4 * 24 * h }] }], null),
+  );
+  put.run(
+    "quota.codex",
+    quota([{ name: null, windows: [{ kind: "5h", usedFraction: 0.12, resetsAt: now + 3.5 * h }, { kind: "week", usedFraction: 0.88, resetsAt: now + 2 * 24 * h }] }], "plus"),
+  );
+  put.run(
+    "quota.antigravity",
+    quota(
+      [
+        { name: "Gemini Models", windows: [{ kind: "5h", usedFraction: 0.05, resetsAt: now + 4 * h }, { kind: "week", usedFraction: 0.1, resetsAt: now + 6 * 24 * h }] },
+        { name: "Claude and GPT models", windows: [{ kind: "5h", usedFraction: 0, resetsAt: null }, { kind: "week", usedFraction: 0, resetsAt: null }] },
+      ],
+      null,
+    ),
+  );
+  const log = db.prepare("INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cost_usd, created_at) VALUES (?, ?, ?, ?, NULL, ?)");
+  const turns: [string, number][] = [["claude-code", 14], ["codex", 6], ["gemini", 3], ["antigravity", 2]];
+  for (const [provider, n] of turns) for (let i = 0; i < n; i++) log.run(provider, null, 18_000 + i * 2_100, 2_400 + i * 310, now - i * 9 * h);
+  db.close();
+}
 
 console.log(`demo ready: ${iso.id} (worktree), ${root.id}, ${ask.id} (pending approval)`);
 ws.close();
