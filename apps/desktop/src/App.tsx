@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
-import { PaintedSky } from "@yume/ui";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
+import { Sky } from "./components/Sky.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { ToolsPanel } from "./components/ToolsPanel.tsx";
 import { Welcome } from "./components/Welcome.tsx";
@@ -79,7 +79,7 @@ export function App() {
 
   return (
     <div className="relative h-full overflow-hidden">
-      <PaintedSky className="pointer-events-none absolute inset-0 h-full w-full" mood={thread ? "calm" : "full"} />
+      <Sky theme={theme} shade={bootState === "ready" ? 264 : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
           <div className="grid h-full place-items-center">

@@ -2,7 +2,7 @@
 
 ```
 apps/desktop        Tauri v2 (minimal Rust) + React 19 / Vite / Tailwind v4
-packages/ui         "Painted blue sky" design system: tokens, SVG sky and clouds, primitives
+packages/ui         "Painted blue sky" design system: tokens, SVG clouds, primitives
 packages/protocol   Types and schemas shared by the UI and the daemon (entities, events, RPC)
 packages/daemon     Node engine: SQLite/Drizzle, WebSocket, agents, git, terminal, MCP client and server
 ```
@@ -162,12 +162,14 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 ## Design system (`packages/ui`)
 
 - Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests.
-- Themes (`data-theme` on `<html>`, picked under Theme in Settings and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows, paint): same gouache texture, no neon. The terminal follows the theme.
+- Themes (`data-theme` on `<html>`, picked under Theme in Settings and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows): no neon. The terminal follows the theme.
 - The logo (white moon on a cobalt disc) always keeps its original blue. It is painted with fixed colors, outside the theme tokens.
 - Type, all bundled (`@fontsource-variable`): **Onest** for the interface, **Fraunces** (soft, no wonk) for a few display lines (home title, panel titles, the usage total, the wordmark), **Geist Mono** for code and paths. Scale in `tokens.css`: 2xs 12, xs 13, sm 14, base 16, lg 19, xl 24, 2xl 30, 3xl 36 px, each with its own line height (1.45 to 1.6 for text, tighter for titles); body text 16 px at 1.6, assistant prose at 1.7.
-- Texture: sky and clouds in SVG (noise + displacement for a dry brush edge, matte grain), rendered once, with no continuous animation.
+- Sky: one matte gouache painting per theme (`apps/desktop/public/skies/<theme>.jpg`, 1280x720, kept as delivered), drawn by `components/Sky.tsx` behind the whole window: `cover`, anchored at the bottom so the clouds stay low and the open sky above. The painting's mean color (`themeBackground`) fills the window until it is decoded, then it fades in over the previous one (700 ms, instant with reduced motion). Under the sidebar a shade of the painting's own zenith deepens the lower clouds, feathered to the right, so the white list keeps at least 4.5:1 on every sky. Controls that float on the painting (the sidebar footer, the project and Local or Worktree choice on the home screen) sit on cloud paper pills. Vite serves `public` at the root and copies it unchanged into `dist`, which Tauri embeds; `img-src 'self'` in the CSP covers it.
+- Texture: small clouds in SVG (noise + displacement for an irregular edge), rendered once, with no continuous animation.
 - Crisp "ink" shadows, midnight blue, cast downward. Radii, one scale for the whole UI (`rounded-*` utilities): icon 6 px (icon buttons, letter tiles, inline code), chip 8 px (fields, text buttons, menu items, tabs, segmented controls), control 14 px (main buttons, cards, code blocks), bubble 20 px (popovers, menus, messages, composer), panel 28 px (modals, thread panel), full for pills, switches and dots.
-- Menus (agent, mode, right click) are portal popovers, placed above or below depending on available space, so they never cover the thread.
+- Menus (agent, mode, right click) are portal popovers, placed above or below depending on available space, so they never cover the thread. From the keyboard (`components/Popover.tsx`), opening moves the focus to the chosen entry, arrows move within a list (left and right between agents and models), Tab stays inside, and Escape or a choice gives the focus back to the trigger. The focused entry shows the glow outline, inside its row.
+- Composer toolbar: one line from 320 px in every language. During a turn it turns compact: the locked agent chip (named in the thread header) hides below 448 px, Steer is an icon below 576 px, and the effort label waits for 672 px.
 - Icons (`apps/desktop/src/components/icons.tsx`): one set drawn for Yume on a 20 px grid, 1.6 stroke, round caps, 2 to 3 px radii, small filled "moon dots" as accents. Tuned for 14 to 18 px.
 - Motion (`app.css`, `lib/presence.ts`): popovers grow from their trigger, panels rise and settle, both animate out; the segmented controls' pill slides; messages and expanded blocks slide in. Enter 180 ms ease out, exit 140 ms ease in, no bounce. `prefers-reduced-motion` turns it all off.
 - No browser dialogs (`confirm`, `alert`, `prompt`): destructive actions arm on the first click and run on the second.
@@ -175,3 +177,5 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 ## Screenshots
 
 `pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`. The seed adds sub-agents in each state (one is marked failed directly in SQLite, the demo agent never fails) and writes illustrative subscription limits for the Usage screen, since the demo `HOME` has no CLI logins.
+
+`pnpm check:ui` runs against the same setup (it needs the seeded running thread). In English, French, German and Spanish it checks that the composer toolbar stays on one line from 320 px to 800 px, at rest and during a turn with Steer, Queue and Stop shown, and walks every composer picker (agent, effort, mode, project) and the connection card from the keyboard: the focus moves in on open, arrows move within a list, Tab stays inside, Escape and choosing give the focus back to the trigger. It exits 1 on any failure.

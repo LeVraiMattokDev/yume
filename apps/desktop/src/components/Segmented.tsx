@@ -15,14 +15,17 @@ export function Segmented<T extends string>({
   options,
   onChange,
   size = "md",
+  tone = "paper",
   className,
 }: {
   label: string;
   value: T;
   options: SegmentOption<T>[];
   onChange: (id: T) => void;
-  /** sm: inside the composer; md: in panels. */
+  /** sm: compact rows; md: in panels. */
   size?: "sm" | "md";
+  /** paper: on cloud paper (panels, settings); float: over the painting itself (home screen), on its own paper pill. */
+  tone?: "paper" | "float";
   className?: string;
 }) {
   const track = useRef<HTMLDivElement>(null);
@@ -51,19 +54,25 @@ export function Segmented<T extends string>({
   }, [thumb, animated]);
 
   const height = size === "sm" ? "h-6" : "h-7";
+  const float = tone === "float";
 
   return (
     <div
       ref={track}
       role="radiogroup"
       aria-label={label}
-      className={cx("relative inline-flex shrink-0 items-center rounded-chip bg-cloud-line/70 p-[3px]", className)}
+      className={cx(
+        "relative inline-flex shrink-0 items-center p-[3px]",
+        float ? "rounded-full bg-cloud/95 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5" : "rounded-chip bg-cloud-line/70",
+        className,
+      )}
     >
       {thumb && (
         <span
           aria-hidden
           className={cx(
-            "absolute top-[3px] bottom-[3px] left-0 rounded-[calc(var(--radius-chip)-3px)] bg-cloud-warm shadow-[0_0_0_1px_rgb(13_31_71/0.07),0_0_6px_rgb(13_31_71/0.08)]",
+            "absolute top-[3px] bottom-[3px] left-0",
+            float ? "rounded-full bg-cloud-line" : "rounded-[calc(var(--radius-chip)-3px)] bg-cloud-warm shadow-[0_0_0_1px_rgb(13_31_71/0.07),0_0_6px_rgb(13_31_71/0.08)]",
             animated && "yume-thumb",
           )}
           style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
@@ -85,8 +94,9 @@ export function Segmented<T extends string>({
             title={o.title}
             onClick={() => onChange(o.id)}
             className={cx(
-              "relative z-10 inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius-chip)-3px)] px-2.5 text-xs leading-none font-medium whitespace-nowrap",
+              "relative z-10 inline-flex items-center justify-center gap-1.5 leading-none font-medium whitespace-nowrap transition-colors",
               height,
+              float ? "rounded-full px-3 text-sm" : "rounded-[calc(var(--radius-chip)-3px)] px-2.5 text-xs",
               active ? "text-ink" : "text-ink-mute hover:text-ink",
             )}
           >

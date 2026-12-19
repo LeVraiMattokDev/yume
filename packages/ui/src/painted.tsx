@@ -3,25 +3,16 @@ import { useId, type CSSProperties } from "react";
 /**
  * "Gouache" textures in pure SVG: no bitmaps, crisp at every size,
  * rendered once (no continuous animation, so no cost during long work).
+ * The sky itself is a painting per theme (`apps/desktop/public/skies`, drawn by the app's `Sky`).
  */
 
 function BrushFilters({ id }: { id: string }) {
   return (
     <defs>
-      {/* Dry brush edge: displacement by horizontally stretched noise */}
-      <filter id={`${id}-stroke`} x="-10%" y="-40%" width="120%" height="180%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.004 0.09" numOctaves="3" seed="7" result="n" />
-        <feDisplacementMap in="SourceGraphic" in2="n" scale="26" xChannelSelector="R" yChannelSelector="G" />
-      </filter>
       {/* Irregular cloud outline */}
       <filter id={`${id}-cloud`} x="-15%" y="-25%" width="130%" height="150%">
         <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="3" result="n" />
         <feDisplacementMap in="SourceGraphic" in2="n" scale="14" xChannelSelector="R" yChannelSelector="G" />
-      </filter>
-      {/* Matte grain of the painted paper */}
-      <filter id={`${id}-grain`} x="0" y="0" width="100%" height="100%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="11" stitchTiles="stitch" />
-        <feColorMatrix values="0 0 0 0 0.05  0 0 0 0 0.12  0 0 0 0 0.28  0 0 0 0.9 -0.42" />
       </filter>
     </defs>
   );
@@ -41,53 +32,6 @@ function Cumulus({ id, x, y, s = 1, flip = false }: { id: string; x: number; y: 
       <path d="M-150 22 C-90 40, 40 44, 170 20 C 120 40, -60 52, -150 22Z" fill="var(--paint-cloud-shade)" opacity="0.9" />
       <path d="M-70 -6 C-40 6, 0 4, 22 -10" stroke="var(--paint-cloud-shade)" strokeWidth="9" fill="none" strokeLinecap="round" opacity="0.7" />
     </g>
-  );
-}
-
-export interface PaintedSkyProps {
-  className?: string;
-  style?: CSSProperties;
-  /** "full": visible clouds (welcome screens). "calm": nearly flat, for working. */
-  mood?: "full" | "calm";
-}
-
-/** Painted cobalt sky background, absolutely positioned behind the interface. */
-export function PaintedSky({ className, style, mood = "calm" }: PaintedSkyProps) {
-  const id = useId().replace(/:/g, "");
-  return (
-    <svg
-      className={className}
-      style={style}
-      viewBox="0 0 1600 1000"
-      preserveAspectRatio="xMidYMid slice"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <BrushFilters id={id} />
-      <rect width="1600" height="1000" fill="var(--paint-sky)" />
-      {/* Broad brush strokes: deeper zenith at the top, lighter haze toward the horizon */}
-      <g filter={`url(#${id}-stroke)`}>
-        <path d="M-60 40 C 400 10, 1100 70, 1660 20 L1660 210 C 1100 250, 500 190, -60 240Z" fill="var(--paint-zenith)" opacity="0.55" />
-        <path d="M-60 230 C 500 200, 1000 280, 1660 230 L1660 330 C 1000 370, 400 310, -60 350Z" fill="var(--paint-zenith)" opacity="0.22" />
-        <path d="M-60 560 C 420 520, 1200 600, 1660 560 L1660 640 C 1200 680, 380 610, -60 650Z" fill="var(--paint-soft)" opacity="0.35" />
-        <path d="M-60 760 C 500 720, 1100 800, 1660 750 L1660 1060 L-60 1060Z" fill="var(--paint-soft)" opacity="0.45" />
-        <path d="M-60 880 C 400 850, 1200 910, 1660 870 L1660 1060 L-60 1060Z" fill="var(--paint-haze)" opacity="0.28" />
-      </g>
-      {mood === "full" ? (
-        <g>
-          <Cumulus id={id} x={180} y={900} s={1.25} />
-          <Cumulus id={id} x={1380} y={860} s={0.95} flip />
-          <Cumulus id={id} x={1240} y={170} s={0.42} />
-          {/* dry brush streaks */}
-        </g>
-      ) : (
-        <g>
-          <Cumulus id={id} x={60} y={1040} s={0.8} />
-          <Cumulus id={id} x={1560} y={60} s={0.38} flip />
-        </g>
-      )}
-      <rect width="1600" height="1000" filter={`url(#${id}-grain)`} opacity="0.32" />
-    </svg>
   );
 }
 

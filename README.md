@@ -159,6 +159,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `pnpm -r typecheck` | TypeScript check for all packages |
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
+| `pnpm check:ui` | Browser checks in four languages: the composer stays on one line from 320 px, pickers work from the keyboard (demo daemon and Vite running) |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
 
 Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `Esc` closes the open panel.

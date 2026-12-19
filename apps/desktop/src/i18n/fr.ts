@@ -398,6 +398,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.2.4": {
+        added: ["Ciels peints, un par thème"],
+        fixed: ["La zone de saisie tient sur une ligne, même pendant un tour", "Les sélecteurs s'utilisent au clavier", "Les boutons de la barre latérale restent lisibles sur tous les ciels"],
+      },
       "0.2.3": {
         added: [
           "Utilisation par modèle, avec un coût API estimé",

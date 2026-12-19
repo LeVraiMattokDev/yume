@@ -35,12 +35,14 @@ export function ModeSelect({
         aria-expanded={open}
         title={t.modes.title(current.label)}
         className={cx(
-          "flex shrink-0 items-center gap-1.5 rounded-chip px-2 py-1.5 text-sm transition-colors hover:bg-cloud-line disabled:opacity-60",
-          value === "full-access" ? "text-ember" : value === "approval-required" ? "text-sky-ink" : "text-ink-soft",
+          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-2 text-sm whitespace-nowrap transition-colors hover:bg-cloud-line disabled:opacity-60",
+          open && "bg-cloud-line",
+          value === "full-access" ? "text-ember" : value === "approval-required" ? "text-sky-ink" : open ? "text-ink" : "text-ink-soft hover:text-ink",
         )}
       >
-        <IconShield width={16} height={16} />
-        <span className="hidden md:inline">{current.label}</span>
+        <IconShield width={16} height={16} className="shrink-0" />
+        {/* Shown once the composer is wide enough (its container query), before the effort's label. */}
+        <span className="hidden @lg/composer:inline">{current.label}</span>
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={220} prefer={prefer} label={t.modes.label}>
         <div className="p-1.5" role="listbox" aria-label={t.modes.label}>
@@ -58,7 +60,7 @@ export function ModeSelect({
                   setOpen(false);
                 }}
                 className={cx(
-                  "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left outline-none",
+                  "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left -outline-offset-2",
                   checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                 )}
               >

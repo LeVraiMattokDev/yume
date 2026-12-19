@@ -400,6 +400,16 @@ body {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
+/* A painted sky fades in over the one before (first paint, theme change) */
+.yume-sky-in {
+  animation: yume-sky-in 700ms var(--ease-drift) both;
+}
+@keyframes yume-sky-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* The moon floats: one slow motion, on the home screen only */
 .yume-float {
   animation: yume-float 7s ease-in-out infinite;
