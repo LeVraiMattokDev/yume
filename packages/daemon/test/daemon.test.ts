@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
+import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { loadConfig } from "../src/config.ts";
@@ -28,12 +29,14 @@ let url: string;
 let mcpUrl: string;
 let repo: string;
 let registry: ProviderRegistry;
+let database: ReturnType<typeof openDb>["db"];
 const TOKEN = "t".repeat(43);
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "yume-test-"));
   const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
   const { db } = openDb(config.dbPath);
+  database = db;
   store = new Store(db);
   const bus = new EventBus();
   const providers = createRegistry({ processMode: "pipe", enableMock: true });
@@ -637,6 +640,23 @@ describe("v0.2.2: renaming and removing a project", () => {
     const creation = c.call("threads.create", { projectId: project.id, providerId: "mock", title: "Sub", workspace: "worktree", parentThreadId: parent.id });
     expect(await c.call("threads.delete", { threadId: parent.id })).toEqual({ ok: true });
     await expect(creation).rejects.toThrow(/not_found.*Parent thread not found/);
+    expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
+    expect(clean()).toBe(true);
+    c.ws.close();
+  });
+
+  it("saves a thread and touches its project in one transaction, or neither", async () => {
+    const c = connect();
+    await c.ready;
+    const { folder, clean } = newRepo("touch-");
+    const project = await c.call<{ id: string; updatedAt: number }>("projects.create", { name: "Touchless", path: folder });
+    // The second write fails inside SQLite, after the thread row went in.
+    database.run(sql.raw("CREATE TEMP TRIGGER touch_fails BEFORE UPDATE ON projects WHEN OLD.name = 'Touchless' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END"));
+    try {
+      await expect(c.call("threads.create", { projectId: project.id, providerId: "mock", title: "Half", workspace: "worktree" })).rejects.toThrow("disk I/O error");
+    } finally {
+      database.run(sql.raw("DROP TRIGGER touch_fails"));
+    }
     expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
     expect(clean()).toBe(true);
     c.ws.close();
