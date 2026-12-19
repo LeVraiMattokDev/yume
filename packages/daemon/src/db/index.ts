@@ -1,0 +1,84 @@
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import * as schema from "./schema.ts";
+
+export type Db = BetterSQLite3Database<typeof schema>;
+
+/**
+ * Migrations embarquées, versionnées par `PRAGMA user_version`.
+ * Le schéma Drizzle (schema.ts) reste la source de vérité pour les requêtes ;
+ * `drizzle-kit generate` pourra produire les prochaines migrations.
+ */
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE threads (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    model TEXT,
+    status TEXT NOT NULL DEFAULT 'idle',
+    provider_session_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX threads_project_idx ON threads(project_id, updated_at);
+  CREATE TABLE messages (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    turn_id TEXT,
+    role TEXT NOT NULL,
+    parts TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX messages_thread_idx ON messages(thread_id, created_at);
+  CREATE TABLE events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    turn_id TEXT,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX events_thread_idx ON events(thread_id, seq);
+  CREATE TABLE mcp_servers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    transport TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  );
+  `,
+];
+
+export function openDb(path: string): { db: Db; sqlite: Database.Database } {
+  const sqlite = new Database(path);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("foreign_keys = ON");
+  sqlite.pragma("busy_timeout = 5000");
+  migrate(sqlite);
+  // Un thread ne peut pas rester "running" après un redémarrage du daemon.
+  sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status = 'running'").run();
+  sqlite.prepare("UPDATE messages SET state = 'error' WHERE state = 'streaming'").run();
+  return { db: drizzle(sqlite, { schema }), sqlite };
+}
+
+function migrate(sqlite: Database.Database) {
+  const current = sqlite.pragma("user_version", { simple: true }) as number;
+  for (let v = current; v < MIGRATIONS.length; v++) {
+    const sql = MIGRATIONS[v]!;
+    sqlite.transaction(() => {
+      sqlite.exec(sql);
+      sqlite.pragma(`user_version = ${v + 1}`);
+    })();
+  }
+}

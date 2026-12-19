@@ -1,0 +1,103 @@
+/*
+ * Yume — design system « ciel bleu peint »
+ *
+ * Gouache mate : aplats saturés, pas de dégradés brillants, pas de halo.
+ * Les objets flottent sur le ciel et posent une ombre encre nette, décalée vers le bas.
+ * Le ciel est une ambiance : le travail se lit sur le « papier nuage ».
+ */
+
+@theme {
+  /* Ciel */
+  --color-sky-zenith: #1d4a9f;
+  --color-sky: #2b62c4;
+  --color-sky-soft: #3f75d1;
+  --color-sky-haze: #6f9be0;
+
+  /* Nuage / papier */
+  --color-cloud: #f7f9fd;
+  --color-cloud-warm: #fbfcfe;
+  --color-cloud-shade: #d6e1f2;
+  --color-cloud-line: #e3eaf6;
+
+  /* Encre (texte sur papier, ombres) */
+  --color-ink: #0d1f47;
+  --color-ink-soft: #3d4f78;
+  --color-ink-mute: #6b7a9c;
+
+  /* Seule couleur chaude : la lueur du soleil, réservée à « en cours » */
+  --color-glow: #f5c25a;
+  --color-ember: #d9543f;
+  --color-leaf: #3f9a6b;
+
+  --font-sans: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  /* Échelle typographique (base 15px, rapport ~1.2) */
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* Rayons : la hiérarchie se lit à la forme */
+  --radius-chip: 0.5rem;
+  --radius-control: 0.875rem;
+  --radius-bubble: 1.25rem;
+  --radius-panel: 1.75rem;
+
+  /* Ombres encre : nettes, bleu nuit, toujours vers le bas (lumière zénithale) */
+  --shadow-ink-sm: 0 2px 0 rgb(13 31 71 / 0.10), 0 6px 14px -8px rgb(13 31 71 / 0.35);
+  --shadow-ink: 0 3px 0 rgb(13 31 71 / 0.08), 0 22px 40px -22px rgb(9 24 61 / 0.55);
+  --shadow-ink-lg: 0 4px 0 rgb(13 31 71 / 0.06), 0 40px 70px -36px rgb(6 18 48 / 0.7);
+
+  --ease-drift: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+:root {
+  color-scheme: light;
+  --sky-texture-opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --yume-motion: 0;
+  }
+}
+
+@layer components {
+  .yume-streaming i {
+    display: block;
+    width: 6px;
+    height: 6px;
+    border-radius: 45% 55% 50% 50%;
+    background: var(--color-glow);
+    animation: yume-breathe 1.2s var(--ease-drift) infinite;
+  }
+  .yume-streaming i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .yume-streaming i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@keyframes yume-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0) scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yume-streaming i {
+    animation: none;
+    opacity: 0.8;
+  }
+}

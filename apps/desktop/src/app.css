@@ -1,0 +1,195 @@
+@import "tailwindcss";
+@import "@yume/ui/tokens.css";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/jetbrains-mono";
+
+@source "../../../packages/ui/src";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-sky);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 400;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-glow);
+    outline-offset: 2px;
+  }
+}
+
+::selection {
+  background: rgb(43 98 196 / 0.22);
+}
+
+/* Défilement discret, couleur du papier */
+.yume-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-cloud-shade) transparent;
+}
+.yume-scroll-sky {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.25) transparent;
+}
+
+/* Texte de l'assistant (Markdown) */
+.yume-prose {
+  color: var(--color-ink);
+  font-size: var(--text-base);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.yume-prose > * + * {
+  margin-top: 0.7em;
+}
+.yume-prose h1,
+.yume-prose h2,
+.yume-prose h3 {
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.2em;
+}
+.yume-prose h1 {
+  font-size: var(--text-xl);
+}
+.yume-prose h2 {
+  font-size: var(--text-lg);
+}
+.yume-prose h3 {
+  font-size: var(--text-base);
+}
+.yume-prose strong {
+  font-weight: 600;
+}
+.yume-prose a {
+  color: var(--color-sky);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.yume-prose ul,
+.yume-prose ol {
+  padding-left: 1.3em;
+}
+.yume-prose ul {
+  list-style: disc;
+}
+.yume-prose ol {
+  list-style: decimal;
+}
+.yume-prose li + li {
+  margin-top: 0.25em;
+}
+.yume-prose li::marker {
+  color: var(--color-ink-mute);
+}
+.yume-prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--color-cloud-line);
+  color: var(--color-ink);
+  border-radius: 6px;
+  padding: 0.1em 0.38em;
+}
+/* Bloc de code : un morceau de ciel nocturne posé sur le papier */
+.yume-prose pre {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  background: #10285c;
+  color: #e6eefc;
+  border-radius: var(--radius-control);
+  padding: 0.9rem 1.1rem;
+  overflow-x: auto;
+  box-shadow: var(--shadow-ink-sm);
+}
+.yume-prose blockquote {
+  border-left: 3px solid var(--color-cloud-shade);
+  padding-left: 0.9em;
+  color: var(--color-ink-soft);
+}
+.yume-prose table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.yume-prose th,
+.yume-prose td {
+  border: 1px solid var(--color-cloud-line);
+  padding: 0.35em 0.7em;
+  text-align: left;
+}
+.yume-prose hr {
+  border: 0;
+  border-top: 1px solid var(--color-cloud-line);
+}
+
+/* Curseur de streaming : une touche de lueur en fin de texte */
+.yume-caret-last > :last-child:not(ul, ol, pre)::after,
+.yume-caret-last > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.17em;
+  border-radius: 2px 3px 2px 3px;
+  background: var(--color-glow);
+  animation: yume-caret 1s steps(2, jump-none) infinite;
+}
+@keyframes yume-caret {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Entrée d'un message : seul mouvement non déclenché par un clic, court et sobre */
+.yume-enter {
+  animation: yume-enter 260ms var(--ease-drift) both;
+}
+@keyframes yume-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* La lune flotte : un seul mouvement lent, sur l'écran d'accueil uniquement */
+.yume-float {
+  animation: yume-float 7s ease-in-out infinite;
+}
+.yume-float-shadow {
+  animation: yume-float-shadow 7s ease-in-out infinite;
+}
+@keyframes yume-float {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@keyframes yume-float-shadow {
+  50% {
+    transform: scaleX(0.86);
+    opacity: 0.75;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yume-caret-last > :last-child:not(ul, ol, pre)::after,
+  .yume-caret-last > :is(ul, ol):last-child > li:last-child::after,
+  .yume-enter,
+  .yume-float,
+  .yume-float-shadow {
+    animation: none;
+  }
+}
