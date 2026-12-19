@@ -45,6 +45,8 @@ beforeAll(async () => {
     homeDir: dir,
     dataDir: dir,
     mcpUrl: "",
+    port: 0,
+    publicMcpUrl: null,
   };
   server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus });
   const addr = server.address();
@@ -246,7 +248,7 @@ describe("serveur MCP de Yume", () => {
 
     const projects = parse(await client.callTool({ name: "list_projects", arguments: {} })) as { id: string; name: string }[];
     const project = projects.find((p) => p.name === "Yume")!;
-    const thread = parse(await client.callTool({ name: "create_thread", arguments: { projectId: project.id, providerId: "mock", model: "nuage" } }));
+    const { thread } = parse(await client.callTool({ name: "create_thread", arguments: { projectId: project.id, providerId: "mock", model: "nuage" } }));
     const sent = parse(await client.callTool({ name: "send_message", arguments: { threadId: thread.id, text: "Résume le projet" } }));
     expect(sent.status).toBe("idle");
     expect(sent.reply).toContain("Résume le projet");
@@ -254,6 +256,98 @@ describe("serveur MCP de Yume", () => {
     expect(read.messages).toHaveLength(2);
     await client.close();
   });
+
+  it("couvre le pilotage à distance : file, redirection, attente, pagination, activité, approbations, clôture", async () => {
+    const client = new Client({ name: "assistant-externe", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        "add_project",
+        "list_providers",
+        "get_thread",
+        "wait_for_thread",
+        "get_thread_activity",
+        "get_thread_changes",
+        "update_thread",
+        "remove_queued_message",
+        "settle_thread",
+        "reopen_thread",
+        "list_approvals",
+        "respond_approval",
+      ]),
+    );
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      const body = (r.content as { text: string }[])[0]!.text;
+      if (r.isError) throw new Error(body);
+      return JSON.parse(body);
+    };
+
+    const added = await call("add_project", { path: repo, name: "Dépôt" });
+    const providers = await call("list_providers", {});
+    expect(providers.providers.find((p: { id: string }) => p.id === "mock").capabilities.interactiveApproval).toBe(true);
+
+    // Premier tour lancé à la création, deuxième message mis en file pendant qu'il tourne.
+    const created = await call("create_thread", {
+      projectId: added.id,
+      providerId: "mock",
+      message: "Premier",
+      attachments: [{ path: join(repo, "a.txt") }],
+    });
+    expect(created.sent.status).toBe("started");
+    const threadId = created.thread.id as string;
+    const queued = await call("send_message", { threadId, text: "Deuxième", delivery: "queue", wait: false });
+    expect(queued.sent).toMatchObject({ status: "queued", position: 1 });
+    expect(queued.queue).toHaveLength(1);
+    const done = await call("wait_for_thread", { threadId, timeoutSeconds: 30 });
+    expect(done).toMatchObject({ status: "idle", stoppedBecause: "idle", queue: [] });
+    expect(done.reply).toContain("Deuxième");
+
+    // Pagination des messages : 2 tours = 4 messages.
+    const last = await call("read_thread", { threadId, limit: 2 });
+    expect(last.total).toBe(4);
+    expect(last.messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+    const first = await call("read_thread", { threadId, limit: 2, before: last.olderCursor, detail: "full" });
+    expect(first.messages[0].parts.some((p: { kind: string; name?: string }) => p.kind === "attachment" && p.name === "a.txt")).toBe(true);
+    const newer = await call("read_thread", { threadId, after: first.messages[1].id, limit: 10 });
+    expect(newer.messages).toHaveLength(2);
+
+    // Activité paginée : lecture, commande, édition à chaque tour.
+    const page = await call("get_thread_activity", { threadId, limit: 4 });
+    expect(page.total).toBe(6);
+    expect(page.items.map((i: { category: string }) => i.category).slice(0, 3)).toEqual(["read", "command", "edit"]);
+    const rest = await call("get_thread_activity", { threadId, limit: 4, cursor: page.nextCursor });
+    expect(rest.items).toHaveLength(2);
+    expect(rest.nextCursor).toBeNull();
+
+    // Redirection : le tour en cours s'arrête et repart avec le nouveau message.
+    await call("send_message", { threadId, text: "Tour long", wait: false });
+    const steered = await call("send_message", { threadId, text: "Change de cap", delivery: "steer", timeoutSeconds: 30 });
+    expect(steered.status).toBe("idle");
+    expect(steered.reply).toContain("Change de cap");
+    const history = await call("read_thread", { threadId, limit: 4 });
+    expect(history.messages[1].text).toContain("Redirigé");
+
+    // Approbations à distance.
+    await call("update_thread", { threadId, mode: "approval-required", title: "Piloté à distance" });
+    await call("send_message", { threadId, text: "Modifie a.txt", wait: false });
+    const waiting = await call("wait_for_thread", { threadId, timeoutSeconds: 30 });
+    expect(waiting.status).toBe("waiting_approval");
+    const [approval] = await call("list_approvals", { threadId });
+    expect(approval.requestId).toBe(waiting.pendingApprovals[0].requestId);
+    await call("respond_approval", { threadId, requestId: approval.requestId, decision: "allow" });
+    expect((await call("wait_for_thread", { threadId, timeoutSeconds: 30 })).status).toBe("idle");
+
+    const listed = await call("list_threads", { projectId: added.id, query: "piloté" });
+    expect(listed.threads.map((t: { id: string }) => t.id)).toEqual([threadId]);
+    const settled = await call("settle_thread", { threadId });
+    expect(settled.archived).toBe(true);
+    const open = await call("list_threads", { projectId: added.id });
+    expect(open.threads.map((t: { id: string }) => t.id)).not.toContain(threadId);
+    expect((await call("reopen_thread", { threadId })).archived).toBe(false);
+    await client.close();
+  }, 60_000);
 });
 
 describe("runProcess", () => {

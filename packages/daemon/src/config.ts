@@ -21,6 +21,11 @@ export interface DaemonConfig {
   enableMock: boolean;
   /** N'injecte pas le serveur MCP de Yume dans les agents (YUME_NO_AGENT_MCP=1). */
   disableYumeMcp: boolean;
+  /**
+   * Adresse publique du daemon derrière un tunnel ou un reverse proxy (ex. https://yume.exemple.ch),
+   * affichée dans l'écran MCP pour brancher un assistant distant. `--public-url` ou YUME_PUBLIC_URL.
+   */
+  publicUrl: string | null;
 }
 
 /** Fichier lu par l'app desktop (Tauri) et par le serveur Vite en dev pour se connecter au daemon local. */
@@ -44,6 +49,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
       "allow-origin": { type: "string", multiple: true },
       pty: { type: "boolean", default: false },
       mock: { type: "boolean" },
+      "public-url": { type: "string" },
     },
     strict: false,
   });
@@ -80,7 +86,20 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
     processMode: values.pty || env.YUME_PROCESS_MODE === "pty" ? "pty" : "pipe",
     enableMock: (values.mock as boolean | undefined) ?? env.YUME_ENABLE_MOCK !== "0",
     disableYumeMcp: env.YUME_NO_AGENT_MCP === "1",
+    publicUrl: normalizePublicUrl((values["public-url"] as string | undefined) ?? env.YUME_PUBLIC_URL),
   };
+}
+
+function normalizePublicUrl(value: string | undefined): string | null {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    console.warn(`[yume] Adresse publique ignorée (URL invalide) : ${value}`);
+    return null;
+  }
 }
 
 function loadOrCreateToken(dataDir: string): string {

@@ -47,6 +47,8 @@ async function main() {
     homeDir: homedir(),
     dataDir: config.dataDir,
     mcpUrl,
+    port: config.port,
+    publicMcpUrl: config.publicUrl ? `${config.publicUrl}/mcp` : null,
   };
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN) {

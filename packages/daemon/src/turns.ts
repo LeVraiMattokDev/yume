@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { DaemonEvent, Message, MessagePart, Thread, TurnUsage } from "@yume/protocol";
+import type { DaemonEvent, Message, MessagePart, PendingApproval, QueuedMessage, SendDelivery, SendResult, Thread, TurnUsage } from "@yume/protocol";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { newId, type Store } from "./store.ts";
@@ -41,7 +41,14 @@ interface ActiveTurn {
   ctrl: AbortController;
   assembler: MessageAssembler;
   pending: Map<string, (d: ApprovalDecision) => void>;
+  approvals: Map<string, PendingApproval>;
+  /** Fin du tour décidée par Yume pour enchaîner sur un message « steer ». */
+  steered: boolean;
   done: Promise<void>;
+}
+
+interface QueueEntry extends QueuedMessage {
+  inputs: AttachmentInput[];
 }
 
 /** Catégories d'outils qui peuvent modifier l'arbre de travail : on prévient le panneau Git. */
@@ -54,6 +61,9 @@ const TOUCHES_GIT = new Set(["edit", "command"]);
  */
 export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
+  private readonly queues = new Map<string, QueueEntry[]>();
+  /** Threads dont le prochain message en file va partir (entre deux tours). */
+  private readonly draining = new Set<string>();
 
   constructor(
     private readonly store: Store,
@@ -64,6 +74,11 @@ export class TurnRunner {
 
   isRunning(threadId: string) {
     return this.running.has(threadId);
+  }
+
+  /** Tour en cours, ou message en file sur le point de partir. */
+  isBusy(threadId: string) {
+    return this.running.has(threadId) || this.draining.has(threadId);
   }
 
   interrupt(threadId: string): boolean {
@@ -95,9 +110,11 @@ export class TurnRunner {
     turn.assembler.upsertApproval({ kind: "approval", requestId, toolName: req.toolName, title, input: req.input, status: "pending" });
     this.store.saveMessage(turn.assembler.message);
     this.store.appendEvent(threadId, turn.turnId, "approval.requested", { requestId, ...req });
+    turn.approvals.set(requestId, { threadId, turnId: turn.turnId, requestId, toolName: req.toolName, title, input: req.input, createdAt: Date.now() });
     return new Promise<ApprovalDecision>((resolve) => {
       const settle = (decision: ApprovalDecision, status: "allowed" | "denied" | "expired") => {
         if (!turn.pending.delete(requestId)) return;
+        turn.approvals.delete(requestId);
         turn.ctrl.signal.removeEventListener("abort", onAbort);
         turn.assembler.setApprovalStatus(requestId, status);
         this.store.saveMessage(turn.assembler.message);
@@ -108,6 +125,84 @@ export class TurnRunner {
       turn.pending.set(requestId, (d) => settle(d, d === "allow" ? "allowed" : "denied"));
       turn.ctrl.signal.addEventListener("abort", onAbort, { once: true });
     });
+  }
+
+  /** Demandes d'approbation en attente, pour un thread ou pour tous. */
+  listApprovals(threadId?: string): PendingApproval[] {
+    const turns = threadId ? [this.running.get(threadId)].filter((t): t is ActiveTurn => !!t) : [...this.running.values()];
+    return turns.flatMap((t) => [...t.approvals.values()]).sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  /**
+   * Envoi d'un message, que le thread soit libre ou non. Libre : le tour démarre.
+   * Occupé : "auto"/"queue" le mettent en file, "steer" interrompt le tour et repart avec ce message, "now" refuse.
+   */
+  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now"): SendResult {
+    const turn = this.running.get(threadId);
+    if (!turn) return { status: "started", ...this.send(threadId, text, attachments) };
+    if (delivery === "now") throw new RpcError("conflict", "Un tour est déjà en cours sur ce thread");
+    const thread = this.store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread introuvable");
+    if (thread.archivedAt) throw new RpcError("conflict", "Ce thread est clôturé");
+    if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Message vide");
+    const entry: QueueEntry = {
+      id: newId("que"),
+      threadId,
+      text,
+      attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) })),
+      createdAt: Date.now(),
+      inputs: attachments,
+    };
+    const queue = this.queues.get(threadId) ?? [];
+    if (delivery === "steer") queue.unshift(entry);
+    else queue.push(entry);
+    this.queues.set(threadId, queue);
+    this.publishQueue(threadId);
+    if (delivery === "steer") {
+      turn.steered = true;
+      turn.ctrl.abort();
+    }
+    return { status: "queued", queueId: entry.id, position: queue.indexOf(entry) + 1 };
+  }
+
+  queue(threadId: string): QueuedMessage[] {
+    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, ...m }) => m);
+  }
+
+  dequeue(threadId: string, queueId: string): boolean {
+    const queue = this.queues.get(threadId);
+    const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
+    if (!queue || index < 0) return false;
+    queue.splice(index, 1);
+    if (!queue.length) this.queues.delete(threadId);
+    this.publishQueue(threadId);
+    return true;
+  }
+
+  /** Vide la file (thread clôturé ou supprimé). */
+  clearQueue(threadId: string) {
+    if (!this.queues.delete(threadId)) return;
+    this.publishQueue(threadId);
+  }
+
+  /** Envoie le message suivant de la file si le thread est libre. */
+  private drain(threadId: string) {
+    this.draining.delete(threadId);
+    if (this.running.has(threadId)) return;
+    const queue = this.queues.get(threadId);
+    const next = queue?.shift();
+    if (!queue || !next) return;
+    if (!queue.length) this.queues.delete(threadId);
+    this.publishQueue(threadId);
+    try {
+      this.send(threadId, next.text, next.inputs);
+    } catch (err) {
+      console.error("[turns] envoi depuis la file", err);
+    }
+  }
+
+  private publishQueue(threadId: string) {
+    this.bus.publish({ type: "thread.queue", threadId, queue: this.queue(threadId) });
   }
 
   respondApproval(threadId: string, requestId: string, decision: ApprovalDecision): boolean {
@@ -154,7 +249,16 @@ export class TurnRunner {
     const ctrl = new AbortController();
     const assembler = new MessageAssembler(assistant, (e) => this.bus.publish(e));
     let finishTurn!: () => void;
-    const turn: ActiveTurn = { turnId, ctrl, assembler, pending: new Map(), done: new Promise((r) => (finishTurn = r)) };
+    const turn: ActiveTurn = {
+      turnId,
+      ctrl,
+      assembler,
+      pending: new Map(),
+      approvals: new Map(),
+      steered: false,
+      done: new Promise((r) => (finishTurn = r)),
+    };
+    let drainAfter = false;
     this.running.set(threadId, turn);
 
     let usage: TurnUsage | undefined;
@@ -223,7 +327,9 @@ export class TurnRunner {
       .then(
         () => {
           const interrupted = ctrl.signal.aborted;
-          if (interrupted) assembler.apply({ type: "text", text: "_Interrompu._" });
+          // File d'attente : on enchaîne après un tour terminé, ou après un tour interrompu pour un message « steer ».
+          drainAfter = !interrupted || turn.steered;
+          if (interrupted) assembler.apply({ type: "text", text: turn.steered ? "_Redirigé par un nouveau message._" : "_Interrompu._" });
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };
@@ -233,6 +339,7 @@ export class TurnRunner {
         },
         (err: unknown) => {
           const message = err instanceof Error ? err.message : String(err);
+          drainAfter = turn.steered;
           assembler.finish("error");
           this.store.saveMessage(assembler.message);
           this.bus.publish({ type: "turn.failed", threadId, turnId, error: message, at: Date.now() });
@@ -246,6 +353,10 @@ export class TurnRunner {
         rmSync(scratchDir, { recursive: true, force: true });
         this.bus.publish({ type: "git.changed", threadId });
         finishTurn();
+        if (drainAfter && this.queues.get(threadId)?.length) {
+          this.draining.add(threadId);
+          setImmediate(() => this.drain(threadId));
+        }
       });
 
     return { turnId, messageId: assistant.id };

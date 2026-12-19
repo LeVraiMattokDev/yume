@@ -104,6 +104,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.settle": (p) => threads.settle(p.threadId, p.removeWorktree),
     "threads.delete": async (p) => {
       const thread = requireThread(p.threadId);
+      turns.clearQueue(p.threadId);
       turns.interrupt(p.threadId);
       await turns.waitForIdle(p.threadId);
       terminals.closeThread(p.threadId);
@@ -120,7 +121,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": (p) => turns.send(p.threadId, p.text, p.attachments),
+    "threads.send": (p) => turns.submit(p.threadId, p.text, p.attachments, p.delivery ?? "now"),
+    "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
+    "threads.dequeue": (p) => ({ ok: turns.dequeue(p.threadId, p.queueId) }),
+    "approvals.list": (p) => turns.listApprovals(p.threadId),
     "threads.interrupt": (p) => ({ ok: turns.interrupt(p.threadId) }),
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
@@ -181,7 +185,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         res.writeHead(403).end();
         return;
       }
-      handleYumeMcpRequest({ store, providers, turns, threads, version: info.version }, req, res).catch((err: unknown) => {
+      handleYumeMcpRequest({ store, providers, turns, threads, bus, version: info.version }, req, res).catch((err: unknown) => {
         console.error("[mcp] requête /mcp", err);
         if (!res.headersSent) res.writeHead(500).end();
       });

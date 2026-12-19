@@ -72,6 +72,7 @@ export class ThreadService {
     const { store, turns, terminals, bus } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread introuvable");
+    turns.clearQueue(threadId);
     turns.interrupt(threadId);
     await turns.waitForIdle(threadId);
     terminals.closeThread(threadId);
