@@ -247,10 +247,44 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
 
 // 22. What's new after an update
 {
-  const page = await open("day", "0.1.0");
-  await thread(page, "WebSocket reconnect");
+  // The popup shows as soon as the data is loaded: nothing to click first.
+  const page = await open("day", "0.2.0");
   await page.getByRole("dialog", { name: "What's new" }).waitFor();
   await shot(page, "22-whats-new");
+  await page.context().close();
+}
+
+// 23. Daemon pill: the connection, shown in place
+{
+  const page = await open();
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.getByRole("button", { name: "yume-local" }).click();
+  await page.getByRole("dialog", { name: "Connection" }).waitFor();
+  await shot(page, "23-daemon-status");
+  await page.context().close();
+}
+
+// 24. Manage agents: Settings opens on the Agents section
+{
+  const page = await open();
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.getByText("Manage agents").click();
+  await page.getByRole("dialog", { name: "Settings" }).waitFor();
+  await shot(page, "24-manage-agents", { settle: 700 });
+  await page.context().close();
+}
+
+// 25. Delete asks in place, no browser dialog
+{
+  const page = await open();
+  await thread(page, "WebSocket reconnect");
+  await page.getByRole("button", { name: /^Actions for WebSocket/ }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("menuitem", { name: "Delete for good" }).waitFor();
+  await shot(page, "25-confirm-in-place");
   await page.context().close();
 }
 
