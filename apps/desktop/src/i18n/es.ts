@@ -300,7 +300,8 @@ export const es: Messages = {
     checking: "Comprobando…",
     upToDate: "Al día",
     available: (version) => `${version} disponible`,
-    checkFailed: "Error al comprobar",
+    checkFailedWith: (error) => `Error al comprobar: ${error}`,
+    installFailed: (version, error) => `${version} no instalada: ${error}`,
     check: "Comprobar",
   },
   usage: {

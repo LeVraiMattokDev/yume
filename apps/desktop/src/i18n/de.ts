@@ -300,7 +300,8 @@ export const de: Messages = {
     checking: "Prüfe…",
     upToDate: "Aktuell",
     available: (version) => `${version} verfügbar`,
-    checkFailed: "Prüfung fehlgeschlagen",
+    checkFailedWith: (error) => `Prüfung fehlgeschlagen: ${error}`,
+    installFailed: (version, error) => `${version} nicht installiert: ${error}`,
     check: "Prüfen",
   },
   usage: {

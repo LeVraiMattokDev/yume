@@ -238,19 +238,21 @@ function About() {
           : update.kind === "available" || update.kind === "installing" || update.kind === "failed"
             ? t.settings.available(update.version)
             : update.kind === "error"
-              ? t.settings.checkFailed
+              ? t.settings.checkFailedWith(update.error)
               : null;
+  // The full error stays readable on hover, the row shows one line.
+  const failure = update.kind === "error" || update.kind === "failed" ? update.error : undefined;
 
   return (
     <Section title={t.settings.about}>
-      <Row label={`Yume ${APP_VERSION}`} hint={status}>
+      <Row label={`Yume ${APP_VERSION}`} hint={status && <span title={failure}>{update.kind === "failed" ? t.settings.installFailed(update.version, update.error) : status}</span>}>
         {update.kind === "available" || update.kind === "failed" ? (
           <button type="button" onClick={() => void installUpdate()} className="rounded-chip bg-sky px-2.5 py-1.5 text-sm font-medium text-white">
             {t.update.update}
           </button>
         ) : (
           <SoftButton onClick={() => void checkForUpdates()} disabled={update.kind === "unsupported" || update.kind === "checking" || update.kind === "installing"}>
-            {t.settings.check}
+            {update.kind === "error" ? t.common.retry : t.settings.check}
           </SoftButton>
         )}
       </Row>

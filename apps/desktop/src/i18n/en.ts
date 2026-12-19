@@ -303,7 +303,8 @@ export const en = {
     checking: "Checking…",
     upToDate: "Up to date",
     available: (version: string) => `${version} available`,
-    checkFailed: "Check failed",
+    checkFailedWith: (error: string) => `Check failed: ${error}`,
+    installFailed: (version: string, error: string) => `${version} not installed: ${error}`,
     check: "Check",
   },
   usage: {
