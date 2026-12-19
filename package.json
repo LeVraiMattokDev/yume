@@ -1,0 +1,24 @@
+{
+  "name": "yume",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @yume/daemon --filter @yume/desktop dev",
+    "dev:daemon": "pnpm --filter @yume/daemon dev",
+    "dev:ui": "pnpm --filter @yume/desktop dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "tauri": "pnpm --filter @yume/desktop tauri",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "~5.9.3"
+  }
+}

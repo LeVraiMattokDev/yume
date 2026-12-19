@@ -1,0 +1,15 @@
+node_modules/
+dist/
+target/
+*.log
+.DS_Store
+.env
+.env.*
+# Données locales du daemon (dev)
+.yume/
+*.sqlite
+*.sqlite-*
+apps/desktop/src-tauri/gen/schemas/
+
+# Planche de référence DA (œuvres tierces) : locale uniquement
+assets/brand/reference/
