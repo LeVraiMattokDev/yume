@@ -393,6 +393,16 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.2.3": {
+        added: [
+          "Utilisation par modèle, avec un coût API estimé",
+          "Panneau d'outils : fichiers, navigateur et modifications côte à côte",
+          "Aperçu des fichiers avec coloration syntaxique",
+          "Navigateur intégré pour les pages locales et le web",
+          "Texte plus grand et plus lisible",
+        ],
+        fixed: ["La vérification des mises à jour affiche la vraie erreur et peut être relancée", "Les mises à jour se téléchargent depuis les fichiers de la version"],
+      },
       "0.2.2": {
         added: [
           "Sélecteur de dossier pour les nouveaux projets",

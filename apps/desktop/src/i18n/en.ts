@@ -396,6 +396,16 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.2.3": {
+        added: [
+          "Usage per model, with an estimated API cost",
+          "Tools panel: files, browser and changes side by side",
+          "File preview with syntax colors",
+          "Built-in browser for local and web pages",
+          "Larger, clearer type",
+        ],
+        fixed: ["Update checks show the real error and can be retried", "Update downloads point to the release files"],
+      },
       "0.2.2": {
         added: [
           "Folder picker for new projects",

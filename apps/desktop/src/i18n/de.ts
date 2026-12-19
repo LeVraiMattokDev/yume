@@ -393,6 +393,16 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.2.3": {
+        added: [
+          "Nutzung pro Modell, mit geschätzten API-Kosten",
+          "Werkzeugleiste: Dateien, Browser und Änderungen nebeneinander",
+          "Dateivorschau mit Syntaxfarben",
+          "Eingebauter Browser für lokale Seiten und das Web",
+          "Größere, klarere Schrift",
+        ],
+        fixed: ["Update-Prüfung zeigt den echten Fehler und lässt sich wiederholen", "Updates laden direkt die Dateien des Release"],
+      },
       "0.2.2": {
         added: [
           "Ordnerauswahl für neue Projekte",

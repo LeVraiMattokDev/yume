@@ -393,6 +393,16 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.2.3": {
+        added: [
+          "Uso por modelo, con un coste API estimado",
+          "Panel de herramientas: archivos, navegador y cambios lado a lado",
+          "Vista previa de archivos con colores de sintaxis",
+          "Navegador integrado para páginas locales y la web",
+          "Texto más grande y legible",
+        ],
+        fixed: ["La comprobación de actualizaciones muestra el error real y puedes reintentarla", "Las actualizaciones se descargan desde los archivos de la versión"],
+      },
       "0.2.2": {
         added: [
           "Selector de carpeta para proyectos nuevos",
