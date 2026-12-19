@@ -4,9 +4,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addressAllowed, frameRefusal, MAX_REDIRECTS, probePage } from "../src/browser.ts";
-import { isBinary, listFolder, locate, MAX_TEXT_BYTES, readPreview } from "../src/files.ts";
+import { HANDLE_DIRS, isBinary, listFolder, locate, MAX_TEXT_BYTES, readPreview } from "../src/files.ts";
 
 describe("files of a thread's folder", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-files-"));
@@ -150,41 +150,87 @@ describe("links that loop and files that are not files", () => {
   });
 });
 
-describe("a path swapped while it is read", () => {
+/**
+ * Each system reads a folder its own way (see readFolder). Linux has all three, since /dev/fd
+ * leads to /proc/self/fd there: the macOS and Windows ways run here too.
+ */
+const WAYS = [
+  { way: "through the open handle, entries too (Linux)", dirs: ["/proc/self/fd"], pinned: true },
+  { way: "names through a copy of the handle (macOS)", dirs: ["/dev/fd"], pinned: true },
+  { way: "by path, every step checked before and after (Windows)", dirs: [], pinned: false },
+];
+const linux = process.platform === "linux";
+const useWay = (dirs: string[]) => HANDLE_DIRS.splice(0, HANDLE_DIRS.length, ...dirs);
+const tick = () => new Promise((r) => setImmediate(r));
+
+describe.each(WAYS)("a folder read $way", ({ dirs, pinned }) => {
+  const saved = [...HANDLE_DIRS];
   const dir = mkdtempSync(join(tmpdir(), "yume-swap-"));
   const root = join(dir, "project");
+  const docs = join(root, "docs");
+  const swapIn = () => {
+    renameSync(docs, join(root, "docs-real"));
+    symlinkSync(join(dir, "elsewhere"), docs);
+  };
+  const swapBack = () => {
+    rmSync(docs);
+    renameSync(join(root, "docs-real"), docs);
+  };
 
   beforeAll(() => {
-    mkdirSync(join(root, "docs"), { recursive: true });
-    writeFileSync(join(root, "docs", "plan.md"), "the plan\n");
+    mkdirSync(join(docs, "deeper"), { recursive: true });
+    writeFileSync(join(docs, "plan.md"), "the plan\n");
+    symlinkSync("..", join(docs, "deeper", "up"));
+    if (process.platform !== "win32") execFileSync("mkfifo", [join(docs, "pipe")]);
     mkdirSync(join(dir, "elsewhere"));
     writeFileSync(join(dir, "elsewhere", "plan.md"), "a secret\n");
     writeFileSync(join(dir, "elsewhere", "keys.txt"), "more secrets\n");
   });
+  afterEach(() => useWay(saved));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it.skipIf(process.platform === "win32")("never reads a file a link leads to once the path was checked", async () => {
-    // The folder turns into a link to the outside right after each check: every read must refuse.
+  it.skipIf(!linux)("lists what the other ways list", async () => {
+    const usual = [await listFolder(root, "docs"), await listFolder(root, "docs/deeper")];
+    useWay(dirs);
+    expect([await listFolder(root, "docs"), await listFolder(root, "docs/deeper")]).toEqual(usual);
+    expect(usual[0]!.entries.map((e) => `${e.kind}:${e.name}`)).toEqual(["dir:deeper", "special:pipe", "file:plan.md"]);
+    expect(usual[1]!.entries).toEqual([{ name: "up", path: "docs/deeper/up", kind: "loop" }]);
+  });
+
+  it.skipIf(!linux)("never lists a folder that a link replaced for good", async () => {
+    useWay(dirs);
+    // The swap lands at a different step of each listing: before, during or after the read.
+    for (let i = 0; i < 80; i++) {
+      const listing = listFolder(root, "docs").catch((err: { code?: string }) => err);
+      for (let n = 0; n < i % 16; n++) await tick();
+      swapIn();
+      const result = await listing;
+      if ("entries" in result) expect(result.entries.map((e) => e.name)).not.toContain("keys.txt");
+      swapBack();
+    }
+  });
+
+  // Reading by path cannot see a swap undone before the read ends: only the handle ways are held to it.
+  it.skipIf(!linux || !pinned)("never reads another folder, even through a swap undone right away", async () => {
+    useWay(dirs);
     let stop = false;
     const swapper = (async () => {
       while (!stop) {
         try {
-          renameSync(join(root, "docs"), join(root, "docs-real"));
-          symlinkSync(join(dir, "elsewhere"), join(root, "docs"));
-          await new Promise((r) => setImmediate(r));
-          rmSync(join(root, "docs"));
-          renameSync(join(root, "docs-real"), join(root, "docs"));
+          swapIn();
+          await tick();
+          swapBack();
         } catch {
           /* the other side is mid-read */
         }
-        await new Promise((r) => setImmediate(r));
+        await tick();
       }
     })();
     for (let i = 0; i < 200; i++) {
       const preview = await readPreview(root, "docs/plan.md").catch((err: { code?: string }) => err);
       if ("content" in preview) expect(preview.content).toBe("the plan\n");
       const listing = await listFolder(root, "docs").catch((err: { code?: string }) => err);
-      if ("entries" in listing) expect(listing.entries.map((e) => e.name)).toEqual(["plan.md"]);
+      if ("entries" in listing) expect(listing.entries.map((e) => e.name)).not.toContain("keys.txt");
     }
     stop = true;
     await swapper;

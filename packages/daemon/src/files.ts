@@ -1,5 +1,5 @@
 import { type BigIntStats, constants, type Dirent, existsSync } from "node:fs";
-import { type FileHandle, lstat, open, readdir, readlink, realpath, stat } from "node:fs/promises";
+import { type FileHandle, lstat, open, opendir, readlink, realpath, stat } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { FileEntry, FileListing, FilePreview } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
@@ -36,6 +36,15 @@ const O_NONBLOCK = constants.O_NONBLOCK ?? 0;
 const O_DIRECTORY = constants.O_DIRECTORY ?? 0;
 /** Linux names each open file under /proc: a folder read through it is the one opened, whatever its path became. */
 const PROC_FD = process.platform === "linux" && existsSync("/proc/self/fd");
+/**
+ * Where an open folder can be read by its handle rather than by its path: Linux /proc/self/fd
+ * (its entries can be looked up there too), macOS /dev/fd (opening /dev/fd/N copies the handle).
+ * Each use is checked: the path must lead to the very folder the handle holds. Tests change the
+ * list to try every way on one system.
+ */
+export const HANDLE_DIRS: string[] = PROC_FD ? ["/proc/self/fd"] : process.platform === "darwin" ? ["/dev/fd"] : [];
+/** Whether opendir works through each of HANDLE_DIRS on this system, once tried. */
+const usable = new Map<string, boolean>();
 
 const outside = () => new RpcError("bad_request", "Path outside the project");
 const notRegular = () => new RpcError("bad_request", "Not a regular file");
@@ -109,25 +118,37 @@ export async function listFolder(root: string, rel: string): Promise<FileListing
   return retry(async () => {
     const at = await locate(root, rel);
     if (!(await stat(at.real).catch(changed)).isDirectory()) throw new RpcError("bad_request", "Not a folder");
+    const before = await steps(at);
     // Folders on the way, by identity too: a bind mount can nest a folder in itself without any link.
-    const ids = new Set<string>();
-    for (const dir of at.chain) {
-      const st = await stat(dir, { bigint: true });
-      if (st.ino) ids.add(identity(st));
-    }
-    return withFolder(at.base, at.real, async (dir) => {
-      const all = (await readdir(dir, { withFileTypes: true })).filter((d) => !HIDDEN.has(d.name));
-      const picked = all.slice(0, MAX_ENTRIES);
-      const entries = await Promise.all(picked.map((d) => describe(at, ids, dir, d)));
-      return { path: at.path, entries: entries.sort(compare), truncated: all.length > picked.length };
+    const ids = new Set(before.filter((st) => st.ino !== 0n).map(identity));
+    return readFolder(at, before, async (dir, entry) => {
+      const { dirents, more } = await names(dir);
+      const entries = await Promise.all(dirents.map((d) => describe(at, ids, d.name, entry(d.name))));
+      return { path: at.path, entries: entries.sort(compare), truncated: more };
     });
   });
 }
 
-async function describe(at: Located, ids: Set<string>, dir: string, d: Dirent): Promise<FileEntry> {
-  const name = d.name;
+/** The folder's names but Git's, at most MAX_ENTRIES of them, and whether there are more. */
+async function names(dir: string): Promise<{ dirents: Dirent[]; more: boolean }> {
+  const dirents: Dirent[] = [];
+  let folder;
+  try {
+    folder = await opendir(dir);
+  } catch (err) {
+    throw openError(err);
+  }
+  // Leaving the loop closes the folder.
+  for await (const d of folder) {
+    if (HIDDEN.has(d.name)) continue;
+    if (dirents.length === MAX_ENTRIES) return { dirents, more: true };
+    dirents.push(d);
+  }
+  return { dirents, more: false };
+}
+
+async function describe(at: Located, ids: Set<string>, name: string, full: string): Promise<FileEntry> {
   const path = at.path ? `${at.path}/${name}` : name;
-  const full = resolve(dir, name);
   try {
     let real = resolve(at.real, name);
     let st = await lstat(full, { bigint: true });
@@ -207,29 +228,88 @@ async function withFile<T>(base: string, real: string, use: (handle: FileHandle,
 }
 
 /**
- * Reads the folder `real`. On Linux through its open handle (/proc/self/fd), so a folder swapped
- * for a link after the check is never the one read. Elsewhere the folder's identity is compared
- * before and after reading.
+ * Reads the folder `at.real` so that a link swapped into its path never makes another folder
+ * the one read. The folder is opened (without following a last link) and checked first, then:
+ * - Linux: names and entries are read through the handle (/proc/self/fd/N);
+ * - macOS: names through /dev/fd/N, a copy of the handle; kinds and sizes by path, then every
+ *   step of the path is checked again;
+ * - elsewhere (Windows): by path, with every step checked (a folder, not a link, same device and
+ *   inode) before and after reading. That catches a swap still in place when the read ends, not
+ *   one undone during it: Node offers no way there to read a folder from a handle.
  */
-async function withFolder<T>(base: string, real: string, read: (dir: string) => Promise<T>): Promise<T> {
-  if (PROC_FD) {
-    let handle: FileHandle;
+async function readFolder<T>(at: Located, before: BigIntStats[], read: (dir: string, entry: (name: string) => string) => Promise<T>): Promise<T> {
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(at.real, constants.O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  } catch (err) {
+    // Windows may not open a folder at all: it is then read by path only.
+    if (process.platform !== "win32") throw openError(err);
+  }
+  try {
+    if (handle && !(await opened(handle, at.base, at.real)).isDirectory()) throw new Changed();
+    const via = handle ? await byHandle(handle, at.real) : null;
+    if (via?.entries) return await read(via.dir, (name) => `${via.dir}/${name}`);
+    const result = await read(via?.dir ?? at.real, (name) => resolve(at.real, name));
+    await steady(at, before);
+    if (handle) await opened(handle, at.base, at.real);
+    return result;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** A path that names the open folder itself (checked to be it), or null when the system has none. */
+async function byHandle(handle: FileHandle, real: string): Promise<{ dir: string; entries: boolean } | null> {
+  const held = await handle.stat({ bigint: true });
+  for (const prefix of HANDLE_DIRS) {
+    if (!(await works(prefix, real))) continue;
+    const dir = `${prefix}/${handle.fd}`;
     try {
-      handle = await open(real, constants.O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    } catch (err) {
-      throw openError(err);
-    }
-    try {
-      if (!(await opened(handle, base, real)).isDirectory()) throw new Changed();
-      return await read(`/proc/self/fd/${handle.fd}`);
-    } finally {
-      await handle.close();
+      const st = await stat(dir, { bigint: true });
+      if (st.dev === held.dev && st.ino === held.ino) return { dir, entries: prefix === "/proc/self/fd" };
+    } catch {
+      /* not offered here */
     }
   }
-  const before = await stat(real, { bigint: true });
-  const result = await read(real);
-  await same(base, real, before);
-  return result;
+  return null;
+}
+
+/** Whether a folder opens through `prefix`, tried once on a handle of its own (opening it again shares the read position). */
+async function works(prefix: string, real: string): Promise<boolean> {
+  const known = usable.get(prefix);
+  if (known !== undefined) return known;
+  let ok = false;
+  const probe = await open(real, constants.O_RDONLY | O_DIRECTORY).catch(() => null);
+  if (probe) {
+    try {
+      await (await opendir(`${prefix}/${probe.fd}`)).close();
+      ok = true;
+    } catch {
+      ok = false;
+    } finally {
+      await probe.close();
+    }
+    usable.set(prefix, ok);
+  }
+  return ok;
+}
+
+/** Every step of the path, root included, as it is now: each one a folder, none a link. */
+async function steps(at: Located): Promise<BigIntStats[]> {
+  return Promise.all(
+    at.chain.map(async (dir) => {
+      const st = await lstat(dir, { bigint: true }).catch(changed);
+      if (st.isSymbolicLink() || !st.isDirectory()) throw new Changed();
+      return st;
+    }),
+  );
+}
+
+/** No step of the path changed since `before`, and the folder still resolves to itself. */
+async function steady(at: Located, before: BigIntStats[]): Promise<void> {
+  const now = await steps(at);
+  if (now.some((st, i) => identity(st) !== identity(before[i]!))) throw new Changed();
+  if ((await realpath(at.real).catch(changed)) !== at.real) throw new Changed();
 }
 
 /** The handle's file, checked against the path it was opened from. */
