@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 
-/** Icônes au trait arrondi, épaisseur 1.75, dessinées pour 20px. */
+/** Rounded stroke icons, 1.75 weight, drawn for 20px. */
 function Icon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg

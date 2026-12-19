@@ -13,7 +13,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 function readFile(file: File): Promise<OutgoingAttachment> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Lecture impossible"));
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
     reader.onload = () => {
       const url = String(reader.result);
       resolve({
@@ -28,12 +28,12 @@ function readFile(file: File): Promise<OutgoingAttachment> {
   });
 }
 
-/** Zone de saisie flottante : un nuage posé sur le papier (ou sur le ciel à l'accueil). */
+/** Floating composer: a cloud resting on the paper (or on the sky on the home screen). */
 export function Composer({
   selection,
   mode,
   running,
-  placeholder = "Décris ce que tu veux faire",
+  placeholder = "Ask anything",
   pickerOpen,
   autoFocus,
   workspace,
@@ -44,7 +44,7 @@ export function Composer({
   placeholder?: string;
   pickerOpen?: boolean;
   autoFocus?: boolean;
-  /** Choix racine / worktree, proposé seulement pour un nouveau thread. */
+  /** Root / worktree choice, only offered for a new thread. */
   workspace?: Draft["workspace"];
 }) {
   const providers = useApp((s) => s.providers);
@@ -64,7 +64,7 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
   }, [text]);
 
-  // Aperçus libérés quand le composer disparaît (les fichiers retirés le sont tout de suite).
+  // Previews are released when the composer unmounts (removed files are released right away).
   const filesRef = useRef(files);
   filesRef.current = files;
   useEffect(() => () => filesRef.current.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl)), []);
@@ -74,11 +74,11 @@ export function Composer({
     if (!incoming.length) return;
     const tooBig = incoming.find((f) => f.size > MAX_BYTES);
     if (tooBig) {
-      setError(`« ${tooBig.name} » dépasse 10 Mo.`);
+      setError(`${tooBig.name} is over 10 MB`);
       return;
     }
     if (files.length + incoming.length > MAX_FILES) {
-      setError(`${MAX_FILES} pièces jointes au maximum.`);
+      setError(`${MAX_FILES} files max`);
       return;
     }
     try {
@@ -90,7 +90,7 @@ export function Composer({
     }
   }
 
-  /** Pendant un tour : « auto » met le message en file, « steer » redirige le tour. */
+  /** During a turn: "auto" queues the message, "steer" restarts the turn with it. */
   async function submit(delivery: "auto" | "steer" = "auto") {
     const value = text.trim();
     if ((!value && !files.length) || !connected || sending) return;
@@ -155,11 +155,11 @@ export function Composer({
     >
       {dragging && (
         <div className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded-[calc(var(--radius-bubble)-4px)] border-2 border-dashed border-sky/50 bg-cloud-warm/90 text-sm font-medium text-sky-ink">
-          Dépose tes fichiers ici
+          Drop files
         </div>
       )}
       {files.length > 0 && (
-        <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Pièces jointes">
+        <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Attachments">
           {files.map((f, i) => (
             <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-[var(--radius-chip)] bg-cloud-line/80 py-1 pr-7 pl-1 text-xs text-ink">
               {f.previewUrl ? (
@@ -207,8 +207,8 @@ export function Composer({
           type="button"
           onClick={() => picker.current?.click()}
           className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-chip)] text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
-          aria-label="Joindre des fichiers"
-          title="Joindre des fichiers ou des images (glisser-déposer et coller aussi)"
+          aria-label="Attach files"
+          title="Attach"
         >
           <IconPaperclip width={18} height={18} />
         </button>
@@ -229,16 +229,16 @@ export function Composer({
               type="button"
               onClick={() => void submit("steer")}
               className="h-8 shrink-0 rounded-[var(--radius-chip)] px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
-              title="Arrêter ce tour et repartir avec ce message (Ctrl+Entrée)"
+              title="Steer (Ctrl+Enter)"
             >
-              Rediriger
+              Steer
             </button>
             <button
               type="button"
               onClick={() => void submit("auto")}
               className="grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-              aria-label="Mettre en file"
-              title="Mettre en file : partira après ce tour (Entrée)"
+              aria-label="Queue"
+              title="Queue (Enter)"
             >
               <IconSend />
             </button>
@@ -249,8 +249,8 @@ export function Composer({
             type="button"
             onClick={() => void interrupt()}
             className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-            aria-label="Arrêter"
-            title="Arrêter (Échap)"
+            aria-label="Stop"
+            title="Stop (Esc)"
           >
             <IconStop />
           </button>
@@ -263,8 +263,8 @@ export function Composer({
               "grid size-9 shrink-0 place-items-center rounded-full transition-all",
               canSend ? "bg-sky text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px" : "bg-cloud-line text-ink-mute",
             )}
-            aria-label="Envoyer"
-            title="Envoyer (Entrée, Maj+Entrée pour aller à la ligne)"
+            aria-label="Send"
+            title="Send (Enter)"
           >
             <IconSend />
           </button>
@@ -274,14 +274,14 @@ export function Composer({
   );
 }
 
-/** Où travaillera le nouveau thread : à la racine du projet, ou dans un worktree git isolé. */
+/** Where the new thread works: in the project folder, or in an isolated git worktree. */
 function WorkspaceToggle({ value, onChange }: { value: Draft["workspace"]; onChange: (v: Draft["workspace"]) => void }) {
   const options = [
-    { id: "root" as const, label: "Projet", title: "Travailler directement dans le dossier du projet", Icon: IconFolder },
-    { id: "worktree" as const, label: "Worktree", title: "Isoler le thread dans un worktree git, sur sa propre branche", Icon: IconBranch },
+    { id: "root" as const, label: "Local", title: "Project folder", Icon: IconFolder },
+    { id: "worktree" as const, label: "Worktree", title: "Isolated branch", Icon: IconBranch },
   ];
   return (
-    <div role="radiogroup" aria-label="Espace de travail" className="ml-1 flex shrink-0 rounded-[var(--radius-chip)] bg-cloud-line/70 p-0.5">
+    <div role="radiogroup" aria-label="Workspace" className="ml-1 flex shrink-0 rounded-[var(--radius-chip)] bg-cloud-line/70 p-0.5">
       {options.map(({ id, label, title, Icon }) => (
         <button
           key={id}

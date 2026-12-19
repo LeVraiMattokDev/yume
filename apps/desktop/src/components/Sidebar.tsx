@@ -24,7 +24,7 @@ import { ProjectForm } from "./ProjectForm.tsx";
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-/** Arbre des threads d'un projet : les sous-threads (lancés par un agent) sous leur parent. */
+/** Thread tree of a project: sub-threads (started by an agent) under their parent. */
 function treeOf(list: Thread[]): { thread: Thread; depth: number }[] {
   const ids = new Set(list.map((t) => t.id));
   const children = new Map<string, Thread[]>();
@@ -38,7 +38,7 @@ function treeOf(list: Thread[]): { thread: Thread; depth: number }[] {
   return out;
 }
 
-/** Barre latérale posée directement sur le ciel : texte blanc, aucune carte. */
+/** Sidebar painted directly on the sky: white text, no card. */
 export function Sidebar() {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
@@ -93,7 +93,7 @@ export function Sidebar() {
           className="flex w-full items-center gap-2 rounded-[var(--radius-control)] bg-cloud px-3.5 py-2.5 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] transition-transform duration-150 hover:-translate-y-px active:translate-y-0 disabled:opacity-60"
         >
           <IconPlus className="text-sky-ink" />
-          Nouveau thread
+          New thread
           <kbd className="ml-auto font-sans text-2xs font-normal text-ink-mute">Ctrl N</kbd>
         </button>
         <label className="flex items-center gap-2 rounded-[var(--radius-chip)] bg-white/10 px-2.5 py-1.5 text-sm text-white/80 ring-white/30 focus-within:bg-white/14 focus-within:ring-1">
@@ -103,12 +103,12 @@ export function Sidebar() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && (setSearch(""), e.currentTarget.blur())}
-            placeholder="Rechercher un thread"
-            aria-label="Rechercher un thread"
+            placeholder="Search"
+            aria-label="Search threads"
             className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/55 focus-visible:outline-none"
           />
           {search ? (
-            <button type="button" onClick={() => setSearch("")} className="rounded p-0.5 text-white/60 hover:text-white" aria-label="Effacer la recherche">
+            <button type="button" onClick={() => setSearch("")} className="rounded p-0.5 text-white/60 hover:text-white" aria-label="Clear search">
               <IconClose width={14} height={14} />
             </button>
           ) : (
@@ -117,15 +117,15 @@ export function Sidebar() {
         </label>
       </div>
 
-      <nav className="yume-scroll-sky mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Projets et threads">
+      <nav className="yume-scroll-sky mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Projects and threads">
         <div className="mb-1.5 flex items-center justify-between px-2">
-          <h2 className="text-xs font-medium text-white/60">Projets</h2>
+          <h2 className="text-xs font-medium text-white/60">Projects</h2>
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
             className="rounded-md p-0.5 text-white/60 hover:bg-white/10 hover:text-white"
-            aria-label="Ajouter un projet"
-            title="Ajouter un projet"
+            aria-label="Add project"
+            title="Add project"
           >
             <IconPlus width={16} height={16} />
           </button>
@@ -159,7 +159,7 @@ export function Sidebar() {
                 </button>
                 {expanded && (
                   <ul className="mt-0.5 mb-2 ml-[15px] space-y-px border-l border-white/15 pl-2">
-                    {list.length === 0 && <li className="px-2 py-1.5 text-sm text-white/50">Aucun thread pour l'instant</li>}
+                    {list.length === 0 && <li className="px-2 py-1.5 text-sm text-white/50">No threads</li>}
                     {treeOf(list).map(({ thread, depth }) => (
                       <li key={thread.id} style={depth ? { paddingLeft: Math.min(depth, 3) * 12 } : undefined}>
                         <ThreadRow thread={thread} active={thread.id === activeThreadId} child={depth > 0} />
@@ -171,7 +171,7 @@ export function Sidebar() {
             );
           })}
         </ul>
-        {query && byProject.size === 0 && <p className="px-2 py-2 text-sm text-white/60">Aucun thread ne correspond.</p>}
+        {query && byProject.size === 0 && <p className="px-2 py-2 text-sm text-white/60">No match</p>}
         {archivedCount > 0 && (
           <button
             type="button"
@@ -179,7 +179,7 @@ export function Sidebar() {
             className="mt-3 flex items-center gap-2 rounded-[var(--radius-chip)] px-2 py-1 text-xs text-white/55 hover:bg-white/8 hover:text-white"
           >
             <IconArchive width={14} height={14} />
-            {showArchived ? "Masquer les threads clôturés" : `Afficher les threads clôturés (${archivedCount})`}
+            {showArchived ? "Hide archived" : `Archived (${archivedCount})`}
           </button>
         )}
       </nav>
@@ -188,10 +188,10 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => {
-            if (confirm("Oublier cette connexion et revenir à l'écran de connexion ?")) forgetConnection();
+            if (confirm("Disconnect from this daemon?")) forgetConnection();
           }}
           className="flex min-w-0 items-center gap-2 rounded-full bg-cloud/95 py-1 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] hover:text-ink"
-          title="Changer de daemon"
+          title="Switch daemon"
         >
           <span
             className={cx(
@@ -201,20 +201,20 @@ export function Sidebar() {
           />
           <span className="truncate">
             {connection.state === "open"
-              ? `${connection.daemon.mode === "remote" ? "Distant" : "Local"}, ${connection.daemon.hostname}`
+              ? `${connection.daemon.mode === "remote" ? "Remote" : "Local"}, ${connection.daemon.hostname}`
               : connection.state === "connecting"
-                ? "Connexion au daemon…"
+                ? "Connecting…"
                 : connection.state === "closed"
                   ? connection.reason
-                  : "Hors ligne"}
+                  : "Offline"}
           </span>
         </button>
         <button
           type="button"
           onClick={() => openMcp()}
           className="relative ml-auto grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
-          aria-label="Serveurs MCP"
-          title="Serveurs MCP"
+          aria-label="MCP servers"
+          title="MCP"
         >
           <IconPlug width={18} height={18} />
           {mcpCount > 0 && (
@@ -255,7 +255,7 @@ function ThreadRow({ thread, active, child }: { thread: Thread; active: boolean;
             setEditing(false);
           }
         }}
-        aria-label="Nouveau titre"
+        aria-label="Thread title"
         className="w-full rounded-[var(--radius-chip)] bg-white/90 px-2 py-1.5 text-sm text-ink outline-none"
       />
     );
@@ -282,9 +282,9 @@ function ThreadRow({ thread, active, child }: { thread: Thread; active: boolean;
           {thread.status === "running" ? (
             <StreamingMark />
           ) : thread.status === "error" ? (
-            <span className="block size-1.5 rounded-full bg-ember" aria-label="Erreur" />
+            <span className="block size-1.5 rounded-full bg-ember" aria-label="Error" />
           ) : archived ? (
-            <IconArchive width={13} height={13} className="opacity-70" aria-label="Clôturé" />
+            <IconArchive width={13} height={13} className="opacity-70" aria-label="Archived" />
           ) : (
             <span className="text-2xs text-white/45">{relativeTime(thread.updatedAt)}</span>
           )}
@@ -294,36 +294,36 @@ function ThreadRow({ thread, active, child }: { thread: Thread; active: boolean;
         ref={more}
         type="button"
         onClick={() => setMenu((v) => !v)}
-        aria-label={`Actions pour ${thread.title}`}
+        aria-label={`Actions for ${thread.title}`}
         aria-haspopup="menu"
         aria-expanded={menu}
         className={cx("mr-1 hidden shrink-0 rounded-md p-0.5 text-white/70 hover:bg-white/15 hover:text-white group-focus-within:block group-hover:block", menu && "block")}
       >
         <IconMore width={16} height={16} />
       </button>
-      <Popover anchor={more} open={menu} onClose={() => setMenu(false)} width={250} prefer="down" label="Actions du thread">
+      <Popover anchor={more} open={menu} onClose={() => setMenu(false)} width={220} prefer="down" label="Thread actions">
         <div className="p-1.5 text-sm" role="menu">
           <MenuItem icon={<IconPencil width={16} height={16} />} onClick={() => (setMenu(false), setEditing(true))}>
-            Renommer
+            Rename
           </MenuItem>
           {archived ? (
             <MenuItem icon={<IconArchive width={16} height={16} />} onClick={() => (setMenu(false), void reopenThread(thread.id))}>
-              Rouvrir
+              Reopen
             </MenuItem>
           ) : (
             <>
               <MenuItem icon={<IconArchive width={16} height={16} />} onClick={() => (setMenu(false), void settleThread(thread.id, false))}>
-                Clôturer
+                Archive
               </MenuItem>
               {thread.worktree && (
                 <MenuItem
                   icon={<IconBranch width={16} height={16} />}
                   onClick={() => {
                     setMenu(false);
-                    if (confirm(`Clôturer et supprimer le worktree ? La branche ${thread.worktree?.branch} est conservée.`)) void settleThread(thread.id, true);
+                    if (confirm(`Archive and remove the worktree? Branch ${thread.worktree?.branch} is kept.`)) void settleThread(thread.id, true);
                   }}
                 >
-                  Clôturer et retirer le worktree
+                  Archive + worktree
                 </MenuItem>
               )}
             </>
@@ -334,10 +334,10 @@ function ThreadRow({ thread, active, child }: { thread: Thread; active: boolean;
             icon={<IconTrash width={16} height={16} />}
             onClick={() => {
               setMenu(false);
-              if (confirm(`Supprimer « ${thread.title} » et son historique ?`)) void deleteThread(thread.id);
+              if (confirm(`Delete "${thread.title}"?`)) void deleteThread(thread.id);
             }}
           >
-            Supprimer
+            Delete
           </MenuItem>
         </div>
       </Popover>

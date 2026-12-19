@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import { createProject } from "../state/store.ts";
 
-/** Déclare un dossier de travail (chemin côté machine du daemon, locale ou VPS). */
+/** Registers a working folder (path on the daemon machine, local or remote). */
 export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"; onDone?: () => void }) {
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
@@ -15,7 +15,7 @@ export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"
     setBusy(true);
     setError(null);
     try {
-      const finalName = name.trim() || path.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Projet";
+      const finalName = name.trim() || path.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Project";
       await createProject(finalName, path.trim());
       onDone?.();
     } catch (err) {
@@ -36,14 +36,14 @@ export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"
     <form onSubmit={submit} className="space-y-2">
       <input
         className={field}
-        placeholder="Dossier, ex. C:\dev\yume ou /srv/yume"
+        placeholder="~/projects/app"
         value={path}
         onChange={(e) => setPath(e.target.value)}
         autoFocus
         spellCheck={false}
-        aria-label="Chemin du dossier"
+        aria-label="Folder path"
       />
-      <input className={field} placeholder="Nom (facultatif)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nom du projet" />
+      <input className={field} placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Project name" />
       {error && <p className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember")}>{error}</p>}
       <div className="flex gap-2">
         <button
@@ -54,11 +54,11 @@ export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"
             tone === "sky" ? "bg-cloud text-ink shadow-[var(--shadow-ink-sm)]" : "bg-sky text-white shadow-[var(--shadow-ink-sm)]",
           )}
         >
-          Ajouter le projet
+          Add
         </button>
         {onDone && (
           <button type="button" onClick={onDone} className={cx("px-2 text-sm", tone === "sky" ? "text-white/70 hover:text-white" : "text-ink-mute hover:text-ink")}>
-            Annuler
+            Cancel
           </button>
         )}
       </div>

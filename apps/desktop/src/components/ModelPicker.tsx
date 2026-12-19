@@ -8,28 +8,21 @@ import { Popover } from "./Popover.tsx";
 export function modelLabel(providers: ProviderInfo[], sel: Selection) {
   const p = providers.find((x) => x.id === sel.providerId);
   const m = p?.models.find((x) => x.id === (sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
-  return { provider: p?.label ?? sel.providerId, model: m?.label ?? "Par défaut" };
+  return { provider: p?.label ?? sel.providerId, model: m?.label ?? "Default" };
 }
-
-const CAPABILITIES: [keyof ProviderInfo["capabilities"], string][] = [
-  ["resume", "Reprise"],
-  ["mcp", "MCP"],
-  ["interactiveApproval", "Approbations"],
-  ["images", "Images"],
-];
 
 function statusText(p: ProviderInfo) {
   if (p.availability.state === "ready") {
-    // « codex-cli 0.179.0 », « 2.1.353 (Claude Code) » : on garde le numéro de version.
+    // "codex-cli 0.179.0", "2.1.353 (Claude Code)": keep the version number.
     const version = p.availability.version?.split(/\s+/).find((w) => /\d/.test(w));
-    return version ?? p.availability.version ?? "Prêt";
+    return version ?? p.availability.version ?? "Ready";
   }
-  return p.availability.state === "planned" ? "Bientôt" : "Non installé";
+  return p.availability.state === "planned" ? "Soon" : "Not installed";
 }
 
 /**
- * Sélecteur agent + modèle, en deux colonnes : les agents à gauche, les modèles (ou la marche à suivre
- * pour installer l'agent) à droite. Rendu au-dessus de tout via un popover, placé selon la place libre.
+ * Agent + model picker in two columns: agents on the left, models (or the install command)
+ * on the right. Rendered above everything in a popover, placed where there is room.
  */
 export function ModelPicker({
   providers,
@@ -44,7 +37,7 @@ export function ModelPicker({
   onChange: (sel: Selection) => void;
   disabled?: boolean;
   defaultOpen?: boolean;
-  /** Sens d'ouverture préféré : vers le bas à l'accueil (place libre sous la zone de saisie). */
+  /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -73,8 +66,8 @@ export function ModelPicker({
         <IconChevron width={16} height={16} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
       </button>
 
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={560} prefer={prefer} label="Agent et modèle">
-        <div className="grid min-h-0 flex-1 grid-cols-[200px_minmax(0,1fr)]">
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={480} prefer={prefer} label="Agent and model">
+        <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
           <ul className="yume-scroll min-h-0 overflow-y-auto border-r border-cloud-line bg-cloud p-1.5" role="listbox" aria-label="Agents">
             {providers.map((p) => {
               const active = p.id === shown?.id;
@@ -107,21 +100,8 @@ export function ModelPicker({
 
           {shown && (
             <div className="flex min-h-0 flex-col">
-              <div className="flex flex-wrap gap-1 border-b border-cloud-line px-3 py-2.5">
-                {CAPABILITIES.map(([key, text]) => (
-                  <span
-                    key={key}
-                    className={cx(
-                      "rounded-full px-2 py-0.5 text-2xs",
-                      shown.capabilities?.[key] ? "bg-sky/10 text-sky-ink" : "bg-cloud-line text-ink-mute line-through decoration-ink-mute/50",
-                    )}
-                  >
-                    {text}
-                  </span>
-                ))}
-              </div>
               {shown.availability.state === "ready" ? (
-                <div className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={`Modèles ${shown.label}`}>
+                <div className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={`${shown.label} models`}>
                   {shown.models.map((m) => {
                     const checked = value.providerId === shown.id && (value.model ?? "") === m.id;
                     return (
@@ -164,10 +144,7 @@ function InstallHint({ provider }: { provider: ProviderInfo }) {
   const hint = provider.availability.state === "missing" ? provider.availability.installHint : undefined;
   return (
     <div className="space-y-3 p-4 text-sm">
-      <p className="text-ink">
-        {provider.label} n'est pas installé sur la machine du daemon.
-        {provider.availability.state === "missing" && <span className="mt-1 block text-xs text-ink-mute">{provider.availability.reason}</span>}
-      </p>
+      <p className="font-medium text-ink">Not installed</p>
       {hint && (
         <div className="flex items-start gap-2 rounded-[var(--radius-chip)] bg-night px-3 py-2.5 font-mono text-xs leading-relaxed text-night-ink">
           <code className="min-w-0 flex-1 break-words">{hint}</code>
@@ -178,14 +155,13 @@ function InstallHint({ provider }: { provider: ProviderInfo }) {
               setTimeout(() => setCopied(false), 1500);
             }}
             className="shrink-0 rounded-md p-0.5 text-white/60 hover:text-white"
-            aria-label="Copier la commande"
-            title={copied ? "Copié" : "Copier"}
+            aria-label="Copy command"
+            title={copied ? "Copied" : "Copy"}
           >
             {copied ? <IconCheck width={15} height={15} /> : <IconCopy width={15} height={15} />}
           </button>
         </div>
       )}
-      <p className="text-xs text-ink-mute">Une fois installé, rouvre ce menu : Yume le détecte tout seul.</p>
     </div>
   );
 }

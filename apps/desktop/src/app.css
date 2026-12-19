@@ -38,7 +38,7 @@ body {
   background: rgb(127 147 196 / 0.35);
 }
 
-/* Défilement discret, couleur du papier */
+/* Quiet scrollbars, paper colored */
 .yume-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--color-cloud-shade) transparent;
@@ -48,7 +48,7 @@ body {
   scrollbar-color: rgb(255 255 255 / 0.25) transparent;
 }
 
-/* Texte de l'assistant (Markdown) */
+/* Assistant text (Markdown) */
 .yume-prose {
   color: var(--color-ink);
   font-size: var(--text-base);
@@ -106,7 +106,7 @@ body {
   border-radius: 6px;
   padding: 0.1em 0.38em;
 }
-/* Bloc de code : un morceau de ciel nocturne posé sur le papier */
+/* Code block: a piece of night sky resting on the paper */
 .yume-prose pre {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -138,7 +138,7 @@ body {
   border-top: 1px solid var(--color-cloud-line);
 }
 
-/* Curseur de streaming : une touche de lueur en fin de texte */
+/* Streaming caret: a touch of glow at the end of the text */
 .yume-caret-last > :last-child:not(ul, ol, pre)::after,
 .yume-caret-last > :is(ul, ol):last-child > li:last-child::after {
   content: "";
@@ -157,7 +157,7 @@ body {
   }
 }
 
-/* Entrée d'un message : seul mouvement non déclenché par un clic, court et sobre */
+/* Message entrance: the only motion not triggered by a click, short and plain */
 .yume-enter {
   animation: yume-enter 260ms var(--ease-drift) both;
 }
@@ -168,7 +168,7 @@ body {
   }
 }
 
-/* Popovers et fenêtres : apparition courte, sans rebond */
+/* Popovers and dialogs: short fade in, no bounce */
 .yume-pop {
   animation: yume-pop 160ms var(--ease-drift) both;
 }
@@ -179,7 +179,7 @@ body {
   }
 }
 
-/* Terminal intégré : xterm sur le ciel de nuit */
+/* Built-in terminal: xterm on the night sky */
 .yume-term .xterm {
   height: 100%;
 }
@@ -189,7 +189,7 @@ body {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
-/* La lune flotte : un seul mouvement lent, sur l'écran d'accueil uniquement */
+/* The moon floats: one slow motion, on the home screen only */
 .yume-float {
   animation: yume-float 7s ease-in-out infinite;
 }

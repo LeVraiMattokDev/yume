@@ -8,16 +8,16 @@ declare global {
   }
 }
 
-/** Dernière erreur de lancement automatique du daemon (app Tauri), affichée par l'écran de connexion. */
+/** Last automatic daemon launch error (Tauri app), shown by the connect screen. */
 export let lastLaunchError: string | null = null;
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 /**
- * Trouve le daemon à joindre, par ordre de priorité :
- * 1. Connexion enregistrée par l'utilisateur (daemon distant sur VPS, ou local personnalisé).
- * 2. App Tauri : le shell Rust réutilise le daemon local (~/.yume/daemon.json) ou le lance s'il ne répond pas.
- * 3. Dev navigateur : le serveur Vite sert ce même fichier.
+ * Finds the daemon to reach, in priority order:
+ * 1. Connection saved by the user (remote daemon, or custom local one).
+ * 2. Tauri app: the Rust shell reuses the local daemon (~/.yume/daemon.json) or starts it if it does not answer.
+ * 3. Browser dev: the Vite server serves that same file.
  */
 export async function resolveConnection(): Promise<ConnectionTarget | null> {
   const saved = loadSavedConnection();
@@ -29,7 +29,7 @@ export async function resolveConnection(): Promise<ConnectionTarget | null> {
       const info = await invoke<ConnectionTarget>("ensure_local_daemon");
       if (info?.url && info.token) return info;
     } catch (err) {
-      // Daemon introuvable ou injoignable : l'écran de connexion prend le relais (et affiche pourquoi).
+      // Daemon missing or unreachable: the connect screen takes over (and shows why).
       lastLaunchError = String(err);
     }
     return null;
@@ -42,7 +42,7 @@ export async function resolveConnection(): Promise<ConnectionTarget | null> {
       if (info.url && info.token) return { url: info.url, token: info.token };
     }
   } catch {
-    // pas de serveur de dev
+    // no dev server
   }
   return null;
 }
@@ -63,6 +63,6 @@ export function saveConnection(target: ConnectionTarget | null) {
     if (target) localStorage.setItem(STORAGE_KEY, JSON.stringify(target));
     else localStorage.removeItem(STORAGE_KEY);
   } catch {
-    // stockage indisponible : la connexion reste valable pour cette session
+    // storage unavailable: the connection stays valid for this session
   }
 }

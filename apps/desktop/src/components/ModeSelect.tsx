@@ -4,18 +4,13 @@ import type { ExecutionMode } from "@yume/protocol";
 import { IconCheck, IconShield } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 
-export const MODES: { id: ExecutionMode; label: string; short: string; hint: string }[] = [
-  {
-    id: "approval-required",
-    label: "Approbation requise",
-    short: "Approbation",
-    hint: "Chaque action sensible attend ton accord. Sans carte d'approbation, l'agent reste en lecture seule.",
-  },
-  { id: "auto-accept-edits", label: "Éditions acceptées", short: "Éditions", hint: "L'agent modifie les fichiers du dossier, le reste reste encadré." },
-  { id: "full-access", label: "Accès complet", short: "Accès complet", hint: "Commandes et fichiers sans rien demander. À réserver aux worktrees." },
+export const MODES: { id: ExecutionMode; label: string; hint: string }[] = [
+  { id: "approval-required", label: "Ask", hint: "Asks first" },
+  { id: "auto-accept-edits", label: "Auto-edit", hint: "Edits freely" },
+  { id: "full-access", label: "Full access", hint: "Never asks" },
 ];
 
-/** Puce du mode d'exécution, à côté du sélecteur d'agent. */
+/** Execution mode chip, next to the agent picker. */
 export function ModeSelect({
   value,
   onChange,
@@ -39,17 +34,17 @@ export function ModeSelect({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`Mode : ${current.label}`}
+        title={`Mode: ${current.label}`}
         className={cx(
           "flex shrink-0 items-center gap-1.5 rounded-[var(--radius-chip)] px-2 py-1.5 text-sm transition-colors hover:bg-cloud-line disabled:opacity-60",
           value === "full-access" ? "text-ember" : value === "approval-required" ? "text-sky-ink" : "text-ink-soft",
         )}
       >
         <IconShield width={16} height={16} />
-        <span className="hidden md:inline">{current.short}</span>
+        <span className="hidden md:inline">{current.label}</span>
       </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={340} prefer={prefer} label="Mode d'exécution">
-        <div className="p-1.5" role="listbox" aria-label="Mode d'exécution">
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={220} prefer={prefer} label="Mode">
+        <div className="p-1.5" role="listbox" aria-label="Mode">
           {MODES.map((m) => {
             const checked = m.id === value;
             return (
@@ -63,15 +58,13 @@ export function ModeSelect({
                   setOpen(false);
                 }}
                 className={cx(
-                  "flex w-full items-start gap-3 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
+                  "flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
                   checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                 )}
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{m.label}</span>
-                  <span className={cx("block text-xs leading-snug", checked ? "text-white/80" : "text-ink-mute")}>{m.hint}</span>
-                </span>
-                {checked && <IconCheck width={16} height={16} className="mt-0.5 shrink-0" />}
+                <span className="min-w-0 flex-1 text-sm font-medium">{m.label}</span>
+                <span className={cx("text-xs", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>
+                {checked && <IconCheck width={16} height={16} className="shrink-0" />}
               </button>
             );
           })}

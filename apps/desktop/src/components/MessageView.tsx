@@ -27,7 +27,7 @@ type ToolPart = Extract<MessagePart, { kind: "tool" }>;
 type AttachmentPart = Extract<MessagePart, { kind: "attachment" }>;
 type ApprovalPart = Extract<MessagePart, { kind: "approval" }>;
 
-/** Message utilisateur : un morceau de ciel posé sur le papier, pièces jointes comprises. */
+/** User message: a piece of sky resting on the paper, attachments included. */
 function UserMessage({ message }: { message: Message }) {
   const text = message.parts.map((p) => (p.kind === "text" ? p.text : "")).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
@@ -80,7 +80,7 @@ function str(input: unknown, ...keys: string[]) {
   return undefined;
 }
 
-/** Un appel d'outil : une ligne compacte, dépliable vers sa sortie, son diff ou ses paramètres. */
+/** A tool call: one compact row that expands to its output, diff or parameters. */
 function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   const category = part.category ?? "other";
   const Icon = CATEGORY_ICON[category];
@@ -108,7 +108,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
           <span className="text-leaf">+{stats.additions}</span> <span className="text-ember">−{stats.deletions}</span>
         </span>
       )}
-      {part.status === "running" && <StreamingMark className="ml-1" label="Outil en cours" />}
+      {part.status === "running" && <StreamingMark className="ml-1" label="Running" />}
       {hasBody && <IconChevron width={15} height={15} className={cx("ml-auto shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />}
     </>
   );
@@ -164,7 +164,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   );
 }
 
-/** Carte d'approbation : l'agent attend une réponse avant d'agir. */
+/** Approval card: the agent waits for an answer before acting. */
 function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: string; cwd?: string }) {
   const [busy, setBusy] = useState(false);
   const command = str(part.input, "command", "CommandLine");
@@ -188,18 +188,15 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
         pending ? "shadow-[var(--shadow-ink)] ring-glow/70" : "ring-cloud-shade",
       )}
       role={pending ? "alertdialog" : undefined}
-      aria-label={pending ? `Autoriser ${part.title}` : undefined}
+      aria-label={pending ? `Allow ${part.title}` : undefined}
     >
       <div className="flex items-start gap-3 px-4 pt-3.5 pb-3">
         <span className={cx("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", pending ? "bg-glow/30 text-ink" : "bg-cloud-line text-ink-soft")}>
           <IconShield width={16} height={16} />
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-ink">{pending ? "L'agent demande ton accord" : "Demande d'accord"}</p>
-          <p className="mt-0.5 truncate font-mono text-[0.78rem] text-ink-soft" title={part.title}>
-            {relativeTo(part.title, cwd)}
-          </p>
-        </div>
+        <p className="min-w-0 flex-1 truncate pt-1 font-mono text-[0.8rem] text-ink" title={part.title}>
+          {relativeTo(part.title, cwd)}
+        </p>
         {!pending && (
           <span
             className={cx(
@@ -207,7 +204,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
               part.status === "allowed" ? "bg-leaf/12 text-leaf" : part.status === "denied" ? "bg-ember/10 text-ember" : "bg-cloud-line text-ink-mute",
             )}
           >
-            {part.status === "allowed" ? "Autorisé" : part.status === "denied" ? "Refusé" : "Expiré"}
+            {part.status === "allowed" ? "Allowed" : part.status === "denied" ? "Denied" : "Expired"}
           </span>
         )}
       </div>
@@ -238,7 +235,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
             onClick={() => void decide("deny")}
             className="rounded-[var(--radius-chip)] px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           >
-            Refuser
+            Deny
           </button>
           <button
             type="button"
@@ -246,7 +243,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
             onClick={() => void decide("allow")}
             className="rounded-[var(--radius-chip)] bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
           >
-            Autoriser
+            Allow
           </button>
         </div>
       )}
@@ -256,7 +253,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
 
 type Group = { kind: "tools"; start: number; parts: ToolPart[] } | { kind: "single"; index: number; part: Exclude<MessagePart, ToolPart> };
 
-/** Les appels d'outils consécutifs forment un seul bloc d'activité. */
+/** Consecutive tool calls form a single activity block. */
 function groupParts(parts: MessagePart[]): Group[] {
   const groups: Group[] = [];
   parts.forEach((part, index) => {
@@ -296,7 +293,7 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
             return (
               <details key={i} className="group text-sm text-ink-mute">
                 <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-ink-soft [&::-webkit-details-marker]:hidden">
-                  Réflexion
+                  Thinking
                   <IconChevron width={14} height={14} className="transition-transform group-open:rotate-180" />
                 </summary>
                 <p className="mt-1 border-l-2 border-cloud-shade pl-3 whitespace-pre-wrap">{part.text}</p>
@@ -312,7 +309,7 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
           {providerLabel} travaille
         </div>
       )}
-      {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">Aucune réponse.</p>}
+      {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">No reply</p>}
     </div>
   );
 }

@@ -10,12 +10,12 @@ import { IconAlert, IconArchive, IconBranch, IconDiff, IconTerminal } from "./ic
 import { modelLabel } from "./ModelPicker.tsx";
 import { MessageView } from "./MessageView.tsx";
 
-// xterm.js n'est chargé qu'à la première ouverture du terminal.
+// xterm.js is only loaded the first time the terminal opens.
 const TerminalPanel = lazy(() => import("./TerminalPanel.tsx").then((m) => ({ default: m.TerminalPanel })));
 
 const EMPTY: Message[] = [];
 
-/** Le thread vit sur une grande feuille « papier nuage » qui flotte sur le ciel. */
+/** The thread lives on a large sheet of cloud paper floating on the sky. */
 export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?: boolean }) {
   const messages = useApp((s) => s.messages[thread.id] ?? EMPTY);
   const providers = useApp((s) => s.providers);
@@ -33,7 +33,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
-  // Reste collé en bas pendant le streaming, sauf si l'utilisateur remonte lire.
+  // Stick to the bottom while streaming, unless the user scrolls up to read.
   const lastRole = messages[messages.length - 1]?.role;
   useLayoutEffect(() => {
     if (lastRole === "user") stick.current = true;
@@ -46,7 +46,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
     stick.current = true;
   }, [thread.id]);
 
-  const meta = [formatTokens(usage?.outputTokens) && `${formatTokens(usage?.outputTokens)} jetons`, formatDuration(usage?.durationMs)]
+  const meta = [formatTokens(usage?.outputTokens) && `${formatTokens(usage?.outputTokens)} tokens`, formatDuration(usage?.durationMs)]
     .filter(Boolean)
     .join(", ");
 
@@ -57,7 +57,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           <Title thread={thread} />
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-ink-mute">
             {thread.worktree && (
-              <span className="flex shrink-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink" title={`Worktree isolé, depuis ${thread.worktree.baseRef}`}>
+              <span className="flex shrink-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink" title={`Worktree from ${thread.worktree.baseRef}`}>
                 <IconBranch width={12} height={12} />
                 {thread.worktree.branch}
               </span>
@@ -65,27 +65,27 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             {thread.archivedAt && (
               <span className="flex shrink-0 items-center gap-1 rounded-full bg-cloud-line px-2 py-px text-ink-soft">
                 <IconArchive width={12} height={12} />
-                Clôturé
+                Archived
               </span>
             )}
-            {/* Le worktree est signalé par sa branche ; on affiche le projet, plus parlant que le dossier technique. */}
+            {/* The worktree shows as its branch; the project path reads better than the technical folder. */}
             <span className="truncate" title={thread.cwd}>
               {displayPath(thread.worktree ? (projectPath ?? thread.cwd) : thread.cwd, homeDir)}
             </span>
-            {parent && <span className="shrink-0 truncate">· sous-thread de « {parent.title} »</span>}
+            {parent && <span className="shrink-0 truncate">· {parent.title}</span>}
           </p>
         </div>
         <div className="shrink-0 text-right text-xs text-ink-mute">
           <div className="text-ink-soft">
             {label.provider}, {label.model}
           </div>
-          {meta && <div>Dernier tour : {meta}</div>}
+          {meta && <div>{meta}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <ToolbarButton active={panels.terminal} onClick={() => togglePanel("terminal")} label="Terminal" shortcut="Ctrl+`">
             <IconTerminal width={18} height={18} />
           </ToolbarButton>
-          <ToolbarButton active={panels.git} onClick={() => togglePanel("git")} label="Modifications git" shortcut="Ctrl+Maj+G" badge={changes || undefined}>
+          <ToolbarButton active={panels.git} onClick={() => togglePanel("git")} label="Git changes" shortcut="Ctrl+Shift+G" badge={changes || undefined}>
             <IconDiff width={18} height={18} />
           </ToolbarButton>
         </div>
@@ -106,10 +106,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           {error && !running && (
             <div role="alert" className="flex gap-3 rounded-[var(--radius-control)] bg-ember/8 px-4 py-3 text-sm text-ink ring-1 ring-ember/25">
               <IconAlert className="mt-0.5 shrink-0 text-ember" />
-              <div>
-                <p className="font-medium">Le tour s'est arrêté.</p>
-                <p className="mt-0.5 text-ink-soft">{error}</p>
-              </div>
+              <p className="text-ink-soft">{error}</p>
             </div>
           )}
         </div>
@@ -123,10 +120,10 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           running={running}
           placeholder={
             thread.archivedAt
-              ? "Thread clôturé : rouvre-le pour continuer"
+              ? "Archived"
               : running
-                ? "Écris la suite : elle partira après ce tour"
-                : "Réponds ou donne la suite"
+                ? "Queue a follow-up"
+                : "Reply"
           }
           pickerOpen={pickerOpen}
         />
@@ -166,11 +163,11 @@ function Title({ thread }: { thread: Thread }) {
           setEditing(false);
         }
       }}
-      aria-label="Titre du thread"
+      aria-label="Thread title"
       className="-mx-1 w-full rounded-md bg-cloud-line/70 px-1 text-lg font-medium text-ink outline-none"
     />
   ) : (
-    <h1 className="truncate text-lg font-medium text-ink" onDoubleClick={() => setEditing(true)} title="Double-clic pour renommer">
+    <h1 className="truncate text-lg font-medium text-ink" onDoubleClick={() => setEditing(true)} title="Double-click to rename">
       {thread.title}
     </h1>
   );

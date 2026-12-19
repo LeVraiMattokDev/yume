@@ -3,7 +3,7 @@ import { Composer } from "./Composer.tsx";
 import { Moon } from "./Moon.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 
-/** Accueil d'un nouveau thread : beaucoup de ciel, la lune, et la zone de saisie qui flotte. */
+/** New thread home: lots of sky, the moon, and the floating composer. */
 export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
   const draft = useApp((s) => s.draft);
   const projects = useApp((s) => s.projects);
@@ -15,19 +15,15 @@ export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
       <Moon size={112} floating />
       {project ? (
         <>
-          <h1 className="mt-6 text-center text-2xl font-light text-white">Qu'est-ce qu'on construit ?</h1>
-          <p className="mt-1.5 text-center text-sm text-white/70">
-            Nouveau thread dans <span className="font-medium text-white">{project.name}</span>
-            {draft.workspace === "worktree" && <span className="text-white/70">, sur une branche isolée</span>}
-          </p>
+          <h1 className="mt-6 text-center text-2xl font-light text-white">What are we building?</h1>
+          <p className="mt-1.5 text-center text-sm text-white/70">{project.name}</p>
           <div className="mt-8 w-full max-w-[680px]">
             <Composer selection={draft} mode={draft.mode} workspace={draft.workspace} running={false} pickerOpen={pickerOpen} autoFocus />
           </div>
         </>
       ) : (
         <>
-          <h1 className="mt-6 text-center text-2xl font-light text-white">Choisis un dossier de travail</h1>
-          <p className="mt-1.5 max-w-sm text-center text-sm text-white/70">Les agents travailleront dans ce dossier, sur la machine du daemon.</p>
+          <h1 className="mt-6 text-center text-2xl font-light text-white">Add a project</h1>
           <div className="mt-7 w-full max-w-[420px] rounded-[var(--radius-bubble)] bg-cloud-warm p-4 shadow-[var(--shadow-ink)]">
             <ProjectForm />
           </div>

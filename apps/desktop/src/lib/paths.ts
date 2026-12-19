@@ -1,4 +1,4 @@
-/** Abrège le dossier personnel du daemon en « ~ » (affichage uniquement). */
+/** Shortens the daemon home directory to "~" (display only). */
 export function displayPath(path: string | undefined, homeDir: string | undefined): string {
   if (!path) return "";
   if (!homeDir) return path;
@@ -8,7 +8,7 @@ export function displayPath(path: string | undefined, homeDir: string | undefine
   return path;
 }
 
-/** Retire le dossier de travail d'un chemin (affichage relatif au thread). */
+/** Strips the working directory from a path (display relative to the thread). */
 export function relativeTo(path: string, cwd: string | undefined): string {
   if (!cwd) return path;
   const root = cwd.replace(/[\\/]+$/, "");
@@ -16,7 +16,7 @@ export function relativeTo(path: string, cwd: string | undefined): string {
 }
 
 export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} o`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} Ko`;
-  return `${(n / 1024 / 1024).toFixed(1)} Mo`;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }

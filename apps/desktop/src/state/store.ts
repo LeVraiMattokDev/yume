@@ -38,7 +38,7 @@ export interface OutgoingAttachment {
   mime: string;
   size: number;
   dataBase64: string;
-  /** Aperçu local (images), révoqué après l'envoi. */
+  /** Local preview (images), revoked after sending. */
   previewUrl?: string;
 }
 
@@ -50,19 +50,19 @@ export interface AppState {
   projects: Project[];
   threads: Thread[];
   messages: Record<string, Message[]>;
-  /** Messages en attente d'envoi, par thread (envoyés pendant qu'un tour tourne). */
+  /** Queued messages per thread (sent while a turn was running). */
   queues: Record<string, QueuedMessage[] | undefined>;
   lastUsage: Record<string, TurnUsage | undefined>;
   turnErrors: Record<string, string | undefined>;
   activeProjectId: string | null;
   activeThreadId: string | null;
-  /** Provider, modèle, mode et espace de travail du prochain thread. */
+  /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
-  /** Panneaux latéraux du thread (mémorisés entre les sessions). */
+  /** Thread side panels (remembered across sessions). */
   panels: { git: boolean; terminal: boolean };
   git: Record<string, GitStatus | undefined>;
-  /** Fichier affiché dans le visualiseur de diff, par thread. */
+  /** File shown in the diff viewer, per thread. */
   diffPath: Record<string, string | undefined>;
   mcpOpen: boolean;
   mcpServers: McpServerInfo[];
@@ -116,7 +116,7 @@ function writeJson(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // stockage indisponible : réglage non mémorisé
+    // storage unavailable: setting not remembered
   }
 }
 
@@ -143,17 +143,17 @@ export function useApp<T>(selector: (s: AppState) => T): T {
 export const getState = () => state;
 
 function rpc() {
-  if (!client) throw new Error("Daemon non connecté");
+  if (!client) throw new Error("Daemon not connected");
   return client;
 }
 
-/** RPC direct, pour les composants qui gèrent leur propre état (terminal, diff). */
+/** Direct RPC, for components that manage their own state (terminal, diff). */
 export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
   return rpc().call(method, params, timeoutMs);
 }
 
 const eventListeners = new Set<(e: DaemonEvent) => void>();
-/** Abonnement brut aux événements du daemon (terminal). */
+/** Raw subscription to daemon events (terminal). */
 export function onDaemonEvent(fn: (e: DaemonEvent) => void) {
   eventListeners.add(fn);
   return () => {
@@ -162,7 +162,7 @@ export function onDaemonEvent(fn: (e: DaemonEvent) => void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Connexion                                                           */
+/* Connection                                                          */
 /* ------------------------------------------------------------------ */
 
 export async function boot() {
@@ -219,7 +219,7 @@ function pickDefault(providers: ProviderInfo[]): Selection {
 }
 
 /* ------------------------------------------------------------------ */
-/* Événements                                                          */
+/* Events                                                              */
 /* ------------------------------------------------------------------ */
 
 function onEvent(e: DaemonEvent) {
@@ -343,15 +343,15 @@ export function setWorkspace(workspace: Draft["workspace"]) {
 }
 
 /**
- * Envoie un message. Si un tour tourne déjà : « auto » le met en file (il partira après ce tour),
- * « steer » interrompt le tour et repart aussitôt avec ce message.
+ * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
+ * and "steer" stops the turn and restarts right away with this message.
  */
 export async function send(text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
   const c = rpc();
   let threadId = state.activeThreadId;
   if (!threadId) {
     const projectId = state.activeProjectId;
-    if (!projectId) throw new Error("Choisis d'abord un projet");
+    if (!projectId) throw new Error("Pick a project first");
     const { providerId, model, mode, workspace } = state.draft;
     const thread = await c.call(
       "threads.create",
@@ -379,7 +379,7 @@ export async function removeQueued(threadId: string, queueId: string) {
   await rpc().call("threads.dequeue", { threadId, queueId });
 }
 
-/** Envoie tout de suite un message de la file (le tour en cours est redirigé). */
+/** Sends a queued message right away (the running turn is steered). */
 export async function sendQueuedNow(threadId: string, queueId: string) {
   await rpc().call("threads.promote", { threadId, queueId });
 }
@@ -416,7 +416,7 @@ export async function refreshProviders() {
   set({ providers: await rpc().call("providers.list", {}) });
 }
 
-/* Recherche, panneaux, thème */
+/* Search, panels, theme */
 
 export function setSearch(search: string) {
   set({ search });
@@ -453,7 +453,7 @@ export async function refreshGit(threadId: string) {
     const status = await rpc().call("git.status", { threadId });
     set((s) => ({ git: { ...s.git, [threadId]: status } }));
   } catch {
-    // thread supprimé ou daemon déconnecté : on garde le dernier statut connu
+    // thread deleted or daemon disconnected: keep the last known status
   }
 }
 

@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 
 /**
- * Popover rendu dans le body (au-dessus de tout, z-50), placé contre son ancre :
- * vers le haut ou le bas selon la place disponible, hauteur bornée à l'espace libre,
- * jamais hors de la fenêtre. Ferme au clic extérieur et sur Échap.
+ * Popover rendered in the body (above everything, z-50), placed against its anchor:
+ * up or down depending on available room, height capped to the free space,
+ * never outside the window. Closes on outside click and Escape.
  */
 export function Popover({
   anchor,

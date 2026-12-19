@@ -7,7 +7,7 @@ import { displayPath } from "../lib/paths.ts";
 import { call, onDaemonEvent, togglePanel, useApp } from "../state/store.ts";
 import { IconClose, IconRefresh, IconTerminal } from "./icons.tsx";
 
-/** Palette gouache transposée sur le ciel de nuit : pas de néon, des couleurs posées. */
+/** Gouache palette on the night sky: no neon, settled colors. */
 const PALETTE: ITheme = {
   selectionBackground: "rgba(111, 155, 224, 0.38)",
   black: "#0b1d45",
@@ -28,7 +28,7 @@ const PALETTE: ITheme = {
   brightWhite: "#ffffff",
 };
 
-/** Le fond, le texte et le curseur suivent le ciel du thème (`--color-night*`, `--color-glow`). */
+/** Background, text and cursor follow the theme sky (`--color-night*`, `--color-glow`). */
 function terminalTheme(): ITheme {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
@@ -36,7 +36,7 @@ function terminalTheme(): ITheme {
   return { ...PALETTE, background, foreground: v("--color-night-ink", "#e6eefc"), cursor: v("--color-glow", "#f5c25a"), cursorAccent: background };
 }
 
-/** Terminal intégré du thread, ouvert dans son dossier (racine du projet ou worktree). */
+/** Built-in thread terminal, opened in its folder (project root or worktree). */
 export function TerminalPanel({ thread }: { thread: Thread }) {
   const host = useRef<HTMLDivElement>(null);
   const homeDir = useApp((s) => s.daemon?.homeDir);
@@ -65,7 +65,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
     try {
       fit.fit();
     } catch {
-      // conteneur pas encore mesuré
+      // container not measured yet
     }
 
     let terminalId: string | null = null;
@@ -87,13 +87,13 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
       }
     };
 
-    // Les données reçues avant la réponse de terminal.open sont déjà dans l'historique renvoyé.
+    // Data received before the terminal.open reply is already in the returned history.
     const off = onDaemonEvent((e) => {
       if (e.type === "terminal.data" && e.terminalId === terminalId) term.write(e.data);
       else if (e.type === "terminal.exit" && e.terminalId === terminalId) {
         exited = true;
         terminalId = null;
-        term.write("\r\n\x1b[2m[shell terminé — Entrée pour en relancer un]\x1b[0m\r\n");
+        term.write("\r\n\x1b[2m[shell exited, press Enter to restart]\x1b[0m\r\n");
       }
     });
 
@@ -124,7 +124,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
 
     void start();
     return () => {
-      // Le shell continue côté daemon : on le retrouve (avec son historique) à la réouverture.
+      // The shell keeps running in the daemon: it comes back (with its history) on reopen.
       disposed = true;
       off();
       input.dispose();
@@ -136,7 +136,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
   }, [thread.id, generation]);
 
   useEffect(() => {
-    // Le data-theme est posé par App dans un effet : on attend la frame suivante pour lire les nouvelles couleurs.
+    // App sets data-theme in an effect: wait for the next frame to read the new colors.
     const raf = requestAnimationFrame(() => {
       if (termRef.current) termRef.current.options.theme = terminalTheme();
     });
@@ -156,17 +156,17 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
         <span className="font-medium text-night-ink">Terminal</span>
         <span className="min-w-0 truncate font-mono">{displayPath(thread.cwd, homeDir)}</span>
         {info && (
-          <span className="shrink-0 rounded-full bg-white/8 px-1.5 py-px text-2xs" title={info.backend === "pty" ? "Pseudo-terminal (node-pty)" : "Mode simplifié sans pseudo-terminal"}>
+          <span className="shrink-0 rounded-full bg-white/8 px-1.5 py-px text-2xs" title={info.backend === "pty" ? "node-pty" : "No pseudo-terminal"}>
             {info.shell}
-            {info.backend === "pipe" && " · simplifié"}
+            {info.backend === "pipe" && " · basic"}
           </span>
         )}
         <button
           type="button"
           onClick={() => void restart()}
           className="ml-auto rounded-md p-1 hover:bg-white/10 hover:text-night-ink"
-          aria-label="Relancer le shell"
-          title="Relancer le shell"
+          aria-label="Restart shell"
+          title="Restart"
         >
           <IconRefresh width={15} height={15} />
         </button>
@@ -174,8 +174,8 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
           type="button"
           onClick={() => togglePanel("terminal", false)}
           className="rounded-md p-1 hover:bg-white/10 hover:text-night-ink"
-          aria-label="Masquer le terminal"
-          title="Masquer (Ctrl+`)"
+          aria-label="Hide terminal"
+          title="Hide (Ctrl+`)"
         >
           <IconClose width={15} height={15} />
         </button>

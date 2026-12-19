@@ -5,7 +5,7 @@ import { setTheme, useApp } from "../state/store.ts";
 import { IconCheck } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 
-/** Choix du ciel : une pastille peinte par thème. Le logo, lui, reste bleu quel que soit le ciel. */
+/** Sky picker: one painted swatch per theme. The logo stays blue whatever the sky. */
 export function ThemePicker() {
   const theme = useApp((s) => s.theme);
   const [open, setOpen] = useState(false);
@@ -20,14 +20,14 @@ export function ThemePicker() {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Ciel : ${current.label}`}
-        title={`Ciel : ${current.label}`}
+        aria-label={`Sky: ${current.label}`}
+        title={current.label}
         className="grid size-8 shrink-0 place-items-center rounded-full hover:bg-white/12"
       >
         <SkySwatch theme={theme} size={18} />
       </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={268} align="end" label="Choisir le ciel">
-        <div className="p-1.5" role="listbox" aria-label="Ciel">
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={208} align="end" label="Sky">
+        <div className="p-1.5" role="listbox" aria-label="Sky">
           {THEMES.map((t) => (
             <button
               key={t.id}
@@ -43,11 +43,8 @@ export function ThemePicker() {
                 t.id === theme ? "bg-cloud-line" : "hover:bg-cloud-line/60 focus-visible:bg-cloud-line/60",
               )}
             >
-              <SkySwatch theme={t.id} size={30} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-ink">{t.label}</span>
-                <span className="block truncate text-2xs text-ink-mute">{t.hint}</span>
-              </span>
+              <SkySwatch theme={t.id} size={26} />
+              <span className="min-w-0 flex-1 text-sm font-medium text-ink">{t.label}</span>
               {t.id === theme && <IconCheck width={16} height={16} className="shrink-0 text-sky-ink" />}
             </button>
           ))}
@@ -57,7 +54,7 @@ export function ThemePicker() {
   );
 }
 
-/** Petit disque de ciel peint : zénith en haut, horizon en bas, un nuage. */
+/** Small painted sky disc: zenith on top, horizon below, one cloud. */
 function SkySwatch({ theme, size }: { theme: Theme; size: number }) {
   const [zenith, sky, horizon, cloud] = themeInfo(theme).swatch;
   return (

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { removeQueued, sendQueuedNow, useApp } from "../state/store.ts";
 import { IconClose, IconPaperclip } from "./icons.tsx";
 
-/** Messages en attente : ils partiront l'un après l'autre à la fin du tour en cours. */
+/** Queued messages: sent one after another once the current turn ends. */
 export function QueueStrip({ threadId }: { threadId: string }) {
   const queue = useApp((s) => s.queues[threadId]);
   const [error, setError] = useState<string | null>(null);
@@ -14,9 +14,9 @@ export function QueueStrip({ threadId }: { threadId: string }) {
   };
 
   return (
-    <section aria-label="Messages en attente" className="mb-2 px-2">
+    <section aria-label="Queue" className="mb-2 px-2">
       <p className="mb-1.5 px-1 text-2xs font-semibold tracking-wide text-ink-mute uppercase">
-        En attente · {queue.length}
+        Queued · {queue.length}
       </p>
       <ol className="space-y-1.5">
         {queue.map((q, i) => (
@@ -26,7 +26,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
           >
             <span className="grid size-5 shrink-0 place-items-center rounded-full bg-sky/12 text-2xs font-semibold text-sky-ink">{i + 1}</span>
             <span className="min-w-0 flex-1 truncate" title={q.text}>
-              {q.text || "(pièces jointes)"}
+              {q.text || "(attachments)"}
             </span>
             {q.attachments.length > 0 && (
               <span className="flex shrink-0 items-center gap-0.5 text-2xs text-ink-mute" title={q.attachments.map((a) => a.name).join(", ")}>
@@ -38,15 +38,15 @@ export function QueueStrip({ threadId }: { threadId: string }) {
               type="button"
               onClick={act(() => sendQueuedNow(threadId, q.id))}
               className="shrink-0 rounded-[var(--radius-chip)] px-2 py-1 text-xs font-medium text-sky-ink transition-colors hover:bg-sky/10"
-              title="Arrêter le tour en cours et envoyer ce message tout de suite"
+              title="Stop the turn and send this now"
             >
-              Envoyer maintenant
+              Send now
             </button>
             <button
               type="button"
               onClick={act(() => removeQueued(threadId, q.id))}
               className="shrink-0 rounded-md p-1 text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
-              aria-label={`Retirer « ${q.text.slice(0, 40)} » de la file`}
+              aria-label={`Remove "${q.text.slice(0, 40)}" from queue`}
             >
               <IconClose width={14} height={14} />
             </button>

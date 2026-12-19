@@ -8,7 +8,7 @@ interface Line {
   new?: number;
 }
 
-/** Découpe un diff unifié en lignes numérotées (en-têtes de fichier masqués). */
+/** Splits a unified diff into numbered lines (file headers hidden). */
 export function parseUnifiedDiff(diff: string): Line[] {
   const out: Line[] = [];
   let oldNo = 0;
@@ -31,7 +31,7 @@ export function parseUnifiedDiff(diff: string): Line[] {
       out.push({ kind: "ctx", text: raw.slice(1), old: oldNo++, new: newNo++ });
     } else if (raw.startsWith("diff --git")) inHunk = false;
   }
-  // Une ligne vide finale vient de la fin de fichier, pas du contenu.
+  // A trailing empty line comes from the end of file, not the content.
   while (out.length && out[out.length - 1]!.kind === "ctx" && out[out.length - 1]!.text === "") out.pop();
   return out;
 }
@@ -47,12 +47,12 @@ export function diffStats(diff: string) {
 }
 
 /**
- * Diff lisible sur le papier : ajouts sur un lavis vert sauge, suppressions sur un lavis vermillon,
- * numéros de ligne discrets, en-têtes de bloc comme de petits intertitres.
+ * Readable diff on paper: additions on a sage wash, deletions on a vermilion wash,
+ * quiet line numbers, hunk headers as small subtitles.
  */
 export const DiffView = memo(function DiffView({ diff, className, maxHeight }: { diff: string; className?: string; maxHeight?: number }) {
   const lines = useMemo(() => parseUnifiedDiff(diff), [diff]);
-  if (!lines.length) return <p className="px-3 py-2 text-xs text-ink-mute">Aucune différence.</p>;
+  if (!lines.length) return <p className="px-3 py-2 text-xs text-ink-mute">No changes.</p>;
   return (
     <div className={cx("yume-scroll overflow-auto font-mono text-[0.76rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
       <table className="w-full border-collapse">
