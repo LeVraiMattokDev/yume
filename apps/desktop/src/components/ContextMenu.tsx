@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
+import { cutSelection, menuKeyAction } from "../lib/context-menu.ts";
 import { usePresence } from "../lib/presence.ts";
 import { IconClipboard, IconCopy, IconScissors, IconSelectAll } from "./icons.tsx";
 
@@ -129,12 +130,7 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
   };
   const cut = () => {
     restore();
-    void copyText(selected)
-      .catch(() => undefined)
-      .finally(() => {
-        restore();
-        document.execCommand("delete");
-      });
+    void cutSelection(selected, { copy: copyText, restore, exec: (command) => document.execCommand(command) });
   };
   const paste = () => {
     void readClipboardText()
@@ -241,41 +237,38 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
       if (!panel.current?.contains(e.target as Node)) closeContextMenu();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        closeContextMenu();
-        menu.origin?.focus();
-      } else if (asking) {
-        // The confirmation has real focused buttons: Tab and Enter work on them as usual.
+      // The open menu owns the keyboard (the field behind keeps the focus): see menuKeyAction.
+      const action = menuKeyAction(e, { asking: asking !== null, active, enabled: enabled.map((x) => items.indexOf(x)) });
+      if (action.kind === "pass" || (action.kind === "close" && !action.consume)) {
+        if (action.kind === "close") closeContextMenu();
         return;
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!enabled.length) return;
-        const n = enabled.length;
-        const at = enabled.findIndex((x) => items.indexOf(x) === active);
-        const down = e.key === "ArrowDown";
-        const next = at < 0 ? (down ? 0 : n - 1) : down ? (at + 1) % n : (at - 1 + n) % n;
-        setActive(items.indexOf(enabled[next]!));
-      } else if (e.key === "Enter" && active >= 0) {
-        e.preventDefault();
-        e.stopPropagation();
-        run(items[active]!);
       }
+      e.preventDefault();
+      e.stopPropagation();
+      if (action.kind === "close") {
+        closeContextMenu();
+        if (action.refocus) menu.origin?.focus();
+      } else if (action.kind === "highlight") setActive(action.index);
+      else if (action.kind === "run") run(items[action.index]!);
     };
     const close = () => closeContextMenu();
+    // Scrolling by the user closes it; the thread following a streaming reply (scroll events) does not.
+    const onScrollIntent = (e: Event) => {
+      if (!panel.current?.contains(e.target as Node)) closeContextMenu();
+    };
     document.addEventListener("mousedown", onDown, true);
     document.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", close);
     window.addEventListener("blur", close);
-    document.addEventListener("scroll", close, true);
+    document.addEventListener("wheel", onScrollIntent, { capture: true, passive: true });
+    document.addEventListener("touchmove", onScrollIntent, { capture: true, passive: true });
     return () => {
       document.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", close);
       window.removeEventListener("blur", close);
-      document.removeEventListener("scroll", close, true);
+      document.removeEventListener("wheel", onScrollIntent, true);
+      document.removeEventListener("touchmove", onScrollIntent, true);
     };
   });
 
