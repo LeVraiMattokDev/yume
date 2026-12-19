@@ -288,6 +288,24 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
+// 26. Reasoning effort: only the levels the model accepts
+{
+  const page = await open();
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.getByRole("option", { name: /Claude Code/ }).hover();
+  await page.getByRole("option", { name: /Opus/ }).click();
+  await page.getByRole("textbox", { name: "Message" }).fill("Find why the reconnect test is flaky");
+  const effort = page.locator("main button[title^='Reasoning effort']");
+  await effort.click();
+  await page.getByRole("option", { name: "Extra high" }).click();
+  await effort.click();
+  await page.getByRole("listbox", { name: "Effort" }).waitFor();
+  await shot(page, "26-effort");
+  await page.context().close();
+}
+
 // 9. Connect screen (daemon not found)
 {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
