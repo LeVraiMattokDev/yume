@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ProviderInfo, ProviderQuota, ProviderUsage, QuotaGroup, QuotaWindowKind } from "@yume/protocol";
+import type { ModelUsage, ProviderInfo, ProviderQuota, ProviderUsage, QuotaGroup, QuotaWindowKind, UsagePeriod, UsageReport } from "@yume/protocol";
+import { estimateCost, modelLabel, officialModel, PRICES_AS_OF } from "./pricing.ts";
 import { claudeQuota } from "./providers/claude-code.ts";
 import { readCodexQuota } from "./providers/codex-app-server.ts";
 import { captureOutput, killTree, LineSplitter, resolveCommand, spawnCommand } from "./providers/process.ts";
@@ -10,6 +11,10 @@ import type { SettingsService } from "./settings.ts";
 import type { Store } from "./store.ts";
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const PERIODS: Record<UsagePeriod, number | null> = { "7d": 7 * DAY, "30d": 30 * DAY, all: null };
+/** Demo agent: never counted. */
+const HIDDEN = ["mock"];
 /** Free reads are reused for this long unless the user asks for a refresh. */
 const FRESH_MS = 60_000;
 
@@ -47,6 +52,68 @@ export class UsageService {
       }),
     );
     return infos.map((info) => this.describe(info));
+  }
+
+  /**
+   * Tokens per model over a period, with their API equivalent: the cost the agent reported when
+   * it did (Claude Code), otherwise tokens times the public list price of that day.
+   */
+  models(period: UsagePeriod, now = Date.now()): UsageReport {
+    const span = PERIODS[period];
+    const since = span === null ? null : now - span;
+    const rows = new Map<string, ModelUsage & { priced: boolean; agent: boolean }>();
+    for (const g of this.store.usageByModel(since)) {
+      if (HIDDEN.includes(g.providerId)) continue;
+      const model = this.exactModel(g.providerId, g.model);
+      const key = `${g.providerId}\u0000${model ?? ""}`;
+      const row = rows.get(key) ?? {
+        providerId: g.providerId,
+        model,
+        label: model ? modelLabel(model) : "",
+        turns: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        costUsd: null,
+        source: null,
+        complete: true,
+        priced: false,
+        agent: false,
+      };
+      row.turns += g.turns;
+      row.inputTokens += g.inputTokens;
+      row.outputTokens += g.outputTokens;
+      row.cacheReadTokens += g.cacheReadTokens;
+      row.cacheWriteTokens += g.cacheWriteTokens;
+      const cost = g.reported ? g.costUsd : estimateCost(model, g, g.day * DAY);
+      if (cost === null) row.complete = false;
+      else {
+        row.costUsd = (row.costUsd ?? 0) + cost;
+        if (g.reported) row.agent = true;
+        else row.priced = true;
+      }
+      rows.set(key, row);
+    }
+    const models: ModelUsage[] = [...rows.values()]
+      .map(({ priced, agent, ...row }) => ({ ...row, source: agent && priced ? "both" : agent ? "agent" : priced ? "prices" : null }) as ModelUsage)
+      .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.outputTokens + b.inputTokens - (a.outputTokens + a.inputTokens));
+    const costs = models.filter((m) => m.costUsd !== null);
+    return {
+      period,
+      since,
+      turns: this.store.turnsSince(since, HIDDEN),
+      costUsd: costs.length ? costs.reduce((sum, m) => sum + m.costUsd!, 0) : null,
+      models,
+      pricesAsOf: PRICES_AS_OF,
+    };
+  }
+
+  /** Exact model behind a logged name: aliases ("opus") follow what the CLI last reported. */
+  private exactModel(providerId: string, model: string | null): string | null {
+    if (!model) return null;
+    const resolved = this.settings.resolvedModels(providerId)[model];
+    return officialModel(resolved ?? model) ?? resolved ?? model;
   }
 
   private describe(info: ProviderInfo): ProviderUsage {

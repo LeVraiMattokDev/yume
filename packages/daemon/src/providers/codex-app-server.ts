@@ -3,6 +3,7 @@ import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCa
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { truncate } from "./cli-provider.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
+import { addTokens, readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /*
@@ -58,21 +59,48 @@ export function plainCommand(command: string) {
   return m?.[2] ?? command;
 }
 
+/** Field by field difference of two token reports (thread totals). */
+function minus(a: Json, b: Json): Json {
+  const out: Json = {};
+  for (const [k, v] of Object.entries(a)) if (typeof v === "number") out[k] = Math.max(0, v - (typeof b[k] === "number" ? (b[k] as number) : 0));
+  return out;
+}
+
 /** Turns Codex `item/*` notifications into Yume events. No network state: testable on its own. */
 export class CodexItemMapper {
   private readonly tools = new Map<string, { title: string; done: boolean }>();
   private readonly streamed = new Set<string>();
   private wroteText = false;
-  private lastOutput = 0;
-  private lastInput: number | undefined;
+  /** Thread totals before this turn's first request, and the latest totals. */
+  private baseline: Json | undefined;
+  private latest: Json | undefined;
+  /** Sum of per request reports, when the totals are missing. */
+  private summed: TurnUsage = {};
+  /** Turn being counted, once turn/start answered (undefined before; null when Codex gave no id). */
+  private turnId: string | null | undefined;
+  /** Token reports for some turn that came before turn/start answered: counted once it is known. */
+  private early: Json[] = [];
 
   constructor(
     private readonly cwd: string,
     private readonly emit: (e: ProviderEvent) => void,
   ) {}
 
+  /** Tokens billed for this turn: every request counts, not only the last one. */
   get usage(): TurnUsage {
-    return this.lastInput === undefined ? {} : { inputTokens: this.lastInput, outputTokens: this.lastOutput };
+    if (this.baseline && this.latest) return readTokens(minus(this.latest, this.baseline));
+    return this.summed;
+  }
+
+  /**
+   * The turn whose tokens count. A report of another turn (a late one from the previous turn)
+   * is dropped, so a turn never pays for the one before it.
+   */
+  setTurn(turnId: string | null) {
+    this.turnId = turnId;
+    const early = this.early;
+    this.early = [];
+    for (const p of early) this.tokens(p);
   }
 
   titleOf(itemId: string) {
@@ -104,12 +132,25 @@ export class CodexItemMapper {
         this.emit({ type: "tool.end", toolId: "codex-plan", output: lines.join("\n") });
         return;
       }
-      case "thread/tokenUsage/updated": {
-        const last = (p.tokenUsage?.last ?? {}) as Json;
-        if (typeof last.inputTokens === "number") this.lastInput = last.inputTokens;
-        if (typeof last.outputTokens === "number") this.lastOutput += last.outputTokens;
-        return;
-      }
+      case "thread/tokenUsage/updated":
+        return this.tokens(p);
+    }
+  }
+
+  private tokens(p: Json) {
+    const turn = typeof p.turnId === "string" && p.turnId ? p.turnId : null;
+    if (turn && this.turnId === undefined) {
+      this.early.push(p);
+      return;
+    }
+    if (turn && this.turnId && turn !== this.turnId) return;
+    const last = (p.tokenUsage?.last ?? {}) as Json;
+    const total = p.tokenUsage?.total as Json | undefined;
+    if (total && typeof total.inputTokens === "number") {
+      this.baseline ??= minus(total, last);
+      this.latest = total;
+    } else {
+      this.summed = addTokens(this.summed, readTokens(last));
     }
   }
 
@@ -381,6 +422,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     // `effort`: one of the levels the model advertises (null leaves Codex's own setting).
     const started = await conn.request<Json>("turn/start", { threadId, input, ...(ctx.effort ? { effort: ctx.effort } : {}) });
     turnId = String(started.turn?.id ?? "") || null;
+    mapper.setTurn(turnId);
     if (ctx.signal.aborted && turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
 
     const turn = await turnResult;

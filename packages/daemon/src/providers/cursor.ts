@@ -2,6 +2,7 @@ import type { ModelOption, ProviderAvailability } from "@yume/protocol";
 import { CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
 import { classifyTool } from "./tools.ts";
+import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /** Legacy name first (`cursor-agent`), then the current name (`agent`). */
@@ -131,12 +132,10 @@ export class CursorStreamParser implements LineParser {
         break;
       }
       case "result": {
-        const usage = (obj.usage ?? {}) as Record<string, number>;
         out.push({
           type: "usage",
           usage: {
-            inputTokens: usage.inputTokens ?? usage.input_tokens,
-            outputTokens: usage.outputTokens ?? usage.output_tokens,
+            ...readTokens(obj.usage),
             durationMs: typeof obj.duration_ms === "number" ? obj.duration_ms : undefined,
           },
         });

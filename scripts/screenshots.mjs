@@ -5,14 +5,49 @@
  * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium).
  * For neutral captures: start the daemon with YUME_HOSTNAME=yume-local and a demo HOME
  * (project in ~/projects/yume), see docs/ARCHITECTURE.md.
+ * The built-in browser captures open a small demo site this script serves on 127.0.0.1:5173
+ * (YUME_DEMO_SITE_PORT to change it): its /account page refuses to be framed.
  */
 import { mkdirSync } from "node:fs";
+import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 
 const out = resolve(process.argv[2] ?? "docs/screenshots");
 const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
 mkdirSync(out, { recursive: true });
+
+const DEMO_SITE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Portfolio</title><style>
+  body { margin: 0; font: 15px/1.6 system-ui, sans-serif; color: #1c2333; background: #fbf8f3; }
+  header { padding: 28px 28px 8px; }
+  .tag { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #b4553a; }
+  h1 { margin: 6px 0 4px; font: 600 30px/1.15 Georgia, serif; letter-spacing: -.01em; }
+  p { margin: 0; color: #59627a; }
+  nav { display: flex; gap: 14px; padding: 14px 28px; font-size: 14px; }
+  nav a { color: #1c2333; text-decoration: none; border-bottom: 2px solid #f0c36a; }
+  main { display: grid; gap: 14px; padding: 8px 28px 28px; }
+  .card { background: #fff; border-radius: 14px; padding: 16px 18px; box-shadow: 0 1px 0 #0001, 0 10px 24px -18px #0006; }
+  .card h2 { margin: 0 0 4px; font-size: 16px; }
+  .swatch { height: 92px; border-radius: 10px; margin-bottom: 12px; background: linear-gradient(135deg, #f6c66b, #e0785a 55%, #7d5ba6); }
+  .swatch.b { background: linear-gradient(135deg, #9cc8ff, #3f75d1 60%, #1d4a9f); }
+</style></head><body>
+  <header><span class="tag">Studio notes</span><h1>Small tools, made with care</h1><p>A few projects from this year.</p></header>
+  <nav><a href="#">Work</a><a href="#">Writing</a><a href="/account">Account</a></nav>
+  <main>
+    <section class="card"><div class="swatch"></div><h2>Sunset palette</h2><p>Warm gradients for a reading app.</p></section>
+    <section class="card"><div class="swatch b"></div><h2>Night sky charts</h2><p>Quiet data views in deep blue.</p></section>
+  </main>
+</body></html>`;
+
+/** The demo site: a page any dev server could serve, and one that refuses frames like a login page. */
+const site = createServer((req, res) => {
+  const blocked = req.url?.startsWith("/account");
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...(blocked ? { "x-frame-options": "DENY" } : {}) });
+  res.end(blocked ? "<h1>Sign in</h1>" : DEMO_SITE);
+});
+const sitePort = Number(process.env.YUME_DEMO_SITE_PORT ?? 5173);
+await new Promise((ok, fail) => site.once("error", fail).listen(sitePort, "127.0.0.1", ok));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 
@@ -22,7 +57,7 @@ async function open(theme = "day", seen = "999.0.0") {
   await context.addInitScript(
     ([t, v]) => {
       localStorage.setItem("yume.theme", JSON.stringify(t));
-      localStorage.setItem("yume.panels", JSON.stringify({ git: false, terminal: false }));
+      localStorage.setItem("yume.panels", JSON.stringify({ tools: false, terminal: false }));
       if (!localStorage.getItem("yume.seenVersion")) localStorage.setItem("yume.seenVersion", v);
     },
     [theme, seen],
@@ -54,7 +89,7 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
-// 2. Thread isolated in its worktree + Git panel with diff
+// 2. Thread isolated in its worktree + Git changes with diff, in the tools panel
 {
   const page = await open();
   await thread(page, "xterm.js terminal panel");
@@ -188,7 +223,7 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await thread(page, "Design system night mode");
   await page.getByRole("button", { name: "MCP servers" }).click();
   await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
-  await page.getByRole("tab", { name: "Tailscale" }).click();
+  await page.getByRole("radio", { name: "Tailscale" }).click();
   await page.getByRole("region", { name: "Remote access" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   await shot(page, "16-mcp-remote");
   await page.context().close();
@@ -240,15 +275,64 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
   await page.getByRole("button", { name: "Usage", exact: true }).click();
-  await page.getByRole("dialog", { name: "Usage" }).getByText("Codex").waitFor();
+  const usage = page.getByRole("dialog", { name: "Usage" });
+  await usage.getByRole("table", { name: "Models" }).waitFor();
+
+  // 27. Tokens per model with the estimated API cost (the Models tab opens first)
+  await shot(page, "27-usage-models", { settle: 800 });
+
+  await usage.getByRole("radio", { name: "Limits" }).click();
+  await usage.getByText("Codex").waitFor();
   await shot(page, "21-usage", { settle: 800 });
+  await page.context().close();
+}
+
+// 28. Tools panel: the project's files and a colored preview
+{
+  const page = await open();
+  await thread(page, "xterm.js terminal panel");
+  await page.keyboard.press("Control+Shift+E");
+  const tree = page.getByRole("tree");
+  for (const folder of ["apps", "desktop", "src", "lib"]) await tree.getByRole("treeitem", { name: folder, exact: true }).click();
+  await tree.getByRole("treeitem", { name: /^format\.ts/ }).click();
+  await page.locator(".yume-code .hljs-keyword").first().waitFor();
+  await shot(page, "28-files", { settle: 700 });
+  await page.context().close();
+}
+
+// 29. Tools panel: the built-in browser on a local dev server
+{
+  const page = await open();
+  await thread(page, "xterm.js terminal panel");
+  await page.keyboard.press("Control+Shift+B");
+  const address = page.getByRole("textbox", { name: "Address" });
+  await address.fill(`localhost:${sitePort}`);
+  await address.press("Enter");
+  await page.frameLocator("iframe").getByText("Small tools, made with care").waitFor();
+  await page.locator("main").click({ position: { x: 20, y: 20 } });
+  await shot(page, "29-browser", { settle: 600 });
+
+  // 30. A page that refuses frames: said plainly, with a way out
+  await address.fill(`localhost:${sitePort}/account`);
+  await address.press("Enter");
+  await page.getByText("This site can't be shown here").waitFor();
+  await page.locator("main").click({ position: { x: 20, y: 20 } });
+  await shot(page, "30-browser-blocked", { settle: 400 });
+  await page.context().close();
+}
+
+// 31. Type: a conversation, read at full size
+{
+  const page = await open();
+  await thread(page, "Design system night mode");
+  await shot(page, "31-typography", { settle: 700 });
   await page.context().close();
 }
 
 // 22. What's new after an update
 {
   // The popup shows as soon as the data is loaded: nothing to click first.
-  const page = await open("day", "0.2.0");
+  const page = await open("day", "0.2.2");
   await page.getByRole("dialog", { name: "What's new" }).waitFor();
   await shot(page, "22-whats-new");
   await page.context().close();
@@ -318,3 +402,4 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
 }
 
 await browser.close();
+site.close();

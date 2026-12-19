@@ -1,7 +1,8 @@
 @import "tailwindcss";
 @import "@yume/ui/tokens.css";
-@import "@fontsource-variable/figtree";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/geist-mono";
 
 @source "../../../packages/ui/src";
 
@@ -18,10 +19,17 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   font-weight: 400;
-  line-height: 1.55;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
+}
+
+/* Display face: soft terminals, no wonky letters, optical size follows the size */
+.font-display {
+  font-variation-settings: "SOFT" 100, "WONK" 0;
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
 }
 
 @layer base {
@@ -52,7 +60,7 @@ body {
 .yume-prose {
   color: var(--color-ink);
   font-size: var(--text-base);
-  line-height: 1.65;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 .yume-prose > * + * {
@@ -63,7 +71,8 @@ body {
 .yume-prose h3 {
   font-weight: 600;
   line-height: 1.3;
-  margin-top: 1.2em;
+  letter-spacing: -0.005em;
+  margin-top: 1.3em;
 }
 .yume-prose h1 {
   font-size: var(--text-xl);
@@ -100,7 +109,7 @@ body {
 }
 .yume-prose :not(pre) > code {
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: 0.875em;
   background: var(--color-cloud-line);
   color: var(--color-ink);
   border-radius: var(--radius-icon);
@@ -110,7 +119,7 @@ body {
 .yume-prose pre {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  line-height: 1.6;
+  line-height: 1.65;
   background: var(--color-night);
   color: var(--color-night-ink);
   border-radius: var(--radius-control);
@@ -273,6 +282,114 @@ body {
   }
 }
 
+/* Tools panel: slides in from the right edge, each tool fades in when brought to the front */
+.yume-slide-in {
+  animation: yume-slide-in 240ms var(--ease-out) both;
+}
+@keyframes yume-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.yume-tool-in {
+  animation: yume-fade 160ms var(--ease-out) both;
+}
+
+/* A page loading in the built-in browser: a thin light runs along the top */
+.yume-loading-bar {
+  overflow: hidden;
+}
+.yume-loading-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, var(--color-sky), transparent);
+  animation: yume-loading 1.3s var(--ease-out) infinite;
+}
+@keyframes yume-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* Image preview on a paper checkerboard, so transparent pixels read as such */
+.yume-checker {
+  background-color: var(--color-cloud-warm);
+  background-image: conic-gradient(var(--color-cloud-line) 25%, transparent 0 50%, var(--color-cloud-line) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+
+/* Code preview: highlight.js tokens in gouache tones on the night sky */
+.yume-code .hljs-comment,
+.yume-code .hljs-quote {
+  color: var(--color-night-mute);
+  font-style: italic;
+  opacity: 0.8;
+}
+.yume-code .hljs-keyword,
+.yume-code .hljs-selector-tag,
+.yume-code .hljs-meta .hljs-keyword,
+.yume-code .hljs-doctag {
+  color: #b8a9f5;
+}
+.yume-code .hljs-string,
+.yume-code .hljs-regexp,
+.yume-code .hljs-meta .hljs-string,
+.yume-code .hljs-char.escape_ {
+  color: #f3cf7a;
+}
+.yume-code .hljs-number,
+.yume-code .hljs-literal,
+.yume-code .hljs-symbol,
+.yume-code .hljs-bullet {
+  color: #f2a37d;
+}
+.yume-code .hljs-title,
+.yume-code .hljs-title.function_,
+.yume-code .hljs-section {
+  color: #8fd8c4;
+}
+.yume-code .hljs-type,
+.yume-code .hljs-title.class_,
+.yume-code .hljs-built_in {
+  color: #f5b2c4;
+}
+.yume-code .hljs-attr,
+.yume-code .hljs-attribute,
+.yume-code .hljs-property,
+.yume-code .hljs-variable,
+.yume-code .hljs-template-variable,
+.yume-code .hljs-selector-class,
+.yume-code .hljs-selector-id {
+  color: #9cc8ff;
+}
+.yume-code .hljs-tag,
+.yume-code .hljs-name,
+.yume-code .hljs-meta {
+  color: #a9bdf0;
+}
+.yume-code .hljs-link {
+  color: #9cc8ff;
+  text-decoration: underline;
+}
+.yume-code .hljs-addition {
+  color: #8fd8a8;
+}
+.yume-code .hljs-deletion {
+  color: #f29a8a;
+}
+.yume-code .hljs-emphasis {
+  font-style: italic;
+}
+.yume-code .hljs-strong {
+  font-weight: 600;
+}
+
 /* Built-in terminal: xterm on the night sky */
 .yume-term .xterm {
   height: 100%;
@@ -318,6 +435,11 @@ body {
   }
   .yume-press:not(:disabled):active {
     transform: none;
+  }
+  .yume-loading-bar::after {
+    animation: none !important;
+    width: 100%;
+    opacity: 0.4;
   }
 }
 

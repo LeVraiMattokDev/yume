@@ -4,10 +4,10 @@ import type { Message, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { formatDuration, formatTokens } from "../lib/format.ts";
 import { displayPath } from "../lib/paths.ts";
-import { renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
+import { openTool, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
 import { Composer } from "./Composer.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
-import { IconAgents, IconAlert, IconArchive, IconBranch, IconDiff, IconTerminal } from "./icons.tsx";
+import { IconAgents, IconAlert, IconArchive, IconBranch, IconDiff, IconPanel, IconTerminal } from "./icons.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { MessageView } from "./MessageView.tsx";
@@ -26,6 +26,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   const error = useApp((s) => s.turnErrors[thread.id]);
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const panels = useApp((s) => s.panels);
+  const tool = useApp((s) => s.tool);
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);
   const parent = useApp((s) => (thread.parentThreadId ? s.threads.find((t) => t.id === thread.parentThreadId) : undefined));
   const projectPath = useApp((s) => s.projects.find((p) => p.id === thread.projectId)?.path);
@@ -98,8 +99,11 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           <ToolbarButton active={panels.terminal} onClick={() => togglePanel("terminal")} label={t.thread.terminal} shortcut="Ctrl+`">
             <IconTerminal width={18} height={18} />
           </ToolbarButton>
-          <ToolbarButton active={panels.git} onClick={() => togglePanel("git")} label={t.thread.gitChanges} shortcut="Ctrl+Shift+G" badge={changes || undefined}>
+          <ToolbarButton active={panels.tools && tool === "git"} onClick={() => openTool("git")} label={t.thread.gitChanges} shortcut="Ctrl+Shift+G" badge={changes || undefined}>
             <IconDiff width={18} height={18} />
+          </ToolbarButton>
+          <ToolbarButton active={panels.tools} onClick={() => togglePanel("tools")} label={t.tools.label}>
+            <IconPanel width={18} height={18} />
           </ToolbarButton>
         </div>
       </header>
@@ -183,7 +187,7 @@ function Title({ thread }: { thread: Thread }) {
       className="-mx-1 w-full rounded-chip bg-cloud-line/70 px-1 text-lg font-medium text-ink outline-none"
     />
   ) : (
-    <h1 className="truncate text-lg font-medium text-ink" onDoubleClick={() => setEditing(true)} title={t.thread.renameHint}>
+    <h1 className="truncate text-lg font-semibold tracking-[-0.005em] text-ink" onDoubleClick={() => setEditing(true)} title={t.thread.renameHint}>
       {thread.title}
     </h1>
   );
@@ -200,7 +204,7 @@ function ToolbarButton({
   active: boolean;
   onClick: () => void;
   label: string;
-  shortcut: string;
+  shortcut?: string;
   badge?: number;
   children: React.ReactNode;
 }) {
@@ -210,7 +214,7 @@ function ToolbarButton({
       onClick={onClick}
       aria-pressed={active}
       aria-label={label}
-      title={`${label} (${shortcut})`}
+      title={shortcut ? `${label} (${shortcut})` : label}
       className={cx(
         "yume-press relative grid size-9 place-items-center rounded-chip transition-colors",
         active ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "text-ink-soft hover:bg-cloud-line hover:text-ink",
@@ -218,7 +222,7 @@ function ToolbarButton({
     >
       {children}
       {badge !== undefined && !active && (
-        <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.625rem] font-semibold text-ink">{badge}</span>
+        <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-ink">{badge}</span>
       )}
     </button>
   );

@@ -11,6 +11,8 @@
     "process:allow-restart",
     "dialog:allow-open",
     "clipboard-manager:allow-read-text",
-    "clipboard-manager:allow-write-text"
+    "clipboard-manager:allow-write-text",
+    "opener:allow-open-url",
+    "opener:allow-default-urls"
   ]
 }

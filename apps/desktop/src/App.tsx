@@ -2,15 +2,15 @@ import { lazy, Suspense, useEffect } from "react";
 import { PaintedSky } from "@yume/ui";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
-import { GitPanel } from "./components/GitPanel.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
+import { ToolsPanel } from "./components/ToolsPanel.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { PanelClosing } from "./components/Modal.tsx";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
-import { boot, getState, interrupt, startNewThread, togglePanel, useApp } from "./state/store.ts";
+import { boot, getState, interrupt, openTool, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -23,11 +23,14 @@ const SettingsScreen = lazy(() => panels.settings().then((m) => ({ default: m.Se
 const UsageScreen = lazy(() => panels.usage().then((m) => ({ default: m.UsageScreen })));
 const WhatsNew = lazy(() => panels.whatsNew().then((m) => ({ default: m.WhatsNew })));
 
+/** Mod+Shift+letter opens a tool (or closes it when already in front). */
+const SHORTCUTS: Record<string, Tool> = { e: "files", b: "browser", g: "git" };
+
 export function App() {
   const bootState = useApp((s) => s.boot);
   const activeThreadId = useApp((s) => s.activeThreadId);
   const threads = useApp((s) => s.threads);
-  const gitOpen = useApp((s) => s.panels.git);
+  const toolsOpen = useApp((s) => s.panels.tools);
   const mcpOpen = useApp((s) => s.mcpOpen);
   const theme = useApp((s) => s.theme);
   const screen = useLingering(useApp((s) => s.screen));
@@ -59,9 +62,9 @@ export function App() {
       } else if (e.ctrlKey && (e.key === "`" || e.code === "Backquote")) {
         e.preventDefault();
         if (getState().activeThreadId) togglePanel("terminal");
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === "g") {
+      } else if (mod && e.shiftKey && !e.altKey && SHORTCUTS[e.key.toLowerCase()]) {
         e.preventDefault();
-        if (getState().activeThreadId) togglePanel("git");
+        if (getState().activeThreadId) openTool(SHORTCUTS[e.key.toLowerCase()]!);
       } else if (e.key === "Escape" && !e.defaultPrevented) {
         const s = getState();
         const t = s.threads.find((x) => x.id === s.activeThreadId);
@@ -72,7 +75,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const withGit = Boolean(thread && gitOpen);
+  const withTools = Boolean(thread && toolsOpen);
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -85,14 +88,10 @@ export function App() {
         ) : bootState === "no-daemon" ? (
           <ConnectScreen />
         ) : (
-          <div className={withGit ? "grid h-full grid-cols-[264px_minmax(0,1fr)_minmax(320px,30%)]" : "grid h-full grid-cols-[264px_minmax(0,1fr)]"}>
+          <div className={withTools ? "grid h-full grid-cols-[264px_minmax(0,1fr)_auto]" : "grid h-full grid-cols-[264px_minmax(0,1fr)]"}>
             <Sidebar />
             <main className="min-h-0 py-3 pr-3">{thread ? <ThreadView key={thread.id} thread={thread} /> : <Welcome />}</main>
-            {withGit && thread && (
-              <div className="min-h-0 py-3 pr-3">
-                <GitPanel key={thread.id} thread={thread} />
-              </div>
-            )}
+            {withTools && thread && <ToolsPanel thread={thread} />}
           </div>
         )}
       </div>

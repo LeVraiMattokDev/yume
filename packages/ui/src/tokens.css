@@ -37,17 +37,29 @@
   --color-night-ink: #e6eefc;
   --color-night-mute: #9fb3dc;
 
-  --font-sans: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  /* Interface: Onest (open shapes, tall x-height). Code and paths: Geist Mono. A few titles and
+     figures: Fraunces with its soft axis, like letters brushed in gouache. All bundled. */
+  --font-sans: "Onest Variable", "Onest", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-display: "Fraunces Variable", "Fraunces", ui-serif, Georgia, serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  /* Type scale (15px base, ~1.2 ratio) */
-  --text-2xs: 0.6875rem;
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-base: 0.9375rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.75rem;
+  /* Type scale: 16px base, ~1.2 ratio, line height loosens as text gets smaller */
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.45;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.55;
+  --text-base: 1rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.875rem;
+  --text-2xl--line-height: 1.2;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 1.15;
 
   /*
    * Radii: hierarchy reads through shape. Every corner uses one of these (`rounded-icon` ... `rounded-panel`):

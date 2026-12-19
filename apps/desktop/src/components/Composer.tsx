@@ -219,7 +219,7 @@ export function Composer({
         autoFocus={autoFocus}
         placeholder={placeholder ?? t.composer.askAnything}
         aria-label={t.composer.message}
-        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
+        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
       />
       {error && <p className="px-4 pb-1 text-xs text-ember">{error}</p>}
       <div className="flex items-center gap-1 px-2 pb-2">

@@ -57,7 +57,7 @@ fn healthy(url: &str) -> bool {
     health(url).is_some()
 }
 
-/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.2.2",...}`).
+/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.2.3",...}`).
 fn daemon_version(body: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct Health {
@@ -248,6 +248,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // The updater is configured only in release builds (see .github/workflows/release.yml).
             #[cfg(desktop)]

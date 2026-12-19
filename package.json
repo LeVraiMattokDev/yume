@@ -12,7 +12,8 @@
     "dev:ui": "pnpm --filter @yume/desktop dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && pnpm test:scripts",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "tauri": "pnpm --filter @yume/desktop tauri",
     "screenshots": "node scripts/screenshots.mjs"
   },

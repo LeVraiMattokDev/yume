@@ -4,6 +4,7 @@ import type { ProviderQuota, QuotaWindow, QuotaWindowKind } from "@yume/protocol
 import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, prettyModelId } from "./models.ts";
 import { classifyTool } from "./tools.ts";
+import { readModelUsage, readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -138,14 +139,14 @@ export class ClaudeStreamParser implements LineParser {
         break;
       }
       case "result": {
-        const usage = (obj.usage ?? {}) as Record<string, number>;
+        const models = readModelUsage(obj.modelUsage);
         out.push({
           type: "usage",
           usage: {
-            inputTokens: usage.input_tokens,
-            outputTokens: usage.output_tokens,
+            ...readTokens(obj.usage),
             costUsd: typeof obj.total_cost_usd === "number" ? obj.total_cost_usd : undefined,
             durationMs: typeof obj.duration_ms === "number" ? obj.duration_ms : undefined,
+            ...(models ? { models } : {}),
           },
         });
         if (obj.is_error || (typeof obj.subtype === "string" && obj.subtype.startsWith("error"))) {

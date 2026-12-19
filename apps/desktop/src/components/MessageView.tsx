@@ -104,7 +104,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
         {part.status === "error" ? <IconAlert width={14} height={14} /> : <Icon width={14} height={14} />}
       </span>
       <span className="shrink-0 text-ink-soft">{verb}</span>
-      {target && <span className="min-w-0 truncate font-mono text-[0.78rem] text-ink">{target}</span>}
+      {target && <span className="min-w-0 truncate font-mono text-[0.8125rem] text-ink">{target}</span>}
       {stats && (stats.additions > 0 || stats.deletions > 0) && (
         <span className="shrink-0 font-mono text-2xs tabular-nums">
           <span className="text-leaf">+{stats.additions}</span> <span className="text-ember">−{stats.deletions}</span>
@@ -197,7 +197,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
         <span className={cx("mt-0.5 grid size-7 shrink-0 place-items-center rounded-chip", pending ? "bg-glow/30 text-ink" : "bg-cloud-line text-ink-soft")}>
           <IconShield width={16} height={16} />
         </span>
-        <p className="min-w-0 flex-1 truncate pt-1 font-mono text-[0.8rem] text-ink" title={part.title}>
+        <p className="min-w-0 flex-1 truncate pt-1 font-mono text-sm text-ink" title={part.title}>
           {relativeTo(part.title, cwd)}
         </p>
         {!pending && (

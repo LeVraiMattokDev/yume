@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The fake daemon opens when the test says so, like a slow first connection. */
-const daemon = vi.hoisted(() => ({ open: null as null | (() => void) }));
+const daemon = vi.hoisted(() => ({ open: null as null | (() => void), usageModels: null as null | (() => Promise<unknown>) }));
 
 vi.mock("../lib/connection.ts", () => ({
   isTauri: () => false,
@@ -21,14 +21,15 @@ vi.mock("../lib/daemon-client.ts", () => ({
     async call(method: string) {
       if (method === "projects.list") return [{ id: "prj_1", name: "Yume", path: "/p", scratch: false, createdAt: 0, updatedAt: 0 }];
       if (method === "settings.get") return null;
+      if (method === "usage.models" && daemon.usageModels) return daemon.usageModels();
       return [];
     }
   },
 }));
 
 /** A device with no trace of an earlier run: only the daemon's history decides, once it answers. */
-async function startFresh() {
-  const data = new Map<string, string>();
+async function startFresh(saved: Record<string, unknown> = {}) {
+  const data = new Map<string, string>(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)]));
   vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
   vi.resetModules();
   const store = await import("./store.ts");
@@ -42,6 +43,7 @@ async function startFresh() {
 
 beforeEach(() => {
   daemon.open = null;
+  daemon.usageModels = null;
 });
 
 describe("What's new after an update", () => {
@@ -83,5 +85,107 @@ describe("What's new after an update", () => {
     store.openMcp();
     store.openMcp(false);
     expect(store.getState().screen).toBeNull();
+  });
+});
+
+describe("Tools panel", () => {
+  it("reopens on Changes for someone who had the 0.2.2 Git panel open", async () => {
+    const { store } = await startFresh({ "yume.panels": { git: true, terminal: true } });
+    expect(store.getState().panels).toEqual({ tools: true, terminal: true });
+    expect(store.getState().tool).toBe("git");
+  });
+
+  it("starts closed on Files on a fresh device", async () => {
+    const { store } = await startFresh();
+    expect(store.getState().panels).toEqual({ tools: false, terminal: false });
+    expect(store.getState().tool).toBe("files");
+  });
+
+  it("toggles from the shortcut, switches from the tab bar", async () => {
+    const { store } = await startFresh();
+    store.openTool("browser");
+    expect(store.getState()).toMatchObject({ tool: "browser", panels: { tools: true } });
+    store.openTool("git", false);
+    expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true } });
+    store.openTool("git", false);
+    expect(store.getState().panels.tools).toBe(true);
+    store.openTool("git");
+    expect(store.getState().panels.tools).toBe(false);
+    store.openTool("git");
+    expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true } });
+  });
+});
+
+describe("Usage per model", () => {
+  const report = (period: string, turns = 1) => ({ period, since: null, turns, costUsd: null, models: [], pricesAsOf: "2026-12-19" });
+  /** usage.models answers when the test says so, in any order. */
+  const slowDaemon = () => {
+    const answers: ((r: unknown) => void)[] = [];
+    daemon.usageModels = () => new Promise((r) => answers.push(r));
+    return answers;
+  };
+
+  it("tells a failed report from one still loading, and retries", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    // A daemon older than 0.2.3 does not know the method.
+    daemon.usageModels = () => Promise.reject(new Error("Unknown method: usage.models"));
+    await store.loadUsageReport("30d");
+    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Unknown method: usage.models" });
+
+    let answer!: (r: unknown) => void;
+    daemon.usageModels = () => new Promise((r) => (answer = r));
+    const retry = store.loadUsageReport();
+    // While retrying: loading again, the old error is gone.
+    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: null });
+    answer(report("30d"));
+    await retry;
+    expect(store.getState()).toMatchObject({ usageReport: { period: "30d" }, usageReportError: null });
+  });
+
+  it("keeps the report of the same period when a refresh fails", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.usageModels = async () => report("7d");
+    await store.loadUsageReport("7d");
+    daemon.usageModels = () => Promise.reject(new Error("Connection lost"));
+    await store.loadUsageReport("7d");
+    expect(store.getState()).toMatchObject({ usageReport: { period: "7d" }, usageReportError: "Connection lost" });
+    // Another period: the 7 day report would be wrong there.
+    await store.loadUsageReport("all");
+    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Connection lost" });
+  });
+
+  it("never shows the figures of the previous period under the new one", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.usageModels = async () => report("7d");
+    await store.loadUsageReport("7d");
+    expect(store.getState().usageReport).toMatchObject({ period: "7d" });
+
+    const answers = slowDaemon();
+    const month = store.loadUsageReport("30d");
+    // While 30 days load: no 7 day figures under the 30 day tab.
+    expect(store.getState()).toMatchObject({ usagePeriod: "30d", usageReport: null });
+    // A quick change to all time, which answers first; the late 30 day answer is dropped.
+    const all = store.loadUsageReport("all");
+    answers[1]!(report("all"));
+    await all;
+    answers[0]!(report("30d"));
+    await month;
+    expect(store.getState()).toMatchObject({ usagePeriod: "all", usageReport: { period: "all" } });
+  });
+
+  it("keeps the newest answer when the same period is asked twice", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const answers = slowDaemon();
+    const first = store.loadUsageReport("7d");
+    const second = store.loadUsageReport("7d");
+    answers[1]!(report("7d", 2));
+    await second;
+    answers[0]!(report("7d", 1));
+    await first;
+    expect(store.getState().usageReport).toMatchObject({ period: "7d", turns: 2 });
   });
 });

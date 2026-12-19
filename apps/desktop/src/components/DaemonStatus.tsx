@@ -81,7 +81,7 @@ function Line({ label, value, hint, mono }: { label: string; value: string; hint
   return (
     <div className="flex items-baseline gap-3">
       <dt className="w-16 shrink-0 text-ink-mute">{label}</dt>
-      <dd className={cx("min-w-0 flex-1 truncate text-ink", mono && "font-mono text-[0.6875rem]")} title={value}>
+      <dd className={cx("min-w-0 flex-1 truncate text-ink", mono && "font-mono text-2xs")} title={value}>
         {value}
         {hint && <span className="ml-1.5 text-ember">{hint}</span>}
       </dd>

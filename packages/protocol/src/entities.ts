@@ -132,11 +132,30 @@ export interface Message {
   updatedAt: number;
 }
 
+/** Tokens one model spent. `inputTokens` never includes cache reads or writes. */
+export interface ModelTokens {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** API price the agent itself reported for this model (Claude Code). */
+  costUsd?: number;
+}
+
 export interface TurnUsage {
+  /** Input billed at the base rate: cache reads and writes are counted apart. */
   inputTokens?: number;
   outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** API price the agent itself reported (Claude Code). */
   costUsd?: number;
   durationMs?: number;
+  /** Model that answered, when the agent says so. */
+  model?: string;
+  /** Split per model when the agent reports it (Claude Code `modelUsage`). */
+  models?: ModelTokens[];
 }
 
 /** Known provider ids. The list is open: a third-party provider can register itself. */
@@ -254,9 +273,90 @@ export interface ProviderQuota {
 /** Tokens spent through Yume, counted by the daemon. */
 export interface LocalUsage {
   turns: number;
+  /** Input billed at the base rate; cache reads and writes are counted apart, as in ModelUsage. */
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   costUsd: number | null;
+}
+
+/** One entry of a project folder (Files tool). Paths are relative to the thread's folder, with "/". */
+export interface FileEntry {
+  name: string;
+  path: string;
+  /**
+   * - outside: a link that leads out of the folder, never opened;
+   * - loop: a link back to a folder above it, never expanded;
+   * - special: a pipe, socket or device, never opened.
+   */
+  kind: "dir" | "file" | "outside" | "loop" | "special";
+  size?: number;
+}
+
+export interface FileListing {
+  path: string;
+  entries: FileEntry[];
+  /** More entries than shown. */
+  truncated: boolean;
+}
+
+export interface FilePreview {
+  path: string;
+  size: number;
+  /**
+   * - text: `content` holds the start of the file (UTF-8), `truncated` when it goes on;
+   * - image: `dataUrl` holds it;
+   * - binary: not shown;
+   * - large: an image too large to show.
+   */
+  kind: "text" | "image" | "binary" | "large";
+  content?: string;
+  dataUrl?: string;
+  truncated?: boolean;
+}
+
+/** Whether a page can be shown inside Yume, read from its headers by the daemon (Browser tool). */
+export interface PageProbe {
+  url: string;
+  /** "ok": can be framed; "blocked": X-Frame-Options or CSP refuse it; "unreachable": no answer. */
+  status: "ok" | "blocked" | "unreachable";
+  /** HTTP status, when there was an answer. */
+  httpStatus?: number;
+  /** Header that refuses framing ("x-frame-options: DENY"), or the network error. */
+  reason?: string;
+}
+
+export type UsagePeriod = "7d" | "30d" | "all";
+
+/** Tokens one model spent through Yume over a period, with what they would cost on the public API. */
+export interface ModelUsage {
+  providerId: ProviderId;
+  /** Exact model id when known ("claude-opus-5-5"); null when the agent never said which model ran. */
+  model: string | null;
+  label: string;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** API equivalent in USD; null when no public price is known. */
+  costUsd: number | null;
+  /** Where the estimate comes from: the agent's own figure, the public price list, or both. */
+  source: "agent" | "prices" | "both" | null;
+  /** False when some turns of this model could not be priced. */
+  complete: boolean;
+}
+
+export interface UsageReport {
+  period: UsagePeriod;
+  /** Start of the period (ms epoch); null for all time. */
+  since: number | null;
+  turns: number;
+  costUsd: number | null;
+  models: ModelUsage[];
+  /** Date of the price list used for estimates ("2026-12-19"). */
+  pricesAsOf: string;
 }
 
 export interface ProviderUsage {

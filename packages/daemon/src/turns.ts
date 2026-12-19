@@ -288,6 +288,8 @@ export class TurnRunner {
     this.running.set(threadId, turn);
 
     let usage: TurnUsage | undefined;
+    /** Exact model the agent says it ran (the thread may hold an alias or nothing). */
+    let served: string | undefined;
     let lastSave = 0;
     const save = (force = false) => {
       const now = Date.now();
@@ -305,6 +307,7 @@ export class TurnRunner {
             current = this.store.updateThread(threadId, { providerSessionId: e.sessionId });
           }
           // The CLI says which model really runs: alias ("opus") or default ("") → exact version.
+          if (e.model) served = e.model;
           if (e.model && e.model !== (thread.model ?? "")) this.opts.learn?.resolution(thread.providerId, thread.model ?? "", e.model);
           return;
         case "models":
@@ -375,7 +378,7 @@ export class TurnRunner {
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };
-          this.store.logUsage(thread.providerId, thread.model, final);
+          this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now() });
           this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final });
           this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
@@ -383,7 +386,7 @@ export class TurnRunner {
         (err: unknown) => {
           const message = err instanceof Error ? err.message : String(err);
           drainAfter = turn.steered;
-          if (usage) this.store.logUsage(thread.providerId, thread.model, usage);
+          if (usage) this.store.logUsage(thread.providerId, usage.model ?? served ?? thread.model, usage, Date.now(), turnId);
           assembler.finish("error");
           this.store.saveMessage(assembler.message);
           this.bus.publish({ type: "turn.failed", threadId, turnId, error: message, at: Date.now() });

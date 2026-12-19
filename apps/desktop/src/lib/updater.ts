@@ -7,7 +7,7 @@ import { isTauri } from "./connection.ts";
  */
 export type UpdateState =
   | { kind: "idle" }
-  /** Browser, or a local build without the updater. */
+  /** Browser, or a local build without the updater plugin. */
   | { kind: "unsupported" }
   | { kind: "checking" }
   | { kind: "current"; checkedAt: number }
@@ -29,6 +29,8 @@ function set(next: UpdateState) {
   for (const l of listeners) l();
 }
 
+export const getUpdateState = (): UpdateState => state;
+
 export function useAppUpdate(): UpdateState {
   return useSyncExternalStore(
     (l) => {
@@ -49,9 +51,35 @@ export async function checkForUpdates(): Promise<void> {
     pending = await check();
     set(pending ? { kind: "available", version: pending.version } : { kind: "current", checkedAt: Date.now() });
   } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
-    // Local builds have no updater configured: nothing to offer, not an error.
-    set(/not (found|allowed)|plugin|updater/i.test(error) && !/network|fetch|dns|timed?\s?out/i.test(error) ? { kind: "unsupported" } : { kind: "error", error });
+    const error = errorText(e);
+    // A local build registers no updater: nothing to offer. Anything else is a real failure,
+    // shown as is and retried from Settings (or at the next periodic check).
+    set(isMissingUpdater(error) ? { kind: "unsupported" } : { kind: "error", error });
+  }
+}
+
+/**
+ * Whether the error only says this build has no updater, as Tauri words it: the plugin is not
+ * registered at runtime ("plugin updater not found"), or unknown to the permission system
+ * ("updater.check not allowed. Plugin not found", "Command plugin:updater|check not found").
+ * A failed download, a bad latest.json or a network error is never one of these.
+ */
+export function isMissingUpdater(error: string): boolean {
+  const text = error.trim();
+  return (
+    /^plugin updater not found$/i.test(text) ||
+    /^updater\.[\w-]+ not allowed\. (plugin|command) not found$/i.test(text) ||
+    /^command plugin:updater\|[\w-]+ not found$/i.test(text)
+  );
+}
+
+function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === "string") return e;
+  try {
+    return JSON.stringify(e) ?? String(e);
+  } catch {
+    return String(e);
   }
 }
 
@@ -77,7 +105,7 @@ export async function installUpdate(): Promise<void> {
     const { relaunch } = await import("@tauri-apps/plugin-process");
     await relaunch();
   } catch (e) {
-    set({ kind: "failed", version, error: e instanceof Error ? e.message : String(e) });
+    set({ kind: "failed", version, error: errorText(e) });
   }
 }
 

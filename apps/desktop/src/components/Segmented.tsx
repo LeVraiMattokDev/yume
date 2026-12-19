@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 
-export type SegmentOption<T extends string> = { id: T; label: ReactNode; title?: string; icon?: ReactNode };
+/** `name`: the accessible name when the label is not plain text (an icon alone, a count). */
+export type SegmentOption<T extends string> = { id: T; label: ReactNode; title?: string; icon?: ReactNode; name?: string };
 
 /**
  * A few short choices side by side (Local / Worktree, language, mode, transport).
@@ -80,6 +81,7 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            aria-label={o.name}
             title={o.title}
             onClick={() => onChange(o.id)}
             className={cx(
@@ -88,7 +90,7 @@ export function Segmented<T extends string>({
               active ? "text-ink" : "text-ink-mute hover:text-ink",
             )}
           >
-            {o.icon && <span className="-ml-0.5 grid size-3.5 place-items-center [&>svg]:size-3.5">{o.icon}</span>}
+            {o.icon && <span className={cx("grid size-3.5 place-items-center [&>svg]:size-3.5", o.label != null && o.label !== false && "-ml-0.5")}>{o.icon}</span>}
             {o.label}
           </button>
         );
