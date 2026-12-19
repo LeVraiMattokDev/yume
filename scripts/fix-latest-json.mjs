@@ -51,7 +51,7 @@ function assetFor(target, entry, assets) {
     const installers = assets.filter((a) => /-setup\.exe$/i.test(a.name));
     const names = installers.map((a) => a.name).join(", ") || "none";
     if (signed) {
-      const nsis = matching(installers, signed);
+      const nsis = signedAsset(target, installers, signed);
       if (!nsis) throw new Error(`${target}: the signature is for ${signed}, no setup file of the release matches it (setup files: ${names})`);
       return nsis.name;
     }
@@ -61,22 +61,29 @@ function assetFor(target, entry, assets) {
   }
   const byUrl = assets.find((a) => url !== "" && (a.apiUrl === url || a.url === url || a.browser_download_url === url));
   const last = decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() ?? "");
-  const found = byUrl ?? assets.find((a) => a.name === last) ?? (signed ? matching(assets, signed) : undefined);
+  const bySignature = signed ? signedAsset(target, assets, signed) : undefined;
+  const found = byUrl ?? assets.find((a) => a.name === last) ?? bySignature;
   if (!found) throw new Error(`${target}: ${url || "(no url)"} matches no file of the release`);
-  if (signed && !sameName(found.name, signed)) throw new Error(`${target}: the signature is for ${signed}, the URL points to ${found.name}`);
+  if (signed && found !== bySignature) throw new Error(`${target}: the signature is for ${signed}, the URL points to ${found.name}`);
   return found.name;
 }
 
-/** GitHub renames some characters on upload (a space becomes a dot): names compare on letters and digits. */
-const loose = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, ".");
-const sameName = (a, b) => a === b || loose(a) === loose(b);
+/** GitHub renames some characters on upload (a space becomes a dot): this compares letters and digits only. */
+const loose = (name) => name.replace(/[^A-Za-z0-9]+/g, ".");
 
-/** The one asset named like the signed file: exactly, else loosely; none when that is ambiguous. */
-function matching(assets, signed) {
+/**
+ * The asset the signature names: the one with exactly that name first; failing that, the one
+ * GitHub could have renamed it to. Several candidates are refused, never guessed between.
+ */
+function signedAsset(target, assets, signed) {
   const exact = assets.filter((a) => a.name === signed);
+  if (exact.length > 1) throw new Error(`${target}: the signature is for ${signed}, and ${exact.length} files of the release have that name`);
   if (exact.length === 1) return exact[0];
   const near = assets.filter((a) => loose(a.name) === loose(signed));
-  return near.length === 1 ? near[0] : undefined;
+  if (near.length > 1) {
+    throw new Error(`${target}: the signature is for ${signed}, and ${near.map((a) => a.name).join(", ")} differ from it only by separators: refusing to guess`);
+  }
+  return near[0];
 }
 
 /** File name in the minisign trusted comment ("timestamp:...\tfile:NAME\tversion:..."), if any. */

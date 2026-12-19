@@ -91,6 +91,34 @@ describe("fixLatestJson", () => {
     assert.equal(fixed.platforms["windows-x86_64"].url, `https://github.com/${REPO}/releases/download/${TAG}/Yume.Beta_0.2.3_x64-setup.exe`);
   });
 
+  it("prefers the exact name to one that only looks alike", () => {
+    const latest = draftLatest();
+    const assets = [{ name: "Yume.0.2.3.x64.setup.exe", apiUrl: "a" }, ...ghAssets];
+    const fixed = fixLatestJson(latest, { repository: REPO, tag: TAG, assets });
+    assert.equal(fixed.platforms["windows-x86_64"].url, PUBLIC);
+  });
+
+  it("refuses two files that differ from the signed name only by separators", () => {
+    const latest = draftLatest();
+    for (const entry of Object.values(latest.platforms)) entry.signature = signature("Yume Beta_0.2.3_x64-setup.exe");
+    const assets = [{ name: "Yume.Beta_0.2.3_x64-setup.exe", apiUrl: "a" }, { name: "Yume-Beta_0.2.3_x64-setup.exe", apiUrl: "b" }];
+    assert.throws(
+      () => fixLatestJson(latest, { repository: REPO, tag: TAG, assets }),
+      /windows-x86_64: the signature is for Yume Beta_0\.2\.3_x64-setup\.exe, and Yume\.Beta_0\.2\.3_x64-setup\.exe, Yume-Beta_0\.2\.3_x64-setup\.exe differ from it only by separators: refusing to guess/,
+    );
+    // Other platforms too.
+    latest.platforms = { "linux-x86_64": { signature: signature("yume beta.AppImage"), url: "https://api.github.com/repos/x/releases/assets/1" } };
+    const images = [{ name: "yume.beta.AppImage" }, { name: "yume_beta.AppImage" }];
+    assert.throws(() => fixLatestJson(latest, { repository: REPO, tag: TAG, assets: images }), /linux-x86_64: .* refusing to guess/);
+  });
+
+  it("refuses a URL to a look-alike when another file has the signed name exactly", () => {
+    const latest = draftLatest();
+    const assets = [...ghAssets, { name: "yume.AppImage", apiUrl: "https://api.github.com/x/1" }, { name: "yume AppImage", apiUrl: "https://api.github.com/x/2" }];
+    latest.platforms = { "linux-x86_64": { signature: signature("yume.AppImage"), url: "https://api.github.com/x/2" } };
+    assert.throws(() => fixLatestJson(latest, { repository: REPO, tag: TAG, assets }), /the signature is for yume\.AppImage, the URL points to yume AppImage/);
+  });
+
   it("encodes file names", () => {
     const name = "Yume Beta_0.2.3_x64-setup.exe";
     const latest = draftLatest();
