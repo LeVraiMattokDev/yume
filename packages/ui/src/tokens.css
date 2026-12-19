@@ -122,6 +122,127 @@
   --diff-del: rgb(232 112 90 / 0.13);
 }
 
+/*
+ * Lever du soleil : aube douce. Zénith pervenche, ciel mauve, rose puis pêche à l'horizon.
+ * Le papier se réchauffe à peine ; l'encre tire vers la prune.
+ */
+:root[data-theme="sunrise"] {
+  --color-sky-zenith: #4d4f8f;
+  --color-sky: #74599a;
+  --color-sky-soft: #8f6aa6;
+  --color-sky-haze: #d99a8c;
+  --color-sky-ink: #6a4d92;
+
+  --color-cloud: #fcf8f6;
+  --color-cloud-warm: #fffcfa;
+  --color-cloud-shade: #ecdcdc;
+  --color-cloud-line: #f3e8e6;
+
+  --color-ink: #2a1d40;
+  --color-ink-soft: #57476f;
+  --color-ink-mute: #85779a;
+
+  --color-night: #2d2550;
+  --color-night-deep: #211b3d;
+  --color-night-ink: #f1eafa;
+  --color-night-mute: #b7a9d3;
+
+  --shadow-ink-sm: 0 2px 0 rgb(42 29 64 / 0.10), 0 6px 14px -8px rgb(42 29 64 / 0.35);
+  --shadow-ink: 0 3px 0 rgb(42 29 64 / 0.08), 0 22px 40px -22px rgb(33 22 58 / 0.5);
+  --shadow-ink-lg: 0 4px 0 rgb(42 29 64 / 0.06), 0 40px 70px -36px rgb(26 17 48 / 0.65);
+
+  --paint-sky: #6f5896;
+  --paint-zenith: #4a4b8c;
+  --paint-soft: #b06f98;
+  --paint-haze: #e7a585;
+  --paint-cloud: #fbeee8;
+  --paint-cloud-shade: #eccbc8;
+
+  --diff-add: rgb(63 154 107 / 0.11);
+  --diff-del: rgb(201 84 90 / 0.10);
+}
+
+/*
+ * Coucher de soleil : doré et corail, calme. Zénith prune, ciel brique, terre cuite, or à l'horizon.
+ * L'erreur passe au carmin pour rester distincte du corail.
+ */
+:root[data-theme="sunset"] {
+  --color-sky-zenith: #6a3a5e;
+  --color-sky: #a84f45;
+  --color-sky-soft: #bd6449;
+  --color-sky-haze: #e3a45c;
+  --color-sky-ink: #9c4434;
+
+  --color-cloud: #fdf8f2;
+  --color-cloud-warm: #fffcf8;
+  --color-cloud-shade: #efdccb;
+  --color-cloud-line: #f5eadf;
+
+  --color-ink: #36201b;
+  --color-ink-soft: #66463c;
+  --color-ink-mute: #937466;
+
+  --color-glow: #f0b84f;
+  --color-ember: #b3302b;
+  --color-leaf: #4f8f5a;
+
+  --color-night: #3a2030;
+  --color-night-deep: #2b1623;
+  --color-night-ink: #fbece2;
+  --color-night-mute: #d7b3a6;
+
+  --shadow-ink-sm: 0 2px 0 rgb(54 32 27 / 0.10), 0 6px 14px -8px rgb(54 32 27 / 0.35);
+  --shadow-ink: 0 3px 0 rgb(54 32 27 / 0.08), 0 22px 40px -22px rgb(58 26 24 / 0.5);
+  --shadow-ink-lg: 0 4px 0 rgb(54 32 27 / 0.06), 0 40px 70px -36px rgb(48 20 20 / 0.65);
+
+  --paint-sky: #a24f48;
+  --paint-zenith: #643a5f;
+  --paint-soft: #c26a4a;
+  --paint-haze: #e8ad5f;
+  --paint-cloud: #fbe6d3;
+  --paint-cloud-shade: #ecc1a3;
+
+  --diff-add: rgb(79 143 90 / 0.12);
+  --diff-del: rgb(179 48 43 / 0.09);
+}
+
+/*
+ * Brume : ciel couvert, gris ardoise bleuté, nuages laiteux. La même lumière, en sourdine.
+ */
+:root[data-theme="mist"] {
+  --color-sky-zenith: #4b5a75;
+  --color-sky: #5f7090;
+  --color-sky-soft: #74849f;
+  --color-sky-haze: #a9b3c4;
+  --color-sky-ink: #4a5f86;
+
+  --color-cloud: #f6f7f9;
+  --color-cloud-warm: #fbfbfc;
+  --color-cloud-shade: #dde1e8;
+  --color-cloud-line: #e8ebf0;
+
+  --color-ink: #1c2536;
+  --color-ink-soft: #46516a;
+  --color-ink-mute: #747e93;
+
+  --color-night: #263246;
+  --color-night-deep: #1b2435;
+  --color-night-ink: #e9edf3;
+  --color-night-mute: #a7b1c3;
+
+  --shadow-ink-sm: 0 2px 0 rgb(28 37 54 / 0.10), 0 6px 14px -8px rgb(28 37 54 / 0.32);
+  --shadow-ink: 0 3px 0 rgb(28 37 54 / 0.08), 0 22px 40px -22px rgb(22 30 46 / 0.5);
+  --shadow-ink-lg: 0 4px 0 rgb(28 37 54 / 0.06), 0 40px 70px -36px rgb(18 24 38 / 0.62);
+
+  --paint-sky: #5f7090;
+  --paint-zenith: #4a5874;
+  --paint-soft: #7a89a3;
+  --paint-haze: #b3bccb;
+  --paint-cloud: #f1f3f6;
+  --paint-cloud-shade: #d3d9e2;
+  --sky-texture-opacity: 0.85;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --yume-motion: 0;
