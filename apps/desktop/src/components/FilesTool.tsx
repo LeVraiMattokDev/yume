@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cx } from "@yume/ui";
+import type { FileEntry, FilePreview, Thread } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
+import { copyText } from "../lib/clipboard.ts";
+import { basename } from "../lib/format.ts";
+import { formatBytes } from "../lib/paths.ts";
+import { call, onDaemonEvent } from "../state/store.ts";
+import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+
+type Folder = { entries: FileEntry[]; truncated: boolean } | "loading" | { error: string };
+
+// highlight.js and its languages load with the first preview, not with the app.
+const highlighter = () => import("../lib/highlight.ts");
+
+/**
+ * Files of the thread's folder (its worktree when it has one): a lazy tree and a preview.
+ * The daemon refuses any path outside the folder; links that lead out are shown, never opened.
+ */
+export function FilesTool({ thread }: { thread: Thread }) {
+  const t = useT();
+  const [folders, setFolders] = useState<Map<string, Folder>>(() => new Map());
+  const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
+  const [selected, setSelected] = useState<string | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  const load = useCallback(
+    async (path: string, quiet = false) => {
+      if (!quiet) setFolders((m) => new Map(m).set(path, "loading"));
+      try {
+        const listing = await call("files.list", { threadId: thread.id, path });
+        setFolders((m) => new Map(m).set(path, { entries: listing.entries, truncated: listing.truncated }));
+      } catch (err) {
+        setFolders((m) => new Map(m).set(path, { error: err instanceof Error ? err.message : String(err) }));
+      }
+    },
+    [thread.id],
+  );
+
+  // Every open folder again, quietly (after an agent changed files, or on demand).
+  const reloadOpen = useCallback(() => {
+    for (const path of openRef.current) void load(path, true);
+  }, [load]);
+
+  useEffect(() => {
+    void load("");
+  }, [load]);
+
+  // Agents edit files while the tree is open: refresh once their tool finishes.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = onDaemonEvent((e) => {
+      if (e.type !== "git.changed" || e.threadId !== thread.id) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(reloadOpen, 400);
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [thread.id, reloadOpen]);
+
+  const toggle = (path: string) => {
+    setOpen((s) => {
+      const next = new Set(s);
+      if (next.has(path)) next.delete(path);
+      else {
+        next.add(path);
+        if (!folders.has(path) || typeof folders.get(path) === "object") void load(path, folders.has(path));
+      }
+      return next;
+    });
+  };
+
+  const rows = useMemo(() => flatten(folders, open), [folders, open]);
+  const root = folders.get("");
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex min-w-0 items-center gap-2 border-b border-cloud-line px-4 py-2.5">
+        <IconFolder width={15} height={15} className="shrink-0 text-ink-mute" />
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-soft" title={thread.cwd}>
+          {basename(thread.cwd)}
+        </span>
+        <button
+          type="button"
+          onClick={reloadOpen}
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+          aria-label={t.common.refresh}
+          title={t.common.refresh}
+        >
+          <IconRefresh width={16} height={16} />
+        </button>
+      </header>
+
+      <div
+        role="tree"
+        aria-label={t.tools.files}
+        className={cx("yume-scroll overflow-y-auto p-1.5", selected ? "max-h-[40%] shrink-0 border-b border-cloud-line" : "min-h-0 flex-1")}
+      >
+        {root === "loading" || root === undefined ? (
+          <p className="px-2.5 py-2 text-sm text-ink-mute">{t.common.loading}</p>
+        ) : "error" in root ? (
+          <p className="px-2.5 py-2 text-sm text-ember">{root.error}</p>
+        ) : root.entries.length === 0 ? (
+          <p className="px-2.5 py-2 text-sm text-ink-mute">{t.files.empty}</p>
+        ) : (
+          rows.map((row) =>
+            row.kind === "note" ? (
+              <p key={row.key} className="py-1 text-xs text-ink-mute" style={{ paddingLeft: indent(row.depth) + 22 }}>
+                {row.text === "loading" ? t.common.loading : row.text === "more" ? t.files.more : row.text}
+              </p>
+            ) : (
+              <TreeRow
+                key={row.entry.path}
+                entry={row.entry}
+                depth={row.depth}
+                open={open.has(row.entry.path)}
+                selected={selected === row.entry.path}
+                onToggle={() => toggle(row.entry.path)}
+                onSelect={() => setSelected(row.entry.path)}
+              />
+            ),
+          )
+        )}
+      </div>
+
+      {selected && <Preview threadId={thread.id} path={selected} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
+type Row = { kind: "entry"; entry: FileEntry; depth: number } | { kind: "note"; key: string; depth: number; text: string };
+
+/** The open part of the tree as a flat list of rows. */
+function flatten(folders: Map<string, Folder>, open: Set<string>): Row[] {
+  const out: Row[] = [];
+  const walk = (path: string, depth: number) => {
+    const folder = folders.get(path);
+    if (!folder || folder === "loading") {
+      if (depth > 0) out.push({ kind: "note", key: `${path}:loading`, depth, text: "loading" });
+      return;
+    }
+    if ("error" in folder) {
+      out.push({ kind: "note", key: `${path}:error`, depth, text: folder.error });
+      return;
+    }
+    for (const entry of folder.entries) {
+      out.push({ kind: "entry", entry, depth });
+      if (entry.kind === "dir" && open.has(entry.path)) walk(entry.path, depth + 1);
+    }
+    if (folder.truncated) out.push({ kind: "note", key: `${path}:more`, depth, text: "more" });
+  };
+  walk("", 0);
+  return out;
+}
+
+const indent = (depth: number) => 8 + depth * 14;
+
+function TreeRow({
+  entry,
+  depth,
+  open,
+  selected,
+  onToggle,
+  onSelect,
+}: {
+  entry: FileEntry;
+  depth: number;
+  open: boolean;
+  selected: boolean;
+  onToggle: () => void;
+  onSelect: () => void;
+}) {
+  const t = useT();
+  const dir = entry.kind === "dir";
+  const outside = entry.kind === "outside";
+  return (
+    <button
+      type="button"
+      role="treeitem"
+      aria-expanded={dir ? open : undefined}
+      aria-selected={selected}
+      aria-disabled={outside || undefined}
+      onClick={outside ? undefined : dir ? onToggle : onSelect}
+      title={outside ? t.files.outside : entry.path}
+      style={{ paddingLeft: indent(depth) }}
+      className={cx(
+        "flex w-full items-center gap-1.5 rounded-chip py-1 pr-2 text-left text-sm",
+        selected ? "bg-sky/12 text-ink" : "text-ink-soft hover:bg-cloud-line/70 hover:text-ink",
+        outside && "cursor-default opacity-50 hover:bg-transparent",
+      )}
+    >
+      <span className="grid size-4 shrink-0 place-items-center text-ink-mute">
+        {dir && <IconChevron width={14} height={14} className={cx("transition-transform duration-150", !open && "-rotate-90")} />}
+      </span>
+      {dir ? (
+        <IconFolder width={16} height={16} className="shrink-0 text-sky-ink/80" />
+      ) : (
+        <IconFile width={16} height={16} className="shrink-0 text-ink-mute" />
+      )}
+      <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+      {entry.kind === "file" && entry.size !== undefined && <span className="shrink-0 text-2xs text-ink-mute tabular-nums">{formatBytes(entry.size)}</span>}
+    </button>
+  );
+}
+
+function Preview({ threadId, path, onClose }: { threadId: string; path: string; onClose: () => void }) {
+  const t = useT();
+  const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
+  const [html, setHtml] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+
+  // The previewed file follows the agent's edits too.
+  useEffect(() => {
+    const off = onDaemonEvent((e) => {
+      if (e.type === "git.changed" && e.threadId === threadId) setVersion((v) => v + 1);
+    });
+    return off;
+  }, [threadId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    call("files.read", { threadId, path })
+      .then((p) => !cancelled && setPreview(p))
+      .catch((err: unknown) => !cancelled && setPreview({ error: err instanceof Error ? err.message : String(err) }));
+    return () => {
+      cancelled = true;
+    };
+  }, [threadId, path, version]);
+
+  useEffect(() => {
+    setHtml(null);
+    if (!preview || "error" in preview || preview.kind !== "text" || !preview.content) return;
+    let cancelled = false;
+    void highlighter().then((m) => {
+      if (!cancelled) setHtml(m.highlight(path, preview.content!));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [preview, path]);
+
+  const slash = path.lastIndexOf("/");
+  return (
+    <section className="flex min-h-0 flex-1 flex-col" aria-label={path}>
+      <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
+        <span className="min-w-0 flex-1 truncate font-mono text-xs" title={path}>
+          {slash > 0 && <span className="text-ink-mute">{path.slice(0, slash + 1)}</span>}
+          <span className="text-ink">{path.slice(slash + 1)}</span>
+        </span>
+        {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute tabular-nums">{formatBytes(preview.size)}</span>}
+        <button
+          type="button"
+          onClick={() => void copyText(path)}
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+          aria-label={t.files.copyPath}
+          title={t.files.copyPath}
+        >
+          <IconCopy width={15} height={15} />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+          aria-label={t.files.closePreview}
+          title={t.files.closePreview}
+        >
+          <IconClose width={15} height={15} />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 px-3 pb-3">
+        {!preview ? (
+          <p className="px-1 text-sm text-ink-mute">{t.common.loading}</p>
+        ) : "error" in preview ? (
+          <Notice>{preview.error}</Notice>
+        ) : preview.kind === "binary" ? (
+          <Notice>{t.files.binary}</Notice>
+        ) : preview.kind === "large" ? (
+          <Notice>{t.files.large(formatBytes(preview.size))}</Notice>
+        ) : preview.kind === "image" ? (
+          <div className="yume-checker grid h-full place-items-center overflow-auto rounded-control p-3">
+            <img src={preview.dataUrl} alt={path} className="max-h-full max-w-full object-contain" />
+          </div>
+        ) : (
+          <Code text={preview.content ?? ""} html={html} truncated={preview.truncated ? t.files.truncated : null} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return <p className="rounded-control bg-cloud-warm px-4 py-3 text-sm text-ink-soft ring-1 ring-cloud-line">{children}</p>;
+}
+
+/** Code on a piece of night sky, with line numbers. */
+function Code({ text, html, truncated }: { text: string; html: string | null; truncated: string | null }) {
+  const lines = useMemo(() => {
+    const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+    return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1).join("\n");
+  }, [text]);
+  return (
+    <div className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">
+      <div className="flex min-w-max font-mono text-[0.8125rem] leading-[1.65]">
+        <pre aria-hidden className="sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right text-night-mute/60 select-none">
+          {lines}
+        </pre>
+        {html !== null ? (
+          <pre className="yume-code py-3 pr-5 text-night-ink" dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+          <pre className="py-3 pr-5 text-night-ink">{text}</pre>
+        )}
+      </div>
+      {truncated && <p className="sticky left-0 px-4 pb-3 text-xs text-night-mute">{truncated}</p>}
+    </div>
+  );
+}

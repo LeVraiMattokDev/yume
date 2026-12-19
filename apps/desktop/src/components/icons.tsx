@@ -58,6 +58,39 @@ export const IconChevron = (p: P) => (
   </Icon>
 );
 
+/** Back and forward: a short shaft with a soft head, as in the browser tool. */
+export const IconBack = (p: P) => (
+  <Icon {...p}>
+    <path d="M15 10H5.5" />
+    <path d="m9 6-4 4 4 4" />
+  </Icon>
+);
+
+export const IconForward = (p: P) => (
+  <Icon {...p}>
+    <path d="M5 10h9.5" />
+    <path d="m11 6 4 4-4 4" />
+  </Icon>
+);
+
+/** Open outside Yume: a page with an arrow leaving its corner. */
+export const IconExternal = (p: P) => (
+  <Icon {...p}>
+    <path d="M9 4.75H6.25a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V11" />
+    <path d="M11.5 4.25h4.25V8.5" />
+    <path d="m15.5 4.5-6 6" />
+  </Icon>
+);
+
+/** Tools panel: a sheet with its right side set apart, a moon dot on the edge. */
+export const IconPanel = (p: P) => (
+  <Icon {...p}>
+    <rect x="3.25" y="4.25" width="13.5" height="11.5" rx="2.6" />
+    <path d="M12 4.5v11" />
+    <circle cx="14.4" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
 export const IconCheck = (p: P) => (
   <Icon {...p}>
     <path d="m5.5 10.4 2.9 2.85L14.5 7" />

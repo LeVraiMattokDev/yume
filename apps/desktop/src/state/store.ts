@@ -73,8 +73,10 @@ export interface AppState {
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
-  /** Thread side panels (remembered across sessions). */
-  panels: { git: boolean; terminal: boolean };
+  /** Thread side panels (remembered across sessions): the tools panel and the terminal below the thread. */
+  panels: { tools: boolean; terminal: boolean };
+  /** Tab of the tools panel (remembered). */
+  tool: Tool;
   git: Record<string, GitStatus | undefined>;
   /** File shown in the diff viewer, per thread. */
   diffPath: Record<string, string | undefined>;
@@ -101,6 +103,9 @@ export interface AppState {
   whatsNew: Release[];
 }
 
+export type Tool = "files" | "browser" | "git";
+export const TOOLS: Tool[] = ["files", "browser", "git"];
+
 const initial: AppState = {
   boot: "resolving",
   connection: { state: "idle" },
@@ -116,7 +121,8 @@ const initial: AppState = {
   activeThreadId: null,
   draft: { providerId: "claude-code", model: "opus", mode: "auto-accept-edits", effort: null, workspace: "root" },
   daemon: null,
-  panels: readJson("yume.panels", { git: false, terminal: false }),
+  panels: readPanels(),
+  tool: readTool(),
   git: {},
   diffPath: {},
   mcpOpen: false,
@@ -152,6 +158,19 @@ function readJson<T>(key: string, fallback: T): T {
 function readPeriod(): UsagePeriod {
   const period = readJson<unknown>("yume.usagePeriod", "30d");
   return period === "7d" || period === "all" ? period : "30d";
+}
+
+/** Panels as saved; before 0.2.3 the Git panel had its own flag, it now opens the tools panel. */
+function readPanels(): AppState["panels"] {
+  const saved = readJson<{ tools?: unknown; git?: unknown; terminal?: unknown }>("yume.panels", {});
+  return { tools: Boolean(saved.tools ?? saved.git), terminal: Boolean(saved.terminal) };
+}
+
+function readTool(): Tool {
+  const saved = readJson<unknown>("yume.tool", null);
+  if (TOOLS.includes(saved as Tool)) return saved as Tool;
+  // Someone who had the Git panel open finds it again.
+  return readJson<{ git?: unknown }>("yume.panels", {}).git ? "git" : "files";
 }
 
 function writeJson(key: string, value: unknown) {
@@ -343,7 +362,7 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({ mcpServers: upsert(s.mcpServers, e.server) }));
       return;
     case "git.changed":
-      if (state.panels.git && e.threadId === state.activeThreadId) scheduleGitRefresh(e.threadId);
+      if (state.panels.tools && e.threadId === state.activeThreadId) scheduleGitRefresh(e.threadId);
       return;
     default:
       return;
@@ -370,7 +389,7 @@ export async function selectThread(threadId: string) {
     subscribed.add(threadId);
     await c.call("threads.subscribe", { threadId });
   }
-  if (state.panels.git) void refreshGit(threadId);
+  if (state.panels.tools) void refreshGit(threadId);
   const [messages, queue] = await Promise.all([c.call("threads.messages", { threadId }), c.call("threads.queue", { threadId })]);
   set((s) => ({ messages: { ...s.messages, [threadId]: messages }, queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }));
 }
@@ -564,7 +583,18 @@ export function togglePanel(panel: keyof AppState["panels"], open?: boolean) {
   const panels = { ...state.panels, [panel]: open ?? !state.panels[panel] };
   writeJson("yume.panels", panels);
   set({ panels });
-  if (panel === "git" && panels.git && state.activeThreadId) void refreshGit(state.activeThreadId);
+  if (panel === "tools" && panels.tools && state.activeThreadId) void refreshGit(state.activeThreadId);
+}
+
+/**
+ * Shows a tool in the tools panel; the tool already in front closes the panel (shortcut and
+ * toolbar buttons toggle, the tab bar only switches: `toggle` false).
+ */
+export function openTool(tool: Tool, toggle = true) {
+  if (toggle && state.panels.tools && state.tool === tool) return togglePanel("tools", false);
+  writeJson("yume.tool", tool);
+  set({ tool });
+  togglePanel("tools", true);
 }
 
 export type { Theme };

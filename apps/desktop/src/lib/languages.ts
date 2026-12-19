@@ -1,0 +1,80 @@
+/** highlight.js language for a file, from its name, or null when none fits. */
+export function languageOf(path: string): string | null {
+  const name = path.split("/").pop()?.toLowerCase() ?? "";
+  if (BY_NAME[name]) return BY_NAME[name]!;
+  if (name.startsWith(".env")) return "ini";
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 && !name.startsWith(".")) return null;
+  return BY_EXTENSION[name.slice(dot + 1)] ?? null;
+}
+
+const BY_NAME: Record<string, string> = {
+  dockerfile: "dockerfile",
+  makefile: "makefile",
+  gnumakefile: "makefile",
+  ".gitignore": "bash",
+  ".npmrc": "ini",
+  ".editorconfig": "ini",
+  "cargo.lock": "ini",
+};
+
+const BY_EXTENSION: Record<string, string> = {
+  ts: "typescript",
+  tsx: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  js: "javascript",
+  jsx: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  json: "json",
+  jsonc: "json",
+  json5: "json",
+  md: "markdown",
+  mdx: "markdown",
+  css: "css",
+  scss: "scss",
+  sass: "scss",
+  less: "less",
+  html: "xml",
+  htm: "xml",
+  xml: "xml",
+  svg: "xml",
+  vue: "xml",
+  svelte: "xml",
+  py: "python",
+  pyi: "python",
+  rs: "rust",
+  go: "go",
+  java: "java",
+  kt: "kotlin",
+  kts: "kotlin",
+  swift: "swift",
+  c: "c",
+  h: "c",
+  cc: "cpp",
+  cpp: "cpp",
+  cxx: "cpp",
+  hpp: "cpp",
+  cs: "csharp",
+  php: "php",
+  rb: "ruby",
+  lua: "lua",
+  sh: "bash",
+  bash: "bash",
+  zsh: "bash",
+  fish: "bash",
+  ps1: "powershell",
+  psm1: "powershell",
+  sql: "sql",
+  yml: "yaml",
+  yaml: "yaml",
+  toml: "ini",
+  ini: "ini",
+  cfg: "ini",
+  conf: "ini",
+  diff: "diff",
+  patch: "diff",
+  txt: "plaintext",
+  log: "plaintext",
+};

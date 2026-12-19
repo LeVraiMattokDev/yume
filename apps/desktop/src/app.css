@@ -282,6 +282,114 @@ body {
   }
 }
 
+/* Tools panel: slides in from the right edge, each tool fades in when brought to the front */
+.yume-slide-in {
+  animation: yume-slide-in 240ms var(--ease-out) both;
+}
+@keyframes yume-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.yume-tool-in {
+  animation: yume-fade 160ms var(--ease-out) both;
+}
+
+/* A page loading in the built-in browser: a thin light runs along the top */
+.yume-loading-bar {
+  overflow: hidden;
+}
+.yume-loading-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, var(--color-sky), transparent);
+  animation: yume-loading 1.3s var(--ease-out) infinite;
+}
+@keyframes yume-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* Image preview on a paper checkerboard, so transparent pixels read as such */
+.yume-checker {
+  background-color: var(--color-cloud-warm);
+  background-image: conic-gradient(var(--color-cloud-line) 25%, transparent 0 50%, var(--color-cloud-line) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+
+/* Code preview: highlight.js tokens in gouache tones on the night sky */
+.yume-code .hljs-comment,
+.yume-code .hljs-quote {
+  color: var(--color-night-mute);
+  font-style: italic;
+  opacity: 0.8;
+}
+.yume-code .hljs-keyword,
+.yume-code .hljs-selector-tag,
+.yume-code .hljs-meta .hljs-keyword,
+.yume-code .hljs-doctag {
+  color: #b8a9f5;
+}
+.yume-code .hljs-string,
+.yume-code .hljs-regexp,
+.yume-code .hljs-meta .hljs-string,
+.yume-code .hljs-char.escape_ {
+  color: #f3cf7a;
+}
+.yume-code .hljs-number,
+.yume-code .hljs-literal,
+.yume-code .hljs-symbol,
+.yume-code .hljs-bullet {
+  color: #f2a37d;
+}
+.yume-code .hljs-title,
+.yume-code .hljs-title.function_,
+.yume-code .hljs-section {
+  color: #8fd8c4;
+}
+.yume-code .hljs-type,
+.yume-code .hljs-title.class_,
+.yume-code .hljs-built_in {
+  color: #f5b2c4;
+}
+.yume-code .hljs-attr,
+.yume-code .hljs-attribute,
+.yume-code .hljs-property,
+.yume-code .hljs-variable,
+.yume-code .hljs-template-variable,
+.yume-code .hljs-selector-class,
+.yume-code .hljs-selector-id {
+  color: #9cc8ff;
+}
+.yume-code .hljs-tag,
+.yume-code .hljs-name,
+.yume-code .hljs-meta {
+  color: #a9bdf0;
+}
+.yume-code .hljs-link {
+  color: #9cc8ff;
+  text-decoration: underline;
+}
+.yume-code .hljs-addition {
+  color: #8fd8a8;
+}
+.yume-code .hljs-deletion {
+  color: #f29a8a;
+}
+.yume-code .hljs-emphasis {
+  font-style: italic;
+}
+.yume-code .hljs-strong {
+  font-weight: 600;
+}
+
 /* Built-in terminal: xterm on the night sky */
 .yume-term .xterm {
   height: 100%;
@@ -327,6 +435,11 @@ body {
   }
   .yume-press:not(:disabled):active {
     transform: none;
+  }
+  .yume-loading-bar::after {
+    animation: none !important;
+    width: 100%;
+    opacity: 0.4;
   }
 }
 

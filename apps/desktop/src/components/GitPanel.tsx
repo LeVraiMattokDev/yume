@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { cx } from "@yume/ui";
 import type { GitDiff, GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
-import { call, refreshGit, showDiff, togglePanel, useApp } from "../state/store.ts";
+import { call, refreshGit, showDiff, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
-import { IconBranch, IconClose, IconRefresh } from "./icons.tsx";
+import { IconBranch, IconRefresh } from "./icons.tsx";
 
 /** Labels live in i18n: `t.git.status[status]`. */
 const LETTER: Record<GitFileChange["status"], { letter: string; className: string }> = {
@@ -18,7 +18,7 @@ const LETTER: Record<GitFileChange["status"], { letter: string; className: strin
 
 const POLL_MS = 4000;
 
-/** Thread Git panel: branch, changed files and diff, refreshed live. */
+/** Changes tool: branch, changed files and diff, refreshed live. */
 export function GitPanel({ thread }: { thread: Thread }) {
   const t = useT();
   const status = useApp((s) => s.git[thread.id]);
@@ -59,39 +59,10 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const totals = files.reduce((acc, f) => ({ a: acc.a + (f.additions ?? 0), d: acc.d + (f.deletions ?? 0) }), { a: 0, d: 0 });
 
   return (
-    <aside
-      className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]"
-      aria-label={t.thread.gitChanges}
-    >
-      <header className="border-b border-cloud-line px-5 pt-4 pb-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-ink">{t.git.changes}</h2>
-          {files.length > 0 && (
-            <span className="font-mono text-2xs tabular-nums">
-              <span className="text-leaf">+{totals.a}</span> <span className="text-ember">−{totals.d}</span>
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => void refreshGit(thread.id)}
-            className="ml-auto rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
-            aria-label={t.common.refresh}
-            title={t.common.refresh}
-          >
-            <IconRefresh width={16} height={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => togglePanel("git", false)}
-            className="rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
-            aria-label={t.git.closePanel}
-            title={`${t.common.close} (Ctrl+Shift+G)`}
-          >
-            <IconClose width={16} height={16} />
-          </button>
-        </div>
-        {status?.isRepo && (
-          <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-soft">
+    <div className="flex h-full min-h-0 flex-col" aria-label={t.thread.gitChanges}>
+      <header className="flex min-w-0 items-center gap-2 border-b border-cloud-line px-4 py-2.5">
+        {status?.isRepo ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink-soft">
             <IconBranch width={14} height={14} className="shrink-0 text-ink-mute" />
             <span className="truncate font-mono">{status.branch ?? t.git.detached}</span>
             {(status.ahead > 0 || status.behind > 0) && (
@@ -99,9 +70,25 @@ export function GitPanel({ thread }: { thread: Thread }) {
                 {status.ahead > 0 && `↑${status.ahead}`} {status.behind > 0 && `↓${status.behind}`}
               </span>
             )}
-            {thread.worktree && <span className="ml-auto shrink-0 rounded-full bg-sky/10 px-2 py-0.5 text-2xs text-sky-ink">{thread.worktree.baseRef}</span>}
+            {thread.worktree && <span className="shrink-0 rounded-full bg-sky/10 px-2 py-0.5 text-2xs text-sky-ink">{thread.worktree.baseRef}</span>}
           </div>
+        ) : (
+          <span className="flex-1" />
         )}
+        {files.length > 0 && (
+          <span className="shrink-0 font-mono text-xs tabular-nums">
+            <span className="text-leaf">+{totals.a}</span> <span className="text-ember">−{totals.d}</span>
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => void refreshGit(thread.id)}
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+          aria-label={t.common.refresh}
+          title={t.common.refresh}
+        >
+          <IconRefresh width={16} height={16} />
+        </button>
       </header>
 
       {!status ? (
@@ -124,7 +111,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                     onClick={() => showDiff(thread.id, f.path)}
                     aria-current={active ? "true" : undefined}
                     className={cx(
-                      "flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-[0.8rem]",
+                      "flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm",
                       active ? "bg-cloud-line" : "hover:bg-cloud-line/60",
                     )}
                     title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
@@ -160,6 +147,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
           </div>
         </>
       )}
-    </aside>
+    </div>
   );
 }
