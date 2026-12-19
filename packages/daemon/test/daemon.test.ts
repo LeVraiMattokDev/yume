@@ -459,6 +459,58 @@ describe("Yume MCP server", () => {
   }, 60_000);
 });
 
+describe("v0.2.2: renaming and removing a project", () => {
+  it("renames a project, and removing it forgets it in Yume without deleting anything on disk", async () => {
+    const c = connect();
+    await c.ready;
+    // A real folder with files, a git repo and a worktree thread: everything must survive the removal.
+    const folder = join(dir, "keep-me");
+    mkdirSync(join(folder, "src"), { recursive: true });
+    writeFileSync(join(folder, "src", "main.ts"), "export const keep = true;\n");
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+    g("init", "-q", "-b", "main");
+    g("add", ".");
+    g("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
+
+    const project = await c.call<{ id: string; name: string }>("projects.create", { name: "Keep", path: folder });
+    const renamed = await c.call<{ id: string; name: string; path: string }>("projects.update", { projectId: project.id, name: "Kept" });
+    expect(renamed).toMatchObject({ id: project.id, name: "Kept", path: folder });
+    expect(c.events.some((e) => e.type === "project.updated" && e.project.name === "Kept")).toBe(true);
+
+    const isolated = await c.call<{ id: string; cwd: string }>("threads.create", { projectId: project.id, providerId: "mock", title: "Isolated", workspace: "worktree" });
+    const chat = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    await c.call("threads.subscribe", { threadId: chat.id });
+    const attachment = { name: "spec.txt", mime: "text/plain", dataBase64: Buffer.from("spec").toString("base64") };
+    await c.call("threads.send", { threadId: chat.id, text: "Read the spec", attachments: [attachment] });
+    await waitFor(() => c.events.some((e) => e.type === "turn.completed" && e.threadId === chat.id), 10_000);
+    const sent = await c.call<Message[]>("threads.messages", { threadId: chat.id });
+    const stored = sent[0]!.parts.find((p) => p.kind === "attachment");
+    const attachmentPath = stored?.kind === "attachment" ? stored.path : "";
+    expect(existsSync(attachmentPath)).toBe(true);
+
+    expect(await c.call("projects.delete", { projectId: project.id })).toEqual({ ok: true });
+    expect(c.events.some((e) => e.type === "project.deleted" && e.projectId === project.id)).toBe(true);
+    expect((await c.call<{ id: string }[]>("projects.list")).some((p) => p.id === project.id)).toBe(false);
+    expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
+
+    expect(readFileSync(join(folder, "src", "main.ts"), "utf8")).toBe("export const keep = true;\n");
+    expect(existsSync(join(folder, ".git"))).toBe(true);
+    expect(existsSync(join(isolated.cwd, "src", "main.ts"))).toBe(true);
+    expect(readFileSync(attachmentPath, "utf8")).toBe("spec");
+    c.ws.close();
+  });
+
+  it("refuses to rename or remove the built-in project of threads without a project", async () => {
+    const c = connect();
+    await c.ready;
+    const thread = await c.call<{ projectId: string }>("threads.create", { providerId: "mock" });
+    await expect(c.call("projects.delete", { projectId: thread.projectId })).rejects.toThrow("cannot be removed");
+    await expect(c.call("projects.update", { projectId: thread.projectId, name: "Other" })).rejects.toThrow("cannot be renamed");
+    await expect(c.call("projects.delete", { projectId: "prj_missing" })).rejects.toThrow("not_found");
+    c.ws.close();
+  });
+});
+
 describe("runProcess", () => {
   it("reads stdout line by line in pipe mode and pty mode", async () => {
     for (const mode of ["pipe", "pty"] as const) {

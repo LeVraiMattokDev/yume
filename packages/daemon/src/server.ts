@@ -58,6 +58,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (!thread) throw new RpcError("not_found", "Thread not found");
     return thread;
   };
+  const requireProject = (projectId: string) => {
+    const project = store.getProject(projectId);
+    if (!project) throw new RpcError("not_found", "Project not found");
+    return project;
+  };
 
   const handlers: Handlers = {
     "daemon.info": () => info,
@@ -68,11 +73,25 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       bus.publish({ type: "project.updated", project });
       return project;
     },
-    "projects.delete": (p) => {
-      for (const t of store.listThreads({ projectId: p.projectId, includeArchived: true })) {
+    "projects.update": (p) => {
+      const existing = requireProject(p.projectId);
+      if (existing.scratch) throw new RpcError("bad_request", "The built-in project cannot be renamed");
+      const project = store.renameProject(p.projectId, p.name)!;
+      bus.publish({ type: "project.updated", project });
+      return project;
+    },
+    // Dereference only: stops the project's agents and terminals, then forgets it in the database.
+    // The folder, its files and the thread worktrees stay on disk untouched.
+    "projects.delete": async (p) => {
+      const project = requireProject(p.projectId);
+      if (project.scratch) throw new RpcError("bad_request", "The built-in project cannot be removed");
+      const list = store.listThreads({ projectId: p.projectId, includeArchived: true });
+      for (const t of list) {
+        turns.clearQueue(t.id);
         turns.interrupt(t.id);
-        terminals.closeThread(t.id);
       }
+      await Promise.all(list.map((t) => turns.waitForIdle(t.id)));
+      for (const t of list) terminals.closeThread(t.id);
       store.deleteProject(p.projectId);
       bus.publish({ type: "project.deleted", projectId: p.projectId });
       return { ok: true };

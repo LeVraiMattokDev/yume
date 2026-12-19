@@ -37,10 +37,16 @@ export class Store {
     return this.getProject(id);
   }
 
+  renameProject(id: string, name: string): Project | undefined {
+    this.db.update(projects).set({ name }).where(eq(projects.id, id)).run();
+    return this.getProject(id);
+  }
+
   touchProject(id: string) {
     this.db.update(projects).set({ updatedAt: Date.now() }).where(eq(projects.id, id)).run();
   }
 
+  /** Database rows only (threads and messages cascade): never the folder on disk. */
   deleteProject(id: string) {
     this.db.delete(projects).where(eq(projects.id, id)).run();
   }
