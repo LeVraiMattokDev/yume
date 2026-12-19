@@ -4,6 +4,7 @@ import type { McpServerInfo, McpTransportConfig } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
+import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
 import { addMcpServer, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { IconCheck, IconChevron, IconCopy, IconEye, IconPlus, IconTrash } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
@@ -284,7 +285,7 @@ function YumeServerCard() {
     return `${ws.protocol === "wss:" ? "https:" : "http:"}//${ws.host}/mcp`;
   }, [target, daemon]);
   const token = target?.token ?? "";
-  const masked = token ? `${token.slice(0, 4)}${"•".repeat(12)}${token.slice(-4)}` : "";
+  const masked = maskToken(token);
   const config = (tok: string) => JSON.stringify({ mcpServers: { yume: { type: "http", url, headers: { Authorization: `Bearer ${tok}` } } } }, null, 2);
 
   return (
@@ -332,31 +333,6 @@ const TOOL_GROUPS: { id: keyof Messages["mcp"]["groups"]; tools: string[] }[] = 
   { id: "approve", tools: ["list_approvals", "respond_approval", "settle_thread", "reopen_thread"] },
 ];
 
-type Recipe = {
-  id: "tailscale" | "cloudflare" | "vps" | "ssh";
-  label: string;
-  /** Title of the command block (defaults to "Run"). */
-  file?: string;
-  command: (port: number, host: string) => string;
-  url: (port: number, host: string) => string;
-  /** The daemon must announce its public address (YUME_PUBLIC_URL). */
-  announce: boolean;
-};
-
-const RECIPES: Recipe[] = [
-  { id: "tailscale", label: "Tailscale", command: (port) => `tailscale funnel --bg ${port}`, url: (_port, host) => `https://${host}.<tailnet>.ts.net/mcp`, announce: true },
-  { id: "cloudflare", label: "Cloudflare", command: (port) => `cloudflared tunnel --url http://127.0.0.1:${port}`, url: () => "https://<name>.trycloudflare.com/mcp", announce: true },
-  {
-    id: "vps",
-    label: "VPS",
-    file: "Caddyfile",
-    command: (port) => `yume.example.com {\n  reverse_proxy 127.0.0.1:${port}\n}`,
-    url: () => "https://yume.example.com/mcp",
-    announce: true,
-  },
-  { id: "ssh", label: "SSH", command: (port, host) => `ssh -N -L ${port}:127.0.0.1:${port} me@${host}`, url: (port) => `http://127.0.0.1:${port}/mcp`, announce: false },
-];
-
 /** Remote assistants (Grok Bot, OpenBot or any MCP client): expose Yume, then paste URL and header. */
 function RemoteAccess() {
   const t = useT();
@@ -368,11 +344,9 @@ function RemoteAccess() {
   const host = daemon?.hostname || "my-host";
   const recipe = RECIPES.find((r) => r.id === tab) ?? RECIPES[0]!;
   const guideUrl = recipe.url(port, host);
-  // Once the daemon announces its public address, that is the one to paste.
-  const live = daemon?.publicMcpUrl ?? null;
-  const url = live ?? guideUrl;
+  const { url, live } = botEndpoint(recipe, daemon?.publicMcpUrl, port, host);
   const header = `Authorization: Bearer ${token}`;
-  const masked = token ? `Authorization: Bearer ${token.slice(0, 4)}${"•".repeat(8)}${token.slice(-4)}` : "";
+  const masked = token ? `Authorization: Bearer ${maskToken(token)}` : "";
   const config = JSON.stringify({ mcpServers: { yume: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
 
   return (
