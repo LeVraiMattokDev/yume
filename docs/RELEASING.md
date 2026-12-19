@@ -10,10 +10,17 @@ Installed apps read `https://github.com/LeVraiMattokDev/yume/releases/latest/dow
 
 ## One time setup
 
-1. Generate the update signing keys, on your own machine:
+1. Generate the update signing keys, on your own machine (Node required, pnpm not needed):
 
    ```bash
-   pnpm tauri signer generate -w ~/.tauri/yume.key
+   npx --yes @tauri-apps/cli@2 signer generate -w ~/.tauri/yume.key
+   ```
+
+   On Windows PowerShell:
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$HOME\.tauri" | Out-Null
+   npx --yes @tauri-apps/cli@2 signer generate -w "$HOME\.tauri\yume.key"
    ```
 
    Keep `~/.tauri/yume.key` and its password safe (password manager, backup). If they are lost, installed apps can never be updated again and users have to reinstall by hand.
@@ -30,6 +37,16 @@ Installed apps read `https://github.com/LeVraiMattokDev/yume/releases/latest/dow
    gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
    gh variable set TAURI_UPDATER_PUBKEY < ~/.tauri/yume.key.pub
    ```
+
+   On Windows PowerShell (`<` does not work there):
+
+   ```powershell
+   gh secret set TAURI_SIGNING_PRIVATE_KEY --body (Get-Content "$HOME\.tauri\yume.key" -Raw).Trim()
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+   gh variable set TAURI_UPDATER_PUBKEY --body (Get-Content "$HOME\.tauri\yume.key.pub" -Raw).Trim()
+   ```
+
+   The password secret must match the password typed when generating the key.
 
 The public key is baked into each build. Changing keys later means one manual reinstall for everyone.
 
