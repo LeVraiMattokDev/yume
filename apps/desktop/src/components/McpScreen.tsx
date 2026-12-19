@@ -93,11 +93,13 @@ export function McpScreen() {
               ))}
             </ul>
             <p className="pt-1 text-xs leading-relaxed text-ink-mute">
-              Les serveurs activés sont injectés à chaque tour dans Claude Code, Codex et Gemini CLI. Cursor et Antigravity lisent leur propre
-              configuration MCP (<code className="font-mono">.cursor/mcp.json</code>, <code className="font-mono">agy mcp add</code>).
+              Les serveurs activés sont injectés à chaque tour dans tous les agents : Claude Code, Codex (app-server), et Gemini CLI, Cursor,
+              Antigravity via ACP. Sans ACP, Cursor et Antigravity lisent leur propre configuration (
+              <code className="font-mono">.cursor/mcp.json</code>, <code className="font-mono">agy mcp add</code>).
             </p>
           </div>
           <YumeServerCard />
+          <RemoteAccess />
         </div>
       </section>
     </div>
@@ -308,8 +310,9 @@ function YumeServerCard() {
   const [reveal, setReveal] = useState(false);
   const { copied, copy } = useCopy();
 
-  // Adresse joignable depuis le client : celle du WebSocket, en http(s).
+  // Adresse publique déclarée au daemon, sinon celle du WebSocket en http(s).
   const url = useMemo(() => {
+    if (daemon?.publicMcpUrl) return daemon.publicMcpUrl;
     if (!target) return daemon?.mcpUrl ?? "";
     const ws = new URL(target.url);
     return `${ws.protocol === "wss:" ? "https:" : "http:"}//${ws.host}/mcp`;
@@ -322,7 +325,7 @@ function YumeServerCard() {
     <aside className="h-fit space-y-3 rounded-[var(--radius-control)] bg-sky p-4 text-white shadow-[var(--shadow-ink)]">
       <h2 className="text-sm font-semibold">Yume comme serveur MCP</h2>
       <p className="text-xs leading-relaxed text-white/80">
-        Un assistant externe peut lister les projets et les threads, lancer un thread, lui écrire et lire la réponse.
+        Un assistant distant pilote Yume comme toi : il lance des threads, leur écrit, suit les tours, répond aux approbations et clôture.
       </p>
       <dl className="space-y-2 text-xs">
         <div>
@@ -360,8 +363,154 @@ function YumeServerCard() {
         </button>
       </div>
       <p className="text-2xs leading-relaxed text-white/65">
-        Outils : list_projects, list_threads, list_providers, create_thread, send_message, read_thread, interrupt_thread.
+        {TOOL_COUNT} outils, détaillés plus bas. Le jeton donne un accès complet : ne le partage qu'avec des assistants de confiance.
       </p>
     </aside>
+  );
+}
+
+const TOOL_GROUPS: { title: string; tools: string[] }[] = [
+  { title: "Découvrir", tools: ["list_projects", "add_project", "list_providers", "list_threads", "get_thread"] },
+  { title: "Lancer et écrire", tools: ["create_thread", "send_message", "send_queued_now", "remove_queued_message", "update_thread", "interrupt_thread"] },
+  { title: "Suivre", tools: ["wait_for_thread", "read_thread", "get_thread_activity", "get_thread_changes"] },
+  { title: "Approuver et clore", tools: ["list_approvals", "respond_approval", "settle_thread", "reopen_thread"] },
+];
+const TOOL_COUNT = TOOL_GROUPS.reduce((n, g) => n + g.tools.length, 0);
+
+type Recipe = { id: string; label: string; intro: string; command: (port: number, host: string) => string; url: (port: number, host: string) => string; note?: string };
+
+const RECIPES: Recipe[] = [
+  {
+    id: "ssh",
+    label: "Tunnel SSH",
+    intro: "Le plus sûr : rien n'est exposé. À lancer sur la machine de l'assistant, qui parle ensuite à son propre localhost.",
+    command: (port, host) => `ssh -N -L ${port}:127.0.0.1:${port} moi@${host}`,
+    url: (port) => `http://127.0.0.1:${port}/mcp`,
+  },
+  {
+    id: "tailscale",
+    label: "Tailscale",
+    intro: "Pour un assistant de ton réseau Tailscale : HTTPS automatique, visible seulement dans ton tailnet.",
+    command: (port) => `tailscale serve --bg ${port}`,
+    url: (_port, host) => `https://${host}.<tailnet>.ts.net/mcp`,
+  },
+  {
+    id: "cloudflare",
+    label: "Cloudflare",
+    intro: "Tunnel éphémère joignable depuis Internet, sans ouvrir de port. Pratique pour un bot hébergé ailleurs.",
+    command: (port) => `cloudflared tunnel --url http://127.0.0.1:${port}`,
+    url: () => "https://<nom-aléatoire>.trycloudflare.com/mcp",
+    note: "Adresse publique : le jeton est la seule protection. Pour durer, préfère un tunnel nommé derrière Cloudflare Access.",
+  },
+  {
+    id: "caddy",
+    label: "Reverse proxy",
+    intro: "Sur un serveur avec un nom de domaine : Caddy obtient le certificat et relaie le flux (SSE compris).",
+    command: (port) => `yume.exemple.fr {\n  reverse_proxy 127.0.0.1:${port}\n}`,
+    url: () => "https://yume.exemple.fr/mcp",
+  },
+];
+
+/** Recettes prêtes à copier pour joindre le serveur MCP de Yume depuis une autre machine. */
+function RemoteAccess() {
+  const daemon = useApp((s) => s.daemon);
+  const [tab, setTab] = useState("ssh");
+  const { copied, copy } = useCopy();
+  const port = daemon?.port || 7420;
+  const host = daemon?.hostname || "ma-machine";
+  const recipe = RECIPES.find((r) => r.id === tab) ?? RECIPES[0]!;
+  const command = recipe.command(port, host);
+  const publicUrl = recipe.url(port, host);
+  const base = publicUrl.replace(/\/mcp$/, "");
+
+  return (
+    <section aria-label="Connexion à distance" className="space-y-4 md:col-span-2">
+      <div className="rounded-[var(--radius-control)] bg-cloud-warm p-5 ring-1 ring-cloud-line">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-ink">Connexion à distance</h2>
+          <p className="text-xs text-ink-mute">
+            {daemon?.publicMcpUrl ? (
+              <>
+                Adresse publique déclarée : <code className="font-mono text-ink-soft">{daemon.publicMcpUrl}</code>
+              </>
+            ) : (
+              <>Le daemon écoute sur 127.0.0.1:{port}. Choisis un passage :</>
+            )}
+          </p>
+        </div>
+        <div role="tablist" aria-label="Méthode de connexion" className="mt-3 flex flex-wrap gap-1">
+          {RECIPES.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === r.id}
+              onClick={() => setTab(r.id)}
+              className={cx(
+                "rounded-[var(--radius-chip)] px-3 py-1.5 text-xs font-medium transition-colors",
+                tab === r.id ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "text-ink-soft hover:bg-cloud-line",
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" className="mt-3 grid gap-3 md:grid-cols-2">
+          <div className="space-y-2">
+            <p className="text-xs leading-relaxed text-ink-soft">{recipe.intro}</p>
+            <CopyBlock label="1. Ouvrir le passage" text={command} id="cmd" copied={copied} copy={copy} />
+            {recipe.note && <p className="text-2xs leading-relaxed text-ember">{recipe.note}</p>}
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs leading-relaxed text-ink-soft">
+              Puis donne l'adresse <code className="font-mono text-ink">{publicUrl}</code> et le jeton à l'assistant. Pour qu'elle s'affiche ici et
+              dans ses réponses, relance le daemon avec :
+            </p>
+            <CopyBlock label="2. Déclarer l'adresse" text={`YUME_PUBLIC_URL=${base} \\\n  pnpm --filter @yume/daemon start`} id="env" copied={copied} copy={copy} />
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-[var(--radius-control)] bg-cloud-warm p-5 ring-1 ring-cloud-line">
+        <h2 className="text-sm font-semibold text-ink">Outils exposés</h2>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {TOOL_GROUPS.map((g) => (
+            <div key={g.title}>
+              <h3 className="text-2xs font-semibold tracking-wide text-ink-mute uppercase">{g.title}</h3>
+              <ul className="mt-1.5 space-y-1">
+                {g.tools.map((t) => (
+                  <li key={t} className="font-mono text-2xs text-ink-soft">
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-2xs leading-relaxed text-ink-mute">
+          Les attentes (<code className="font-mono">wait</code>) s'arrêtent à 90 s par défaut pour passer les proxys : l'assistant rappelle{" "}
+          <code className="font-mono">wait_for_thread</code> tant que le tour continue. Lectures paginées par curseur.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function CopyBlock({ label, text, id, copied, copy }: { label: string; text: string; id: string; copied: string | null; copy: (k: string, t: string) => void }) {
+  return (
+    <div>
+      <p className="mb-1 text-2xs font-medium text-ink-mute">{label}</p>
+      <div className="relative">
+        <pre className="rounded-[var(--radius-chip)] bg-night px-3 py-2.5 pr-9 font-mono text-2xs leading-relaxed whitespace-pre-wrap text-night-ink">{text}</pre>
+        <button
+          type="button"
+          onClick={() => copy(id, text)}
+          className="absolute top-1.5 right-1.5 rounded p-1 text-night-ink/60 hover:bg-white/10 hover:text-night-ink"
+          aria-label={`Copier : ${label}`}
+        >
+          {copied === id ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
+        </button>
+      </div>
+    </div>
   );
 }
