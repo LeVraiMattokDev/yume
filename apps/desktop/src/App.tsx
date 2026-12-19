@@ -1,16 +1,22 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { PaintedSky } from "@yume/ui";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
+import { GitPanel } from "./components/GitPanel.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
-import { boot, getState, interrupt, startNewThread, useApp } from "./state/store.ts";
+import { boot, getState, interrupt, startNewThread, togglePanel, useApp } from "./state/store.ts";
+
+const McpScreen = lazy(() => import("./components/McpScreen.tsx").then((m) => ({ default: m.McpScreen })));
 
 export function App() {
   const bootState = useApp((s) => s.boot);
   const activeThreadId = useApp((s) => s.activeThreadId);
   const threads = useApp((s) => s.threads);
+  const gitOpen = useApp((s) => s.panels.git);
+  const mcpOpen = useApp((s) => s.mcpOpen);
+  const theme = useApp((s) => s.theme);
   const thread = threads.find((t) => t.id === activeThreadId);
 
   useEffect(() => {
@@ -18,19 +24,32 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
         startNewThread();
-      } else if (e.key === "Escape") {
+      } else if (e.ctrlKey && (e.key === "`" || e.code === "Backquote")) {
+        e.preventDefault();
+        if (getState().activeThreadId) togglePanel("terminal");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        if (getState().activeThreadId) togglePanel("git");
+      } else if (e.key === "Escape" && !e.defaultPrevented) {
         const s = getState();
         const t = s.threads.find((x) => x.id === s.activeThreadId);
-        if (t?.status === "running") void interrupt();
+        if (t?.status === "running" && !s.mcpOpen) void interrupt();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const withGit = Boolean(thread && gitOpen);
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -43,12 +62,22 @@ export function App() {
         ) : bootState === "no-daemon" ? (
           <ConnectScreen />
         ) : (
-          <div className="grid h-full grid-cols-[264px_minmax(0,1fr)]">
+          <div className={withGit ? "grid h-full grid-cols-[264px_minmax(0,1fr)_minmax(320px,30%)]" : "grid h-full grid-cols-[264px_minmax(0,1fr)]"}>
             <Sidebar />
             <main className="min-h-0 py-3 pr-3">{thread ? <ThreadView key={thread.id} thread={thread} /> : <Welcome />}</main>
+            {withGit && thread && (
+              <div className="min-h-0 py-3 pr-3">
+                <GitPanel key={thread.id} thread={thread} />
+              </div>
+            )}
           </div>
         )}
       </div>
+      {mcpOpen && bootState === "ready" && (
+        <Suspense fallback={null}>
+          <McpScreen />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -34,6 +34,9 @@ body {
 ::selection {
   background: rgb(43 98 196 / 0.22);
 }
+:root[data-theme="dusk"] ::selection {
+  background: rgb(127 147 196 / 0.35);
+}
 
 /* Défilement discret, couleur du papier */
 .yume-scroll {
@@ -75,7 +78,7 @@ body {
   font-weight: 600;
 }
 .yume-prose a {
-  color: var(--color-sky);
+  color: var(--color-sky-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -108,8 +111,8 @@ body {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   line-height: 1.6;
-  background: #10285c;
-  color: #e6eefc;
+  background: var(--color-night);
+  color: var(--color-night-ink);
   border-radius: var(--radius-control);
   padding: 0.9rem 1.1rem;
   overflow-x: auto;
@@ -165,6 +168,27 @@ body {
   }
 }
 
+/* Popovers et fenêtres : apparition courte, sans rebond */
+.yume-pop {
+  animation: yume-pop 160ms var(--ease-drift) both;
+}
+@keyframes yume-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+/* Terminal intégré : xterm sur le ciel de nuit */
+.yume-term .xterm {
+  height: 100%;
+}
+.yume-term .xterm-viewport {
+  background-color: transparent !important;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.2) transparent;
+}
+
 /* La lune flotte : un seul mouvement lent, sur l'écran d'accueil uniquement */
 .yume-float {
   animation: yume-float 7s ease-in-out infinite;
@@ -188,6 +212,7 @@ body {
   .yume-caret-last > :last-child:not(ul, ol, pre)::after,
   .yume-caret-last > :is(ul, ol):last-child > li:last-child::after,
   .yume-enter,
+  .yume-pop,
   .yume-float,
   .yume-float-shadow {
     animation: none;
