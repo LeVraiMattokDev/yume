@@ -16,6 +16,24 @@ export interface Project {
 
 export type ThreadStatus = "idle" | "running" | "error";
 
+/**
+ * Niveau d'autonomie accordé à l'agent pour un thread.
+ * - approval-required : chaque outil sensible attend un accord (carte d'approbation dans le thread).
+ * - auto-accept-edits : les éditions de fichiers passent, les commandes restent encadrées.
+ * - full-access : aucune demande, sandbox désactivée quand le CLI le permet.
+ */
+export type ExecutionMode = "approval-required" | "auto-accept-edits" | "full-access";
+
+export const EXECUTION_MODES: ExecutionMode[] = ["approval-required", "auto-accept-edits", "full-access"];
+
+export interface ThreadWorktree {
+  /** Chemin absolu du worktree git dédié au thread. */
+  path: string;
+  branch: string;
+  /** Référence de départ (branche ou commit) au moment de la création. */
+  baseRef: string;
+}
+
 export interface Thread {
   id: Id;
   projectId: Id;
@@ -23,6 +41,14 @@ export interface Thread {
   providerId: ProviderId;
   model: string | null;
   status: ThreadStatus;
+  mode: ExecutionMode;
+  /** Dossier où travaille l'agent : racine du projet ou worktree du thread. */
+  cwd: string;
+  worktree: ThreadWorktree | null;
+  /** Thread parent (sous-agent lancé depuis un autre thread). */
+  parentThreadId: Id | null;
+  /** Thread clôturé : masqué de la liste par défaut, toujours consultable. */
+  archivedAt: number | null;
   /** Identifiant de session côté CLI (session Claude Code, thread Codex…) pour reprendre la conversation. */
   providerSessionId: string | null;
   createdAt: number;
@@ -31,6 +57,9 @@ export interface Thread {
 
 export type MessageRole = "user" | "assistant" | "system";
 
+/** Famille d'un appel d'outil, pour choisir le bon bloc d'activité dans l'UI. */
+export type ToolCategory = "command" | "read" | "edit" | "search" | "web" | "mcp" | "agent" | "plan" | "other";
+
 export type MessagePart =
   | { kind: "text"; text: string }
   | { kind: "reasoning"; text: string }
@@ -38,11 +67,30 @@ export type MessagePart =
       kind: "tool";
       toolId: string;
       name: string;
-      /** Résumé court lisible (« Lecture de src/app.ts »). */
+      category?: ToolCategory;
+      /** Résumé court lisible (« Lecture · src/app.ts »). */
       title: string;
       input?: unknown;
       output?: string;
+      /** Diff unifié pour les éditions de fichiers, quand le provider le fournit ou qu'on peut le déduire. */
+      diff?: string;
       status: "running" | "done" | "error";
+    }
+  | {
+      kind: "attachment";
+      name: string;
+      mime: string;
+      size: number;
+      /** Chemin du fichier côté daemon (transmis à l'agent). */
+      path: string;
+    }
+  | {
+      kind: "approval";
+      requestId: string;
+      toolName: string;
+      title: string;
+      input?: unknown;
+      status: "pending" | "allowed" | "denied" | "expired";
     };
 
 export interface Message {
@@ -82,8 +130,20 @@ export interface ModelOption {
 
 export type ProviderAvailability =
   | { state: "ready"; version?: string }
-  | { state: "missing"; reason: string }
+  | { state: "missing"; reason: string; installHint?: string }
   | { state: "planned" };
+
+/** Ce que Yume sait faire avec un provider donné. */
+export interface ProviderCapabilities {
+  /** Reprise de la conversation au tour suivant. */
+  resume: boolean;
+  /** Serveurs MCP de Yume injectés dans le CLI. */
+  mcp: boolean;
+  /** Cartes d'approbation interactives (sinon le mode « approbation » refuse les outils sensibles). */
+  interactiveApproval: boolean;
+  /** Images transmises comme images (sinon : chemin du fichier dans le prompt). */
+  images: boolean;
+}
 
 export interface ProviderInfo {
   id: ProviderId;
@@ -93,6 +153,7 @@ export interface ProviderInfo {
   models: ModelOption[];
   defaultModel: string | null;
   availability: ProviderAvailability;
+  capabilities: ProviderCapabilities;
 }
 
 export type McpTransportConfig =
@@ -130,5 +191,57 @@ export interface DaemonInfo {
   mode: "local" | "remote";
   platform: string;
   hostname: string;
+  /** Dossier personnel côté daemon : l'UI l'abrège en « ~ » dans les chemins. */
+  homeDir: string;
   dataDir: string;
+  /** Point d'entrée du serveur MCP de Yume (même jeton que le WebSocket). */
+  mcpUrl: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Git                                                                 */
+/* ------------------------------------------------------------------ */
+
+export type GitFileStatus = "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflicted";
+
+export interface GitFileChange {
+  path: string;
+  oldPath?: string;
+  status: GitFileStatus;
+  staged: boolean;
+  additions: number | null;
+  deletions: number | null;
+}
+
+export interface GitStatus {
+  isRepo: boolean;
+  branch: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  files: GitFileChange[];
+  /** Horodatage de la lecture (statut « en direct »). */
+  at: number;
+}
+
+export interface GitDiff {
+  path: string;
+  /** Diff unifié (vide si binaire). */
+  diff: string;
+  binary: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Terminal                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface TerminalSession {
+  terminalId: Id;
+  threadId: Id;
+  cwd: string;
+  /** "pty" : vrai terminal (node-pty). "pipe" : repli sans pseudo-terminal (pas de TUI). */
+  backend: "pty" | "pipe";
+  shell: string;
+  /** Sortie déjà émise, pour réafficher le terminal après un rechargement de l'UI. */
+  backlog: string;
 }

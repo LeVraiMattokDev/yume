@@ -16,8 +16,13 @@ export type ThreadEvent =
   | { type: "message.completed"; threadId: Id; messageId: Id; state: Message["state"] }
   | { type: "turn.completed"; threadId: Id; turnId: Id; usage?: TurnUsage; at: number }
   | { type: "turn.failed"; threadId: Id; turnId: Id; error: string; at: number }
-  /** Sortie brute du terminal (pty) — pour un futur panneau xterm.js. */
-  | { type: "terminal.output"; threadId: Id; turnId: Id; data: string };
+  /** Sortie brute non structurée du CLI d'agent (stderr, lignes non JSON). */
+  | { type: "terminal.output"; threadId: Id; turnId: Id; data: string }
+  /** Flux du terminal intégré (shell du thread). */
+  | { type: "terminal.data"; threadId: Id; terminalId: Id; data: string }
+  | { type: "terminal.exit"; threadId: Id; terminalId: Id; exitCode: number | null }
+  /** Les fichiers du dossier de travail ont probablement changé : l'UI relit le statut git. */
+  | { type: "git.changed"; threadId: Id };
 
 export type GlobalEvent =
   | { type: "project.updated"; project: Project }
