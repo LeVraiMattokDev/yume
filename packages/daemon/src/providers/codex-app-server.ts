@@ -1,10 +1,8 @@
-import type { ChildProcess } from "node:child_process";
 import { isAbsolute, relative } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
-import spawn from "cross-spawn";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { truncate } from "./cli-provider.ts";
-import { childEnv, KILL_GRACE_MS, killTree, LineSplitter } from "./process.ts";
+import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /*
@@ -228,13 +226,12 @@ export interface CodexAppServerOptions {
 
 /** Plays a Codex turn via `codex app-server`. */
 export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServerOptions): Promise<void> {
-  const child = spawn(opts.launch.command, opts.launch.args, {
+  const child = spawnCommand(opts.launch.command, opts.launch.args, {
     cwd: ctx.cwd,
     env: childEnv(opts.launch.env),
     stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
     detached: process.platform !== "win32",
-  }) as ChildProcess;
+  });
 
   let stderrTail = "";
   const conn = new AcpConnection((line) => {
@@ -438,12 +435,11 @@ export function codexQuota(raw: unknown, now = Date.now()): ProviderQuota | null
 
 /** Reads the ChatGPT subscription limits with a short-lived `codex app-server` (no model request). */
 export async function readCodexQuota(launch: AcpLaunch, timeoutMs = 20_000): Promise<ProviderQuota | null> {
-  const child = spawn(launch.command, launch.args, {
+  const child = spawnCommand(launch.command, launch.args, {
     env: childEnv(launch.env),
     stdio: ["pipe", "pipe", "ignore"],
-    windowsHide: true,
     detached: process.platform !== "win32",
-  }) as ChildProcess;
+  });
   const conn = new AcpConnection((line) => {
     if (child.stdin?.writable) child.stdin.write(line + "\n");
   });

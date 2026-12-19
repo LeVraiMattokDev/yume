@@ -1,7 +1,19 @@
-import { spawn as spawnRaw } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
-import spawn from "cross-spawn";
+import { spawn as spawnRaw, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter } from "node:path";
+import {
+  envValue,
+  expandWinVars,
+  extraDirs,
+  findCommand,
+  mergePathLists,
+  parseRegQuery,
+  pathKey,
+  planSpawn,
+  systemTool,
+  type ResolveContext,
+} from "./resolve.ts";
 
 /**
  * Launching agent CLIs.
@@ -66,28 +78,102 @@ export class LineSplitter {
   }
 }
 
-/** Resolves an executable in the PATH (handles PATHEXT on Windows: claude.cmd, codex.exe…). */
-export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  const isFile = (p: string) => {
-    try {
-      return existsSync(p) && statSync(p).isFile();
-    } catch {
-      return false;
-    }
-  };
-  const exts =
-    process.platform === "win32" ? (env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").map((e) => e.toLowerCase()) : [""];
-  const candidates = (base: string) => (process.platform === "win32" ? ["", ...exts].map((e) => base + e) : [base]);
+const isFile = (p: string) => {
+  try {
+    return existsSync(p) && statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
 
-  if (isAbsolute(command) || command.includes("/") || command.includes("\\")) {
-    return candidates(command).find(isFile) ?? null;
+const readText = (p: string) => {
+  try {
+    return readFileSync(p, "utf8");
+  } catch {
+    return null;
   }
-  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
-    if (!dir) continue;
-    const found = candidates(join(dir, command)).find(isFile);
-    if (found) return found;
+};
+
+/** Runs a Windows system tool synchronously; stdout or null. Never throws. */
+function runTool(tool: string, args: string[], timeoutMs: number): string | null {
+  try {
+    const r = spawnSync(systemTool(tool, process.env), args, { encoding: "utf8", timeout: timeoutMs, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    return r.status === 0 && typeof r.stdout === "string" ? r.stdout : null;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+function resolveContext(env: NodeJS.ProcessEnv): ResolveContext {
+  return {
+    platform: process.platform,
+    env,
+    isFile,
+    home: homedir(),
+    where: (name) => runTool("where.exe", [name], 3000),
+  };
+}
+
+/**
+ * Completes `process.env.PATH` once at startup: on Windows with the User and System PATH from the
+ * registry (the desktop app may start the daemon with a partial PATH), then everywhere with the
+ * usual install directories that exist (npm, nvm, volta, ~/.local/bin...). Never throws.
+ */
+export function augmentPath() {
+  try {
+    const platform = process.platform;
+    const key = pathKey(process.env, platform);
+    const lists: (string | null | undefined)[] = [process.env[key]];
+    if (platform === "win32") {
+      const user = runTool("reg.exe", ["query", "HKCU\\Environment", "/v", "Path"], 3000);
+      const system = runTool("reg.exe", ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "/v", "Path"], 3000);
+      // Windows puts the System PATH before the User PATH.
+      for (const out of [system, user]) {
+        const value = out ? parseRegQuery(out) : null;
+        if (value) lists.push(expandWinVars(value, process.env));
+      }
+    }
+    const ctx = resolveContext(process.env);
+    lists.push(extraDirs(ctx).filter((d) => existsSync(d)).join(delimiter));
+    process.env[key] = mergePathLists(lists, platform);
+  } catch {
+    // keep the inherited PATH
+  }
+}
+
+const RESOLVE_MISS_TTL_MS = 30_000;
+const resolved = new Map<string, { path: string | null; at: number }>();
+
+/**
+ * Resolves an executable to an absolute path: PATH, common install directories, then `where.exe`
+ * on Windows (only .exe/.cmd/.bat/.com there). Results are cached; misses expire after 30 s and
+ * `fresh` re-resolves (provider detection), so a CLI installed while Yume runs is found.
+ */
+export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env, fresh = false): string | null {
+  const cacheKey = `${command}\0${envValue(env, "PATH", process.platform) ?? ""}`;
+  const hit = resolved.get(cacheKey);
+  if (!fresh && hit && (hit.path ? isFile(hit.path) : Date.now() - hit.at < RESOLVE_MISS_TTL_MS)) return hit.path;
+  const path = findCommand(command, resolveContext(env));
+  resolved.set(cacheKey, { path, at: Date.now() });
+  return path;
+}
+
+/**
+ * The one way to launch an agent CLI. Resolves the command, then on Windows unwraps npm `.cmd`
+ * shims into `node <script>` or goes through `cmd.exe /d /s /c` for other batch files (Node refuses
+ * to spawn them directly). Always `windowsHide`. Defaults to `childEnv()`.
+ */
+export function spawnCommand(command: string, args: string[], options: SpawnOptions = {}): ChildProcess {
+  const env = options.env ?? childEnv();
+  const file = resolveCommand(command, env) ?? command;
+  const plan = planSpawn(file, args, {
+    platform: process.platform,
+    env,
+    isFile,
+    readFile: readText,
+    findNode: () => resolveCommand("node", env),
+  });
+  return spawnRaw(plan.command, plan.args, { ...options, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim });
 }
 
 /** Common CLI environment: UTF-8 everywhere, no colors or pager (JSON output). */
@@ -108,15 +194,14 @@ export function childEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /**
  * Stops a process and all its descendants.
  * POSIX: the CLI runs in its own group (detached) → signal the whole group.
- * Windows: `taskkill /T /F` (SIGTERM does not reach subprocesses).
+ * Windows: `taskkill /T /F` whatever the signal (console CLIs ignore a graceful taskkill, and
+ * SIGTERM does not reach subprocesses).
  */
 export function killTree(pid: number | undefined, signal: NodeJS.Signals = "SIGTERM") {
   if (!pid) return;
   if (process.platform === "win32") {
-    const args = ["/PID", String(pid), "/T"];
-    if (signal === "SIGKILL") args.push("/F");
     try {
-      spawnRaw("taskkill", args, { stdio: "ignore", windowsHide: true }).on("error", () => {});
+      spawnRaw(systemTool("taskkill.exe", process.env), ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
     } catch {
       // process already exited
     }
@@ -144,11 +229,10 @@ function runPipe(opts: RunProcessOptions): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     let stderrTail = "";
     let aborted = false;
-    const child = spawn(opts.command, opts.args, {
+    const child = spawnCommand(opts.command, opts.args, {
       cwd: opts.cwd,
       env: childEnv(opts.env),
       stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
       // Dedicated process group (POSIX) so the whole tree can be stopped.
       detached: process.platform !== "win32",
     });
@@ -192,17 +276,21 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
   const pty = await import("node-pty").catch((err: unknown) => {
     throw new Error(`node-pty unavailable (${String(err)}). Restart the daemon without --pty.`);
   });
-  const file = resolveCommand(opts.command, { ...process.env, ...opts.env }) ?? opts.command;
+  const env = childEnv(opts.env);
+  const file = resolveCommand(opts.command, env) ?? opts.command;
+  // ConPTY runs batch files itself; unwrapping npm shims still avoids cmd.exe re-parsing the prompt.
+  const plan = planSpawn(file, opts.args, { platform: process.platform, env, isFile, readFile: readText, findNode: () => resolveCommand("node", env) });
+  const [ptyFile, ptyArgs] = plan.verbatim ? [file, opts.args] : [plan.command, plan.args];
   return new Promise((resolve) => {
     let tail = "";
     let aborted = false;
-    const term = pty.spawn(file, opts.args, {
+    const term = pty.spawn(ptyFile, ptyArgs, {
       name: "xterm-256color",
       // Very wide: limits ConPTY (Windows) reflow of long JSON lines.
       cols: 8000,
       rows: 40,
       cwd: opts.cwd,
-      env: childEnv(opts.env) as Record<string, string>,
+      env: env as Record<string, string>,
     });
     const lines = new LineSplitter((line) => {
       const clean = stripAnsi(line).trim();
@@ -237,7 +325,7 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
  */
 export function captureHelp(command: string, args = ["--help"], timeoutMs = 8000): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: childEnv() });
+    const child = spawnCommand(command, args, { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     const timer = setTimeout(() => {
       killTree(child.pid, "SIGKILL");
@@ -261,7 +349,7 @@ export function captureHelp(command: string, args = ["--help"], timeoutMs = 8000
 /** Runs a short command and returns its stdout (null on failure or timeout). */
 export function captureOutput(command: string, args: string[], timeoutMs = 4000, cwd?: string): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, env: childEnv(), cwd });
+    const child = spawnCommand(command, args, { stdio: ["ignore", "pipe", "ignore"], cwd });
     let out = "";
     const timer = setTimeout(() => {
       killTree(child.pid, "SIGKILL");

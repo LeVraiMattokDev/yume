@@ -75,7 +75,8 @@ export abstract class CliProvider implements ProviderAdapter {
   }
 
   async detect(): Promise<ProviderAvailability> {
-    const path = resolveCommand(this.descriptor.command);
+    // Fresh lookup: a CLI installed while Yume runs is picked up at the next detection.
+    const path = resolveCommand(this.descriptor.command, process.env, true);
     if (!path) {
       return {
         state: "missing",

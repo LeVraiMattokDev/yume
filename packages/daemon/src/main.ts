@@ -5,6 +5,7 @@ import { openDb } from "./db/index.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
+import { augmentPath } from "./providers/process.ts";
 import { createRegistry } from "./providers/registry.ts";
 import { startServer } from "./server.ts";
 import { SettingsService } from "./settings.ts";
@@ -14,9 +15,11 @@ import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 
 async function main() {
+  // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
+  augmentPath();
   const config = loadConfig();
   const { sqlite, db } = openDb(config.dbPath);
   const store = new Store(db);

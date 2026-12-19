@@ -2,10 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProviderInfo, ProviderQuota, ProviderUsage, QuotaGroup, QuotaWindowKind } from "@yume/protocol";
-import spawn from "cross-spawn";
 import { claudeQuota } from "./providers/claude-code.ts";
 import { readCodexQuota } from "./providers/codex-app-server.ts";
-import { captureOutput, childEnv, killTree, LineSplitter, resolveCommand } from "./providers/process.ts";
+import { captureOutput, killTree, LineSplitter, resolveCommand, spawnCommand } from "./providers/process.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import type { Store } from "./store.ts";
@@ -151,7 +150,7 @@ export function agyQuota(json: string, now = Date.now()): ProviderQuota | null {
 async function probeClaude(command: string, timeoutMs = 60_000): Promise<{ quota: ProviderQuota | null; model: string | null }> {
   const cwd = mkdtempSync(join(tmpdir(), "yume-usage-"));
   const args = ["-p", "Reply with: ok", "--model", "haiku", "--output-format", "stream-json", "--verbose", "--max-turns", "1", "--no-session-persistence", "--tools", ""];
-  const child = spawn(command, args, { cwd, env: childEnv(), stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  const child = spawnCommand(command, args, { cwd, stdio: ["ignore", "pipe", "ignore"] });
   let quota: ProviderQuota | null = null;
   let model: string | null = null;
   const lines = new LineSplitter((line) => {
