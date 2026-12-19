@@ -3,25 +3,11 @@ import { cx } from "@yume/ui";
 import type { ExecutionMode } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { formatBytes } from "../lib/paths.ts";
-import {
-  interrupt,
-  isNoProject,
-  selectedModel,
-  send,
-  setEffort,
-  setMode,
-  setSelection,
-  setWorkspace,
-  useApp,
-  type Draft,
-  type OutgoingAttachment,
-  type Selection,
-} from "../state/store.ts";
+import { interrupt, selectedModel, send, setEffort, setMode, setSelection, useApp, type OutgoingAttachment, type Selection } from "../state/store.ts";
 import { EffortPicker } from "./EffortPicker.tsx";
-import { IconBranch, IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconStop } from "./icons.tsx";
+import { IconClose, IconFile, IconPaperclip, IconSend, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
-import { Segmented } from "./Segmented.tsx";
 
 const MAX_FILES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -44,7 +30,12 @@ function readFile(file: File): Promise<OutgoingAttachment> {
   });
 }
 
-/** Floating composer: a cloud resting on the paper (or on the sky on the home screen). */
+/**
+ * Floating composer: a cloud resting on the paper (or on the sky on the home screen).
+ * Two levels: the message first, then one quiet toolbar. Attach on the left, then what runs the
+ * turn (agent and model, effort, mode), and send alone on the right. The toolbar follows the
+ * composer's own width (container queries), so it stays on one line from about 320 px up.
+ */
 export function Composer({
   selection,
   mode,
@@ -53,7 +44,7 @@ export function Composer({
   placeholder,
   pickerOpen,
   autoFocus,
-  workspace,
+  hero = false,
 }: {
   selection: Selection;
   mode: ExecutionMode;
@@ -63,13 +54,13 @@ export function Composer({
   placeholder?: string;
   pickerOpen?: boolean;
   autoFocus?: boolean;
-  /** Root / worktree choice, only offered for a new thread. */
-  workspace?: Draft["workspace"];
+  /** Home screen: a taller field, and menus open downward where the sky leaves room. */
+  hero?: boolean;
 }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
   const connected = useApp((s) => s.connection.state === "open");
-  const noProject = useApp((s) => isNoProject(s));
+  const prefer = hero ? "down" : "up";
   const [text, setText] = useState("");
   const [files, setFiles] = useState<OutgoingAttachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -170,7 +161,7 @@ export function Composer({
     <div
       {...dragProps}
       className={cx(
-        "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/45",
+        "@container/composer relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
         dragging ? "ring-2 ring-sky" : "ring-cloud-shade/70",
       )}
     >
@@ -215,14 +206,16 @@ export function Composer({
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
-        rows={1}
+        rows={hero ? 2 : 1}
         autoFocus={autoFocus}
         placeholder={placeholder ?? t.composer.askAnything}
         aria-label={t.composer.message}
-        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
+        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
       />
-      {error && <p className="px-4 pb-1 text-xs text-ember">{error}</p>}
-      <div className="flex items-center gap-1 px-2 pb-2">
+      {error && <p className="px-4 pb-2 text-xs text-ember">{error}</p>}
+      {/* One line from about 320 px up. Only during a turn, with Steer, Queue and Stop all shown,
+          the send group may drop to a second line on a narrow composer rather than squeeze. */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-2.5 pb-2.5">
         <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void addFiles(e.target.files), (e.target.value = ""))} />
         <button
           type="button"
@@ -233,90 +226,75 @@ export function Composer({
         >
           <IconPaperclip width={18} height={18} />
         </button>
-        <ModelPicker
-          providers={providers}
-          value={selection}
-          onChange={(sel) => void setSelection(sel)}
-          disabled={running || !connected}
-          defaultOpen={pickerOpen}
-          prefer={workspace ? "down" : "up"}
-        />
-        <EffortPicker
-          value={effort}
-          efforts={selectedModel(providers, selection)?.efforts}
-          onChange={(e) => void setEffort(e)}
-          disabled={!connected}
-          prefer={workspace ? "down" : "up"}
-        />
-        <ModeSelect value={mode} onChange={(m) => void setMode(m)} disabled={!connected} prefer={workspace ? "down" : "up"} />
-        {workspace && !noProject && <WorkspaceToggle value={workspace} onChange={setWorkspace} />}
-        <span className="ml-auto" />
-        {running && canSend && (
-          <>
+        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade @max-xs/composer:hidden" />
+        <div className="flex min-w-0 flex-auto items-center gap-1">
+          <ModelPicker
+            providers={providers}
+            value={selection}
+            onChange={(sel) => void setSelection(sel)}
+            disabled={running || !connected}
+            defaultOpen={pickerOpen}
+            prefer={prefer}
+            compact={running}
+          />
+          <EffortPicker
+            value={effort}
+            efforts={selectedModel(providers, selection)?.efforts}
+            onChange={(e) => void setEffort(e)}
+            disabled={!connected}
+            prefer={prefer}
+          />
+          <ModeSelect value={mode} onChange={(m) => void setMode(m)} disabled={!connected} prefer={prefer} />
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {running && canSend && (
+            <>
+              <button
+                type="button"
+                onClick={() => void submit("steer")}
+                className="h-8 shrink-0 rounded-chip px-2.5 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
+                title={`${t.composer.steer} (Ctrl+Enter)`}
+              >
+                {t.composer.steer}
+              </button>
+              <button
+                type="button"
+                onClick={() => void submit("auto")}
+                className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+                aria-label={t.composer.queue}
+                title={`${t.composer.queue} (Enter)`}
+              >
+                <IconSend />
+              </button>
+            </>
+          )}
+          {running ? (
             <button
               type="button"
-              onClick={() => void submit("steer")}
-              className="h-8 shrink-0 rounded-chip px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
-              title={`${t.composer.steer} (Ctrl+Enter)`}
+              onClick={() => void interrupt()}
+              className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+              aria-label={t.composer.stop}
+              title={`${t.composer.stop} (Esc)`}
             >
-              {t.composer.steer}
+              <IconStop />
             </button>
+          ) : (
             <button
               type="button"
-              onClick={() => void submit("auto")}
-              className="yume-press grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-              aria-label={t.composer.queue}
-              title={`${t.composer.queue} (Enter)`}
+              onClick={() => void submit()}
+              disabled={!canSend}
+              className={cx(
+                "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full transition-all",
+                canSend ? "bg-sky text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px" : "bg-cloud-line text-ink-mute",
+              )}
+              aria-label={t.composer.send}
+              title={`${t.composer.send} (Enter)`}
             >
               <IconSend />
             </button>
-          </>
-        )}
-        {running ? (
-          <button
-            type="button"
-            onClick={() => void interrupt()}
-            className="yume-press grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-            aria-label={t.composer.stop}
-            title={`${t.composer.stop} (Esc)`}
-          >
-            <IconStop />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={!canSend}
-            className={cx(
-              "yume-press grid size-9 shrink-0 place-items-center rounded-full transition-all",
-              canSend ? "bg-sky text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px" : "bg-cloud-line text-ink-mute",
-            )}
-            aria-label={t.composer.send}
-            title={`${t.composer.send} (Enter)`}
-          >
-            <IconSend />
-          </button>
-        )}
+          )}
+        </div>
       </div>
     </div>
-  );
-}
-
-/** Where the new thread works: in the project folder, or in an isolated git worktree. */
-function WorkspaceToggle({ value, onChange }: { value: Draft["workspace"]; onChange: (v: Draft["workspace"]) => void }) {
-  const t = useT();
-  const options = [
-    { id: "root" as const, label: t.common.local, title: t.composer.projectFolder, Icon: IconFolder },
-    { id: "worktree" as const, label: t.common.worktree, title: t.composer.isolatedBranch, Icon: IconBranch },
-  ];
-  return (
-    <Segmented
-      label={t.composer.workspace}
-      value={value}
-      size="sm"
-      className="ml-1"
-      options={options.map(({ id, label, title, Icon }) => ({ id, label, title, icon: <Icon /> }))}
-      onChange={onChange}
-    />
   );
 }

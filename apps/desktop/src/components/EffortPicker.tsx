@@ -49,10 +49,14 @@ export function EffortPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         title={t.effort.title(label)}
-        className="yume-press flex shrink-0 items-center gap-1.5 rounded-chip px-2 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+        className={cx(
+          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-2 text-sm whitespace-nowrap transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60",
+          open ? "bg-cloud-line text-ink" : "text-ink-soft",
+        )}
       >
-        <IconEffort level={effortBars(current)} width={16} height={16} />
-        <span className="hidden md:inline">{label}</span>
+        <IconEffort level={effortBars(current)} width={16} height={16} className="shrink-0" />
+        {/* Shown once the composer is wide enough (its container query), after the mode's label. */}
+        <span className="hidden @xl/composer:inline">{label}</span>
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={232} prefer={prefer} label={t.effort.label}>
         <div className="p-1.5" role="listbox" aria-label={t.effort.label}>

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
+import { compactModel } from "../lib/models.ts";
 import { openScreen, refreshProviders, type Selection } from "../state/store.ts";
 import { IconCheck, IconChevron, IconCopy, IconSettings } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
@@ -32,6 +33,7 @@ export function ModelPicker({
   disabled,
   defaultOpen = false,
   prefer = "up",
+  compact = false,
 }: {
   providers: ProviderInfo[];
   value: Selection;
@@ -40,6 +42,8 @@ export function ModelPicker({
   defaultOpen?: boolean;
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
+  /** During a turn (the choice is locked): the model's name leaves room sooner for Steer and Stop. */
+  compact?: boolean;
 }) {
   const t = useT();
   // Only the agents turned on in Settings (plus the current one, so it never disappears).
@@ -63,10 +67,17 @@ export function ModelPicker({
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="flex min-w-0 items-center gap-1.5 rounded-chip px-2.5 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+        title={`${label.provider}, ${label.model}`}
+        className={cx(
+          "yume-press flex h-8 min-w-0 items-center gap-1.5 rounded-chip pr-1.5 pl-2.5 text-sm whitespace-nowrap transition-colors disabled:opacity-60",
+          open ? "bg-cloud-line" : "bg-cloud-line/55 hover:bg-cloud-line",
+        )}
       >
-        <span className="font-medium text-ink">{label.provider}</span>
-        <span className="truncate text-ink-mute">{label.model}</span>
+        {/* The agent's name never wraps; on a narrow composer the model gives way first. */}
+        <span className="shrink-0 font-medium text-ink">{label.provider}</span>
+        <span className={cx("min-w-0 truncate text-ink-soft", compact ? "@max-2xl/composer:hidden" : "@max-sm/composer:hidden")}>
+          {compactModel(label.provider, label.model)}
+        </span>
         <IconChevron width={16} height={16} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
       </button>
 

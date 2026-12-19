@@ -2,27 +2,53 @@ import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
-import { NO_PROJECT, isNoProject, selectProject, useApp } from "../state/store.ts";
+import { NO_PROJECT, isNoProject, selectProject, setWorkspace, useApp, type Draft } from "../state/store.ts";
 import { Composer } from "./Composer.tsx";
-import { IconCheck, IconChevron, IconFolder, IconHome, IconPlus } from "./icons.tsx";
+import { IconBranch, IconCheck, IconChevron, IconFolder, IconHome, IconPlus } from "./icons.tsx";
 import { Moon } from "./Moon.tsx";
 import { Popover } from "./Popover.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
+import { Segmented } from "./Segmented.tsx";
 
-/** New thread home: lots of sky, the moon, where the thread runs, and the floating composer. */
+/**
+ * New thread home: lots of sky, the moon, where the thread runs (the project, then its folder
+ * or a worktree), and the floating composer for what to do.
+ */
 export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
   const t = useT();
   const draft = useApp((s) => s.draft);
+  const noProject = useApp((s) => isNoProject(s));
 
   return (
     <section className="flex h-full flex-col items-center justify-center px-6 pb-[8vh]">
       <Moon size={112} floating />
       <h1 className="mt-6 text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
-      <TargetPicker />
-      <div className="mt-7 w-full max-w-[680px]">
-        <Composer selection={draft} mode={draft.mode} effort={draft.effort} workspace={draft.workspace} running={false} pickerOpen={pickerOpen} autoFocus />
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <TargetPicker />
+        {!noProject && <WorkspaceToggle value={draft.workspace} onChange={setWorkspace} />}
+      </div>
+      <div className="mt-6 w-full max-w-[680px]">
+        <Composer selection={draft} mode={draft.mode} effort={draft.effort} running={false} pickerOpen={pickerOpen} autoFocus hero />
       </div>
     </section>
+  );
+}
+
+/** Where the new thread works in its project: the folder itself, or an isolated git worktree. */
+function WorkspaceToggle({ value, onChange }: { value: Draft["workspace"]; onChange: (v: Draft["workspace"]) => void }) {
+  const t = useT();
+  const options = [
+    { id: "root" as const, label: t.common.local, title: t.composer.projectFolder, Icon: IconFolder },
+    { id: "worktree" as const, label: t.common.worktree, title: t.composer.isolatedBranch, Icon: IconBranch },
+  ];
+  return (
+    <Segmented
+      label={t.composer.workspace}
+      value={value}
+      tone="float"
+      options={options.map(({ id, label, title, Icon }) => ({ id, label, title, icon: <Icon /> }))}
+      onChange={onChange}
+    />
   );
 }
 
@@ -58,7 +84,10 @@ function TargetPicker() {
         aria-expanded={open}
         aria-label={t.welcome.target}
         title={current?.path ?? scratchDir ?? undefined}
-        className="mt-2 flex items-center gap-1.5 rounded-full px-3 py-1 text-sm text-white/75 transition-colors hover:bg-white/12 hover:text-white"
+        className={cx(
+          "yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-cloud/95 pr-3 pl-3.5 text-sm whitespace-nowrap shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink",
+          open ? "bg-cloud text-ink" : "text-ink-soft",
+        )}
       >
         {current ? <IconFolder width={15} height={15} /> : <IconHome width={15} height={15} />}
         {current?.name ?? t.welcome.noProject}
