@@ -1,7 +1,8 @@
 @import "tailwindcss";
 @import "@yume/ui/tokens.css";
-@import "@fontsource-variable/figtree";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/geist-mono";
 
 @source "../../../packages/ui/src";
 
