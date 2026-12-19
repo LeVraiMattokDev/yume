@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addressAllowed, frameRefusal, MAX_REDIRECTS, probePage } from "../src/browser.ts";
-import { confine, isBinary, listFolder, MAX_TEXT_BYTES, readPreview } from "../src/files.ts";
+import { isBinary, listFolder, locate, MAX_TEXT_BYTES, readPreview } from "../src/files.ts";
 
 describe("files of a thread's folder", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-files-"));
@@ -60,13 +61,21 @@ describe("files of a thread's folder", () => {
     // Links that lead outside: refused once resolved.
     await expect(readPreview(root, "escape.txt")).rejects.toMatchObject({ code: "bad_request" });
     await expect(listFolder(root, "parent")).rejects.toMatchObject({ code: "bad_request" });
-    await expect(confine(root, "parent/secret.txt")).rejects.toMatchObject({ code: "bad_request" });
+    await expect(locate(root, "parent/secret.txt")).rejects.toMatchObject({ code: "bad_request" });
     // A link that stays inside is fine; a name starting with dots is not a parent.
-    await expect(confine(root, "src-link/lib/a.ts")).resolves.toMatch(/a\.ts$/);
+    await expect(locate(root, "src-link/lib/a.ts")).resolves.toMatchObject({ path: "src-link/lib/a.ts", real: expect.stringMatching(/src[/\\]lib[/\\]a\.ts$/) });
     await expect(readPreview(root, "..data.txt")).resolves.toMatchObject({ kind: "text" });
     await expect(readPreview(root, "missing.ts")).rejects.toMatchObject({ code: "not_found" });
     await expect(readPreview(root, "src")).rejects.toMatchObject({ code: "bad_request" });
     await expect(listFolder(root, "README.md")).rejects.toMatchObject({ code: "bad_request" });
+  });
+
+  it("keeps the path the client navigated, through links", async () => {
+    const listing = await listFolder(root, "src-link/lib");
+    expect(listing.path).toBe("src-link/lib");
+    expect(listing.entries).toEqual([{ name: "a.ts", path: "src-link/lib/a.ts", kind: "file", size: 11 }]);
+    expect(await readPreview(root, "src-link/lib/a.ts")).toMatchObject({ path: "src-link/lib/a.ts", kind: "text" });
+    expect((await listFolder(root, "./src//lib/")).path).toBe("src/lib");
   });
 
   it("previews text, images and refuses binaries", async () => {
@@ -92,6 +101,93 @@ describe("files of a thread's folder", () => {
     expect(isBinary(Buffer.from([0x48, 0x00, 0x49]))).toBe(true);
     expect(isBinary(Buffer.from([1, 2, 3, 4, 5, 6, 65]))).toBe(true);
     expect(isBinary(Buffer.alloc(0))).toBe(false);
+  });
+});
+
+describe("links that loop and files that are not files", () => {
+  const root = mkdtempSync(join(tmpdir(), "yume-loops-"));
+
+  beforeAll(() => {
+    mkdirSync(join(root, "a", "b"), { recursive: true });
+    writeFileSync(join(root, "a", "b", "note.txt"), "inside\n");
+    symlinkSync("..", join(root, "a", "b", "up"));
+    symlinkSync(".", join(root, "a", "self"));
+    symlinkSync(root, join(root, "a", "b", "top"));
+    mkdirSync(join(root, "c"));
+    symlinkSync(join(root, "c"), join(root, "a", "to-c"));
+    symlinkSync(join(root, "a"), join(root, "c", "to-a"));
+    if (process.platform !== "win32") execFileSync("mkfifo", [join(root, "pipe")]);
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("marks a link back to a folder above as a loop, never as a folder", async () => {
+    expect((await listFolder(root, "a")).entries.map((e) => `${e.kind}:${e.path}`)).toEqual(["dir:a/b", "loop:a/self", "dir:a/to-c"]);
+    expect((await listFolder(root, "a/b")).entries.map((e) => `${e.kind}:${e.path}`)).toEqual(["loop:a/b/top", "loop:a/b/up", "file:a/b/note.txt"]);
+    // Two links that lead to each other: the second one closes the loop.
+    expect((await listFolder(root, "a/to-c")).entries).toEqual([{ name: "to-a", path: "a/to-c/to-a", kind: "loop" }]);
+  });
+
+  it("refuses a path that goes around a loop", async () => {
+    for (const path of ["a/self", "a/self/b", "a/b/up/b", "a/b/top/a", "a/to-c/to-a/b"]) {
+      await expect(listFolder(root, path), path).rejects.toMatchObject({ code: "bad_request", message: "Folder loop" });
+    }
+    await expect(readPreview(root, "a/b/up/b/note.txt")).rejects.toMatchObject({ code: "bad_request" });
+    expect(await readPreview(root, "a/b/note.txt")).toMatchObject({ path: "a/b/note.txt", content: "inside\n" });
+  });
+
+  it.skipIf(process.platform === "win32")("lists a pipe as special and never opens it", async () => {
+    expect((await listFolder(root, "")).entries.find((e) => e.name === "pipe")).toEqual({ name: "pipe", path: "pipe", kind: "special" });
+    // Opening a pipe with no writer would wait forever: the answer comes at once.
+    const started = Date.now();
+    await expect(readPreview(root, "pipe")).rejects.toMatchObject({ code: "bad_request", message: "Not a regular file" });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a device, even through a link inside the folder", async () => {
+    // /dev/null is outside: the link is refused before its kind matters.
+    symlinkSync("/dev/null", join(root, "null"));
+    await expect(readPreview(root, "null")).rejects.toMatchObject({ code: "bad_request" });
+  });
+});
+
+describe("a path swapped while it is read", () => {
+  const dir = mkdtempSync(join(tmpdir(), "yume-swap-"));
+  const root = join(dir, "project");
+
+  beforeAll(() => {
+    mkdirSync(join(root, "docs"), { recursive: true });
+    writeFileSync(join(root, "docs", "plan.md"), "the plan\n");
+    mkdirSync(join(dir, "elsewhere"));
+    writeFileSync(join(dir, "elsewhere", "plan.md"), "a secret\n");
+    writeFileSync(join(dir, "elsewhere", "keys.txt"), "more secrets\n");
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it.skipIf(process.platform === "win32")("never reads a file a link leads to once the path was checked", async () => {
+    // The folder turns into a link to the outside right after each check: every read must refuse.
+    let stop = false;
+    const swapper = (async () => {
+      while (!stop) {
+        try {
+          renameSync(join(root, "docs"), join(root, "docs-real"));
+          symlinkSync(join(dir, "elsewhere"), join(root, "docs"));
+          await new Promise((r) => setImmediate(r));
+          rmSync(join(root, "docs"));
+          renameSync(join(root, "docs-real"), join(root, "docs"));
+        } catch {
+          /* the other side is mid-read */
+        }
+        await new Promise((r) => setImmediate(r));
+      }
+    })();
+    for (let i = 0; i < 200; i++) {
+      const preview = await readPreview(root, "docs/plan.md").catch((err: { code?: string }) => err);
+      if ("content" in preview) expect(preview.content).toBe("the plan\n");
+      const listing = await listFolder(root, "docs").catch((err: { code?: string }) => err);
+      if ("entries" in listing) expect(listing.entries.map((e) => e.name)).toEqual(["plan.md"]);
+    }
+    stop = true;
+    await swapper;
   });
 });
 

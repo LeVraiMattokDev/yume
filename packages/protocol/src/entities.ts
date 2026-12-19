@@ -282,8 +282,12 @@ export interface LocalUsage {
 export interface FileEntry {
   name: string;
   path: string;
-  /** "outside": a link that leads out of the folder, never opened. */
-  kind: "dir" | "file" | "outside";
+  /**
+   * - outside: a link that leads out of the folder, never opened;
+   * - loop: a link back to a folder above it, never expanded;
+   * - special: a pipe, socket or device, never opened.
+   */
+  kind: "dir" | "file" | "outside" | "loop" | "special";
   size?: number;
 }
 
