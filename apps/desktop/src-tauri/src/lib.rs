@@ -37,25 +37,35 @@ fn host_port(url: &str) -> Option<String> {
     }
 }
 
-/// Does the daemon answer on `/health`? (minimal HTTP, no extra networking dependency)
-fn healthy(url: &str) -> bool {
-    let Some(addr) = host_port(url) else {
-        return false;
-    };
-    let Some(sock) = addr.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
-        return false;
-    };
-    let Ok(mut stream) = TcpStream::connect_timeout(&sock, Duration::from_millis(600)) else {
-        return false;
-    };
+/// Body of `/health` if a Yume daemon answers there (minimal HTTP, no extra networking dependency).
+fn health(url: &str) -> Option<String> {
+    let addr = host_port(url)?;
+    let sock = addr.to_socket_addrs().ok().and_then(|mut a| a.next())?;
+    let mut stream = TcpStream::connect_timeout(&sock, Duration::from_millis(600)).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
     let request = format!("GET /health HTTP/1.0\r\nHost: {addr}\r\n\r\n");
-    if stream.write_all(request.as_bytes()).is_err() {
-        return false;
-    }
+    stream.write_all(request.as_bytes()).ok()?;
     let mut buf = String::new();
     let _ = stream.read_to_string(&mut buf);
-    buf.starts_with("HTTP/1.") && buf.contains(" 200 ") && buf.contains("yume-daemon")
+    if !(buf.starts_with("HTTP/1.") && buf.contains(" 200 ") && buf.contains("yume-daemon")) {
+        return None;
+    }
+    Some(buf.split("\r\n\r\n").nth(1).unwrap_or_default().to_string())
+}
+
+fn healthy(url: &str) -> bool {
+    health(url).is_some()
+}
+
+/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.2.1",...}`).
+fn daemon_version(body: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Health {
+        version: String,
+    }
+    serde_json::from_str::<Health>(body.trim())
+        .ok()
+        .map(|h| h.version)
 }
 
 /// Read by the UI at startup to connect to the local daemon without manual input.
@@ -69,13 +79,14 @@ fn local_daemon_info() -> Option<DaemonConnection> {
 /// 1. `YUME_DAEMON_COMMAND` (e.g. "node /opt/yume/yume-daemon.mjs");
 /// 2. the daemon bundled in the app's resources (`node daemon/yume-daemon.mjs`);
 /// 3. in development, the repository itself (`pnpm --filter @yume/daemon start`).
-fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String)> {
+/// The flag is true for the daemon bundled with the app, which must match the app version.
+fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String, bool)> {
     if let Ok(custom) = std::env::var("YUME_DAEMON_COMMAND") {
         let mut parts = custom.split_whitespace();
         let program = parts.next()?.to_string();
         let mut cmd = Command::new(&program);
         cmd.args(parts);
-        return Some((cmd, custom));
+        return Some((cmd, custom, false));
     }
     if let Ok(dir) = app.path().resource_dir() {
         let daemon = dir.join("daemon");
@@ -91,7 +102,11 @@ fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String)> {
             };
             let mut cmd = Command::new(&node);
             cmd.arg(&script).current_dir(&daemon);
-            return Some((cmd, format!("{} {}", node.display(), script.display())));
+            return Some((
+                cmd,
+                format!("{} {}", node.display(), script.display()),
+                true,
+            ));
         }
     }
     if cfg!(debug_assertions) {
@@ -100,7 +115,7 @@ fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String)> {
             let mut cmd = Command::new(if cfg!(windows) { "pnpm.cmd" } else { "pnpm" });
             cmd.args(["--filter", "@yume/daemon", "start"])
                 .current_dir(repo);
-            return Some((cmd, "pnpm --filter @yume/daemon start".into()));
+            return Some((cmd, "pnpm --filter @yume/daemon start".into(), false));
         }
     }
     None
@@ -111,14 +126,23 @@ fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String)> {
 #[tauri::command]
 async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let command = daemon_command(&app);
+        let bundled = command.as_ref().is_some_and(|c| c.2);
         if let Some(info) = read_connection() {
-            if healthy(&info.url) {
-                return Ok(info);
+            if let Some(body) = health(&info.url) {
+                // A daemon from an older install keeps running after an update (it outlives the app).
+                // The bundled one must match the app, so an outdated daemon is replaced.
+                let app_version = app.package_info().version.to_string();
+                let outdated = bundled && daemon_version(&body).is_some_and(|v| v != app_version);
+                if !outdated {
+                    return Ok(info);
+                }
+                stop_daemon()?;
             }
         }
         let dir = data_dir().ok_or("Home directory not found")?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let (mut cmd, label) = daemon_command(&app)
+        let (mut cmd, label, _) = command
             .ok_or("No bundled daemon: run `yume-daemon` manually or set YUME_DAEMON_COMMAND.")?;
         let log = std::fs::OpenOptions::new()
             .create(true)
@@ -165,49 +189,57 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
     .map_err(|e| e.to_string())?
 }
 
+/// Stops the local daemon of `daemon.json` and waits until its port is free.
+fn stop_daemon() -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Pid {
+        url: String,
+        pid: u32,
+    }
+    let Some(dir) = data_dir() else { return Ok(()) };
+    let Ok(raw) = std::fs::read_to_string(dir.join("daemon.json")) else {
+        return Ok(());
+    };
+    let Ok(Pid { url, pid }) = serde_json::from_str::<Pid>(&raw) else {
+        return Ok(());
+    };
+    // Only a daemon that answers: a stale pid may belong to another process by now.
+    if !healthy(&url) {
+        return Ok(());
+    }
+    let status = if cfg!(windows) {
+        let mut kill = Command::new("taskkill");
+        kill.args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            kill.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash
+        }
+        kill.status()
+    } else {
+        Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status()
+    };
+    status.map_err(|e| format!("Could not stop the daemon: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while healthy(&url) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // Give Windows a moment to release the file handles.
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
+}
+
 /// Stops the local daemon before an update, so the installer can replace the bundled Node
 /// and native modules (Windows locks files in use). The relaunched app starts it again.
 #[tauri::command]
 async fn stop_local_daemon() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        #[derive(Deserialize)]
-        struct Pid {
-            url: String,
-            pid: u32,
-        }
-        let Some(dir) = data_dir() else { return Ok(()) };
-        let Ok(raw) = std::fs::read_to_string(dir.join("daemon.json")) else {
-            return Ok(());
-        };
-        let Ok(Pid { url, pid }) = serde_json::from_str::<Pid>(&raw) else {
-            return Ok(());
-        };
-        // Only a daemon that answers: a stale pid may belong to another process by now.
-        if !healthy(&url) {
-            return Ok(());
-        }
-        let status = if cfg!(windows) {
-            Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-        } else {
-            Command::new("kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-        };
-        status.map_err(|e| format!("Could not stop the daemon: {e}"))?;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while healthy(&url) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        // Give Windows a moment to release the file handles.
-        std::thread::sleep(Duration::from_millis(500));
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(stop_daemon)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
