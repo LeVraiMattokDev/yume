@@ -378,7 +378,8 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       { type: "text", text: promptWithAttachments(ctx.prompt, ctx.attachments, isImage), text_elements: [] },
       ...ctx.attachments.filter(isImage).map((a) => ({ type: "localImage", path: a.path })),
     ];
-    const started = await conn.request<Json>("turn/start", { threadId, input });
+    // `effort`: one of the levels the model advertises (null leaves Codex's own setting).
+    const started = await conn.request<Json>("turn/start", { threadId, input, ...(ctx.effort ? { effort: ctx.effort } : {}) });
     turnId = String(started.turn?.id ?? "") || null;
     if (ctx.signal.aborted && turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
 

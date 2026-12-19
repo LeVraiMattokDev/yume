@@ -116,7 +116,7 @@ describe("ACP: full turn with a fake agent", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-acp-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  const turn = async (opts: { mode: TurnContext["mode"]; decision: "allow" | "deny"; sessionId?: string | null; model?: string | null; image?: boolean }) => {
+  const turn = async (opts: { mode: TurnContext["mode"]; decision: "allow" | "deny"; sessionId?: string | null; model?: string | null; image?: boolean; effort?: string | null }) => {
     const events: ProviderEvent[] = [];
     const approvals: ApprovalRequest[] = [];
     const image = join(dir, "capture.png");
@@ -129,6 +129,7 @@ describe("ACP: full turn with a fake agent", () => {
         prompt: "List the files",
         model: opts.model ?? null,
         mode: opts.mode,
+        effort: opts.effort ?? null,
         sessionId: opts.sessionId ?? null,
         mcpServers: [{ id: "1", name: "notes", enabled: true, transport: { type: "stdio", command: "node" } }],
         attachments: opts.image ? [{ name: "capture.png", mime: "image/png", size: 8, path: image, isImage: true }] : [],
@@ -157,6 +158,27 @@ describe("ACP: full turn with a fake agent", () => {
     expect(events.find((e) => e.type === "session")).toMatchObject({ sessionId: "sess-1" });
     expect(events.find((e) => e.type === "usage")).toMatchObject({ usage: { inputTokens: 12, outputTokens: 34 } });
     expect(events.find((e) => e.type === "tool.start" && e.toolId === "call_2")).toMatchObject({ category: "edit", title: "Edit · notes.md" });
+  });
+
+  it("sets the thinking level the model offers and learns the levels", async () => {
+    // Default model: levels read from the session, level set through its config option.
+    const auto = await turn({ mode: "full-access", decision: "allow", effort: "low" });
+    expect(auto.text).toContain("model=fake-small thought=low");
+    expect(auto.events.find((e) => e.type === "efforts")).toEqual({ type: "efforts", model: "", efforts: ["low", "medium"] });
+
+    // Switched through `session/set_model`: levels unknown, the agent checks the level itself.
+    const large = await turn({ mode: "full-access", decision: "allow", model: "fake-large", effort: "high" });
+    expect(large.text).toContain("model=fake-large thought=high");
+    expect(large.events.some((e) => e.type === "efforts")).toBe(false);
+
+    // Model without a thinking level: nothing is set, and the agent's answer is remembered.
+    const plain = await turn({ mode: "full-access", decision: "allow", model: "fake-plain", effort: "low" });
+    expect(plain.text).toContain("model=fake-plain thought=-");
+    expect(plain.events.find((e) => e.type === "efforts")).toEqual({ type: "efforts", model: "fake-plain", efforts: [] });
+
+    // No effort chosen: the agent keeps its own level.
+    const kept = await turn({ mode: "full-access", decision: "allow" });
+    expect(kept.text).toContain("model=fake-small thought=medium");
   });
 
   it("denies on user decision, auto-accepts in full access, recovers when the session is lost", async () => {

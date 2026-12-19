@@ -85,6 +85,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         model: p.model,
         title: p.title,
         mode: p.mode,
+        effort: p.effort,
         workspace: p.workspace,
         parentThreadId: p.parentThreadId,
       }),
@@ -98,6 +99,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
         ...(p.model !== undefined ? { model: p.model } : {}),
         ...(p.mode !== undefined ? { mode: p.mode } : {}),
+        ...(p.effort !== undefined ? { effort: p.effort } : {}),
         ...(p.archived !== undefined ? { archivedAt: p.archived ? Date.now() : null } : {}),
         // Switching provider starts a new session on the CLI side.
         ...(providerChanged ? { providerSessionId: null } : {}),

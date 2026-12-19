@@ -25,6 +25,8 @@ export const PROTOCOL_VERSION = 1;
 
 const id = z.string().min(1).max(128);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
+/** Reasoning effort level ("high"); null: the agent's own setting. */
+const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
 
 /** Attachment sent with a message (10 MB max per file). */
 export const SEND_DELIVERIES = ["auto", "now", "queue", "steer"] as const;
@@ -66,6 +68,8 @@ export const rpcParamSchemas = {
     model: z.string().nullable().optional(),
     title: z.string().max(200).optional(),
     mode: mode.optional(),
+    /** Omitted: the `defaultEffort` setting. */
+    effort: effort.optional(),
     /** "root": project root. "worktree": isolated git worktree with its own branch. */
     workspace: z.enum(["root", "worktree"]).optional(),
     parentThreadId: id.optional(),
@@ -76,6 +80,7 @@ export const rpcParamSchemas = {
     providerId: z.string().min(1).optional(),
     model: z.string().nullable().optional(),
     mode: mode.optional(),
+    effort: effort.optional(),
     archived: z.boolean().optional(),
   }),
   /** Settle: archives the thread and, if requested, removes its worktree (the branch is kept). */
@@ -111,6 +116,7 @@ export const rpcParamSchemas = {
     enabledProviders: z.array(z.string().min(1).max(64)).max(32).nullable().optional(),
     defaultProviderId: z.string().min(1).max(64).nullable().optional(),
     defaultMode: mode.optional(),
+    defaultEffort: effort.optional(),
     scratchDir: z.string().min(1).max(4096).nullable().optional(),
   }),
   /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */

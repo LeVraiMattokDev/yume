@@ -13,7 +13,7 @@ export class MockProvider implements ProviderAdapter {
     label: "Dream (demo)",
     command: null,
     models: [
-      { id: "moon", label: "Moon", hint: "Careful" },
+      { id: "moon", label: "Moon", hint: "Careful", efforts: ["low", "medium", "high"] },
       { id: "cloud", label: "Cloud", hint: "Fast" },
     ],
     defaultModel: "moon",

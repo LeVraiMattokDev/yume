@@ -6,7 +6,7 @@ import { CodexProvider } from "./codex.ts";
 import { CursorProvider } from "./cursor.ts";
 import { GeminiProvider } from "./gemini.ts";
 import { MockProvider } from "./mock.ts";
-import { applyResolutions, prettyModelId, withVersion } from "./models.ts";
+import { applyResolutions, commonEfforts, prettyModelId, withVersion } from "./models.ts";
 import type { ProcessMode } from "./process.ts";
 import type { ProviderAdapter } from "./types.ts";
 
@@ -49,32 +49,70 @@ export class ProviderRegistry {
     return this.withSettings(infos);
   }
 
-  /** Applied on every call (cheap): enabled flag and model names learned since the detection. */
+  /**
+   * Effort levels of a thread's model (null: the provider's default model), from the last detection
+   * when there is one, so that starting a turn never waits for every CLI to answer.
+   */
+  async efforts(providerId: string, model: string | null): Promise<string[] | undefined> {
+    const adapter = this.adapters.get(providerId);
+    if (!adapter) return undefined;
+    let info = this.cache?.infos.find((i) => i.id === providerId);
+    if (!info) {
+      const listed = await (adapter.listModels?.() ?? adapter.descriptor.models);
+      info = { ...adapter.descriptor, models: listed, availability: { state: "planned" }, enabled: true };
+    }
+    const [{ models }] = this.withSettings([info]) as [ProviderInfo];
+    const id = model ?? "";
+    const found = models.find((m) => m.id === id) ?? models.find((m) => m.resolved === id);
+    if (found || model !== null) return found?.efforts;
+    return models.find((m) => m.id === adapter.descriptor.defaultModel)?.efforts;
+  }
+
+  /** Applied on every call (cheap): enabled flag, model names and thinking levels learned since the detection. */
   private withSettings(infos: ProviderInfo[]): ProviderInfo[] {
     const settings = this.settings;
-    return infos.map((info) => ({
-      ...info,
-      enabled: settings ? settings.isEnabled(info.id) : true,
-      models: exactModels(info.models, settings?.offeredModels(info.id) ?? [], settings?.resolvedModels(info.id) ?? {}),
-    }));
+    return infos.map((info) => {
+      const models = exactModels(
+        info.models,
+        settings?.offeredModels(info.id) ?? [],
+        settings?.resolvedModels(info.id) ?? {},
+        settings?.learnedEfforts(info.id) ?? {},
+      );
+      const shape = this.adapters.get(info.id)?.shapeModels;
+      return { ...info, enabled: settings ? settings.isEnabled(info.id) : true, models: shape ? shape(models) : models };
+    });
   }
 }
 
 /**
  * Model list shown to the user: the CLI's own list, plus models announced over ACP, with the
  * version in every label. "Default" entries show the model the CLI actually used as their hint.
+ * Effort levels: the CLI's own, else the levels an ACP session offered for that model. The default
+ * model takes the levels of the model it ran last, else the levels every listed model shares.
  */
-export function exactModels(listed: ModelOption[], offered: ModelOption[], resolved: Record<string, string>): ModelOption[] {
+export function exactModels(
+  listed: ModelOption[],
+  offered: ModelOption[],
+  resolved: Record<string, string>,
+  learned: Record<string, string[]> = {},
+): ModelOption[] {
   const byId = new Map<string, ModelOption>();
   for (const m of [...listed, ...offered]) if (!byId.has(m.id)) byId.set(m.id, m);
+  const withEfforts = (m: ModelOption, fallback?: string[]): ModelOption => {
+    const efforts = m.efforts ?? learned[m.id] ?? fallback;
+    const { efforts: _drop, ...rest } = m;
+    return efforts?.length ? { ...rest, efforts } : rest;
+  };
   const models = applyResolutions(
     [...byId.values()].filter((m) => m.id !== ""),
     resolved,
-  ).map((m) => (m.resolved ? m : { ...m, label: withVersion(m.id, m.label) }));
+  ).map((m) => withEfforts(m.resolved ? m : { ...m, label: withVersion(m.id, m.label) }));
   const fallback = byId.get("");
   if (!fallback) return models;
   const used = resolved[""];
-  return [used ? { ...fallback, hint: prettyModelId(used), resolved: used } : fallback, ...models];
+  const usedEfforts = used ? models.find((m) => m.id === used || m.resolved === used)?.efforts : undefined;
+  const entry = used ? { ...fallback, hint: prettyModelId(used), resolved: used } : fallback;
+  return [withEfforts(entry, usedEfforts ?? commonEfforts(models)), ...models];
 }
 
 export function createRegistry(opts: { processMode: ProcessMode; enableMock: boolean }): ProviderRegistry {

@@ -9,6 +9,7 @@ const DEFAULTS: Settings = {
   enabledProviders: null,
   defaultProviderId: null,
   defaultMode: "auto-accept-edits",
+  defaultEffort: null,
   scratchDir: null,
 };
 
@@ -17,6 +18,7 @@ const DEFAULTS: Settings = {
  * - `settings`: what the user chose (Settings panel);
  * - `models.resolved.<provider>`: alias → full model id last reported by the CLI;
  * - `models.offered.<provider>`: models an ACP agent announced;
+ * - `models.efforts.<provider>`: thinking levels an ACP agent offered, per model;
  * - `quota.<provider>`: last subscription limits read.
  */
 export class SettingsService {
@@ -39,6 +41,7 @@ export class SettingsService {
     if (patch.enabledProviders !== undefined) next.enabledProviders = patch.enabledProviders ? [...new Set(patch.enabledProviders)] : null;
     if (patch.defaultProviderId !== undefined) next.defaultProviderId = patch.defaultProviderId;
     if (patch.defaultMode !== undefined) next.defaultMode = patch.defaultMode;
+    if (patch.defaultEffort !== undefined) next.defaultEffort = patch.defaultEffort;
     if (patch.scratchDir !== undefined) next.scratchDir = patch.scratchDir === null ? null : checkDir(patch.scratchDir);
     this.store.setSetting("settings", next);
     this.onChange?.(next);
@@ -77,6 +80,18 @@ export class SettingsService {
     if (!models.length) return;
     if (JSON.stringify(this.offeredModels(providerId)) === JSON.stringify(models)) return;
     this.store.setSetting(`models.offered.${providerId}`, models);
+    this.onModels?.();
+  }
+
+  /** Thinking levels an ACP agent offered per model ("" for its default model); empty: none. */
+  learnedEfforts(providerId: string): Record<string, string[]> {
+    return this.store.getSetting<Record<string, string[]>>(`models.efforts.${providerId}`) ?? {};
+  }
+
+  recordEfforts(providerId: string, model: string, efforts: string[]) {
+    const map = this.learnedEfforts(providerId);
+    if (JSON.stringify(map[model]) === JSON.stringify(efforts)) return;
+    this.store.setSetting(`models.efforts.${providerId}`, { ...map, [model]: efforts });
     this.onModels?.();
   }
 

@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { effectiveEffort } from "@yume/protocol";
 import type { DaemonEvent, Message, MessagePart, ModelOption, PendingApproval, ProviderQuota, QueuedMessage, SendDelivery, SendResult, Thread, TurnUsage } from "@yume/protocol";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
@@ -34,6 +35,7 @@ export interface TurnRunnerOptions {
   learn?: {
     resolution: (providerId: string, alias: string, full: string) => void;
     models: (providerId: string, models: ModelOption[]) => void;
+    efforts: (providerId: string, model: string, efforts: string[]) => void;
     quota: (providerId: string, quota: ProviderQuota) => void;
   };
   /** Daemon data folder (attachments under `attachments/<thread>/`). */
@@ -269,7 +271,7 @@ export class TurnRunner {
     const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
     this.bus.publish({ type: "message.created", message: assistant });
     this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
-    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode });
+    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
 
     const ctrl = new AbortController();
     const assembler = new MessageAssembler(assistant, (e) => this.bus.publish(e));
@@ -309,6 +311,9 @@ export class TurnRunner {
         case "models":
           this.opts.learn?.models(thread.providerId, e.models);
           return;
+        case "efforts":
+          this.opts.learn?.efforts(thread.providerId, e.model, e.efforts);
+          return;
         case "quota":
           this.opts.learn?.quota(thread.providerId, e.quota);
           return;
@@ -338,8 +343,10 @@ export class TurnRunner {
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const mcpServers = this.store.listMcpServers().filter((s) => s.enabled);
     const started = Date.now();
-    void Promise.resolve()
-      .then(() =>
+    void this.providers
+      .efforts(thread.providerId, thread.model)
+      .catch(() => undefined)
+      .then((efforts) =>
         adapter.runTurn({
           threadId,
           turnId,
@@ -347,6 +354,8 @@ export class TurnRunner {
           prompt: text,
           model: thread.model,
           mode: thread.mode,
+          // Never a level the model does not offer: the closest one, or none.
+          effort: effectiveEffort(thread.effort, efforts),
           sessionId: thread.providerSessionId,
           // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
           mcpServers,

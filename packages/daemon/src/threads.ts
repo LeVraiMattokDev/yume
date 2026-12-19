@@ -25,6 +25,8 @@ export interface CreateThreadInput {
   model?: string | null;
   title?: string;
   mode?: ExecutionMode;
+  /** Omitted: the `defaultEffort` setting. Null: the agent's own setting. */
+  effort?: string | null;
   workspace?: "root" | "worktree";
   parentThreadId?: string | null;
 }
@@ -65,6 +67,7 @@ export class ThreadService {
       model: input.model ?? adapter.descriptor.defaultModel ?? null,
       title: input.title,
       mode: input.mode ?? settings.get().defaultMode,
+      effort: input.effort !== undefined ? input.effort : settings.get().defaultEffort,
       cwd: worktree?.path ?? project.path,
       worktree,
       parentThreadId: input.parentThreadId ?? null,

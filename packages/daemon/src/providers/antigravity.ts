@@ -1,7 +1,7 @@
 import type { ModelOption } from "@yume/protocol";
 import { CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
-import { withVersion } from "./models.ts";
+import { groupEffortVariants, withVersion } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
@@ -11,6 +11,8 @@ import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./t
  * Preferred protocol: ACP (`agy acp`, like T3 Code). Sessions resumed via `session/resume`, MCP servers
  * (stdio and http, including Yume's) passed to each session, approvals via `session/request_permission`,
  * modes `default` / `accept-edits` / `auto`, model via `session/set_model`, inline images.
+ * Thinking level: `agy models` lists one id per level ("gemini-4-neon-high"); Yume shows one model
+ * with its levels as efforts, and sets the `thought_level` config option of the session.
  * Note: in `default` mode, agy does not ask about edits inside the working folder; it asks
  * for consent for commands and MCP tools.
  *
@@ -45,13 +47,19 @@ export class AntigravityProvider extends CliProvider {
 
   private modelsCache: { at: number; models: ModelOption[] } | null = null;
 
+  /** One entry per model, its thinking levels as efforts (also for the ids announced over ACP). */
+  shapeModels(models: ModelOption[]): ModelOption[] {
+    return groupEffortVariants(models);
+  }
+
   /** `agy models`: one "id<TAB>label" line per model (after a header line). */
   async listModels(): Promise<ModelOption[]> {
     if (this.modelsCache && Date.now() - this.modelsCache.at < 10 * 60_000) return this.modelsCache.models;
     const path = resolveCommand(this.descriptor.command);
     const out = path ? await captureOutput(path, ["models"], 15_000) : null;
     const models = out ? parseAgyModels(out) : [];
-    const result = models.length ? models : this.descriptor.models;
+    // "Default model" first: what agy runs when none is picked (its levels come from the session).
+    const result = [...this.descriptor.models, ...models];
     if (models.length) this.modelsCache = { at: Date.now(), models: result };
     return result;
   }
@@ -70,7 +78,8 @@ export class AntigravityProvider extends CliProvider {
         args.push("--mode", "auto", "--dangerously-skip-permissions");
         break;
     }
-    if (ctx.model) args.push("--model", ctx.model);
+    // Headless mode only knows the per-level ids.
+    if (ctx.model) args.push("--model", ctx.effort ? `${ctx.model}-${ctx.effort}` : ctx.model);
     if (ctx.sessionId) args.push("--conversation", ctx.sessionId);
 
     const text = promptWithAttachments(ctx.prompt, ctx.attachments);

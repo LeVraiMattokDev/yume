@@ -50,8 +50,10 @@ export class CursorProvider extends CliProvider {
     const out = path ? await captureOutput(path, ["--list-models"], 15_000) : null;
     const models = out ? parseCursorModels(out) : [];
     if (!models.length) return this.descriptor.models;
-    this.modelsCache = { at: Date.now(), models };
-    return models;
+    // "Default model" first: what Cursor runs when none is picked.
+    const result = [...this.descriptor.models, ...models];
+    this.modelsCache = { at: Date.now(), models: result };
+    return result;
   }
 
   protected buildInvocation(ctx: TurnContext): Invocation {

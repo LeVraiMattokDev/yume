@@ -5,6 +5,15 @@ const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m
 const sessions = new Map();
 let mode = "default";
 let model = "fake-small";
+let thought = "medium";
+/** Thinking levels per model, like `agy acp` ("fake-plain" has none). */
+const THOUGHT = { "fake-small": ["low", "medium"], "fake-large": ["low", "medium", "high"], "fake-plain": [] };
+const configOptions = () => [
+  { id: "model", category: "model", type: "select", currentValue: model, options: Object.keys(THOUGHT).map((value) => ({ value, name: value })) },
+  ...(THOUGHT[model].length
+    ? [{ id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: thought, options: THOUGHT[model].map((value) => ({ value, name: value })) }]
+    : []),
+];
 let nextId = 1000;
 const waiting = new Map();
 
@@ -58,7 +67,7 @@ async function prompt(params) {
   const mcp = s.mcpServers.map((m) => `${m.name}:${m.type ?? "stdio"}`).join(",");
   update(sessionId, {
     sessionUpdate: "agent_message_chunk",
-    content: { type: "text", text: `mode=${mode} model=${model} mcp=${mcp} decision=${decision} images=${images} turns=${++s.turns} text=${text.split("\n")[0]}` },
+    content: { type: "text", text: `mode=${mode} model=${model} thought=${THOUGHT[model].length ? thought : "-"} mcp=${mcp} decision=${decision} images=${images} turns=${++s.turns} text=${text.split("\n")[0]}` },
   });
   return { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 34 } };
 }
@@ -84,6 +93,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
         sessionId,
         modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "accept-edits" }, { id: "auto" }] },
         models: { currentModelId: "fake-small", availableModels: [{ modelId: "fake-small" }, { modelId: "fake-large" }] },
+        configOptions: configOptions(),
       });
     }
     case "session/resume": {
@@ -98,6 +108,13 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     case "session/set_model":
       model = msg.params.modelId;
       return reply({});
+    case "session/set_config_option": {
+      const { configId, value } = msg.params;
+      if (configId === "model" && value in THOUGHT) model = value;
+      else if (configId === "thought_level" && THOUGHT[model].includes(value)) thought = value;
+      else return send({ id: msg.id, error: { code: -32602, message: `${configId} ${value} is not offered` } });
+      return reply({ configOptions: configOptions() });
+    }
     case "session/prompt":
       return reply(await prompt(msg.params));
     default:

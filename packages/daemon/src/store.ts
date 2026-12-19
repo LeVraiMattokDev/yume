@@ -71,6 +71,7 @@ export class Store {
     model: string | null;
     title?: string;
     mode: ExecutionMode;
+    effort: string | null;
     cwd: string;
     worktree: ThreadWorktree | null;
     parentThreadId: string | null;
@@ -84,6 +85,7 @@ export class Store {
       model: input.model,
       status: "idle",
       mode: input.mode,
+      effort: input.effort,
       cwd: input.cwd,
       worktree: input.worktree,
       parentThreadId: input.parentThreadId,
