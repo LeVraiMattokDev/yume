@@ -1,3 +1,4 @@
+import { spawn as spawnRaw } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import spawn from "cross-spawn";
@@ -89,6 +90,52 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
   return null;
 }
 
+/** Environnement commun des CLI : UTF-8 partout, pas de couleurs ni de pager (sortie JSON). */
+export function childEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    FORCE_COLOR: "0",
+    NO_COLOR: "1",
+    PYTHONIOENCODING: "utf-8",
+    PYTHONUTF8: "1",
+    LANG: process.env.LANG && /utf-?8/i.test(process.env.LANG) ? process.env.LANG : "C.UTF-8",
+    GIT_PAGER: "cat",
+    PAGER: "cat",
+    ...extra,
+  };
+}
+
+/**
+ * Arrête un processus et tous ses descendants.
+ * POSIX : le CLI est lancé dans son propre groupe (detached) → signal au groupe entier.
+ * Windows : `taskkill /T /F` (SIGTERM n'atteint pas les sous-processus).
+ */
+export function killTree(pid: number | undefined, signal: NodeJS.Signals = "SIGTERM") {
+  if (!pid) return;
+  if (process.platform === "win32") {
+    const args = ["/PID", String(pid), "/T"];
+    if (signal === "SIGKILL") args.push("/F");
+    try {
+      spawnRaw("taskkill", args, { stdio: "ignore", windowsHide: true }).on("error", () => {});
+    } catch {
+      // processus déjà terminé
+    }
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // processus déjà terminé
+    }
+  }
+}
+
+/** Délai entre l'arrêt gracieux et l'arrêt forcé. */
+export const KILL_GRACE_MS = 1500;
+
 export function runProcess(mode: ProcessMode, opts: RunProcessOptions): Promise<ProcessResult> {
   return mode === "pty" ? runPty(opts) : runPipe(opts);
 }
@@ -99,9 +146,11 @@ function runPipe(opts: RunProcessOptions): Promise<ProcessResult> {
     let aborted = false;
     const child = spawn(opts.command, opts.args, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env },
+      env: childEnv(opts.env),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      // Groupe de processus dédié (POSIX) pour pouvoir arrêter l'arbre entier.
+      detached: process.platform !== "win32",
     });
 
     const stdout = new LineSplitter((line) => opts.onLine(stripAnsi(line)));
@@ -115,8 +164,11 @@ function runPipe(opts: RunProcessOptions): Promise<ProcessResult> {
 
     const onAbort = () => {
       aborted = true;
-      child.kill("SIGINT");
-      setTimeout(() => child.exitCode === null && child.kill("SIGKILL"), 3000).unref();
+      // Windows : pas de SIGINT fiable → arrêt de l'arbre directement.
+      killTree(child.pid, process.platform === "win32" ? "SIGTERM" : "SIGINT");
+      setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) killTree(child.pid, "SIGKILL");
+      }, KILL_GRACE_MS).unref();
     };
     if (opts.signal.aborted) onAbort();
     opts.signal.addEventListener("abort", onAbort, { once: true });
@@ -150,7 +202,7 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
       cols: 8000,
       rows: 40,
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env } as Record<string, string>,
+      env: childEnv(opts.env) as Record<string, string>,
     });
     const lines = new LineSplitter((line) => {
       const clean = stripAnsi(line).trim();
@@ -164,7 +216,10 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
     const onAbort = () => {
       aborted = true;
       term.write("\x03");
-      setTimeout(() => term.kill(), 3000).unref();
+      setTimeout(() => {
+        killTree(term.pid, "SIGKILL");
+        term.kill();
+      }, KILL_GRACE_MS).unref();
     };
     if (opts.signal.aborted) onAbort();
     opts.signal.addEventListener("abort", onAbort, { once: true });
@@ -176,13 +231,13 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
   });
 }
 
-/** Lit la version d'un CLI (`<cmd> --version`), avec délai maximal. */
-export function readVersion(command: string, args = ["--version"], timeoutMs = 4000): Promise<string | null> {
+/** Exécute une commande courte et renvoie sa sortie standard (null si échec ou délai dépassé). */
+export function captureOutput(command: string, args: string[], timeoutMs = 4000, cwd?: string): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, env: childEnv(), cwd });
     let out = "";
     const timer = setTimeout(() => {
-      child.kill();
+      killTree(child.pid, "SIGKILL");
       resolve(null);
     }, timeoutMs);
     child.stdout?.setEncoding("utf8");
@@ -193,7 +248,13 @@ export function readVersion(command: string, args = ["--version"], timeoutMs = 4
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve(code === 0 ? out.trim().split("\n")[0]?.trim() || null : null);
+      resolve(code === 0 ? out : null);
     });
   });
+}
+
+/** Lit la version d'un CLI (`<cmd> --version`), avec délai maximal. */
+export async function readVersion(command: string, args = ["--version"], timeoutMs = 4000): Promise<string | null> {
+  const out = await captureOutput(command, args, timeoutMs);
+  return out?.trim().split("\n")[0]?.trim() || null;
 }

@@ -4,8 +4,15 @@ import type { ProviderAdapter, ProviderDescriptor, ProviderEvent, TurnContext } 
 
 export interface Invocation {
   args: string[];
-  /** Prompt envoyé sur stdin (mode pipe). En mode pty il est ajouté aux arguments. */
+  /**
+   * Contenu envoyé sur stdin (mode pipe). Si `promptArg` est défini, il remplace stdin en mode pty
+   * (un pseudo-terminal ne permet pas de fermer stdin proprement).
+   */
   stdin?: string;
+  /** Argument(s) à ajouter en mode pty à la place de stdin. */
+  promptArgs?: string[];
+  /** Argument ajouté en mode pipe pour dire au CLI de lire stdin (ex. « - » pour Codex). */
+  stdinMarker?: string;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -25,20 +32,29 @@ export abstract class CliProvider implements ProviderAdapter {
 
   constructor(protected readonly processMode: ProcessMode) {}
 
-  protected abstract buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation;
-  protected abstract createParser(): LineParser;
+  protected abstract buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation | Promise<Invocation>;
+  protected abstract createParser(ctx: TurnContext): LineParser;
+
+  /** Arguments de la commande de version (certains CLI n'ont pas `--version`). */
+  protected versionArgs = ["--version"];
 
   async detect(): Promise<ProviderAvailability> {
     const path = resolveCommand(this.descriptor.command);
-    if (!path) return { state: "missing", reason: `« ${this.descriptor.command} » introuvable dans le PATH du daemon` };
-    const version = await readVersion(path);
+    if (!path) {
+      return {
+        state: "missing",
+        reason: `« ${this.descriptor.command} » introuvable dans le PATH du daemon`,
+        installHint: this.descriptor.installHint,
+      };
+    }
+    const version = await readVersion(path, this.versionArgs);
     return version ? { state: "ready", version } : { state: "ready" };
   }
 
   async runTurn(ctx: TurnContext): Promise<void> {
     const promptInArgs = this.processMode === "pty";
-    const inv = this.buildInvocation(ctx, promptInArgs);
-    const parser = this.createParser();
+    const inv = await this.buildInvocation(ctx, promptInArgs);
+    const parser = this.createParser(ctx);
     let sawError: string | null = null;
 
     const dispatch = (events: ProviderEvent[]) => {
@@ -48,12 +64,18 @@ export abstract class CliProvider implements ProviderAdapter {
       }
     };
 
+    const args =
+      promptInArgs && inv.promptArgs
+        ? [...inv.args, ...inv.promptArgs]
+        : inv.stdinMarker
+          ? [...inv.args, inv.stdinMarker]
+          : inv.args;
     const result = await runProcess(this.processMode, {
       command: this.descriptor.command,
-      args: inv.args,
+      args,
       cwd: ctx.cwd,
       env: inv.env,
-      stdin: promptInArgs ? undefined : inv.stdin,
+      stdin: promptInArgs && inv.promptArgs ? undefined : inv.stdin,
       signal: ctx.signal,
       onLine: (line) => {
         if (!line.trim()) return;
@@ -80,40 +102,6 @@ export abstract class CliProvider implements ProviderAdapter {
   }
 }
 
-/** Résumé court et lisible d'un appel d'outil, pour l'UI. */
-export function describeTool(name: string, input: unknown): string {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const str = (k: string) => (typeof i[k] === "string" ? (i[k] as string) : undefined);
-  const short = (s: string | undefined, n = 72) => (s && s.length > n ? s.slice(0, n - 1) + "…" : s);
-  const file = str("file_path") ?? str("path") ?? str("notebook_path");
-  switch (name) {
-    case "Read":
-      return `Lecture · ${short(file) ?? "fichier"}`;
-    case "Write":
-      return `Écriture · ${short(file) ?? "fichier"}`;
-    case "Edit":
-    case "MultiEdit":
-      return `Modification · ${short(file) ?? "fichier"}`;
-    case "Bash":
-      return `Commande · ${short(str("command")) ?? ""}`;
-    case "Grep":
-      return `Recherche · ${short(str("pattern")) ?? ""}`;
-    case "Glob":
-      return `Fichiers · ${short(str("pattern")) ?? ""}`;
-    case "WebFetch":
-      return `Web · ${short(str("url")) ?? ""}`;
-    case "WebSearch":
-      return `Recherche web · ${short(str("query")) ?? ""}`;
-    case "TodoWrite":
-      return "Plan de travail";
-    case "Task":
-    case "Agent":
-      return `Sous-agent · ${short(str("description")) ?? ""}`;
-    default:
-      return name.startsWith("mcp__") ? `MCP · ${name.split("__").slice(1).join(" · ")}` : name;
-  }
-}
-
 export function safeJson(line: string): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(line);
@@ -132,4 +120,24 @@ export function contentToText(content: unknown): string {
       .join("\n");
   }
   return content == null ? "" : JSON.stringify(content);
+}
+
+export function truncate(s: string, max = 6000) {
+  return s.length > max ? s.slice(0, max) + `\n… (${s.length - max} caractères de plus)` : s;
+}
+
+/** Convertit les serveurs MCP de Yume au format `mcpServers` commun (Claude Code, Gemini, Cursor). */
+export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; includeYume?: boolean } = {}) {
+  const out: Record<string, unknown> = {};
+  for (const s of ctx.mcpServers) {
+    const key = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
+    out[key] =
+      s.transport.type === "stdio"
+        ? { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env ?? {}, ...(s.transport.cwd ? { cwd: s.transport.cwd } : {}) }
+        : { type: opts.httpType ?? "http", url: s.transport.url, headers: s.transport.headers ?? {} };
+  }
+  if (opts.includeYume && ctx.yumeMcp) {
+    out.yume = { type: opts.httpType ?? "http", url: ctx.yumeMcp.url, headers: ctx.yumeMcp.headers };
+  }
+  return out;
 }

@@ -2,8 +2,40 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
-import { CliProvider, safeJson, type Invocation, type LineParser } from "./cli-provider.ts";
-import type { ProviderEvent, TurnContext } from "./types.ts";
+import { CliProvider, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+
+const SANDBOX: Record<TurnContext["mode"], string> = {
+  // `codex exec` ne peut pas demander d'accord en cours de tour : le mode « approbation » reste en lecture seule.
+  "approval-required": "read-only",
+  "auto-accept-edits": "workspace-write",
+  "full-access": "danger-full-access",
+};
+
+/** Valeur TOML pour `-c clé=valeur`. */
+const toml = (v: unknown): string =>
+  typeof v === "string"
+    ? JSON.stringify(v)
+    : Array.isArray(v)
+      ? `[${v.map(toml).join(", ")}]`
+      : v && typeof v === "object"
+        ? `{ ${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)} = ${toml(x)}`).join(", ")} }`
+        : String(v);
+
+/** Serveurs MCP de Yume en surcharges de configuration Codex (`mcp_servers.<nom>`). */
+export function codexMcpOverrides(ctx: TurnContext): string[] {
+  const args: string[] = [];
+  const add = (name: string, value: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(value)) if (v !== undefined) args.push("-c", `mcp_servers.${name}.${k}=${toml(v)}`);
+  };
+  for (const s of ctx.mcpServers) {
+    const name = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
+    if (s.transport.type === "stdio") add(name, { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env });
+    else add(name, { url: s.transport.url, http_headers: s.transport.headers });
+  }
+  if (ctx.yumeMcp) add("yume", { url: ctx.yumeMcp.url, http_headers: ctx.yumeMcp.headers });
+  return args;
+}
 
 /**
  * Codex CLI en mode headless :
@@ -18,6 +50,8 @@ export class CodexProvider extends CliProvider {
     command: process.env.YUME_CODEX_BIN ?? "codex",
     models: [{ id: "", label: "Modèle par défaut", hint: "config.toml" }] as ModelOption[],
     defaultModel: null,
+    capabilities: { resume: true, mcp: true, interactiveApproval: false, images: true },
+    installHint: "npm install -g @openai/codex",
   };
 
   /** Liste des modèles lue dans le cache local de Codex, s'il existe. */
@@ -36,13 +70,25 @@ export class CodexProvider extends CliProvider {
     }
   }
 
-  protected buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation {
-    const prompt = promptInArgs ? ctx.prompt : "-";
-    const model = ctx.model ? ["-m", ctx.model] : [];
-    const args = ctx.sessionId
-      ? ["exec", "resume", ctx.sessionId, "--json", "--skip-git-repo-check", ...model, prompt]
-      : ["exec", "--json", "--skip-git-repo-check", "--sandbox", process.env.YUME_CODEX_SANDBOX ?? "workspace-write", ...model, prompt];
-    return { args, stdin: ctx.prompt };
+  protected buildInvocation(ctx: TurnContext): Invocation {
+    const isImage = (a: { isImage: boolean }) => a.isImage;
+    const text = promptWithAttachments(ctx.prompt, ctx.attachments, isImage);
+    const sandbox = process.env.YUME_CODEX_SANDBOX ?? SANDBOX[ctx.mode];
+    const common = [
+      "--json",
+      "--skip-git-repo-check",
+      ...(ctx.model ? ["-m", ctx.model] : []),
+      // `exec resume` n'accepte pas --sandbox : on passe par la configuration.
+      "-c",
+      `sandbox_mode=${toml(sandbox)}`,
+      "-c",
+      `approval_policy="never"`,
+      ...codexMcpOverrides(ctx),
+      ...ctx.attachments.filter(isImage).flatMap((a) => ["-i", a.path]),
+    ];
+    const head = ctx.sessionId ? ["exec", "resume", ctx.sessionId] : ["exec"];
+    // « - » : le prompt est lu sur stdin (mode pipe) ; en pty il est passé en argument.
+    return { args: [...head, ...common], stdin: text, promptArgs: [text], stdinMarker: "-" };
   }
 
   protected createParser(): LineParser {
@@ -97,7 +143,7 @@ export class CodexJsonParser implements LineParser {
         return completed && typeof item.text === "string" ? [{ type: "reasoning.delta", text: item.text + "\n" }] : [];
       case "command_execution":
         return this.tool(id, completed, "shell", `Commande · ${short(String(item.command ?? ""))}`, item, () => ({
-          output: typeof item.aggregated_output === "string" ? item.aggregated_output.slice(-4000) : undefined,
+          output: typeof item.aggregated_output === "string" ? truncate(item.aggregated_output) : undefined,
           isError: item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0),
         }));
       case "file_change": {
@@ -137,12 +183,21 @@ export class CodexJsonParser implements LineParser {
     const out: ProviderEvent[] = [];
     if (!this.started.has(id)) {
       this.started.add(id);
-      out.push({ type: "tool.start", toolId: id, name, title, input });
+      const category = CATEGORY[name] ?? "other";
+      out.push({ type: "tool.start", toolId: id, name, title, category, input });
     }
     if (completed) out.push({ type: "tool.end", toolId: id, ...end() });
     return out;
   }
 }
+
+const CATEGORY: Record<string, import("@yume/protocol").ToolCategory> = {
+  shell: "command",
+  file_change: "edit",
+  mcp: "mcp",
+  web_search: "web",
+  todo_list: "plan",
+};
 
 function short(s: string, n = 72) {
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
