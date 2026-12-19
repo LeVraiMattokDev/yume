@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Captures d'écran de l'UI (serveur Vite + daemon de démo déjà lancés, données de `seed:demo`).
- *   node scripts/screenshots.mjs [dossier-de-sortie]
- * Variables : YUME_UI_URL (défaut http://localhost:1420), CHROMIUM_PATH (défaut /usr/bin/chromium).
- * Pour des captures neutres : daemon lancé avec YUME_HOSTNAME=yume-local et un HOME de démo
- * (projet dans ~/projets/yume), voir docs/ARCHITECTURE.md.
+ * UI screenshots (Vite dev server and demo daemon already running, data from `seed:demo`).
+ *   node scripts/screenshots.mjs [output-dir]
+ * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium).
+ * For neutral captures: start the daemon with YUME_HOSTNAME=yume-local and a demo HOME
+ * (project in ~/projects/yume), see docs/ARCHITECTURE.md.
  */
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -17,14 +17,14 @@ mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 
 async function open(theme = "day") {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "fr-FR" });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
   await context.addInitScript((t) => {
     localStorage.setItem("yume.theme", JSON.stringify(t));
     localStorage.setItem("yume.panels", JSON.stringify({ git: false, terminal: false }));
   }, theme);
   const page = await context.newPage();
   await page.goto(url);
-  await page.getByRole("navigation", { name: "Projets et threads" }).waitFor();
+  await page.getByRole("navigation", { name: "Projects and threads" }).waitFor();
   return page;
 }
 
@@ -37,29 +37,29 @@ async function shot(page, name, opts = {}) {
 const thread = (page, title) => page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${title}`) }).first().click();
 const toolbar = (page, label) => page.getByRole("button", { name: label, exact: true }).click();
 
-// 1. Accueil d'un nouveau thread (choix projet / worktree)
+// 1. New thread home (project / worktree choice)
 {
   const page = await open();
-  await thread(page, "Mode nuit");
+  await thread(page, "Design system night mode");
   await page.keyboard.press("Control+n");
-  await page.getByText("Qu'est-ce qu'on construit ?").waitFor();
+  await page.getByText("What are we building?").waitFor();
   await page.getByRole("radio", { name: "Worktree" }).click();
-  await page.getByRole("textbox", { name: "Message" }).fill("Ajoute un panneau de recherche dans les threads");
-  await shot(page, "01-accueil");
+  await page.getByRole("textbox", { name: "Message" }).fill("Add a search panel to threads");
+  await shot(page, "01-home");
   await page.context().close();
 }
 
-// 2. Thread isolé dans son worktree + panneau Git avec diff
+// 2. Thread isolated in its worktree + Git panel with diff
 {
   const page = await open();
-  await thread(page, "Panneau terminal");
-  await toolbar(page, "Modifications git");
-  await page.getByRole("list", { name: "Fichiers modifiés" }).getByRole("button", { name: /format\.ts/ }).click();
+  await thread(page, "xterm.js terminal panel");
+  await toolbar(page, "Git changes");
+  await page.getByRole("list", { name: "Changed files" }).getByRole("button", { name: /format\.ts/ }).click();
   await page.locator("table").last().waitFor();
-  await shot(page, "02-thread-diff", { settle: 900 });
+  await shot(page, "02-thread-git", { settle: 900 });
 
-  // 3. Terminal intégré dans le worktree
-  await toolbar(page, "Modifications git");
+  // 3. Built-in terminal in the worktree
+  await toolbar(page, "Git changes");
   await toolbar(page, "Terminal");
   await page.locator(".xterm").waitFor();
   await page.waitForTimeout(900);
@@ -70,43 +70,43 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
-// 4. Écran MCP (serveurs, outils, Yume comme serveur)
+// 4. MCP screen (servers, tools, Yume as a server)
 {
   const page = await open();
-  await thread(page, "Mode nuit");
-  await page.getByRole("button", { name: "Serveurs MCP" }).click();
-  await page.getByRole("dialog", { name: "Serveurs MCP" }).waitFor();
-  await page.getByRole("button", { name: "Voir les outils" }).first().click();
-  await page.getByText("lister_notes").waitFor();
+  await thread(page, "Design system night mode");
+  await page.getByRole("button", { name: "MCP servers" }).click();
+  await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
+  await page.getByRole("button", { name: "Show tools" }).first().click();
+  await page.getByText("list_notes").waitFor();
   await shot(page, "04-mcp");
   await page.context().close();
 }
 
-// 5. Sélecteur des cinq agents
+// 5. Five agent picker
 {
   const page = await open();
-  await thread(page, "Reconnexion WebSocket");
+  await thread(page, "WebSocket reconnect");
   await page.locator("main button[aria-haspopup=dialog]").first().click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
   await page.getByRole("option", { name: /Opus/ }).waitFor();
-  await shot(page, "05-selecteur-agents");
+  await shot(page, "05-agent-picker");
   await page.context().close();
 }
 
-// 6. Mode « approbation requise » : la carte attend l'utilisateur
+// 6. Ask mode: the card waits for the user
 {
   const page = await open();
-  await thread(page, "Publier git.changed");
+  await thread(page, "Emit git.changed");
   await page.getByRole("alertdialog").waitFor();
-  await shot(page, "06-approbation");
+  await shot(page, "06-approval");
   await page.context().close();
 }
 
-// 7. Streaming en direct avec blocs d'activité
+// 7. Live streaming with activity blocks
 {
   const page = await open();
-  await thread(page, "Mode nuit");
-  await page.getByRole("textbox", { name: "Message" }).fill("Et si le daemon redémarre pendant un tour ?");
+  await thread(page, "Design system night mode");
+  await page.getByRole("textbox", { name: "Message" }).fill("What if the daemon restarts mid-turn?");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".yume-caret-last", { timeout: 15_000, polling: "raf" });
   await page.waitForTimeout(150);
@@ -116,71 +116,71 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
-// 8. Thème Crépuscule
+// 8. Dusk theme
 {
   const page = await open("dusk");
-  await thread(page, "Panneau terminal");
-  await toolbar(page, "Modifications git");
+  await thread(page, "xterm.js terminal panel");
+  await toolbar(page, "Git changes");
   await page.locator("table").last().waitFor();
-  await shot(page, "08-crepuscule", { settle: 900 });
+  await shot(page, "08-dusk", { settle: 900 });
   await page.context().close();
 }
 
-// 11. Ciel « Lever du soleil » : accueil, le logo garde son disque bleu
+// 11. Sunrise sky: home, the logo keeps its blue disc
 {
   const page = await open("sunrise");
-  await thread(page, "Mode nuit");
+  await thread(page, "Design system night mode");
   await page.keyboard.press("Control+n");
-  await page.getByText("Qu'est-ce qu'on construit ?").waitFor();
-  await shot(page, "11-lever-du-soleil");
+  await page.getByText("What are we building?").waitFor();
+  await shot(page, "11-sunrise");
   await page.context().close();
 }
 
-// 12. Sélecteur de ciel
+// 12. Sky picker
 {
   const page = await open();
-  await thread(page, "Reconnexion WebSocket");
-  await page.getByRole("button", { name: /^Ciel :/ }).click();
-  await page.getByRole("listbox", { name: "Ciel" }).waitFor();
-  await page.getByRole("option", { name: /Lever du soleil/ }).hover();
-  await shot(page, "12-selecteur-ciel");
+  await thread(page, "WebSocket reconnect");
+  await page.getByRole("button", { name: /^Sky:/ }).click();
+  await page.getByRole("listbox", { name: "Sky" }).waitFor();
+  await page.getByRole("option", { name: /Sunrise/ }).hover();
+  await shot(page, "12-sky-picker");
   await page.context().close();
 }
 
-// 13. Ciel « Coucher de soleil » : carte d'approbation
+// 13. Sunset sky: approval card
 {
   const page = await open("sunset");
-  await thread(page, "Publier git.changed");
+  await thread(page, "Emit git.changed");
   await page.getByRole("alertdialog").waitFor();
-  await shot(page, "13-coucher-de-soleil");
+  await shot(page, "13-sunset");
   await page.context().close();
 }
 
-// 14. Ciel « Brume » : thread et panneau Git
+// 14. Mist sky: thread and Git panel
 {
   const page = await open("mist");
-  await thread(page, "Panneau terminal");
-  await toolbar(page, "Modifications git");
+  await thread(page, "xterm.js terminal panel");
+  await toolbar(page, "Git changes");
   await page.locator("table").last().waitFor();
-  await shot(page, "14-brume", { settle: 900 });
+  await shot(page, "14-mist", { settle: 900 });
   await page.context().close();
 }
 
-// 15. File d'attente : messages écrits pendant que le tour attend un accord
+// 15. Queue: messages written while the turn waits for approval
 {
   const page = await open();
-  await thread(page, "Publier git.changed");
+  await thread(page, "Emit git.changed");
   await page.getByRole("alertdialog").waitFor();
   const box = page.getByRole("textbox", { name: "Message" });
-  for (const text of ["Ajoute aussi un test pour la reconnexion", "Puis mets à jour le README"]) {
+  for (const text of ["Also add a reconnect test", "Then update the README"]) {
     await box.fill(text);
     await box.press("Enter");
     await page.getByText(text).last().waitFor();
   }
-  await box.fill("Et note le changement dans le changelog");
-  await shot(page, "15-file-attente");
-  // On vide la file pour laisser la démo intacte.
-  const remove = page.getByRole("button", { name: /de la file$/ });
+  await box.fill("And note it in the changelog");
+  await shot(page, "15-queue");
+  // Empty the queue to leave the demo intact.
+  const remove = page.getByRole("button", { name: /from queue$/ });
   while (await remove.count()) {
     await remove.first().click();
     await page.waitForTimeout(150);
@@ -188,26 +188,26 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
-// 16. Écran MCP : connexion à distance et outils exposés
+// 16. MCP screen: remote access and exposed tools
 {
   const page = await open();
-  await thread(page, "Mode nuit");
-  await page.getByRole("button", { name: "Serveurs MCP" }).click();
-  await page.getByRole("dialog", { name: "Serveurs MCP" }).waitFor();
+  await thread(page, "Design system night mode");
+  await page.getByRole("button", { name: "MCP servers" }).click();
+  await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
   await page.getByRole("tab", { name: "Tailscale" }).click();
-  await page.getByRole("region", { name: "Connexion à distance" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
-  await shot(page, "16-mcp-distance");
+  await page.getByRole("region", { name: "Remote access" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await shot(page, "16-mcp-remote");
   await page.context().close();
 }
 
-// 9. Écran de connexion (daemon introuvable)
+// 9. Connect screen (daemon not found)
 {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "fr-FR" });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
   const page = await context.newPage();
   await page.route("**/__yume/daemon.json", (r) => r.fulfill({ status: 404, body: "{}" }));
   await page.goto(url);
-  await page.getByText("Le daemon Yume ne répond pas").waitFor();
-  await shot(page, "09-connexion");
+  await page.getByText("Daemon offline").waitFor();
+  await shot(page, "09-connect");
   await context.close();
 }
 

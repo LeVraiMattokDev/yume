@@ -1,125 +1,132 @@
-# Architecture de Yume
+# Yume architecture
 
 ```
-apps/desktop        Tauri v2 (Rust minimal) + React 19 / Vite / Tailwind v4
-packages/ui         Design system « ciel bleu peint » : tokens, ciel et nuages SVG, primitives
-packages/protocol   Types et schémas partagés UI ↔ daemon (entités, événements, RPC)
-packages/daemon     Moteur Node : SQLite/Drizzle, WebSocket, agents, git, terminal, MCP client et serveur
+apps/desktop        Tauri v2 (minimal Rust) + React 19 / Vite / Tailwind v4
+packages/ui         "Painted blue sky" design system: tokens, SVG sky and clouds, primitives
+packages/protocol   Types and schemas shared by the UI and the daemon (entities, events, RPC)
+packages/daemon     Node engine: SQLite/Drizzle, WebSocket, agents, git, terminal, MCP client and server
 ```
 
-## Principe
+## Principle
 
-L'UI ne parle jamais aux CLI. Elle parle au **daemon** par un seul WebSocket ; le daemon lance les agents, normalise leur sortie, persiste tout dans SQLite et diffuse des événements. Le même daemon sert l'app desktop, un navigateur local ou un client distant (VPS).
+The UI never talks to the CLIs. It talks to the **daemon** over a single WebSocket. The daemon starts the agents, normalizes their output, persists everything in SQLite and broadcasts events. The same daemon serves the desktop app, a local browser or a remote client (VPS).
 
 ```
- UI (Tauri / navigateur)              assistant externe
-        │  wss + jeton                       │  HTTP + Bearer
+ UI (Tauri / browser)                 external assistant
+        │  wss + token                       │  HTTP + Bearer
         ▼                                    ▼
- daemon ──────────────────────────────── /mcp (serveur MCP de Yume)
-   ├── SQLite (projets, threads, messages, serveurs MCP)
+ daemon ──────────────────────────────── /mcp (Yume's MCP server)
+   ├── SQLite (projects, threads, messages, MCP servers)
    ├── providers ── claude · codex · gemini · cursor-agent · agy
-   ├── git ──────── worktrees, statut, diff
-   ├── terminal ─── un shell par thread (node-pty ou pipes)
-   └── MCP client ─ serveurs stdio / HTTP déclarés par l'utilisateur
+   ├── git ──────── worktrees, status, diff
+   ├── terminal ─── one shell per thread (node-pty or pipes)
+   └── MCP client ─ stdio / HTTP servers declared by the user
 ```
 
-## Protocole (`packages/protocol`)
+## Protocol (`packages/protocol`)
 
-- Trames : `auth` (jeton, obligatoire en premier, 5 s max) → `hello` ; puis `req`/`res` (RPC typé, paramètres validés par zod) et `evt`.
-- Événements de message : `message.created`, `message.delta`, `message.part` (outil, approbation, avec catégorie et diff), `message.completed`, `turn.started/completed/failed`, `thread.updated`.
-- Événements propres à un thread, envoyés aux seuls abonnés (`threads.subscribe`) : flux de message, `terminal.data`, `terminal.exit`, `git.changed`.
-- RPC ajoutés en phase 2 : `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.open/write/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.
-- `threads.send` accepte `delivery` (`now`, `auto`, `queue`, `steer`) et renvoie `{ status: "started", turnId }` ou `{ status: "queued", queueId, position }`. L'événement global `thread.queue` diffuse la file d'un thread.
+- Frames: `auth` (token, must come first, 5 s max) then `hello`; after that `req`/`res` (typed RPC, params validated with zod) and `evt`.
+- Message events: `message.created`, `message.delta`, `message.part` (tool, approval, with category and diff), `message.completed`, `turn.started/completed/failed`, `thread.updated`.
+- Thread-scoped events, sent only to subscribers (`threads.subscribe`): message stream, `terminal.data`, `terminal.exit`, `git.changed`.
+- RPCs added in phase 2: `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.open/write/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.
+- `threads.send` accepts `delivery` (`now`, `auto`, `queue`, `steer`) and returns `{ status: "started", turnId }` or `{ status: "queued", queueId, position }`. The global `thread.queue` event broadcasts a thread's queue.
 
 ## Agents (`packages/daemon/src/providers`)
 
-`ProviderAdapter` : `detect()`, `listModels()`, `runTurn(ctx)`. Le `TurnContext` porte le mode, les serveurs MCP actifs, les pièces jointes, l'accès au serveur MCP de Yume, un dossier temporaire et `requestApproval()`. L'agent émet un petit vocabulaire (`text.delta`, `tool.start`, `tool.end`, `session`, `usage`…) que `TurnRunner` transforme en messages.
+`ProviderAdapter`: `detect()`, `listModels()`, `runTurn(ctx)`. The `TurnContext` carries the mode, the enabled MCP servers, attachments, access to Yume's MCP server, a temp directory and `requestApproval()`. The agent emits a small vocabulary (`text.delta`, `tool.start`, `tool.end`, `session`, `usage`, ...) that `TurnRunner` turns into messages.
 
-Chaque CLI est piloté par le protocole le plus riche qu'il propose, détecté à l'exécution en lisant son aide (`--help`) ; sinon Yume retombe sur le mode headless JSON. Un processus par tour, la session de l'agent est reprise au tour suivant.
+Each CLI is driven through the richest protocol it offers, detected at runtime from its `--help` output. Otherwise Yume falls back to headless JSON. One process per turn; the agent session is resumed on the next turn.
 
-| Agent | Protocole préféré | Repli headless | Reprise | MCP injecté | Approbation interactive | Images |
+| Agent | Preferred protocol | Headless fallback | Resume | MCP injection | Interactive approval | Images |
 | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | `claude -p` stream-json (entrée et sortie) | — | `--resume` | `--mcp-config` (fichier par tour) | oui, `--permission-prompt-tool mcp__yume__approval_prompt` | base64 |
-| Codex | `codex app-server` (JSON-RPC) | `codex exec --json` | `thread/resume` | `config["mcp_servers.<nom>"]` du thread | oui : commandes, modifications de fichiers, confirmations MCP | `localImage` |
-| Gemini CLI | ACP, `gemini --acp` | stream-json | `session/load` | `session/new { mcpServers }` | oui, `session/request_permission` | en ligne si l'agent l'annonce |
-| Cursor Agent | ACP, `cursor-agent acp` | stream-json | `session/load` | `session/new { mcpServers }` | oui | en ligne si annoncé |
-| Antigravity | ACP, `agy acp` | stream-json | `session/resume` | `session/new { mcpServers }` (stdio et HTTP) | oui | en ligne |
+| Claude Code | `claude -p` stream-json (input and output) | none | `--resume` | `--mcp-config` (file per turn) | yes, `--permission-prompt-tool mcp__yume__approval_prompt` | base64 |
+| Codex | `codex app-server` (JSON-RPC) | `codex exec --json` | `thread/resume` | thread `config["mcp_servers.<name>"]` | yes: commands, file changes, MCP confirmations | `localImage` |
+| Gemini CLI | ACP, `gemini --acp` | stream-json | `session/load` | `session/new { mcpServers }` | yes, `session/request_permission` | inline if the agent advertises it |
+| Cursor Agent | ACP, `cursor-agent acp` | stream-json | `session/load` | `session/new { mcpServers }` | yes | inline if advertised |
+| Antigravity | ACP, `agy acp` | stream-json | `session/resume` | `session/new { mcpServers }` (stdio and HTTP) | yes | inline |
 
-Correspondance des modes :
+Mode mapping:
 
-| Mode Yume | Claude Code | Codex (approbation / sandbox) | Agents ACP (`session/set_mode`) |
+| Yume mode | Claude Code | Codex (approval / sandbox) | ACP agents (`session/set_mode`) |
 | --- | --- | --- | --- |
-| Approbation | `default` + outil d'approbation | `untrusted` / `read-only` | `default`, `ask` ou `normal` ; chaque demande devient une carte |
-| Éditions | `acceptEdits` | `on-request` / `workspace-write` | `accept-edits`, `acceptEdits`, `auto_edit`… ; Yume accepte seul les éditions |
-| Accès complet | `--dangerously-skip-permissions` | `never` / `danger-full-access` | `yolo`, `bypassPermissions`, `auto`… ; Yume accepte tout |
+| Ask | `default` + approval tool | `untrusted` / `read-only` | `default`, `ask` or `normal`; each request becomes a card |
+| Auto-edit | `acceptEdits` | `on-request` / `workspace-write` | `accept-edits`, `acceptEdits`, `auto_edit`, ...; Yume accepts edits on its own |
+| Full access | `--dangerously-skip-permissions` | `never` / `danger-full-access` | `yolo`, `bypassPermissions`, `auto`, ...; Yume accepts everything |
 
-Le premier mode proposé par l'agent dans la liste de candidats est retenu ; le modèle passe par `session/set_model` ou l'option de configuration `model`.
+The first mode the agent offers from the candidate list wins. The model is set with `session/set_model` or the `model` config option.
 
 ### ACP (`src/providers/acp.ts`)
 
-JSON-RPC 2.0 sur stdio, une ligne par message. Yume se présente sans système de fichiers ni terminal délégués (`fs`, `terminal` à `false`) : l'agent lit et écrit lui-même. Les `session/update` (`agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `usage_update`) deviennent des événements Yume ; les diffs ACP (`oldText`/`newText`) sont convertis en diff unifié. Pour `session/request_permission`, Yume répond toujours avec un `optionId` proposé par l'agent, choisi par sa nature (`allow_once`, sinon `allow_always` ; `reject_once`, sinon `reject_always`), ou `cancelled` si le tour est interrompu. Interruption : `session/cancel`, puis arrêt du processus après 5 s.
+JSON-RPC 2.0 over stdio, one line per message. Yume advertises no delegated file system or terminal (`fs` and `terminal` set to `false`): the agent reads and writes files itself. `session/update` notifications (`agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `usage_update`) become Yume events, and ACP diffs (`oldText`/`newText`) are converted to unified diffs. For `session/request_permission`, Yume always answers with an `optionId` offered by the agent, picked by kind (`allow_once`, else `allow_always`; `reject_once`, else `reject_always`), or `cancelled` if the turn is interrupted. Interrupt: `session/cancel`, then the process is killed after 5 s.
 
 ### Codex app-server (`src/providers/codex-app-server.ts`)
 
-`initialize` → `initialized` → `thread/start` (ou `thread/resume`) avec `cwd`, `model`, `approvalPolicy`, `sandbox` et les serveurs MCP → `turn/start`. Les notifications `item/started|completed`, `item/agentMessage/delta`, `item/reasoning/*Delta`, `turn/plan/updated`, `thread/tokenUsage/updated` alimentent le fil ; `turn/completed` clôt le tour. Les requêtes `item/commandExecution/requestApproval` et `item/fileChange/requestApproval` deviennent des cartes d'approbation (`accept`, `decline`, `cancel`). Interruption : `turn/interrupt`.
+`initialize` → `initialized` → `thread/start` (or `thread/resume`) with `cwd`, `model`, `approvalPolicy`, `sandbox` and the MCP servers → `turn/start`. The notifications `item/started|completed`, `item/agentMessage/delta`, `item/reasoning/*Delta`, `turn/plan/updated` and `thread/tokenUsage/updated` feed the thread; `turn/completed` ends the turn. The requests `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` become approval cards (`accept`, `decline`, `cancel`). Interrupt: `turn/interrupt`.
 
-### Ce que Yume reprend de T3 Code
+### What Yume takes from T3 Code
 
-L'étude du fonctionnement de T3 Code a guidé ces choix, réécrits ici sans reprendre de code : parler à chaque agent par son protocole serveur plutôt que par sa sortie texte (app-server pour Codex, ACP pour les agents qui le proposent), injecter les serveurs MCP par session au lieu de modifier la configuration de l'utilisateur, faire passer les approbations par les demandes natives de l'agent, et proposer une file d'attente avec redirection (« steer ») quand un message arrive pendant un tour.
+Studying how T3 Code works shaped a few decisions. They are reimplemented here from scratch, with no code copied:
 
-- `classifyTool()` range chaque appel d'outil (lecture, recherche, commande, édition, web, MCP, sous-agent…) et calcule un diff unifié pour les éditions ; les chemins sont affichés relativement au dossier du thread.
-- Lancement : mode **pipe** par défaut (JSON robuste, sans reflow ConPTY sous Windows), **pty** en option. Résolution des exécutables compatible Windows (`PATHEXT`, `cross-spawn`), arrêt de tout l'arbre (`taskkill /T` ou groupe de processus).
-- Antigravity (ACP) et Codex (app-server) sont testés en vrai : approbation, refus, reprise, MCP de Yume, interruption. Gemini CLI et Cursor Agent passent par le même client ACP, couvert par un agent ACP factice ; ils n'ont pas encore été lancés en vrai sur la machine de développement.
-- Provider « Rêve » (démo) : simule lecture, commande, édition et approbation, pour développer l'UI sans quota.
+- Talk to each agent through its server protocol instead of parsing its text output (app-server for Codex, ACP where available).
+- Inject MCP servers per session instead of editing the user's agent config.
+- Route approvals through the agent's own native permission requests.
+- Offer a message queue with steering when a message arrives during a turn.
 
-## Approbations
+Other notes:
 
-Toutes les demandes passent par `TurnRunner.requestApproval()`, qui ajoute une carte au message en cours et attend `approvals.respond` (UI) ou `respond_approval` (MCP). Claude Code demande l'accord à l'outil MCP `approval_prompt` du serveur de Yume (l'appel porte l'en-tête `x-yume-thread`) ; Codex et les agents ACP envoient leurs propres requêtes JSON-RPC. Si le tour est interrompu, les demandes en attente sont refusées (« expirée »).
+- `classifyTool()` sorts each tool call (read, search, command, edit, web, MCP, sub-agent, ...) and computes a unified diff for edits. Paths are shown relative to the thread directory.
+- Process launch: **pipe** mode by default (reliable JSON, no ConPTY reflow on Windows), **pty** as an option. Executable resolution works on Windows (`PATHEXT`, `cross-spawn`), and the whole process tree is stopped (`taskkill /T` or the process group).
+- Antigravity (ACP) and Codex (app-server) are tested against the real CLIs: approval, denial, resume, Yume's MCP server, interrupt. Gemini CLI and Cursor Agent use the same ACP client, covered by a fake ACP agent; they have not yet been run for real on the development machine.
+- "Dream (demo)" provider: simulates reads, commands, edits and approvals to work on the UI without any quota.
 
-## File d'attente et redirection (`src/turns.ts`)
+## Approvals
 
-Un message envoyé pendant un tour va dans la file du thread (`auto` ou `queue`) ; elle se vide une fois le tour terminé, pas après une interruption ou une erreur. `steer` place le message en tête et interrompt le tour, qui se clôt par « Redirigé par un nouveau message » avant que le message parte. `threads.promote` fait de même pour un message déjà en file, pièces jointes comprises. La file vit en mémoire : elle ne survit pas à un redémarrage du daemon.
+Every request goes through `TurnRunner.requestApproval()`, which adds a card to the current message and waits for `approvals.respond` (UI) or `respond_approval` (MCP). Claude Code asks Yume's MCP server through the `approval_prompt` tool (the call carries the `x-yume-thread` header). Codex and ACP agents send their own JSON-RPC requests. If the turn is interrupted, pending requests are denied as expired.
 
-## Worktrees et Git (`src/git.ts`)
+## Queue and steer (`src/turns.ts`)
 
-- Création : `git worktree add -b yume/<titre>-<id6> <data>/worktrees/<projet>/<branche> HEAD`. Le thread garde `worktree { path, branch, baseRef }` et son `cwd` pointe dans le worktree.
-- Clôture (`threads.settle`) : arrête le tour et le terminal, archive le thread et, si demandé, retire le dossier du worktree (la branche est conservée).
-- Statut : `git status --porcelain=v2 -z` + `git diff --numstat -z HEAD` ; diff contre `HEAD`, fichiers non suivis comparés à `/dev/null`.
-- `git.changed` est publié après chaque outil d'édition ou de commande et en fin de tour ; le panneau se rafraîchit aussi toutes les 4 s.
+A message sent during a turn goes into the thread's queue (`auto` or `queue`). The queue drains when the turn completes, not after an interrupt or an error. `steer` puts the message at the head of the queue and interrupts the turn, which ends with `_Steered to a new message._` before the message is sent. A plain interrupt ends the turn with `_Interrupted._`. `threads.promote` does the same as `steer` for a message already in the queue, attachments included. The queue lives in memory and does not survive a daemon restart.
+
+## Worktrees and Git (`src/git.ts`)
+
+- Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree.
+- Closing (`threads.settle`): stops the turn and the terminal, archives the thread and, if asked, removes the worktree directory (the branch is kept).
+- Status: `git status --porcelain=v2 -z` + `git diff --numstat -z HEAD`. Diffs are against `HEAD`; untracked files are compared with `/dev/null`.
+- `git.changed` is published after each edit or command tool and at the end of the turn. The panel also refreshes every 4 s.
 
 ## Terminal (`src/terminal.ts`)
 
-Un shell par thread, lancé dans le `cwd` du thread (`YUME_SHELL` ou le shell de la machine). Il survit à la fermeture du panneau ; à la réouverture, le daemon renvoie les 256 derniers Ko. Sans node-pty, repli sur des pipes avec écho local et `Ctrl C` transmis aux processus enfants.
+One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel; on reopen, the daemon sends back the last 256 KB. Without node-pty, it falls back to pipes with local echo, and `Ctrl+C` is forwarded to child processes.
 
 ## MCP
 
-- **Client** (`src/mcp/manager.ts`) : connecte les serveurs déclarés (stdio ou Streamable HTTP) avec `@modelcontextprotocol/client` v2, liste leurs outils, les teste. Les serveurs actifs sont transmis aux agents qui savent les recevoir.
-- **Serveur** (`src/mcp/yume-server.ts`) : Streamable HTTP sans état sur `/mcp`, `Authorization: Bearer <jeton du daemon>`. Dix-neuf outils pour un assistant distant (liste dans le README), plus `approval_prompt`, réservé aux agents. Les listes et lectures sont paginées par curseurs opaques ; les attentes (`wait`) sont bornées (90 s par défaut) et renvoient l'état du thread : `running`, `waiting_approval` ou `idle`, la dernière réponse, la file et les demandes d'accord. Un agent qui crée un thread via MCP en fait un sous-thread du sien ; un thread ne peut ni s'attendre, ni se clôturer, ni se rediriger lui-même.
-- **Accès distant** : `YUME_PUBLIC_URL` / `--public-url` déclare l'adresse publique (tunnel SSH, Tailscale, Cloudflare, reverse proxy), renvoyée dans `DaemonInfo.publicMcpUrl` et affichée dans l'écran MCP avec des recettes prêtes à copier.
+- **Client** (`src/mcp/manager.ts`): connects declared servers (stdio or Streamable HTTP) with `@modelcontextprotocol/client` v2, lists their tools and tests them. Enabled servers are passed to agents that can receive them.
+- **Server** (`src/mcp/yume-server.ts`): stateless Streamable HTTP on `/mcp`, `Authorization: Bearer <daemon token>`. Nineteen tools for a remote assistant (listed in the README), plus `approval_prompt`, reserved for agents. Lists and reads are paged with opaque cursors. Waits are bounded (90 s by default) and return the thread state (`running`, `waiting_approval` or `idle`), the last reply, the queue and pending approvals. A thread created by an agent over MCP becomes a sub-thread of the agent's thread. A thread cannot wait on, settle or steer itself.
+- **Remote access**: `YUME_PUBLIC_URL` / `--public-url` declares the public address (SSH tunnel, Tailscale, Cloudflare, reverse proxy). It is returned in `DaemonInfo.publicMcpUrl` and shown in the MCP screen with ready-to-copy recipes.
 
-## App desktop (Tauri v2)
+## Desktop app (Tauri v2)
 
-- `ensure_local_daemon` : si `/health` ne répond pas, lance le daemon détaché (`YUME_DAEMON_COMMAND`, sinon le daemon embarqué avec `node`, sinon le dépôt en développement), journal dans `~/.yume/daemon.log`, attente jusqu'à 15 s.
-- Le daemon est empaqueté par `pnpm --filter @yume/daemon bundle` (esbuild, un seul fichier + modules natifs de la plateforme courante : better-sqlite3, node-pty). Il faut donc construire l'app sur chaque OS cible.
-- Les panneaux lourds (terminal, MCP) sont chargés à la demande.
+- `ensure_local_daemon`: if `/health` does not respond, starts the daemon detached (`YUME_DAEMON_COMMAND`, else the bundled daemon with `node`, else the repository in development), logs to `~/.yume/daemon.log` and waits up to 15 s.
+- The daemon is bundled by `pnpm --filter @yume/daemon bundle` (esbuild, a single file plus native modules for the current platform: better-sqlite3, node-pty). The app must therefore be built on each target OS.
+- Heavy panels (terminal, MCP) are lazy-loaded.
 
-## Sécurité
+## Security
 
-- Jeton aléatoire de 256 bits dans `~/.yume/token` (0600), comparaison à temps constant, exigé sur le WebSocket comme sur `/mcp`.
-- Local : écoute sur `127.0.0.1`. Distant : `--remote`, à placer derrière TLS.
-- Origines navigateur filtrées (Tauri, Vite local, `--allow-origin`).
-- Aucune configuration globale des agents n'est modifiée : les serveurs MCP passent par des fichiers temporaires propres au tour.
+- Random 256-bit token in `~/.yume/token` (mode 0600), constant-time comparison, required on both the WebSocket and `/mcp`.
+- Local: listens on `127.0.0.1`. Remote: `--remote`, to be placed behind TLS.
+- Browser origins are filtered (Tauri, local Vite, `--allow-origin`).
+- No global agent config is modified: MCP servers are passed through per-turn temp files.
 
 ## Design system (`packages/ui`)
 
-- Couleurs : ciel `#2b62c4`, zénith `#1d4a9f`, nuage `#f7f9fd`, ombre de nuage `#d6e1f2`, encre `#0d1f47`. Une seule couleur chaude, la lueur `#f5c25a`, réservée à « en cours » et aux demandes d'accord.
-- Ciels (`data-theme` sur `<html>`, choisis dans la barre latérale et mémorisés) : **Ciel bleu** (défaut), **Lever du soleil** (`sunrise`, mauve et pêche), **Coucher de soleil** (`sunset`, corail et or), **Crépuscule** (`dusk`, nuit indigo, papier bleu nuit), **Brume** (`mist`, gris bleuté). Chaque ciel redéfinit les mêmes jetons (ciel, nuages, encre, code, ombres, peinture) : même matière gouachée, pas de néon. Le terminal suit le thème.
-- Le logo (lune blanche sur disque cobalt) ne change jamais de couleur : il est peint en dur, hors des jetons de thème.
-- Typographie : Figtree (interface), JetBrains Mono (code et chemins), embarquées.
-- Matière : ciel et nuages en SVG (bruit + déplacement pour le bord sec du pinceau, grain mat), rendus une fois, sans animation continue.
-- Ombres « encre » nettes, bleu nuit, vers le bas. Rayons : puce 8 px, contrôle 14 px, bulle 20 px, panneau 28 px.
-- Les menus (agent, mode) sont des popovers en portail, placés au-dessus ou en dessous selon la place, pour ne jamais masquer le fil.
+- Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests.
+- Skies (`data-theme` on `<html>`, picked in the sidebar and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows, paint): same gouache texture, no neon. The terminal follows the theme.
+- The logo (white moon on a cobalt disc) always keeps its original blue. It is painted with fixed colors, outside the theme tokens.
+- Type: Figtree (interface), JetBrains Mono (code and paths), both bundled.
+- Texture: sky and clouds in SVG (noise + displacement for a dry brush edge, matte grain), rendered once, with no continuous animation.
+- Crisp "ink" shadows, midnight blue, cast downward. Radii: chip 8 px, control 14 px, bubble 20 px, panel 28 px.
+- Menus (agent, mode) are portal popovers, placed above or below depending on available space, so they never cover the thread.
 
-## Captures d'écran
+## Screenshots
 
-`pnpm screenshots` suppose le daemon de démo et Vite lancés. Pour des captures neutres, lance le daemon avec `YUME_HOSTNAME=yume-local` et un `HOME` de démonstration contenant `~/projets/yume`, puis `pnpm --filter @yume/daemon seed:demo`.
+`pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`.
