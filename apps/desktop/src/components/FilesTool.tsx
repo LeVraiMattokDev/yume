@@ -3,12 +3,11 @@ import { cx } from "@yume/ui";
 import type { FileEntry, FilePreview, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { type Folder, flatten, inert } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { call, onDaemonEvent } from "../state/store.ts";
 import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
-
-type Folder = { entries: FileEntry[]; truncated: boolean } | "loading" | { error: string };
 
 // highlight.js and its languages load with the first preview, not with the app.
 const highlighter = () => import("../lib/highlight.ts");
@@ -109,11 +108,11 @@ export function FilesTool({ thread }: { thread: Thread }) {
           rows.map((row) =>
             row.kind === "note" ? (
               <p key={row.key} className="py-1 text-xs text-ink-mute" style={{ paddingLeft: indent(row.depth) + 22 }}>
-                {row.text === "loading" ? t.common.loading : row.text === "more" ? t.files.more : row.text}
+                {row.text === "loading" ? t.common.loading : row.text === "more" ? t.files.more : row.text === "deep" ? t.files.tooDeep : row.text}
               </p>
             ) : (
               <TreeRow
-                key={row.entry.path}
+                key={`${row.depth}:${row.entry.path}`}
                 entry={row.entry}
                 depth={row.depth}
                 open={open.has(row.entry.path)}
@@ -129,31 +128,6 @@ export function FilesTool({ thread }: { thread: Thread }) {
       {selected && <Preview threadId={thread.id} path={selected} onClose={() => setSelected(null)} />}
     </div>
   );
-}
-
-type Row = { kind: "entry"; entry: FileEntry; depth: number } | { kind: "note"; key: string; depth: number; text: string };
-
-/** The open part of the tree as a flat list of rows. */
-function flatten(folders: Map<string, Folder>, open: Set<string>): Row[] {
-  const out: Row[] = [];
-  const walk = (path: string, depth: number) => {
-    const folder = folders.get(path);
-    if (!folder || folder === "loading") {
-      if (depth > 0) out.push({ kind: "note", key: `${path}:loading`, depth, text: "loading" });
-      return;
-    }
-    if ("error" in folder) {
-      out.push({ kind: "note", key: `${path}:error`, depth, text: folder.error });
-      return;
-    }
-    for (const entry of folder.entries) {
-      out.push({ kind: "entry", entry, depth });
-      if (entry.kind === "dir" && open.has(entry.path)) walk(entry.path, depth + 1);
-    }
-    if (folder.truncated) out.push({ kind: "note", key: `${path}:more`, depth, text: "more" });
-  };
-  walk("", 0);
-  return out;
 }
 
 const indent = (depth: number) => 8 + depth * 14;
@@ -175,27 +149,28 @@ function TreeRow({
 }) {
   const t = useT();
   const dir = entry.kind === "dir";
-  const outside = entry.kind === "outside";
+  const off = inert(entry);
+  const why = entry.kind === "outside" ? t.files.outside : entry.kind === "loop" ? t.files.loop : entry.kind === "special" ? t.files.special : null;
   return (
     <button
       type="button"
       role="treeitem"
       aria-expanded={dir ? open : undefined}
       aria-selected={selected}
-      aria-disabled={outside || undefined}
-      onClick={outside ? undefined : dir ? onToggle : onSelect}
-      title={outside ? t.files.outside : entry.path}
+      aria-disabled={off || undefined}
+      onClick={off ? undefined : dir ? onToggle : onSelect}
+      title={why ? `${entry.path}: ${why}` : entry.path}
       style={{ paddingLeft: indent(depth) }}
       className={cx(
         "flex w-full items-center gap-1.5 rounded-chip py-1 pr-2 text-left text-sm",
         selected ? "bg-sky/12 text-ink" : "text-ink-soft hover:bg-cloud-line/70 hover:text-ink",
-        outside && "cursor-default opacity-50 hover:bg-transparent",
+        off && "cursor-default opacity-50 hover:bg-transparent",
       )}
     >
       <span className="grid size-4 shrink-0 place-items-center text-ink-mute">
         {dir && <IconChevron width={14} height={14} className={cx("transition-transform duration-150", !open && "-rotate-90")} />}
       </span>
-      {dir ? (
+      {dir || entry.kind === "loop" ? (
         <IconFolder width={16} height={16} className="shrink-0 text-sky-ink/80" />
       ) : (
         <IconFile width={16} height={16} className="shrink-0 text-ink-mute" />
