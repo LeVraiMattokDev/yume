@@ -4,6 +4,8 @@
  *   dist/node_modules/...      (native modules: better-sqlite3, node-pty, for the current platform)
  * Run: node dist/yume-daemon.mjs [--remote] (Node 22 or later).
  * Native binaries are platform-specific: build on each target OS (Windows, Linux).
+ * With YUME_BUNDLE_NODE=1, the Node running this script is copied to dist/ as well, so the
+ * installed app needs no Node on the machine and the native modules always match its ABI.
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -66,11 +68,18 @@ function copyPackage(name, from, keep) {
   }
 }
 
+const size = (p) => (statSync(p).size / 1024 / 1024).toFixed(1);
+
 const platformPrebuild = `prebuilds/${process.platform}-${process.arch}`;
 copyPackage("better-sqlite3", dirname(requireFromDaemon.resolve("better-sqlite3/package.json")), ["package.json", "lib", "build/Release/better_sqlite3.node", "LICENSE"]);
 copyPackage("node-pty", dirname(requireFromDaemon.resolve("node-pty/package.json")), ["package.json", "lib", "build/Release", platformPrebuild, "LICENSE"]);
 
+if (process.env.YUME_BUNDLE_NODE === "1") {
+  const node = join(out, process.platform === "win32" ? "node.exe" : "node");
+  cpSync(process.execPath, node);
+  console.log(`[bundle] node ${process.version} (${size(node)} MB)`);
+}
+
 writeFileSync(join(out, "package.json"), JSON.stringify({ name: "yume-daemon", private: true, type: "module", main: "yume-daemon.mjs" }, null, 2) + "\n");
 
-const size = (p) => (statSync(p).size / 1024 / 1024).toFixed(1);
 console.log(`[bundle] dist/yume-daemon.mjs (${size(join(out, "yume-daemon.mjs"))} MB) + ${[...copied].join(", ")}`);

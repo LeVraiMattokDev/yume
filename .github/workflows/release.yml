@@ -1,0 +1,101 @@
+name: Release
+
+# Tag v* on main: builds the signed Windows installer and publishes a draft GitHub release
+# with latest.json for the in-app updater. Pull requests touching the shell: test build with a
+# throwaway key, installer uploaded as a workflow artifact. See docs/RELEASING.md.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "apps/desktop/src-tauri/**"
+      - "apps/desktop/package.json"
+      - "packages/daemon/scripts/bundle.mjs"
+      - "scripts/updater-config.mjs"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    env:
+      RELEASE: ${{ github.ref_type == 'tag' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check tag matches app version
+        if: env.RELEASE == 'true'
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match apps/desktop/package.json version $version"
+            exit 1
+          fi
+
+      - name: Signing key (release)
+        if: env.RELEASE == 'true'
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY secret, see docs/RELEASING.md"
+            exit 1
+          fi
+          echo "TAURI_SIGNING_PRIVATE_KEY=$KEY" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          UPDATER_PUBKEY="$PUBKEY" node scripts/updater-config.mjs
+
+      - name: Throwaway signing key (test build)
+        if: env.RELEASE != 'true'
+        shell: bash
+        run: |
+          pnpm --filter @yume/desktop tauri signer generate --ci -p "" -w "$RUNNER_TEMP/test.key"
+          echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/test.key")" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=" >> "$GITHUB_ENV"
+          # Test builds never find an update: the endpoint does not exist.
+          UPDATER_PUBKEY="$(cat "$RUNNER_TEMP/test.key.pub")" \
+          UPDATER_ENDPOINT="https://github.com/${{ github.repository }}/releases/download/test-build/latest.json" \
+            node scripts/updater-config.mjs
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          YUME_BUNDLE_NODE: "1"
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          args: --config src-tauri/tauri.updater.conf.json --bundles nsis
+          tagName: ${{ env.RELEASE == 'true' && 'v__VERSION__' || '' }}
+          releaseName: ${{ env.RELEASE == 'true' && 'Yume v__VERSION__' || '' }}
+          releaseBody: ${{ env.RELEASE == 'true' && 'Download the setup.exe below. Installed apps update themselves.' || '' }}
+          releaseDraft: true
+          updaterJsonPreferNsis: true
+          uploadWorkflowArtifacts: ${{ env.RELEASE != 'true' }}

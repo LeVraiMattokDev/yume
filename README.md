@@ -32,6 +32,14 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 | ![Sunset sky](docs/screenshots/13-sunset.png) | ![Mist sky](docs/screenshots/14-mist.png) |
 | ![Queued messages during a turn](docs/screenshots/15-queue.png) | ![Remote MCP connection recipes](docs/screenshots/16-mcp-remote.png) |
 
+## Install
+
+Windows: download `Yume_x.y.z_x64-setup.exe` from the [latest release](https://github.com/LeVraiMattokDev/yume/releases/latest) and run it. Node is bundled, nothing else to install besides your agents. The installer is not code signed yet, so SmartScreen asks for confirmation (More info, Run anyway).
+
+Updates: Yume checks the releases at startup and every few hours. When a new version is out, an **Update** button appears at the bottom of the sidebar; it downloads, installs and restarts the app.
+
+Other platforms: build from source (below).
+
 ## Getting started
 
 Requirements: Node 22.12+, pnpm 10, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`).
@@ -45,7 +53,7 @@ pnpm tauri dev         # or the Tauri desktop app
 
 The daemon writes `~/.yume/daemon.json` (address and token). The Tauri app and the Vite dev server read it, so no manual setup is needed.
 
-The Tauri app starts the local daemon itself if it does not respond. A packaged build runs the bundled daemon (`resources/daemon/yume-daemon.mjs`) with `node`. In development it runs `pnpm --filter @yume/daemon start`.
+The Tauri app starts the local daemon itself if it does not respond. A packaged build runs the bundled daemon (`resources/daemon/yume-daemon.mjs`) with the bundled Node if present, otherwise `node` from `PATH`. In development it runs `pnpm --filter @yume/daemon start`.
 
 Demo data with the "Dream (demo)" provider, no agent quota needed:
 
@@ -136,7 +144,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 
 Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, ``Ctrl+` `` terminal, `Ctrl+Shift+G` Git panel, `Esc` closes the open panel.
 
-Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -39,9 +39,15 @@ fn host_port(url: &str) -> Option<String> {
 
 /// Does the daemon answer on `/health`? (minimal HTTP, no extra networking dependency)
 fn healthy(url: &str) -> bool {
-    let Some(addr) = host_port(url) else { return false };
-    let Some(sock) = addr.to_socket_addrs().ok().and_then(|mut a| a.next()) else { return false };
-    let Ok(mut stream) = TcpStream::connect_timeout(&sock, Duration::from_millis(600)) else { return false };
+    let Some(addr) = host_port(url) else {
+        return false;
+    };
+    let Some(sock) = addr.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&sock, Duration::from_millis(600)) else {
+        return false;
+    };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
     let request = format!("GET /health HTTP/1.0\r\nHost: {addr}\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
@@ -72,18 +78,28 @@ fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String)> {
         return Some((cmd, custom));
     }
     if let Ok(dir) = app.path().resource_dir() {
-        let script = dir.join("daemon").join("yume-daemon.mjs");
+        let daemon = dir.join("daemon");
+        let script = daemon.join("yume-daemon.mjs");
         if script.exists() {
-            let mut cmd = Command::new(if cfg!(windows) { "node.exe" } else { "node" });
-            cmd.arg(&script).current_dir(dir.join("daemon"));
-            return Some((cmd, format!("node {}", script.display())));
+            // Release builds ship the Node that built the native modules; otherwise use the one on PATH.
+            let node_name = if cfg!(windows) { "node.exe" } else { "node" };
+            let bundled = daemon.join(node_name);
+            let node = if bundled.exists() {
+                bundled
+            } else {
+                PathBuf::from(node_name)
+            };
+            let mut cmd = Command::new(&node);
+            cmd.arg(&script).current_dir(&daemon);
+            return Some((cmd, format!("{} {}", node.display(), script.display())));
         }
     }
     if cfg!(debug_assertions) {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         if repo.join("packages/daemon/package.json").exists() {
             let mut cmd = Command::new(if cfg!(windows) { "pnpm.cmd" } else { "pnpm" });
-            cmd.args(["--filter", "@yume/daemon", "start"]).current_dir(repo);
+            cmd.args(["--filter", "@yume/daemon", "start"])
+                .current_dir(repo);
             return Some((cmd, "pnpm --filter @yume/daemon start".into()));
         }
     }
@@ -124,7 +140,8 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        cmd.spawn().map_err(|e| format!("Could not start the daemon ({label}): {e}"))?;
+        cmd.spawn()
+            .map_err(|e| format!("Could not start the daemon ({label}): {e}"))?;
 
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
@@ -148,10 +165,69 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
     .map_err(|e| e.to_string())?
 }
 
+/// Stops the local daemon before an update, so the installer can replace the bundled Node
+/// and native modules (Windows locks files in use). The relaunched app starts it again.
+#[tauri::command]
+async fn stop_local_daemon() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[derive(Deserialize)]
+        struct Pid {
+            url: String,
+            pid: u32,
+        }
+        let Some(dir) = data_dir() else { return Ok(()) };
+        let Ok(raw) = std::fs::read_to_string(dir.join("daemon.json")) else {
+            return Ok(());
+        };
+        let Ok(Pid { url, pid }) = serde_json::from_str::<Pid>(&raw) else {
+            return Ok(());
+        };
+        // Only a daemon that answers: a stale pid may belong to another process by now.
+        if !healthy(&url) {
+            return Ok(());
+        }
+        let status = if cfg!(windows) {
+            Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+        } else {
+            Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status()
+        };
+        status.map_err(|e| format!("Could not stop the daemon: {e}"))?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while healthy(&url) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        // Give Windows a moment to release the file handles.
+        std::thread::sleep(Duration::from_millis(500));
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![local_daemon_info, ensure_local_daemon])
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            // The updater is configured only in release builds (see .github/workflows/release.yml).
+            #[cfg(desktop)]
+            if app.config().plugins.0.contains_key("updater") {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            local_daemon_info,
+            ensure_local_daemon,
+            stop_local_daemon
+        ])
         .run(tauri::generate_context!())
         .expect("error while starting Yume");
 }

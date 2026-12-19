@@ -13,3 +13,4 @@ apps/desktop/src-tauri/gen/schemas/
 
 # Art direction reference board (third-party works): local only
 assets/brand/reference/
+apps/desktop/src-tauri/tauri.updater.conf.json

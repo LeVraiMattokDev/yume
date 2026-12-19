@@ -20,6 +20,7 @@ import { IconArchive, IconBranch, IconClose, IconFolder, IconMore, IconPencil, I
 import { Moon } from "./Moon.tsx";
 import { Popover } from "./Popover.tsx";
 import { ThemePicker } from "./ThemePicker.tsx";
+import { UpdateButton } from "./UpdateButton.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -209,10 +210,12 @@ export function Sidebar() {
                   : "Offline"}
           </span>
         </button>
+        <span className="ml-auto" />
+        <UpdateButton />
         <button
           type="button"
           onClick={() => openMcp()}
-          className="relative ml-auto grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
+          className="relative grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
           aria-label="MCP servers"
           title="MCP"
         >
