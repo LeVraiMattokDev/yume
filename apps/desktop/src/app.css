@@ -157,25 +157,119 @@ body {
   }
 }
 
-/* Message entrance: the only motion not triggered by a click, short and plain */
+/* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */
+:root {
+  --motion-fast: 120ms;
+  --motion-enter: 180ms;
+  --motion-exit: 140ms;
+  --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 0.9, 0.6);
+}
+
+/* Every control eases its color, background and shadow changes (base layer: utilities win). */
+@layer base {
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="option"],
+  [role="menuitem"] {
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+    transition-duration: var(--motion-fast);
+    transition-timing-function: var(--ease-out);
+  }
+}
+
+/* Press feedback on buttons that are not list rows. */
+.yume-press:not(:disabled):active {
+  transform: scale(0.95);
+}
+
+/* Messages slide in */
 .yume-enter {
-  animation: yume-enter 260ms var(--ease-drift) both;
+  animation: yume-enter 240ms var(--ease-out) both;
 }
 @keyframes yume-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
 }
 
-/* Popovers and dialogs: short fade in, no bounce */
+/* Popovers grow from their trigger (transform-origin set inline) */
 .yume-pop {
-  animation: yume-pop 160ms var(--ease-drift) both;
+  animation: yume-pop var(--motion-enter) var(--ease-out) both;
+}
+.yume-pop[data-closing] {
+  animation: yume-pop-out var(--motion-exit) var(--ease-in) both;
+  pointer-events: none;
 }
 @keyframes yume-pop {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.985);
+    transform: translateY(var(--pop-shift, 4px)) scale(0.96);
+  }
+}
+@keyframes yume-pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--pop-shift, 4px)) scale(0.97);
+  }
+}
+
+/* Panels: the backdrop fades, the panel rises and settles */
+.yume-backdrop {
+  animation: yume-fade var(--motion-enter) var(--ease-out) both;
+}
+.yume-backdrop[data-closing] {
+  animation: yume-fade-out var(--motion-exit) var(--ease-in) both;
+  pointer-events: none;
+}
+.yume-panel {
+  animation: yume-panel 220ms var(--ease-out) both;
+}
+[data-closing] > .yume-panel {
+  animation: yume-panel-out var(--motion-exit) var(--ease-in) both;
+}
+@keyframes yume-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes yume-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes yume-panel {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+@keyframes yume-panel-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+/* Segmented controls: the active pill slides between options */
+.yume-thumb {
+  transition:
+    transform 220ms var(--ease-out),
+    width 220ms var(--ease-out);
+}
+
+/* Expanding blocks (tool calls, thinking) unfold */
+.yume-unfold {
+  animation: yume-unfold var(--motion-enter) var(--ease-out) both;
+}
+@keyframes yume-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
   }
 }
 
@@ -209,12 +303,33 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
   .yume-caret-last > :last-child:not(ul, ol, pre)::after,
   .yume-caret-last > :is(ul, ol):last-child > li:last-child::after,
-  .yume-enter,
-  .yume-pop,
   .yume-float,
   .yume-float-shadow {
-    animation: none;
+    animation: none !important;
+  }
+  .yume-press:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* A section brought into view (Settings opened on Agents) glows once */
+.yume-flash > div {
+  animation: yume-flash 1.4s var(--ease-out);
+}
+@keyframes yume-flash {
+  0%,
+  35% {
+    box-shadow:
+      inset 0 0 0 1px var(--color-cloud-line),
+      0 0 0 3px color-mix(in srgb, var(--color-sky) 30%, transparent);
   }
 }

@@ -199,7 +199,7 @@ function ToolbarButton({
       aria-label={label}
       title={`${label} (${shortcut})`}
       className={cx(
-        "relative grid size-9 place-items-center rounded-[var(--radius-chip)] transition-colors",
+        "yume-press relative grid size-9 place-items-center rounded-[var(--radius-chip)] transition-colors",
         active ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "text-ink-soft hover:bg-cloud-line hover:text-ink",
       )}
     >

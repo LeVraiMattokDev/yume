@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
+import { usePresence } from "../lib/presence.ts";
 
 /**
  * Popover rendered in the body (above everything, z-50), placed against its anchor:
@@ -29,13 +30,11 @@ export function Popover({
   label?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number; origin: string } | null>(null);
+  const { mounted, closing } = usePresence(open);
 
   useLayoutEffect(() => {
-    if (!open) {
-      setPos(null);
-      return;
-    }
+    if (!open) return;
     const place = () => {
       const a = anchor.current?.getBoundingClientRect();
       if (!a) return;
@@ -49,7 +48,10 @@ export function Popover({
       const above = a.top - gap - margin;
       const below = vh - a.bottom - gap - margin;
       const up = prefer === "up" ? above >= 240 || above >= below : !(below >= 240 || below >= above);
-      setPos(up ? { left, bottom: vh - a.top + gap, maxHeight: above } : { left, top: a.bottom + gap, maxHeight: below });
+      // Grows out of the trigger: origin on the side and at the horizontal center of the anchor.
+      const x = Math.max(0, Math.min(w, a.left + a.width / 2 - left));
+      const origin = `${Math.round(x)}px ${up ? "100%" : "0"}`;
+      setPos(up ? { left, bottom: vh - a.top + gap, maxHeight: above, origin } : { left, top: a.bottom + gap, maxHeight: below, origin });
     };
     place();
     window.addEventListener("resize", place);
@@ -81,13 +83,25 @@ export function Popover({
     };
   }, [open, onClose, anchor]);
 
-  if (!open || !pos) return null;
+  if (!mounted || !pos) return null;
+  const up = pos.bottom !== undefined;
   return createPortal(
     <div
       ref={panel}
       role="dialog"
       aria-label={label}
-      style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: Math.min(width, window.innerWidth - 24), maxHeight: pos.maxHeight }}
+      data-closing={closing || undefined}
+      style={
+        {
+          left: pos.left,
+          top: pos.top,
+          bottom: pos.bottom,
+          width: Math.min(width, window.innerWidth - 24),
+          maxHeight: pos.maxHeight,
+          transformOrigin: pos.origin,
+          "--pop-shift": up ? "6px" : "-6px",
+        } as React.CSSProperties
+      }
       className={cx(
         "yume-pop fixed z-50 flex flex-col overflow-hidden rounded-[var(--radius-bubble)] bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade",
         className,

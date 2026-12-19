@@ -3,7 +3,7 @@ import type { LocalUsage, ProviderUsage, QuotaWindow } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { formatTokens, relativeTime } from "../lib/format.ts";
 import { loadUsage, openScreen, useApp } from "../state/store.ts";
-import { IconGauge, IconRefresh } from "./icons.tsx";
+import { IconRefresh } from "./icons.tsx";
 import { Modal, SoftButton } from "./Modal.tsx";
 
 /**
@@ -15,14 +15,13 @@ export function UsageScreen() {
   const usage = useApp((s) => s.usage);
   const providers = useApp((s) => s.providers);
   const busy = useApp((s) => s.usageBusy);
-  const enabled = new Set(providers.filter((p) => p.enabled).map((p) => p.id));
+  const enabled = new Set(providers.filter((p) => p.enabled !== false).map((p) => p.id));
   // Agents that are off or not installed have nothing to show.
   const shown = (usage ?? []).filter((u) => enabled.has(u.providerId) && u.status !== "missing");
 
   return (
     <Modal
       title={t.usage.title}
-      icon={<IconGauge />}
       onClose={() => openScreen(null)}
       width={620}
       actions={

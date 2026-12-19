@@ -1,19 +1,20 @@
-import { useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { IconClose } from "./icons.tsx";
 
+/** True while the open panel plays its exit animation (set by App). */
+export const PanelClosing = createContext(false);
+
 /** Panel over the app (Settings, Usage, What's new): Escape or a click outside closes it. */
 export function Modal({
   title,
-  icon,
   onClose,
   width = 640,
   actions,
   children,
 }: {
   title: string;
-  icon: ReactNode;
   onClose: () => void;
   width?: number;
   /** Buttons next to the close button. */
@@ -21,6 +22,7 @@ export function Modal({
   children: ReactNode;
 }) {
   const t = useT();
+  const closing = useContext(PanelClosing);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -33,19 +35,22 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      data-closing={closing || undefined}
+      className="yume-backdrop fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
       <section
         role="dialog"
         aria-modal="true"
         aria-label={title}
         style={{ maxWidth: width }}
-        className="yume-pop flex max-h-full w-full flex-col overflow-hidden rounded-[var(--radius-panel)] bg-cloud shadow-[var(--shadow-ink-lg)]"
+        className="yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-[var(--radius-panel)] bg-cloud shadow-[var(--shadow-ink-lg)]"
       >
         <header className="flex items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4">
-          <span className="grid size-9 place-items-center rounded-xl bg-sky text-white shadow-[var(--shadow-ink-sm)]">{icon}</span>
           <h1 className="min-w-0 flex-1 truncate text-lg font-medium text-ink">{title}</h1>
           {actions}
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-ink-mute hover:bg-cloud-line hover:text-ink" aria-label={t.common.close}>
+          <button type="button" onClick={onClose} className="yume-press rounded-lg p-1.5 text-ink-mute hover:bg-cloud-line hover:text-ink" aria-label={t.common.close}>
             <IconClose />
           </button>
         </header>
@@ -56,9 +61,9 @@ export function Modal({
 }
 
 /** Titled group of rows inside a panel. */
-export function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+export function Section({ title, children, className, id }: { title: string; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={cx("space-y-2", className)}>
+    <section data-section={id} className={cx("scroll-mt-2 space-y-2", className)}>
       <h2 className="text-xs font-semibold tracking-wide text-ink-mute uppercase">{title}</h2>
       <div className="divide-y divide-cloud-line rounded-[var(--radius-bubble)] bg-cloud-warm px-4 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">{children}</div>
     </section>
@@ -106,7 +111,7 @@ export function SoftButton({ children, onClick, disabled, title }: { children: R
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="flex items-center gap-1.5 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50"
+      className="yume-press flex items-center gap-1.5 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50"
     >
       {children}
     </button>

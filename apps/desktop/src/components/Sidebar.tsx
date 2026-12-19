@@ -6,7 +6,6 @@ import { relativeTime } from "../lib/format.ts";
 import {
   NO_PROJECT,
   deleteThread,
-  forgetConnection,
   isNoProject,
   openMcp,
   openScreen,
@@ -35,6 +34,7 @@ import {
   IconSettings,
   IconTrash,
 } from "./icons.tsx";
+import { DaemonStatus } from "./DaemonStatus.tsx";
 import { Moon } from "./Moon.tsx";
 import { Popover } from "./Popover.tsx";
 import { UpdateButton } from "./UpdateButton.tsx";
@@ -63,7 +63,6 @@ export function Sidebar() {
   const activeProjectId = useApp((s) => s.activeProjectId);
   const noProject = useApp((s) => isNoProject(s));
   const activeThreadId = useApp((s) => s.activeThreadId);
-  const connection = useApp((s) => s.connection);
   const search = useApp((s) => s.search);
   const showArchived = useApp((s) => s.showArchived);
   const mcpCount = useApp((s) => s.mcpServers.filter((m) => m.enabled).length);
@@ -155,7 +154,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => startNewThread()}
-          className="flex w-full items-center gap-2 rounded-[var(--radius-control)] bg-cloud px-3.5 py-2.5 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] transition-transform duration-150 hover:-translate-y-px active:translate-y-0 disabled:opacity-60"
+          className="flex w-full items-center gap-2 rounded-[var(--radius-control)] bg-cloud px-3.5 py-2.5 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] transition-transform duration-150 hover:-translate-y-px active:translate-y-0 active:scale-[0.98] disabled:opacity-60"
         >
           <IconPlus className="text-sky-ink" />
           {t.sidebar.newThread}
@@ -220,30 +219,7 @@ export function Sidebar() {
       </nav>
 
       <footer className="flex items-center gap-1.5 px-4 pt-2 pb-4">
-        <button
-          type="button"
-          onClick={() => {
-            if (confirm(t.sidebar.disconnectConfirm)) forgetConnection();
-          }}
-          className="flex min-w-0 items-center gap-2 rounded-full bg-cloud/95 py-1 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] hover:text-ink"
-          title={connection.state === "open" ? `${connection.daemon.mode === "remote" ? t.common.remote : t.common.local}. ${t.sidebar.switchDaemon}` : t.sidebar.switchDaemon}
-        >
-          <span
-            className={cx(
-              "size-2 shrink-0 rounded-full",
-              connection.state === "open" ? "bg-leaf" : connection.state === "connecting" ? "bg-glow" : "bg-ember",
-            )}
-          />
-          <span className="truncate">
-            {connection.state === "open"
-              ? connection.daemon.hostname
-              : connection.state === "connecting"
-                ? t.common.connecting
-                : connection.state === "closed"
-                  ? connection.reason
-                  : t.sidebar.offline}
-          </span>
-        </button>
+        <DaemonStatus />
         <span className="ml-auto" />
         <UpdateButton />
         <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
@@ -252,7 +228,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => openMcp()}
-          className="relative grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
+          className="yume-press relative grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
           aria-label={t.mcp.title}
           title="MCP"
         >
@@ -274,7 +250,7 @@ function FooterButton({ label, onClick, children }: { label: string; onClick: ()
     <button
       type="button"
       onClick={onClick}
-      className="grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
+      className="yume-press grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
       aria-label={label}
       title={label}
     >
@@ -375,9 +351,10 @@ function ThreadRow({ thread, active, child }: { thread: Thread; active: boolean;
               {thread.worktree && (
                 <MenuItem
                   icon={<IconBranch width={16} height={16} />}
+                  confirm={t.sidebar.archiveWorktreeConfirm}
                   onClick={() => {
                     setMenu(false);
-                    if (confirm(t.sidebar.archiveWorktreeConfirm(thread.worktree?.branch ?? ""))) void settleThread(thread.id, true);
+                    void settleThread(thread.id, true);
                   }}
                 >
                   {t.sidebar.archiveWorktree}
@@ -389,9 +366,10 @@ function ThreadRow({ thread, active, child }: { thread: Thread; active: boolean;
           <MenuItem
             danger
             icon={<IconTrash width={16} height={16} />}
+            confirm={t.sidebar.deleteConfirm}
             onClick={() => {
               setMenu(false);
-              if (confirm(t.sidebar.deleteConfirm(thread.title))) void deleteThread(thread.id);
+              void deleteThread(thread.id);
             }}
           >
             {t.common.delete}
@@ -402,19 +380,45 @@ function ThreadRow({ thread, active, child }: { thread: Thread; active: boolean;
   );
 }
 
-function MenuItem({ icon, children, onClick, danger }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void; danger?: boolean }) {
+/**
+ * Menu entry. With `confirm`, the first click arms it (the label turns into the confirmation)
+ * and the second one runs it: no browser dialog.
+ */
+function MenuItem({
+  icon,
+  children,
+  onClick,
+  danger,
+  confirm,
+}: {
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+  confirm?: string;
+}) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(timer);
+  }, [armed]);
   return (
     <button
       type="button"
       role="menuitem"
-      onClick={onClick}
+      onClick={() => (confirm && !armed ? setArmed(true) : onClick())}
       className={cx(
         "flex w-full items-center gap-2.5 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-left outline-none",
-        danger ? "text-ember hover:bg-ember/8 focus-visible:bg-ember/8" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
+        armed
+          ? "bg-ember text-white"
+          : danger
+            ? "text-ember hover:bg-ember/8 focus-visible:bg-ember/8"
+            : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
       )}
     >
-      <span className={danger ? "" : "text-ink-mute"}>{icon}</span>
-      {children}
+      <span className={armed ? "" : danger ? "" : "text-ink-mute"}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{armed ? confirm : children}</span>
     </button>
   );
 }

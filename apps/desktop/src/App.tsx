@@ -6,13 +6,21 @@ import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
+import { PanelClosing } from "./components/Modal.tsx";
+import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
 import { boot, getState, interrupt, startNewThread, togglePanel, useApp } from "./state/store.ts";
 
-const McpScreen = lazy(() => import("./components/McpScreen.tsx").then((m) => ({ default: m.McpScreen })));
-const SettingsScreen = lazy(() => import("./components/SettingsScreen.tsx").then((m) => ({ default: m.SettingsScreen })));
-const UsageScreen = lazy(() => import("./components/UsageScreen.tsx").then((m) => ({ default: m.UsageScreen })));
-const WhatsNew = lazy(() => import("./components/WhatsNew.tsx").then((m) => ({ default: m.WhatsNew })));
+const panels = {
+  mcp: () => import("./components/McpScreen.tsx"),
+  settings: () => import("./components/SettingsScreen.tsx"),
+  usage: () => import("./components/UsageScreen.tsx"),
+  whatsNew: () => import("./components/WhatsNew.tsx"),
+};
+const McpScreen = lazy(() => panels.mcp().then((m) => ({ default: m.McpScreen })));
+const SettingsScreen = lazy(() => panels.settings().then((m) => ({ default: m.SettingsScreen })));
+const UsageScreen = lazy(() => panels.usage().then((m) => ({ default: m.UsageScreen })));
+const WhatsNew = lazy(() => panels.whatsNew().then((m) => ({ default: m.WhatsNew })));
 
 export function App() {
   const bootState = useApp((s) => s.boot);
@@ -21,13 +29,21 @@ export function App() {
   const gitOpen = useApp((s) => s.panels.git);
   const mcpOpen = useApp((s) => s.mcpOpen);
   const theme = useApp((s) => s.theme);
-  const screen = useApp((s) => s.screen);
+  const screen = useLingering(useApp((s) => s.screen));
+  const mcp = usePresence(mcpOpen);
   const thread = threads.find((t) => t.id === activeThreadId);
 
   useEffect(() => {
     void boot();
     startUpdateChecks();
   }, []);
+
+  // Panels load once the app is idle, so their first opening animates right away.
+  useEffect(() => {
+    if (bootState !== "ready") return;
+    const id = setTimeout(() => Object.values(panels).forEach((load) => void load().catch(() => {})), 800);
+    return () => clearTimeout(id);
+  }, [bootState]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -79,15 +95,19 @@ export function App() {
           </div>
         )}
       </div>
-      {mcpOpen && bootState === "ready" && (
-        <Suspense fallback={null}>
-          <McpScreen />
-        </Suspense>
+      {mcp.mounted && bootState === "ready" && (
+        <PanelClosing.Provider value={mcp.closing}>
+          <Suspense fallback={null}>
+            <McpScreen />
+          </Suspense>
+        </PanelClosing.Provider>
       )}
-      {screen && bootState === "ready" && (
-        <Suspense fallback={null}>
-          {screen === "settings" ? <SettingsScreen /> : screen === "usage" ? <UsageScreen /> : <WhatsNew />}
-        </Suspense>
+      {screen.value && bootState === "ready" && (
+        <PanelClosing.Provider value={screen.closing}>
+          <Suspense fallback={null}>
+            {screen.value === "settings" ? <SettingsScreen /> : screen.value === "usage" ? <UsageScreen /> : <WhatsNew />}
+          </Suspense>
+        </PanelClosing.Provider>
       )}
     </div>
   );

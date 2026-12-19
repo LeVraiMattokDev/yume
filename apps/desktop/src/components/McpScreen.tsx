@@ -4,7 +4,9 @@ import type { McpServerInfo, McpTransportConfig } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
 import { addMcpServer, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
-import { IconCheck, IconChevron, IconClose, IconCopy, IconEye, IconPlug, IconPlus, IconTrash } from "./icons.tsx";
+import { IconCheck, IconChevron, IconCopy, IconEye, IconPlus, IconTrash } from "./icons.tsx";
+import { Modal } from "./Modal.tsx";
+import { Segmented } from "./Segmented.tsx";
 
 /** Splits a command line into arguments (single and double quotes respected). */
 function splitArgs(s: string): string[] {
@@ -43,33 +45,9 @@ export function McpScreen() {
   const servers = useApp((s) => s.mcpServers);
   const [adding, setAdding] = useState(servers.length === 0);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && openMcp(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6" onMouseDown={(e) => e.target === e.currentTarget && openMcp(false)}>
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.mcp.title}
-        className="yume-pop flex max-h-full w-full max-w-[880px] flex-col overflow-hidden rounded-[var(--radius-panel)] bg-cloud shadow-[var(--shadow-ink-lg)]"
-      >
-        <header className="flex items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4">
-          <span className="grid size-9 place-items-center rounded-xl bg-sky text-white shadow-[var(--shadow-ink-sm)]">
-            <IconPlug />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-medium text-ink">MCP</h1>
-          </div>
-          <button type="button" onClick={() => openMcp(false)} className="rounded-lg p-1.5 text-ink-mute hover:bg-cloud-line hover:text-ink" aria-label={t.common.close}>
-            <IconClose />
-          </button>
-        </header>
-
-        <div className="yume-scroll grid min-h-0 flex-1 gap-6 overflow-y-auto px-7 py-6 md:grid-cols-[minmax(0,1fr)_300px]">
+    <Modal title={t.mcp.title} onClose={() => openMcp(false)} width={880}>
+        <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_300px]">
           <div className="min-w-0 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-ink">{t.mcp.servers}</h2>
@@ -97,8 +75,7 @@ export function McpScreen() {
           <YumeServerCard />
           <RemoteAccess />
         </div>
-      </section>
-    </div>
+    </Modal>
   );
 }
 
@@ -164,14 +141,7 @@ function ServerCard({ server }: { server: McpServerInfo }) {
         >
           <IconChevron width={16} height={16} className={cx("transition-transform", open && "rotate-180")} />
         </button>
-        <button
-          type="button"
-          onClick={() => confirm(t.mcp.removeConfirm(server.name)) && void removeMcpServer(server.id)}
-          className="shrink-0 rounded-md p-1 text-ink-mute hover:bg-ember/10 hover:text-ember"
-          aria-label={t.mcp.remove(server.name)}
-        >
-          <IconTrash width={16} height={16} />
-        </button>
+        <RemoveButton label={t.mcp.remove(server.name)} confirm={t.mcp.removeConfirm} onRemove={() => void removeMcpServer(server.id)} />
       </div>
       {state.status === "error" && <p className="border-t border-cloud-line px-4 py-2 text-xs text-ember">{state.error}</p>}
       {open && state.status === "connected" && (
@@ -263,20 +233,15 @@ function AddServerForm({ onDone }: { onDone: () => void }) {
     <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-[var(--radius-control)] bg-cloud-line/50 p-4">
       <div className="flex gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.mcp.name} className={field} aria-label={t.mcp.serverName} />
-        <div role="radiogroup" aria-label={t.mcp.transport} className="flex shrink-0 rounded-[var(--radius-chip)] bg-cloud-line p-0.5">
-          {(["stdio", "http"] as const).map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              role="radio"
-              aria-checked={type === kind}
-              onClick={() => setType(kind)}
-              className={cx("rounded-md px-3 py-1 text-xs font-medium", type === kind ? "bg-cloud-warm text-ink shadow-[var(--shadow-ink-sm)]" : "text-ink-mute")}
-            >
-              {kind === "stdio" ? t.mcp.command : "HTTP"}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label={t.mcp.transport}
+          value={type}
+          options={[
+            { id: "stdio", label: t.mcp.command },
+            { id: "http", label: "HTTP" },
+          ]}
+          onChange={setType}
+        />
       </div>
       {type === "stdio" ? (
         <>
@@ -454,5 +419,29 @@ function CopyBlock({ label, text, id, copied, copy }: { label: string; text: str
         </button>
       </div>
     </div>
+  );
+}
+
+/** Trash button that asks in place: the first click arms it, the second one removes. */
+function RemoveButton({ label, confirm, onRemove }: { label: string; confirm: string; onRemove: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return (
+    <button
+      type="button"
+      onClick={() => (armed ? onRemove() : setArmed(true))}
+      className={cx(
+        "yume-press flex shrink-0 items-center gap-1.5 rounded-md p-1 text-xs font-medium",
+        armed ? "bg-ember px-2 text-white" : "text-ink-mute hover:bg-ember/10 hover:text-ember",
+      )}
+      aria-label={armed ? confirm : label}
+    >
+      <IconTrash width={16} height={16} />
+      {armed && confirm}
+    </button>
   );
 }

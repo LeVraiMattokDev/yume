@@ -127,7 +127,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
         {row}
       </button>
       {open && (
-        <div className="mt-1 space-y-2 px-2">
+        <div className="yume-unfold mt-1 space-y-2 px-2">
           {category === "command" && (
             <pre className="yume-scroll max-h-80 overflow-auto rounded-[var(--radius-chip)] bg-night px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-night-ink shadow-[var(--shadow-ink-sm)]">
               {command && (
