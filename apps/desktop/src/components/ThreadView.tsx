@@ -5,6 +5,7 @@ import { formatDuration, formatTokens } from "../lib/format.ts";
 import { displayPath } from "../lib/paths.ts";
 import { renameThread, togglePanel, useApp } from "../state/store.ts";
 import { Composer } from "./Composer.tsx";
+import { QueueStrip } from "./QueueStrip.tsx";
 import { IconAlert, IconArchive, IconBranch, IconDiff, IconTerminal } from "./icons.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { MessageView } from "./MessageView.tsx";
@@ -115,11 +116,18 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
       </div>
 
       <div className="mx-auto w-full max-w-[808px] px-6 pb-4">
+        <QueueStrip threadId={thread.id} />
         <Composer
           selection={selection}
           mode={thread.mode}
           running={running}
-          placeholder={thread.archivedAt ? "Thread clôturé : rouvre-le pour continuer" : "Réponds ou donne la suite"}
+          placeholder={
+            thread.archivedAt
+              ? "Thread clôturé : rouvre-le pour continuer"
+              : running
+                ? "Écris la suite : elle partira après ce tour"
+                : "Réponds ou donne la suite"
+          }
           pickerOpen={pickerOpen}
         />
       </div>

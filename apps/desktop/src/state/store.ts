@@ -12,6 +12,7 @@ import {
   type Message,
   type Project,
   type ProviderInfo,
+  type QueuedMessage,
   type RpcMethod,
   type RpcParams,
   type RpcResult,
@@ -49,6 +50,8 @@ export interface AppState {
   projects: Project[];
   threads: Thread[];
   messages: Record<string, Message[]>;
+  /** Messages en attente d'envoi, par thread (envoyés pendant qu'un tour tourne). */
+  queues: Record<string, QueuedMessage[] | undefined>;
   lastUsage: Record<string, TurnUsage | undefined>;
   turnErrors: Record<string, string | undefined>;
   activeProjectId: string | null;
@@ -77,6 +80,7 @@ const initial: AppState = {
   projects: [],
   threads: [],
   messages: {},
+  queues: {},
   lastUsage: {},
   turnErrors: {},
   activeProjectId: null,
@@ -240,6 +244,9 @@ function onEvent(e: DaemonEvent) {
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
       }));
       return;
+    case "thread.queue":
+      set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue.length ? e.queue : undefined } }));
+      return;
     case "turn.started":
       set((s) => ({ turnErrors: { ...s.turnErrors, [e.threadId]: undefined } }));
       return;
@@ -293,8 +300,8 @@ export async function selectThread(threadId: string) {
     await c.call("threads.subscribe", { threadId });
   }
   if (state.panels.git) void refreshGit(threadId);
-  const messages = await c.call("threads.messages", { threadId });
-  set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
+  const [messages, queue] = await Promise.all([c.call("threads.messages", { threadId }), c.call("threads.queue", { threadId })]);
+  set((s) => ({ messages: { ...s.messages, [threadId]: messages }, queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }));
 }
 
 export function startNewThread(projectId?: string) {
@@ -335,7 +342,11 @@ export function setWorkspace(workspace: Draft["workspace"]) {
   set((s) => ({ draft: { ...s.draft, workspace } }));
 }
 
-export async function send(text: string, attachments: OutgoingAttachment[] = []) {
+/**
+ * Envoie un message. Si un tour tourne déjà : « auto » le met en file (il partira après ce tour),
+ * « steer » interrompt le tour et repart aussitôt avec ce message.
+ */
+export async function send(text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
   const c = rpc();
   let threadId = state.activeThreadId;
   if (!threadId) {
@@ -354,7 +365,7 @@ export async function send(text: string, attachments: OutgoingAttachment[] = [])
   }
   await c.call(
     "threads.send",
-    { threadId, text, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
+    { threadId, text, delivery, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
 }
@@ -362,6 +373,15 @@ export async function send(text: string, attachments: OutgoingAttachment[] = [])
 function titleFrom(text: string) {
   const line = text.trim().split("\n")[0] ?? "";
   return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line || undefined;
+}
+
+export async function removeQueued(threadId: string, queueId: string) {
+  await rpc().call("threads.dequeue", { threadId, queueId });
+}
+
+/** Envoie tout de suite un message de la file (le tour en cours est redirigé). */
+export async function sendQueuedNow(threadId: string, queueId: string) {
+  await rpc().call("threads.promote", { threadId, queueId });
 }
 
 export async function interrupt() {

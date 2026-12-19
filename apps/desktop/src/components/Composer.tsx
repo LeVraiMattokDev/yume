@@ -90,16 +90,17 @@ export function Composer({
     }
   }
 
-  async function submit() {
+  /** Pendant un tour : « auto » met le message en file, « steer » redirige le tour. */
+  async function submit(delivery: "auto" | "steer" = "auto") {
     const value = text.trim();
-    if ((!value && !files.length) || running || !connected || sending) return;
+    if ((!value && !files.length) || !connected || sending) return;
     setError(null);
     setSending(true);
     const sent = files;
     setText("");
     setFiles([]);
     try {
-      await send(value, sent);
+      await send(value, sent, delivery);
       sent.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
     } catch (err) {
       setText(value);
@@ -113,7 +114,7 @@ export function Composer({
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      void submit();
+      void submit(running && (e.ctrlKey || e.metaKey) ? "steer" : "auto");
     }
   }
 
@@ -142,7 +143,7 @@ export function Composer({
     },
   };
 
-  const canSend = (text.trim().length > 0 || files.length > 0) && connected && !running && !sending;
+  const canSend = (text.trim().length > 0 || files.length > 0) && connected && !sending;
 
   return (
     <div
@@ -205,7 +206,6 @@ export function Composer({
         <button
           type="button"
           onClick={() => picker.current?.click()}
-          disabled={running}
           className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-chip)] text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           aria-label="Joindre des fichiers"
           title="Joindre des fichiers ou des images (glisser-déposer et coller aussi)"
@@ -223,6 +223,27 @@ export function Composer({
         <ModeSelect value={mode} onChange={(m) => void setMode(m)} disabled={!connected} prefer={workspace ? "down" : "up"} />
         {workspace && <WorkspaceToggle value={workspace} onChange={setWorkspace} />}
         <span className="ml-auto" />
+        {running && canSend && (
+          <>
+            <button
+              type="button"
+              onClick={() => void submit("steer")}
+              className="h-8 shrink-0 rounded-[var(--radius-chip)] px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
+              title="Arrêter ce tour et repartir avec ce message (Ctrl+Entrée)"
+            >
+              Rediriger
+            </button>
+            <button
+              type="button"
+              onClick={() => void submit("auto")}
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+              aria-label="Mettre en file"
+              title="Mettre en file : partira après ce tour (Entrée)"
+            >
+              <IconSend />
+            </button>
+          </>
+        )}
         {running ? (
           <button
             type="button"
