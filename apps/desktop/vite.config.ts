@@ -47,5 +47,20 @@ export default defineConfig({
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari14",
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    rolldownOptions: {
+      output: {
+        // React et la chaîne Markdown changent rarement : chunks séparés, mis en cache entre deux versions.
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
+            {
+              name: "markdown",
+              test: /node_modules[\\/](react-markdown|remark-|rehype-|micromark|mdast-|hast-|unist-|unified|vfile|property-information|space-separated|comma-separated|decode-named|character-|html-url|devlop|bail|trough|zwitch|ccount|longest-streak|markdown-table|escape-string|estree-|style-to|inline-style|is-plain-obj|trim-lines|extend)/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
   },
 });
