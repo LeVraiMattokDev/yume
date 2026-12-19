@@ -37,7 +37,7 @@ export function DaemonStatus() {
         aria-haspopup="dialog"
         aria-expanded={open}
         title={stateLabel}
-        className="yume-press flex min-w-0 items-center gap-2 rounded-full bg-cloud/95 py-1 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] hover:text-ink"
+        className="yume-press flex h-8 min-w-0 items-center gap-2 rounded-full bg-cloud/95 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink"
       >
         <span className={cx("size-2 shrink-0 rounded-full", dot, connection.state === "connecting" && "animate-pulse")} />
         <span className="truncate">{daemon ? daemon.hostname : stateLabel}</span>

@@ -192,41 +192,41 @@ export function Sidebar() {
         )}
       </nav>
 
-      <footer className="flex items-center gap-1.5 px-4 pt-2 pb-4">
+      {/* The footer rests on the painted clouds: every control sits on its own cloud paper pill,
+          ink on paper, so it reads on white clouds as well as on the deep sky, in every theme. */}
+      <footer className="flex items-center gap-2 px-3 pt-2 pb-3">
         <DaemonStatus />
         <span className="ml-auto" />
         <UpdateButton />
-        <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
-          <IconGauge width={18} height={18} />
-        </FooterButton>
-        <button
-          type="button"
-          onClick={() => openMcp()}
-          className="yume-press relative grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
-          aria-label={t.mcp.title}
-          title="MCP"
-        >
-          <IconPlug width={18} height={18} />
-          {mcpCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-cloud px-1 text-[0.6875rem] font-semibold text-sky-ink">{mcpCount}</span>
-          )}
-        </button>
-        <FooterButton label={t.sidebar.settings} onClick={() => openScreen("settings")}>
-          <IconSettings width={18} height={18} />
-        </FooterButton>
+        <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
+          <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
+            <IconGauge width={17} height={17} />
+          </FooterButton>
+          <FooterButton label={t.mcp.title} title="MCP" onClick={() => openMcp()}>
+            <IconPlug width={17} height={17} />
+            {mcpCount > 0 && (
+              <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-sky px-1 text-[0.6875rem] leading-none font-semibold text-white ring-2 ring-cloud">
+                {mcpCount}
+              </span>
+            )}
+          </FooterButton>
+          <FooterButton label={t.sidebar.settings} onClick={() => openScreen("settings")}>
+            <IconSettings width={17} height={17} />
+          </FooterButton>
+        </div>
       </footer>
     </aside>
   );
 }
 
-function FooterButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function FooterButton({ label, title, onClick, children }: { label: string; title?: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="yume-press grid size-8 shrink-0 place-items-center rounded-full text-white/80 hover:bg-white/12 hover:text-white"
+      className="yume-press relative grid size-7 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink active:bg-cloud-shade active:text-ink"
       aria-label={label}
-      title={label}
+      title={title ?? label}
     >
       {children}
     </button>

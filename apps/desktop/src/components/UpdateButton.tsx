@@ -22,7 +22,7 @@ export function UpdateButton() {
       type="button"
       disabled={installing}
       onClick={() => void installUpdate()}
-      className="yume-press flex shrink-0 items-center gap-1.5 rounded-full bg-cloud py-1 pr-3 pl-2 text-xs font-medium text-sky-ink shadow-[var(--shadow-ink-sm)] hover:bg-white disabled:opacity-80"
+      className="yume-press flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-cloud pr-3 pl-2 text-xs font-medium text-sky-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud-line disabled:opacity-80"
       title={update.kind === "failed" ? update.error : `Yume ${update.version}`}
     >
       <IconDownload width={14} height={14} />
