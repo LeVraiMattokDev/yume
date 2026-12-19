@@ -78,11 +78,20 @@ fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String)> {
         return Some((cmd, custom));
     }
     if let Ok(dir) = app.path().resource_dir() {
-        let script = dir.join("daemon").join("yume-daemon.mjs");
+        let daemon = dir.join("daemon");
+        let script = daemon.join("yume-daemon.mjs");
         if script.exists() {
-            let mut cmd = Command::new(if cfg!(windows) { "node.exe" } else { "node" });
-            cmd.arg(&script).current_dir(dir.join("daemon"));
-            return Some((cmd, format!("node {}", script.display())));
+            // Release builds ship the Node that built the native modules; otherwise use the one on PATH.
+            let node_name = if cfg!(windows) { "node.exe" } else { "node" };
+            let bundled = daemon.join(node_name);
+            let node = if bundled.exists() {
+                bundled
+            } else {
+                PathBuf::from(node_name)
+            };
+            let mut cmd = Command::new(&node);
+            cmd.arg(&script).current_dir(&daemon);
+            return Some((cmd, format!("{} {}", node.display(), script.display())));
         }
     }
     if cfg!(debug_assertions) {
