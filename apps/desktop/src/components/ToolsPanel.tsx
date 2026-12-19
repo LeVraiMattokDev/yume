@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -7,7 +7,7 @@ import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
 import { GitPanel } from "./GitPanel.tsx";
 import { IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
-import { Segmented } from "./Segmented.tsx";
+import { Segmented, type SegmentOption } from "./Segmented.tsx";
 
 const WIDTH_KEY = "yume.toolsWidth";
 export const TOOLS_DEFAULT_WIDTH = 440;
@@ -51,6 +51,42 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  // Tabs show their names when they fit next to the two buttons, else their icons alone (German
+  // names at 320 px do not fit). A hidden copy with names measures what they would need.
+  const slot = useRef<HTMLDivElement>(null);
+  const full = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const fit = () => {
+      if (slot.current && full.current) setCompact(full.current.offsetWidth > slot.current.clientWidth);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (slot.current) observer.observe(slot.current);
+    if (full.current) observer.observe(full.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const badge = changes > 0 && (
+    <span className="ml-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-ink tabular-nums">{changes}</span>
+  );
+  const tabs = (short: boolean): SegmentOption<Tool>[] => [
+    { id: "files", label: short ? null : t.tools.files, name: short ? t.tools.files : undefined, icon: <IconFolder />, title: `${t.tools.files} (Ctrl+Shift+E)` },
+    { id: "browser", label: short ? null : t.tools.browser, name: short ? t.tools.browser : undefined, icon: <IconGlobe />, title: `${t.tools.browser} (Ctrl+Shift+B)` },
+    {
+      id: "git",
+      label: short ? badge || null : (
+        <>
+          {t.tools.changes}
+          {badge}
+        </>
+      ),
+      name: short ? (changes > 0 ? `${t.tools.changes} (${changes})` : t.tools.changes) : undefined,
+      icon: <IconDiff />,
+      title: `${t.thread.gitChanges} (Ctrl+Shift+G)`,
+    },
+  ];
 
   const shown = clampToolsWidth(width, windowWidth);
   const resize = (next: number) => {
@@ -111,27 +147,17 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
 
       <aside className="yume-slide-in flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]" aria-label={t.tools.label}>
         <header className="flex min-w-0 items-center gap-1 border-b border-cloud-line py-2.5 pr-2.5 pl-3">
-          <Segmented<Tool>
-            label={t.tools.label}
-            value={tool}
-            onChange={(id) => openTool(id, false)}
-            options={[
-              { id: "files", label: t.tools.files, icon: <IconFolder />, title: `${t.tools.files} (Ctrl+Shift+E)` },
-              { id: "browser", label: t.tools.browser, icon: <IconGlobe />, title: `${t.tools.browser} (Ctrl+Shift+B)` },
-              {
-                id: "git",
-                label: (
-                  <>
-                    {t.tools.changes}
-                    {changes > 0 && <span className="ml-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-ink tabular-nums">{changes}</span>}
-                  </>
-                ),
-                icon: <IconDiff />,
-                title: `${t.thread.gitChanges} (Ctrl+Shift+G)`,
-              },
-            ]}
-          />
-          <span className="flex-1" />
+          <div className="relative min-w-0 flex-1">
+            {/* Scrolls rather than covering the buttons, should even the icons not fit. */}
+            <div ref={slot} className="-my-1 overflow-x-auto py-1 [scrollbar-width:none]">
+              <Segmented<Tool> label={t.tools.label} value={tool} onChange={(id) => openTool(id, false)} options={tabs(compact)} />
+            </div>
+            <div aria-hidden className="invisible absolute top-0 left-0 size-0 overflow-hidden">
+              <div ref={full} className="w-max">
+                <Segmented<Tool> label="" value={tool} onChange={() => {}} options={tabs(false)} />
+              </div>
+            </div>
+          </div>
           <HeaderButton active={terminalOpen} label={`${t.thread.terminal} (Ctrl+\`)`} onClick={() => togglePanel("terminal")}>
             <IconTerminal width={17} height={17} />
           </HeaderButton>
