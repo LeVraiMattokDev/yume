@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { ExecutionMode, Message, Thread } from "@yume/protocol";
 import { createWorktree, removeWorktree } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
+import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
@@ -12,12 +13,15 @@ export interface ThreadServiceDeps {
   turns: TurnRunner;
   terminals: TerminalManager;
   bus: EventBus;
+  settings: SettingsService;
   dataDir: string;
 }
 
 export interface CreateThreadInput {
-  projectId: string;
-  providerId: string;
+  /** Omitted: thread without a project, in the scratch folder. */
+  projectId?: string;
+  /** Omitted: default provider of the settings. */
+  providerId?: string;
   model?: string | null;
   title?: string;
   mode?: ExecutionMode;
@@ -30,11 +34,13 @@ export class ThreadService {
   constructor(private readonly deps: ThreadServiceDeps) {}
 
   async create(input: CreateThreadInput): Promise<Thread> {
-    const { store, providers, bus, dataDir } = this.deps;
-    const project = store.getProject(input.projectId);
+    const { store, providers, bus, dataDir, settings } = this.deps;
+    const project = input.projectId ? store.getProject(input.projectId) : this.scratchProject();
     if (!project) throw new RpcError("not_found", "Project not found");
-    const adapter = providers.get(input.providerId);
-    if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${input.providerId}`);
+    if (project.scratch && input.workspace === "worktree") throw new RpcError("bad_request", "No worktree without a project");
+    const providerId = input.providerId ?? settings.get().defaultProviderId ?? "claude-code";
+    const adapter = providers.get(providerId);
+    if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${providerId}`);
     if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
 
     const id = newId("thr");
@@ -55,16 +61,31 @@ export class ThreadService {
     const thread = store.createThread({
       id,
       projectId: project.id,
-      providerId: input.providerId,
+      providerId,
       model: input.model ?? adapter.descriptor.defaultModel ?? null,
       title: input.title,
-      mode: input.mode ?? "auto-accept-edits",
+      mode: input.mode ?? settings.get().defaultMode,
       cwd: worktree?.path ?? project.path,
       worktree,
       parentThreadId: input.parentThreadId ?? null,
     });
     bus.publish({ type: "thread.updated", thread });
     return thread;
+  }
+
+  /** The built-in project of threads without a project, created on first use, following the scratch folder setting. */
+  scratchProject() {
+    const { store, settings, bus } = this.deps;
+    const dir = settings.scratchDir();
+    let project = store.getScratchProject();
+    if (!project) {
+      project = store.createProject({ name: "Scratch", path: dir, scratch: true });
+      bus.publish({ type: "project.updated", project });
+    } else if (project.path !== dir) {
+      project = store.setProjectPath(project.id, dir) ?? project;
+      bus.publish({ type: "project.updated", project });
+    }
+    return project;
   }
 
   /** Settle: stops the turn and the terminal, archives the thread, removes the worktree if asked (the branch stays). */

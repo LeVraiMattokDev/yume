@@ -206,3 +206,25 @@ export const IconDownload = (p: SVGProps<SVGSVGElement>) => (
     <path d="M10 3.5v9M6 8.8l4 3.7 4-3.7M4.5 16h11" />
   </Icon>
 );
+
+export const IconSettings = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <circle cx="10" cy="10" r="2.4" />
+    <path d="M10 2.8v1.9M10 15.3v1.9M17.2 10h-1.9M4.7 10H2.8M15.1 4.9l-1.35 1.35M6.25 13.75 4.9 15.1M15.1 15.1l-1.35-1.35M6.25 6.25 4.9 4.9" />
+    <circle cx="10" cy="10" r="5.3" />
+  </Icon>
+);
+
+export const IconGauge = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M3.6 14.2a7 7 0 1 1 12.8 0" />
+    <path d="m10 11.2 3-3.6" />
+    <circle cx="10" cy="11.6" r="1.1" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const IconHome = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M3.8 9.2 10 4l6.2 5.2M5.6 8v7.6h8.8V8" />
+  </Icon>
+);

@@ -16,12 +16,17 @@ mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 
-async function open(theme = "day") {
+/** `seen`: last version this browser ran; older than the app shows the "What's new" popup. */
+async function open(theme = "day", seen = "999.0.0") {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
-  await context.addInitScript((t) => {
-    localStorage.setItem("yume.theme", JSON.stringify(t));
-    localStorage.setItem("yume.panels", JSON.stringify({ git: false, terminal: false }));
-  }, theme);
+  await context.addInitScript(
+    ([t, v]) => {
+      localStorage.setItem("yume.theme", JSON.stringify(t));
+      localStorage.setItem("yume.panels", JSON.stringify({ git: false, terminal: false }));
+      if (!localStorage.getItem("yume.seenVersion")) localStorage.setItem("yume.seenVersion", v);
+    },
+    [theme, seen],
+  );
   const page = await context.newPage();
   await page.goto(url);
   await page.getByRole("navigation", { name: "Projects and threads" }).waitFor();
@@ -136,17 +141,6 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
-// 12. Sky picker
-{
-  const page = await open();
-  await thread(page, "WebSocket reconnect");
-  await page.getByRole("button", { name: /^Sky:/ }).click();
-  await page.getByRole("listbox", { name: "Sky" }).waitFor();
-  await page.getByRole("option", { name: /Sunrise/ }).hover();
-  await shot(page, "12-sky-picker");
-  await page.context().close();
-}
-
 // 13. Sunset sky: approval card
 {
   const page = await open("sunset");
@@ -197,6 +191,66 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.getByRole("tab", { name: "Tailscale" }).click();
   await page.getByRole("region", { name: "Remote access" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   await shot(page, "16-mcp-remote");
+  await page.context().close();
+}
+
+// 17. Settings
+{
+  const page = await open();
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings" }).waitFor();
+  await shot(page, "17-settings");
+
+  // 18. Language: the whole interface switches at once
+  await page.getByRole("radio", { name: "Français" }).click();
+  await page.getByRole("dialog", { name: "Réglages" }).waitFor();
+  await shot(page, "18-language");
+  await page.getByRole("radio", { name: "English" }).click();
+  await page.context().close();
+}
+
+// 19. No project: a new thread runs in the home folder
+{
+  const page = await open();
+  await page.getByRole("navigation").getByRole("button", { name: "No project" }).click();
+  await page.getByText("Rename vacation photos").waitFor();
+  await page.getByRole("button", { name: "Where" }).click();
+  await page.getByRole("listbox", { name: "Where" }).waitFor();
+  await shot(page, "19-no-project");
+  await page.context().close();
+}
+
+// 20. Exact model names with versions
+{
+  const page = await open();
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.getByRole("option", { name: /Claude Code/ }).hover();
+  await page.getByRole("option", { name: /Opus/ }).waitFor();
+  await shot(page, "20-models");
+  await page.context().close();
+}
+
+// 21. Subscription usage
+{
+  const page = await open();
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.getByRole("button", { name: "Usage", exact: true }).click();
+  await page.getByRole("dialog", { name: "Usage" }).getByText("Codex").waitFor();
+  await shot(page, "21-usage", { settle: 800 });
+  await page.context().close();
+}
+
+// 22. What's new after an update
+{
+  const page = await open("day", "0.1.0");
+  await thread(page, "WebSocket reconnect");
+  await page.getByRole("dialog", { name: "What's new" }).waitFor();
+  await shot(page, "22-whats-new");
   await page.context().close();
 }
 

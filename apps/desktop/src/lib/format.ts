@@ -1,13 +1,23 @@
-const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "narrow" });
+import { getLocale, getT } from "../i18n/index.ts";
+
+const formatters = new Map<string, Intl.RelativeTimeFormat>();
+function rtfFor(locale: string) {
+  let rtf = formatters.get(locale);
+  // English reads well narrow ("3m ago"); French narrow gives "-3 min", so the others use short.
+  if (!rtf) formatters.set(locale, (rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: locale === "en" ? "narrow" : "short" })));
+  return rtf;
+}
 
 export function relativeTime(ts: number, now = Date.now()): string {
+  const locale = getLocale();
+  const rtf = rtfFor(locale);
   const s = Math.round((ts - now) / 1000);
   const abs = Math.abs(s);
-  if (abs < 45) return "now";
+  if (abs < 45) return getT().time.now;
   if (abs < 3600) return rtf.format(Math.round(s / 60), "minute");
   if (abs < 86_400) return rtf.format(Math.round(s / 3600), "hour");
   if (abs < 86_400 * 7) return rtf.format(Math.round(s / 86_400), "day");
-  return new Date(ts).toLocaleDateString("en", { day: "numeric", month: "short" });
+  return new Date(ts).toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
 export function formatTokens(n?: number): string | null {

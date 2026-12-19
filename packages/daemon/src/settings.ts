@@ -1,0 +1,105 @@
+import { statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, resolve } from "node:path";
+import type { ModelOption, ProviderQuota, Settings } from "@yume/protocol";
+import type { Store } from "./store.ts";
+import { RpcError } from "./turns.ts";
+
+const DEFAULTS: Settings = {
+  enabledProviders: null,
+  defaultProviderId: null,
+  defaultMode: "auto-accept-edits",
+  scratchDir: null,
+};
+
+/**
+ * Daemon settings and the small caches that go with them, all in the `settings` table:
+ * - `settings`: what the user chose (Settings panel);
+ * - `models.resolved.<provider>`: alias → full model id last reported by the CLI;
+ * - `models.offered.<provider>`: models an ACP agent announced;
+ * - `quota.<provider>`: last subscription limits read.
+ */
+export class SettingsService {
+  private onChange: ((settings: Settings) => void) | null = null;
+  private onModels: (() => void) | null = null;
+
+  constructor(private readonly store: Store) {}
+
+  listen(handlers: { settings: (settings: Settings) => void; models: () => void }) {
+    this.onChange = handlers.settings;
+    this.onModels = handlers.models;
+  }
+
+  get(): Settings {
+    return { ...DEFAULTS, ...(this.store.getSetting<Partial<Settings>>("settings") ?? {}) };
+  }
+
+  update(patch: Partial<Settings>): Settings {
+    const next = { ...this.get() };
+    if (patch.enabledProviders !== undefined) next.enabledProviders = patch.enabledProviders ? [...new Set(patch.enabledProviders)] : null;
+    if (patch.defaultProviderId !== undefined) next.defaultProviderId = patch.defaultProviderId;
+    if (patch.defaultMode !== undefined) next.defaultMode = patch.defaultMode;
+    if (patch.scratchDir !== undefined) next.scratchDir = patch.scratchDir === null ? null : checkDir(patch.scratchDir);
+    this.store.setSetting("settings", next);
+    this.onChange?.(next);
+    return next;
+  }
+
+  /** Folder of threads without a project. */
+  scratchDir(): string {
+    return this.get().scratchDir ?? homedir();
+  }
+
+  isEnabled(providerId: string): boolean {
+    const enabled = this.get().enabledProviders;
+    return !enabled || enabled.includes(providerId);
+  }
+
+  /* Model names */
+
+  resolvedModels(providerId: string): Record<string, string> {
+    return this.store.getSetting<Record<string, string>>(`models.resolved.${providerId}`) ?? {};
+  }
+
+  /** The CLI ran `alias` as `full`: remember it so the label shows the exact version. */
+  recordResolution(providerId: string, alias: string, full: string) {
+    const map = this.resolvedModels(providerId);
+    if (map[alias] === full) return;
+    this.store.setSetting(`models.resolved.${providerId}`, { ...map, [alias]: full });
+    this.onModels?.();
+  }
+
+  offeredModels(providerId: string): ModelOption[] {
+    return this.store.getSetting<ModelOption[]>(`models.offered.${providerId}`) ?? [];
+  }
+
+  recordOfferedModels(providerId: string, models: ModelOption[]) {
+    if (!models.length) return;
+    if (JSON.stringify(this.offeredModels(providerId)) === JSON.stringify(models)) return;
+    this.store.setSetting(`models.offered.${providerId}`, models);
+    this.onModels?.();
+  }
+
+  /* Quotas */
+
+  quota(providerId: string): ProviderQuota | null {
+    return this.store.getSetting<ProviderQuota>(`quota.${providerId}`) ?? null;
+  }
+
+  recordQuota(providerId: string, quota: ProviderQuota) {
+    this.store.setSetting(`quota.${providerId}`, quota);
+  }
+}
+
+/** Expands `~`, requires an existing directory. */
+function checkDir(input: string): string {
+  const trimmed = input.trim();
+  const expanded = trimmed === "~" ? homedir() : trimmed.startsWith("~/") || trimmed.startsWith("~\\") ? resolve(homedir(), trimmed.slice(2)) : trimmed;
+  if (!isAbsolute(expanded)) throw new RpcError("bad_request", "Use an absolute path");
+  try {
+    if (!statSync(expanded).isDirectory()) throw new Error();
+  } catch {
+    throw new RpcError("bad_request", `Folder not found: ${expanded}`);
+  }
+  return expanded;
+}

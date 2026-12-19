@@ -1,4 +1,4 @@
-import type { Id, Message, MessagePart, Project, QueuedMessage, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
+import type { Id, Message, MessagePart, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
  * Normalized events broadcast by the daemon.
@@ -30,7 +30,10 @@ export type GlobalEvent =
   | { type: "thread.deleted"; threadId: Id; projectId: Id }
   | { type: "mcp.updated"; server: McpServerInfo }
   /** A thread's queue changed (added, sent, removed). */
-  | { type: "thread.queue"; threadId: Id; queue: QueuedMessage[] };
+  | { type: "thread.queue"; threadId: Id; queue: QueuedMessage[] }
+  | { type: "settings.updated"; settings: Settings }
+  /** Model lists or labels changed (a CLI reported a new version): reload `providers.list`. */
+  | { type: "providers.changed" };
 
 export type DaemonEvent = ThreadEvent | GlobalEvent;
 

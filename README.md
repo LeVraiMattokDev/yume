@@ -20,7 +20,13 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads.
 - **Attachments.** Drop images and files into the composer. Images are sent natively where the agent supports it, otherwise paths are listed in the prompt.
 - **Thread management.** Search (`Ctrl+K`), rename, close and reopen, and sub-threads created by an agent over MCP.
-- **Five skies.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked from the sidebar. Matte gouache, no neon. The logo always keeps its original blue.
+- **No project needed.** Start a thread right away, like in a terminal: it runs in your home folder (or the folder set in Settings). Projects stay one click away.
+- **Exact model names.** `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 4 Neon (High)`: versions come from the CLIs themselves (session init, ACP model lists), so a new release shows up with its real name.
+- **Subscription usage.** The gauge at the bottom of the sidebar shows what each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself. Nothing is estimated.
+- **Settings.** Language, sky, the agents you use, default agent and mode, the no project folder, daemon and MCP connection, update checks.
+- **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
+- **What's new.** After an update, a small popup lists what changed. It can be reopened from Settings.
+- **Five skies.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked in Settings. Matte gouache, no neon. The logo always keeps its original blue.
 
 | | |
 | --- | --- |
@@ -28,9 +34,12 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 | ![MCP servers](docs/screenshots/04-mcp.png) | ![Agent picker with five agents](docs/screenshots/05-agent-picker.png) |
 | ![Approval card](docs/screenshots/06-approval.png) | ![Live streaming](docs/screenshots/07-streaming.png) |
 | ![Dusk sky](docs/screenshots/08-dusk.png) | ![Daemon unreachable screen](docs/screenshots/09-connect.png) |
-| ![Sunrise sky, the logo stays blue](docs/screenshots/11-sunrise.png) | ![Sky picker](docs/screenshots/12-sky-picker.png) |
+| ![Sunrise sky, the logo stays blue](docs/screenshots/11-sunrise.png) | ![Settings](docs/screenshots/17-settings.png) |
 | ![Sunset sky](docs/screenshots/13-sunset.png) | ![Mist sky](docs/screenshots/14-mist.png) |
 | ![Queued messages during a turn](docs/screenshots/15-queue.png) | ![Remote MCP connection recipes](docs/screenshots/16-mcp-remote.png) |
+| ![Settings in French](docs/screenshots/18-language.png) | ![New thread without a project](docs/screenshots/19-no-project.png) |
+| ![Exact model names with versions](docs/screenshots/20-models.png) | ![Subscription usage](docs/screenshots/21-usage.png) |
+| ![What's new after an update](docs/screenshots/22-whats-new.png) | |
 
 ## Install
 

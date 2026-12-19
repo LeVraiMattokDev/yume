@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ProviderQuota, QuotaWindow, QuotaWindowKind } from "@yume/protocol";
 import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CLAUDE_ALIASES, prettyModelId } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
@@ -17,11 +19,8 @@ export class ClaudeCodeProvider extends CliProvider {
     id: "claude-code",
     label: "Claude Code",
     command: process.env.YUME_CLAUDE_BIN ?? "claude",
-    models: [
-      { id: "opus", label: "Opus", hint: "Most capable" },
-      { id: "sonnet", label: "Sonnet", hint: "Balanced" },
-      { id: "haiku", label: "Haiku", hint: "Fast" },
-    ],
+    // Aliases always point to the latest model; the label shows the exact one (learned from the CLI).
+    models: CLAUDE_ALIASES.map(({ alias, fallback, hint }) => ({ id: alias, label: prettyModelId(fallback), resolved: fallback, ...(hint ? { hint } : {}) })),
     defaultModel: "opus",
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
     installHint: "npm install -g @anthropic-ai/claude-code",
@@ -85,6 +84,11 @@ export class ClaudeStreamParser implements LineParser {
         }
         break;
       }
+      case "rate_limit_event": {
+        const quota = claudeQuota(obj.rate_limit_info);
+        if (quota) out.push({ type: "quota", quota });
+        break;
+      }
       case "stream_event": {
         const ev = (obj.event ?? {}) as Record<string, any>;
         if (ev.type === "message_start" && typeof ev.message?.id === "string") {
@@ -145,3 +149,26 @@ export class ClaudeStreamParser implements LineParser {
     return out;
   }
 }
+
+const CLAUDE_WINDOWS: Record<string, QuotaWindowKind> = { five_hour: "5h", seven_day: "week" };
+
+/** `rate_limit_event.rate_limit_info`: utilization per window (5 hours, 7 days), as sent by Claude Code. */
+export function claudeQuota(info: unknown, now = Date.now()): ProviderQuota | null {
+  if (!info || typeof info !== "object") return null;
+  const i = info as Record<string, any>;
+  const windows: QuotaWindow[] = [];
+  const unified = (i.unifiedWindows ?? {}) as Record<string, { utilization?: unknown; resetsAt?: unknown }>;
+  for (const [key, w] of Object.entries(unified)) {
+    const kind = CLAUDE_WINDOWS[key];
+    if (!kind || typeof w?.utilization !== "number") continue;
+    windows.push({ kind, usedFraction: clamp01(w.utilization), resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null });
+  }
+  if (!windows.length && typeof i.utilization === "number" && CLAUDE_WINDOWS[i.rateLimitType]) {
+    windows.push({ kind: CLAUDE_WINDOWS[i.rateLimitType]!, usedFraction: clamp01(i.utilization), resetsAt: typeof i.resetsAt === "number" ? i.resetsAt * 1000 : null });
+  }
+  if (!windows.length) return null;
+  windows.sort((a, b) => (a.kind === "5h" ? -1 : b.kind === "5h" ? 1 : 0));
+  return { groups: [{ name: null, windows }], plan: null, checkedAt: now };
+}
+
+export const clamp01 = (n: number) => Math.min(1, Math.max(0, n));

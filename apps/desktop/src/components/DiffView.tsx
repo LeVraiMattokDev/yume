@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import { cx } from "@yume/ui";
+import { useT } from "../i18n/index.ts";
 
 interface Line {
   kind: "add" | "del" | "ctx" | "hunk" | "meta";
@@ -51,8 +52,9 @@ export function diffStats(diff: string) {
  * quiet line numbers, hunk headers as small subtitles.
  */
 export const DiffView = memo(function DiffView({ diff, className, maxHeight }: { diff: string; className?: string; maxHeight?: number }) {
+  const t = useT();
   const lines = useMemo(() => parseUnifiedDiff(diff), [diff]);
-  if (!lines.length) return <p className="px-3 py-2 text-xs text-ink-mute">No changes.</p>;
+  if (!lines.length) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
   return (
     <div className={cx("yume-scroll overflow-auto font-mono text-[0.76rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
       <table className="w-full border-collapse">

@@ -10,6 +10,8 @@ import type {
   Message,
   Project,
   ProviderInfo,
+  ProviderUsage,
+  Settings,
   TerminalSession,
   Thread,
 } from "./entities.ts";
@@ -58,7 +60,8 @@ export const rpcParamSchemas = {
   "projects.delete": z.object({ projectId: id }),
   "threads.list": z.object({ projectId: id.optional(), includeArchived: z.boolean().optional() }),
   "threads.create": z.object({
-    projectId: id,
+    /** Omitted: thread without a project, in the `scratchDir` folder (home folder by default). */
+    projectId: id.optional(),
     providerId: z.string().min(1),
     model: z.string().nullable().optional(),
     title: z.string().max(200).optional(),
@@ -103,6 +106,15 @@ export const rpcParamSchemas = {
   "terminal.input": z.object({ terminalId: id, data: z.string().max(1_000_000) }),
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.close": z.object({ terminalId: id }),
+  "settings.get": z.object({}),
+  "settings.update": z.object({
+    enabledProviders: z.array(z.string().min(1).max(64)).max(32).nullable().optional(),
+    defaultProviderId: z.string().min(1).max(64).nullable().optional(),
+    defaultMode: mode.optional(),
+    scratchDir: z.string().min(1).max(4096).nullable().optional(),
+  }),
+  /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
+  "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
   "mcp.list": z.object({}),
   "mcp.add": z.object({ name: z.string().min(1).max(80), transport: mcpTransport, enabled: z.boolean().default(true) }),
   "mcp.update": z.object({ serverId: id, enabled: z.boolean().optional(), name: z.string().min(1).max(80).optional() }),
@@ -147,6 +159,9 @@ export interface RpcResults {
   "terminal.input": { ok: true };
   "terminal.resize": { ok: true };
   "terminal.close": { ok: true };
+  "settings.get": Settings;
+  "settings.update": Settings;
+  "usage.list": ProviderUsage[];
   "mcp.list": McpServerInfo[];
   "mcp.add": McpServerInfo;
   "mcp.update": McpServerInfo;

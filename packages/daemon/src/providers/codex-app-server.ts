@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { isAbsolute, relative } from "node:path";
-import type { ExecutionMode, ToolCategory, TurnUsage } from "@yume/protocol";
+import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import spawn from "cross-spawn";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { truncate } from "./cli-provider.ts";
@@ -279,6 +279,11 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       if (!turnId || params.turn?.id === turnId) turnDone((params.turn ?? {}) as Json);
       return;
     }
+    if (method === "account/rateLimits/updated") {
+      const quota = codexQuota(params.rateLimits);
+      if (quota) ctx.emit({ type: "quota", quota });
+      return;
+    }
     if (method === "error" && params.willRetry === false && params.error?.message) {
       ctx.emit({ type: "raw", data: `[codex] ${params.error.message}\n` });
       return;
@@ -399,5 +404,66 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       }, KILL_GRACE_MS).unref();
     }
     await exited;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Subscription limits                                                 */
+/* ------------------------------------------------------------------ */
+
+function windowKind(minutes: unknown): QuotaWindowKind {
+  if (minutes === 300) return "5h";
+  if (minutes === 1440) return "day";
+  if (minutes === 10_080) return "week";
+  if (typeof minutes === "number" && minutes >= 40_000 && minutes <= 45_000) return "month";
+  return "other";
+}
+
+/** `rateLimits` of `account/rateLimits/read` (or its update notification): primary and secondary windows. */
+export function codexQuota(raw: unknown, now = Date.now()): ProviderQuota | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, any>;
+  const windows: QuotaWindow[] = [];
+  for (const w of [r.primary, r.secondary]) {
+    if (!w || typeof w.usedPercent !== "number") continue;
+    windows.push({
+      kind: windowKind(w.windowDurationMins),
+      usedFraction: Math.min(1, Math.max(0, w.usedPercent / 100)),
+      resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null,
+    });
+  }
+  if (!windows.length) return null;
+  return { groups: [{ name: null, windows }], plan: typeof r.planType === "string" ? r.planType : null, checkedAt: now };
+}
+
+/** Reads the ChatGPT subscription limits with a short-lived `codex app-server` (no model request). */
+export async function readCodexQuota(launch: AcpLaunch, timeoutMs = 20_000): Promise<ProviderQuota | null> {
+  const child = spawn(launch.command, launch.args, {
+    env: childEnv(launch.env),
+    stdio: ["pipe", "pipe", "ignore"],
+    windowsHide: true,
+    detached: process.platform !== "win32",
+  }) as ChildProcess;
+  const conn = new AcpConnection((line) => {
+    if (child.stdin?.writable) child.stdin.write(line + "\n");
+  });
+  const lines = new LineSplitter((line) => conn.handleLine(line));
+  child.stdout?.setEncoding("utf8");
+  child.stdout?.on("data", (d: string) => lines.push(d));
+  child.on("error", (err) => conn.close(err));
+  child.on("close", () => conn.close(new Error("codex app-server stopped")));
+  const timer = setTimeout(() => conn.close(new Error("codex app-server did not answer")), timeoutMs);
+  try {
+    await conn.request("initialize", {
+      clientInfo: { name: "yume", title: "Yume", version: "usage" },
+      capabilities: { experimentalApi: false, requestAttestation: false },
+    });
+    conn.notify("initialized", {});
+    const result = await conn.request<Json>("account/rateLimits/read", {});
+    return codexQuota(result?.rateLimits);
+  } finally {
+    clearTimeout(timer);
+    child.stdin?.end();
+    killTree(child.pid, "SIGTERM");
   }
 }

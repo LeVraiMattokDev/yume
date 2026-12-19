@@ -10,6 +10,11 @@ export interface Project {
   name: string;
   /** Absolute path of the working directory, on the daemon's machine. */
   path: string;
+  /**
+   * Built-in project holding the threads started without a project. Its folder follows the
+   * `scratchDir` setting (home folder by default). There is at most one.
+   */
+  scratch: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -144,8 +149,11 @@ export type ProviderId =
 
 export interface ModelOption {
   id: string;
+  /** Exact name with its version when known ("Claude Opus 5.5", "GPT-6.3-Astra"). */
   label: string;
   hint?: string;
+  /** Full model id an alias currently points to ("opus" → "claude-opus-5-5"), as last reported by the CLI. */
+  resolved?: string;
 }
 
 export type ProviderAvailability =
@@ -174,6 +182,75 @@ export interface ProviderInfo {
   defaultModel: string | null;
   availability: ProviderAvailability;
   capabilities: ProviderCapabilities;
+  /** Shown in the pickers (Settings: providers you use). */
+  enabled: boolean;
+}
+
+/** Daemon-side settings, shared by every client of the daemon. */
+export interface Settings {
+  /** Providers shown in the pickers; null: all of them. */
+  enabledProviders: ProviderId[] | null;
+  /** Provider of new threads; null: the first ready one. */
+  defaultProviderId: ProviderId | null;
+  /** Execution mode of new threads. */
+  defaultMode: ExecutionMode;
+  /** Working folder of threads without a project; null: the home folder. */
+  scratchDir: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Subscription usage                                                  */
+/* ------------------------------------------------------------------ */
+
+export type QuotaWindowKind = "5h" | "day" | "week" | "month" | "other";
+
+/** One rate limit window, as reported by the provider (never estimated by Yume). */
+export interface QuotaWindow {
+  kind: QuotaWindowKind;
+  /** Share of the window already used, 0 to 1. */
+  usedFraction: number;
+  /** Reset time (ms epoch), when known. */
+  resetsAt: number | null;
+}
+
+export interface QuotaGroup {
+  /** Models sharing these limits ("Gemini Models"), null when there is a single group. */
+  name: string | null;
+  windows: QuotaWindow[];
+}
+
+export interface ProviderQuota {
+  groups: QuotaGroup[];
+  /** Subscription plan when the provider tells it ("plus", "pro"...). */
+  plan: string | null;
+  /** When these numbers were read (ms epoch). */
+  checkedAt: number;
+}
+
+/** Tokens spent through Yume, counted by the daemon. */
+export interface LocalUsage {
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+}
+
+export interface ProviderUsage {
+  providerId: ProviderId;
+  label: string;
+  /**
+   * - ok: `quota` holds the provider's own numbers;
+   * - pending: supported, nothing read yet (Claude Code: after the first turn or a check);
+   * - unsupported: the CLI does not expose its quota;
+   * - missing: CLI not installed;
+   * - error: the check failed (`error`).
+   */
+  status: "ok" | "pending" | "unsupported" | "missing" | "error";
+  quota: ProviderQuota | null;
+  error?: string;
+  /** How a refresh works: free call, a tiny model request (Claude Code), or not possible. */
+  refresh: "free" | "request" | "none";
+  local: { last5h: LocalUsage; last7d: LocalUsage };
 }
 
 export type McpTransportConfig =

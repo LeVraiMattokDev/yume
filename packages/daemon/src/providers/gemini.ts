@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
+import { prettyModelId } from "./models.ts";
 import { CliProvider, mcpServersJson, safeJson, truncate, type Invocation, type LineParser, type AcpSupport } from "./cli-provider.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
@@ -42,11 +43,8 @@ export class GeminiProvider extends CliProvider {
     id: "gemini",
     label: "Gemini CLI",
     command: process.env.YUME_GEMINI_BIN ?? "gemini",
-    models: [
-      { id: "", label: "Default model", hint: "Chosen automatically by Gemini CLI" },
-      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", hint: "Reasoning" },
-      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", hint: "Fast" },
-    ] as ModelOption[],
+    // The real list comes from the CLI (ACP session) and is cached by the daemon; no fixed names that age.
+    models: [{ id: "", label: "Default model", hint: "Gemini CLI" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: true, interactiveApproval: false, images: true },
     installHint: "npm install -g @google/gemini-cli",
@@ -58,7 +56,7 @@ export class GeminiProvider extends CliProvider {
     try {
       const settings = JSON.parse(readFileSync(join(homedir(), ".gemini", "settings.json"), "utf8")) as { model?: { name?: string } | string };
       const configured = typeof settings.model === "string" ? settings.model : settings.model?.name;
-      if (configured && !models.some((m) => m.id === configured)) models.splice(1, 0, { id: configured, label: configured, hint: "settings.json" });
+      if (configured && !models.some((m) => m.id === configured)) models.splice(1, 0, { id: configured, label: prettyModelId(configured), hint: "settings.json" });
     } catch {
       // no user settings
     }

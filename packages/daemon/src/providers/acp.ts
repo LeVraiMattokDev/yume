@@ -4,6 +4,7 @@ import { relative } from "node:path";
 import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@yume/protocol";
 import spawn from "cross-spawn";
 import { truncate } from "./cli-provider.ts";
+import { acpModels } from "./models.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter } from "./process.ts";
 import { shortPath, unifiedDiff } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
@@ -487,6 +488,8 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
       if (!sessionId) throw new Error("The agent did not open an ACP session.");
     }
     ctx.emit({ type: "session", sessionId, ...(ctx.model ? { model: ctx.model } : {}) });
+    const offered = acpModels(session);
+    if (offered.length) ctx.emit({ type: "models", models: offered });
 
     // Execution mode.
     const modes = (session?.modes ?? {}) as { currentModeId?: string; availableModes?: { id: string }[] };

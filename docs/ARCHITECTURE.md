@@ -98,6 +98,18 @@ A message sent during a turn goes into the thread's queue (`auto` or `queue`). T
 
 One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel; on reopen, the daemon sends back the last 256 KB. Without node-pty, it falls back to pipes with local echo, and `Ctrl+C` is forwarded to child processes.
 
+## Settings, no project mode, models and usage
+
+- **Settings** (`src/settings.ts`) live in the daemon's SQLite `settings` table (key/value): enabled agents, default agent and mode, the no project folder. `settings.get` / `settings.update`; changes are broadcast (`settings.updated`). Language and sky are per device (localStorage).
+- **No project**: `threads.create` without `projectId` uses a built-in scratch project (`scratch: true`) created on first use. Its path follows `scratchDir` (default `os.homedir()`). Worktrees need a real project.
+- **Model names**: Claude aliases (`opus`, `sonnet`, ...) are mapped to the full id the CLI reports at `init` and remembered (`models.resolved.<agent>`); ACP agents return their models on `session/new` (`models.offered.<agent>`). `prettyModelId` turns `claude-opus-5-5` into `Claude Opus 5.5`. Built-in fallbacks are only used until the CLI has spoken.
+- **Usage** (`src/usage.ts`): Codex `account/rateLimits/read` on `codex app-server`, Antigravity `agy usage --json` (both free, cached 60 s), Claude Code `rate_limit_event` during turns or a tiny Haiku request when the user clicks Check. Gemini CLI and Cursor Agent expose nothing: status `unsupported`. Each turn's tokens go to `usage_log` (5 hour and 7 day sums).
+
+## Desktop i18n and What's new
+
+- `apps/desktop/src/i18n/`: `en.ts` is the source, `fr.ts`, `de.ts`, `es.ts` implement the same `Messages` type. `useT()` in components, `getT()` elsewhere. To add a language: copy `fr.ts`, translate, add one line to `LOCALES`.
+- `lib/whats-new.ts`: the version comes from `package.json` (`__APP_VERSION__`). At startup, versions in `RELEASES` newer than `yume.seenVersion` are shown; a fresh install shows nothing. For a release: add the version to `RELEASES` and its notes to `whatsNew.notes` in every language.
+
 ## MCP
 
 - **Client** (`src/mcp/manager.ts`): connects declared servers (stdio or Streamable HTTP) with `@modelcontextprotocol/client` v2, lists their tools and tests them. Enabled servers are passed to agents that can receive them.
@@ -120,7 +132,7 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 ## Design system (`packages/ui`)
 
 - Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests.
-- Skies (`data-theme` on `<html>`, picked in the sidebar and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows, paint): same gouache texture, no neon. The terminal follows the theme.
+- Skies (`data-theme` on `<html>`, picked in Settings and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows, paint): same gouache texture, no neon. The terminal follows the theme.
 - The logo (white moon on a cobalt disc) always keeps its original blue. It is painted with fixed colors, outside the theme tokens.
 - Type: Figtree (interface), JetBrains Mono (code and paths), both bundled.
 - Texture: sky and clouds in SVG (noise + displacement for a dry brush edge, matte grain), rendered once, with no continuous animation.
@@ -129,4 +141,4 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 
 ## Screenshots
 
-`pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`.
+`pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`. The seed also writes illustrative subscription limits for the Usage screen, since the demo `HOME` has no CLI logins.

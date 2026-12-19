@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -16,9 +16,12 @@ import { startServer } from "../src/server.ts";
 import { Store } from "../src/store.ts";
 import { TerminalManager } from "../src/terminal.ts";
 import { ThreadService } from "../src/threads.ts";
+import { SettingsService } from "../src/settings.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
+import { UsageService } from "../src/usage.ts";
 
 let server: Server;
+let store: Store;
 let dir: string;
 let url: string;
 let mcpUrl: string;
@@ -29,12 +32,27 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "yume-test-"));
   const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
   const { db } = openDb(config.dbPath);
-  const store = new Store(db);
+  store = new Store(db);
   const bus = new EventBus();
   const providers = createRegistry({ processMode: "pipe", enableMock: true });
-  const turns = new TurnRunner(store, providers, bus, { dataDir: dir });
+  const settings = new SettingsService(store);
+  providers.useSettings(settings);
+  settings.listen({
+    settings: (s) => bus.publish({ type: "settings.updated", settings: s }),
+    models: () => bus.publish({ type: "providers.changed" }),
+  });
+  // No real CLI in tests: quotas only come from what turns report.
+  const usage = new UsageService(store, settings, providers, {});
+  const turns = new TurnRunner(store, providers, bus, {
+    dataDir: dir,
+    learn: {
+      resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),
+      models: (providerId, models) => settings.recordOfferedModels(providerId, models),
+      quota: (providerId, quota) => settings.recordQuota(providerId, quota),
+    },
+  });
   const terminals = new TerminalManager(bus);
-  const threads = new ThreadService({ store, providers, turns, terminals, bus, dataDir: dir });
+  const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
   const mcp = new McpManager(store, bus, "test");
   const info = {
     name: "yume-daemon" as const,
@@ -48,7 +66,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus });
+  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;
@@ -227,6 +245,62 @@ describe("daemon WebSocket", () => {
     expect(again.backlog).toContain("yume-42");
     await c.call("terminal.close", { terminalId: term.terminalId });
     await waitFor(() => c.events.some((e) => e.type === "terminal.exit"), 3000);
+    c.ws.close();
+  });
+});
+
+describe("v0.2: threads without a project, settings, usage", () => {
+  it("starts a thread without a project in the scratch folder, which follows the setting", async () => {
+    const c = connect();
+    await c.ready;
+    const settings = await c.call<{ scratchDir: string | null; defaultMode: string }>("settings.get");
+    expect(settings).toMatchObject({ scratchDir: null, enabledProviders: null, defaultMode: "auto-accept-edits" });
+
+    const scratch = join(dir, "scratch");
+    mkdirSync(scratch);
+    await expect(c.call("settings.update", { scratchDir: join(dir, "nope") })).rejects.toThrow("Folder not found");
+    await c.call("settings.update", { scratchDir: scratch, defaultMode: "approval-required" });
+    expect(c.events.some((e) => e.type === "settings.updated")).toBe(true);
+
+    const thread = await c.call<{ id: string; cwd: string; projectId: string; mode: string }>("threads.create", { providerId: "mock" });
+    expect(thread.cwd).toBe(scratch);
+    expect(thread.mode).toBe("approval-required");
+    const projects = await c.call<{ id: string; scratch: boolean; path: string }[]>("projects.list");
+    const own = projects.filter((p) => p.scratch);
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({ id: thread.projectId, path: scratch });
+    await expect(c.call("threads.create", { providerId: "mock", workspace: "worktree" })).rejects.toThrow("No worktree");
+
+    // A second thread reuses the same built-in project; back to the home folder when reset.
+    const again = await c.call<{ projectId: string }>("threads.create", { providerId: "mock" });
+    expect(again.projectId).toBe(thread.projectId);
+    await c.call("settings.update", { scratchDir: null, defaultMode: "auto-accept-edits" });
+    const moved = (await c.call<{ id: string; path: string }[]>("projects.list")).find((p) => p.id === thread.projectId);
+    expect(moved?.path).toBe(homedir());
+    c.ws.close();
+  });
+
+  it("hides disabled providers from the pickers and counts local usage per provider", async () => {
+    const c = connect();
+    await c.ready;
+    await c.call("settings.update", { enabledProviders: ["mock", "codex"] });
+    const providers = await c.call<{ id: string; enabled: boolean }[]>("providers.list");
+    expect(providers.find((p) => p.id === "mock")?.enabled).toBe(true);
+    expect(providers.find((p) => p.id === "gemini")?.enabled).toBe(false);
+    await c.call("settings.update", { enabledProviders: null });
+
+    const before = await c.call<{ providerId: string }[]>("usage.list");
+    expect(before.map((u) => u.providerId)).toEqual(["claude-code", "codex", "gemini", "cursor", "antigravity"]);
+    const gemini = (before as { providerId: string; status: string; quota: unknown }[]).find((u) => u.providerId === "gemini");
+    expect(gemini?.quota).toBeNull();
+    expect(gemini?.status).toMatch(/unsupported|missing/);
+
+    const thread = await c.call<{ id: string }>("threads.create", { providerId: "mock" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    await c.call("threads.send", { threadId: thread.id, text: "hello" });
+    await waitFor(() => c.events.some((e) => e.type === "turn.completed" && e.threadId === thread.id), 10_000);
+    const local = store.usageSince("mock", Date.now() - 60_000);
+    expect(local.turns).toBeGreaterThanOrEqual(1);
     c.ws.close();
   });
 });

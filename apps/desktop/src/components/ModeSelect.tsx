@@ -1,14 +1,12 @@
 import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ExecutionMode } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
 import { IconCheck, IconShield } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 
-export const MODES: { id: ExecutionMode; label: string; hint: string }[] = [
-  { id: "approval-required", label: "Ask", hint: "Asks first" },
-  { id: "auto-accept-edits", label: "Auto-edit", hint: "Edits freely" },
-  { id: "full-access", label: "Full access", hint: "Never asks" },
-];
+/** Labels and hints live in i18n: `t.modes[id]`. */
+export const MODES: ExecutionMode[] = ["approval-required", "auto-accept-edits", "full-access"];
 
 /** Execution mode chip, next to the agent picker. */
 export function ModeSelect({
@@ -24,7 +22,8 @@ export function ModeSelect({
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const current = MODES.find((m) => m.id === value) ?? MODES[1]!;
+  const t = useT();
+  const current = t.modes[MODES.includes(value) ? value : "auto-accept-edits"];
   return (
     <>
       <button
@@ -34,7 +33,7 @@ export function ModeSelect({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`Mode: ${current.label}`}
+        title={t.modes.title(current.label)}
         className={cx(
           "flex shrink-0 items-center gap-1.5 rounded-[var(--radius-chip)] px-2 py-1.5 text-sm transition-colors hover:bg-cloud-line disabled:opacity-60",
           value === "full-access" ? "text-ember" : value === "approval-required" ? "text-sky-ink" : "text-ink-soft",
@@ -43,18 +42,19 @@ export function ModeSelect({
         <IconShield width={16} height={16} />
         <span className="hidden md:inline">{current.label}</span>
       </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={220} prefer={prefer} label="Mode">
-        <div className="p-1.5" role="listbox" aria-label="Mode">
-          {MODES.map((m) => {
-            const checked = m.id === value;
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={220} prefer={prefer} label={t.modes.label}>
+        <div className="p-1.5" role="listbox" aria-label={t.modes.label}>
+          {MODES.map((id) => {
+            const m = t.modes[id];
+            const checked = id === value;
             return (
               <button
-                key={m.id}
+                key={id}
                 type="button"
                 role="option"
                 aria-selected={checked}
                 onClick={() => {
-                  onChange(m.id);
+                  onChange(id);
                   setOpen(false);
                 }}
                 className={cx(

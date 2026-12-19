@@ -7,12 +7,14 @@ import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
 import { createRegistry } from "./providers/registry.ts";
 import { startServer } from "./server.ts";
+import { SettingsService } from "./settings.ts";
 import { Store } from "./store.ts";
 import { TerminalManager } from "./terminal.ts";
 import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
+import { UsageService } from "./usage.ts";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 async function main() {
   const config = loadConfig();
@@ -20,10 +22,22 @@ async function main() {
   const store = new Store(db);
   const bus = new EventBus();
   const providers = createRegistry({ processMode: config.processMode, enableMock: config.enableMock });
+  const settings = new SettingsService(store);
+  providers.useSettings(settings);
+  settings.listen({
+    settings: (s) => bus.publish({ type: "settings.updated", settings: s }),
+    models: () => bus.publish({ type: "providers.changed" }),
+  });
+  const usage = new UsageService(store, settings, providers);
   const connectHost = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
   const mcpUrl = `http://${connectHost.includes(":") ? `[${connectHost}]` : connectHost}:${config.port}/mcp`;
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: config.dataDir,
+    learn: {
+      resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),
+      models: (providerId, models) => settings.recordOfferedModels(providerId, models),
+      quota: (providerId, quota) => settings.recordQuota(providerId, quota),
+    },
     // Agents run on the daemon's machine: they reach Yume's MCP server locally.
     yumeMcp: config.disableYumeMcp
       ? undefined
@@ -35,7 +49,7 @@ async function main() {
         }),
   });
   const terminals = new TerminalManager(bus);
-  const threads = new ThreadService({ store, providers, turns, terminals, bus, dataDir: config.dataDir });
+  const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: config.dataDir });
   const mcp = new McpManager(store, bus, VERSION);
 
   const info: DaemonInfo = {
@@ -55,7 +69,7 @@ async function main() {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus });
+  const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
 

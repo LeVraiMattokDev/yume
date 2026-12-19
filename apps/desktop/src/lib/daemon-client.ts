@@ -8,6 +8,7 @@ import {
   type RpcResult,
   type ServerFrame,
 } from "@yume/protocol";
+import { getT } from "../i18n/index.ts";
 
 export type ConnectionStatus =
   | { state: "idle" }
@@ -70,13 +71,13 @@ export class DaemonClient {
   call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResult<M>> {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN || this.status.state !== "open") {
-      return Promise.reject(new Error("Daemon not connected"));
+      return Promise.reject(new Error(getT().connection.notConnected));
     }
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Timed out: ${method}`));
+        reject(new Error(getT().connection.timedOut(method)));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       ws.send(JSON.stringify({ t: "req", id, method, params }));
@@ -120,7 +121,7 @@ export class DaemonClient {
         this.pending.delete(frame.id);
         clearTimeout(p.timer);
         if (frame.ok) p.resolve(frame.result);
-        else p.reject(new Error(frame.error?.message ?? "Daemon error"));
+        else p.reject(new Error(frame.error?.message ?? getT().connection.daemonError));
       } else if (frame.t === "evt") {
         for (const fn of this.eventListeners) fn(frame.event);
       }
@@ -128,22 +129,22 @@ export class DaemonClient {
     ws.onclose = (ev) => {
       for (const p of this.pending.values()) {
         clearTimeout(p.timer);
-        p.reject(new Error("Connection closed"));
+        p.reject(new Error(getT().connection.closed));
       }
       this.pending.clear();
       if (this.stopped) {
-        this.setStatus({ state: "closed", reason: "Disconnected", retryInMs: null });
+        this.setStatus({ state: "closed", reason: getT().connection.disconnected, retryInMs: null });
         return;
       }
       if (ev.code === CloseCodes.unauthorized) {
-        this.setStatus({ state: "closed", reason: "Token rejected", retryInMs: null });
+        this.setStatus({ state: "closed", reason: getT().connection.tokenRejected, retryInMs: null });
         return;
       }
       if (ev.code === CloseCodes.protocolMismatch) {
-        this.setStatus({ state: "closed", reason: "Incompatible daemon version", retryInMs: null });
+        this.setStatus({ state: "closed", reason: getT().connection.incompatible, retryInMs: null });
         return;
       }
-      this.scheduleRetry("Daemon injoignable");
+      this.scheduleRetry(getT().connection.unreachable);
     };
   }
 

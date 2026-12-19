@@ -68,6 +68,24 @@ const MIGRATIONS: string[] = [
   UPDATE threads SET cwd = (SELECT path FROM projects WHERE projects.id = threads.project_id) WHERE cwd = '';
   CREATE INDEX threads_parent_idx ON threads(parent_thread_id);
   `,
+  // v3: threads without a project, settings, local usage log
+  `
+  ALTER TABLE projects ADD COLUMN scratch INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  CREATE TABLE usage_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_id TEXT NOT NULL,
+    model TEXT,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX usage_log_idx ON usage_log(provider_id, created_at);
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

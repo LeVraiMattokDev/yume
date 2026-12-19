@@ -116,7 +116,7 @@ describe("AgyStreamParser (Antigravity)", () => {
   it("reads the `agy models` list", () => {
     const out = "Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n";
     expect(parseAgyModels(out)).toEqual([
-      { id: "gemini-4-neon-high", label: "Gemini Neon (High)" },
+      { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
       { id: "claude-opus-5-5-low", label: "Claude Opus 5.5 (Low)" },
     ]);
   });

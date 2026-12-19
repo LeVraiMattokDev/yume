@@ -1,23 +1,24 @@
 import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ProviderInfo } from "@yume/protocol";
-import { refreshProviders, type Selection } from "../state/store.ts";
-import { IconCheck, IconChevron, IconCopy } from "./icons.tsx";
+import { useT, type Messages } from "../i18n/index.ts";
+import { openScreen, refreshProviders, type Selection } from "../state/store.ts";
+import { IconCheck, IconChevron, IconCopy, IconSettings } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 
-export function modelLabel(providers: ProviderInfo[], sel: Selection) {
+export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
   const p = providers.find((x) => x.id === sel.providerId);
   const m = p?.models.find((x) => x.id === (sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
-  return { provider: p?.label ?? sel.providerId, model: m?.label ?? "Default" };
+  return { provider: p?.label ?? sel.providerId, model: m?.label ?? t.models.default };
 }
 
-function statusText(p: ProviderInfo) {
+function statusText(p: ProviderInfo, t: Messages) {
   if (p.availability.state === "ready") {
     // "codex-cli 0.179.0", "2.1.353 (Claude Code)": keep the version number.
     const version = p.availability.version?.split(/\s+/).find((w) => /\d/.test(w));
-    return version ?? p.availability.version ?? "Ready";
+    return version ?? p.availability.version ?? t.models.ready;
   }
-  return p.availability.state === "planned" ? "Soon" : "Not installed";
+  return p.availability.state === "planned" ? t.models.soon : t.models.notInstalled;
 }
 
 /**
@@ -25,7 +26,7 @@ function statusText(p: ProviderInfo) {
  * on the right. Rendered above everything in a popover, placed where there is room.
  */
 export function ModelPicker({
-  providers,
+  providers: all,
   value,
   onChange,
   disabled,
@@ -40,10 +41,13 @@ export function ModelPicker({
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
 }) {
+  const t = useT();
+  // Only the agents turned on in Settings (plus the current one, so it never disappears).
+  const providers = all.filter((p) => p.enabled || p.id === value.providerId);
   const [open, setOpen] = useState(defaultOpen);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
-  const label = modelLabel(providers, value);
+  const label = modelLabel(providers, value, t);
   const shown = providers.find((p) => p.id === (focused ?? value.providerId)) ?? providers[0];
 
   return (
@@ -66,9 +70,10 @@ export function ModelPicker({
         <IconChevron width={16} height={16} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
       </button>
 
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={480} prefer={prefer} label="Agent and model">
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={480} prefer={prefer} label={t.models.picker}>
         <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
-          <ul className="yume-scroll min-h-0 overflow-y-auto border-r border-cloud-line bg-cloud p-1.5" role="listbox" aria-label="Agents">
+          <div className="flex min-h-0 flex-col border-r border-cloud-line bg-cloud">
+          <ul className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.agents}>
             {providers.map((p) => {
               const active = p.id === shown?.id;
               const ready = p.availability.state === "ready";
@@ -89,7 +94,7 @@ export function ModelPicker({
                     <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className={cx("block truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
-                      <span className="block truncate text-2xs text-ink-mute">{statusText(p)}</span>
+                      <span className="block truncate text-2xs text-ink-mute">{statusText(p, t)}</span>
                     </span>
                     {value.providerId === p.id && <IconCheck width={15} height={15} className="shrink-0 text-sky-ink" />}
                   </button>
@@ -97,11 +102,23 @@ export function ModelPicker({
               );
             })}
           </ul>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              openScreen("settings");
+            }}
+            className="m-1.5 mt-0 flex items-center gap-2 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-left text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
+          >
+            <IconSettings width={14} height={14} />
+            {t.models.manage}
+          </button>
+          </div>
 
           {shown && (
             <div className="flex min-h-0 flex-col">
               {shown.availability.state === "ready" ? (
-                <div className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={`${shown.label} models`}>
+                <div className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.modelsOf(shown.label)}>
                   {shown.models.map((m) => {
                     const checked = value.providerId === shown.id && (value.model ?? "") === m.id;
                     return (
@@ -140,11 +157,12 @@ export function ModelPicker({
 }
 
 function InstallHint({ provider }: { provider: ProviderInfo }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const hint = provider.availability.state === "missing" ? provider.availability.installHint : undefined;
   return (
     <div className="space-y-3 p-4 text-sm">
-      <p className="font-medium text-ink">Not installed</p>
+      <p className="font-medium text-ink">{t.models.notInstalled}</p>
       {hint && (
         <div className="flex items-start gap-2 rounded-[var(--radius-chip)] bg-night px-3 py-2.5 font-mono text-xs leading-relaxed text-night-ink">
           <code className="min-w-0 flex-1 break-words">{hint}</code>
@@ -155,8 +173,8 @@ function InstallHint({ provider }: { provider: ProviderInfo }) {
               setTimeout(() => setCopied(false), 1500);
             }}
             className="shrink-0 rounded-md p-0.5 text-white/60 hover:text-white"
-            aria-label="Copy command"
-            title={copied ? "Copied" : "Copy"}
+            aria-label={t.models.copyCommand}
+            title={copied ? t.common.copied : t.common.copy}
           >
             {copied ? <IconCheck width={15} height={15} /> : <IconCopy width={15} height={15} />}
           </button>

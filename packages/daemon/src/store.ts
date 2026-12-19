@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import type { ExecutionMode, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree } from "@yume/protocol";
+import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
-import { events, mcpServers, messages, projects, threads } from "./db/schema.ts";
+import { events, mcpServers, messages, projects, settings, threads, usageLog } from "./db/schema.ts";
 
 export const newId = (prefix: string) => `${prefix}_${nanoid(16)}`;
 
@@ -20,11 +20,21 @@ export class Store {
     return this.db.select().from(projects).where(eq(projects.id, id)).get();
   }
 
-  createProject(input: { name: string; path: string }): Project {
+  createProject(input: { name: string; path: string; scratch?: boolean }): Project {
     const now = Date.now();
-    const project: Project = { id: newId("prj"), name: input.name, path: input.path, createdAt: now, updatedAt: now };
+    const project: Project = { id: newId("prj"), name: input.name, path: input.path, scratch: input.scratch ?? false, createdAt: now, updatedAt: now };
     this.db.insert(projects).values(project).run();
     return project;
+  }
+
+  /** The built-in project of threads without a project, if it exists. */
+  getScratchProject(): Project | undefined {
+    return this.db.select().from(projects).where(eq(projects.scratch, true)).get();
+  }
+
+  setProjectPath(id: string, path: string): Project | undefined {
+    this.db.update(projects).set({ path }).where(eq(projects.id, id)).run();
+    return this.getProject(id);
   }
 
   touchProject(id: string) {
@@ -138,6 +148,47 @@ export class Store {
   listEvents(threadId: string, turnId?: string) {
     const where = turnId ? and(eq(events.threadId, threadId), eq(events.turnId, turnId)) : eq(events.threadId, threadId);
     return this.db.select().from(events).where(where).orderBy(asc(events.seq)).all();
+  }
+
+  /* Settings and caches (key/value, JSON) */
+
+  getSetting<T>(key: string): T | undefined {
+    return this.db.select().from(settings).where(eq(settings.key, key)).get()?.value as T | undefined;
+  }
+
+  setSetting(key: string, value: unknown) {
+    this.db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+  }
+
+  /* Local usage */
+
+  logUsage(providerId: string, model: string | null, usage: TurnUsage | undefined, at = Date.now()) {
+    this.db
+      .insert(usageLog)
+      .values({
+        providerId,
+        model,
+        inputTokens: usage?.inputTokens ?? 0,
+        outputTokens: usage?.outputTokens ?? 0,
+        costUsd: usage?.costUsd ?? null,
+        createdAt: at,
+      })
+      .run();
+  }
+
+  /** Turns and tokens spent through Yume for one provider since `since` (ms epoch). */
+  usageSince(providerId: string, since: number): LocalUsage {
+    const row = this.db
+      .select({
+        turns: sql<number>`count(*)`,
+        inputTokens: sql<number>`coalesce(sum(${usageLog.inputTokens}), 0)`,
+        outputTokens: sql<number>`coalesce(sum(${usageLog.outputTokens}), 0)`,
+        costUsd: sql<number | null>`sum(${usageLog.costUsd})`,
+      })
+      .from(usageLog)
+      .where(and(eq(usageLog.providerId, providerId), gte(usageLog.createdAt, since)))
+      .get();
+    return { turns: row?.turns ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0, costUsd: row?.costUsd ?? null };
   }
 
   /* MCP servers */
