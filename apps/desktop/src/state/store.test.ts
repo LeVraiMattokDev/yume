@@ -117,7 +117,13 @@ describe("Tools panel", () => {
 });
 
 describe("Usage per model", () => {
-  const report = (period: string) => ({ period, since: null, turns: 1, costUsd: null, models: [], pricesAsOf: "2026-12-19" });
+  const report = (period: string, turns = 1) => ({ period, since: null, turns, costUsd: null, models: [], pricesAsOf: "2026-12-19" });
+  /** usage.models answers when the test says so, in any order. */
+  const slowDaemon = () => {
+    const answers: ((r: unknown) => void)[] = [];
+    daemon.usageModels = () => new Promise((r) => answers.push(r));
+    return answers;
+  };
 
   it("tells a failed report from one still loading, and retries", async () => {
     const { store, connect } = await startFresh();
@@ -148,5 +154,38 @@ describe("Usage per model", () => {
     // Another period: the 7 day report would be wrong there.
     await store.loadUsageReport("all");
     expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Connection lost" });
+  });
+
+  it("never shows the figures of the previous period under the new one", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.usageModels = async () => report("7d");
+    await store.loadUsageReport("7d");
+    expect(store.getState().usageReport).toMatchObject({ period: "7d" });
+
+    const answers = slowDaemon();
+    const month = store.loadUsageReport("30d");
+    // While 30 days load: no 7 day figures under the 30 day tab.
+    expect(store.getState()).toMatchObject({ usagePeriod: "30d", usageReport: null });
+    // A quick change to all time, which answers first; the late 30 day answer is dropped.
+    const all = store.loadUsageReport("all");
+    answers[1]!(report("all"));
+    await all;
+    answers[0]!(report("30d"));
+    await month;
+    expect(store.getState()).toMatchObject({ usagePeriod: "all", usageReport: { period: "all" } });
+  });
+
+  it("keeps the newest answer when the same period is asked twice", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const answers = slowDaemon();
+    const first = store.loadUsageReport("7d");
+    const second = store.loadUsageReport("7d");
+    answers[1]!(report("7d", 2));
+    await second;
+    answers[0]!(report("7d", 1));
+    await first;
+    expect(store.getState().usageReport).toMatchObject({ period: "7d", turns: 2 });
   });
 });

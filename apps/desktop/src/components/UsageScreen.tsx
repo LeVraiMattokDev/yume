@@ -89,7 +89,8 @@ export function UsageScreen() {
 
 function ModelsView() {
   const t = useT();
-  const report = useApp((s) => s.usageReport);
+  // Only a report of the selected period is shown, whatever the store still holds.
+  const report = useApp((s) => (s.usageReport?.period === s.usagePeriod ? s.usageReport : null));
   const error = useApp((s) => s.usageReportError);
   const providers = useApp((s) => s.providers);
   const usage = useApp((s) => s.usage);

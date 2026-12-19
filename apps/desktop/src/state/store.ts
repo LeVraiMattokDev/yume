@@ -715,19 +715,24 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string }
 }
 
 /** Tokens per model and their API equivalent over a period (remembered). */
+/** Last report request: only its answer is shown, so a quick change of period never shows an older one. */
+let reportRequest = 0;
+
 export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
+  const request = ++reportRequest;
   if (period !== state.usagePeriod) {
-    set({ usagePeriod: period });
     writeJson("yume.usagePeriod", period);
+    // The figures of the previous period never show under the new one: loading until it answers.
+    set({ usagePeriod: period, usageReport: state.usageReport?.period === period ? state.usageReport : null });
   }
   // Retrying shows the loading state again, not the last error.
   if (state.usageReportError) set({ usageReportError: null });
   try {
     const report = await rpc().call("usage.models", { period });
-    // A slower answer for a period no longer selected is dropped.
-    if (state.usagePeriod === period) set({ usageReport: report, usageReportError: null });
+    // An answer to an older request (another period, or the same one asked again) is dropped.
+    if (request === reportRequest) set({ usageReport: report, usageReportError: null });
   } catch (err) {
-    if (state.usagePeriod !== period) return;
+    if (request !== reportRequest) return;
     // A report of this period stays shown; one of another period would be wrong.
     set({
       usageReport: state.usageReport?.period === period ? state.usageReport : null,
