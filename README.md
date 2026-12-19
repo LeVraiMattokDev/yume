@@ -151,7 +151,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm -r test` | Daemon tests (parsers for the five agents, full WebSocket turn, approvals, worktrees, terminal, MCP server, project removal that leaves the disk alone) and desktop tests (What's new, versions in sync, notes in every language) |
+| `pnpm -r test` | Daemon tests (parsers for the five agents, full WebSocket turn, approvals, worktrees, terminal, MCP server, project removal that leaves the disk alone and refuses work started meanwhile) and desktop tests (What's new, versions in sync, notes in every language, right-click menu keys and cut, bot URL and token mask, folder picker) |
 | `pnpm -r typecheck` | TypeScript check for all packages |
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
