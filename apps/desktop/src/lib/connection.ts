@@ -8,12 +8,15 @@ declare global {
   }
 }
 
+/** Dernière erreur de lancement automatique du daemon (app Tauri), affichée par l'écran de connexion. */
+export let lastLaunchError: string | null = null;
+
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 /**
  * Trouve le daemon à joindre, par ordre de priorité :
  * 1. Connexion enregistrée par l'utilisateur (daemon distant sur VPS, ou local personnalisé).
- * 2. App Tauri : le shell Rust lit ~/.yume/daemon.json.
+ * 2. App Tauri : le shell Rust réutilise le daemon local (~/.yume/daemon.json) ou le lance s'il ne répond pas.
  * 3. Dev navigateur : le serveur Vite sert ce même fichier.
  */
 export async function resolveConnection(): Promise<ConnectionTarget | null> {
@@ -23,10 +26,11 @@ export async function resolveConnection(): Promise<ConnectionTarget | null> {
   if (isTauri()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const info = await invoke<ConnectionTarget | null>("local_daemon_info");
+      const info = await invoke<ConnectionTarget>("ensure_local_daemon");
       if (info?.url && info.token) return info;
-    } catch {
-      // daemon pas encore lancé : l'écran de connexion prend le relais
+    } catch (err) {
+      // Daemon introuvable ou injoignable : l'écran de connexion prend le relais (et affiche pourquoi).
+      lastLaunchError = String(err);
     }
     return null;
   }

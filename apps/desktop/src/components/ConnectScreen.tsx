@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { isTauri, lastLaunchError } from "../lib/connection.ts";
 import { boot, connectTo } from "../state/store.ts";
 import { Moon } from "./Moon.tsx";
 
@@ -14,7 +15,7 @@ export function ConnectScreen() {
   }
 
   const field =
-    "w-full rounded-[var(--radius-chip)] bg-white px-3 py-2 text-sm text-ink outline-none shadow-[inset_0_0_0_1px_var(--color-cloud-shade)] placeholder:text-ink-mute focus:shadow-[inset_0_0_0_2px_var(--color-sky)]";
+    "w-full rounded-[var(--radius-chip)] bg-cloud px-3 py-2 text-sm text-ink outline-none shadow-[inset_0_0_0_1px_var(--color-cloud-shade)] placeholder:text-ink-mute focus:shadow-[inset_0_0_0_2px_var(--color-sky)]";
 
   return (
     <section className="flex h-full flex-col items-center justify-center px-6 pb-[6vh]">
@@ -27,8 +28,13 @@ export function ConnectScreen() {
       <div className="mt-8 grid w-full max-w-[760px] gap-4 md:grid-cols-2">
         <div className="rounded-[var(--radius-bubble)] bg-cloud-warm p-5 shadow-[var(--shadow-ink)]">
           <h2 className="text-sm font-semibold text-ink">Sur cette machine</h2>
-          <pre className="mt-3 rounded-[var(--radius-chip)] bg-[#10285c] px-3 py-2.5 font-mono text-xs text-[#e6eefc]">pnpm dev:daemon</pre>
-          <p className="mt-3 text-sm text-ink-soft">Yume le détecte automatiquement dès qu'il démarre.</p>
+          {isTauri() && lastLaunchError ? (
+            <p className="mt-3 rounded-[var(--radius-chip)] bg-ember/8 px-3 py-2 text-xs text-ink ring-1 ring-ember/25">{lastLaunchError}</p>
+          ) : null}
+          <pre className="mt-3 rounded-[var(--radius-chip)] bg-night px-3 py-2.5 font-mono text-xs text-night-ink">pnpm dev:daemon</pre>
+          <p className="mt-3 text-sm text-ink-soft">
+            {isTauri() ? "L'app tente de le lancer toute seule ; sinon, cette commande suffit." : "Yume le détecte automatiquement dès qu'il démarre."}
+          </p>
           <button
             type="button"
             onClick={() => void boot()}
@@ -42,6 +48,10 @@ export function ConnectScreen() {
           <h2 className="text-sm font-semibold text-ink">Daemon distant</h2>
           <input className={field} placeholder="wss://vps.exemple.ch/ws" value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false} aria-label="Adresse du daemon" />
           <input className={field} placeholder="Jeton (~/.yume/token sur le serveur)" value={token} onChange={(e) => setToken(e.target.value)} type="password" aria-label="Jeton" />
+          <p className="text-xs leading-relaxed text-ink-mute">
+            Sur le serveur : <code className="font-mono">yume-daemon --remote</code> derrière TLS (Caddy, Tailscale…). Le jeton est dans{" "}
+            <code className="font-mono">~/.yume/token</code>.
+          </p>
           <button
             type="submit"
             disabled={!url.trim() || !token.trim()}
