@@ -90,6 +90,12 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
   await git(repo, ["worktree", "prune"], { allowFail: true });
 }
 
+/** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */
+export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
+  await removeWorktree(repo, worktree);
+  await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
+}
+
 const STATUS_CODES: Record<string, GitFileStatus> = {
   M: "modified",
   T: "modified",
