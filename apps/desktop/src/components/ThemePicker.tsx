@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
+import { useT } from "../i18n/index.ts";
 import { THEMES, themeInfo, type Theme } from "../lib/themes.ts";
 import { setTheme, useApp } from "../state/store.ts";
 import { IconCheck } from "./icons.tsx";
@@ -10,7 +11,8 @@ export function ThemePicker() {
   const theme = useApp((s) => s.theme);
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const current = themeInfo(theme);
+  const t = useT();
+  const label = t.themes[theme];
 
   return (
     <>
@@ -20,32 +22,32 @@ export function ThemePicker() {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Sky: ${current.label}`}
-        title={current.label}
+        aria-label={t.themes.skyLabel(label)}
+        title={label}
         className="grid size-8 shrink-0 place-items-center rounded-full hover:bg-white/12"
       >
         <SkySwatch theme={theme} size={18} />
       </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={208} align="end" label="Sky">
-        <div className="p-1.5" role="listbox" aria-label="Sky">
-          {THEMES.map((t) => (
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={208} align="end" label={t.themes.sky}>
+        <div className="p-1.5" role="listbox" aria-label={t.themes.sky}>
+          {THEMES.map((th) => (
             <button
-              key={t.id}
+              key={th.id}
               type="button"
               role="option"
-              aria-selected={t.id === theme}
+              aria-selected={th.id === theme}
               onClick={() => {
-                setTheme(t.id);
+                setTheme(th.id);
                 setOpen(false);
               }}
               className={cx(
                 "flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
-                t.id === theme ? "bg-cloud-line" : "hover:bg-cloud-line/60 focus-visible:bg-cloud-line/60",
+                th.id === theme ? "bg-cloud-line" : "hover:bg-cloud-line/60 focus-visible:bg-cloud-line/60",
               )}
             >
-              <SkySwatch theme={t.id} size={26} />
-              <span className="min-w-0 flex-1 text-sm font-medium text-ink">{t.label}</span>
-              {t.id === theme && <IconCheck width={16} height={16} className="shrink-0 text-sky-ink" />}
+              <SkySwatch theme={th.id} size={26} />
+              <span className="min-w-0 flex-1 text-sm font-medium text-ink">{t.themes[th.id]}</span>
+              {th.id === theme && <IconCheck width={16} height={16} className="shrink-0 text-sky-ink" />}
             </button>
           ))}
         </div>

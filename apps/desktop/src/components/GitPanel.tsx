@@ -1,23 +1,26 @@
 import { useEffect, useState } from "react";
 import { cx } from "@yume/ui";
 import type { GitDiff, GitFileChange, Thread } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
 import { call, refreshGit, showDiff, togglePanel, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
 import { IconBranch, IconClose, IconRefresh } from "./icons.tsx";
 
-const LETTER: Record<GitFileChange["status"], { letter: string; className: string; label: string }> = {
-  added: { letter: "A", className: "bg-leaf/14 text-leaf", label: "Added" },
-  untracked: { letter: "A", className: "bg-leaf/14 text-leaf", label: "Untracked" },
-  modified: { letter: "M", className: "bg-sky/12 text-sky-ink", label: "Modified" },
-  deleted: { letter: "D", className: "bg-ember/12 text-ember", label: "Deleted" },
-  renamed: { letter: "R", className: "bg-sky/12 text-sky-ink", label: "Renamed" },
-  conflicted: { letter: "!", className: "bg-glow/30 text-ink", label: "Conflict" },
+/** Labels live in i18n: `t.git.status[status]`. */
+const LETTER: Record<GitFileChange["status"], { letter: string; className: string }> = {
+  added: { letter: "A", className: "bg-leaf/14 text-leaf" },
+  untracked: { letter: "A", className: "bg-leaf/14 text-leaf" },
+  modified: { letter: "M", className: "bg-sky/12 text-sky-ink" },
+  deleted: { letter: "D", className: "bg-ember/12 text-ember" },
+  renamed: { letter: "R", className: "bg-sky/12 text-sky-ink" },
+  conflicted: { letter: "!", className: "bg-glow/30 text-ink" },
 };
 
 const POLL_MS = 4000;
 
 /** Thread Git panel: branch, changed files and diff, refreshed live. */
 export function GitPanel({ thread }: { thread: Thread }) {
+  const t = useT();
   const status = useApp((s) => s.git[thread.id]);
   const selected = useApp((s) => s.diffPath[thread.id]);
   const [diff, setDiff] = useState<GitDiff | null>(null);
@@ -58,11 +61,11 @@ export function GitPanel({ thread }: { thread: Thread }) {
   return (
     <aside
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--radius-panel)] bg-cloud shadow-[var(--shadow-ink-lg)]"
-      aria-label="Git changes"
+      aria-label={t.thread.gitChanges}
     >
       <header className="border-b border-cloud-line px-5 pt-4 pb-3">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-ink">Changes</h2>
+          <h2 className="text-sm font-semibold text-ink">{t.git.changes}</h2>
           {files.length > 0 && (
             <span className="font-mono text-2xs tabular-nums">
               <span className="text-leaf">+{totals.a}</span> <span className="text-ember">−{totals.d}</span>
@@ -72,8 +75,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
             type="button"
             onClick={() => void refreshGit(thread.id)}
             className="ml-auto rounded-md p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
-            aria-label="Refresh"
-            title="Refresh"
+            aria-label={t.common.refresh}
+            title={t.common.refresh}
           >
             <IconRefresh width={16} height={16} />
           </button>
@@ -81,8 +84,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
             type="button"
             onClick={() => togglePanel("git", false)}
             className="rounded-md p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
-            aria-label="Close Git panel"
-            title="Close (Ctrl+Shift+G)"
+            aria-label={t.git.closePanel}
+            title={`${t.common.close} (Ctrl+Shift+G)`}
           >
             <IconClose width={16} height={16} />
           </button>
@@ -90,7 +93,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         {status?.isRepo && (
           <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-soft">
             <IconBranch width={14} height={14} className="shrink-0 text-ink-mute" />
-            <span className="truncate font-mono">{status.branch ?? "detached HEAD"}</span>
+            <span className="truncate font-mono">{status.branch ?? t.git.detached}</span>
             {(status.ahead > 0 || status.behind > 0) && (
               <span className="shrink-0 text-ink-mute">
                 {status.ahead > 0 && `↑${status.ahead}`} {status.behind > 0 && `↓${status.behind}`}
@@ -102,14 +105,14 @@ export function GitPanel({ thread }: { thread: Thread }) {
       </header>
 
       {!status ? (
-        <p className="px-5 py-4 text-sm text-ink-mute">Loading…</p>
+        <p className="px-5 py-4 text-sm text-ink-mute">{t.common.loading}</p>
       ) : !status.isRepo ? (
-        <p className="px-5 py-4 text-sm text-ink-mute">Not a git repo</p>
+        <p className="px-5 py-4 text-sm text-ink-mute">{t.git.notRepo}</p>
       ) : files.length === 0 ? (
-        <p className="px-5 py-6 text-sm text-ink-mute">Clean</p>
+        <p className="px-5 py-6 text-sm text-ink-mute">{t.git.clean}</p>
       ) : (
         <>
-          <ul className="yume-scroll max-h-[38%] shrink-0 overflow-y-auto border-b border-cloud-line p-1.5" aria-label="Changed files">
+          <ul className="yume-scroll max-h-[38%] shrink-0 overflow-y-auto border-b border-cloud-line p-1.5" aria-label={t.git.changedFiles}>
             {files.map((f) => {
               const meta = LETTER[f.status];
               const slash = f.path.lastIndexOf("/");
@@ -126,7 +129,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                     )}
                     title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
                   >
-                    <span className={cx("grid size-5 shrink-0 place-items-center rounded-md font-mono text-2xs font-semibold", meta.className)} aria-label={meta.label}>
+                    <span className={cx("grid size-5 shrink-0 place-items-center rounded-md font-mono text-2xs font-semibold", meta.className)} aria-label={t.git.status[f.status]}>
                       {meta.letter}
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono">
@@ -150,7 +153,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
               </div>
             )}
             {diff?.binary ? (
-              <p className="px-4 text-sm text-ink-mute">Binary file</p>
+              <p className="px-4 text-sm text-ink-mute">{t.git.binary}</p>
             ) : diff ? (
               <DiffView diff={diff.diff} className="min-h-0 flex-1 pb-3" />
             ) : null}

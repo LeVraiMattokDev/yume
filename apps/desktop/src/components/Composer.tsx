@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { cx } from "@yume/ui";
 import type { ExecutionMode } from "@yume/protocol";
+import { getT, useT } from "../i18n/index.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { interrupt, send, setMode, setSelection, setWorkspace, useApp, type Draft, type OutgoingAttachment, type Selection } from "../state/store.ts";
 import { IconBranch, IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconStop } from "./icons.tsx";
@@ -13,7 +14,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 function readFile(file: File): Promise<OutgoingAttachment> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
+    reader.onerror = () => reject(reader.error ?? new Error(getT().composer.readError));
     reader.onload = () => {
       const url = String(reader.result);
       resolve({
@@ -33,7 +34,7 @@ export function Composer({
   selection,
   mode,
   running,
-  placeholder = "Ask anything",
+  placeholder,
   pickerOpen,
   autoFocus,
   workspace,
@@ -47,6 +48,7 @@ export function Composer({
   /** Root / worktree choice, only offered for a new thread. */
   workspace?: Draft["workspace"];
 }) {
+  const t = useT();
   const providers = useApp((s) => s.providers);
   const connected = useApp((s) => s.connection.state === "open");
   const [text, setText] = useState("");
@@ -74,11 +76,11 @@ export function Composer({
     if (!incoming.length) return;
     const tooBig = incoming.find((f) => f.size > MAX_BYTES);
     if (tooBig) {
-      setError(`${tooBig.name} is over 10 MB`);
+      setError(t.composer.tooBig(tooBig.name));
       return;
     }
     if (files.length + incoming.length > MAX_FILES) {
-      setError(`${MAX_FILES} files max`);
+      setError(t.composer.maxFiles(MAX_FILES));
       return;
     }
     try {
@@ -155,11 +157,11 @@ export function Composer({
     >
       {dragging && (
         <div className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded-[calc(var(--radius-bubble)-4px)] border-2 border-dashed border-sky/50 bg-cloud-warm/90 text-sm font-medium text-sky-ink">
-          Drop files
+          {t.composer.dropFiles}
         </div>
       )}
       {files.length > 0 && (
-        <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Attachments">
+        <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t.composer.attachments}>
           {files.map((f, i) => (
             <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-[var(--radius-chip)] bg-cloud-line/80 py-1 pr-7 pl-1 text-xs text-ink">
               {f.previewUrl ? (
@@ -180,7 +182,7 @@ export function Composer({
                   setFiles((prev) => prev.filter((_, j) => j !== i));
                 }}
                 className="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-0.5 text-ink-mute hover:bg-cloud-shade hover:text-ink"
-                aria-label={`Retirer ${f.name}`}
+                aria-label={t.composer.removeFile(f.name)}
               >
                 <IconClose width={14} height={14} />
               </button>
@@ -196,8 +198,8 @@ export function Composer({
         onPaste={onPaste}
         rows={1}
         autoFocus={autoFocus}
-        placeholder={placeholder}
-        aria-label="Message"
+        placeholder={placeholder ?? t.composer.askAnything}
+        aria-label={t.composer.message}
         className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
       />
       {error && <p className="px-4 pb-1 text-xs text-ember">{error}</p>}
@@ -207,8 +209,8 @@ export function Composer({
           type="button"
           onClick={() => picker.current?.click()}
           className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-chip)] text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
-          aria-label="Attach files"
-          title="Attach"
+          aria-label={t.composer.attachFiles}
+          title={t.composer.attach}
         >
           <IconPaperclip width={18} height={18} />
         </button>
@@ -229,16 +231,16 @@ export function Composer({
               type="button"
               onClick={() => void submit("steer")}
               className="h-8 shrink-0 rounded-[var(--radius-chip)] px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
-              title="Steer (Ctrl+Enter)"
+              title={`${t.composer.steer} (Ctrl+Enter)`}
             >
-              Steer
+              {t.composer.steer}
             </button>
             <button
               type="button"
               onClick={() => void submit("auto")}
               className="grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-              aria-label="Queue"
-              title="Queue (Enter)"
+              aria-label={t.composer.queue}
+              title={`${t.composer.queue} (Enter)`}
             >
               <IconSend />
             </button>
@@ -249,8 +251,8 @@ export function Composer({
             type="button"
             onClick={() => void interrupt()}
             className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-            aria-label="Stop"
-            title="Stop (Esc)"
+            aria-label={t.composer.stop}
+            title={`${t.composer.stop} (Esc)`}
           >
             <IconStop />
           </button>
@@ -263,8 +265,8 @@ export function Composer({
               "grid size-9 shrink-0 place-items-center rounded-full transition-all",
               canSend ? "bg-sky text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px" : "bg-cloud-line text-ink-mute",
             )}
-            aria-label="Send"
-            title="Send (Enter)"
+            aria-label={t.composer.send}
+            title={`${t.composer.send} (Enter)`}
           >
             <IconSend />
           </button>
@@ -276,12 +278,13 @@ export function Composer({
 
 /** Where the new thread works: in the project folder, or in an isolated git worktree. */
 function WorkspaceToggle({ value, onChange }: { value: Draft["workspace"]; onChange: (v: Draft["workspace"]) => void }) {
+  const t = useT();
   const options = [
-    { id: "root" as const, label: "Local", title: "Project folder", Icon: IconFolder },
-    { id: "worktree" as const, label: "Worktree", title: "Isolated branch", Icon: IconBranch },
+    { id: "root" as const, label: t.common.local, title: t.composer.projectFolder, Icon: IconFolder },
+    { id: "worktree" as const, label: t.common.worktree, title: t.composer.isolatedBranch, Icon: IconBranch },
   ];
   return (
-    <div role="radiogroup" aria-label="Workspace" className="ml-1 flex shrink-0 rounded-[var(--radius-chip)] bg-cloud-line/70 p-0.5">
+    <div role="radiogroup" aria-label={t.composer.workspace} className="ml-1 flex shrink-0 rounded-[var(--radius-chip)] bg-cloud-line/70 p-0.5">
       {options.map(({ id, label, title, Icon }) => (
         <button
           key={id}

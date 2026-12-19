@@ -1,19 +1,21 @@
+import { useT } from "../i18n/index.ts";
 import { useAppUpdate } from "../lib/updater.ts";
 import { IconDownload } from "./icons.tsx";
 
 /** Shown only when a new version of the app is ready to install. */
 export function UpdateButton() {
+  const t = useT();
   const update = useAppUpdate();
   if (update.kind === "none") return null;
 
   const installing = update.kind === "installing";
   const label = installing
     ? update.progress === null
-      ? "Updating…"
+      ? t.update.updating
       : `${Math.round(update.progress * 100)}%`
     : update.kind === "failed"
-      ? "Retry update"
-      : "Update";
+      ? t.update.retry
+      : t.update.update;
 
   return (
     <button

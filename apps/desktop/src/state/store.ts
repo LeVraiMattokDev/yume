@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { getT } from "../i18n/index.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import {
   applyMessageEvent,
@@ -143,7 +144,7 @@ export function useApp<T>(selector: (s: AppState) => T): T {
 export const getState = () => state;
 
 function rpc() {
-  if (!client) throw new Error("Daemon not connected");
+  if (!client) throw new Error(getT().connection.notConnected);
   return client;
 }
 
@@ -351,7 +352,7 @@ export async function send(text: string, attachments: OutgoingAttachment[] = [],
   let threadId = state.activeThreadId;
   if (!threadId) {
     const projectId = state.activeProjectId;
-    if (!projectId) throw new Error("Pick a project first");
+    if (!projectId) throw new Error(getT().project.pickFirst);
     const { providerId, model, mode, workspace } = state.draft;
     const thread = await c.call(
       "threads.create",

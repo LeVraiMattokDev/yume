@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { Message, Thread } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
 import { formatDuration, formatTokens } from "../lib/format.ts";
 import { displayPath } from "../lib/paths.ts";
 import { renameThread, togglePanel, useApp } from "../state/store.ts";
@@ -17,6 +18,7 @@ const EMPTY: Message[] = [];
 
 /** The thread lives on a large sheet of cloud paper floating on the sky. */
 export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?: boolean }) {
+  const t = useT();
   const messages = useApp((s) => s.messages[thread.id] ?? EMPTY);
   const providers = useApp((s) => s.providers);
   const usage = useApp((s) => s.lastUsage[thread.id]);
@@ -27,7 +29,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   const parent = useApp((s) => (thread.parentThreadId ? s.threads.find((t) => t.id === thread.parentThreadId) : undefined));
   const projectPath = useApp((s) => s.projects.find((p) => p.id === thread.projectId)?.path);
   const selection = useMemo(() => ({ providerId: thread.providerId, model: thread.model }), [thread.providerId, thread.model]);
-  const label = modelLabel(providers, selection);
+  const label = modelLabel(providers, selection, t);
   const running = thread.status === "running";
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -46,7 +48,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
     stick.current = true;
   }, [thread.id]);
 
-  const meta = [formatTokens(usage?.outputTokens) && `${formatTokens(usage?.outputTokens)} tokens`, formatDuration(usage?.durationMs)]
+  const meta = [formatTokens(usage?.outputTokens) && t.thread.tokens(formatTokens(usage?.outputTokens)!), formatDuration(usage?.durationMs)]
     .filter(Boolean)
     .join(", ");
 
@@ -57,7 +59,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           <Title thread={thread} />
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-ink-mute">
             {thread.worktree && (
-              <span className="flex shrink-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink" title={`Worktree from ${thread.worktree.baseRef}`}>
+              <span className="flex shrink-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink" title={t.thread.worktreeFrom(thread.worktree.baseRef)}>
                 <IconBranch width={12} height={12} />
                 {thread.worktree.branch}
               </span>
@@ -65,7 +67,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             {thread.archivedAt && (
               <span className="flex shrink-0 items-center gap-1 rounded-full bg-cloud-line px-2 py-px text-ink-soft">
                 <IconArchive width={12} height={12} />
-                Archived
+                {t.common.archived}
               </span>
             )}
             {/* The worktree shows as its branch; the project path reads better than the technical folder. */}
@@ -82,10 +84,10 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           {meta && <div>{meta}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <ToolbarButton active={panels.terminal} onClick={() => togglePanel("terminal")} label="Terminal" shortcut="Ctrl+`">
+          <ToolbarButton active={panels.terminal} onClick={() => togglePanel("terminal")} label={t.thread.terminal} shortcut="Ctrl+`">
             <IconTerminal width={18} height={18} />
           </ToolbarButton>
-          <ToolbarButton active={panels.git} onClick={() => togglePanel("git")} label="Git changes" shortcut="Ctrl+Shift+G" badge={changes || undefined}>
+          <ToolbarButton active={panels.git} onClick={() => togglePanel("git")} label={t.thread.gitChanges} shortcut="Ctrl+Shift+G" badge={changes || undefined}>
             <IconDiff width={18} height={18} />
           </ToolbarButton>
         </div>
@@ -120,10 +122,10 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           running={running}
           placeholder={
             thread.archivedAt
-              ? "Archived"
+              ? t.common.archived
               : running
-                ? "Queue a follow-up"
-                : "Reply"
+                ? t.thread.queueFollowUp
+                : t.thread.reply
           }
           pickerOpen={pickerOpen}
         />
@@ -141,6 +143,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
 }
 
 function Title({ thread }: { thread: Thread }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(thread.title);
   useEffect(() => setValue(thread.title), [thread.title]);
@@ -163,11 +166,11 @@ function Title({ thread }: { thread: Thread }) {
           setEditing(false);
         }
       }}
-      aria-label="Thread title"
+      aria-label={t.thread.title}
       className="-mx-1 w-full rounded-md bg-cloud-line/70 px-1 text-lg font-medium text-ink outline-none"
     />
   ) : (
-    <h1 className="truncate text-lg font-medium text-ink" onDoubleClick={() => setEditing(true)} title="Double-click to rename">
+    <h1 className="truncate text-lg font-medium text-ink" onDoubleClick={() => setEditing(true)} title={t.thread.renameHint}>
       {thread.title}
     </h1>
   );

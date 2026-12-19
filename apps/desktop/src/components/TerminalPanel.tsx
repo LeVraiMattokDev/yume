@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { Thread } from "@yume/protocol";
+import { getT, useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
 import { call, onDaemonEvent, togglePanel, useApp } from "../state/store.ts";
 import { IconClose, IconRefresh, IconTerminal } from "./icons.tsx";
@@ -38,6 +39,7 @@ function terminalTheme(): ITheme {
 
 /** Built-in thread terminal, opened in its folder (project root or worktree). */
 export function TerminalPanel({ thread }: { thread: Thread }) {
+  const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const theme = useApp((s) => s.theme);
@@ -93,7 +95,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
       else if (e.type === "terminal.exit" && e.terminalId === terminalId) {
         exited = true;
         terminalId = null;
-        term.write("\r\n\x1b[2m[shell exited, press Enter to restart]\x1b[0m\r\n");
+        term.write(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
       }
     });
 
@@ -150,23 +152,23 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--radius-control)] bg-night shadow-[var(--shadow-ink)]" aria-label="Terminal">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--radius-control)] bg-night shadow-[var(--shadow-ink)]" aria-label={t.thread.terminal}>
       <header className="flex items-center gap-2 px-3.5 pt-2 pb-1.5 text-xs text-night-mute">
         <IconTerminal width={15} height={15} className="shrink-0" />
-        <span className="font-medium text-night-ink">Terminal</span>
+        <span className="font-medium text-night-ink">{t.thread.terminal}</span>
         <span className="min-w-0 truncate font-mono">{displayPath(thread.cwd, homeDir)}</span>
         {info && (
-          <span className="shrink-0 rounded-full bg-white/8 px-1.5 py-px text-2xs" title={info.backend === "pty" ? "node-pty" : "No pseudo-terminal"}>
+          <span className="shrink-0 rounded-full bg-white/8 px-1.5 py-px text-2xs" title={info.backend === "pty" ? "node-pty" : t.terminal.noPty}>
             {info.shell}
-            {info.backend === "pipe" && " · basic"}
+            {info.backend === "pipe" && ` · ${t.terminal.basic}`}
           </span>
         )}
         <button
           type="button"
           onClick={() => void restart()}
           className="ml-auto rounded-md p-1 hover:bg-white/10 hover:text-night-ink"
-          aria-label="Restart shell"
-          title="Restart"
+          aria-label={t.terminal.restartShell}
+          title={t.common.restart}
         >
           <IconRefresh width={15} height={15} />
         </button>
@@ -174,8 +176,8 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
           type="button"
           onClick={() => togglePanel("terminal", false)}
           className="rounded-md p-1 hover:bg-white/10 hover:text-night-ink"
-          aria-label="Hide terminal"
-          title="Hide (Ctrl+`)"
+          aria-label={t.terminal.hideTerminal}
+          title={`${t.common.hide} (Ctrl+\`)`}
         >
           <IconClose width={15} height={15} />
         </button>

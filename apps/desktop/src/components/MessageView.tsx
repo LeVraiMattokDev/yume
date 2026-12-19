@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Message, MessagePart, ToolCategory } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { respondApproval } from "../state/store.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
@@ -82,6 +83,7 @@ function str(input: unknown, ...keys: string[]) {
 
 /** A tool call: one compact row that expands to its output, diff or parameters. */
 function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
+  const t = useT();
   const category = part.category ?? "other";
   const Icon = CATEGORY_ICON[category];
   const [verb, ...rest] = part.title.split(" · ");
@@ -108,7 +110,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
           <span className="text-leaf">+{stats.additions}</span> <span className="text-ember">−{stats.deletions}</span>
         </span>
       )}
-      {part.status === "running" && <StreamingMark className="ml-1" label="Running" />}
+      {part.status === "running" && <StreamingMark className="ml-1" label={t.common.running} />}
       {hasBody && <IconChevron width={15} height={15} className={cx("ml-auto shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />}
     </>
   );
@@ -166,6 +168,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
 
 /** Approval card: the agent waits for an answer before acting. */
 function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: string; cwd?: string }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const command = str(part.input, "command", "CommandLine");
   const diff = str(part.input, "diff");
@@ -188,7 +191,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
         pending ? "shadow-[var(--shadow-ink)] ring-glow/70" : "ring-cloud-shade",
       )}
       role={pending ? "alertdialog" : undefined}
-      aria-label={pending ? `Allow ${part.title}` : undefined}
+      aria-label={pending ? t.message.allowTitle(part.title) : undefined}
     >
       <div className="flex items-start gap-3 px-4 pt-3.5 pb-3">
         <span className={cx("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", pending ? "bg-glow/30 text-ink" : "bg-cloud-line text-ink-soft")}>
@@ -204,7 +207,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
               part.status === "allowed" ? "bg-leaf/12 text-leaf" : part.status === "denied" ? "bg-ember/10 text-ember" : "bg-cloud-line text-ink-mute",
             )}
           >
-            {part.status === "allowed" ? "Allowed" : part.status === "denied" ? "Denied" : "Expired"}
+            {part.status === "allowed" ? t.message.allowed : part.status === "denied" ? t.message.denied : t.message.expired}
           </span>
         )}
       </div>
@@ -235,7 +238,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
             onClick={() => void decide("deny")}
             className="rounded-[var(--radius-chip)] px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           >
-            Deny
+            {t.message.deny}
           </button>
           <button
             type="button"
@@ -243,7 +246,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
             onClick={() => void decide("allow")}
             className="rounded-[var(--radius-chip)] bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
           >
-            Allow
+            {t.message.allow}
           </button>
         </div>
       )}
@@ -267,6 +270,7 @@ function groupParts(parts: MessagePart[]): Group[] {
 }
 
 function AssistantMessage({ message, providerLabel, cwd }: { message: Message; providerLabel: string; cwd?: string }) {
+  const t = useT();
   const streaming = message.state === "streaming";
   const lastTextIndex = message.parts.map((p) => p.kind).lastIndexOf("text");
   const lastIsText = lastTextIndex === message.parts.length - 1;
@@ -293,7 +297,7 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
             return (
               <details key={i} className="group text-sm text-ink-mute">
                 <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-ink-soft [&::-webkit-details-marker]:hidden">
-                  Thinking
+                  {t.message.thinking}
                   <IconChevron width={14} height={14} className="transition-transform group-open:rotate-180" />
                 </summary>
                 <p className="mt-1 border-l-2 border-cloud-shade pl-3 whitespace-pre-wrap">{part.text}</p>
@@ -305,11 +309,11 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
       })}
       {streaming && !lastIsText && !waiting && (
         <div className="flex items-center gap-2.5 pt-1 text-sm text-ink-mute">
-          <StreamingMark />
-          {providerLabel} travaille
+          <StreamingMark label={t.common.running} />
+          {t.message.working(providerLabel)}
         </div>
       )}
-      {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">No reply</p>}
+      {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">{t.message.noReply}</p>}
     </div>
   );
 }
