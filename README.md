@@ -6,7 +6,7 @@ Yume (夢, "dream") drives coding agents from one interface, locally (Windows, L
 
 The desktop app is built with Tauri v2. It talks to a Node daemon that runs the agents, stores everything in SQLite and can also be driven by another assistant over MCP.
 
-![A thread in its own worktree, with the Git panel](docs/screenshots/02-thread-git.png)
+![A thread in its own worktree, with the Git changes](docs/screenshots/02-thread-git.png)
 
 ## Features
 
@@ -14,7 +14,8 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Native protocols.** ACP for Gemini CLI, Cursor Agent and Antigravity, app-server for Codex, stream-json for Claude Code. Headless JSON is the fallback.
 - **Execution modes.** **Ask** (the agent asks before edits and commands, with an Allow/Deny card in the thread, for all five agents), **Auto-edit** (edits accepted, the rest gated) and **Full access**.
 - **Queue and steer.** While a turn runs, Enter **queues** the message for the end of the turn. `Ctrl+Enter` or **Steer** stops the turn and restarts with that message. Queued items have **Send now**.
-- **Git worktree per thread.** Start in the project root or in an isolated worktree on its own branch (`yume/<title>-<id>`). The Git panel shows the branch, changed files and a readable diff, refreshed after each agent edit.
+- **Git worktree per thread.** Start in the project root or in an isolated worktree on its own branch (`yume/<title>-<id>`). The Changes tool shows the branch, changed files and a readable diff, refreshed after each agent edit.
+- **Tools panel.** A resizable column next to the thread: **Files** (the project tree and a colored preview of code, text and images, confined to the project folder by the daemon), **Browser** (your dev server or any web page, with back, forward, reload and "Open in browser"; sites that refuse to be framed get a clear message instead of a blank page) and **Changes**, with the terminal one click away.
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
@@ -25,7 +26,8 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **No project needed.** Start a thread right away, like in a terminal: it runs in your home folder (or the folder set in Settings). Projects stay one click away.
 - **Exact model names.** `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 4 Neon`: versions come from the CLIs themselves (session init, ACP model lists), so a new release shows up with its real name.
 - **Reasoning effort.** Pick how hard the agent thinks, per thread, right next to the model: Claude Code `--effort` (Low to Max), Codex reasoning effort and the Antigravity thinking level. Only the levels the model really accepts are offered, and the picker hides when there are none (Gemini CLI, for one). A default effort lives in Settings.
-- **Subscription usage.** The gauge at the bottom of the sidebar shows what each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself. Nothing is estimated.
+- **Subscription usage.** The gauge at the bottom of the sidebar shows what each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself.
+- **Tokens per model.** Input, output and cache tokens per model over 7 days, 30 days or all time, with what the same tokens would cost on the public API (Claude, OpenAI, Gemini list prices, dated). It is labelled as an estimate; models without a known price say so instead of guessing.
 - **Settings.** Language, sky, the agents you use, default agent, mode and effort, the no project folder, daemon and MCP connection, update checks.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
 - **What's new.** After every update (installer or in-app updater), a small popup lists what changed, even before the daemon answers. It counts as seen once dismissed. It can be reopened from Settings.
@@ -45,7 +47,9 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 | ![Exact model names with versions](docs/screenshots/20-models.png) | ![Subscription usage](docs/screenshots/21-usage.png) |
 | ![What's new after an update](docs/screenshots/22-whats-new.png) | ![Daemon status, shown in place](docs/screenshots/23-daemon-status.png) |
 | ![Manage agents opens Settings on Agents](docs/screenshots/24-manage-agents.png) | ![Delete asks in place](docs/screenshots/25-confirm-in-place.png) |
-| ![Reasoning effort, only the levels the model accepts](docs/screenshots/26-effort.png) | |
+| ![Reasoning effort, only the levels the model accepts](docs/screenshots/26-effort.png) | ![Tokens per model with the estimated API cost](docs/screenshots/27-usage-models.png) |
+| ![Tools panel: project files and a colored preview](docs/screenshots/28-files.png) | ![Tools panel: built-in browser on a local dev server](docs/screenshots/29-browser.png) |
+| ![A site that refuses frames, said plainly](docs/screenshots/30-browser-blocked.png) | ![A conversation in the new type](docs/screenshots/31-typography.png) |
 
 ## Install
 
@@ -157,7 +161,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
 
-Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, ``Ctrl+` `` terminal, `Ctrl+Shift+G` Git panel, `Esc` closes the open panel.
+Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `Esc` closes the open panel.
 
 Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
