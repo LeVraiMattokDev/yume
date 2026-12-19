@@ -39,9 +39,15 @@ fn host_port(url: &str) -> Option<String> {
 
 /// Does the daemon answer on `/health`? (minimal HTTP, no extra networking dependency)
 fn healthy(url: &str) -> bool {
-    let Some(addr) = host_port(url) else { return false };
-    let Some(sock) = addr.to_socket_addrs().ok().and_then(|mut a| a.next()) else { return false };
-    let Ok(mut stream) = TcpStream::connect_timeout(&sock, Duration::from_millis(600)) else { return false };
+    let Some(addr) = host_port(url) else {
+        return false;
+    };
+    let Some(sock) = addr.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&sock, Duration::from_millis(600)) else {
+        return false;
+    };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
     let request = format!("GET /health HTTP/1.0\r\nHost: {addr}\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
@@ -83,7 +89,8 @@ fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String)> {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         if repo.join("packages/daemon/package.json").exists() {
             let mut cmd = Command::new(if cfg!(windows) { "pnpm.cmd" } else { "pnpm" });
-            cmd.args(["--filter", "@yume/daemon", "start"]).current_dir(repo);
+            cmd.args(["--filter", "@yume/daemon", "start"])
+                .current_dir(repo);
             return Some((cmd, "pnpm --filter @yume/daemon start".into()));
         }
     }
@@ -124,7 +131,8 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        cmd.spawn().map_err(|e| format!("Could not start the daemon ({label}): {e}"))?;
+        cmd.spawn()
+            .map_err(|e| format!("Could not start the daemon ({label}): {e}"))?;
 
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
@@ -151,7 +159,10 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![local_daemon_info, ensure_local_daemon])
+        .invoke_handler(tauri::generate_handler![
+            local_daemon_info,
+            ensure_local_daemon
+        ])
         .run(tauri::generate_context!())
         .expect("error while starting Yume");
 }
