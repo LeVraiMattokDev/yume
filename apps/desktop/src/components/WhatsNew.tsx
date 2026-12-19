@@ -1,6 +1,6 @@
 import { useT } from "../i18n/index.ts";
 import { openScreen, useApp } from "../state/store.ts";
-import { IconCheck, IconSparkle } from "./icons.tsx";
+import { IconCheck } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
 
 /** What changed in the versions installed since the last start (or the current one, from Settings). */
@@ -9,7 +9,7 @@ export function WhatsNew() {
   const releases = useApp((s) => s.whatsNew);
 
   return (
-    <Modal title={t.whatsNew.title} icon={<IconSparkle />} onClose={() => openScreen(null)} width={460}>
+    <Modal title={t.whatsNew.title} onClose={() => openScreen(null)} width={460}>
       <div className="space-y-6">
         {releases.map((version) => {
           const notes = t.whatsNew.notes[version];

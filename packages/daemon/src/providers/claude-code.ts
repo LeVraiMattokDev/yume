@@ -23,7 +23,8 @@ export class ClaudeCodeProvider extends CliProvider {
     models: CLAUDE_ALIASES.map(({ alias, fallback, hint }) => ({ id: alias, label: prettyModelId(fallback), resolved: fallback, ...(hint ? { hint } : {}) })),
     defaultModel: "opus",
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    installHint: "npm install -g @anthropic-ai/claude-code",
+    // Native installer (one command to copy, for the daemon's own platform).
+    installHint: process.platform === "win32" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash",
   };
 
   protected buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation {

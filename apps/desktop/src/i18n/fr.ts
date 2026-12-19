@@ -5,6 +5,7 @@ export const fr: Messages = {
     now: "à l'instant",
   },
   common: {
+    confirm: "Confirmer",
     save: "Enregistrer",
     cancel: "Annuler",
     close: "Fermer",
@@ -34,6 +35,11 @@ export const fr: Messages = {
     mb: "Mo",
   },
   connection: {
+    connected: "Connecté",
+    host: "Hôte",
+    version: "Version",
+    address: "Adresse",
+    outdated: "plus ancien que l'app",
     notConnected: "Daemon non connecté",
     timedOut: (method) => `Délai dépassé : ${method}`,
     daemonError: "Erreur du daemon",
@@ -58,7 +64,6 @@ export const fr: Messages = {
     noMatch: "Aucun résultat",
     hideArchived: "Masquer les archivés",
     archived: (n) => `Archivés (${n})`,
-    disconnectConfirm: "Se déconnecter de ce daemon ?",
     switchDaemon: "Changer de daemon",
     offline: "Hors ligne",
     actionsFor: (title) => `Actions pour ${title}`,
@@ -66,8 +71,8 @@ export const fr: Messages = {
     reopen: "Rouvrir",
     archive: "Archiver",
     archiveWorktree: "Archiver + worktree",
-    archiveWorktreeConfirm: (branch) => `Archiver et supprimer le worktree ? La branche ${branch} est conservée.`,
-    deleteConfirm: (title) => `Supprimer « ${title} » ?`,
+    archiveWorktreeConfirm: "Retirer le worktree, garder la branche",
+    deleteConfirm: "Supprimer définitivement",
   },
   composer: {
     askAnything: "Posez votre question",
@@ -136,7 +141,7 @@ export const fr: Messages = {
     showTools: "Afficher les outils",
     enable: (name) => `Activer ${name}`,
     remove: (name) => `Supprimer ${name}`,
-    removeConfirm: (name) => `Supprimer ${name} ?`,
+    removeConfirm: "Retirer définitivement",
     noTools: "Aucun outil",
     toolCount: (n) => (n <= 1 ? `${n} outil` : `${n} outils`),
     untested: "Non testé",
@@ -220,8 +225,8 @@ export const fr: Messages = {
     remove: (text) => `Retirer « ${text} » de la file`,
   },
   themes: {
-    sky: "Ciel",
-    skyLabel: (theme) => `Ciel : ${theme}`,
+    sky: "Thème",
+    skyLabel: (theme) => `Thème : ${theme}`,
     day: "Ciel bleu",
     sunrise: "Lever du soleil",
     sunset: "Coucher de soleil",
@@ -278,6 +283,17 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.2.1": {
+        added: ["Icônes dessinées pour Yume", "Animations fluides", "Détails de connexion sur la pastille du daemon", "Ciel devient Thème"],
+        fixed: [
+          "Agents trouvés sous Windows",
+          "Gérer les agents ouvre les réglages",
+          "Un ancien daemon est remplacé après une mise à jour",
+          "Sélecteurs segmentés bien centrés",
+          "Plus de boîtes de dialogue du navigateur",
+          "Icône de l'app arrondie",
+        ],
+      },
       "0.2.0": {
         added: [
           "Panneau de réglages",

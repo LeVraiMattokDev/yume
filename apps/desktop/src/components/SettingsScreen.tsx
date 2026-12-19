@@ -1,13 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import { EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
-import { LOCALES, setLocale, useLocale, useT, type Locale } from "../i18n/index.ts";
+import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
+import { prefersReducedMotion } from "../lib/presence.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
 import { forgetConnection, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
-import { IconHome, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
+import { IconHome, IconPlug, IconSparkle } from "./icons.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
 
 const close = () => openScreen(null);
@@ -15,8 +17,23 @@ const close = () => openScreen(null);
 /** Settings: short rows, one control each. Daemon settings apply to every device using this daemon. */
 export function SettingsScreen() {
   const t = useT();
+  const section = useApp((s) => s.screenSection);
+
+  // Opened for a given section ("Manage agents" in the model picker): bring it into view.
+  useEffect(() => {
+    if (!section) return;
+    const frame = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`[data-section="${section}"]`);
+      if (!el) return;
+      el.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      el.classList.add("yume-flash");
+      setTimeout(() => el.classList.remove("yume-flash"), 1400);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [section]);
+
   return (
-    <Modal title={t.settings.title} icon={<IconSettings />} onClose={close}>
+    <Modal title={t.settings.title} onClose={close}>
       <div className="space-y-6">
         <General />
         <Agents />
@@ -41,47 +58,13 @@ function General() {
           label={t.settings.language}
           value={locale}
           options={LOCALES.map((l) => ({ id: l.id, label: l.label }))}
-          onChange={(id) => setLocale(id as Locale)}
+          onChange={setLocale}
         />
       </Row>
       <Row label={t.themes.sky}>
         <SkyChoices />
       </Row>
     </Section>
-  );
-}
-
-/** A few short choices side by side (language, mode). */
-function Segmented({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { id: string; label: string; title?: string }[];
-  onChange: (id: string) => void;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-[var(--radius-chip)] bg-cloud-line/70 p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="radio"
-          aria-checked={value === o.id}
-          title={o.title}
-          onClick={() => onChange(o.id)}
-          className={cx(
-            "rounded-[calc(var(--radius-chip)-2px)] px-2.5 py-1 text-xs font-medium",
-            value === o.id ? "bg-cloud text-ink shadow-[var(--shadow-ink-sm)]" : "text-ink-mute hover:text-ink",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -94,9 +77,8 @@ function Agents() {
   const t = useT();
   const providers = useApp((s) => s.providers);
   const settings = useApp((s) => s.settings);
-  if (!settings) return null;
-  const enabledIds = providers.filter((p) => p.enabled).map((p) => p.id);
-  const choices = providers.filter((p) => p.enabled && p.availability.state === "ready");
+  const enabledIds = providers.filter((p) => p.enabled !== false).map((p) => p.id);
+  const choices = providers.filter((p) => p.enabled !== false && p.availability.state === "ready");
 
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...enabledIds, id] : enabledIds.filter((x) => x !== id);
@@ -105,17 +87,19 @@ function Agents() {
   };
 
   return (
-    <Section title={t.settings.agents}>
+    <Section title={t.settings.agents} id="agents">
       {providers.map((p) => {
         const ready = p.availability.state === "ready";
-        const isLast = p.enabled && enabledIds.length === 1;
+        const isLast = p.enabled !== false && enabledIds.length === 1;
         return (
           <Row key={p.id} label={p.label} hint={ready ? versionOf(p) ?? t.models.ready : t.models.notInstalled}>
             <span className={cx("size-2 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
-            <Toggle checked={p.enabled} disabled={isLast} onChange={(on) => toggle(p.id, on)} label={t.settings.showAgent(p.label)} />
+            <Toggle checked={p.enabled !== false} disabled={isLast || !settings} onChange={(on) => toggle(p.id, on)} label={t.settings.showAgent(p.label)} />
           </Row>
         );
       })}
+      {settings && (
+        <>
       <Row label={t.settings.defaultAgent}>
         <select
           value={settings.defaultProviderId ?? ""}
@@ -136,9 +120,11 @@ function Agents() {
           label={t.settings.defaultMode}
           value={settings.defaultMode}
           options={EXECUTION_MODES.map((mode) => ({ id: mode, label: t.modes[mode].label, title: t.modes[mode].hint }))}
-          onChange={(mode) => void updateSettings({ defaultMode: mode as (typeof EXECUTION_MODES)[number] })}
+          onChange={(mode) => void updateSettings({ defaultMode: mode })}
         />
       </Row>
+        </>
+      )}
     </Section>
   );
 }
@@ -206,11 +192,7 @@ function Connection() {
         label={daemon ? `${daemon.mode === "remote" ? t.common.remote : t.common.local}, ${daemon.hostname}` : t.sidebar.offline}
         hint={daemon ? `Daemon ${daemon.version}` : undefined}
       >
-        <SoftButton
-          onClick={() => {
-            if (confirm(t.sidebar.disconnectConfirm)) forgetConnection();
-          }}
-        >
+        <SoftButton onClick={() => forgetConnection()}>
           {t.settings.switch}
         </SoftButton>
       </Row>

@@ -2,10 +2,9 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { relative } from "node:path";
 import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@yume/protocol";
-import spawn from "cross-spawn";
 import { truncate } from "./cli-provider.ts";
 import { acpModels } from "./models.ts";
-import { childEnv, KILL_GRACE_MS, killTree, LineSplitter } from "./process.ts";
+import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { shortPath, unifiedDiff } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
 
@@ -370,13 +369,12 @@ export interface AcpTurnOptions {
  * relays the stream and approval requests, then stops the process.
  */
 export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promise<void> {
-  const child = spawn(opts.launch.command, opts.launch.args, {
+  const child = spawnCommand(opts.launch.command, opts.launch.args, {
     cwd: ctx.cwd,
     env: childEnv(opts.launch.env),
     stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
     detached: process.platform !== "win32",
-  }) as ChildProcess;
+  });
 
   let stderrTail = "";
   const conn = new AcpConnection((line) => {

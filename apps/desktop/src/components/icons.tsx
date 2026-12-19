@@ -1,6 +1,11 @@
 import type { SVGProps } from "react";
 
-/** Rounded stroke icons, 1.75 weight, drawn for 20px. */
+/**
+ * Yume icon set, drawn for Yume on a 20 px grid and tuned for 14 to 18 px.
+ * One language for every glyph: 1.6 stroke, round caps and joins, 2 to 3 px corner radii,
+ * soft curves instead of sharp angles, and small filled "moon dots" as accents (branch nodes,
+ * gauge hub, alert point). Shapes sit on whole or half pixels so they stay crisp when scaled.
+ */
 function Icon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -9,7 +14,7 @@ function Icon(props: SVGProps<SVGSVGElement>) {
       viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -18,213 +23,251 @@ function Icon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export const IconSend = (p: SVGProps<SVGSVGElement>) => (
+type P = SVGProps<SVGSVGElement>;
+
+/* Actions */
+
+export const IconSend = (p: P) => (
   <Icon {...p}>
-    <path d="M10 15.5V4.5M5.5 9 10 4.5 14.5 9" />
+    <path d="M10 15.25V5.5" />
+    <path d="M5.75 9.5 10 5.25l4.25 4.25" />
   </Icon>
 );
 
-export const IconStop = (p: SVGProps<SVGSVGElement>) => (
+export const IconStop = (p: P) => (
   <Icon {...p}>
-    <rect x="6" y="6" width="8" height="8" rx="1.6" fill="currentColor" stroke="none" />
+    <rect x="6.25" y="6.25" width="7.5" height="7.5" rx="2.1" fill="currentColor" stroke="none" />
   </Icon>
 );
 
-export const IconPlus = (p: SVGProps<SVGSVGElement>) => (
+export const IconPlus = (p: P) => (
   <Icon {...p}>
-    <path d="M10 4.5v11M4.5 10h11" />
+    <path d="M10 5v10M5 10h10" />
   </Icon>
 );
 
-export const IconChevron = (p: SVGProps<SVGSVGElement>) => (
+export const IconClose = (p: P) => (
   <Icon {...p}>
-    <path d="m6.5 8 3.5 3.5L13.5 8" />
+    <path d="m6.25 6.25 7.5 7.5M13.75 6.25l-7.5 7.5" />
   </Icon>
 );
 
-export const IconCheck = (p: SVGProps<SVGSVGElement>) => (
+export const IconChevron = (p: P) => (
   <Icon {...p}>
-    <path d="m5 10.5 3.2 3L15 6.5" />
+    <path d="m6.75 8.4 3.25 3.2 3.25-3.2" />
   </Icon>
 );
 
-export const IconFolder = (p: SVGProps<SVGSVGElement>) => (
+export const IconCheck = (p: P) => (
   <Icon {...p}>
-    <path d="M3 6.2c0-.9.7-1.7 1.7-1.7h3l1.6 1.8h6c.9 0 1.7.8 1.7 1.7v6.3c0 .9-.8 1.7-1.7 1.7H4.7c-1 0-1.7-.8-1.7-1.7V6.2Z" />
+    <path d="m5.5 10.4 2.9 2.85L14.5 7" />
   </Icon>
 );
 
-export const IconTool = (p: SVGProps<SVGSVGElement>) => (
+export const IconMore = (p: P) => (
   <Icon {...p}>
-    <path d="M4.5 6.5 8 10l-3.5 3.5M10 14h5.5" />
+    <circle cx="5.5" cy="10" r="1.15" fill="currentColor" stroke="none" />
+    <circle cx="10" cy="10" r="1.15" fill="currentColor" stroke="none" />
+    <circle cx="14.5" cy="10" r="1.15" fill="currentColor" stroke="none" />
   </Icon>
 );
 
-export const IconAlert = (p: SVGProps<SVGSVGElement>) => (
+export const IconSearch = (p: P) => (
   <Icon {...p}>
-    <path d="M10 6.5v4.2M10 13.6v.1" />
-    <circle cx="10" cy="10" r="7" />
+    <circle cx="9" cy="9" r="4.9" />
+    <path d="m12.6 12.6 3.4 3.4" />
   </Icon>
 );
 
-export const IconBranch = (p: SVGProps<SVGSVGElement>) => (
+export const IconRefresh = (p: P) => (
   <Icon {...p}>
-    <circle cx="6" cy="5" r="1.8" />
-    <circle cx="6" cy="15" r="1.8" />
-    <circle cx="14" cy="7" r="1.8" />
-    <path d="M6 6.8v6.4M14 8.8c0 3-3.2 3.2-6.6 4.6" />
+    <path d="M15.25 9.25a5.3 5.3 0 0 0-9.6-2.6" />
+    <path d="M4.75 10.75a5.3 5.3 0 0 0 9.6 2.6" />
+    <path d="M5.25 3.9v2.9h2.9M14.75 16.1v-2.9h-2.9" />
   </Icon>
 );
 
-export const IconTerminal = (p: SVGProps<SVGSVGElement>) => (
+export const IconCopy = (p: P) => (
   <Icon {...p}>
-    <rect x="2.75" y="4" width="14.5" height="12" rx="2.4" />
-    <path d="m6 8.2 2.2 1.9L6 12M10.5 12.2h3.3" />
+    <rect x="7.25" y="7.25" width="9" height="9" rx="2.4" />
+    <path d="M12.75 7.25V6a2.25 2.25 0 0 0-2.25-2.25H6A2.25 2.25 0 0 0 3.75 6v4.5A2.25 2.25 0 0 0 6 12.75h1.25" />
   </Icon>
 );
 
-export const IconDiff = (p: SVGProps<SVGSVGElement>) => (
+export const IconPencil = (p: P) => (
   <Icon {...p}>
-    <path d="M5.5 3.5v6M2.5 6.5h6M11.5 6.5h6M3 14.5h6M11.2 11.5l4.8 4.8M16 11.5l-4.8 4.8" />
+    <path d="M12.6 4.6a1.85 1.85 0 0 1 2.8 2.8l-7.7 7.7-3.45.85.85-3.45 7.5-7.9Z" />
+    <path d="m11.4 5.9 2.7 2.7" />
   </Icon>
 );
 
-export const IconPaperclip = (p: SVGProps<SVGSVGElement>) => (
+export const IconTrash = (p: P) => (
   <Icon {...p}>
-    <path d="m15.6 9.6-5.4 5.5a3.4 3.4 0 0 1-4.8-4.8l5.9-6a2.3 2.3 0 0 1 3.2 3.3l-5.8 5.9a1.1 1.1 0 0 1-1.6-1.6l5.1-5.2" />
+    <path d="M4.25 6h11.5" />
+    <path d="M8 6V4.9c0-.5.4-.9.9-.9h2.2c.5 0 .9.4.9.9V6" />
+    <path d="m5.75 6 .6 8.6a1.6 1.6 0 0 0 1.6 1.5h4.1a1.6 1.6 0 0 0 1.6-1.5l.6-8.6" />
   </Icon>
 );
 
-export const IconPlug = (p: SVGProps<SVGSVGElement>) => (
+export const IconArchive = (p: P) => (
   <Icon {...p}>
-    <path d="M7.5 3v3.5M12.5 3v3.5M5 6.5h10v2.3a5 5 0 0 1-10 0V6.5ZM10 13.8V17" />
+    <rect x="3.25" y="4" width="13.5" height="3.75" rx="1.5" />
+    <path d="M4.75 7.75v6a2.25 2.25 0 0 0 2.25 2.25h6a2.25 2.25 0 0 0 2.25-2.25v-6" />
+    <path d="M8.5 11h3" />
   </Icon>
 );
 
-export const IconSearch = (p: SVGProps<SVGSVGElement>) => (
+export const IconDownload = (p: P) => (
   <Icon {...p}>
-    <circle cx="9" cy="9" r="5" />
-    <path d="m12.8 12.8 3.7 3.7" />
+    <path d="M10 4v8.25" />
+    <path d="m6.5 9 3.5 3.5L13.5 9" />
+    <path d="M4.75 15.75h10.5" />
   </Icon>
 );
 
-export const IconArchive = (p: SVGProps<SVGSVGElement>) => (
+export const IconPaperclip = (p: P) => (
   <Icon {...p}>
-    <rect x="3" y="4" width="14" height="3.6" rx="1.2" />
-    <path d="M4.3 7.6v6.6c0 1 .8 1.8 1.8 1.8h7.8c1 0 1.8-.8 1.8-1.8V7.6M8.2 10.8h3.6" />
+    <path d="m15.25 9.6-5.1 5.15a3.3 3.3 0 0 1-4.7-4.65l5.6-5.7a2.2 2.2 0 0 1 3.15 3.1l-5.5 5.6a1.1 1.1 0 0 1-1.55-1.55l4.85-4.95" />
   </Icon>
 );
 
-export const IconMore = (p: SVGProps<SVGSVGElement>) => (
+export const IconEye = (p: P) => (
   <Icon {...p}>
-    <circle cx="5" cy="10" r=".9" fill="currentColor" />
-    <circle cx="10" cy="10" r=".9" fill="currentColor" />
-    <circle cx="15" cy="10" r=".9" fill="currentColor" />
+    <path d="M2.9 10.3a.8.8 0 0 1 0-.6C4.1 7 6.8 5.25 10 5.25S15.9 7 17.1 9.7a.8.8 0 0 1 0 .6c-1.2 2.7-3.9 4.45-7.1 4.45S4.1 13 2.9 10.3Z" />
+    <circle cx="10" cy="10" r="2.1" />
   </Icon>
 );
 
-export const IconSun = (p: SVGProps<SVGSVGElement>) => (
+/* Places and things */
+
+/** Local: the project folder, with its tab and a soft lip. */
+export const IconFolder = (p: P) => (
   <Icon {...p}>
-    <circle cx="10" cy="10" r="3.4" />
-    <path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9 6 6M14 14l1.1 1.1M4.9 15.1 6 14M14 6l1.1-1.1" />
+    <path d="M3.25 6.25A2.25 2.25 0 0 1 5.5 4h2.1c.55 0 1.05.25 1.4.65l.85 1.1h4.65a2.25 2.25 0 0 1 2.25 2.25v5.75A2.25 2.25 0 0 1 14.5 16h-9a2.25 2.25 0 0 1-2.25-2.25v-7.5Z" />
+    <path d="M3.25 8.5h13.5" />
   </Icon>
 );
 
-export const IconCrescent = (p: SVGProps<SVGSVGElement>) => (
+/** Worktree: a branch leaving the trunk on a smooth curve, nodes as moon dots. */
+export const IconBranch = (p: P) => (
   <Icon {...p}>
-    <path d="M15.8 12.4A6.6 6.6 0 0 1 7.6 4.2a6.6 6.6 0 1 0 8.2 8.2Z" />
+    <path d="M6.5 6.6v6.8" />
+    <path d="M13.5 8.9v.35a3.65 3.65 0 0 1-3.65 3.65H6.5" />
+    <circle cx="6.5" cy="5" r="1.75" fill="currentColor" stroke="none" />
+    <circle cx="6.5" cy="15" r="1.75" />
+    <circle cx="13.5" cy="7.1" r="1.75" />
   </Icon>
 );
 
-export const IconClose = (p: SVGProps<SVGSVGElement>) => (
+export const IconHome = (p: P) => (
   <Icon {...p}>
-    <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />
+    <path d="M3.75 9.1 9.1 4.6a1.4 1.4 0 0 1 1.8 0l5.35 4.5" />
+    <path d="M5.5 7.9v6.1A2 2 0 0 0 7.5 16h5a2 2 0 0 0 2-2V7.9" />
+    <path d="M8.5 16v-2.6a1.5 1.5 0 0 1 3 0V16" />
   </Icon>
 );
 
-export const IconShield = (p: SVGProps<SVGSVGElement>) => (
+export const IconFile = (p: P) => (
   <Icon {...p}>
-    <path d="M10 2.8 4.2 5v4.4c0 3.6 2.4 6.5 5.8 7.8 3.4-1.3 5.8-4.2 5.8-7.8V5L10 2.8Z" />
+    <path d="M5.75 3.5h4.9c.45 0 .9.2 1.2.5l2.65 2.65c.3.3.5.75.5 1.2v6.4a2.25 2.25 0 0 1-2.25 2.25h-7a2.25 2.25 0 0 1-2.25-2.25V5.75A2.25 2.25 0 0 1 5.75 3.5Z" />
+    <path d="M11 3.75V6.5c0 .55.45 1 1 1h2.75" />
   </Icon>
 );
 
-export const IconFile = (p: SVGProps<SVGSVGElement>) => (
+export const IconTerminal = (p: P) => (
   <Icon {...p}>
-    <path d="M5.5 2.8h5.8l3.7 3.7v9.2c0 .8-.7 1.5-1.5 1.5h-8c-.8 0-1.5-.7-1.5-1.5V4.3c0-.8.7-1.5 1.5-1.5Z" />
-    <path d="M11 2.8v4h4" />
+    <rect x="3" y="4" width="14" height="12" rx="3" />
+    <path d="m6.5 8.1 2.1 1.9-2.1 1.9" />
+    <path d="M10.75 12h2.75" />
   </Icon>
 );
 
-export const IconPencil = (p: SVGProps<SVGSVGElement>) => (
+/** Tool call: a prompt and a cursor, the terminal without its frame. */
+export const IconTool = (p: P) => (
   <Icon {...p}>
-    <path d="M12.8 4.2a1.9 1.9 0 0 1 2.7 2.7l-8.3 8.3-3.4.7.7-3.4 8.3-8.3Z" />
+    <path d="m5 6.5 3.5 3.5L5 13.5" />
+    <path d="M10.5 13.75h4.5" />
   </Icon>
 );
 
-export const IconTrash = (p: SVGProps<SVGSVGElement>) => (
+export const IconDiff = (p: P) => (
   <Icon {...p}>
-    <path d="M4 5.8h12M8 5.8V4.3c0-.5.4-.8.8-.8h2.4c.4 0 .8.3.8.8v1.5M5.5 5.8l.7 9.8c0 .8.7 1.4 1.5 1.4h4.6c.8 0 1.5-.6 1.5-1.4l.7-9.8" />
+    <path d="M6.5 4v5M4 6.5h5" />
+    <path d="M11 13.5h5" />
+    <path d="m14.5 4.5-9 11" />
   </Icon>
 );
 
-export const IconRefresh = (p: SVGProps<SVGSVGElement>) => (
+export const IconGlobe = (p: P) => (
   <Icon {...p}>
-    <path d="M15.6 8.2A5.8 5.8 0 0 0 5 6.3M4.4 11.8A5.8 5.8 0 0 0 15 13.7" />
-    <path d="M4.6 3.6v3h3M15.4 16.4v-3h-3" />
+    <circle cx="10" cy="10" r="6.75" />
+    <path d="M3.5 10h13" />
+    <path d="M10 3.25c1.8 1.9 2.6 4.1 2.6 6.75S11.8 14.85 10 16.75C8.2 14.85 7.4 12.65 7.4 10S8.2 5.15 10 3.25Z" />
   </Icon>
 );
 
-export const IconCopy = (p: SVGProps<SVGSVGElement>) => (
+/** MCP server: a plug, prongs and cord on the center line. */
+export const IconPlug = (p: P) => (
   <Icon {...p}>
-    <rect x="7" y="7" width="9.5" height="9.5" rx="2" />
-    <path d="M13 7V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v6c0 1.1.9 2 2 2h2" />
+    <path d="M7.75 3.5v2.75M12.25 3.5v2.75" />
+    <path d="M5.5 6.25h9v2.5a4.5 4.5 0 0 1-9 0v-2.5Z" />
+    <path d="M10 13.25v3.25" />
   </Icon>
 );
 
-export const IconGlobe = (p: SVGProps<SVGSVGElement>) => (
+/* Status */
+
+export const IconAlert = (p: P) => (
   <Icon {...p}>
-    <circle cx="10" cy="10" r="7" />
-    <path d="M3 10h14M10 3c2 2 2.8 4.4 2.8 7S12 15 10 17c-2-2-2.8-4.4-2.8-7S8 5 10 3Z" />
+    <circle cx="10" cy="10" r="6.75" />
+    <path d="M10 6.6v3.9" />
+    <circle cx="10" cy="13.3" r=".95" fill="currentColor" stroke="none" />
   </Icon>
 );
 
-export const IconEye = (p: SVGProps<SVGSVGElement>) => (
+export const IconShield = (p: P) => (
   <Icon {...p}>
-    <path d="M2.5 10s2.7-5 7.5-5 7.5 5 7.5 5-2.7 5-7.5 5-7.5-5-7.5-5Z" />
-    <circle cx="10" cy="10" r="2.2" />
+    <path d="M9.4 3.2a1.6 1.6 0 0 1 1.2 0l4.2 1.6c.6.25 1 .8 1 1.45v3.1c0 3.25-2.2 6-5.8 7.45-3.6-1.45-5.8-4.2-5.8-7.45v-3.1c0-.65.4-1.2 1-1.45l4.2-1.6Z" />
   </Icon>
 );
 
-export const IconSparkle = (p: SVGProps<SVGSVGElement>) => (
+/** What's new: a four point star with a small companion. */
+export const IconSparkle = (p: P) => (
   <Icon {...p}>
-    <path d="M10 3.2c.5 3.3 1.8 4.7 5 5.2-3.2.6-4.5 1.9-5 5.2-.5-3.3-1.8-4.6-5-5.2 3.2-.5 4.5-1.9 5-5.2Z" />
+    <path d="M9 4.5c.45 2.9 1.6 4.05 4.5 4.5-2.9.45-4.05 1.6-4.5 4.5-.45-2.9-1.6-4.05-4.5-4.5 2.9-.45 4.05-1.6 4.5-4.5Z" />
+    <path d="M14.75 12.75v3M13.25 14.25h3" />
   </Icon>
 );
 
-export const IconDownload = (p: SVGProps<SVGSVGElement>) => (
+/** Usage: a dial with a moon dot hub. */
+export const IconGauge = (p: P) => (
   <Icon {...p}>
-    <path d="M10 3.5v9M6 8.8l4 3.7 4-3.7M4.5 16h11" />
+    <path d="M4.05 14.25a6.75 6.75 0 1 1 11.9 0" />
+    <path d="m10 11 2.75-3" />
+    <circle cx="10" cy="11.25" r="1.35" fill="currentColor" stroke="none" />
   </Icon>
 );
 
-export const IconSettings = (p: SVGProps<SVGSVGElement>) => (
+/** Settings: two sliders, each with its knob. */
+export const IconSettings = (p: P) => (
   <Icon {...p}>
-    <circle cx="10" cy="10" r="2.4" />
-    <path d="M10 2.8v1.9M10 15.3v1.9M17.2 10h-1.9M4.7 10H2.8M15.1 4.9l-1.35 1.35M6.25 13.75 4.9 15.1M15.1 15.1l-1.35-1.35M6.25 6.25 4.9 4.9" />
-    <circle cx="10" cy="10" r="5.3" />
+    <path d="M3.75 7h5.5M14.25 7h2M3.75 13h2M10.75 13h5.5" />
+    <circle cx="11.75" cy="7" r="2.1" />
+    <circle cx="8.25" cy="13" r="2.1" />
   </Icon>
 );
 
-export const IconGauge = (p: SVGProps<SVGSVGElement>) => (
+/* Theme */
+
+export const IconSun = (p: P) => (
   <Icon {...p}>
-    <path d="M3.6 14.2a7 7 0 1 1 12.8 0" />
-    <path d="m10 11.2 3-3.6" />
-    <circle cx="10" cy="11.6" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="10" cy="10" r="3.1" />
+    <path d="M10 3.25v1.3M10 15.45v1.3M3.25 10h1.3M15.45 10h1.3M5.2 5.2l.9.9M13.9 13.9l.9.9M5.2 14.8l.9-.9M13.9 6.1l.9-.9" />
   </Icon>
 );
 
-export const IconHome = (p: SVGProps<SVGSVGElement>) => (
+export const IconCrescent = (p: P) => (
   <Icon {...p}>
-    <path d="M3.8 9.2 10 4l6.2 5.2M5.6 8v7.6h8.8V8" />
+    <path d="M15.6 12.3A6.25 6.25 0 0 1 7.7 4.4a6.25 6.25 0 1 0 7.9 7.9Z" />
   </Icon>
 );

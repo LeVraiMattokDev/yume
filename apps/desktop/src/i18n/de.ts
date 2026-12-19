@@ -5,6 +5,7 @@ export const de: Messages = {
     now: "jetzt",
   },
   common: {
+    confirm: "Bestätigen",
     save: "Speichern",
     cancel: "Abbrechen",
     close: "Schließen",
@@ -34,6 +35,11 @@ export const de: Messages = {
     mb: "MB",
   },
   connection: {
+    connected: "Verbunden",
+    host: "Host",
+    version: "Version",
+    address: "Adresse",
+    outdated: "älter als die App",
     notConnected: "Daemon nicht verbunden",
     timedOut: (method) => `Zeitüberschreitung: ${method}`,
     daemonError: "Daemon-Fehler",
@@ -58,7 +64,6 @@ export const de: Messages = {
     noMatch: "Keine Treffer",
     hideArchived: "Archivierte ausblenden",
     archived: (n) => `Archiviert (${n})`,
-    disconnectConfirm: "Von diesem Daemon trennen?",
     switchDaemon: "Daemon wechseln",
     offline: "Offline",
     actionsFor: (title) => `Aktionen für ${title}`,
@@ -66,8 +71,8 @@ export const de: Messages = {
     reopen: "Wieder öffnen",
     archive: "Archivieren",
     archiveWorktree: "Archivieren + Worktree",
-    archiveWorktreeConfirm: (branch) => `Archivieren und Worktree entfernen? Branch ${branch} bleibt erhalten.`,
-    deleteConfirm: (title) => `„${title}“ löschen?`,
+    archiveWorktreeConfirm: "Worktree entfernen, Branch behalten",
+    deleteConfirm: "Endgültig löschen",
   },
   composer: {
     askAnything: "Frag etwas",
@@ -136,7 +141,7 @@ export const de: Messages = {
     showTools: "Tools anzeigen",
     enable: (name) => `${name} aktivieren`,
     remove: (name) => `${name} entfernen`,
-    removeConfirm: (name) => `${name} entfernen?`,
+    removeConfirm: "Endgültig entfernen",
     noTools: "Keine Tools",
     toolCount: (n) => (n === 1 ? "1 Tool" : `${n} Tools`),
     untested: "Ungetestet",
@@ -220,8 +225,8 @@ export const de: Messages = {
     remove: (text) => `„${text}“ aus der Warteschlange entfernen`,
   },
   themes: {
-    sky: "Himmel",
-    skyLabel: (theme) => `Himmel: ${theme}`,
+    sky: "Thema",
+    skyLabel: (theme) => `Thema: ${theme}`,
     day: "Blauer Himmel",
     sunrise: "Sonnenaufgang",
     sunset: "Sonnenuntergang",
@@ -278,6 +283,17 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.2.1": {
+        added: ["Eigene Icons für Yume", "Flüssige Animationen", "Verbindungsdetails am Daemon-Badge", "Himmel heißt jetzt Thema"],
+        fixed: [
+          "Agenten unter Windows gefunden",
+          "Agenten verwalten öffnet die Einstellungen",
+          "Ein alter Daemon wird nach einem Update ersetzt",
+          "Zentrierte Umschalter",
+          "Keine Browser-Dialoge mehr",
+          "Abgerundetes App-Icon",
+        ],
+      },
       "0.2.0": {
         added: [
           "Einstellungen",
@@ -287,7 +303,7 @@ export const de: Messages = {
           "Abonutzung auf einen Blick",
           "Eigene Agenten auswählen",
         ],
-        fixed: ["Aktuelle Gemini Modellliste", "Französisches Label während ein Agent arbeitet"],
+        fixed: ["Aktuelle Gemini-Modellliste", "Französisches Label während ein Agent arbeitet"],
       },
     },
   },

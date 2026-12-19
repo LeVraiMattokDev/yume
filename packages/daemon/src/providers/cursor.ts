@@ -39,7 +39,7 @@ export class CursorProvider extends CliProvider {
   private modelsCache: { at: number; models: ModelOption[] } | null = null;
 
   override async detect(): Promise<ProviderAvailability> {
-    const found = CANDIDATES.find((c) => resolveCommand(c));
+    const found = CANDIDATES.find((c) => resolveCommand(c, process.env, true));
     if (found) this.descriptor.command = found;
     return super.detect();
   }

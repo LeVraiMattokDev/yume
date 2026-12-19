@@ -116,11 +116,19 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 - **Server** (`src/mcp/yume-server.ts`): stateless Streamable HTTP on `/mcp`, `Authorization: Bearer <daemon token>`. Nineteen tools for a remote assistant (listed in the README), plus `approval_prompt`, reserved for agents. Lists and reads are paged with opaque cursors. Waits are bounded (90 s by default) and return the thread state (`running`, `waiting_approval` or `idle`), the last reply, the queue and pending approvals. A thread created by an agent over MCP becomes a sub-thread of the agent's thread. A thread cannot wait on, settle or steer itself.
 - **Remote access**: `YUME_PUBLIC_URL` / `--public-url` declares the public address (SSH tunnel, Tailscale, Cloudflare, reverse proxy). It is returned in `DaemonInfo.publicMcpUrl` and shown in the MCP screen with ready-to-copy recipes.
 
+## Finding agent CLIs (`src/providers/resolve.ts`, `process.ts`)
+
+- At startup, `augmentPath()` completes `PATH`: on Windows with the User and System PATH from the registry (the desktop app may start the daemon with a partial one), then on every OS with the usual install folders that exist (`~/.local/bin` for the native Claude installer, npm, pnpm, nvm, fnm, Volta, Scoop, bun, Yarn, WinGet links, Cursor and Antigravity folders).
+- `resolveCommand()` looks in `PATH`, then those folders, then `where.exe`. On Windows only `.exe`, `.cmd`, `.bat` and `.com` count (in that order): the extensionless npm shim is a sh script.
+- `spawnCommand()` is the only way agents are launched: `.exe` directly; an npm or pnpm `.cmd` shim is unwrapped into `node <script>` (no cmd.exe, so prompts pass untouched); other batch files go through `cmd.exe /d /s /c` with quoted arguments. Always `windowsHide`. Detection resolves again each time, so a CLI installed while Yume runs is picked up.
+- The logic is pure (platform, env and file system injected) and tested for Windows on any OS (`test/windows-cli.test.ts`).
+
 ## Desktop app (Tauri v2)
 
 - `ensure_local_daemon`: if `/health` does not respond, starts the daemon detached (`YUME_DAEMON_COMMAND`, else the bundled daemon with `node`, else the repository in development), logs to `~/.yume/daemon.log` and waits up to 15 s.
 - The daemon is bundled by `pnpm --filter @yume/daemon bundle` (esbuild, a single file plus native modules for the current platform: better-sqlite3, node-pty). The app must therefore be built on each target OS.
-- Heavy panels (terminal, MCP) are lazy-loaded.
+- The bundled daemon must match the app: if the running local daemon reports another version on `/health` (an older install keeps running, it outlives the app), it is stopped and the bundled one started.
+- Heavy panels (terminal, MCP, Settings, Usage) are lazy-loaded, then prefetched once the app is idle.
 
 ## Security
 
@@ -132,12 +140,15 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 ## Design system (`packages/ui`)
 
 - Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests.
-- Skies (`data-theme` on `<html>`, picked in Settings and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows, paint): same gouache texture, no neon. The terminal follows the theme.
+- Themes (`data-theme` on `<html>`, picked under Theme in Settings and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows, paint): same gouache texture, no neon. The terminal follows the theme.
 - The logo (white moon on a cobalt disc) always keeps its original blue. It is painted with fixed colors, outside the theme tokens.
 - Type: Figtree (interface), JetBrains Mono (code and paths), both bundled.
 - Texture: sky and clouds in SVG (noise + displacement for a dry brush edge, matte grain), rendered once, with no continuous animation.
 - Crisp "ink" shadows, midnight blue, cast downward. Radii: chip 8 px, control 14 px, bubble 20 px, panel 28 px.
 - Menus (agent, mode) are portal popovers, placed above or below depending on available space, so they never cover the thread.
+- Icons (`apps/desktop/src/components/icons.tsx`): one set drawn for Yume on a 20 px grid, 1.6 stroke, round caps, 2 to 3 px radii, small filled "moon dots" as accents. Tuned for 14 to 18 px.
+- Motion (`app.css`, `lib/presence.ts`): popovers grow from their trigger, panels rise and settle, both animate out; the segmented controls' pill slides; messages and expanded blocks slide in. Enter 180 ms ease out, exit 140 ms ease in, no bounce. `prefers-reduced-motion` turns it all off.
+- No browser dialogs (`confirm`, `alert`, `prompt`): destructive actions arm on the first click and run on the second.
 
 ## Screenshots
 

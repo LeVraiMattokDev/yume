@@ -7,6 +7,7 @@ import { interrupt, isNoProject, send, setMode, setSelection, setWorkspace, useA
 import { IconBranch, IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
+import { Segmented } from "./Segmented.tsx";
 
 const MAX_FILES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -209,7 +210,7 @@ export function Composer({
         <button
           type="button"
           onClick={() => picker.current?.click()}
-          className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-chip)] text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+          className="yume-press grid size-8 shrink-0 place-items-center rounded-[var(--radius-chip)] text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           aria-label={t.composer.attachFiles}
           title={t.composer.attach}
         >
@@ -239,7 +240,7 @@ export function Composer({
             <button
               type="button"
               onClick={() => void submit("auto")}
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+              className="yume-press grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
               aria-label={t.composer.queue}
               title={`${t.composer.queue} (Enter)`}
             >
@@ -251,7 +252,7 @@ export function Composer({
           <button
             type="button"
             onClick={() => void interrupt()}
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+            className="yume-press grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
             aria-label={t.composer.stop}
             title={`${t.composer.stop} (Esc)`}
           >
@@ -263,7 +264,7 @@ export function Composer({
             onClick={() => void submit()}
             disabled={!canSend}
             className={cx(
-              "grid size-9 shrink-0 place-items-center rounded-full transition-all",
+              "yume-press grid size-9 shrink-0 place-items-center rounded-full transition-all",
               canSend ? "bg-sky text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px" : "bg-cloud-line text-ink-mute",
             )}
             aria-label={t.composer.send}
@@ -285,24 +286,13 @@ function WorkspaceToggle({ value, onChange }: { value: Draft["workspace"]; onCha
     { id: "worktree" as const, label: t.common.worktree, title: t.composer.isolatedBranch, Icon: IconBranch },
   ];
   return (
-    <div role="radiogroup" aria-label={t.composer.workspace} className="ml-1 flex shrink-0 rounded-[var(--radius-chip)] bg-cloud-line/70 p-0.5">
-      {options.map(({ id, label, title, Icon }) => (
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          aria-checked={value === id}
-          title={title}
-          onClick={() => onChange(id)}
-          className={cx(
-            "flex items-center gap-1 rounded-[calc(var(--radius-chip)-2px)] px-2 py-1 text-xs font-medium transition-colors",
-            value === id ? "bg-cloud-warm text-ink shadow-[var(--shadow-ink-sm)]" : "text-ink-mute hover:text-ink",
-          )}
-        >
-          <Icon width={14} height={14} />
-          {label}
-        </button>
-      ))}
-    </div>
+    <Segmented
+      label={t.composer.workspace}
+      value={value}
+      size="sm"
+      className="ml-1"
+      options={options.map(({ id, label, title, Icon }) => ({ id, label, title, icon: <Icon /> }))}
+      onChange={onChange}
+    />
   );
 }

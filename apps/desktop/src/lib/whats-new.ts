@@ -7,7 +7,7 @@ export const APP_VERSION = __APP_VERSION__;
 const SEEN_KEY = "yume.seenVersion";
 
 /** Versions with notes, newest first. Add the new version here and its notes in every language. */
-export const RELEASES = ["0.2.0"] as const;
+export const RELEASES = ["0.2.1", "0.2.0"] as const;
 export type Release = (typeof RELEASES)[number];
 
 export function compareVersions(a: string, b: string): number {

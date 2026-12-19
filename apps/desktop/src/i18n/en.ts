@@ -8,6 +8,7 @@ export const en = {
     now: "now",
   },
   common: {
+    confirm: "Confirm",
     save: "Save",
     cancel: "Cancel",
     close: "Close",
@@ -37,6 +38,11 @@ export const en = {
     mb: "MB",
   },
   connection: {
+    connected: "Connected",
+    host: "Host",
+    version: "Version",
+    address: "Address",
+    outdated: "older than the app",
     notConnected: "Daemon not connected",
     timedOut: (method: string) => `Timed out: ${method}`,
     daemonError: "Daemon error",
@@ -61,7 +67,6 @@ export const en = {
     noMatch: "No match",
     hideArchived: "Hide archived",
     archived: (n: number) => `Archived (${n})`,
-    disconnectConfirm: "Disconnect from this daemon?",
     switchDaemon: "Switch daemon",
     offline: "Offline",
     actionsFor: (title: string) => `Actions for ${title}`,
@@ -69,8 +74,8 @@ export const en = {
     reopen: "Reopen",
     archive: "Archive",
     archiveWorktree: "Archive + worktree",
-    archiveWorktreeConfirm: (branch: string) => `Archive and remove the worktree? Branch ${branch} is kept.`,
-    deleteConfirm: (title: string) => `Delete "${title}"?`,
+    archiveWorktreeConfirm: "Remove worktree, keep branch",
+    deleteConfirm: "Delete for good",
   },
   composer: {
     askAnything: "Ask anything",
@@ -139,7 +144,7 @@ export const en = {
     showTools: "Show tools",
     enable: (name: string) => `Enable ${name}`,
     remove: (name: string) => `Remove ${name}`,
-    removeConfirm: (name: string) => `Remove ${name}?`,
+    removeConfirm: "Remove for good",
     noTools: "No tools",
     toolCount: (n: number) => (n === 1 ? "1 tool" : `${n} tools`),
     untested: "Untested",
@@ -223,8 +228,8 @@ export const en = {
     remove: (text: string) => `Remove "${text}" from queue`,
   },
   themes: {
-    sky: "Sky",
-    skyLabel: (theme: string) => `Sky: ${theme}`,
+    sky: "Theme",
+    skyLabel: (theme: string) => `Theme: ${theme}`,
     day: "Blue Sky",
     sunrise: "Sunrise",
     sunset: "Sunset",
@@ -281,6 +286,17 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.2.1": {
+        added: ["Icons drawn for Yume", "Smooth animations", "Connection details on the daemon pill", "Sky is now Theme"],
+        fixed: [
+          "Agents found on Windows",
+          "Manage agents opens Settings",
+          "An older daemon is replaced after an update",
+          "Centered segmented controls",
+          "No more browser dialogs",
+          "Rounded app icon",
+        ],
+      },
       "0.2.0": {
         added: [
           "Settings panel",

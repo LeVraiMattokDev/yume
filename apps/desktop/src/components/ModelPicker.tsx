@@ -43,7 +43,7 @@ export function ModelPicker({
 }) {
   const t = useT();
   // Only the agents turned on in Settings (plus the current one, so it never disappears).
-  const providers = all.filter((p) => p.enabled || p.id === value.providerId);
+  const providers = all.filter((p) => p.enabled !== false || p.id === value.providerId);
   const [open, setOpen] = useState(defaultOpen);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -106,7 +106,7 @@ export function ModelPicker({
             type="button"
             onClick={() => {
               setOpen(false);
-              openScreen("settings");
+              openScreen("settings", "agents");
             }}
             className="m-1.5 mt-0 flex items-center gap-2 rounded-[var(--radius-chip)] px-2.5 py-1.5 text-left text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
           >

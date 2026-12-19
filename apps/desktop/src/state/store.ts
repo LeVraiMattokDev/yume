@@ -87,6 +87,8 @@ export interface AppState {
   usageBusy: string | null;
   /** Full-screen panel open over the app. */
   screen: Screen | null;
+  /** Settings section to bring into view when Settings opens ("agents" from the model picker). */
+  screenSection: string | null;
   /** Versions shown by "What's new" (newest first). */
   whatsNew: Release[];
 }
@@ -119,6 +121,7 @@ const initial: AppState = {
   usage: null,
   usageBusy: null,
   screen: null,
+  screenSection: null,
   whatsNew: [],
 };
 
@@ -228,11 +231,12 @@ async function loadAll() {
     c.call("projects.list", {}),
     c.call("threads.list", { includeArchived: true }),
     c.call("mcp.list", {}),
-    c.call("settings.get", {}),
+    // An older daemon has no settings: the app still loads, with the default ones.
+    c.call("settings.get", {}).catch(() => null),
   ]);
   const s = state;
-  const usable = (id: string) => providers.some((p) => p.id === id && p.availability.state === "ready" && p.enabled);
-  const draft = draftTouched && usable(s.draft.providerId) ? s.draft : { ...s.draft, ...pickDefault(providers, settings), mode: draftTouched ? s.draft.mode : settings.defaultMode };
+  const usable = (id: string) => providers.some((p) => p.id === id && p.availability.state === "ready" && p.enabled !== false);
+  const draft = draftTouched && usable(s.draft.providerId) ? s.draft : { ...s.draft, ...pickDefault(providers, settings), mode: draftTouched ? s.draft.mode : settings?.defaultMode ?? s.draft.mode };
   const known = (id: string | null) => id === NO_PROJECT || projects.some((p) => p.id === id);
   const activeProjectId = s.activeProjectId && known(s.activeProjectId) ? s.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
   set({ providers, projects, threads, mcpServers, settings, draft, activeProjectId });
@@ -245,7 +249,7 @@ async function loadAll() {
 /** Agent of a new thread: the default one of the settings, else the first ready and enabled agent. */
 function pickDefault(providers: ProviderInfo[], settings: Settings | null): Selection {
   const ready = providers.filter((x) => x.availability.state === "ready");
-  const enabled = ready.filter((x) => x.enabled);
+  const enabled = ready.filter((x) => x.enabled !== false);
   const p =
     enabled.find((x) => x.id === settings?.defaultProviderId) ??
     enabled.find((x) => x.id !== "mock") ??
@@ -563,9 +567,19 @@ export async function loadMcpTools(serverId: string) {
 
 /* Settings, usage, screens */
 
-export function openScreen(screen: Screen | null) {
-  set({ screen });
+export function openScreen(screen: Screen | null, section: string | null = null) {
+  set({ screen, screenSection: section });
   if (screen === "usage") void loadUsage();
+  // Settings that failed to load (older or unreachable daemon) are retried when the panel opens.
+  if (screen === "settings" && !state.settings) void reloadSettings();
+}
+
+async function reloadSettings() {
+  try {
+    set({ settings: await rpc().call("settings.get", {}) });
+  } catch {
+    // older daemon: Settings shows what it can
+  }
 }
 
 export async function updateSettings(patch: RpcParams<"settings.update">) {
@@ -574,7 +588,7 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
   if (patch.defaultMode !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, mode: settings.defaultMode } }));
   if (patch.defaultProviderId !== undefined || patch.enabledProviders !== undefined) {
     await refreshProviders();
-    if (!draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled)) {
+    if (!draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled !== false)) {
       set((s) => ({ draft: { ...s.draft, ...pickDefault(s.providers, settings) } }));
     }
   }

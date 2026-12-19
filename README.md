@@ -10,7 +10,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 
 ## Features
 
-- **Five agents, one thread list.** Installed CLIs are detected, models are listed, text and tool calls stream live, and the whole process tree stops cleanly. Each thread keeps its agent, model and session.
+- **Five agents, one thread list.** Installed CLIs are detected (on Windows too: native installers, npm, pnpm, Scoop, Volta and the full user PATH), models are listed, text and tool calls stream live, and the whole process tree stops cleanly. Each thread keeps its agent, model and session.
 - **Native protocols.** ACP for Gemini CLI, Cursor Agent and Antigravity, app-server for Codex, stream-json for Claude Code. Headless JSON is the fallback.
 - **Execution modes.** **Ask** (the agent asks before edits and commands, with an Allow/Deny card in the thread, for all five agents), **Auto-edit** (edits accepted, the rest gated) and **Full access**.
 - **Queue and steer.** While a turn runs, Enter **queues** the message for the end of the turn. `Ctrl+Enter` or **Steer** stops the turn and restarts with that message. Queued items have **Send now**.
@@ -26,7 +26,8 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Settings.** Language, sky, the agents you use, default agent and mode, the no project folder, daemon and MCP connection, update checks.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
 - **What's new.** After an update, a small popup lists what changed. It can be reopened from Settings.
-- **Five skies.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked in Settings. Matte gouache, no neon. The logo always keeps its original blue.
+- **Five themes.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked under Theme in Settings. Matte gouache, no neon. The logo always keeps its original blue.
+- **Made for Yume.** Its own icon set, short animations that follow the trigger (and stop with reduced motion), and confirmations shown in place, never in a browser dialog.
 
 | | |
 | --- | --- |
@@ -39,13 +40,14 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 | ![Queued messages during a turn](docs/screenshots/15-queue.png) | ![Remote MCP connection recipes](docs/screenshots/16-mcp-remote.png) |
 | ![Settings in French](docs/screenshots/18-language.png) | ![New thread without a project](docs/screenshots/19-no-project.png) |
 | ![Exact model names with versions](docs/screenshots/20-models.png) | ![Subscription usage](docs/screenshots/21-usage.png) |
-| ![What's new after an update](docs/screenshots/22-whats-new.png) | |
+| ![What's new after an update](docs/screenshots/22-whats-new.png) | ![Daemon status, shown in place](docs/screenshots/23-daemon-status.png) |
+| ![Manage agents opens Settings on Agents](docs/screenshots/24-manage-agents.png) | ![Delete asks in place](docs/screenshots/25-confirm-in-place.png) |
 
 ## Install
 
 Windows: download `Yume_x.y.z_x64-setup.exe` from the [latest release](https://github.com/LeVraiMattokDev/yume/releases/latest) and run it. Node is bundled, nothing else to install besides your agents. The installer is not code signed yet, so SmartScreen asks for confirmation (More info, Run anyway).
 
-Updates: Yume checks the releases at startup and every few hours. When a new version is out, an **Update** button appears at the bottom of the sidebar; it downloads, installs and restarts the app.
+Updates: Yume checks the releases at startup and every few hours. When a new version is out, an **Update** button appears at the bottom of the sidebar; it downloads, installs and restarts the app. A local daemon left running by an older version is replaced at the next start.
 
 Other platforms: build from source (below).
 
