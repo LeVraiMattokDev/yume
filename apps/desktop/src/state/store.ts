@@ -92,8 +92,10 @@ export interface AppState {
   usage: ProviderUsage[] | null;
   /** Usage read in progress: "all" or one provider id. */
   usageBusy: string | null;
-  /** Tokens per model over `usagePeriod` (Usage screen), null until loaded or on an older daemon. */
+  /** Tokens per model over `usagePeriod` (Usage screen), null until loaded. */
   usageReport: UsageReport | null;
+  /** Why the report could not be loaded (an older daemon, a lost connection): shown with Retry. */
+  usageReportError: string | null;
   usagePeriod: UsagePeriod;
   /** Full-screen panel open over the app. */
   screen: Screen | null;
@@ -135,6 +137,7 @@ const initial: AppState = {
   usage: null,
   usageBusy: null,
   usageReport: null,
+  usageReportError: null,
   usagePeriod: readPeriod(),
   screen: null,
   screenSection: null,
@@ -717,13 +720,19 @@ export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
     set({ usagePeriod: period });
     writeJson("yume.usagePeriod", period);
   }
+  // Retrying shows the loading state again, not the last error.
+  if (state.usageReportError) set({ usageReportError: null });
   try {
     const report = await rpc().call("usage.models", { period });
     // A slower answer for a period no longer selected is dropped.
-    if (state.usagePeriod === period) set({ usageReport: report });
-  } catch {
-    // older daemon: the Models tab says nothing is known
-    if (state.usagePeriod === period) set({ usageReport: null });
+    if (state.usagePeriod === period) set({ usageReport: report, usageReportError: null });
+  } catch (err) {
+    if (state.usagePeriod !== period) return;
+    // A report of this period stays shown; one of another period would be wrong.
+    set({
+      usageReport: state.usageReport?.period === period ? state.usageReport : null,
+      usageReportError: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 

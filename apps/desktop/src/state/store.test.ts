@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The fake daemon opens when the test says so, like a slow first connection. */
-const daemon = vi.hoisted(() => ({ open: null as null | (() => void) }));
+const daemon = vi.hoisted(() => ({ open: null as null | (() => void), usageModels: null as null | (() => Promise<unknown>) }));
 
 vi.mock("../lib/connection.ts", () => ({
   isTauri: () => false,
@@ -21,6 +21,7 @@ vi.mock("../lib/daemon-client.ts", () => ({
     async call(method: string) {
       if (method === "projects.list") return [{ id: "prj_1", name: "Yume", path: "/p", scratch: false, createdAt: 0, updatedAt: 0 }];
       if (method === "settings.get") return null;
+      if (method === "usage.models" && daemon.usageModels) return daemon.usageModels();
       return [];
     }
   },
@@ -42,6 +43,7 @@ async function startFresh(saved: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   daemon.open = null;
+  daemon.usageModels = null;
 });
 
 describe("What's new after an update", () => {
@@ -111,5 +113,40 @@ describe("Tools panel", () => {
     expect(store.getState().panels.tools).toBe(false);
     store.openTool("git");
     expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true } });
+  });
+});
+
+describe("Usage per model", () => {
+  const report = (period: string) => ({ period, since: null, turns: 1, costUsd: null, models: [], pricesAsOf: "2026-12-19" });
+
+  it("tells a failed report from one still loading, and retries", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    // A daemon older than 0.2.3 does not know the method.
+    daemon.usageModels = () => Promise.reject(new Error("Unknown method: usage.models"));
+    await store.loadUsageReport("30d");
+    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Unknown method: usage.models" });
+
+    let answer!: (r: unknown) => void;
+    daemon.usageModels = () => new Promise((r) => (answer = r));
+    const retry = store.loadUsageReport();
+    // While retrying: loading again, the old error is gone.
+    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: null });
+    answer(report("30d"));
+    await retry;
+    expect(store.getState()).toMatchObject({ usageReport: { period: "30d" }, usageReportError: null });
+  });
+
+  it("keeps the report of the same period when a refresh fails", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.usageModels = async () => report("7d");
+    await store.loadUsageReport("7d");
+    daemon.usageModels = () => Promise.reject(new Error("Connection lost"));
+    await store.loadUsageReport("7d");
+    expect(store.getState()).toMatchObject({ usageReport: { period: "7d" }, usageReportError: "Connection lost" });
+    // Another period: the 7 day report would be wrong there.
+    await store.loadUsageReport("all");
+    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Connection lost" });
   });
 });

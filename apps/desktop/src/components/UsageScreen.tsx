@@ -3,6 +3,7 @@ import { StreamingMark, cx } from "@yume/ui";
 import type { LocalUsage, ModelUsage, ProviderUsage, QuotaWindow, UsagePeriod, UsageReport } from "@yume/protocol";
 import { getLocale, useT, type Messages } from "../i18n/index.ts";
 import { formatTokens, formatUsd, relativeTime } from "../lib/format.ts";
+import { totalTokens } from "../lib/usage.ts";
 import { loadUsage, loadUsageReport, openScreen, useApp } from "../state/store.ts";
 import { IconRefresh } from "./icons.tsx";
 import { Modal, SoftButton } from "./Modal.tsx";
@@ -89,10 +90,27 @@ export function UsageScreen() {
 function ModelsView() {
   const t = useT();
   const report = useApp((s) => s.usageReport);
+  const error = useApp((s) => s.usageReportError);
   const providers = useApp((s) => s.providers);
   const usage = useApp((s) => s.usage);
   const agentName = (id: string) => providers.find((p) => p.id === id)?.label ?? usage?.find((u) => u.providerId === id)?.label ?? id;
 
+  if (!report && error) {
+    // A daemon older than 0.2.3 does not know the method.
+    const old = /unknown method/i.test(error);
+    return (
+      <div role="alert" className="rounded-bubble bg-cloud-warm px-5 py-8 text-center shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
+        <p className="text-base font-medium text-ink">{t.usage.reportFailed}</p>
+        <p className="mt-1 text-sm text-ink-mute">{old ? t.usage.reportOld : error}</p>
+        <div className="mt-3 flex justify-center">
+          <SoftButton onClick={() => void loadUsageReport()}>
+            <IconRefresh width={15} height={15} />
+            {t.common.retry}
+          </SoftButton>
+        </div>
+      </div>
+    );
+  }
   if (!report) {
     return (
       <div className="grid place-items-center py-10">
@@ -140,7 +158,7 @@ const GRID = "grid grid-cols-[minmax(0,1fr)_68px_68px_76px_96px] items-center ga
 
 function Summary({ report }: { report: UsageReport }) {
   const t = useT();
-  const tokens = report.models.reduce((n, m) => n + m.inputTokens + m.outputTokens + m.cacheReadTokens + m.cacheWriteTokens, 0);
+  const tokens = report.models.reduce((n, m) => n + totalTokens(m), 0);
   const partial = report.models.some((m) => !m.complete);
   return (
     <div className="flex items-end gap-4 rounded-bubble bg-cloud-warm px-5 py-4 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
@@ -309,7 +327,8 @@ function WindowBar({ window: w, t }: { window: QuotaWindow; t: Messages }) {
 /** Tokens spent through Yume over the last 7 days (always available). */
 function LocalLine({ local, t }: { local: { last5h: LocalUsage; last7d: LocalUsage }; t: Messages }) {
   const week = local.last7d;
-  const tokens = formatTokens(week.inputTokens + week.outputTokens) ?? "0";
+  // Cache reads and writes count too, as in the Models view: the same turns show the same total.
+  const tokens = formatTokens(totalTokens(week)) ?? "0";
   return (
     <p className="text-xs text-ink-mute">
       {t.usage.local}: {week.turns ? t.usage.localWeek(week.turns, tokens) : t.usage.none}

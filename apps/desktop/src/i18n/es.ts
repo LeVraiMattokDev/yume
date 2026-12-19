@@ -374,6 +374,8 @@ export const es: Messages = {
     unknownModel: "Modelo no indicado",
     empty: "Sin tokens en este periodo",
     emptyHint: "Cada turno suma aquí sus tokens.",
+    reportFailed: "No se pudieron cargar los tokens por modelo",
+    reportOld: "Este daemon aún no conoce los tokens por modelo. Actualízalo y vuelve a intentarlo.",
     footnote: (date) => `Coste API estimado con precios públicos (${date}). Las suscripciones se facturan de otra forma.`,
   },
   menu: {
