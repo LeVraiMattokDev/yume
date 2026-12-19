@@ -113,6 +113,7 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 ## Settings, no project mode, models and usage
 
 - **Settings** (`src/settings.ts`) live in the daemon's SQLite `settings` table (key/value): enabled agents, default agent, mode and effort, the no project folder. `settings.get` / `settings.update`; changes are broadcast (`settings.updated`). Language and sky are per device (localStorage).
+- **Projects**: `projects.update` renames one; `projects.delete` stops its turns and terminals, then deletes its rows (threads and messages cascade). It never touches the disk: the folder, the worktrees and the attachments stay where they are (`test/daemon.test.ts` checks it). The built-in scratch project can be neither renamed nor removed.
 - **No project**: `threads.create` without `projectId` uses a built-in scratch project (`scratch: true`) created on first use. Its path follows `scratchDir` (default `os.homedir()`). Worktrees need a real project.
 - **Model names**: Claude aliases (`opus`, `sonnet`, ...) are mapped to the full id the CLI reports at `init` and remembered (`models.resolved.<agent>`); ACP agents return their models on `session/new` (`models.offered.<agent>`). `prettyModelId` turns `claude-opus-5-5` into `Claude Opus 5.5`. Built-in fallbacks are only used until the CLI has spoken.
 - **Usage** (`src/usage.ts`): Codex `account/rateLimits/read` on `codex app-server`, Antigravity `agy usage --json` (both free, cached 60 s), Claude Code `rate_limit_event` during turns or a tiny Haiku request when the user clicks Check. Gemini CLI and Cursor Agent expose nothing: status `unsupported`. Each turn's tokens go to `usage_log` (5 hour and 7 day sums).
@@ -120,13 +121,15 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 ## Desktop i18n and What's new
 
 - `apps/desktop/src/i18n/`: `en.ts` is the source, `fr.ts`, `de.ts`, `es.ts` implement the same `Messages` type. `useT()` in components, `getT()` elsewhere. To add a language: copy `fr.ts`, translate, add one line to `LOCALES`.
-- `lib/whats-new.ts`: the version comes from `package.json` (`__APP_VERSION__`). At startup, versions in `RELEASES` newer than `yume.seenVersion` are shown; a fresh install shows nothing. For a release: add the version to `RELEASES` and its notes to `whatsNew.notes` in every language.
+- `lib/whats-new.ts`: the version comes from `package.json` (`__APP_VERSION__`). The decision is taken in `boot()`, before the daemon answers, and the popup also renders over the startup and connect screens. Versions in `RELEASES` newer than `yume.seenVersion` (and at most the app version) are shown. Computing them writes nothing: the version is stored, with a fingerprint of its notes (`yume.seenNotes`), only when the popup is dismissed, so a start that could not show it (another panel open, app closed early) keeps it. With another panel open, the notes wait for it to close. A device with no trace of an earlier run waits for the daemon's history: none means a fresh install, nothing shown. A preview build of the same version with other notes shows them again. Unit tests: `apps/desktop/src/lib/whats-new.test.ts`. For a release: add the version to `RELEASES` and its notes to `whatsNew.notes` in every language (the tests check both, and that the app, Tauri shell and daemon versions match).
+- `components/ContextMenu.tsx`: the WebView menu is blocked everywhere (`contextmenu` on `document`). Rows open their own entries with `openContextMenu` (threads, projects, terminal); fields and selected text get Copy, Cut, Paste, Select all. The clipboard goes through `tauri-plugin-clipboard-manager` in the app, the web API in a browser (`lib/clipboard.ts`).
+- Radii come from one scale in `packages/ui/src/tokens.css`: `rounded-icon`, `rounded-chip`, `rounded-control`, `rounded-bubble`, `rounded-panel`, and `rounded-full` for pills and round buttons.
 
 ## MCP
 
 - **Client** (`src/mcp/manager.ts`): connects declared servers (stdio or Streamable HTTP) with `@modelcontextprotocol/client` v2, lists their tools and tests them. Enabled servers are passed to agents that can receive them.
 - **Server** (`src/mcp/yume-server.ts`): stateless Streamable HTTP on `/mcp`, `Authorization: Bearer <daemon token>`. Nineteen tools for a remote assistant (listed in the README), plus `approval_prompt`, reserved for agents. Lists and reads are paged with opaque cursors. Waits are bounded (90 s by default) and return the thread state (`running`, `waiting_approval` or `idle`), the last reply, the queue and pending approvals. A thread created by an agent over MCP becomes a sub-thread of the agent's thread. A thread cannot wait on, settle or steer itself.
-- **Remote access**: `YUME_PUBLIC_URL` / `--public-url` declares the public address (SSH tunnel, Tailscale, Cloudflare, reverse proxy). It is returned in `DaemonInfo.publicMcpUrl` and shown in the MCP screen with ready-to-copy recipes.
+- **Remote access**: `YUME_PUBLIC_URL` / `--public-url` declares the public address (SSH tunnel, Tailscale, Cloudflare, reverse proxy). It is returned in `DaemonInfo.publicMcpUrl` and shown in the MCP screen's Grok Bot and OpenBot section (URL, `Authorization: Bearer` header, generic `mcpServers` config) next to the Tailscale Funnel, Cloudflare, VPS (Caddy) and SSH recipes.
 
 ## Finding agent CLIs (`src/providers/resolve.ts`, `process.ts`)
 
@@ -141,6 +144,7 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 - The daemon is bundled by `pnpm --filter @yume/daemon bundle` (esbuild, a single file plus native modules for the current platform: better-sqlite3, node-pty). The app must therefore be built on each target OS.
 - The bundled daemon must match the app: if the running local daemon reports another version on `/health` (an older install keeps running, it outlives the app), it is stopped and the bundled one started.
 - Heavy panels (terminal, MCP, Settings, Usage) are lazy-loaded, then prefetched once the app is idle.
+- Plugins: process (relaunch), updater (release builds), dialog (`open({ directory: true })` for the project folder picker, offered only when the daemon is local; the path field stays editable everywhere) and clipboard manager (Yume's right-click menu). Their permissions are in `src-tauri/capabilities/default.json`.
 
 ## Security
 
@@ -156,12 +160,12 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 - The logo (white moon on a cobalt disc) always keeps its original blue. It is painted with fixed colors, outside the theme tokens.
 - Type: Figtree (interface), JetBrains Mono (code and paths), both bundled.
 - Texture: sky and clouds in SVG (noise + displacement for a dry brush edge, matte grain), rendered once, with no continuous animation.
-- Crisp "ink" shadows, midnight blue, cast downward. Radii: chip 8 px, control 14 px, bubble 20 px, panel 28 px.
-- Menus (agent, mode) are portal popovers, placed above or below depending on available space, so they never cover the thread.
+- Crisp "ink" shadows, midnight blue, cast downward. Radii, one scale for the whole UI (`rounded-*` utilities): icon 6 px (icon buttons, letter tiles, inline code), chip 8 px (fields, text buttons, menu items, tabs, segmented controls), control 14 px (main buttons, cards, code blocks), bubble 20 px (popovers, menus, messages, composer), panel 28 px (modals, thread panel), full for pills, switches and dots.
+- Menus (agent, mode, right click) are portal popovers, placed above or below depending on available space, so they never cover the thread.
 - Icons (`apps/desktop/src/components/icons.tsx`): one set drawn for Yume on a 20 px grid, 1.6 stroke, round caps, 2 to 3 px radii, small filled "moon dots" as accents. Tuned for 14 to 18 px.
 - Motion (`app.css`, `lib/presence.ts`): popovers grow from their trigger, panels rise and settle, both animate out; the segmented controls' pill slides; messages and expanded blocks slide in. Enter 180 ms ease out, exit 140 ms ease in, no bounce. `prefers-reduced-motion` turns it all off.
 - No browser dialogs (`confirm`, `alert`, `prompt`): destructive actions arm on the first click and run on the second.
 
 ## Screenshots
 
-`pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`. The seed also writes illustrative subscription limits for the Usage screen, since the demo `HOME` has no CLI logins.
+`pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`. The seed adds sub-agents in each state (one is marked failed directly in SQLite, the demo agent never fails) and writes illustrative subscription limits for the Usage screen, since the demo `HOME` has no CLI logins.
