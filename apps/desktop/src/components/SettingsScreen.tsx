@@ -7,12 +7,16 @@ import { prefersReducedMotion } from "../lib/presence.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
 import { forgetConnection, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
+import { effortLabel } from "./EffortPicker.tsx";
 import { IconHome, IconPlug, IconSparkle } from "./icons.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
 
 const close = () => openScreen(null);
+
+/** Levels offered as a default: each model then uses the closest one it accepts. */
+const DEFAULT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 /** Settings: short rows, one control each. Daemon settings apply to every device using this daemon. */
 export function SettingsScreen() {
@@ -122,6 +126,21 @@ function Agents() {
           options={EXECUTION_MODES.map((mode) => ({ id: mode, label: t.modes[mode].label, title: t.modes[mode].hint }))}
           onChange={(mode) => void updateSettings({ defaultMode: mode })}
         />
+      </Row>
+      <Row label={t.settings.defaultEffort} hint={t.settings.defaultEffortHint}>
+        <select
+          value={settings.defaultEffort ?? ""}
+          onChange={(e) => void updateSettings({ defaultEffort: e.target.value || null })}
+          aria-label={t.settings.defaultEffort}
+          className={selectClass}
+        >
+          <option value="">{t.effort.auto}</option>
+          {DEFAULT_EFFORTS.map((level) => (
+            <option key={level} value={level}>
+              {effortLabel(level, t)}
+            </option>
+          ))}
+        </select>
       </Row>
         </>
       )}

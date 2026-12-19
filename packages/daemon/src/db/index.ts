@@ -9,7 +9,7 @@ export type Db = BetterSQLite3Database<typeof schema>;
  * The Drizzle schema (schema.ts) remains the source of truth for queries;
  * `drizzle-kit generate` can produce future migrations.
  */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE projects (
     id TEXT PRIMARY KEY,
@@ -85,6 +85,15 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   CREATE INDEX usage_log_idx ON usage_log(provider_id, created_at);
+  `,
+  // v4: reasoning effort per thread. Antigravity used to list one model per thinking level
+  // ("gemini-4-neon-high"): those threads keep the model and get the level as their effort.
+  `
+  ALTER TABLE threads ADD COLUMN effort TEXT;
+  UPDATE threads SET effort = 'xhigh', model = substr(model, 1, length(model) - 6) WHERE provider_id = 'antigravity' AND model LIKE '%_-xhigh';
+  UPDATE threads SET effort = 'medium', model = substr(model, 1, length(model) - 7) WHERE provider_id = 'antigravity' AND model LIKE '%_-medium';
+  UPDATE threads SET effort = 'high', model = substr(model, 1, length(model) - 5) WHERE provider_id = 'antigravity' AND model LIKE '%_-high' AND effort IS NULL;
+  UPDATE threads SET effort = 'low', model = substr(model, 1, length(model) - 4) WHERE provider_id = 'antigravity' AND model LIKE '%_-low';
   `,
 ];
 

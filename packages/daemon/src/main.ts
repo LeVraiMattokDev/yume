@@ -39,6 +39,7 @@ async function main() {
     learn: {
       resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),
       models: (providerId, models) => settings.recordOfferedModels(providerId, models),
+      efforts: (providerId, model, efforts) => settings.recordEfforts(providerId, model, efforts),
       quota: (providerId, quota) => settings.recordQuota(providerId, quota),
     },
     // Agents run on the daemon's machine: they reach Yume's MCP server locally.

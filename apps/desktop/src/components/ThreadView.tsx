@@ -119,6 +119,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
         <Composer
           selection={selection}
           mode={thread.mode}
+          effort={thread.effort ?? null}
           running={running}
           placeholder={
             thread.archivedAt

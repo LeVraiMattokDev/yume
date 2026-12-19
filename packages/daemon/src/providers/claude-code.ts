@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProviderQuota, QuotaWindow, QuotaWindowKind } from "@yume/protocol";
 import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
-import { CLAUDE_ALIASES, prettyModelId } from "./models.ts";
+import { CLAUDE_ALIASES, CLAUDE_EFFORTS, prettyModelId } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
@@ -11,7 +11,7 @@ const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 /**
  * Claude Code in headless mode:
  *   claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
- *          [--model M] [--resume SID] [--mcp-config file] [--permission-mode …]
+ *          [--model M] [--effort E] [--resume SID] [--mcp-config file] [--permission-mode …]
  * The user message arrives as NDJSON on stdin (text + base64 images).
  */
 export class ClaudeCodeProvider extends CliProvider {
@@ -20,7 +20,13 @@ export class ClaudeCodeProvider extends CliProvider {
     label: "Claude Code",
     command: process.env.YUME_CLAUDE_BIN ?? "claude",
     // Aliases always point to the latest model; the label shows the exact one (learned from the CLI).
-    models: CLAUDE_ALIASES.map(({ alias, fallback, hint }) => ({ id: alias, label: prettyModelId(fallback), resolved: fallback, ...(hint ? { hint } : {}) })),
+    models: CLAUDE_ALIASES.map(({ alias, fallback, hint }) => ({
+      id: alias,
+      label: prettyModelId(fallback),
+      resolved: fallback,
+      ...(hint ? { hint } : {}),
+      efforts: CLAUDE_EFFORTS,
+    })),
     defaultModel: "opus",
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
     // Native installer (one command to copy, for the daemon's own platform).
@@ -44,6 +50,7 @@ export class ClaudeCodeProvider extends CliProvider {
         break;
     }
     if (ctx.model) args.push("--model", ctx.model);
+    if (ctx.effort) args.push("--effort", ctx.effort);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
 
     const servers = mcpServersJson(ctx, { includeYume: true });

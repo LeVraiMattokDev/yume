@@ -499,7 +499,17 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     }
 
     // Model: "models" list (combined ids) or "model" config option.
-    if (ctx.model) await setModel(conn, sessionId, ctx.model, session ?? {}, ctx);
+    let options = configOptionsOf(session);
+    if (ctx.model) {
+      const switched = await setModel(conn, sessionId, ctx.model, session ?? {}, ctx);
+      if (switched) options = switched.options;
+    }
+
+    // Reasoning effort: the "thought_level" config option, when the agent offers one for this model.
+    // Unknown when the agent sent no config options (some do not on resume).
+    const thought = options ? thoughtOption(options) : undefined;
+    if (thought !== undefined) ctx.emit({ type: "efforts", model: ctx.model ?? "", efforts: thought?.values ?? [] });
+    if (ctx.effort) await setEffort(conn, sessionId, ctx.effort, thought, ctx);
 
     if (ctx.signal.aborted) return;
     const result = await conn.request<Json>("session/prompt", { sessionId, prompt: promptBlocks(ctx, imageSupport) });
@@ -522,22 +532,56 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   }
 }
 
-async function setModel(conn: AcpConnection, sessionId: string, model: string, session: Json, ctx: TurnContext) {
+function configOptionsOf(holder: unknown): Json[] | null {
+  const options = (holder as { configOptions?: unknown } | null)?.configOptions;
+  return Array.isArray(options) ? (options as Json[]) : null;
+}
+
+/** The session's "thought_level" select option (ACP config option category), with its values. */
+export function thoughtOption(options: Json[] | null): { id: string; current: string | null; values: string[] } | null {
+  const option = options?.find((o) => o.category === "thought_level" || o.id === "thought_level");
+  if (!option || !Array.isArray(option.options)) return null;
+  const values = (option.options as Json[]).map((o) => o.value).filter((v): v is string => typeof v === "string" && v.length > 0);
+  return values.length ? { id: String(option.id), current: typeof option.currentValue === "string" ? option.currentValue : null, values } : null;
+}
+
+/**
+ * Selects the model. When it switched, returns the config options as they stand afterwards
+ * (null: unknown, the agent did not send them); null when nothing changed.
+ */
+async function setModel(conn: AcpConnection, sessionId: string, model: string, session: Json, ctx: TurnContext): Promise<{ options: Json[] | null } | null> {
   const models = (session.models ?? {}) as { currentModelId?: string; availableModels?: { modelId: string }[] };
-  const configOptions = (Array.isArray(session.configOptions) ? session.configOptions : []) as Json[];
+  const configOptions = configOptionsOf(session) ?? [];
   const option = configOptions.find((o) => o.id === "model" || o.category === "model");
   const optionValues = Array.isArray(option?.options) ? (option.options as Json[]).map((o) => String(o.value)) : [];
   try {
     if (models.availableModels?.some((m) => m.modelId === model)) {
-      if (models.currentModelId !== model) await conn.request("session/set_model", { sessionId, modelId: model });
+      if (models.currentModelId !== model) {
+        await conn.request("session/set_model", { sessionId, modelId: model });
+        return { options: null };
+      }
     } else if (option && optionValues.includes(model)) {
-      if (option.currentValue !== model) await conn.request("session/set_config_option", { sessionId, configId: option.id, value: model });
+      // The thinking levels on offer depend on the model: the answer lists them again.
+      if (option.currentValue !== model) return { options: configOptionsOf(await conn.request<Json>("session/set_config_option", { sessionId, configId: option.id, value: model })) };
     } else {
       ctx.emit({ type: "raw", data: `[yume] model ${model} unknown to the agent, keeping the default model\n` });
     }
   } catch (err) {
     ctx.emit({ type: "raw", data: `[yume] model change rejected: ${(err as Error).message}\n` });
   }
+  return null;
+}
+
+/** `thought` undefined: the session did not list its options, the agent checks the level itself. */
+async function setEffort(conn: AcpConnection, sessionId: string, effort: string, thought: ReturnType<typeof thoughtOption> | undefined, ctx: TurnContext) {
+  if (thought === null || (thought && !thought.values.includes(effort))) {
+    ctx.emit({ type: "raw", data: `[yume] effort ${effort} not offered for this model, keeping the agent's setting\n` });
+    return;
+  }
+  if (thought?.current === effort) return;
+  await conn.request("session/set_config_option", { sessionId, configId: thought?.id ?? "thought_level", value: effort }).catch((err: Error) => {
+    ctx.emit({ type: "raw", data: `[yume] effort ${effort} rejected: ${err.message}\n` });
+  });
 }
 
 function stop(child: ChildProcess) {

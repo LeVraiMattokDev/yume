@@ -135,6 +135,23 @@ export const en = {
     "auto-accept-edits": { label: "Auto-edit", hint: "Edits freely" },
     "full-access": { label: "Full access", hint: "Never asks" },
   },
+  effort: {
+    label: "Effort",
+    title: (level: string) => `Reasoning effort: ${level}`,
+    auto: "Auto",
+    autoHint: "Agent setting",
+    /** Known levels; others show as the agent names them. */
+    levels: {
+      minimal: "Minimal",
+      low: "Low",
+      medium: "Medium",
+      high: "High",
+      xhigh: "Extra high",
+      max: "Max",
+      ultra: "Ultra",
+      persistent: "Persistent",
+    } as Record<string, string>,
+  },
   mcp: {
     title: "MCP servers",
     servers: "Servers",
@@ -250,6 +267,8 @@ export const en = {
     defaultAgent: "Default agent",
     auto: "Auto",
     defaultMode: "Default mode",
+    defaultEffort: "Default effort",
+    defaultEffortHint: "Closest level per model",
     noProject: "No project",
     folder: "Folder",
     home: "Home folder",
@@ -287,7 +306,7 @@ export const en = {
     ok: "Got it",
     notes: {
       "0.2.1": {
-        added: ["Icons drawn for Yume", "Smooth animations", "Connection details on the daemon pill", "Sky is now Theme"],
+        added: ["Reasoning effort per thread", "Icons drawn for Yume", "Smooth animations", "Connection details on the daemon pill", "Sky is now Theme"],
         fixed: [
           "Agents found on Windows",
           "Manage agents opens Settings",

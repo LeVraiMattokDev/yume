@@ -48,6 +48,7 @@ beforeAll(async () => {
     learn: {
       resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),
       models: (providerId, models) => settings.recordOfferedModels(providerId, models),
+      efforts: (providerId, model, efforts) => settings.recordEfforts(providerId, model, efforts),
       quota: (providerId, quota) => settings.recordQuota(providerId, quota),
     },
   });
@@ -277,6 +278,28 @@ describe("v0.2: threads without a project, settings, usage", () => {
     await c.call("settings.update", { scratchDir: null, defaultMode: "auto-accept-edits" });
     const moved = (await c.call<{ id: string; path: string }[]>("projects.list")).find((p) => p.id === thread.projectId);
     expect(moved?.path).toBe(homedir());
+    c.ws.close();
+  });
+
+  it("keeps a reasoning effort per thread, from the default effort setting", async () => {
+    const c = connect();
+    await c.ready;
+    const providers = await c.call<{ id: string; models: { id: string; efforts?: string[] }[] }[]>("providers.list");
+    const mock = providers.find((p) => p.id === "mock");
+    expect(mock?.models.find((m) => m.id === "moon")?.efforts).toEqual(["low", "medium", "high"]);
+    expect(mock?.models.find((m) => m.id === "cloud")?.efforts).toBeUndefined();
+    expect(providers.find((p) => p.id === "claude-code")?.models.every((m) => m.efforts?.includes("max"))).toBe(true);
+
+    expect(await c.call("settings.get")).toMatchObject({ defaultEffort: null });
+    await c.call("settings.update", { defaultEffort: "high" });
+    const fromDefault = await c.call<{ id: string; effort: string | null }>("threads.create", { providerId: "mock" });
+    expect(fromDefault.effort).toBe("high");
+    const auto = await c.call<{ effort: string | null }>("threads.create", { providerId: "mock", effort: null });
+    expect(auto.effort).toBeNull();
+    const updated = await c.call<{ effort: string | null }>("threads.update", { threadId: fromDefault.id, effort: "low" });
+    expect(updated.effort).toBe("low");
+    await expect(c.call("threads.update", { threadId: fromDefault.id, effort: "Low; rm" })).rejects.toThrow();
+    await c.call("settings.update", { defaultEffort: null });
     c.ws.close();
   });
 

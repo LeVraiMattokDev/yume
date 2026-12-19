@@ -55,7 +55,7 @@ describe("Codex app-server: full turn with a fake server", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-codex-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  const turn = async (opts: { mode: TurnContext["mode"]; decision: "allow" | "deny"; sessionId?: string | null; prompt?: string; abortAfterMs?: number }) => {
+  const turn = async (opts: { mode: TurnContext["mode"]; decision: "allow" | "deny"; sessionId?: string | null; prompt?: string; abortAfterMs?: number; effort?: string | null }) => {
     const events: ProviderEvent[] = [];
     const approvals: ApprovalRequest[] = [];
     const image = join(dir, "capture.png");
@@ -70,6 +70,7 @@ describe("Codex app-server: full turn with a fake server", () => {
         prompt: opts.prompt ?? "Tidy up the folder",
         model: "gpt-test",
         mode: opts.mode,
+        effort: opts.effort ?? null,
         sessionId: opts.sessionId ?? null,
         mcpServers: [{ id: "1", name: "notes", enabled: true, transport: { type: "stdio", command: "node" } }],
         attachments: [{ name: "capture.png", mime: "image/png", size: 8, path: image, isImage: true }],
@@ -93,7 +94,7 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(approvals.map((a) => a.toolName)).toEqual(["shell", "file_change"]);
     expect(approvals[0]?.title).toBe("Run · ls -1");
     expect(approvals[1]?.title).toBe("Edit · notes.md");
-    expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=read-only model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false");
+    expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=read-only model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false effort=-");
     expect(events.find((e) => e.type === "session")).toMatchObject({ sessionId: "thr-new" });
     expect(events.find((e) => e.type === "usage")).toMatchObject({ usage: { inputTokens: 150, outputTokens: 12 } });
     expect(events.find((e) => e.type === "tool.end" && e.toolId === "codex-plan")).toMatchObject({ output: "› List\n· Write" });
@@ -107,9 +108,11 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(denied.text).toContain("resumed=true");
     expect(denied.events.find((e) => e.type === "tool.end" && e.toolId === "exec-1")).toMatchObject({ isError: true });
 
-    const full = await turn({ mode: "full-access", decision: "deny", sessionId: "thr-lost" });
+    const full = await turn({ mode: "full-access", decision: "deny", sessionId: "thr-lost", effort: "xhigh" });
     expect(full.approvals).toHaveLength(0);
     expect(full.text).toContain("policy=never sandbox=danger-full-access");
+    // Reasoning effort goes with `turn/start`.
+    expect(full.text).toContain("effort=xhigh");
     expect(full.events.find((e) => e.type === "session")).toMatchObject({ sessionId: "thr-new" });
   });
 

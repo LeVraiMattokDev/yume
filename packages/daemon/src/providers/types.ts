@@ -37,6 +37,8 @@ export type ProviderEvent =
   | { type: "quota"; quota: ProviderQuota }
   /** Models the agent offers, announced when the session opens (ACP `session/new`). */
   | { type: "models"; models: ModelOption[] }
+  /** Thinking levels the agent offers for a model ("" for its default one); empty: none. */
+  | { type: "efforts"; model: string; efforts: string[] }
   /** Raw unstructured output (stderr, non-JSON lines): logged and visible in terminal mode. */
   | { type: "raw"; data: string }
   | { type: "error"; message: string };
@@ -76,6 +78,8 @@ export interface TurnContext {
   prompt: string;
   model: string | null;
   mode: ExecutionMode;
+  /** Reasoning effort to apply, already matched to the levels the model offers; null: leave the agent's setting. */
+  effort: string | null;
   /** Session to resume (null on the first turn). */
   sessionId: string | null;
   /** MCP servers enabled in Yume, injected into the CLI when possible. */
@@ -110,6 +114,8 @@ export interface ProviderAdapter {
   detect(): Promise<ProviderAvailability>;
   /** Offered models; defaults to the descriptor's. */
   listModels?(): Promise<ModelOption[]>;
+  /** Final touch on the merged model list (listed, announced over ACP, learned names). */
+  shapeModels?(models: ModelOption[]): ModelOption[];
   /** Runs a full turn. Resolves when the turn ends, rejects on failure. */
   runTurn(ctx: TurnContext): Promise<void>;
 }

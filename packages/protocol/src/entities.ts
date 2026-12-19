@@ -47,6 +47,8 @@ export interface Thread {
   model: string | null;
   status: ThreadStatus;
   mode: ExecutionMode;
+  /** Reasoning effort chosen for the thread; null: the agent's own setting. See `effectiveEffort`. */
+  effort: string | null;
   /** Directory where the agent works: project root or the thread's worktree. */
   cwd: string;
   worktree: ThreadWorktree | null;
@@ -154,6 +156,26 @@ export interface ModelOption {
   hint?: string;
   /** Full model id an alias currently points to ("opus" → "claude-opus-5-5"), as last reported by the CLI. */
   resolved?: string;
+  /** Reasoning effort levels the agent accepts for this model, lowest first. Absent: no effort setting. */
+  efforts?: string[];
+}
+
+/** Known effort levels, lowest first. Agents may offer others ("persistent"); those match exactly. */
+export const EFFORT_LADDER = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
+
+/**
+ * Level actually sent for a chosen effort: the same one when the model offers it, otherwise the
+ * closest offered level (the next lower one first), or null when the model has no effort setting.
+ */
+export function effectiveEffort(chosen: string | null | undefined, efforts: readonly string[] | undefined): string | null {
+  if (!chosen || !efforts?.length) return null;
+  if (efforts.includes(chosen)) return chosen;
+  const ladder: readonly string[] = EFFORT_LADDER;
+  const rank = ladder.indexOf(chosen);
+  if (rank === -1) return null;
+  const ranked = efforts.filter((e) => ladder.includes(e)).sort((a, b) => ladder.indexOf(a) - ladder.indexOf(b));
+  const below = ranked.filter((e) => ladder.indexOf(e) < rank);
+  return below[below.length - 1] ?? ranked[0] ?? null;
 }
 
 export type ProviderAvailability =
@@ -194,6 +216,8 @@ export interface Settings {
   defaultProviderId: ProviderId | null;
   /** Execution mode of new threads. */
   defaultMode: ExecutionMode;
+  /** Reasoning effort of new threads; null: the agent's own setting. */
+  defaultEffort: string | null;
   /** Working folder of threads without a project; null: the home folder. */
   scratchDir: string | null;
 }

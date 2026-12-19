@@ -132,6 +132,23 @@ export const de: Messages = {
     "auto-accept-edits": { label: "Auto-Edit", hint: "Bearbeitet frei" },
     "full-access": { label: "Vollzugriff", hint: "Fragt nie" },
   },
+  effort: {
+    label: "Aufwand",
+    title: (level) => `Denkaufwand: ${level}`,
+    auto: "Auto",
+    autoHint: "Agent-Einstellung",
+    /** Known levels; others show as the agent names them. */
+    levels: {
+      minimal: "Minimal",
+      low: "Niedrig",
+      medium: "Mittel",
+      high: "Hoch",
+      xhigh: "Sehr hoch",
+      max: "Max",
+      ultra: "Ultra",
+      persistent: "Ausdauernd",
+    },
+  },
   mcp: {
     title: "MCP-Server",
     servers: "Server",
@@ -247,6 +264,8 @@ export const de: Messages = {
     defaultAgent: "Standardagent",
     auto: "Auto",
     defaultMode: "Standardmodus",
+    defaultEffort: "Standardaufwand",
+    defaultEffortHint: "Nächste Stufe je Modell",
     noProject: "Ohne Projekt",
     folder: "Ordner",
     home: "Benutzerordner",
@@ -284,7 +303,7 @@ export const de: Messages = {
     ok: "Verstanden",
     notes: {
       "0.2.1": {
-        added: ["Eigene Icons für Yume", "Flüssige Animationen", "Verbindungsdetails am Daemon-Badge", "Himmel heißt jetzt Thema"],
+        added: ["Denkaufwand pro Thread", "Eigene Icons für Yume", "Flüssige Animationen", "Verbindungsdetails am Daemon-Badge", "Himmel heißt jetzt Thema"],
         fixed: [
           "Agenten unter Windows gefunden",
           "Agenten verwalten öffnet die Einstellungen",

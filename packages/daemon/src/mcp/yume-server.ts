@@ -44,6 +44,7 @@ const threadSummary = (t: Thread) => ({
   model: t.model,
   status: t.status,
   mode: t.mode,
+  effort: t.effort,
   cwd: t.cwd,
   branch: t.worktree?.branch ?? null,
   worktree: t.worktree ? { path: t.worktree.path, branch: t.worktree.branch, baseRef: t.worktree.baseRef } : null,
@@ -255,7 +256,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
           availability: p.availability,
           defaultModel: p.defaultModel,
           enabled: p.enabled,
-          models: p.models.map((m) => ({ id: m.id || null, label: m.label, hint: m.hint, resolved: m.resolved })),
+          models: p.models.map((m) => ({ id: m.id || null, label: m.label, hint: m.hint, resolved: m.resolved, efforts: m.efforts })),
           capabilities: p.capabilities,
         })),
       });
@@ -316,6 +317,11 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         model: z.string().optional().describe("Model id (from list_providers); the agent's default otherwise"),
         title: z.string().max(200).optional(),
         mode: z.enum(EXECUTION_MODES as unknown as [string, ...string[]]).optional(),
+        effort: z
+          .string()
+          .regex(/^[a-z][a-z0-9_-]{0,31}$/)
+          .optional()
+          .describe("Reasoning effort, one of the model's `efforts` (list_providers); the closest level is used otherwise. The default effort of the settings otherwise"),
         workspace: z.enum(["root", "worktree"]).default("root"),
         parentThreadId: z.string().optional().describe("Attach as a sub-thread of an existing thread"),
         message: z.string().max(200_000).optional().describe("First message, sent immediately"),
@@ -332,6 +338,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         model: args.model,
         title: args.title,
         mode: args.mode as Thread["mode"] | undefined,
+        effort: args.effort,
         workspace: args.workspace,
         parentThreadId: args.parentThreadId ?? callerThreadId,
       });

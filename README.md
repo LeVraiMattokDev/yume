@@ -21,9 +21,10 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Attachments.** Drop images and files into the composer. Images are sent natively where the agent supports it, otherwise paths are listed in the prompt.
 - **Thread management.** Search (`Ctrl+K`), rename, close and reopen, and sub-threads created by an agent over MCP.
 - **No project needed.** Start a thread right away, like in a terminal: it runs in your home folder (or the folder set in Settings). Projects stay one click away.
-- **Exact model names.** `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 4 Neon (High)`: versions come from the CLIs themselves (session init, ACP model lists), so a new release shows up with its real name.
+- **Exact model names.** `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 4 Neon`: versions come from the CLIs themselves (session init, ACP model lists), so a new release shows up with its real name.
+- **Reasoning effort.** Pick how hard the agent thinks, per thread, right next to the model: Claude Code `--effort` (Low to Max), Codex reasoning effort and the Antigravity thinking level. Only the levels the model really accepts are offered, and the picker hides when there are none (Gemini CLI, for one). A default effort lives in Settings.
 - **Subscription usage.** The gauge at the bottom of the sidebar shows what each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself. Nothing is estimated.
-- **Settings.** Language, sky, the agents you use, default agent and mode, the no project folder, daemon and MCP connection, update checks.
+- **Settings.** Language, sky, the agents you use, default agent, mode and effort, the no project folder, daemon and MCP connection, update checks.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
 - **What's new.** After an update, a small popup lists what changed. It can be reopened from Settings.
 - **Five themes.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked under Theme in Settings. Matte gouache, no neon. The logo always keeps its original blue.
@@ -42,6 +43,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 | ![Exact model names with versions](docs/screenshots/20-models.png) | ![Subscription usage](docs/screenshots/21-usage.png) |
 | ![What's new after an update](docs/screenshots/22-whats-new.png) | ![Daemon status, shown in place](docs/screenshots/23-daemon-status.png) |
 | ![Manage agents opens Settings on Agents](docs/screenshots/24-manage-agents.png) | ![Delete asks in place](docs/screenshots/25-confirm-in-place.png) |
+| ![Reasoning effort, only the levels the model accepts](docs/screenshots/26-effort.png) | |
 
 ## Install
 

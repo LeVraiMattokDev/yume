@@ -43,6 +43,8 @@ export function codexMcpOverrides(ctx: TurnContext): string[] {
  * clean interruption); otherwise, falls back to headless mode:
  *   codex exec --json --skip-git-repo-check --sandbox workspace-write [-m M] -          (first turn)
  *   codex exec resume <thread_id> --json --skip-git-repo-check [-m M] -                (next turns)
+ * Reasoning effort: `effort` on `turn/start`, `-c model_reasoning_effort=…` in headless mode, with the
+ * levels each model advertises (`supported_reasoning_levels`).
  * The trailing "-" reads the prompt from stdin. Output: JSONL (thread.started, item.*, turn.*).
  */
 export class CodexProvider extends CliProvider {
@@ -63,17 +65,13 @@ export class CodexProvider extends CliProvider {
     run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: CLIENT_VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
   };
 
-  /** Model list read from Codex's local cache, if present. */
+  /** Model list read from Codex's local cache (what `model/list` returns), if present. */
   async listModels(): Promise<ModelOption[]> {
     try {
       const codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex");
-      const raw = JSON.parse(readFileSync(join(codexHome, "models_cache.json"), "utf8")) as {
-        models?: { slug: string; display_name?: string; description?: string; visibility?: string }[];
-      };
-      const models = (raw.models ?? [])
-        .filter((m) => m.visibility !== "hide")
-        .map((m) => ({ id: m.slug, label: m.display_name ?? m.slug, hint: m.description }));
-      return models.length ? models : this.descriptor.models;
+      const models = parseCodexModels(readFileSync(join(codexHome, "models_cache.json"), "utf8"));
+      // "Default model" first: what config.toml picks; it takes the levels of the model it ran.
+      return [...this.descriptor.models, ...models];
     } catch {
       return this.descriptor.models;
     }
@@ -92,6 +90,7 @@ export class CodexProvider extends CliProvider {
       `sandbox_mode=${toml(sandbox)}`,
       "-c",
       `approval_policy="never"`,
+      ...(ctx.effort ? ["-c", `model_reasoning_effort=${toml(ctx.effort)}`] : []),
       ...codexMcpOverrides(ctx),
       ...ctx.attachments.filter(isImage).flatMap((a) => ["-i", a.path]),
     ];
@@ -103,6 +102,19 @@ export class CodexProvider extends CliProvider {
   protected createParser(): LineParser {
     return new CodexJsonParser();
   }
+}
+
+/** `models_cache.json`: visible models with the reasoning levels each one advertises. */
+export function parseCodexModels(json: string): ModelOption[] {
+  const raw = JSON.parse(json) as {
+    models?: { slug: string; display_name?: string; description?: string; visibility?: string; supported_reasoning_levels?: { effort?: unknown }[] }[];
+  };
+  return (raw.models ?? [])
+    .filter((m) => m.visibility !== "hide" && typeof m.slug === "string" && m.slug)
+    .map((m) => {
+      const efforts = (m.supported_reasoning_levels ?? []).map((l) => l.effort).filter((e): e is string => typeof e === "string" && e.length > 0);
+      return { id: m.slug, label: m.display_name ?? m.slug, ...(m.description ? { hint: m.description } : {}), ...(efforts.length ? { efforts } : {}) };
+    });
 }
 
 type Item = Record<string, any> & { id?: string; type?: string };

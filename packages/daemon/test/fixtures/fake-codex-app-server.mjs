@@ -47,7 +47,7 @@ async function playTurn(turnId, params) {
   notify("item/reasoning/summaryTextDelta", { ...base, itemId: "r-1", delta: "Thinking.", summaryIndex: 0 });
   notify("item/completed", { ...base, item: { type: "agentMessage", id: "m-1", text: "Commentary.", phase: "commentary" } });
   const servers = Object.keys(thread.config ?? {}).map((k) => k.replace("mcp_servers.", "")).join(",");
-  const reply = `policy=${thread.approvalPolicy} sandbox=${thread.sandbox} model=${thread.model ?? "-"} mcp=${servers} cmd=${cmdDecision} file=${fileDecision} images=${images} resumed=${resumed}`;
+  const reply = `policy=${thread.approvalPolicy} sandbox=${thread.sandbox} model=${thread.model ?? "-"} mcp=${servers} cmd=${cmdDecision} file=${fileDecision} images=${images} resumed=${resumed} effort=${params.effort ?? "-"}`;
   notify("item/started", { ...base, item: { type: "agentMessage", id: "m-2", text: "" } });
   for (const part of reply.match(/.{1,20}/g)) notify("item/agentMessage/delta", { ...base, itemId: "m-2", delta: part });
   notify("item/completed", { ...base, item: { type: "agentMessage", id: "m-2", text: reply } });

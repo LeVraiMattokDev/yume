@@ -55,13 +55,25 @@ Mode mapping:
 
 The first mode the agent offers from the candidate list wins. The model is set with `session/set_model` or the `model` config option.
 
+Reasoning effort, only where the agent really has one:
+
+| Agent | Levels | Sent as |
+| --- | --- | --- |
+| Claude Code | `low`, `medium`, `high`, `xhigh`, `max` on every model | `--effort <level>` |
+| Codex | per model: `supported_reasoning_levels` of `models_cache.json` (what `model/list` returns) | `effort` on `turn/start`; headless: `-c model_reasoning_effort=<level>` |
+| Antigravity | per model: `agy models` lists one id per level (`gemini-4-neon-high`), shown as one model with its levels | `thought_level` config option, after the `model` one (`session/set_config_option`) |
+| Cursor Agent | only if its ACP session offers a `thought_level` option | same as Antigravity |
+| Gemini CLI | none: its ACP session has no thinking option | picker hidden |
+
+`Thread.effort` is null for the agent's own setting; `Settings.defaultEffort` seeds new threads. `effectiveEffort` (protocol) sends the chosen level when the model has it, else the closest lower one, else the closest higher one, never a level the model lacks. The levels an ACP session reports are remembered per model (`models.efforts.<agent>`). Database v4 adds `threads.effort` and splits old Antigravity per-level model ids into model plus effort.
+
 ### ACP (`src/providers/acp.ts`)
 
 JSON-RPC 2.0 over stdio, one line per message. Yume advertises no delegated file system or terminal (`fs` and `terminal` set to `false`): the agent reads and writes files itself. `session/update` notifications (`agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `usage_update`) become Yume events, and ACP diffs (`oldText`/`newText`) are converted to unified diffs. For `session/request_permission`, Yume always answers with an `optionId` offered by the agent, picked by kind (`allow_once`, else `allow_always`; `reject_once`, else `reject_always`), or `cancelled` if the turn is interrupted. Interrupt: `session/cancel`, then the process is killed after 5 s.
 
 ### Codex app-server (`src/providers/codex-app-server.ts`)
 
-`initialize` → `initialized` → `thread/start` (or `thread/resume`) with `cwd`, `model`, `approvalPolicy`, `sandbox` and the MCP servers → `turn/start`. The notifications `item/started|completed`, `item/agentMessage/delta`, `item/reasoning/*Delta`, `turn/plan/updated` and `thread/tokenUsage/updated` feed the thread; `turn/completed` ends the turn. The requests `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` become approval cards (`accept`, `decline`, `cancel`). Interrupt: `turn/interrupt`.
+`initialize` → `initialized` → `thread/start` (or `thread/resume`) with `cwd`, `model`, `approvalPolicy`, `sandbox` and the MCP servers → `turn/start` (with `effort` when one is set). The notifications `item/started|completed`, `item/agentMessage/delta`, `item/reasoning/*Delta`, `turn/plan/updated` and `thread/tokenUsage/updated` feed the thread; `turn/completed` ends the turn. The requests `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` become approval cards (`accept`, `decline`, `cancel`). Interrupt: `turn/interrupt`.
 
 ### What Yume takes from T3 Code
 
@@ -100,7 +112,7 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 
 ## Settings, no project mode, models and usage
 
-- **Settings** (`src/settings.ts`) live in the daemon's SQLite `settings` table (key/value): enabled agents, default agent and mode, the no project folder. `settings.get` / `settings.update`; changes are broadcast (`settings.updated`). Language and sky are per device (localStorage).
+- **Settings** (`src/settings.ts`) live in the daemon's SQLite `settings` table (key/value): enabled agents, default agent, mode and effort, the no project folder. `settings.get` / `settings.update`; changes are broadcast (`settings.updated`). Language and sky are per device (localStorage).
 - **No project**: `threads.create` without `projectId` uses a built-in scratch project (`scratch: true`) created on first use. Its path follows `scratchDir` (default `os.homedir()`). Worktrees need a real project.
 - **Model names**: Claude aliases (`opus`, `sonnet`, ...) are mapped to the full id the CLI reports at `init` and remembered (`models.resolved.<agent>`); ACP agents return their models on `session/new` (`models.offered.<agent>`). `prettyModelId` turns `claude-opus-5-5` into `Claude Opus 5.5`. Built-in fallbacks are only used until the CLI has spoken.
 - **Usage** (`src/usage.ts`): Codex `account/rateLimits/read` on `codex app-server`, Antigravity `agy usage --json` (both free, cached 60 s), Claude Code `rate_limit_event` during turns or a tiny Haiku request when the user clicks Check. Gemini CLI and Cursor Agent expose nothing: status `unsupported`. Each turn's tokens go to `usage_log` (5 hour and 7 day sums).
