@@ -18,9 +18,10 @@ export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
           <h1 className="mt-6 text-center text-2xl font-light text-white">Qu'est-ce qu'on construit ?</h1>
           <p className="mt-1.5 text-center text-sm text-white/70">
             Nouveau thread dans <span className="font-medium text-white">{project.name}</span>
+            {draft.workspace === "worktree" && <span className="text-white/70">, sur une branche isolée</span>}
           </p>
           <div className="mt-8 w-full max-w-[680px]">
-            <Composer selection={draft} running={false} pickerOpen={pickerOpen} autoFocus />
+            <Composer selection={draft} mode={draft.mode} workspace={draft.workspace} running={false} pickerOpen={pickerOpen} autoFocus />
           </div>
         </>
       ) : (

@@ -2,9 +2,18 @@ import { useSyncExternalStore } from "react";
 import {
   applyMessageEvent,
   type DaemonEvent,
+  type DaemonInfo,
+  type ExecutionMode,
+  type GitStatus,
+  type McpServerInfo,
+  type McpToolInfo,
+  type McpTransportConfig,
   type Message,
   type Project,
   type ProviderInfo,
+  type RpcMethod,
+  type RpcParams,
+  type RpcResult,
   type Thread,
   type TurnUsage,
 } from "@yume/protocol";
@@ -14,6 +23,22 @@ import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../l
 export interface Selection {
   providerId: string;
   model: string | null;
+}
+
+export interface Draft extends Selection {
+  mode: ExecutionMode;
+  workspace: "root" | "worktree";
+}
+
+export type Theme = "day" | "dusk";
+
+export interface OutgoingAttachment {
+  name: string;
+  mime: string;
+  size: number;
+  dataBase64: string;
+  /** Aperçu local (images), révoqué après l'envoi. */
+  previewUrl?: string;
 }
 
 export interface AppState {
@@ -28,8 +53,20 @@ export interface AppState {
   turnErrors: Record<string, string | undefined>;
   activeProjectId: string | null;
   activeThreadId: string | null;
-  /** Provider/modèle choisis pour le prochain thread. */
-  draft: Selection;
+  /** Provider, modèle, mode et espace de travail du prochain thread. */
+  draft: Draft;
+  daemon: DaemonInfo | null;
+  /** Panneaux latéraux du thread (mémorisés entre les sessions). */
+  panels: { git: boolean; terminal: boolean };
+  git: Record<string, GitStatus | undefined>;
+  /** Fichier affiché dans le visualiseur de diff, par thread. */
+  diffPath: Record<string, string | undefined>;
+  mcpOpen: boolean;
+  mcpServers: McpServerInfo[];
+  mcpTools: Record<string, McpToolInfo[] | undefined>;
+  search: string;
+  showArchived: boolean;
+  theme: Theme;
 }
 
 const initial: AppState = {
@@ -44,8 +81,35 @@ const initial: AppState = {
   turnErrors: {},
   activeProjectId: null,
   activeThreadId: null,
-  draft: { providerId: "claude-code", model: "opus" },
+  draft: { providerId: "claude-code", model: "opus", mode: "auto-accept-edits", workspace: "root" },
+  daemon: null,
+  panels: readJson("yume.panels", { git: false, terminal: false }),
+  git: {},
+  diffPath: {},
+  mcpOpen: false,
+  mcpServers: [],
+  mcpTools: {},
+  search: "",
+  showArchived: false,
+  theme: readJson<Theme>("yume.theme", "day"),
 };
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // stockage indisponible : réglage non mémorisé
+  }
+}
 
 let state: AppState = initial;
 const listeners = new Set<() => void>();
@@ -74,6 +138,20 @@ function rpc() {
   return client;
 }
 
+/** RPC direct, pour les composants qui gèrent leur propre état (terminal, diff). */
+export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
+  return rpc().call(method, params, timeoutMs);
+}
+
+const eventListeners = new Set<(e: DaemonEvent) => void>();
+/** Abonnement brut aux événements du daemon (terminal). */
+export function onDaemonEvent(fn: (e: DaemonEvent) => void) {
+  eventListeners.add(fn);
+  return () => {
+    eventListeners.delete(fn);
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Connexion                                                           */
 /* ------------------------------------------------------------------ */
@@ -93,7 +171,7 @@ export function connectTo(target: ConnectionTarget, remember = false) {
   client?.close();
   subscribed.clear();
   client = new DaemonClient(target);
-  client.onStatus((connection) => set({ connection }));
+  client.onStatus((connection) => set(connection.state === "open" ? { connection, daemon: connection.daemon } : { connection }));
   client.onEvent(onEvent);
   client.onOpen(() => void loadAll());
   set({ target, boot: "ready" });
@@ -109,19 +187,20 @@ export function forgetConnection() {
 
 async function loadAll() {
   const c = rpc();
-  const [providers, projects, threads] = await Promise.all([
+  const [providers, projects, threads, mcpServers] = await Promise.all([
     c.call("providers.list", {}),
     c.call("projects.list", {}),
-    c.call("threads.list", {}),
+    c.call("threads.list", { includeArchived: true }),
+    c.call("mcp.list", {}),
   ]);
   const s = state;
   const ready = providers.find((p) => p.id === s.draft.providerId && p.availability.state === "ready")
     ? s.draft
-    : pickDefault(providers);
+    : { ...s.draft, ...pickDefault(providers) };
   const activeProjectId = s.activeProjectId && projects.some((p) => p.id === s.activeProjectId) ? s.activeProjectId : projects[0]?.id ?? null;
-  set({ providers, projects, threads, draft: ready, activeProjectId });
+  set({ providers, projects, threads, mcpServers, draft: ready, activeProjectId });
   subscribed.clear();
-  const active = state.activeThreadId ?? threads.find((t) => t.projectId === activeProjectId)?.id ?? null;
+  const active = state.activeThreadId ?? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt)?.id ?? null;
   if (active) await selectThread(active);
 }
 
@@ -135,6 +214,7 @@ function pickDefault(providers: ProviderInfo[]): Selection {
 /* ------------------------------------------------------------------ */
 
 function onEvent(e: DaemonEvent) {
+  for (const fn of eventListeners) fn(e);
   switch (e.type) {
     case "project.updated":
       set((s) => ({ projects: upsert(s.projects, e.project).sort((a, b) => b.updatedAt - a.updatedAt) }));
@@ -176,6 +256,12 @@ function onEvent(e: DaemonEvent) {
       });
       return;
     }
+    case "mcp.updated":
+      set((s) => ({ mcpServers: upsert(s.mcpServers, e.server) }));
+      return;
+    case "git.changed":
+      if (state.panels.git && e.threadId === state.activeThreadId) scheduleGitRefresh(e.threadId);
+      return;
     default:
       return;
   }
@@ -201,6 +287,7 @@ export async function selectThread(threadId: string) {
     subscribed.add(threadId);
     await c.call("threads.subscribe", { threadId });
   }
+  if (state.panels.git) void refreshGit(threadId);
   const messages = await c.call("threads.messages", { threadId });
   set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
 }
@@ -210,7 +297,7 @@ export function startNewThread(projectId?: string) {
 }
 
 export function selectProject(projectId: string) {
-  const first = state.threads.find((t) => t.projectId === projectId);
+  const first = state.threads.find((t) => t.projectId === projectId && !t.archivedAt);
   if (first) void selectThread(first.id);
   else set({ activeProjectId: projectId, activeThreadId: null });
 }
@@ -224,26 +311,52 @@ export async function createProject(name: string, path: string) {
 export async function setSelection(sel: Selection) {
   const threadId = state.activeThreadId;
   if (!threadId) {
-    set({ draft: sel });
+    set((s) => ({ draft: { ...s.draft, ...sel } }));
     return;
   }
   const thread = await rpc().call("threads.update", { threadId, providerId: sel.providerId, model: sel.model });
-  set((s) => ({ threads: upsert(s.threads, thread), draft: sel }));
+  set((s) => ({ threads: upsert(s.threads, thread), draft: { ...s.draft, ...sel } }));
 }
 
-export async function send(text: string) {
+export async function setMode(mode: ExecutionMode) {
+  const threadId = state.activeThreadId;
+  set((s) => ({ draft: { ...s.draft, mode } }));
+  if (!threadId) return;
+  const thread = await rpc().call("threads.update", { threadId, mode });
+  set((s) => ({ threads: upsert(s.threads, thread) }));
+}
+
+export function setWorkspace(workspace: Draft["workspace"]) {
+  set((s) => ({ draft: { ...s.draft, workspace } }));
+}
+
+export async function send(text: string, attachments: OutgoingAttachment[] = []) {
   const c = rpc();
   let threadId = state.activeThreadId;
   if (!threadId) {
     const projectId = state.activeProjectId;
     if (!projectId) throw new Error("Choisis d'abord un projet");
-    const thread = await c.call("threads.create", { projectId, providerId: state.draft.providerId, model: state.draft.model });
+    const { providerId, model, mode, workspace } = state.draft;
+    const thread = await c.call(
+      "threads.create",
+      { projectId, providerId, model, mode, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
+      120_000,
+    );
     set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, activeThreadId: thread.id }));
     subscribed.add(thread.id);
     await c.call("threads.subscribe", { threadId: thread.id });
     threadId = thread.id;
   }
-  await c.call("threads.send", { threadId, text });
+  await c.call(
+    "threads.send",
+    { threadId, text, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
+    120_000,
+  );
+}
+
+function titleFrom(text: string) {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line || undefined;
 }
 
 export async function interrupt() {
@@ -251,6 +364,107 @@ export async function interrupt() {
   if (threadId) await rpc().call("threads.interrupt", { threadId });
 }
 
+export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny") {
+  await rpc().call("approvals.respond", { threadId, requestId, decision });
+}
+
+export async function renameThread(threadId: string, title: string) {
+  const thread = await rpc().call("threads.update", { threadId, title });
+  set((s) => ({ threads: upsert(s.threads, thread) }));
+}
+
+export async function settleThread(threadId: string, removeWorktree: boolean) {
+  const thread = await rpc().call("threads.settle", { threadId, removeWorktree }, 60_000);
+  set((s) => ({ threads: upsert(s.threads, thread) }));
+}
+
+export async function reopenThread(threadId: string) {
+  const thread = await rpc().call("threads.update", { threadId, archived: false });
+  set((s) => ({ threads: upsert(s.threads, thread) }));
+}
+
+export async function deleteThread(threadId: string) {
+  await rpc().call("threads.delete", { threadId });
+}
+
 export async function refreshProviders() {
   set({ providers: await rpc().call("providers.list", {}) });
+}
+
+/* Recherche, panneaux, thème */
+
+export function setSearch(search: string) {
+  set({ search });
+}
+
+export function toggleArchived() {
+  set((s) => ({ showArchived: !s.showArchived }));
+}
+
+export function togglePanel(panel: keyof AppState["panels"], open?: boolean) {
+  const panels = { ...state.panels, [panel]: open ?? !state.panels[panel] };
+  writeJson("yume.panels", panels);
+  set({ panels });
+  if (panel === "git" && panels.git && state.activeThreadId) void refreshGit(state.activeThreadId);
+}
+
+export function setTheme(theme: Theme) {
+  writeJson("yume.theme", theme);
+  set({ theme });
+}
+
+/* Git */
+
+let gitTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleGitRefresh(threadId: string) {
+  if (gitTimer) clearTimeout(gitTimer);
+  gitTimer = setTimeout(() => void refreshGit(threadId), 250);
+}
+
+export async function refreshGit(threadId: string) {
+  try {
+    const status = await rpc().call("git.status", { threadId });
+    set((s) => ({ git: { ...s.git, [threadId]: status } }));
+  } catch {
+    // thread supprimé ou daemon déconnecté : on garde le dernier statut connu
+  }
+}
+
+export function showDiff(threadId: string, path: string | undefined) {
+  set((s) => ({ diffPath: { ...s.diffPath, [threadId]: path } }));
+}
+
+/* MCP */
+
+export function openMcp(open = true) {
+  set({ mcpOpen: open });
+  if (open) void rpc().call("mcp.list", {}).then((mcpServers) => set({ mcpServers }));
+}
+
+export async function addMcpServer(name: string, transport: McpTransportConfig) {
+  const server = await rpc().call("mcp.add", { name, transport, enabled: true });
+  set((s) => ({ mcpServers: upsert(s.mcpServers, server) }));
+  return server;
+}
+
+export async function updateMcpServer(serverId: string, patch: { enabled?: boolean; name?: string }) {
+  const server = await rpc().call("mcp.update", { serverId, ...patch });
+  set((s) => ({ mcpServers: upsert(s.mcpServers, server) }));
+}
+
+export async function removeMcpServer(serverId: string) {
+  await rpc().call("mcp.remove", { serverId });
+  set((s) => ({ mcpServers: s.mcpServers.filter((x) => x.id !== serverId) }));
+}
+
+export async function testMcpServer(serverId: string) {
+  const server = await rpc().call("mcp.connect", { serverId }, 60_000);
+  set((s) => ({ mcpServers: upsert(s.mcpServers, server) }));
+  if (server.state.status === "connected") await loadMcpTools(serverId);
+  return server;
+}
+
+export async function loadMcpTools(serverId: string) {
+  const tools = await rpc().call("mcp.tools", { serverId });
+  set((s) => ({ mcpTools: { ...s.mcpTools, [serverId]: tools } }));
 }
