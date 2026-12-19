@@ -42,7 +42,8 @@ export function ModelPicker({
   defaultOpen?: boolean;
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
-  /** During a turn (the choice is locked): the model's name leaves room sooner for Steer and Stop. */
+  /** During a turn (the choice is locked and the thread header names it): the model's name leaves room
+   *  sooner for Steer, Queue and Stop, and the whole chip gives way on a narrow composer. */
   compact?: boolean;
 }) {
   const t = useT();
@@ -71,6 +72,7 @@ export function ModelPicker({
         className={cx(
           "yume-press flex h-8 min-w-0 items-center gap-1.5 rounded-chip pr-1.5 pl-2.5 text-sm whitespace-nowrap transition-colors disabled:opacity-60",
           open ? "bg-cloud-line" : "bg-cloud-line/55 hover:bg-cloud-line",
+          compact && "@max-md/composer:hidden",
         )}
       >
         {/* The agent's name never wraps; on a narrow composer the model gives way first. */}

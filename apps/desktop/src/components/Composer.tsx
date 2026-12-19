@@ -5,7 +5,7 @@ import { getT, useT } from "../i18n/index.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { interrupt, selectedModel, send, setEffort, setMode, setSelection, useApp, type OutgoingAttachment, type Selection } from "../state/store.ts";
 import { EffortPicker } from "./EffortPicker.tsx";
-import { IconClose, IconFile, IconPaperclip, IconSend, IconStop } from "./icons.tsx";
+import { IconClose, IconFile, IconPaperclip, IconSend, IconSteer, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 
@@ -213,8 +213,9 @@ export function Composer({
         className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
       />
       {error && <p className="px-4 pb-2 text-xs text-ember">{error}</p>}
-      {/* One line from about 320 px up. Only during a turn, with Steer, Queue and Stop all shown,
-          the send group may drop to a second line on a narrow composer rather than squeeze. */}
+      {/* One line from 320 px up, in every language. During a turn the toolbar is compact: the agent
+          chip (locked, and named in the thread header) gives way below 448 px, Steer is an icon below
+          576 px and the effort label waits for 672 px. Wrapping stays a last resort. */}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-2.5 pb-2.5">
         <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void addFiles(e.target.files), (e.target.value = ""))} />
         <button
@@ -243,6 +244,7 @@ export function Composer({
             onChange={(e) => void setEffort(e)}
             disabled={!connected}
             prefer={prefer}
+            compact={running}
           />
           <ModeSelect value={mode} onChange={(m) => void setMode(m)} disabled={!connected} prefer={prefer} />
         </div>
@@ -252,10 +254,12 @@ export function Composer({
               <button
                 type="button"
                 onClick={() => void submit("steer")}
-                className="h-8 shrink-0 rounded-chip px-2.5 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
+                className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink @xl/composer:px-2.5"
+                aria-label={t.composer.steer}
                 title={`${t.composer.steer} (Ctrl+Enter)`}
               >
-                {t.composer.steer}
+                <IconSteer width={16} height={16} className="shrink-0 @xl/composer:hidden" />
+                <span className="hidden @xl/composer:inline">{t.composer.steer}</span>
               </button>
               <button
                 type="button"

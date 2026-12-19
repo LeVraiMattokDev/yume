@@ -40,6 +40,14 @@ export const IconStop = (p: P) => (
   </Icon>
 );
 
+/** Steer the running turn: a path that bends toward a new direction. */
+export const IconSteer = (p: P) => (
+  <Icon {...p}>
+    <path d="M6 15.25v-4a3.5 3.5 0 0 1 3.5-3.5h5.25" />
+    <path d="m11.75 4.5 3.25 3.25L11.75 11" />
+  </Icon>
+);
+
 export const IconPlus = (p: P) => (
   <Icon {...p}>
     <path d="M10 5v10M5 10h10" />

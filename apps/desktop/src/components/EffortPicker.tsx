@@ -25,12 +25,15 @@ export function EffortPicker({
   onChange,
   disabled,
   prefer = "up",
+  compact = false,
 }: {
   value: string | null;
   efforts: string[] | undefined;
   onChange: (effort: string | null) => void;
   disabled?: boolean;
   prefer?: "up" | "down";
+  /** During a turn: the label waits for more room, Steer, Queue and Stop come first. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -56,7 +59,7 @@ export function EffortPicker({
       >
         <IconEffort level={effortBars(current)} width={16} height={16} className="shrink-0" />
         {/* Shown once the composer is wide enough (its container query), after the mode's label. */}
-        <span className="hidden @xl/composer:inline">{label}</span>
+        <span className={compact ? "hidden @2xl/composer:inline" : "hidden @xl/composer:inline"}>{label}</span>
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={232} prefer={prefer} label={t.effort.label}>
         <div className="p-1.5" role="listbox" aria-label={t.effort.label}>
