@@ -3,7 +3,21 @@ import { cx } from "@yume/ui";
 import type { ExecutionMode } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { formatBytes } from "../lib/paths.ts";
-import { interrupt, isNoProject, send, setMode, setSelection, setWorkspace, useApp, type Draft, type OutgoingAttachment, type Selection } from "../state/store.ts";
+import {
+  interrupt,
+  isNoProject,
+  selectedModel,
+  send,
+  setEffort,
+  setMode,
+  setSelection,
+  setWorkspace,
+  useApp,
+  type Draft,
+  type OutgoingAttachment,
+  type Selection,
+} from "../state/store.ts";
+import { EffortPicker } from "./EffortPicker.tsx";
 import { IconBranch, IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -34,6 +48,7 @@ function readFile(file: File): Promise<OutgoingAttachment> {
 export function Composer({
   selection,
   mode,
+  effort,
   running,
   placeholder,
   pickerOpen,
@@ -42,6 +57,8 @@ export function Composer({
 }: {
   selection: Selection;
   mode: ExecutionMode;
+  /** Reasoning effort; null: the agent's own setting. */
+  effort: string | null;
   running: boolean;
   placeholder?: string;
   pickerOpen?: boolean;
@@ -222,6 +239,13 @@ export function Composer({
           onChange={(sel) => void setSelection(sel)}
           disabled={running || !connected}
           defaultOpen={pickerOpen}
+          prefer={workspace ? "down" : "up"}
+        />
+        <EffortPicker
+          value={effort}
+          efforts={selectedModel(providers, selection)?.efforts}
+          onChange={(e) => void setEffort(e)}
+          disabled={!connected}
           prefer={workspace ? "down" : "up"}
         />
         <ModeSelect value={mode} onChange={(m) => void setMode(m)} disabled={!connected} prefer={workspace ? "down" : "up"} />

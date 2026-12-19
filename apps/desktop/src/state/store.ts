@@ -12,6 +12,7 @@ import {
   type McpToolInfo,
   type McpTransportConfig,
   type Message,
+  type ModelOption,
   type Project,
   type ProviderInfo,
   type ProviderUsage,
@@ -33,6 +34,8 @@ export interface Selection {
 
 export interface Draft extends Selection {
   mode: ExecutionMode;
+  /** Reasoning effort; null: the agent's own setting. */
+  effort: string | null;
   workspace: "root" | "worktree";
 }
 
@@ -106,7 +109,7 @@ const initial: AppState = {
   turnErrors: {},
   activeProjectId: null,
   activeThreadId: null,
-  draft: { providerId: "claude-code", model: "opus", mode: "auto-accept-edits", workspace: "root" },
+  draft: { providerId: "claude-code", model: "opus", mode: "auto-accept-edits", effort: null, workspace: "root" },
   daemon: null,
   panels: readJson("yume.panels", { git: false, terminal: false }),
   git: {},
@@ -236,7 +239,15 @@ async function loadAll() {
   ]);
   const s = state;
   const usable = (id: string) => providers.some((p) => p.id === id && p.availability.state === "ready" && p.enabled !== false);
-  const draft = draftTouched && usable(s.draft.providerId) ? s.draft : { ...s.draft, ...pickDefault(providers, settings), mode: draftTouched ? s.draft.mode : settings?.defaultMode ?? s.draft.mode };
+  const draft =
+    draftTouched && usable(s.draft.providerId)
+      ? s.draft
+      : {
+          ...s.draft,
+          ...pickDefault(providers, settings),
+          mode: draftTouched ? s.draft.mode : settings?.defaultMode ?? s.draft.mode,
+          effort: draftTouched ? s.draft.effort : settings?.defaultEffort ?? null,
+        };
   const known = (id: string | null) => id === NO_PROJECT || projects.some((p) => p.id === id);
   const activeProjectId = s.activeProjectId && known(s.activeProjectId) ? s.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
   set({ providers, projects, threads, mcpServers, settings, draft, activeProjectId });
@@ -405,6 +416,25 @@ export async function setMode(mode: ExecutionMode) {
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
+export async function setEffort(effort: string | null) {
+  const threadId = state.activeThreadId;
+  set((s) => ({ draft: { ...s.draft, effort } }));
+  if (!threadId) {
+    draftTouched = true;
+    return;
+  }
+  const thread = await rpc().call("threads.update", { threadId, effort });
+  set((s) => ({ threads: upsert(s.threads, thread) }));
+}
+
+/** Model entry of a selection (the default one when none is set), as the daemon resolves it. */
+export function selectedModel(providers: ProviderInfo[], sel: Selection): ModelOption | undefined {
+  const p = providers.find((x) => x.id === sel.providerId);
+  if (!p) return undefined;
+  if (sel.model) return p.models.find((m) => m.id === sel.model) ?? p.models.find((m) => m.resolved === sel.model);
+  return p.models.find((m) => m.id === "") ?? p.models.find((m) => m.id === p.defaultModel);
+}
+
 export function setWorkspace(workspace: Draft["workspace"]) {
   set((s) => ({ draft: { ...s.draft, workspace } }));
 }
@@ -420,11 +450,11 @@ export async function send(text: string, attachments: OutgoingAttachment[] = [],
     const scratch = isNoProject();
     const projectId = scratch ? undefined : state.activeProjectId;
     if (!scratch && !projectId) throw new Error(getT().project.pickFirst);
-    const { providerId, model, mode } = state.draft;
+    const { providerId, model, mode, effort } = state.draft;
     const workspace = scratch ? "root" : state.draft.workspace;
     const thread = await c.call(
       "threads.create",
-      { projectId: projectId ?? undefined, providerId, model, mode, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
+      { projectId: projectId ?? undefined, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
       120_000,
     );
     set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, activeThreadId: thread.id }));
@@ -586,6 +616,7 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
   const settings = await rpc().call("settings.update", patch);
   set({ settings });
   if (patch.defaultMode !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, mode: settings.defaultMode } }));
+  if (patch.defaultEffort !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, effort: settings.defaultEffort } }));
   if (patch.defaultProviderId !== undefined || patch.enabledProviders !== undefined) {
     await refreshProviders();
     if (!draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled !== false)) {

@@ -132,6 +132,23 @@ export const es: Messages = {
     "auto-accept-edits": { label: "Edición auto", hint: "Edita libremente" },
     "full-access": { label: "Acceso total", hint: "Nunca pregunta" },
   },
+  effort: {
+    label: "Esfuerzo",
+    title: (level) => `Esfuerzo de razonamiento: ${level}`,
+    auto: "Auto",
+    autoHint: "Ajuste del agente",
+    /** Known levels; others show as the agent names them. */
+    levels: {
+      minimal: "Mínimo",
+      low: "Bajo",
+      medium: "Medio",
+      high: "Alto",
+      xhigh: "Muy alto",
+      max: "Máximo",
+      ultra: "Ultra",
+      persistent: "Persistente",
+    },
+  },
   mcp: {
     title: "Servidores MCP",
     servers: "Servidores",
@@ -247,6 +264,8 @@ export const es: Messages = {
     defaultAgent: "Agente por defecto",
     auto: "Auto",
     defaultMode: "Modo por defecto",
+    defaultEffort: "Esfuerzo por defecto",
+    defaultEffortHint: "Nivel más cercano según el modelo",
     noProject: "Sin proyecto",
     folder: "Carpeta",
     home: "Carpeta personal",
@@ -284,7 +303,7 @@ export const es: Messages = {
     ok: "Entendido",
     notes: {
       "0.2.1": {
-        added: ["Iconos dibujados para Yume", "Animaciones fluidas", "Detalles de conexión en la etiqueta del daemon", "Cielo ahora es Tema"],
+        added: ["Esfuerzo de razonamiento por hilo", "Iconos dibujados para Yume", "Animaciones fluidas", "Detalles de conexión en la etiqueta del daemon", "Cielo ahora es Tema"],
         fixed: [
           "Agentes detectados en Windows",
           "Gestionar agentes abre los ajustes",

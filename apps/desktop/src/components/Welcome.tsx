@@ -20,7 +20,7 @@ export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
       <h1 className="mt-6 text-center text-2xl font-light text-white">{t.welcome.prompt}</h1>
       <TargetPicker />
       <div className="mt-7 w-full max-w-[680px]">
-        <Composer selection={draft} mode={draft.mode} workspace={draft.workspace} running={false} pickerOpen={pickerOpen} autoFocus />
+        <Composer selection={draft} mode={draft.mode} effort={draft.effort} workspace={draft.workspace} running={false} pickerOpen={pickerOpen} autoFocus />
       </div>
     </section>
   );
