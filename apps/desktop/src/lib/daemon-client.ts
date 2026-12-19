@@ -1,0 +1,155 @@
+import {
+  CloseCodes,
+  PROTOCOL_VERSION,
+  type DaemonEvent,
+  type DaemonInfo,
+  type RpcMethod,
+  type RpcParams,
+  type RpcResult,
+  type ServerFrame,
+} from "@yume/protocol";
+
+export type ConnectionStatus =
+  | { state: "idle" }
+  | { state: "connecting"; attempt: number }
+  | { state: "open"; daemon: DaemonInfo }
+  | { state: "closed"; reason: string; retryInMs: number | null };
+
+export interface ConnectionTarget {
+  url: string;
+  token: string;
+}
+
+type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
+
+/**
+ * Client WebSocket du daemon : authentification, RPC typé, événements, reconnexion avec backoff.
+ * Identique en local (Tauri / navigateur) et en distant (VPS derrière wss://).
+ */
+export class DaemonClient {
+  private ws: WebSocket | null = null;
+  private seq = 0;
+  private pending = new Map<number, Pending>();
+  private attempt = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = false;
+  private eventListeners = new Set<(e: DaemonEvent) => void>();
+  private statusListeners = new Set<(s: ConnectionStatus) => void>();
+  private openListeners = new Set<() => void>();
+  status: ConnectionStatus = { state: "idle" };
+
+  constructor(private target: ConnectionTarget) {}
+
+  connect() {
+    this.stopped = false;
+    this.open();
+  }
+
+  close() {
+    this.stopped = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.ws?.close();
+  }
+
+  onEvent(fn: (e: DaemonEvent) => void) {
+    this.eventListeners.add(fn);
+    return () => this.eventListeners.delete(fn);
+  }
+
+  onStatus(fn: (s: ConnectionStatus) => void) {
+    this.statusListeners.add(fn);
+    return () => this.statusListeners.delete(fn);
+  }
+
+  /** Appelé à chaque (re)connexion authentifiée : l'app y recharge son état. */
+  onOpen(fn: () => void) {
+    this.openListeners.add(fn);
+    return () => this.openListeners.delete(fn);
+  }
+
+  call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResult<M>> {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN || this.status.state !== "open") {
+      return Promise.reject(new Error("Daemon non connecté"));
+    }
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Délai dépassé : ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
+      ws.send(JSON.stringify({ t: "req", id, method, params }));
+    });
+  }
+
+  private setStatus(s: ConnectionStatus) {
+    this.status = s;
+    for (const fn of this.statusListeners) fn(s);
+  }
+
+  private open() {
+    this.attempt++;
+    this.setStatus({ state: "connecting", attempt: this.attempt });
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.target.url);
+    } catch (err) {
+      this.scheduleRetry(String(err));
+      return;
+    }
+    this.ws = ws;
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ t: "auth", token: this.target.token, client: "yume-desktop", protocol: PROTOCOL_VERSION }));
+    };
+    ws.onmessage = (msg) => {
+      let frame: ServerFrame;
+      try {
+        frame = JSON.parse(String(msg.data)) as ServerFrame;
+      } catch {
+        return;
+      }
+      if (frame.t === "hello") {
+        this.attempt = 0;
+        this.setStatus({ state: "open", daemon: frame.daemon });
+        for (const fn of this.openListeners) fn();
+      } else if (frame.t === "res") {
+        const p = this.pending.get(frame.id);
+        if (!p) return;
+        this.pending.delete(frame.id);
+        clearTimeout(p.timer);
+        if (frame.ok) p.resolve(frame.result);
+        else p.reject(new Error(frame.error?.message ?? "Erreur du daemon"));
+      } else if (frame.t === "evt") {
+        for (const fn of this.eventListeners) fn(frame.event);
+      }
+    };
+    ws.onclose = (ev) => {
+      for (const p of this.pending.values()) {
+        clearTimeout(p.timer);
+        p.reject(new Error("Connexion fermée"));
+      }
+      this.pending.clear();
+      if (this.stopped) {
+        this.setStatus({ state: "closed", reason: "Déconnecté", retryInMs: null });
+        return;
+      }
+      if (ev.code === CloseCodes.unauthorized) {
+        this.setStatus({ state: "closed", reason: "Jeton refusé par le daemon", retryInMs: null });
+        return;
+      }
+      if (ev.code === CloseCodes.protocolMismatch) {
+        this.setStatus({ state: "closed", reason: "Version du daemon incompatible", retryInMs: null });
+        return;
+      }
+      this.scheduleRetry("Daemon injoignable");
+    };
+  }
+
+  private scheduleRetry(reason: string) {
+    const delay = Math.min(10_000, 500 * 2 ** Math.min(this.attempt, 5));
+    this.setStatus({ state: "closed", reason, retryInMs: delay });
+    this.retryTimer = setTimeout(() => this.open(), delay);
+  }
+}

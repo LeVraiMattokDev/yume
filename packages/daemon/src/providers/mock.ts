@@ -22,7 +22,7 @@ export class MockProvider implements ProviderAdapter {
   }
 
   async runTurn(ctx: TurnContext): Promise<void> {
-    const speed = ctx.model === "nuage" ? 6 : 14;
+    const speed = ctx.model === "nuage" ? 12 : 34;
     const wait = (ms: number) =>
       new Promise<void>((resolve, reject) => {
         const t = setTimeout(resolve, ms);
