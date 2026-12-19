@@ -145,6 +145,29 @@ describe("token reports", () => {
     report({ inputTokens: 7500, cachedInputTokens: 1700, outputTokens: 150 }, { inputTokens: 1500, cachedInputTokens: 900, outputTokens: 30 });
     expect(m.usage).toEqual({ inputTokens: 800, outputTokens: 50, cacheReadTokens: 1700 });
   });
+
+  it("counts only the tokens of its own turn", () => {
+    const m = new CodexItemMapper("/tmp", () => {});
+    const report = (turnId: string | undefined, total: object, last: object) =>
+      m.notification("thread/tokenUsage/updated", { threadId: "th", ...(turnId ? { turnId } : {}), tokenUsage: { total, last } });
+    // A late report of the previous turn arrives before turn/start answers: 900 tokens that are not ours.
+    report("turn-1", { inputTokens: 5000, outputTokens: 0 }, { inputTokens: 900, outputTokens: 0 });
+    // This turn's first report, also before the answer.
+    report("turn-2", { inputTokens: 5500, outputTokens: 0 }, { inputTokens: 500, outputTokens: 0 });
+    m.setTurn("turn-2");
+    report("turn-2", { inputTokens: 6000, outputTokens: 0 }, { inputTokens: 500, outputTokens: 0 });
+    // Another late one of the previous turn, after: dropped too.
+    report("turn-1", { inputTokens: 5900, outputTokens: 0 }, { inputTokens: 900, outputTokens: 0 });
+    expect(m.usage).toEqual({ inputTokens: 1000, outputTokens: 0 });
+  });
+
+  it("counts every report when Codex names no turn", () => {
+    const m = new CodexItemMapper("/tmp", () => {});
+    m.setTurn(null);
+    m.notification("thread/tokenUsage/updated", { turnId: "turn-x", tokenUsage: { last: { inputTokens: 10, outputTokens: 1 } } });
+    m.notification("thread/tokenUsage/updated", { tokenUsage: { last: { inputTokens: 5, outputTokens: 1 } } });
+    expect(m.usage).toEqual({ inputTokens: 15, outputTokens: 2 });
+  });
 });
 
 describe("usage per model", () => {
