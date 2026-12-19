@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { effectiveEffort } from "@yume/protocol";
 import type { DaemonEvent, Message, MessagePart, ModelOption, PendingApproval, ProviderQuota, QueuedMessage, SendDelivery, SendResult, Thread, TurnUsage } from "@yume/protocol";
+import { RpcError } from "./errors.ts";
+import { ProjectGate } from "./project-gate.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { newId, type Store } from "./store.ts";
@@ -15,14 +17,7 @@ export class EventBus extends EventEmitter<{ event: [DaemonEvent] }> {
   }
 }
 
-export class RpcError extends Error {
-  constructor(
-    readonly code: "bad_request" | "not_found" | "conflict" | "provider_error",
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { RpcError };
 
 export interface AttachmentInput {
   name: string;
@@ -72,6 +67,8 @@ export class TurnRunner {
   private readonly queues = new Map<string, QueueEntry[]>();
   /** Threads whose next queued message is about to be sent (between two turns). */
   private readonly draining = new Set<string>();
+  /** No new turn on a project being removed; the thread service shares it for creations and removals. */
+  readonly gate = new ProjectGate();
 
   constructor(
     private readonly store: Store,
@@ -146,11 +143,12 @@ export class TurnRunner {
    * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
    */
   submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now"): SendResult {
+    const thread = this.store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
     if (!turn) return { status: "started", ...this.send(threadId, text, attachments) };
     if (delivery === "now") throw new RpcError("conflict", "A turn is already running on this thread");
-    const thread = this.store.getThread(threadId);
-    if (!thread) throw new RpcError("not_found", "Thread not found");
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const entry: QueueEntry = {
@@ -242,6 +240,7 @@ export class TurnRunner {
   send(threadId: string, text: string, attachments: AttachmentInput[] = []): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
+    this.gate.assertOpen(thread.projectId);
     if (this.running.has(threadId)) throw new RpcError("conflict", "A turn is already running on this thread");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const project = this.store.getProject(thread.projectId);
@@ -402,7 +401,9 @@ export class TurnRunner {
           this.draining.add(threadId);
           setImmediate(() => this.drain(threadId));
         }
-      });
+      })
+      // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
+      .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
 
     return { turnId, messageId: assistant.id };
   }

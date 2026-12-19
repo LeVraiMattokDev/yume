@@ -56,13 +56,13 @@ export function Segmented<T extends string>({
       ref={track}
       role="radiogroup"
       aria-label={label}
-      className={cx("relative inline-flex shrink-0 items-center rounded-[var(--radius-chip)] bg-cloud-line/70 p-[3px]", className)}
+      className={cx("relative inline-flex shrink-0 items-center rounded-chip bg-cloud-line/70 p-[3px]", className)}
     >
       {thumb && (
         <span
           aria-hidden
           className={cx(
-            "absolute top-[3px] bottom-[3px] left-0 rounded-[5px] bg-cloud-warm shadow-[0_0_0_1px_rgb(13_31_71/0.07),0_0_6px_rgb(13_31_71/0.08)]",
+            "absolute top-[3px] bottom-[3px] left-0 rounded-[calc(var(--radius-chip)-3px)] bg-cloud-warm shadow-[0_0_0_1px_rgb(13_31_71/0.07),0_0_6px_rgb(13_31_71/0.08)]",
             animated && "yume-thumb",
           )}
           style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
@@ -83,7 +83,7 @@ export function Segmented<T extends string>({
             title={o.title}
             onClick={() => onChange(o.id)}
             className={cx(
-              "relative z-10 inline-flex items-center justify-center gap-1.5 rounded-[5px] px-2.5 text-xs leading-none font-medium whitespace-nowrap",
+              "relative z-10 inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius-chip)-3px)] px-2.5 text-xs leading-none font-medium whitespace-nowrap",
               height,
               active ? "text-ink" : "text-ink-mute hover:text-ink",
             )}

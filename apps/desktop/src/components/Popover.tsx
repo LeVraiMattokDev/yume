@@ -103,7 +103,7 @@ export function Popover({
         } as React.CSSProperties
       }
       className={cx(
-        "yume-pop fixed z-50 flex flex-col overflow-hidden rounded-[var(--radius-bubble)] bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade",
+        "yume-pop fixed z-50 flex flex-col overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade",
         className,
       )}
     >

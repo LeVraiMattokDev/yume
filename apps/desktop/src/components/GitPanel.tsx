@@ -60,7 +60,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
   return (
     <aside
-      className="flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--radius-panel)] bg-cloud shadow-[var(--shadow-ink-lg)]"
+      className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]"
       aria-label={t.thread.gitChanges}
     >
       <header className="border-b border-cloud-line px-5 pt-4 pb-3">
@@ -74,7 +74,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <button
             type="button"
             onClick={() => void refreshGit(thread.id)}
-            className="ml-auto rounded-md p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+            className="ml-auto rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
             aria-label={t.common.refresh}
             title={t.common.refresh}
           >
@@ -83,7 +83,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <button
             type="button"
             onClick={() => togglePanel("git", false)}
-            className="rounded-md p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+            className="rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
             aria-label={t.git.closePanel}
             title={`${t.common.close} (Ctrl+Shift+G)`}
           >
@@ -124,12 +124,12 @@ export function GitPanel({ thread }: { thread: Thread }) {
                     onClick={() => showDiff(thread.id, f.path)}
                     aria-current={active ? "true" : undefined}
                     className={cx(
-                      "flex w-full items-center gap-2.5 rounded-[var(--radius-chip)] px-2 py-1.5 text-left text-[0.8rem]",
+                      "flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-[0.8rem]",
                       active ? "bg-cloud-line" : "hover:bg-cloud-line/60",
                     )}
                     title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
                   >
-                    <span className={cx("grid size-5 shrink-0 place-items-center rounded-md font-mono text-2xs font-semibold", meta.className)} aria-label={t.git.status[f.status]}>
+                    <span className={cx("grid size-5 shrink-0 place-items-center rounded-icon font-mono text-2xs font-semibold", meta.className)} aria-label={t.git.status[f.status]}>
                       {meta.letter}
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono">

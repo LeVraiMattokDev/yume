@@ -170,7 +170,7 @@ export function Composer({
     <div
       {...dragProps}
       className={cx(
-        "relative rounded-[var(--radius-bubble)] bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/45",
+        "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/45",
         dragging ? "ring-2 ring-sky" : "ring-cloud-shade/70",
       )}
     >
@@ -182,11 +182,11 @@ export function Composer({
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t.composer.attachments}>
           {files.map((f, i) => (
-            <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-[var(--radius-chip)] bg-cloud-line/80 py-1 pr-7 pl-1 text-xs text-ink">
+            <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-7 pl-1 text-xs text-ink">
               {f.previewUrl ? (
-                <img src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-md object-cover" />
+                <img src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-chip object-cover" />
               ) : (
-                <span className="grid size-8 shrink-0 place-items-center rounded-md bg-cloud-warm text-ink-soft">
+                <span className="grid size-8 shrink-0 place-items-center rounded-chip bg-cloud-warm text-ink-soft">
                   <IconFile width={16} height={16} />
                 </span>
               )}
@@ -200,7 +200,7 @@ export function Composer({
                   if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
                   setFiles((prev) => prev.filter((_, j) => j !== i));
                 }}
-                className="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-0.5 text-ink-mute hover:bg-cloud-shade hover:text-ink"
+                className="absolute top-1/2 right-1 -translate-y-1/2 rounded-icon p-0.5 text-ink-mute hover:bg-cloud-shade hover:text-ink"
                 aria-label={t.composer.removeFile(f.name)}
               >
                 <IconClose width={14} height={14} />
@@ -227,7 +227,7 @@ export function Composer({
         <button
           type="button"
           onClick={() => picker.current?.click()}
-          className="yume-press grid size-8 shrink-0 place-items-center rounded-[var(--radius-chip)] text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+          className="yume-press grid size-8 shrink-0 place-items-center rounded-chip text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           aria-label={t.composer.attachFiles}
           title={t.composer.attach}
         >
@@ -256,7 +256,7 @@ export function Composer({
             <button
               type="button"
               onClick={() => void submit("steer")}
-              className="h-8 shrink-0 rounded-[var(--radius-chip)] px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
+              className="h-8 shrink-0 rounded-chip px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
               title={`${t.composer.steer} (Ctrl+Enter)`}
             >
               {t.composer.steer}

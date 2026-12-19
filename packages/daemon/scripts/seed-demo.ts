@@ -2,7 +2,7 @@
  * Fills a running daemon with demo data ("Dream" provider, no quota).
  *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
  * Creates: a thread isolated in a worktree (with changes), root threads,
- * a pending approval, a sub-thread, a settled thread and MCP servers.
+ * a pending approval, sub-agents (done, failed, working), a settled thread and MCP servers.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -65,8 +65,13 @@ const root = await thread({ projectId: yume.id, providerId: "mock", model: "moon
 await turn(root.id, "Add a night mode to the design system");
 await turn(root.id, "What about code blocks?");
 
+// Sub-agents of that thread: one done, one failed, one still working (waiting on an approval).
 const child = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", parentThreadId: root.id, title: "Dusk contrast" });
 await turn(child.id, "Check the dusk theme contrast");
+const failed = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", parentThreadId: root.id, title: "Icon stroke audit" });
+await turn(failed.id, "Audit the icon stroke widths");
+const working = await thread({ projectId: yume.id, providerId: "mock", model: "moon", mode: "approval-required", parentThreadId: root.id, title: "Night tokens" });
+await turn(working.id, "Write the night color tokens", false);
 
 const reconnect = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "WebSocket reconnect after sleep" });
 await turn(reconnect.id, "Reconnect the WebSocket after the machine sleeps");
@@ -104,6 +109,8 @@ await turn(loose.id, "Rename the photos in ~/Pictures/2026 by date");
   const now = Date.now();
   const h = 3_600_000;
   const quota = (groups: unknown, plan: string | null) => JSON.stringify({ groups, plan, checkedAt: now });
+  // The demo provider never fails: mark the audit sub-agent as failed for the sidebar and its parent.
+  db.prepare("UPDATE threads SET status = 'error' WHERE id = ?").run(failed.id);
   const put = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   put.run(
     "quota.claude-code",

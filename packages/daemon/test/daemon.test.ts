@@ -5,13 +5,15 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
+import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { McpManager } from "../src/mcp/manager.ts";
-import { createRegistry } from "../src/providers/registry.ts";
+import { createRegistry, type ProviderRegistry } from "../src/providers/registry.ts";
 import { runProcess } from "../src/providers/process.ts";
+import type { ProviderAdapter } from "../src/providers/types.ts";
 import { startServer } from "../src/server.ts";
 import { Store } from "../src/store.ts";
 import { TerminalManager } from "../src/terminal.ts";
@@ -26,15 +28,19 @@ let dir: string;
 let url: string;
 let mcpUrl: string;
 let repo: string;
+let registry: ProviderRegistry;
+let database: ReturnType<typeof openDb>["db"];
 const TOKEN = "t".repeat(43);
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "yume-test-"));
   const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
   const { db } = openDb(config.dbPath);
+  database = db;
   store = new Store(db);
   const bus = new EventBus();
   const providers = createRegistry({ processMode: "pipe", enableMock: true });
+  registry = providers;
   const settings = new SettingsService(store);
   providers.useSettings(settings);
   settings.listen({
@@ -83,10 +89,41 @@ beforeAll(async () => {
   g("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
 });
 
+/** Agent that takes a while to stop once interrupted, like a CLI shutting down: keeps a project removal waiting. */
+const slowStop: ProviderAdapter = {
+  descriptor: {
+    id: "slow-stop",
+    label: "Slow stop (test)",
+    command: null,
+    models: [{ id: "slow", label: "Slow" }],
+    defaultModel: "slow",
+    capabilities: { resume: false, mcp: false, interactiveApproval: false, images: false },
+  },
+  detect: async () => ({ state: "ready", version: "test" }),
+  runTurn: (ctx) =>
+    new Promise<void>((resolve) => {
+      ctx.emit({ type: "session", sessionId: `slow-${ctx.threadId}` });
+      ctx.signal.addEventListener("abort", () => setTimeout(resolve, 400), { once: true });
+    }),
+};
+
 afterAll(() => {
   server?.close();
   rmSync(dir, { recursive: true, force: true });
 });
+
+/** A fresh git repo with one commit, and a git runner in it. */
+function newRepo(prefix: string) {
+  const folder = mkdtempSync(join(dir, prefix));
+  const g = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  writeFileSync(join(folder, "a.txt"), "a\n");
+  g("add", ".");
+  g("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
+  /** Nothing left by Yume: no yume/* branch, no worktree but the main one. */
+  const clean = () => g("branch", "--list", "yume/*").trim() === "" && (g("worktree", "list", "--porcelain").match(/^worktree /gm) ?? []).length === 1;
+  return { folder, g, clean };
+}
 
 function connect(token = TOKEN) {
   const ws = new WebSocket(url);
@@ -148,7 +185,8 @@ describe("daemon WebSocket", () => {
     const threads = await c.call<{ title: string; status: string }[]>("threads.list", { projectId: project.id });
     expect(threads[0]).toMatchObject({ title: "Add a night mode", status: "idle" });
     c.ws.close();
-  });
+    // Detecting the five agent CLIs, then a full demo turn: about 5 s on a busy machine.
+  }, 20_000);
 
   it("waits for user approval in approval mode and stores attachments", async () => {
     const c = connect();
@@ -457,6 +495,172 @@ describe("Yume MCP server", () => {
     expect((await call("reopen_thread", { threadId })).archived).toBe(false);
     await client.close();
   }, 60_000);
+});
+
+describe("v0.2.2: renaming and removing a project", () => {
+  it("renames a project, and removing it forgets it in Yume without deleting anything on disk", async () => {
+    const c = connect();
+    await c.ready;
+    // A real folder with files, a git repo and a worktree thread: everything must survive the removal.
+    const folder = join(dir, "keep-me");
+    mkdirSync(join(folder, "src"), { recursive: true });
+    writeFileSync(join(folder, "src", "main.ts"), "export const keep = true;\n");
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+    g("init", "-q", "-b", "main");
+    g("add", ".");
+    g("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
+
+    const project = await c.call<{ id: string; name: string }>("projects.create", { name: "Keep", path: folder });
+    const renamed = await c.call<{ id: string; name: string; path: string }>("projects.update", { projectId: project.id, name: "Kept" });
+    expect(renamed).toMatchObject({ id: project.id, name: "Kept", path: folder });
+    expect(c.events.some((e) => e.type === "project.updated" && e.project.name === "Kept")).toBe(true);
+
+    const isolated = await c.call<{ id: string; cwd: string }>("threads.create", { projectId: project.id, providerId: "mock", title: "Isolated", workspace: "worktree" });
+    const chat = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    await c.call("threads.subscribe", { threadId: chat.id });
+    const attachment = { name: "spec.txt", mime: "text/plain", dataBase64: Buffer.from("spec").toString("base64") };
+    await c.call("threads.send", { threadId: chat.id, text: "Read the spec", attachments: [attachment] });
+    await waitFor(() => c.events.some((e) => e.type === "turn.completed" && e.threadId === chat.id), 10_000);
+    const sent = await c.call<Message[]>("threads.messages", { threadId: chat.id });
+    const stored = sent[0]!.parts.find((p) => p.kind === "attachment");
+    const attachmentPath = stored?.kind === "attachment" ? stored.path : "";
+    expect(existsSync(attachmentPath)).toBe(true);
+
+    expect(await c.call("projects.delete", { projectId: project.id })).toEqual({ ok: true });
+    expect(c.events.some((e) => e.type === "project.deleted" && e.projectId === project.id)).toBe(true);
+    expect((await c.call<{ id: string }[]>("projects.list")).some((p) => p.id === project.id)).toBe(false);
+    expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
+
+    expect(readFileSync(join(folder, "src", "main.ts"), "utf8")).toBe("export const keep = true;\n");
+    expect(existsSync(join(folder, ".git"))).toBe(true);
+    expect(existsSync(join(isolated.cwd, "src", "main.ts"))).toBe(true);
+    expect(readFileSync(attachmentPath, "utf8")).toBe("spec");
+    c.ws.close();
+  });
+
+  it("refuses to rename or remove the built-in project of threads without a project", async () => {
+    const c = connect();
+    await c.ready;
+    const thread = await c.call<{ projectId: string }>("threads.create", { providerId: "mock" });
+    await expect(c.call("projects.delete", { projectId: thread.projectId })).rejects.toThrow("cannot be removed");
+    await expect(c.call("projects.update", { projectId: thread.projectId, name: "Other" })).rejects.toThrow("cannot be renamed");
+    await expect(c.call("projects.delete", { projectId: "prj_missing" })).rejects.toThrow("not_found");
+    c.ws.close();
+  });
+
+  it("refuses new work on a project being removed, without crashing the daemon", async () => {
+    // Registered here only: the provider lists checked by earlier tests stay as they are.
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const folder = mkdtempSync(join(dir, "removing-"));
+    const project = await c.call<{ id: string }>("projects.create", { name: "Removing", path: folder });
+    const busy = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
+    const idle = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    await c.call("threads.send", { threadId: busy.id, text: "Long task" });
+
+    // The removal waits for the busy agent to stop: everything sent meanwhile is refused cleanly.
+    const removal = c.call("projects.delete", { projectId: project.id });
+    await expect(c.call("threads.send", { threadId: idle.id, text: "Sneaky" })).rejects.toThrow(/conflict.*being removed/);
+    await expect(c.call("threads.send", { threadId: busy.id, text: "Later", delivery: "queue" })).rejects.toThrow(/conflict.*being removed/);
+    await expect(c.call("threads.create", { projectId: project.id, providerId: "mock" })).rejects.toThrow(/conflict.*being removed/);
+    await expect(c.call("projects.delete", { projectId: project.id })).rejects.toThrow(/conflict.*being removed/);
+    await expect(c.call("projects.update", { projectId: project.id, name: "Renamed" })).rejects.toThrow(/conflict.*being removed/);
+
+    expect(await removal).toEqual({ ok: true });
+    expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
+    await expect(c.call("threads.send", { threadId: idle.id, text: "After" })).rejects.toThrow("not_found");
+    // No stray turn writing to deleted rows: the daemon still answers.
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await c.call<{ name: string }>("daemon.info")).name).toBe("yume-daemon");
+    c.ws.close();
+  });
+
+  it("drops the worktree and branch of a thread created while its project is being removed", async () => {
+    const c = connect();
+    await c.ready;
+    const { folder, clean } = newRepo("racing-");
+    const project = await c.call<{ id: string }>("projects.create", { name: "Racing", path: folder });
+
+    // Same tick: the creation starts its worktree, then the removal begins before the thread is saved.
+    const creation = c.call("threads.create", { projectId: project.id, providerId: "mock", title: "Late", workspace: "worktree" });
+    const removal = c.call("projects.delete", { projectId: project.id });
+    await expect(creation).rejects.toThrow(/conflict.*being removed/);
+    expect(await removal).toEqual({ ok: true });
+    expect(clean()).toBe(true);
+    c.ws.close();
+  });
+
+  it("drops a new worktree and its branch when the thread cannot be saved", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Unsaved", path: repo });
+    const branches = () => execFileSync("git", ["branch", "--list", "yume/*"], { cwd: repo, encoding: "utf8" });
+    const worktrees = () => execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" });
+    const before = { branches: branches(), worktrees: worktrees() };
+    const createThread = store.createThread.bind(store);
+    store.createThread = () => {
+      throw new Error("database is locked");
+    };
+    try {
+      await expect(c.call("threads.create", { projectId: project.id, providerId: "mock", title: "Unsaved", workspace: "worktree" })).rejects.toThrow("database is locked");
+    } finally {
+      store.createThread = createThread;
+    }
+    expect(branches()).toBe(before.branches);
+    expect(worktrees()).toBe(before.worktrees);
+    c.ws.close();
+  });
+
+  it("refuses a sub-agent whose parent's project is being removed, in another project", async () => {
+    const c = connect();
+    await c.ready;
+    const parentProject = await c.call<{ id: string }>("projects.create", { name: "Parent side", path: mkdtempSync(join(dir, "parent-")) });
+    const parent = await c.call<{ id: string }>("threads.create", { projectId: parentProject.id, providerId: "mock" });
+    const { folder, clean } = newRepo("child-");
+    const childProject = await c.call<{ id: string }>("projects.create", { name: "Child side", path: folder });
+
+    // Same tick: the sub-agent's worktree is being made when the parent's project starts going away.
+    const creation = c.call("threads.create", { projectId: childProject.id, providerId: "mock", title: "Sub", workspace: "worktree", parentThreadId: parent.id });
+    const removal = c.call("projects.delete", { projectId: parentProject.id });
+    await expect(creation).rejects.toThrow(/conflict.*being removed/);
+    expect(await removal).toEqual({ ok: true });
+    expect(await c.call<unknown[]>("threads.list", { projectId: childProject.id, includeArchived: true })).toEqual([]);
+    expect(clean()).toBe(true);
+    c.ws.close();
+  });
+
+  it("refuses a sub-agent whose parent thread was deleted while its worktree was being made", async () => {
+    const c = connect();
+    await c.ready;
+    const { folder, clean } = newRepo("orphan-");
+    const project = await c.call<{ id: string }>("projects.create", { name: "Orphan", path: folder });
+    const parent = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", title: "Parent" });
+
+    const creation = c.call("threads.create", { projectId: project.id, providerId: "mock", title: "Sub", workspace: "worktree", parentThreadId: parent.id });
+    expect(await c.call("threads.delete", { threadId: parent.id })).toEqual({ ok: true });
+    await expect(creation).rejects.toThrow(/not_found.*Parent thread not found/);
+    expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
+    expect(clean()).toBe(true);
+    c.ws.close();
+  });
+
+  it("saves a thread and touches its project in one transaction, or neither", async () => {
+    const c = connect();
+    await c.ready;
+    const { folder, clean } = newRepo("touch-");
+    const project = await c.call<{ id: string; updatedAt: number }>("projects.create", { name: "Touchless", path: folder });
+    // The second write fails inside SQLite, after the thread row went in.
+    database.run(sql.raw("CREATE TEMP TRIGGER touch_fails BEFORE UPDATE ON projects WHEN OLD.name = 'Touchless' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END"));
+    try {
+      await expect(c.call("threads.create", { projectId: project.id, providerId: "mock", title: "Half", workspace: "worktree" })).rejects.toThrow("disk I/O error");
+    } finally {
+      database.run(sql.raw("DROP TRIGGER touch_fails"));
+    }
+    expect(await c.call<unknown[]>("threads.list", { projectId: project.id, includeArchived: true })).toEqual([]);
+    expect(clean()).toBe(true);
+    c.ws.close();
+  });
 });
 
 describe("runProcess", () => {

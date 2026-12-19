@@ -49,7 +49,7 @@ export function EffortPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         title={t.effort.title(label)}
-        className="yume-press flex shrink-0 items-center gap-1.5 rounded-[var(--radius-chip)] px-2 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+        className="yume-press flex shrink-0 items-center gap-1.5 rounded-chip px-2 py-1.5 text-sm text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
       >
         <IconEffort level={effortBars(current)} width={16} height={16} />
         <span className="hidden md:inline">{label}</span>
@@ -69,7 +69,7 @@ export function EffortPicker({
                   setOpen(false);
                 }}
                 className={cx(
-                  "flex w-full items-center gap-2.5 rounded-[var(--radius-chip)] px-2.5 py-2 text-left outline-none",
+                  "flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left outline-none",
                   checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                 )}
               >

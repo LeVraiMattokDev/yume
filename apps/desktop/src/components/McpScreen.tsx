@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import type { McpServerInfo, McpTransportConfig } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
+import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
 import { addMcpServer, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { IconCheck, IconChevron, IconCopy, IconEye, IconPlus, IconTrash } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
@@ -31,7 +33,7 @@ function useCopy() {
   return {
     copied,
     copy: (key: string, text: string) => {
-      void navigator.clipboard?.writeText(text).then(() => {
+      void copyText(text).then(() => {
         setCopied(key);
         setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
       });
@@ -55,7 +57,7 @@ export function McpScreen() {
                 <button
                   type="button"
                   onClick={() => setAdding(true)}
-                  className="flex items-center gap-1 rounded-[var(--radius-chip)] px-2 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8"
+                  className="flex items-center gap-1 rounded-chip px-2 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8"
                 >
                   <IconPlus width={16} height={16} />
                   {t.common.add}
@@ -110,7 +112,7 @@ function ServerCard({ server }: { server: McpServerInfo }) {
   }
 
   return (
-    <div className={cx("rounded-[var(--radius-control)] bg-cloud-warm ring-1 ring-cloud-shade", !server.enabled && "opacity-75")}>
+    <div className={cx("rounded-control bg-cloud-warm ring-1 ring-cloud-shade", !server.enabled && "opacity-75")}>
       <div className="flex items-center gap-3 px-4 py-3">
         <Switch checked={server.enabled} onChange={(enabled) => void updateMcpServer(server.id, { enabled })} label={t.mcp.enable(server.name)} />
         <div className="min-w-0 flex-1">
@@ -127,7 +129,7 @@ function ServerCard({ server }: { server: McpServerInfo }) {
           type="button"
           onClick={() => void test()}
           disabled={busy || !server.enabled}
-          className="shrink-0 rounded-[var(--radius-chip)] px-2.5 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50"
+          className="shrink-0 rounded-chip px-2.5 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50"
         >
           {busy ? t.mcp.testing : t.mcp.test}
         </button>
@@ -135,7 +137,7 @@ function ServerCard({ server }: { server: McpServerInfo }) {
           type="button"
           onClick={() => setOpen((v) => !v)}
           disabled={state.status !== "connected"}
-          className="shrink-0 rounded-md p-1 text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
           aria-expanded={open}
           aria-label={t.mcp.showTools}
         >
@@ -228,9 +230,9 @@ function AddServerForm({ onDone }: { onDone: () => void }) {
     }
   }
 
-  const field = "w-full rounded-[var(--radius-chip)] bg-cloud-warm px-3 py-2 text-sm text-ink ring-1 ring-cloud-shade outline-none placeholder:text-ink-mute focus:ring-2 focus:ring-sky/50";
+  const field = "w-full rounded-chip bg-cloud-warm px-3 py-2 text-sm text-ink ring-1 ring-cloud-shade outline-none placeholder:text-ink-mute focus:ring-2 focus:ring-sky/50";
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-[var(--radius-control)] bg-cloud-line/50 p-4">
+    <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-control bg-cloud-line/50 p-4">
       <div className="flex gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.mcp.name} className={field} aria-label={t.mcp.serverName} />
         <Segmented
@@ -256,10 +258,10 @@ function AddServerForm({ onDone }: { onDone: () => void }) {
       )}
       {error && <p className="text-xs text-ember">{error}</p>}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="rounded-[var(--radius-chip)] px-3 py-1.5 text-sm text-ink-soft hover:bg-cloud-line">
+        <button type="button" onClick={onDone} className="rounded-chip px-3 py-1.5 text-sm text-ink-soft hover:bg-cloud-line">
           {t.common.cancel}
         </button>
-        <button type="submit" disabled={busy} className="rounded-[var(--radius-chip)] bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60">
+        <button type="submit" disabled={busy} className="rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60">
           {t.common.add}
         </button>
       </div>
@@ -283,18 +285,18 @@ function YumeServerCard() {
     return `${ws.protocol === "wss:" ? "https:" : "http:"}//${ws.host}/mcp`;
   }, [target, daemon]);
   const token = target?.token ?? "";
-  const masked = token ? `${token.slice(0, 4)}${"•".repeat(12)}${token.slice(-4)}` : "";
+  const masked = maskToken(token);
   const config = (tok: string) => JSON.stringify({ mcpServers: { yume: { type: "http", url, headers: { Authorization: `Bearer ${tok}` } } } }, null, 2);
 
   return (
-    <aside className="h-fit space-y-3 rounded-[var(--radius-control)] bg-sky p-4 text-white shadow-[var(--shadow-ink)]">
+    <aside className="h-fit space-y-3 rounded-control bg-sky p-4 text-white shadow-[var(--shadow-ink)]">
       <h2 className="text-sm font-semibold">{t.mcp.yumeServer}</h2>
       <dl className="space-y-2 text-xs">
         <div>
           <dt className="text-white/65">{t.common.url}</dt>
           <dd className="flex items-center gap-1.5 font-mono">
             <span className="min-w-0 truncate">{url}</span>
-            <button type="button" onClick={() => copy("url", url)} className="shrink-0 rounded p-0.5 text-white/70 hover:text-white" aria-label={t.mcp.copyUrl}>
+            <button type="button" onClick={() => copy("url", url)} className="shrink-0 rounded-icon p-0.5 text-white/70 hover:text-white" aria-label={t.mcp.copyUrl}>
               {copied === "url" ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
             </button>
           </dd>
@@ -303,10 +305,10 @@ function YumeServerCard() {
           <dt className="text-white/65">{t.common.token}</dt>
           <dd className="flex items-center gap-1.5 font-mono">
             <span className="min-w-0 truncate">{reveal ? token : masked}</span>
-            <button type="button" onClick={() => setReveal((v) => !v)} className="shrink-0 rounded p-0.5 text-white/70 hover:text-white" aria-label={reveal ? t.mcp.hideToken : t.mcp.showToken}>
+            <button type="button" onClick={() => setReveal((v) => !v)} className="shrink-0 rounded-icon p-0.5 text-white/70 hover:text-white" aria-label={reveal ? t.mcp.hideToken : t.mcp.showToken}>
               <IconEye width={14} height={14} />
             </button>
-            <button type="button" onClick={() => copy("token", token)} className="shrink-0 rounded p-0.5 text-white/70 hover:text-white" aria-label={t.mcp.copyToken}>
+            <button type="button" onClick={() => copy("token", token)} className="shrink-0 rounded-icon p-0.5 text-white/70 hover:text-white" aria-label={t.mcp.copyToken}>
               {copied === "token" ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
             </button>
           </dd>
@@ -315,7 +317,7 @@ function YumeServerCard() {
       <button
         type="button"
         onClick={() => copy("config", config(token))}
-        className="flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-chip)] bg-white/14 px-3 py-1.5 text-xs font-medium hover:bg-white/20"
+        className="flex w-full items-center justify-center gap-1.5 rounded-chip bg-white/14 px-3 py-1.5 text-xs font-medium hover:bg-white/20"
       >
         {copied === "config" ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
         {t.mcp.copyConfig}
@@ -331,57 +333,56 @@ const TOOL_GROUPS: { id: keyof Messages["mcp"]["groups"]; tools: string[] }[] = 
   { id: "approve", tools: ["list_approvals", "respond_approval", "settle_thread", "reopen_thread"] },
 ];
 
-type Recipe = { id: string; label: string; command: (port: number, host: string) => string; url: (port: number, host: string) => string };
-
-const RECIPES: Recipe[] = [
-  { id: "ssh", label: "SSH", command: (port, host) => `ssh -N -L ${port}:127.0.0.1:${port} me@${host}`, url: (port) => `http://127.0.0.1:${port}/mcp` },
-  { id: "tailscale", label: "Tailscale", command: (port) => `tailscale serve --bg ${port}`, url: (_port, host) => `https://${host}.<tailnet>.ts.net/mcp` },
-  { id: "cloudflare", label: "Cloudflare", command: (port) => `cloudflared tunnel --url http://127.0.0.1:${port}`, url: () => "https://<name>.trycloudflare.com/mcp" },
-  { id: "caddy", label: "Caddy", command: (port) => `yume.example.com {\n  reverse_proxy 127.0.0.1:${port}\n}`, url: () => "https://yume.example.com/mcp" },
-];
-
-/** Copy-ready recipes to reach Yume's MCP server from another machine. */
+/** Remote assistants (Grok Bot, OpenBot or any MCP client): expose Yume, then paste URL and header. */
 function RemoteAccess() {
   const t = useT();
   const daemon = useApp((s) => s.daemon);
-  const [tab, setTab] = useState("ssh");
+  const token = useApp((s) => s.target?.token ?? "");
+  const [tab, setTab] = useState<Recipe["id"]>("tailscale");
   const { copied, copy } = useCopy();
   const port = daemon?.port || 7420;
   const host = daemon?.hostname || "my-host";
   const recipe = RECIPES.find((r) => r.id === tab) ?? RECIPES[0]!;
-  const publicUrl = recipe.url(port, host);
-  const base = publicUrl.replace(/\/mcp$/, "");
+  const guideUrl = recipe.url(port, host);
+  const { url, live } = botEndpoint(recipe, daemon?.publicMcpUrl, port, host);
+  const header = `Authorization: Bearer ${token}`;
+  const masked = token ? `Authorization: Bearer ${maskToken(token)}` : "";
+  const config = JSON.stringify({ mcpServers: { yume: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
 
   return (
     <section aria-label={t.mcp.remoteAccess} className="space-y-4 md:col-span-2">
-      <div className="rounded-[var(--radius-control)] bg-cloud-warm p-5 ring-1 ring-cloud-line">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-ink">{t.common.remote}</h2>
-          <div role="tablist" aria-label={t.mcp.method} className="flex flex-wrap gap-1">
-            {RECIPES.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === r.id}
-                onClick={() => setTab(r.id)}
-                className={cx(
-                  "rounded-[var(--radius-chip)] px-3 py-1.5 text-xs font-medium transition-colors",
-                  tab === r.id ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "text-ink-soft hover:bg-cloud-line",
-                )}
-              >
-                {r.label}
-              </button>
-            ))}
+      <div className="rounded-control bg-cloud-warm p-5 ring-1 ring-cloud-line">
+        <h2 className="text-sm font-semibold text-ink">{t.mcp.bots.title}</h2>
+        <p className="text-xs text-ink-mute">{t.mcp.bots.subtitle}</p>
+        <div className="mt-4 grid gap-6 md:grid-cols-2">
+          <div className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-ink">{t.mcp.bots.expose}</h3>
+              <Segmented label={t.mcp.method} size="sm" value={tab} options={RECIPES.map((r) => ({ id: r.id, label: r.label }))} onChange={setTab} />
+            </div>
+            <p className="text-xs text-ink-soft">{t.mcp.bots.hint[recipe.id]}</p>
+            <CopyBlock label={recipe.file ?? t.mcp.run} text={recipe.command(port, host)} id="cmd" copied={copied} copy={copy} />
+            {recipe.announce && (
+              <CopyBlock label={t.mcp.bots.announce} text={`YUME_PUBLIC_URL=${guideUrl.replace(/\/mcp$/, "")}`} id="env" copied={copied} copy={copy} />
+            )}
           </div>
-        </div>
-        <div role="tabpanel" className="mt-4 grid gap-3 md:grid-cols-2">
-          <CopyBlock label={t.mcp.run} text={recipe.command(port, host)} id="cmd" copied={copied} copy={copy} />
-          <CopyBlock label={t.mcp.then} text={`export YUME_PUBLIC_URL=${base}\n# MCP: ${publicUrl}`} id="env" copied={copied} copy={copy} />
+          <div className="min-w-0 space-y-3">
+            <h3 className="text-xs font-semibold text-ink">{t.mcp.bots.connect}</h3>
+            <CopyField label={t.common.url} display={url} value={url} id="bot-url" copied={copied} copy={copy} badge={live ? t.mcp.bots.live : undefined} />
+            <CopyField label={t.mcp.bots.header} display={masked} value={header} id="bot-header" copied={copied} copy={copy} />
+            <button
+              type="button"
+              onClick={() => copy("bot-config", config)}
+              className="yume-press flex w-full items-center justify-center gap-1.5 rounded-chip bg-sky px-3 py-2 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)]"
+            >
+              {copied === "bot-config" ? <IconCheck width={16} height={16} /> : <IconCopy width={16} height={16} />}
+              {copied === "bot-config" ? t.mcp.bots.copied : t.mcp.copyConfig}
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="rounded-[var(--radius-control)] bg-cloud-warm p-5 ring-1 ring-cloud-line">
+      <div className="rounded-control bg-cloud-warm p-5 ring-1 ring-cloud-line">
         <h2 className="text-sm font-semibold text-ink">{t.mcp.tools}</h2>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {TOOL_GROUPS.map((g) => (
@@ -402,17 +403,59 @@ function RemoteAccess() {
   );
 }
 
+/** One value to paste into the bot: shown (masked if secret), copied in full. */
+function CopyField({
+  label,
+  display,
+  value,
+  id,
+  copied,
+  copy,
+  badge,
+}: {
+  label: string;
+  display: string;
+  value: string;
+  id: string;
+  copied: string | null;
+  copy: (k: string, t: string) => void;
+  badge?: string;
+}) {
+  const t = useT();
+  return (
+    <div>
+      <p className="mb-1 flex items-center gap-1.5 text-2xs font-medium text-ink-mute">
+        {label}
+        {badge && <span className="rounded-full bg-leaf/12 px-1.5 text-leaf">{badge}</span>}
+      </p>
+      <div className="flex items-center gap-2 rounded-chip bg-cloud px-3 py-2 ring-1 ring-cloud-shade">
+        <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink" title={display}>
+          {display}
+        </code>
+        <button
+          type="button"
+          onClick={() => copy(id, value)}
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+          aria-label={t.mcp.copyLabel(label)}
+        >
+          {copied === id ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CopyBlock({ label, text, id, copied, copy }: { label: string; text: string; id: string; copied: string | null; copy: (k: string, t: string) => void }) {
   const t = useT();
   return (
     <div>
       <p className="mb-1 text-2xs font-medium text-ink-mute">{label}</p>
       <div className="relative">
-        <pre className="rounded-[var(--radius-chip)] bg-night px-3 py-2.5 pr-9 font-mono text-2xs leading-relaxed whitespace-pre-wrap text-night-ink">{text}</pre>
+        <pre className="rounded-chip bg-night px-3 py-2.5 pr-9 font-mono text-2xs leading-relaxed whitespace-pre-wrap text-night-ink">{text}</pre>
         <button
           type="button"
           onClick={() => copy(id, text)}
-          className="absolute top-1.5 right-1.5 rounded p-1 text-night-ink/60 hover:bg-white/10 hover:text-night-ink"
+          className="absolute top-1.5 right-1.5 rounded-icon p-1 text-night-ink/60 hover:bg-white/10 hover:text-night-ink"
           aria-label={t.mcp.copyLabel(label)}
         >
           {copied === id ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
@@ -435,7 +478,7 @@ function RemoveButton({ label, confirm, onRemove }: { label: string; confirm: st
       type="button"
       onClick={() => (armed ? onRemove() : setArmed(true))}
       className={cx(
-        "yume-press flex shrink-0 items-center gap-1.5 rounded-md p-1 text-xs font-medium",
+        "yume-press flex shrink-0 items-center gap-1.5 rounded-icon p-1 text-xs font-medium",
         armed ? "bg-ember px-2 text-white" : "text-ink-mute hover:bg-ember/10 hover:text-ember",
       )}
       aria-label={armed ? confirm : label}

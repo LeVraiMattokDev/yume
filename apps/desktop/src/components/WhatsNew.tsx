@@ -1,5 +1,5 @@
 import { useT } from "../i18n/index.ts";
-import { openScreen, useApp } from "../state/store.ts";
+import { dismissWhatsNew, useApp } from "../state/store.ts";
 import { IconCheck } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
 
@@ -9,7 +9,7 @@ export function WhatsNew() {
   const releases = useApp((s) => s.whatsNew);
 
   return (
-    <Modal title={t.whatsNew.title} onClose={() => openScreen(null)} width={460}>
+    <Modal title={t.whatsNew.title} onClose={dismissWhatsNew} width={460}>
       <div className="space-y-6">
         {releases.map((version) => {
           const notes = t.whatsNew.notes[version];
@@ -21,7 +21,7 @@ export function WhatsNew() {
             </section>
           );
         })}
-        <button type="button" onClick={() => openScreen(null)} className="w-full rounded-[var(--radius-control)] bg-sky py-2.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)]">
+        <button type="button" onClick={dismissWhatsNew} className="w-full rounded-control bg-sky py-2.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)]">
           {t.whatsNew.ok}
         </button>
       </div>

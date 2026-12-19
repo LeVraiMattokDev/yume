@@ -51,7 +51,7 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
   const t = useT();
   const plan = usage.quota?.plan;
   return (
-    <article className="rounded-[var(--radius-bubble)] bg-cloud-warm px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
+    <article className="rounded-bubble bg-cloud-warm px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
       <header className="flex items-center gap-2">
         <h2 className="text-sm font-semibold text-ink">{usage.label}</h2>
         {plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{plan}</span>}

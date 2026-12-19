@@ -58,6 +58,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (!thread) throw new RpcError("not_found", "Thread not found");
     return thread;
   };
+  const requireProject = (projectId: string) => {
+    const project = store.getProject(projectId);
+    if (!project) throw new RpcError("not_found", "Project not found");
+    return project;
+  };
 
   const handlers: Handlers = {
     "daemon.info": () => info,
@@ -68,13 +73,17 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       bus.publish({ type: "project.updated", project });
       return project;
     },
-    "projects.delete": (p) => {
-      for (const t of store.listThreads({ projectId: p.projectId, includeArchived: true })) {
-        turns.interrupt(t.id);
-        terminals.closeThread(t.id);
-      }
-      store.deleteProject(p.projectId);
-      bus.publish({ type: "project.deleted", projectId: p.projectId });
+    "projects.update": (p) => {
+      const existing = requireProject(p.projectId);
+      turns.gate.assertOpen(p.projectId);
+      if (existing.scratch) throw new RpcError("bad_request", "The built-in project cannot be renamed");
+      const project = store.renameProject(p.projectId, p.name)!;
+      bus.publish({ type: "project.updated", project });
+      return project;
+    },
+    // Dereference only: the folder, its files and the thread worktrees stay on disk untouched.
+    "projects.delete": async (p) => {
+      await threads.removeProject(p.projectId);
       return { ok: true };
     },
     "threads.list": (p) => store.listThreads({ projectId: p.projectId, includeArchived: p.includeArchived }),
@@ -108,15 +117,17 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return thread;
     },
     "threads.settle": (p) => threads.settle(p.threadId, p.removeWorktree),
-    "threads.delete": async (p) => {
+    "threads.delete": (p) => {
       const thread = requireThread(p.threadId);
-      turns.clearQueue(p.threadId);
-      turns.interrupt(p.threadId);
-      await turns.waitForIdle(p.threadId);
-      terminals.closeThread(p.threadId);
-      store.deleteThread(p.threadId);
-      bus.publish({ type: "thread.deleted", threadId: p.threadId, projectId: thread.projectId });
-      return { ok: true };
+      return turns.gate.run(thread.projectId, async () => {
+        turns.clearQueue(p.threadId);
+        turns.interrupt(p.threadId);
+        await turns.waitForIdle(p.threadId);
+        terminals.closeThread(p.threadId);
+        store.deleteThread(p.threadId);
+        bus.publish({ type: "thread.deleted", threadId: p.threadId, projectId: thread.projectId });
+        return { ok: true };
+      });
     },
     "threads.messages": (p) => store.listMessages(p.threadId),
     "threads.subscribe": (p, s) => {
@@ -136,13 +147,16 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
     "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
-    "terminal.open": async (p) => {
+    "terminal.open": (p) => {
       const thread = requireThread(p.threadId);
-      try {
-        return await terminals.open(thread.id, thread.cwd, p.cols, p.rows);
-      } catch (err) {
-        throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
-      }
+      // No terminal left open on a project being removed.
+      return turns.gate.run(thread.projectId, async () => {
+        try {
+          return await terminals.open(thread.id, thread.cwd, p.cols, p.rows);
+        } catch (err) {
+          throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
+        }
+      });
     },
     "terminal.input": (p) => {
       try {

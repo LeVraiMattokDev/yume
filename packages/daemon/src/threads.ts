@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import type { ExecutionMode, Message, Thread } from "@yume/protocol";
-import { createWorktree, removeWorktree } from "./git.ts";
+import type { ExecutionMode, Message, Project, Thread } from "@yume/protocol";
+import { createWorktree, discardWorktree, removeWorktree } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -36,14 +36,23 @@ export class ThreadService {
   constructor(private readonly deps: ThreadServiceDeps) {}
 
   async create(input: CreateThreadInput): Promise<Thread> {
-    const { store, providers, bus, dataDir, settings } = this.deps;
+    const { store, turns } = this.deps;
     const project = input.projectId ? store.getProject(input.projectId) : this.scratchProject();
     if (!project) throw new RpcError("not_found", "Project not found");
+    const parent = input.parentThreadId ? store.getThread(input.parentThreadId) : null;
+    if (input.parentThreadId && !parent) throw new RpcError("not_found", "Parent thread not found");
+    // The thread's project and its parent's (a sub-agent can live in another one): refused while either
+    // is being removed, and such a removal waits for this creation to end.
+    const projectIds = parent ? [project.id, parent.projectId] : [project.id];
+    return turns.gate.run(projectIds, () => this.createIn(project, projectIds, input));
+  }
+
+  private async createIn(project: Project, projectIds: string[], input: CreateThreadInput): Promise<Thread> {
+    const { store, providers, bus, dataDir, settings, turns } = this.deps;
     if (project.scratch && input.workspace === "worktree") throw new RpcError("bad_request", "No worktree without a project");
     const providerId = input.providerId ?? settings.get().defaultProviderId ?? "claude-code";
     const adapter = providers.get(providerId);
     if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${providerId}`);
-    if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
 
     const id = newId("thr");
     let worktree = null;
@@ -60,20 +69,52 @@ export class ThreadService {
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
       }
     }
-    const thread = store.createThread({
-      id,
-      projectId: project.id,
-      providerId,
-      model: input.model ?? adapter.descriptor.defaultModel ?? null,
-      title: input.title,
-      mode: input.mode ?? settings.get().defaultMode,
-      effort: input.effort !== undefined ? input.effort : settings.get().defaultEffort,
-      cwd: worktree?.path ?? project.path,
-      worktree,
-      parentThreadId: input.parentThreadId ?? null,
-    });
+    let thread: Thread;
+    try {
+      // While the worktree was being made, a removal began or the parent thread was deleted.
+      turns.gate.assertOpen(...projectIds);
+      if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
+      thread = store.createThread({
+        id,
+        projectId: project.id,
+        providerId,
+        model: input.model ?? adapter.descriptor.defaultModel ?? null,
+        title: input.title,
+        mode: input.mode ?? settings.get().defaultMode,
+        effort: input.effort !== undefined ? input.effort : settings.get().defaultEffort,
+        cwd: worktree?.path ?? project.path,
+        worktree,
+        parentThreadId: input.parentThreadId ?? null,
+      });
+    } catch (err) {
+      // Nothing references the new worktree: no folder or branch left behind.
+      if (worktree) await discardWorktree(project.path, worktree);
+      throw err;
+    }
     bus.publish({ type: "thread.updated", thread });
     return thread;
+  }
+
+  /**
+   * Removes a project from Yume, dereference only: refuses new work on it, waits for the work in flight,
+   * stops its agents and terminals, then forgets it in the database. Folder, files, worktrees and branches stay on disk.
+   */
+  async removeProject(projectId: string): Promise<void> {
+    const { store, turns, terminals, bus } = this.deps;
+    const project = store.getProject(projectId);
+    if (!project) throw new RpcError("not_found", "Project not found");
+    if (project.scratch) throw new RpcError("bad_request", "The built-in project cannot be removed");
+    await turns.gate.remove(projectId, async () => {
+      const list = store.listThreads({ projectId, includeArchived: true });
+      for (const t of list) {
+        turns.clearQueue(t.id);
+        turns.interrupt(t.id);
+      }
+      await Promise.all(list.map((t) => turns.waitForIdle(t.id)));
+      for (const t of list) terminals.closeThread(t.id);
+      store.deleteProject(projectId);
+      bus.publish({ type: "project.deleted", projectId });
+    });
   }
 
   /** The built-in project of threads without a project, created on first use, following the scratch folder setting. */
@@ -93,9 +134,14 @@ export class ThreadService {
 
   /** Settle: stops the turn and the terminal, archives the thread, removes the worktree if asked (the branch stays). */
   async settle(threadId: string, removeWorktreeDir: boolean): Promise<Thread> {
-    const { store, turns, terminals, bus } = this.deps;
-    const thread = store.getThread(threadId);
+    const thread = this.deps.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
+    return this.deps.turns.gate.run(thread.projectId, () => this.settleIn(thread, removeWorktreeDir));
+  }
+
+  private async settleIn(thread: Thread, removeWorktreeDir: boolean): Promise<Thread> {
+    const { store, turns, terminals, bus } = this.deps;
+    const threadId = thread.id;
     turns.clearQueue(threadId);
     turns.interrupt(threadId);
     await turns.waitForIdle(threadId);

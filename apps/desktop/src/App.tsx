@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { PaintedSky } from "@yume/ui";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
+import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { GitPanel } from "./components/GitPanel.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
@@ -102,7 +103,9 @@ export function App() {
           </Suspense>
         </PanelClosing.Provider>
       )}
-      {screen.value && bootState === "ready" && (
+      <ContextMenuHost />
+      {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}
+      {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (
         <PanelClosing.Provider value={screen.closing}>
           <Suspense fallback={null}>
             {screen.value === "settings" ? <SettingsScreen /> : screen.value === "usage" ? <UsageScreen /> : <WhatsNew />}

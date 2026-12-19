@@ -50,7 +50,7 @@ export function SettingsScreen() {
 }
 
 const selectClass =
-  "rounded-[var(--radius-chip)] border border-cloud-line bg-cloud px-2.5 py-1.5 text-sm text-ink outline-none focus-visible:border-sky";
+  "rounded-chip border border-cloud-line bg-cloud px-2.5 py-1.5 text-sm text-ink outline-none focus-visible:border-sky";
 
 function General() {
   const t = useT();
@@ -186,7 +186,7 @@ function NoProject() {
             className={cx(selectClass, "w-56 font-mono text-xs", error && "border-ember")}
           />
           {dirty && (
-            <button type="submit" className="rounded-[var(--radius-chip)] bg-sky px-2.5 py-1.5 text-sm font-medium text-white">
+            <button type="submit" className="rounded-chip bg-sky px-2.5 py-1.5 text-sm font-medium text-white">
               {t.common.save}
             </button>
           )}
@@ -216,12 +216,7 @@ function Connection() {
         </SoftButton>
       </Row>
       <Row label="MCP">
-        <SoftButton
-          onClick={() => {
-            openScreen(null);
-            openMcp();
-          }}
-        >
+        <SoftButton onClick={() => openMcp()}>
           <IconPlug width={16} height={16} />
           {t.settings.open}
         </SoftButton>
@@ -250,7 +245,7 @@ function About() {
     <Section title={t.settings.about}>
       <Row label={`Yume ${APP_VERSION}`} hint={status}>
         {update.kind === "available" || update.kind === "failed" ? (
-          <button type="button" onClick={() => void installUpdate()} className="rounded-[var(--radius-chip)] bg-sky px-2.5 py-1.5 text-sm font-medium text-white">
+          <button type="button" onClick={() => void installUpdate()} className="rounded-chip bg-sky px-2.5 py-1.5 text-sm font-medium text-white">
             {t.update.update}
           </button>
         ) : (

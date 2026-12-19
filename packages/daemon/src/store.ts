@@ -37,10 +37,12 @@ export class Store {
     return this.getProject(id);
   }
 
-  touchProject(id: string) {
-    this.db.update(projects).set({ updatedAt: Date.now() }).where(eq(projects.id, id)).run();
+  renameProject(id: string, name: string): Project | undefined {
+    this.db.update(projects).set({ name }).where(eq(projects.id, id)).run();
+    return this.getProject(id);
   }
 
+  /** Database rows only (threads and messages cascade): never the folder on disk. */
   deleteProject(id: string) {
     this.db.delete(projects).where(eq(projects.id, id)).run();
   }
@@ -94,8 +96,11 @@ export class Store {
       createdAt: now,
       updatedAt: now,
     };
-    this.db.insert(threads).values(thread).run();
-    this.touchProject(input.projectId);
+    // One transaction: never a saved thread with a failed project update, or the other way round.
+    this.db.transaction((tx) => {
+      tx.insert(threads).values(thread).run();
+      tx.update(projects).set({ updatedAt: now }).where(eq(projects.id, input.projectId)).run();
+    });
     return thread;
   }
 

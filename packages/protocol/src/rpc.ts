@@ -59,6 +59,8 @@ export const rpcParamSchemas = {
   "providers.list": z.object({}),
   "projects.list": z.object({}),
   "projects.create": z.object({ name: z.string().min(1).max(120), path: z.string().min(1) }),
+  "projects.update": z.object({ projectId: id, name: z.string().trim().min(1).max(120) }),
+  /** Removes the project from Yume only (database rows). Files and folders on disk are never touched. */
   "projects.delete": z.object({ projectId: id }),
   "threads.list": z.object({ projectId: id.optional(), includeArchived: z.boolean().optional() }),
   "threads.create": z.object({
@@ -143,6 +145,7 @@ export interface RpcResults {
   "providers.list": ProviderInfo[];
   "projects.list": Project[];
   "projects.create": Project;
+  "projects.update": Project;
   "projects.delete": { ok: true };
   "threads.list": Thread[];
   "threads.create": Thread;

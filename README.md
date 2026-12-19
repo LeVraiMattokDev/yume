@@ -17,16 +17,18 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Git worktree per thread.** Start in the project root or in an isolated worktree on its own branch (`yume/<title>-<id>`). The Git panel shows the branch, changed files and a readable diff, refreshed after each agent edit.
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
-- **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads.
+- **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
 - **Attachments.** Drop images and files into the composer. Images are sent natively where the agent supports it, otherwise paths are listed in the prompt.
-- **Thread management.** Search (`Ctrl+K`), rename, close and reopen, and sub-threads created by an agent over MCP.
+- **Thread management.** Search (`Ctrl+K`), rename, close and reopen. Right click (or the discreet "more" button) on a thread or a project opens Yume's own menu; fields and selected text get Copy, Cut, Paste and Select all.
+- **Sub-agents.** Threads an agent starts over MCP sit under their parent in the sidebar with a live dot (working, done, failed), and the parent thread lists them in a strip: one click opens one.
+- **Projects.** Add one by typing its path or with the system folder picker (desktop app, local daemon). Rename it, or remove it from Yume: that only forgets it in Yume's database, no file or folder on disk is touched.
 - **No project needed.** Start a thread right away, like in a terminal: it runs in your home folder (or the folder set in Settings). Projects stay one click away.
 - **Exact model names.** `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 4 Neon`: versions come from the CLIs themselves (session init, ACP model lists), so a new release shows up with its real name.
 - **Reasoning effort.** Pick how hard the agent thinks, per thread, right next to the model: Claude Code `--effort` (Low to Max), Codex reasoning effort and the Antigravity thinking level. Only the levels the model really accepts are offered, and the picker hides when there are none (Gemini CLI, for one). A default effort lives in Settings.
 - **Subscription usage.** The gauge at the bottom of the sidebar shows what each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself. Nothing is estimated.
 - **Settings.** Language, sky, the agents you use, default agent, mode and effort, the no project folder, daemon and MCP connection, update checks.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
-- **What's new.** After an update, a small popup lists what changed. It can be reopened from Settings.
+- **What's new.** After every update (installer or in-app updater), a small popup lists what changed, even before the daemon answers. It counts as seen once dismissed. It can be reopened from Settings.
 - **Five themes.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked under Theme in Settings. Matte gouache, no neon. The logo always keeps its original blue.
 - **Made for Yume.** Its own icon set, short animations that follow the trigger (and stop with reduced motion), and confirmations shown in place, never in a browser dialog.
 
@@ -114,7 +116,7 @@ The daemon listens on `127.0.0.1`. Pick one:
 ```bash
 # SSH tunnel (nothing exposed), on the assistant's machine:
 ssh -N -L 7420:127.0.0.1:7420 you@yume-local      # then http://127.0.0.1:7420/mcp
-# Tailscale (HTTPS inside your tailnet):
+# Tailscale (HTTPS inside your tailnet; `funnel` instead of `serve` for a bot hosted on the internet):
 tailscale serve --bg 7420                          # then https://yume-local.<tailnet>.ts.net/mcp
 # Cloudflare quick tunnel (public, the token is the only protection):
 cloudflared tunnel --url http://127.0.0.1:7420     # then https://<name>.trycloudflare.com/mcp
@@ -149,7 +151,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm -r test` | Daemon tests: parsers for the five agents, full WebSocket turn, approvals, worktrees, terminal, MCP server |
+| `pnpm -r test` | Daemon tests (parsers for the five agents, full WebSocket turn, approvals, worktrees, terminal, MCP server, project removal that leaves the disk alone and refuses work started meanwhile) and desktop tests (What's new, versions in sync, notes in every language, right-click menu keys and cut, bot URL and token mask, folder picker) |
 | `pnpm -r typecheck` | TypeScript check for all packages |
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
