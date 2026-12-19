@@ -149,7 +149,7 @@ function Choice({
       aria-selected={checked}
       onClick={onClick}
       title={title}
-      className="flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left text-ink outline-none hover:bg-cloud-line focus-visible:bg-cloud-line"
+      className="flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left text-ink -outline-offset-2 hover:bg-cloud-line focus-visible:bg-cloud-line"
     >
       <span className="shrink-0 text-ink-mute">{icon}</span>
       <span className="min-w-0 flex-1 truncate font-medium">{label}</span>

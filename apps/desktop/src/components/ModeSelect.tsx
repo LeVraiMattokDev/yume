@@ -60,7 +60,7 @@ export function ModeSelect({
                   setOpen(false);
                 }}
                 className={cx(
-                  "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left outline-none",
+                  "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left -outline-offset-2",
                   checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                 )}
               >

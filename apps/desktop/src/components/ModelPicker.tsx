@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { cx } from "@yume/ui";
 import type { ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { compactModel } from "../lib/models.ts";
 import { openScreen, refreshProviders, type Selection } from "../state/store.ts";
 import { IconCheck, IconChevron, IconCopy, IconSettings } from "./icons.tsx";
-import { Popover } from "./Popover.tsx";
+import { Popover, listEntry } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
   const p = providers.find((x) => x.id === sel.providerId);
@@ -52,6 +53,7 @@ export function ModelPicker({
   const [open, setOpen] = useState(defaultOpen);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
+  const models = useRef<HTMLDivElement>(null);
   const label = modelLabel(providers, value, t);
   const shown = providers.find((p) => p.id === (focused ?? value.providerId)) ?? providers[0];
 
@@ -96,11 +98,16 @@ export function ModelPicker({
                     type="button"
                     role="option"
                     aria-selected={value.providerId === p.id}
+                    data-active={active || undefined}
                     onMouseEnter={() => setFocused(p.id)}
                     onFocus={() => setFocused(p.id)}
-                    onClick={() => setFocused(p.id)}
+                    onClick={(e) => {
+                      flushSync(() => setFocused(p.id));
+                      // From the keyboard (Enter or Space), go on to this agent's models.
+                      if (e.detail === 0) listEntry(models.current)?.focus();
+                    }}
                     className={cx(
-                      "flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left outline-none",
+                      "flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left -outline-offset-2",
                       active ? "bg-cloud-line" : "hover:bg-cloud-line/60 focus-visible:bg-cloud-line/60",
                     )}
                   >
@@ -131,7 +138,7 @@ export function ModelPicker({
           {shown && (
             <div className="flex min-h-0 flex-col">
               {shown.availability.state === "ready" ? (
-                <div className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.modelsOf(shown.label)}>
+                <div ref={models} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.modelsOf(shown.label)}>
                   {shown.models.map((m) => {
                     const checked = value.providerId === shown.id && (value.model ?? "") === m.id;
                     return (
@@ -145,7 +152,7 @@ export function ModelPicker({
                           setOpen(false);
                         }}
                         className={cx(
-                          "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left outline-none",
+                          "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left -outline-offset-2",
                           checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                         )}
                       >
