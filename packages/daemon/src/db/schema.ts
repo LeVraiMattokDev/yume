@@ -1,5 +1,5 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { McpTransportConfig, MessagePart } from "@yume/protocol";
+import type { ExecutionMode, McpTransportConfig, MessagePart, ThreadWorktree } from "@yume/protocol";
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
@@ -20,6 +20,11 @@ export const threads = sqliteTable(
     providerId: text("provider_id").notNull(),
     model: text("model"),
     status: text("status", { enum: ["idle", "running", "error"] }).notNull().default("idle"),
+    mode: text("mode").$type<ExecutionMode>().notNull().default("auto-accept-edits"),
+    cwd: text("cwd").notNull().default(""),
+    worktree: text("worktree", { mode: "json" }).$type<ThreadWorktree | null>(),
+    parentThreadId: text("parent_thread_id"),
+    archivedAt: integer("archived_at"),
     providerSessionId: text("provider_session_id"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),

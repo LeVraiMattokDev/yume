@@ -58,6 +58,16 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // v2 : modes d'exécution, worktrees, sous-threads, archivage
+  `
+  ALTER TABLE threads ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto-accept-edits';
+  ALTER TABLE threads ADD COLUMN cwd TEXT NOT NULL DEFAULT '';
+  ALTER TABLE threads ADD COLUMN worktree TEXT;
+  ALTER TABLE threads ADD COLUMN parent_thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL;
+  ALTER TABLE threads ADD COLUMN archived_at INTEGER;
+  UPDATE threads SET cwd = (SELECT path FROM projects WHERE projects.id = threads.project_id) WHERE cwd = '';
+  CREATE INDEX threads_parent_idx ON threads(parent_thread_id);
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

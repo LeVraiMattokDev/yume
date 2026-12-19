@@ -1,6 +1,6 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import type { McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread } from "@yume/protocol";
+import type { ExecutionMode, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
 import { events, mcpServers, messages, projects, threads } from "./db/schema.ts";
 
@@ -37,24 +37,47 @@ export class Store {
 
   /* Threads */
 
-  listThreads(projectId?: string): Thread[] {
-    const q = this.db.select().from(threads);
-    return (projectId ? q.where(eq(threads.projectId, projectId)) : q).orderBy(desc(threads.updatedAt)).all();
+  listThreads(opts: { projectId?: string; includeArchived?: boolean } = {}): Thread[] {
+    const conds = [
+      opts.projectId ? eq(threads.projectId, opts.projectId) : undefined,
+      opts.includeArchived ? undefined : isNull(threads.archivedAt),
+    ].filter((c) => c !== undefined);
+    return this.db
+      .select()
+      .from(threads)
+      .where(conds.length ? and(...conds) : undefined)
+      .orderBy(desc(threads.updatedAt))
+      .all();
   }
 
   getThread(id: string): Thread | undefined {
     return this.db.select().from(threads).where(eq(threads.id, id)).get();
   }
 
-  createThread(input: { projectId: string; providerId: string; model: string | null; title?: string }): Thread {
+  createThread(input: {
+    id?: string;
+    projectId: string;
+    providerId: string;
+    model: string | null;
+    title?: string;
+    mode: ExecutionMode;
+    cwd: string;
+    worktree: ThreadWorktree | null;
+    parentThreadId: string | null;
+  }): Thread {
     const now = Date.now();
     const thread: Thread = {
-      id: newId("thr"),
+      id: input.id ?? newId("thr"),
       projectId: input.projectId,
       title: input.title?.trim() || "Nouveau thread",
       providerId: input.providerId,
       model: input.model,
       status: "idle",
+      mode: input.mode,
+      cwd: input.cwd,
+      worktree: input.worktree,
+      parentThreadId: input.parentThreadId,
+      archivedAt: null,
       providerSessionId: null,
       createdAt: now,
       updatedAt: now,
@@ -131,6 +154,10 @@ export class Store {
     const server: McpServerConfig = { id: newId("mcp"), ...input };
     this.db.insert(mcpServers).values({ ...server, createdAt: Date.now() }).run();
     return server;
+  }
+
+  updateMcpServer(id: string, patch: { enabled?: boolean; name?: string }) {
+    this.db.update(mcpServers).set(patch).where(eq(mcpServers.id, id)).run();
   }
 
   removeMcpServer(id: string) {
