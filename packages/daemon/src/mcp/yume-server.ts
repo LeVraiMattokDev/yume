@@ -527,6 +527,19 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   );
 
   server.registerTool(
+    "send_queued_now",
+    {
+      description:
+        "Envoie tout de suite un message de la file d'attente (avec ses pièces jointes) : le tour en cours est redirigé vers ce message.",
+      inputSchema: z.object({ threadId: z.string(), queueId: z.string() }),
+    },
+    async ({ threadId, queueId }) => {
+      if (threadId === callerThreadId) throw new Error("Un thread ne peut pas se rediriger lui-même.");
+      return text({ promoted: turns.promote(threadId, queueId), queue: turns.queue(threadId) });
+    },
+  );
+
+  server.registerTool(
     "settle_thread",
     {
       description:

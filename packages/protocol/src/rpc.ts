@@ -93,6 +93,7 @@ export const rpcParamSchemas = {
   }),
   "threads.queue": z.object({ threadId: id }),
   "threads.dequeue": z.object({ threadId: id, queueId: id }),
+  "threads.promote": z.object({ threadId: id, queueId: id }),
   "threads.interrupt": z.object({ threadId: id }),
   "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]) }),
   "approvals.list": z.object({ threadId: id.optional() }),
@@ -136,6 +137,7 @@ export interface RpcResults {
   "threads.send": SendResult;
   "threads.queue": QueuedMessage[];
   "threads.dequeue": { ok: boolean };
+  "threads.promote": { ok: boolean };
   "threads.interrupt": { ok: boolean };
   "approvals.respond": { ok: boolean };
   "approvals.list": PendingApproval[];

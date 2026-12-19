@@ -271,6 +271,7 @@ describe("serveur MCP de Yume", () => {
         "get_thread_changes",
         "update_thread",
         "remove_queued_message",
+        "send_queued_now",
         "settle_thread",
         "reopen_thread",
         "list_approvals",
@@ -328,6 +329,17 @@ describe("serveur MCP de Yume", () => {
     expect(steered.reply).toContain("Change de cap");
     const history = await call("read_thread", { threadId, limit: 4 });
     expect(history.messages[1].text).toContain("Redirigé");
+
+    // « Envoyer maintenant » un message de la file : il passe devant et redirige le tour.
+    await call("send_message", { threadId, text: "Tour long bis", wait: false });
+    await call("send_message", { threadId, text: "Plus tard", delivery: "queue", wait: false });
+    const urgent = await call("send_message", { threadId, text: "Urgent", delivery: "queue", wait: false });
+    expect(urgent.queue.map((q: { text: string }) => q.text)).toEqual(["Plus tard", "Urgent"]);
+    const promoted = await call("send_queued_now", { threadId, queueId: urgent.sent.queueId });
+    expect(promoted.promoted).toBe(true);
+    await call("wait_for_thread", { threadId, timeoutSeconds: 30 });
+    const order = await call("read_thread", { threadId, limit: 6 });
+    expect(order.messages.filter((m: { role: string }) => m.role === "user").map((m: { text: string }) => m.text)).toEqual(["Tour long bis", "Urgent", "Plus tard"]);
 
     // Approbations à distance.
     await call("update_thread", { threadId, mode: "approval-required", title: "Piloté à distance" });

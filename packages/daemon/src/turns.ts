@@ -179,6 +179,25 @@ export class TurnRunner {
     return true;
   }
 
+  /**
+   * « Envoyer maintenant » un message de la file : il passe en tête et redirige le tour en cours
+   * (ou part tout de suite si le thread est libre). Les pièces jointes sont conservées.
+   */
+  promote(threadId: string, queueId: string): boolean {
+    const queue = this.queues.get(threadId);
+    const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
+    if (!queue || index < 0) return false;
+    const [entry] = queue.splice(index, 1);
+    queue.unshift(entry!);
+    this.publishQueue(threadId);
+    const turn = this.running.get(threadId);
+    if (turn) {
+      turn.steered = true;
+      turn.ctrl.abort();
+    } else if (!this.draining.has(threadId)) this.drain(threadId);
+    return true;
+  }
+
   /** Vide la file (thread clôturé ou supprimé). */
   clearQueue(threadId: string) {
     if (!this.queues.delete(threadId)) return;

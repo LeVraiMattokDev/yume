@@ -124,6 +124,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.send": (p) => turns.submit(p.threadId, p.text, p.attachments, p.delivery ?? "now"),
     "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
     "threads.dequeue": (p) => ({ ok: turns.dequeue(p.threadId, p.queueId) }),
+    "threads.promote": (p) => ({ ok: turns.promote(p.threadId, p.queueId) }),
     "approvals.list": (p) => turns.listApprovals(p.threadId),
     "threads.interrupt": (p) => ({ ok: turns.interrupt(p.threadId) }),
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision) }),
