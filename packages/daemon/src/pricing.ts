@@ -202,6 +202,26 @@ export function estimateCost(model: string | null | undefined, tokens: TokenCoun
   );
 }
 
+const allTokens = (t: TokenCounts) => t.inputTokens + t.outputTokens + t.cacheReadTokens + t.cacheWriteTokens;
+
+/**
+ * Cost of each model of a turn that also reported its total. A model with its own cost keeps it;
+ * what the total leaves goes to the others, in proportion to their list price when all of them
+ * have one, else to their tokens. Without a total, models without a cost stay without one.
+ */
+export function shareCost(models: (TokenCounts & { model: string; costUsd?: number })[], total: number | undefined, at = Date.now()): (number | null)[] {
+  const costs = models.map((m) => m.costUsd ?? null);
+  const missing = models.flatMap((m, i) => (m.costUsd === undefined ? [i] : []));
+  if (total === undefined || !Number.isFinite(total) || !missing.length) return costs;
+  const rest = Math.max(0, total - costs.reduce<number>((n, c) => n + (c ?? 0), 0));
+  const prices = missing.map((i) => estimateCost(models[i]!.model, models[i]!, at));
+  let weights = prices.every((p) => p !== null) ? (prices as number[]) : missing.map((i) => allTokens(models[i]!));
+  if (!(weights.reduce((a, b) => a + b, 0) > 0)) weights = missing.map(() => 1);
+  const sum = weights.reduce((a, b) => a + b, 0);
+  missing.forEach((i, k) => (costs[i] = (rest * weights[k]!) / sum));
+  return costs;
+}
+
 /** Display name: official names keep their exact version ("Claude Opus 5.5", "GPT 6.3 Astra"). */
 export function modelLabel(model: string): string {
   return prettyModelId(officialModel(model) ?? model);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 import { MIGRATIONS, openDb } from "../src/db/index.ts";
-import { estimateCost, modelLabel, officialModel, priceOf } from "../src/pricing.ts";
+import { estimateCost, modelLabel, officialModel, priceOf, shareCost } from "../src/pricing.ts";
 import { ClaudeStreamParser } from "../src/providers/claude-code.ts";
 import { CodexItemMapper } from "../src/providers/codex-app-server.ts";
 import { CodexJsonParser } from "../src/providers/codex.ts";
@@ -227,5 +227,62 @@ describe("usage per model", () => {
     expect(store.usageSince("claude-code", now - 7 * DAY).turns).toBe(2);
     expect(usage.models("30d", now + 400 * DAY)).toMatchObject({ turns: 0, costUsd: null, models: [] });
     sqlite.close();
+  });
+  it("counts cache tokens in the provider total, as the Models view does", () => {
+    const { db, sqlite } = openDb(join(dir, "totals.sqlite"));
+    const store = new Store(db);
+    const settings = new SettingsService(store);
+    const usage = new UsageService(store, settings, { list: async () => [] } as unknown as ProviderRegistry, {});
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    store.logUsage("claude-code", "claude-opus-5-5", { inputTokens: 100, cacheReadTokens: 900, outputTokens: 20 }, now - 1000, "turn-1");
+    const local = store.usageSince("claude-code", now - DAY);
+    expect(local).toMatchObject({ turns: 1, inputTokens: 100, outputTokens: 20, cacheReadTokens: 900, cacheWriteTokens: 0 });
+    const sum = (u: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }) =>
+      u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+    expect(sum(local)).toBe(1020);
+    expect(usage.models("7d", now).models.reduce((n, m) => n + sum(m), 0)).toBe(1020);
+    sqlite.close();
+  });
+
+  it("keeps the total cost a turn reported when its models carry none", () => {
+    const { db, sqlite } = openDb(join(dir, "global-cost.sqlite"));
+    const store = new Store(db);
+    const settings = new SettingsService(store);
+    const usage = new UsageService(store, settings, { list: async () => [] } as unknown as ProviderRegistry, {});
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    const tokens = { inputTokens: 100, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    // One model, no cost of its own: the whole $0.42 is its cost, not a $0.004 estimate.
+    store.logUsage("claude-code", "opus", { ...tokens, costUsd: 0.42, models: [{ model: "claude-opus-5-5", ...tokens }] }, now - 2000, "turn-1");
+    // Two models, one with its cost: the other gets the rest.
+    store.logUsage(
+      "claude-code",
+      "opus",
+      { ...tokens, costUsd: 1, models: [{ model: "claude-opus-5-5", ...tokens, costUsd: 0.25 }, { model: "claude-haiku-5-5", ...tokens }] },
+      now - 1000,
+      "turn-2",
+    );
+    const report = usage.models("7d", now);
+    const opus = report.models.find((m) => m.model === "claude-opus-5-5")!;
+    const haiku = report.models.find((m) => m.model === "claude-haiku-5-5")!;
+    expect(opus).toMatchObject({ source: "agent" });
+    expect(opus.costUsd).toBeCloseTo(0.42 + 0.25, 9);
+    expect(haiku).toMatchObject({ source: "agent" });
+    expect(haiku.costUsd).toBeCloseTo(0.75, 9);
+    expect(report.costUsd).toBeCloseTo(1.42, 9);
+    sqlite.close();
+  });
+
+  it("shares a reported total between models by list price, else by tokens", () => {
+    const t = (n: number) => ({ inputTokens: n, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    // Opus 5.5 input costs 40 times Haiku 5.5 input: the split follows.
+    const [opus, haiku] = shareCost([{ model: "claude-opus-5-5", ...t(1000) }, { model: "claude-haiku-5-5", ...t(1000) }], 0.41);
+    expect(opus).toBeCloseTo(0.4, 9);
+    expect(haiku).toBeCloseTo(0.01, 9);
+    // An unknown model: by tokens.
+    expect(shareCost([{ model: "kimi-k3", ...t(300) }, { model: "claude-opus-5-5", ...t(100) }], 1)).toEqual([0.75, 0.25]);
+    // Own costs stay; a total they already exceed leaves nothing for the others.
+    expect(shareCost([{ model: "a", ...t(1), costUsd: 2 }, { model: "b", ...t(1) }], 1)).toEqual([2, 0]);
+    // No total: nothing is made up.
+    expect(shareCost([{ model: "claude-opus-5-5", ...t(1) }], undefined)).toEqual([null]);
   });
 });

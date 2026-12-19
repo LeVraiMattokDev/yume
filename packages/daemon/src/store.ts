@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
 import { events, mcpServers, messages, projects, settings, threads, usageLog } from "./db/schema.ts";
+import { shareCost } from "./pricing.ts";
 
 /** Usage of one model on one UTC day, with or without a cost reported by the agent. */
 export interface UsageGroup {
@@ -186,11 +187,14 @@ export class Store {
 
   /**
    * One row per model the turn used (Claude Code reports a split when a turn calls several),
-   * otherwise one row for the model that answered.
+   * otherwise one row for the model that answered. A total cost the agent reported is kept: models
+   * without their own cost share what the others do not account for.
    */
   logUsage(providerId: string, model: string | null, usage: TurnUsage | undefined, at = Date.now(), turnId: string | null = null) {
-    const rows = usage?.models?.length
-      ? usage.models.map((m) => ({ ...m, costUsd: m.costUsd ?? null }))
+    const split = usage?.models?.length ? usage.models : null;
+    const costs = split ? shareCost(split, usage?.costUsd, at) : [];
+    const rows = split
+      ? split.map((m, i) => ({ ...m, costUsd: costs[i] ?? null }))
       : [
           {
             model,
@@ -213,12 +217,21 @@ export class Store {
         turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))`,
         inputTokens: sql<number>`coalesce(sum(${usageLog.inputTokens}), 0)`,
         outputTokens: sql<number>`coalesce(sum(${usageLog.outputTokens}), 0)`,
+        cacheReadTokens: sql<number>`coalesce(sum(${usageLog.cacheReadTokens}), 0)`,
+        cacheWriteTokens: sql<number>`coalesce(sum(${usageLog.cacheWriteTokens}), 0)`,
         costUsd: sql<number | null>`sum(${usageLog.costUsd})`,
       })
       .from(usageLog)
       .where(and(eq(usageLog.providerId, providerId), gte(usageLog.createdAt, since)))
       .get();
-    return { turns: row?.turns ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0, costUsd: row?.costUsd ?? null };
+    return {
+      turns: row?.turns ?? 0,
+      inputTokens: row?.inputTokens ?? 0,
+      outputTokens: row?.outputTokens ?? 0,
+      cacheReadTokens: row?.cacheReadTokens ?? 0,
+      cacheWriteTokens: row?.cacheWriteTokens ?? 0,
+      costUsd: row?.costUsd ?? null,
+    };
   }
 
   /**

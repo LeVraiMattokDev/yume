@@ -273,8 +273,11 @@ export interface ProviderQuota {
 /** Tokens spent through Yume, counted by the daemon. */
 export interface LocalUsage {
   turns: number;
+  /** Input billed at the base rate; cache reads and writes are counted apart, as in ModelUsage. */
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   costUsd: number | null;
 }
 
