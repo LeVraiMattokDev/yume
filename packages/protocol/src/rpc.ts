@@ -15,6 +15,7 @@ import type {
   ProviderInfo,
   ProviderUsage,
   Settings,
+  BotState,
   TerminalSession,
   Thread,
   ThreadUsage,
@@ -165,6 +166,18 @@ export const rpcParamSchemas = {
   "mcp.connect": z.object({ serverId: id }),
   "mcp.tools": z.object({ serverId: id.optional() }),
   "mcp.callTool": z.object({ serverId: id, name: z.string().min(1), arguments: z.record(z.string(), z.unknown()).optional() }),
+  "bot.get": z.object({}),
+  /** `token`: from BotFather; null forgets the bot and its chats. */
+  "bot.update": z.object({
+    token: z.string().trim().regex(/^\d{5,16}:[A-Za-z0-9_-]{20,64}$/, "Not a Telegram bot token").nullable().optional(),
+    providerId: z.string().min(1).max(64).nullable().optional(),
+    model: z.string().min(1).max(200).nullable().optional(),
+    projectId: id.nullable().optional(),
+    notify: z.boolean().optional(),
+  }),
+  /** Opens a pairing code for a new chat (10 minutes). */
+  "bot.pair": z.object({}),
+  "bot.unpair": z.object({ chatId: z.string().min(1).max(32) }),
 } as const;
 
 export type RpcMethod = keyof typeof rpcParamSchemas;
@@ -229,6 +242,10 @@ export interface RpcResults {
   "mcp.connect": McpServerInfo;
   "mcp.tools": McpToolInfo[];
   "mcp.callTool": { content: unknown; isError: boolean };
+  "bot.get": BotState;
+  "bot.update": BotState;
+  "bot.pair": BotState;
+  "bot.unpair": BotState;
 }
 
 export type RpcResult<M extends RpcMethod> = RpcResults[M];

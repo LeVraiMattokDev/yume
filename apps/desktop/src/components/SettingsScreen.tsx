@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import { EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
 import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
@@ -13,11 +13,12 @@ import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts"
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
 import { openConnect, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
-import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
+import { IconCheck, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
+import { BotSection } from "./BotSetting.tsx";
+import { Choice } from "./Choice.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
-import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
 
@@ -50,6 +51,7 @@ export function SettingsScreen() {
         <General />
         <Agents />
         <NoProject />
+        <BotSection />
         <Shortcuts />
         <Connection />
         <About />
@@ -79,59 +81,6 @@ function ErrorLine({ error }: { error: string | null }) {
     <p role="alert" className="py-2 text-xs text-ember [overflow-wrap:anywhere]">
       {error}
     </p>
-  );
-}
-
-/** One choice among a few, each with its short explanation: a chip opening a list (the composer's pickers). */
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; hint?: string }[]; onChange: (id: T) => void }) {
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const current = options.find((o) => o.id === value) ?? options[0];
-  return (
-    <>
-      <button
-        ref={anchor}
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`${label}: ${current?.label ?? ""}`}
-        className={cx("yume-press flex h-8 items-center gap-1.5 rounded-chip px-2.5 text-sm font-medium text-ink ring-1 ring-cloud-shade hover:bg-cloud-line", open && "bg-cloud-line")}
-      >
-        {current?.label}
-        <IconChevron width={14} height={14} className={cx("text-ink-mute transition-transform", open && "rotate-180")} />
-      </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={260} prefer="down" align="end" label={label}>
-        <p className="px-4 pt-3 pb-1 text-xs font-semibold text-ink-mute">{label}</p>
-        <div className="p-1.5 pt-0" role="listbox" aria-label={label}>
-          {options.map((o) => {
-            const checked = o.id === value;
-            return (
-              <button
-                key={o.id}
-                type="button"
-                role="option"
-                aria-selected={checked}
-                onClick={() => {
-                  onChange(o.id);
-                  setOpen(false);
-                }}
-                className={cx(
-                  "yume-item flex w-full items-center gap-3 rounded-item px-2.5 py-2 text-left",
-                  checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
-                )}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{o.label}</span>
-                  {o.hint && <span className={cx("block text-xs", checked ? "text-white/75" : "text-ink-mute")}>{o.hint}</span>}
-                </span>
-                {checked && <IconCheck width={16} height={16} className="shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-      </Popover>
-    </>
   );
 }
 

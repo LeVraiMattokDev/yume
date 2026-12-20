@@ -100,6 +100,8 @@ export class TurnRunner {
   private readonly draining = new Set<string>();
   /** No new turn on a project being removed; the thread service shares it for creations and removals. */
   readonly gate = new ProjectGate();
+  /** Text the agent reads before each message of a thread (the bot's threads), never shown in it. */
+  private readonly instructions = new Map<string, string>();
 
   constructor(
     private readonly store: Store,
@@ -107,6 +109,12 @@ export class TurnRunner {
     private readonly bus: EventBus,
     private readonly opts: TurnRunnerOptions,
   ) {}
+
+  /** Sets (or with null removes) the text put in front of every prompt of this thread. */
+  setInstructions(threadId: string, text: string | null) {
+    if (text) this.instructions.set(threadId, text);
+    else this.instructions.delete(threadId);
+  }
 
   isRunning(threadId: string) {
     return this.running.has(threadId);
@@ -457,7 +465,7 @@ export class TurnRunner {
           threadId,
           turnId,
           cwd,
-          prompt: text,
+          prompt: this.withInstructions(threadId, text),
           model: thread.model,
           mode: thread.mode,
           // Never a level the model does not offer: the closest one, or none.
@@ -521,6 +529,12 @@ export class TurnRunner {
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
 
     return { turnId, messageId: assistant.id };
+  }
+
+  /** Slash commands go to the CLI as typed. */
+  private withInstructions(threadId: string, text: string): string {
+    const note = this.instructions.get(threadId);
+    return note && !text.trimStart().startsWith("/") ? `${note}\n\n${text}` : text;
   }
 
   /** Worktree threads: the files as they are before the turn, so a rewind can put them back. Never fails the turn. */

@@ -8,6 +8,7 @@ import WebSocket from "ws";
 import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { BotService } from "../src/bots/bot.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { McpManager } from "../src/mcp/manager.ts";
@@ -73,7 +74,8 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
+  const bot = new BotService({ store, turns, threads, bus, providers });
+  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage, bot });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;

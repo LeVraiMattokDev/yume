@@ -13,6 +13,7 @@ import {
   type ServerFrame,
   type Thread,
 } from "@yume/protocol";
+import type { BotService } from "./bots/bot.ts";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -40,6 +41,7 @@ export interface ServerDeps {
   bus: EventBus;
   settings: SettingsService;
   usage: UsageService;
+  bot: BotService;
 }
 
 type Handlers = {
@@ -55,7 +57,7 @@ interface Session {
 const AUTH_TIMEOUT_MS = 5000;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, terminals, mcp, bus, info, settings, usage } = deps;
+  const { config, store, providers, turns, threads, terminals, mcp, bus, info, settings, usage, bot } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -258,6 +260,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "mcp.connect": (p) => mcp.connect(p.serverId),
     "mcp.tools": (p) => mcp.tools(p.serverId),
     "mcp.callTool": (p) => mcp.callTool(p.serverId, p.name, p.arguments),
+    "bot.get": () => bot.state(),
+    "bot.update": (p) => bot.update(p),
+    "bot.pair": () => bot.pair(),
+    "bot.unpair": (p) => bot.unpair(p.chatId),
   };
 
   const sessions = new Set<Session>();

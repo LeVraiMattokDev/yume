@@ -1,5 +1,6 @@
 #!/usr/bin/env -S npx tsx
 import type { DaemonInfo } from "@yume/protocol";
+import { BotService } from "./bots/bot.ts";
 import { loadConfig, writeConnectionFile } from "./config.ts";
 import { openDb } from "./db/index.ts";
 import { homedir } from "node:os";
@@ -56,6 +57,7 @@ async function main() {
   const terminals = new TerminalManager(bus);
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: config.dataDir });
   const mcp = new McpManager(store, bus, VERSION);
+  const bot = new BotService({ store, turns, threads, bus, providers });
 
   const info: DaemonInfo = {
     name: "yume-daemon",
@@ -74,9 +76,10 @@ async function main() {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
+  const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage, bot });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
+  bot.start();
 
   console.log(`[yume] daemon ${VERSION} ready on ws://${config.host}:${config.port}/ws (${config.mode}, ${config.processMode})`);
   console.log(`[yume] data: ${config.dataDir}, connection: ${connectionFile}`);
@@ -85,6 +88,7 @@ async function main() {
   const shutdown = async () => {
     if (closing) return;
     closing = true;
+    bot.stop();
     turns.interruptAll();
     terminals.closeAll();
     await mcp.closeAll();

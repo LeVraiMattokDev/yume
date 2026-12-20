@@ -5,6 +5,7 @@ import { isTheme, type Theme } from "../lib/themes.ts";
 import { prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
+  type BotState,
   type DaemonEvent,
   type DaemonInfo,
   type ExecutionMode,
@@ -109,6 +110,8 @@ export interface AppState {
   theme: Theme;
   /** Daemon settings (Settings panel). */
   settings: Settings | null;
+  /** Yume's Telegram bot, loaded when Settings opens; null: not loaded or an older daemon. */
+  bot: BotState | null;
   /** Subscription usage per provider (Usage screen), null until first loaded. */
   usage: ProviderUsage[] | null;
   /** Usage read in progress: "all" or one provider id. */
@@ -165,6 +168,7 @@ const initial: AppState = {
   showArchived: false,
   theme: readTheme(),
   settings: null,
+  bot: null,
   usage: null,
   usageBusy: null,
   usageReport: null,
@@ -353,6 +357,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           mcpServers: [],
           mcpTools: {},
           settings: null,
+          bot: null,
           usage: null,
           usageReport: null,
           usageReportError: null,
@@ -493,6 +498,9 @@ function onEvent(e: DaemonEvent) {
       return;
     case "providers.changed":
       void refreshProviders().catch(() => {});
+      return;
+    case "bot.updated":
+      set({ bot: e.bot });
       return;
     case "mcp.updated":
       set((s) => ({ mcpServers: upsert(s.mcpServers, e.server) }));
@@ -933,6 +941,24 @@ async function reloadSettings() {
   } catch {
     // older daemon: Settings shows what it can
   }
+}
+
+/** Reads the bot's state; an older daemon without a bot leaves it null. */
+export async function loadBot() {
+  set({ bot: await rpc().call("bot.get", {}).catch(() => null) });
+}
+
+/** A new token is checked with Telegram first: allow for a slow network. */
+export async function updateBot(patch: RpcParams<"bot.update">) {
+  set({ bot: await rpc().call("bot.update", patch, 30_000) });
+}
+
+export async function pairBot() {
+  set({ bot: await rpc().call("bot.pair", {}) });
+}
+
+export async function unpairBot(chatId: string) {
+  set({ bot: await rpc().call("bot.unpair", { chatId }) });
 }
 
 export async function updateSettings(patch: RpcParams<"settings.update">) {

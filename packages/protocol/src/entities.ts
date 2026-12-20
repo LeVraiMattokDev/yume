@@ -280,6 +280,39 @@ export interface Settings {
 }
 
 /* ------------------------------------------------------------------ */
+/* Bot                                                                 */
+/* ------------------------------------------------------------------ */
+
+/** A Telegram chat allowed to talk to the bot, and the thread it writes to. */
+export interface BotChat {
+  id: string;
+  name: string;
+  threadId: Id | null;
+}
+
+/**
+ * Yume's own bot: a Telegram bot run by the daemon. Chats reach one of the user's agents,
+ * and receive approvals and finished turns. The token never leaves the daemon.
+ */
+export interface BotState {
+  configured: boolean;
+  /** The bot's Telegram username, once the token was accepted. */
+  username: string | null;
+  status: "off" | "connecting" | "online" | "error";
+  error: string | null;
+  /** Agent and model of the bot's threads; null: the defaults. */
+  providerId: ProviderId | null;
+  model: string | null;
+  /** Project of the bot's threads; null: no project. */
+  projectId: Id | null;
+  /** Also report other threads: finished turns, failures and approvals. */
+  notify: boolean;
+  chats: BotChat[];
+  /** Open pairing: the code to send to the bot, valid until `expiresAt`. */
+  pairing: { code: string; link: string; expiresAt: number } | null;
+}
+
+/* ------------------------------------------------------------------ */
 /* Subscription usage                                                  */
 /* ------------------------------------------------------------------ */
 

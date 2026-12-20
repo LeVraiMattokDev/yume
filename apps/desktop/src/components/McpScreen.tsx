@@ -6,7 +6,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
 import { parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
-import { addMcpServer, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
+import { addMcpServer, loadMcpTools, openMcp, openScreen, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlus, IconTrash } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -546,6 +546,16 @@ function RemoteAccess() {
       <div className="rounded-bubble bg-cloud-warm p-5 ring-1 ring-cloud-line">
         <h2 className="text-sm font-semibold text-ink">{t.mcp.bots.title}</h2>
         <p className="text-xs text-ink-mute">{t.mcp.bots.subtitle}</p>
+        <button
+          type="button"
+          onClick={() => {
+            openMcp(false);
+            openScreen("settings", "bot");
+          }}
+          className="yume-press mt-1 block text-xs font-medium text-sky-ink hover:underline"
+        >
+          {t.mcp.bots.own}
+        </button>
         <div className="mt-4 grid gap-6 md:grid-cols-2">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
