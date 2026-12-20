@@ -639,6 +639,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.4.0": {
+        added: ["Agents pick up the conversation when a thread switches agent", "Rewind to any message, files included in worktrees", "AppShot: Left Shift + Right Shift sends a screenshot to the composer", "Dictation with Whisper, on your computer"],
+        fixed: ["Messages written in the same instant keep their order"],
+      },
       "0.3.0": {
         added: ["Command palette and keyboard shortcuts", "Commit, merge and open pull requests from Changes", "Slash commands and @ file mentions in the composer", "Usage refreshes on its own"],
         fixed: ["Updates install in one step with clear progress", "Moving to a model no longer switches provider", "Consistent corners in every menu"],
