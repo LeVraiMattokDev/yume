@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { fuzzyScore, moveActive, rankItems } from "./palette.ts";
+
+describe("fuzzyScore", () => {
+  it("matches letters in order, ignoring case and accents", () => {
+    expect(fuzzyScore("cafe", "Café au lait")).not.toBeNull();
+    expect(fuzzyScore("stg", "Settings")).not.toBeNull();
+    expect(fuzzyScore("gts", "Settings")).toBeNull();
+  });
+
+  it("ranks a prefix over a word start over a substring over scattered letters", () => {
+    const prefix = fuzzyScore("set", "Settings")!;
+    const word = fuzzyScore("set", "Open settings")!;
+    const inside = fuzzyScore("set", "Reset")!;
+    const scattered = fuzzyScore("set", "Select item")!;
+    expect(prefix).toBeGreaterThan(word);
+    expect(word).toBeGreaterThan(inside);
+    expect(inside).toBeGreaterThan(scattered);
+  });
+});
+
+describe("rankItems", () => {
+  const items = [
+    { id: "a", label: "New thread" },
+    { id: "b", label: "Settings" },
+    { id: "c", label: "Fix login bug", keywords: "yume" },
+    { id: "d", label: "Usage" },
+  ];
+
+  it("keeps the given order for an empty query", () => {
+    expect(rankItems(items, "  ").map((x) => x.id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("puts the best match first and drops the rest", () => {
+    expect(rankItems(items, "set").map((x) => x.id)).toEqual(["b"]);
+    expect(rankItems(items, "us")[0]!.id).toBe("d");
+  });
+
+  it("finds a thread by its project name, below a title match", () => {
+    expect(rankItems(items, "yume").map((x) => x.id)).toEqual(["c"]);
+    const withTitle = [...items, { id: "e", label: "Yume icons" }];
+    expect(rankItems(withTitle, "yume").map((x) => x.id)).toEqual(["e", "c"]);
+  });
+
+  it("respects the limit", () => {
+    expect(rankItems(items, "e", 2)).toHaveLength(2);
+  });
+});
+
+describe("moveActive", () => {
+  it("wraps around and handles an empty list", () => {
+    expect(moveActive(0, 3, "ArrowUp")).toBe(2);
+    expect(moveActive(2, 3, "ArrowDown")).toBe(0);
+    expect(moveActive(-1, 3, "ArrowDown")).toBe(0);
+    expect(moveActive(1, 3, "End")).toBe(2);
+    expect(moveActive(0, 0, "ArrowDown")).toBe(-1);
+  });
+});

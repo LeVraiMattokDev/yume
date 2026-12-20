@@ -2,12 +2,14 @@ import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { compareVersions, APP_VERSION } from "../lib/whats-new.ts";
-import { forgetConnection, useApp } from "../state/store.ts";
+import { openConnect, useApp } from "../state/store.ts";
 import { Popover } from "./Popover.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 /**
- * Daemon pill at the bottom of the sidebar. A click shows the connection in place
- * (state, host, version, address); switching daemon is an explicit button, never a browser dialog.
+ * Connection pill at the bottom of the sidebar: "This computer", or the host name of a remote
+ * Yume service. A click shows the details in place (state, host, version, address); switching
+ * computer opens a dialog over the app and keeps this connection until the new one answers.
  */
 export function DaemonStatus() {
   const t = useT();
@@ -17,6 +19,7 @@ export function DaemonStatus() {
   const anchor = useRef<HTMLButtonElement>(null);
   const daemon = connection.state === "open" ? connection.daemon : null;
   const outdated = daemon ? compareVersions(daemon.version, APP_VERSION) < 0 : false;
+  const place = daemon ? (daemon.mode === "remote" ? daemon.hostname : t.connect.thisComputer) : null;
 
   const dot = connection.state === "open" ? (outdated ? "bg-glow" : "bg-leaf") : connection.state === "connecting" ? "bg-glow" : "bg-ember";
   const stateLabel =
@@ -30,18 +33,19 @@ export function DaemonStatus() {
 
   return (
     <>
-      <button
-        ref={anchor}
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={stateLabel}
-        className="yume-press flex h-8 min-w-0 items-center gap-2 rounded-full bg-cloud/95 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink"
-      >
-        <span className={cx("size-2 shrink-0 rounded-full", dot, connection.state === "connecting" && "animate-pulse")} />
-        <span className="truncate">{daemon ? daemon.hostname : stateLabel}</span>
-      </button>
+      <Tooltip label={stateLabel}>
+        <button
+          ref={anchor}
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className="yume-press flex h-8 max-w-[150px] min-w-0 shrink-0 items-center gap-2 rounded-full bg-cloud/95 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink"
+        >
+          <span className={cx("size-2 shrink-0 rounded-full", dot, connection.state === "connecting" && "animate-pulse")} />
+          <span className="truncate">{place ?? stateLabel}</span>
+        </button>
+      </Tooltip>
 
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={280} prefer="up" label={t.settings.connection}>
         <div className="space-y-3 p-4 text-sm">
@@ -52,20 +56,14 @@ export function DaemonStatus() {
           </div>
           <dl className="space-y-1.5 text-xs">
             {daemon && <Line label={t.connection.host} value={daemon.hostname} />}
-            {daemon && (
-              <Line
-                label={t.connection.version}
-                value={daemon.version}
-                hint={outdated ? t.connection.outdated : undefined}
-              />
-            )}
+            {daemon && <Line label={t.connection.version} value={daemon.version} hint={outdated ? t.connection.outdated : undefined} />}
             {target && <Line label={t.connection.address} value={target.url} mono />}
           </dl>
           <button
             type="button"
             onClick={() => {
               setOpen(false);
-              forgetConnection();
+              openConnect();
             }}
             className="yume-press w-full rounded-chip bg-cloud-line/70 py-1.5 text-sm font-medium text-ink hover:bg-cloud-line"
           >

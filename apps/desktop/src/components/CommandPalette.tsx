@@ -1,0 +1,258 @@
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { cx } from "@yume/ui";
+import { useT } from "../i18n/index.ts";
+import { hasMod, kbd } from "../lib/kbd.ts";
+import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
+import { usePresence } from "../lib/presence.ts";
+import { THEMES } from "../lib/themes.ts";
+import {
+  NO_PROJECT,
+  expandKey,
+  openMcp,
+  openScreen,
+  selectThread,
+  setTheme,
+  startNewThread,
+  startScratchThread,
+  toggleArchived,
+  toggleProject,
+  useApp,
+} from "../state/store.ts";
+import { IconArchive, IconBranch, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+
+let open = false;
+const listeners = new Set<() => void>();
+function setOpen(next: boolean) {
+  if (open === next) return;
+  open = next;
+  for (const l of listeners) l();
+}
+
+/** Opens the command palette (Mod K, or the sidebar's Search button). */
+export function openPalette() {
+  setOpen(true);
+}
+
+/** A modal panel (Settings, MCP, a confirmation) owns the keyboard: no palette behind it. */
+const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]'));
+
+interface Item extends PaletteItem {
+  icon: ReactNode;
+  /** Shown on the right: project of a thread, shortcut of an action. */
+  hint?: string;
+  dim?: boolean;
+  run: () => void;
+}
+
+/** Search over threads, projects and actions, over the whole app. Mounted once (in the sidebar). */
+export function CommandPalette() {
+  const isOpen = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => open,
+  );
+  const { mounted, closing } = usePresence(isOpen);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!hasMod(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+      if (!open && modalOpen()) return;
+      e.preventDefault();
+      setOpen(!open);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!mounted) return null;
+  return createPortal(<Panel closing={closing} />, document.body);
+}
+
+function Panel({ closing }: { closing: boolean }) {
+  const t = useT();
+  const threads = useApp((s) => s.threads);
+  const projects = useApp((s) => s.projects);
+  const showArchived = useApp((s) => s.showArchived);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const before = useRef<Element | null>(null);
+  const listId = useId();
+
+  // Focus moves into the palette, and back where it was when it closes without running anything.
+  useEffect(() => {
+    before.current = document.activeElement;
+    input.current?.focus();
+  }, []);
+
+  const items = useMemo<Item[]>(() => {
+    const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.sidebar.chats : p.name]));
+    const actions: Item[] = [
+      { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
+      { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
+      { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
+      { id: "a:mcp", label: t.sidebar.mcp, keywords: "mcp tools", icon: <IconPlug width={16} height={16} />, run: () => openMcp() },
+      {
+        id: "a:shortcuts",
+        label: t.palette.shortcuts,
+        hint: "?",
+        keywords: "keys keyboard",
+        icon: <span className="grid size-4 place-items-center text-xs font-semibold">?</span>,
+        run: () => window.dispatchEvent(new CustomEvent("yume:shortcuts")),
+      },
+      {
+        id: "a:archived",
+        label: showArchived ? t.palette.hideArchived : t.palette.showArchived,
+        icon: <IconArchive width={16} height={16} />,
+        run: toggleArchived,
+      },
+      ...THEMES.map((th) => ({
+        id: `a:theme:${th.id}`,
+        label: t.themes.skyLabel(t.themes[th.id]),
+        keywords: `theme ${th.id}`,
+        icon: <IconSun width={16} height={16} />,
+        run: () => setTheme(th.id),
+      })),
+    ];
+    const recent = threads.filter((x) => !x.archivedAt);
+    const threadItems: Item[] = threads.map((x) => ({
+      id: `t:${x.id}`,
+      label: x.title,
+      keywords: nameOf.get(x.projectId),
+      hint: nameOf.get(x.projectId),
+      dim: Boolean(x.archivedAt),
+      boost: x.archivedAt ? -60 : 0,
+      icon: x.worktree ? <IconBranch width={16} height={16} /> : <span className="grid size-4 place-items-center"><span className="size-1.5 rounded-full bg-current opacity-60" /></span>,
+      run: () => void selectThread(x.id),
+    }));
+    const projectItems: Item[] = [
+      { id: `p:${NO_PROJECT}`, label: t.sidebar.newThreadIn(t.sidebar.chats), keywords: t.sidebar.chats, icon: <IconHome width={16} height={16} />, run: () => (toggleProject(NO_PROJECT, true), startScratchThread()) },
+      ...projects
+        .filter((p) => !p.scratch)
+        .map((p) => ({
+          id: `p:${p.id}`,
+          label: t.sidebar.newThreadIn(p.name),
+          keywords: p.name,
+          hint: t.palette.projects,
+          icon: <IconFolder width={16} height={16} />,
+          run: () => (toggleProject(expandKey(p.id), true), startNewThread(p.id)),
+        })),
+    ];
+    if (!query.trim()) {
+      // Nothing typed: the latest threads, then the actions.
+      const latest = new Set(recent.slice(0, 6).map((x) => `t:${x.id}`));
+      return [...threadItems.filter((x) => latest.has(x.id)), ...actions];
+    }
+    return rankItems([...actions, ...threadItems, ...projectItems], query, 40);
+  }, [threads, projects, showArchived, query, t]);
+
+  const current = Math.min(active, items.length - 1);
+
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>(`[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [current]);
+
+  const close = (restore: boolean) => {
+    setOpen(false);
+    if (restore && before.current instanceof HTMLElement && before.current.isConnected) before.current.focus();
+  };
+
+  const runItem = (item: Item | undefined) => {
+    if (!item) return;
+    close(false);
+    item.run();
+  };
+
+  const optionId = (i: number) => `${listId}-${i}`;
+
+  return (
+    <div
+      data-closing={closing || undefined}
+      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh]"
+      onMouseDown={(e) => e.target === e.currentTarget && close(true)}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.palette.label}
+        data-closing={closing || undefined}
+        className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
+      >
+        <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
+          <IconSearch width={18} height={18} className="shrink-0 text-ink-mute" />
+          <input
+            ref={input}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                // Never reaches the running agent (Esc interrupts it) nor a panel behind.
+                e.preventDefault();
+                e.stopPropagation();
+                close(true);
+              } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setActive(moveActive(current, items.length, e.key));
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                runItem(items[current]);
+              } else if (e.key === "Tab") {
+                e.preventDefault();
+              }
+            }}
+            placeholder={t.palette.placeholder}
+            aria-label={t.palette.label}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={items.length ? optionId(current) : undefined}
+            spellCheck={false}
+            autoComplete="off"
+            className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
+          />
+          <kbd className="shrink-0 font-sans text-2xs text-ink-mute">Esc</kbd>
+        </div>
+        <ul ref={list} id={listId} role="listbox" aria-label={t.palette.label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
+          {items.length === 0 && <li className="px-3 py-6 text-center text-sm text-ink-mute">{t.palette.noResults}</li>}
+          {items.map((item, i) => (
+            <li
+              key={item.id}
+              id={optionId(i)}
+              data-index={i}
+              role="option"
+              aria-selected={i === current}
+              onMouseMove={() => i !== current && setActive(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => runItem(item)}
+              className={cx(
+                "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
+                i === current ? "bg-cloud-line text-ink" : "text-ink-soft",
+                item.dim && "opacity-60",
+              )}
+            >
+              <span className="shrink-0 text-ink-mute">{item.icon}</span>
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute" aria-hidden>
+          <span>
+            <kbd className="font-sans">{kbd("Up")}</kbd> <kbd className="font-sans">{kbd("Down")}</kbd> {t.palette.move}
+          </span>
+          <span>
+            <kbd className="font-sans">{kbd("Enter")}</kbd> {t.palette.open}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

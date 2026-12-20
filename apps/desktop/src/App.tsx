@@ -1,17 +1,24 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { cx } from "@yume/ui";
+import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
+import { UpdateOverlay } from "./components/Update.tsx";
 import { ToolsPanel } from "./components/ToolsPanel.tsx";
 import { Welcome } from "./components/Welcome.tsx";
-import { PanelClosing } from "./components/Modal.tsx";
+import { modalOpen, PanelClosing } from "./components/Modal.tsx";
+import { ShortcutsOverlay } from "./components/ShortcutsOverlay.tsx";
+import { useT } from "./i18n/index.ts";
+import { hasMod } from "./lib/kbd.ts";
+import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
+import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread, threadCycle } from "./lib/shortcuts.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
-import { UpdateOverlay } from "./components/Update.tsx";
-import { boot, getState, interrupt, openTool, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
+import { boot, getState, interrupt, NO_PROJECT, openTool, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -25,7 +32,15 @@ const UsageScreen = lazy(() => panels.usage().then((m) => ({ default: m.UsageScr
 const WhatsNew = lazy(() => panels.whatsNew().then((m) => ({ default: m.WhatsNew })));
 
 /** Mod+Shift+letter opens a tool (or closes it when already in front). */
-const SHORTCUTS: Record<string, Tool> = { e: "files", b: "browser", g: "git" };
+const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git" };
+
+/** Thread opened by Mod+1..9 or Alt+Up/Down, among the current project's (sidebar order). */
+function switchThread(move: { step: 1 | -1 } | { index: number }) {
+  const s = getState();
+  const project = s.activeProjectId === NO_PROJECT ? (s.projects.find((p) => p.scratch)?.id ?? null) : s.activeProjectId;
+  const next = pickThread(threadCycle(s.threads, s.activeThreadId, project), s.activeThreadId, move);
+  if (next && next.id !== s.activeThreadId) void selectThread(next.id);
+}
 
 export function App() {
   const bootState = useApp((s) => s.boot);
@@ -33,10 +48,22 @@ export function App() {
   const threads = useApp((s) => s.threads);
   const toolsOpen = useApp((s) => s.panels.tools);
   const mcpOpen = useApp((s) => s.mcpOpen);
+  const connectOpen = useApp((s) => s.connectOpen);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsRef = useRef(false);
+  shortcutsRef.current = shortcutsOpen;
+  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
   const theme = useApp((s) => s.theme);
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
   const thread = threads.find((t) => t.id === activeThreadId);
+
+  // The command palette (and anyone else) opens the shortcuts list with this event.
+  useEffect(() => {
+    const open = () => setShortcutsOpen(true);
+    window.addEventListener("yume:shortcuts", open);
+    return () => window.removeEventListener("yume:shortcuts", open);
+  }, []);
 
   useEffect(() => {
     void boot();
@@ -56,31 +83,63 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && !e.shiftKey && e.key.toLowerCase() === "n") {
+      const s = getState();
+      const mod = hasMod(e);
+      const key = e.key.toLowerCase();
+      const focused = document.activeElement;
+      // Anything over the app (Settings, MCP, a dialog) keeps the keyboard: shortcuts wait behind it.
+      const blocked = Boolean(s.screen || s.mcpOpen || s.connectOpen || modalOpen());
+
+      const helpKey = (mod && !e.altKey && (e.key === "/" || e.code === "Slash")) || (e.key === "?" && !mod && !e.altKey && !isTypingTarget(focused));
+      if (helpKey) {
+        if (blocked && !shortcutsRef.current) return;
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (blocked || s.boot !== "ready") return;
+
+      const digit = /^Digit([1-9])$/.exec(e.code);
+      if (mod && !e.shiftKey && !e.altKey && key === "n") {
         e.preventDefault();
         startNewThread();
+      } else if (mod && !e.shiftKey && !e.altKey && key === "l") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+      } else if (mod && !e.altKey && digit) {
+        e.preventDefault();
+        switchThread({ index: Number(digit[1]) });
+      } else if (e.altKey && !mod && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        // In a field with text, Alt+arrows belong to the text (macOS moves by paragraph).
+        if (isTypingTarget(focused) && (focused as HTMLInputElement).value) return;
+        e.preventDefault();
+        switchThread({ step: e.key === "ArrowUp" ? -1 : 1 });
       } else if (e.ctrlKey && (e.key === "`" || e.code === "Backquote")) {
         e.preventDefault();
-        if (getState().activeThreadId) togglePanel("terminal");
-      } else if (mod && e.shiftKey && !e.altKey && SHORTCUTS[e.key.toLowerCase()]) {
+        if (s.activeThreadId) togglePanel("terminal");
+      } else if (mod && e.shiftKey && !e.altKey && TOOL_KEYS[key]) {
         e.preventDefault();
-        if (getState().activeThreadId) openTool(SHORTCUTS[e.key.toLowerCase()]!);
-      } else if (e.key === "Escape" && !e.defaultPrevented) {
-        const s = getState();
+        if (s.activeThreadId) openTool(TOOL_KEYS[key]!);
+      } else if (e.key === "Escape" && !e.defaultPrevented && escapeStopsAgent(focused, document.body)) {
+        // Only from the page or the message box: Escape in any other field is that field's.
         const t = s.threads.find((x) => x.id === s.activeThreadId);
-        if (t?.status === "running" && !s.mcpOpen && !s.screen) void interrupt();
+        if (t?.status === "running") void interrupt();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Other panels can follow the sidebar's width (CSS var on the root).
+  useEffect(() => {
+    document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
+  }, [sidebarWidth]);
+
   const withTools = Boolean(thread && toolsOpen);
 
   return (
     <div className="relative h-full overflow-hidden">
-      <Sky theme={theme} shade={bootState === "ready" ? 264 : 0} />
+      <Sky theme={theme} shade={bootState === "ready" ? sidebarWidth : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
           <div className="grid h-full place-items-center">
@@ -89,8 +148,14 @@ export function App() {
         ) : bootState === "no-daemon" ? (
           <ConnectScreen />
         ) : (
-          <div className={withTools ? "grid h-full grid-cols-[264px_minmax(0,1fr)_auto]" : "grid h-full grid-cols-[264px_minmax(0,1fr)]"}>
-            <Sidebar />
+          <div
+            style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
+            className="grid h-full"
+          >
+            <div className="relative h-full min-h-0 min-w-0">
+              <Sidebar />
+              <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
+            </div>
             <main className="min-h-0 py-3 pr-3">{thread ? <ThreadView key={thread.id} thread={thread} /> : <Welcome />}</main>
             {withTools && thread && <ToolsPanel thread={thread} />}
           </div>
@@ -103,6 +168,8 @@ export function App() {
           </Suspense>
         </PanelClosing.Provider>
       )}
+      {connectOpen && bootState === "ready" && <ConnectDialog />}
+      {shortcutsOpen && <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
       <ContextMenuHost />
       <UpdateOverlay />
       {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}
@@ -113,6 +180,62 @@ export function App() {
           </Suspense>
         </PanelClosing.Provider>
       )}
+    </div>
+  );
+}
+
+/** Right edge of the sidebar: drag, arrow keys when focused, double click for the default width. */
+function SidebarResizer({ width, onChange }: { width: number; onChange: (width: number) => void }) {
+  const t = useT();
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const commit = (next: number) => {
+    const value = clampSidebarWidth(next);
+    onChange(value);
+    saveSidebarWidth(value);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t.shell.resizeSidebar}
+      aria-valuenow={width}
+      aria-valuemin={SIDEBAR_MIN}
+      aria-valuemax={SIDEBAR_MAX}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, width };
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        if (drag.current) onChange(clampSidebarWidth(drag.current.width + e.clientX - drag.current.x));
+      }}
+      onPointerUp={(e) => {
+        if (!drag.current) return;
+        commit(drag.current.width + e.clientX - drag.current.x);
+        drag.current = null;
+        setDragging(false);
+      }}
+      onLostPointerCapture={() => {
+        drag.current = null;
+        setDragging(false);
+      }}
+      onDoubleClick={() => commit(SIDEBAR_DEFAULT)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") commit(width - 24);
+        else if (e.key === "ArrowRight") commit(width + 24);
+        else return;
+        e.preventDefault();
+      }}
+      className="group absolute top-3 -right-1.5 bottom-3 z-10 flex w-3 cursor-col-resize justify-center outline-none"
+    >
+      <span
+        className={cx(
+          "my-auto h-12 w-1 rounded-full transition-colors",
+          dragging ? "bg-white/80" : "bg-transparent group-hover:bg-white/40 group-focus-visible:bg-glow",
+        )}
+      />
     </div>
   );
 }
