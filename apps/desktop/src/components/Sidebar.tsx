@@ -43,7 +43,7 @@ import { DaemonStatus } from "./DaemonStatus.tsx";
 import { Moon } from "./Moon.tsx";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
-import { UpdateButton } from "./UpdateButton.tsx";
+import { UpdateCard } from "./Update.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -192,12 +192,12 @@ export function Sidebar() {
         )}
       </nav>
 
+      <UpdateCard />
       {/* The footer rests on the painted clouds: every control sits on its own cloud paper pill,
           ink on paper, so it reads on white clouds as well as on the deep sky, in every theme. */}
       <footer className="flex items-center gap-2 px-3 pt-2 pb-3">
         <DaemonStatus />
         <span className="ml-auto" />
-        <UpdateButton />
         <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
           <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
             <IconGauge width={17} height={17} />

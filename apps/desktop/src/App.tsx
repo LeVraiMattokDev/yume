@@ -10,6 +10,7 @@ import { Welcome } from "./components/Welcome.tsx";
 import { PanelClosing } from "./components/Modal.tsx";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
+import { UpdateOverlay } from "./components/Update.tsx";
 import { boot, getState, interrupt, openTool, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
@@ -103,6 +104,7 @@ export function App() {
         </PanelClosing.Provider>
       )}
       <ContextMenuHost />
+      <UpdateOverlay />
       {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}
       {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (
         <PanelClosing.Provider value={screen.closing}>

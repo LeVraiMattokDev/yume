@@ -13,7 +13,8 @@ export type UpdateState =
   | { kind: "current"; checkedAt: number }
   | { kind: "error"; error: string }
   | { kind: "available"; version: string }
-  | { kind: "installing"; version: string; progress: number | null }
+  /** download: fetching the installer (progress known once the size is); install: running it; restart: relaunching. */
+  | { kind: "installing"; version: string; phase: "download" | "install" | "restart"; progress: number | null }
   | { kind: "failed"; version: string; error: string };
 
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
@@ -90,23 +91,44 @@ export async function installUpdate(): Promise<void> {
   const version = update.version;
   let total = 0;
   let done = 0;
-  set({ kind: "installing", version, progress: null });
+  set({ kind: "installing", version, phase: "download", progress: null });
   try {
     await update.download((event) => {
       if (event.event === "Started") total = event.data.contentLength ?? 0;
       if (event.event === "Progress") {
         done += event.data.chunkLength;
-        if (total > 0) set({ kind: "installing", version, progress: Math.min(1, done / total) });
+        if (total > 0) set({ kind: "installing", version, phase: "download", progress: Math.min(1, done / total) });
       }
     });
+    set({ kind: "installing", version, phase: "install", progress: 1 });
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("stop_local_daemon");
     await update.install();
+    set({ kind: "installing", version, phase: "restart", progress: 1 });
     const { relaunch } = await import("@tauri-apps/plugin-process");
     await relaunch();
   } catch (e) {
     set({ kind: "failed", version, error: errorText(e) });
   }
+}
+
+/** "Later" on the sidebar card: hides it until a newer version shows up. Settings still offers it. */
+let dismissed: string | null = null;
+const dismissListeners = new Set<() => void>();
+
+export function dismissUpdate(version: string) {
+  dismissed = version;
+  for (const l of dismissListeners) l();
+}
+
+export function useDismissedUpdate(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      dismissListeners.add(l);
+      return () => dismissListeners.delete(l);
+    },
+    () => dismissed,
+  );
 }
 
 let started = false;
@@ -119,3 +141,6 @@ export function startUpdateChecks() {
     if (state.kind !== "available" && state.kind !== "installing" && state.kind !== "failed") void checkForUpdates();
   }, CHECK_EVERY_MS);
 }
+
+// Dev builds: UI checks and screenshots drive the update card and veil without a real release.
+if (import.meta.env.DEV) (globalThis as { __yumeSetUpdate?: typeof set }).__yumeSetUpdate = set;
