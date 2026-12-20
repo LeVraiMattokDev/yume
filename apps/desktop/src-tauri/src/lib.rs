@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
+mod appshot;
+
 /// Connection info for the local daemon, written by the daemon to `~/.yume/daemon.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonConnection {
@@ -256,12 +258,18 @@ pub fn run() {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            #[cfg(desktop)]
+            appshot::watch(app.handle().clone());
             Ok(())
         })
+        .manage(appshot::AppShot::default())
         .invoke_handler(tauri::generate_handler![
             local_daemon_info,
             ensure_local_daemon,
-            stop_local_daemon
+            stop_local_daemon,
+            appshot::appshot_set_keys,
+            appshot::appshot_take,
+            appshot::appshot_capture
         ])
         .run(tauri::generate_context!())
         .expect("error while starting Yume");

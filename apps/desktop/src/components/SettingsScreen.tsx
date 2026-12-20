@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import { EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
 import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
+import { isTauri } from "../lib/connection.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
 import { kbd } from "../lib/kbd.ts";
@@ -13,6 +14,7 @@ import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
 import { openConnect, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
+import { AppShotSetting } from "./AppShot.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -324,6 +326,7 @@ function Shortcuts() {
   const t = useT();
   return (
     <Section title={t.shortcuts.title} id="shortcuts">
+      {isTauri() && <AppShotSetting />}
       {groupedShortcuts().flatMap(({ items }) =>
         items.map((sc) => (
           <div key={sc.id} className="flex min-h-10 items-center gap-4 py-1.5">
