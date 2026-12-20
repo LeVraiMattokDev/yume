@@ -1,15 +1,20 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import { EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
 import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
+import { copyText } from "../lib/clipboard.ts";
+import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
+import { kbd } from "../lib/kbd.ts";
 import { displayPath } from "../lib/paths.ts";
+import { groupedShortcuts } from "../lib/shortcuts.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { forgetConnection, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
+import { openConnect, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
-import { IconHome, IconPlug, IconSparkle } from "./icons.tsx";
+import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
+import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
 
@@ -42,6 +47,7 @@ export function SettingsScreen() {
         <General />
         <Agents />
         <NoProject />
+        <Shortcuts />
         <Connection />
         <About />
       </div>
@@ -49,8 +55,104 @@ export function SettingsScreen() {
   );
 }
 
-const selectClass =
-  "rounded-chip border border-cloud-line bg-cloud px-2.5 py-1.5 text-sm text-ink outline-none focus-visible:border-sky";
+const fieldClass =
+  "rounded-chip border border-cloud-line bg-cloud px-2.5 py-1.5 text-sm text-ink outline-none focus-visible:border-sky focus-visible:ring-2 focus-visible:ring-glow";
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Saves a settings change; a refusal shows under the section instead of vanishing. */
+function useSave() {
+  const [error, setError] = useState<string | null>(null);
+  const save = (patch: Parameters<typeof updateSettings>[0]) => {
+    setError(null);
+    updateSettings(patch).catch((e: unknown) => setError(errorText(e)));
+  };
+  return { error, save };
+}
+
+function ErrorLine({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="py-2 text-xs text-ember [overflow-wrap:anywhere]">
+      {error}
+    </p>
+  );
+}
+
+/** One choice among a few, each with its short explanation: a chip opening a list (the composer's pickers). */
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; hint?: string }[]; onChange: (id: T) => void }) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.id === value) ?? options[0];
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${label}: ${current?.label ?? ""}`}
+        className={cx("yume-press flex h-8 items-center gap-1.5 rounded-chip px-2.5 text-sm font-medium text-ink ring-1 ring-cloud-shade hover:bg-cloud-line", open && "bg-cloud-line")}
+      >
+        {current?.label}
+        <IconChevron width={14} height={14} className={cx("text-ink-mute transition-transform", open && "rotate-180")} />
+      </button>
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={260} prefer="down" align="end" label={label}>
+        <p className="px-4 pt-3 pb-1 text-xs font-semibold text-ink-mute">{label}</p>
+        <div className="p-1.5 pt-0" role="listbox" aria-label={label}>
+          {options.map((o) => {
+            const checked = o.id === value;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="option"
+                aria-selected={checked}
+                onClick={() => {
+                  onChange(o.id);
+                  setOpen(false);
+                }}
+                className={cx(
+                  "yume-item flex w-full items-center gap-3 rounded-item px-2.5 py-2 text-left",
+                  checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
+                )}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{o.label}</span>
+                  {o.hint && <span className={cx("block text-xs", checked ? "text-white/75" : "text-ink-mute")}>{o.hint}</span>}
+                </span>
+                {checked && <IconCheck width={16} height={16} className="shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      </Popover>
+    </>
+  );
+}
+
+/** Copy button for a command, with a short check once copied. */
+function CopyCommand({ command, label }: { command: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void copyText(command).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        })
+      }
+      title={command}
+      aria-label={`${label}: ${command}`}
+      className="yume-press flex h-7 max-w-56 items-center gap-1.5 rounded-chip bg-cloud-line/70 px-2 font-mono text-2xs text-ink-soft hover:bg-cloud-line hover:text-ink"
+    >
+      <span className="min-w-0 truncate">{command}</span>
+      {copied ? <IconCheck width={14} height={14} className="shrink-0 text-leaf" /> : <IconCopy width={14} height={14} className="shrink-0" />}
+    </button>
+  );
+}
 
 function General() {
   const t = useT();
@@ -81,22 +183,25 @@ function Agents() {
   const t = useT();
   const providers = useApp((s) => s.providers);
   const settings = useApp((s) => s.settings);
+  const { error, save } = useSave();
   const enabledIds = providers.filter((p) => p.enabled !== false).map((p) => p.id);
   const choices = providers.filter((p) => p.enabled !== false && p.availability.state === "ready");
 
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...enabledIds, id] : enabledIds.filter((x) => x !== id);
     // Every provider enabled: store "all" so agents added later show up too.
-    void updateSettings({ enabledProviders: next.length === providers.length ? null : next });
+    save({ enabledProviders: next.length === providers.length ? null : next });
   };
 
   return (
     <Section title={t.settings.agents} id="agents">
       {providers.map((p) => {
         const ready = p.availability.state === "ready";
+        const install = p.availability.state === "missing" ? p.availability.installHint : undefined;
         const isLast = p.enabled !== false && enabledIds.length === 1;
         return (
           <Row key={p.id} label={p.label} hint={ready ? versionOf(p) ?? t.models.ready : t.models.notInstalled}>
+            {install && <CopyCommand command={install} label={t.models.copyCommand} />}
             <span className={cx("size-2 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
             <Toggle checked={p.enabled !== false} disabled={isLast || !settings} onChange={(on) => toggle(p.id, on)} label={t.settings.showAgent(p.label)} />
           </Row>
@@ -104,46 +209,33 @@ function Agents() {
       })}
       {settings && (
         <>
-      <Row label={t.settings.defaultAgent}>
-        <select
-          value={settings.defaultProviderId ?? ""}
-          onChange={(e) => void updateSettings({ defaultProviderId: e.target.value || null })}
-          aria-label={t.settings.defaultAgent}
-          className={selectClass}
-        >
-          <option value="">{t.settings.auto}</option>
-          {choices.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </Row>
-      <Row label={t.settings.defaultMode}>
-        <Segmented
-          label={t.settings.defaultMode}
-          value={settings.defaultMode}
-          options={EXECUTION_MODES.map((mode) => ({ id: mode, label: t.modes[mode].label, title: t.modes[mode].hint }))}
-          onChange={(mode) => void updateSettings({ defaultMode: mode })}
-        />
-      </Row>
-      <Row label={t.settings.defaultEffort} hint={t.settings.defaultEffortHint}>
-        <select
-          value={settings.defaultEffort ?? ""}
-          onChange={(e) => void updateSettings({ defaultEffort: e.target.value || null })}
-          aria-label={t.settings.defaultEffort}
-          className={selectClass}
-        >
-          <option value="">{t.effort.auto}</option>
-          {DEFAULT_EFFORTS.map((level) => (
-            <option key={level} value={level}>
-              {effortLabel(level, t)}
-            </option>
-          ))}
-        </select>
-      </Row>
+          <Row label={t.settings.defaultAgent} hint={settings.defaultProviderId ? undefined : t.settings.autoAgentHint}>
+            <Choice
+              label={t.settings.defaultAgent}
+              value={settings.defaultProviderId ?? ""}
+              options={[{ id: "", label: t.settings.auto, hint: t.settings.autoAgentHint }, ...choices.map((p) => ({ id: p.id, label: p.label }))]}
+              onChange={(id) => save({ defaultProviderId: id || null })}
+            />
+          </Row>
+          <Row label={t.settings.defaultMode}>
+            <Segmented
+              label={t.settings.defaultMode}
+              value={settings.defaultMode}
+              options={EXECUTION_MODES.map((mode) => ({ id: mode, label: t.modes[mode].label, title: t.modes[mode].hint }))}
+              onChange={(mode) => save({ defaultMode: mode })}
+            />
+          </Row>
+          <Row label={t.settings.defaultEffort} hint={t.settings.defaultEffortHint}>
+            <Choice
+              label={t.effort.label}
+              value={settings.defaultEffort ?? ""}
+              options={[{ id: "", label: t.effort.auto, hint: t.effort.autoHint }, ...DEFAULT_EFFORTS.map((level) => ({ id: level, label: effortLabel(level, t) }))]}
+              onChange={(level) => save({ defaultEffort: level || null })}
+            />
+          </Row>
         </>
       )}
+      <ErrorLine error={error} />
     </Section>
   );
 }
@@ -152,6 +244,7 @@ function NoProject() {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const homeDir = useApp((s) => s.daemon?.homeDir);
+  const canBrowse = canPickFolder(useApp((s) => s.target?.url), useApp((s) => s.daemon?.mode));
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const current = settings?.scratchDir ?? null;
@@ -164,7 +257,7 @@ function NoProject() {
     try {
       await updateSettings({ scratchDir: dir });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   };
   const submit = (e: FormEvent) => {
@@ -172,31 +265,76 @@ function NoProject() {
     void save(value.trim() ? value.trim() : null);
   };
   const dirty = value.trim() !== (current ? displayPath(current, homeDir) : "");
+  const browse = async () => {
+    try {
+      const picked = await pickFolder(t.settings.chooseFolder, current ?? homeDir ?? undefined);
+      if (picked) await save(picked);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
 
   return (
     <Section title={t.settings.noProject}>
-      <Row label={t.settings.folder} hint={error ?? undefined}>
+      <Row label={t.settings.folder} hint={t.settings.folderHint}>
         <form onSubmit={submit} className="flex items-center gap-2">
           <input
             value={value}
             onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              // Escape puts the saved folder back, and stays in the field.
+              if (e.key !== "Escape" || !dirty) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setValue(current ? displayPath(current, homeDir) : "");
+            }}
             placeholder={t.settings.home}
             aria-label={t.settings.folder}
             spellCheck={false}
-            className={cx(selectClass, "w-56 font-mono text-xs", error && "border-ember")}
+            aria-invalid={error ? true : undefined}
+            className={cx(fieldClass, "w-56 font-mono text-xs", error && "border-ember")}
           />
+          {canBrowse && !dirty && (
+            <SoftButton onClick={() => void browse()} title={t.settings.chooseFolder}>
+              <IconFolder width={16} height={16} />
+              {t.settings.browse}
+            </SoftButton>
+          )}
           {dirty && (
             <button type="submit" className="rounded-chip bg-sky px-2.5 py-1.5 text-sm font-medium text-white">
               {t.common.save}
             </button>
           )}
           {current && !dirty && (
-            <SoftButton onClick={() => void save(null)} title={t.settings.home}>
+            <SoftButton onClick={() => void save(null)} title={t.settings.useHome}>
               <IconHome width={16} height={16} />
             </SoftButton>
           )}
         </form>
       </Row>
+      <ErrorLine error={error} />
+    </Section>
+  );
+}
+
+function Shortcuts() {
+  const t = useT();
+  return (
+    <Section title={t.shortcuts.title} id="shortcuts">
+      {groupedShortcuts().flatMap(({ items }) =>
+        items.map((sc) => (
+          <div key={sc.id} className="flex min-h-10 items-center gap-4 py-1.5">
+            <span className="min-w-0 flex-1 text-sm text-ink">{t.shortcuts.items[sc.id]}</span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {sc.keys.map((k) => (
+                <kbd key={k} className="rounded-icon bg-cloud-line px-1.5 py-0.5 font-sans text-xs font-medium text-ink-soft">
+                  {kbd(k)}
+                </kbd>
+              ))}
+            </span>
+          </div>
+        )),
+      )}
     </Section>
   );
 }
@@ -208,14 +346,19 @@ function Connection() {
   return (
     <Section title={t.settings.connection}>
       <Row
-        label={daemon ? `${daemon.mode === "remote" ? t.common.remote : t.common.local}, ${daemon.hostname}` : t.sidebar.offline}
-        hint={daemon ? `Daemon ${daemon.version}` : undefined}
+        label={daemon ? (daemon.mode === "remote" ? `${t.common.remote}, ${daemon.hostname}` : t.settings.thisComputer) : t.sidebar.offline}
+        hint={daemon ? t.settings.service(daemon.version) : undefined}
       >
-        <SoftButton onClick={() => forgetConnection()}>
+        <SoftButton
+          onClick={() => {
+            close();
+            openConnect();
+          }}
+        >
           {t.settings.switch}
         </SoftButton>
       </Row>
-      <Row label="MCP">
+      <Row label={t.settings.mcp} hint={t.settings.mcpHint}>
         <SoftButton onClick={() => openMcp()}>
           <IconPlug width={16} height={16} />
           {t.settings.open}
