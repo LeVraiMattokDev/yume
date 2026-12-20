@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { kbd } from "../lib/kbd.ts";
 import { openTool, togglePanel, useApp, type Tool } from "../state/store.ts";
 import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
@@ -29,7 +30,7 @@ function readWidth(): number {
 }
 
 /**
- * The tools column at the right of a thread: files, browser and Git changes behind one tab bar,
+ * The tools column at the right of a thread: files, browser and changes behind one tab bar,
  * with the terminal one click away. Its left edge resizes it (drag, or arrow keys when focused).
  * Files and browser stay mounted once opened, so a page or an open folder survives a tab switch.
  */
@@ -72,8 +73,8 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
     <span className="ml-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-ink tabular-nums">{changes}</span>
   );
   const tabs = (short: boolean): SegmentOption<Tool>[] => [
-    { id: "files", label: short ? null : t.tools.files, name: short ? t.tools.files : undefined, icon: <IconFolder />, title: `${t.tools.files} (Ctrl+Shift+E)` },
-    { id: "browser", label: short ? null : t.tools.browser, name: short ? t.tools.browser : undefined, icon: <IconGlobe />, title: `${t.tools.browser} (Ctrl+Shift+B)` },
+    { id: "files", label: short ? null : t.tools.files, name: short ? t.tools.files : undefined, icon: <IconFolder />, title: `${t.tools.files} (${kbd("Mod+Shift+E")})` },
+    { id: "browser", label: short ? null : t.tools.browser, name: short ? t.tools.browser : undefined, icon: <IconGlobe />, title: `${t.tools.browser} (${kbd("Mod+Shift+B")})` },
     {
       id: "git",
       label: short ? badge || null : (
@@ -84,7 +85,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
       ),
       name: short ? (changes > 0 ? `${t.tools.changes} (${changes})` : t.tools.changes) : undefined,
       icon: <IconDiff />,
-      title: `${t.thread.gitChanges} (Ctrl+Shift+G)`,
+      title: `${t.tools.changes} (${kbd("Mod+Shift+G")})`,
     },
   ];
 
@@ -158,7 +159,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
               </div>
             </div>
           </div>
-          <HeaderButton active={terminalOpen} label={`${t.thread.terminal} (Ctrl+\`)`} onClick={() => togglePanel("terminal")}>
+          <HeaderButton active={terminalOpen} label={`${t.thread.terminal} (${kbd("Ctrl+`")})`} onClick={() => togglePanel("terminal")}>
             <IconTerminal width={17} height={17} />
           </HeaderButton>
           <HeaderButton label={t.tools.close} onClick={() => togglePanel("tools", false)}>

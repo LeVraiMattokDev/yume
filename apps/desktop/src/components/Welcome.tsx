@@ -1,32 +1,46 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
-import { NO_PROJECT, isNoProject, selectProject, setWorkspace, useApp, type Draft } from "../state/store.ts";
+import { NO_PROJECT, checkProjectGit, isNoProject, selectProject, setWorkspace, useApp, type Draft } from "../state/store.ts";
 import { Composer } from "./Composer.tsx";
 import { IconBranch, IconCheck, IconChevron, IconFolder, IconHome, IconPlus } from "./icons.tsx";
-import { Moon } from "./Moon.tsx";
 import { Popover } from "./Popover.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 import { Segmented } from "./Segmented.tsx";
 
 /**
- * New thread home: lots of sky, the moon, where the thread runs (the project, then its folder
+ * New thread home: lots of sky, where the thread runs (the project, then its folder
  * or a worktree), and the floating composer for what to do.
  */
 export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
   const t = useT();
   const draft = useApp((s) => s.draft);
   const noProject = useApp((s) => isNoProject(s));
+  const projectId = useApp((s) => s.activeProjectId);
+  // false: a folder without git, where a worktree cannot be made; undefined: not known (yet).
+  const isRepo = useApp((s) => (s.activeProjectId ? s.projectGit[s.activeProjectId] : undefined));
+
+  useEffect(() => {
+    if (projectId && !noProject) void checkProjectGit(projectId);
+  }, [projectId, noProject]);
+  useEffect(() => {
+    if (isRepo === false && draft.workspace === "worktree") setWorkspace("root");
+  }, [isRepo, draft.workspace]);
 
   return (
     <section className="flex h-full flex-col items-center justify-center px-6 pb-[8vh]">
-      <Moon size={112} floating />
-      <h1 className="mt-6 text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
+      <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
       <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
         <TargetPicker />
-        {!noProject && <WorkspaceToggle value={draft.workspace} onChange={setWorkspace} />}
+        {!noProject && <WorkspaceToggle value={draft.workspace} onChange={setWorkspace} gitless={isRepo === false} />}
       </div>
+      {!noProject && (
+        <p className="mt-2 text-center text-sm text-white/80">
+          {draft.workspace === "worktree" ? t.composer.worktreeHint : t.composer.localHint}
+          {isRepo === false && <span className="text-white/70">. {t.common.worktree}: {t.composer.needsGit}</span>}
+        </p>
+      )}
       <div className="mt-6 w-full max-w-[680px]">
         <Composer selection={draft} mode={draft.mode} effort={draft.effort} running={false} pickerOpen={pickerOpen} autoFocus hero />
       </div>
@@ -35,18 +49,17 @@ export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
 }
 
 /** Where the new thread works in its project: the folder itself, or an isolated git worktree. */
-function WorkspaceToggle({ value, onChange }: { value: Draft["workspace"]; onChange: (v: Draft["workspace"]) => void }) {
+function WorkspaceToggle({ value, onChange, gitless }: { value: Draft["workspace"]; onChange: (v: Draft["workspace"]) => void; gitless: boolean }) {
   const t = useT();
-  const options = [
-    { id: "root" as const, label: t.common.local, title: t.composer.projectFolder, Icon: IconFolder },
-    { id: "worktree" as const, label: t.common.worktree, title: t.composer.isolatedBranch, Icon: IconBranch },
-  ];
   return (
     <Segmented
       label={t.composer.workspace}
       value={value}
       tone="float"
-      options={options.map(({ id, label, title, Icon }) => ({ id, label, title, icon: <Icon /> }))}
+      options={[
+        { id: "root", label: t.common.local, title: t.composer.projectFolder, icon: <IconFolder /> },
+        { id: "worktree", label: t.common.worktree, title: gitless ? t.composer.needsGit : t.composer.isolatedBranch, icon: <IconBranch />, disabled: gitless },
+      ]}
       onChange={onChange}
     />
   );
@@ -63,6 +76,7 @@ function TargetPicker() {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const addRow = useRef<HTMLButtonElement>(null);
   const real = projects.filter((p) => !p.scratch);
   const current = noProject ? null : real.find((p) => p.id === activeProjectId);
 
@@ -81,18 +95,35 @@ function TargetPicker() {
           setOpen((v) => !v);
         }}
         aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={t.welcome.target}
+        aria-expanded={open && !adding}
+        aria-label={t.welcome.targetOf(current?.name ?? t.welcome.noProject)}
         title={current?.path ?? scratchDir ?? undefined}
         className={cx(
           "yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-cloud/95 pr-3 pl-3.5 text-sm whitespace-nowrap shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink",
           open ? "bg-cloud text-ink" : "text-ink-soft",
         )}
       >
+        <span className="text-ink-mute">{t.welcome.in}</span>
         {current ? <IconFolder width={15} height={15} /> : <IconHome width={15} height={15} />}
         {current?.name ?? t.welcome.noProject}
         <IconChevron width={15} height={15} className={cx("transition-transform", open && "rotate-180")} />
       </button>
+
+      {real.length === 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            setAdding(true);
+            setOpen(true);
+          }}
+          aria-haspopup="dialog"
+          aria-expanded={open && adding}
+          className="yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-sky pr-3.5 pl-3 text-sm font-medium whitespace-nowrap text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+        >
+          <IconPlus width={15} height={15} />
+          {t.welcome.addProject}
+        </button>
+      )}
 
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={300} prefer="down" align="start" label={t.welcome.target}>
         <div className="yume-scroll min-h-0 overflow-y-auto p-1.5 text-sm" role="listbox" aria-label={t.welcome.target}>
@@ -116,10 +147,14 @@ function TargetPicker() {
                   setAdding(false);
                   setOpen(false);
                 }}
+                onCancel={() => {
+                  setAdding(false);
+                  requestAnimationFrame(() => addRow.current?.focus());
+                }}
               />
             </div>
           ) : (
-            <Choice icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => setAdding(true)} />
+            <Choice ref={addRow} icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => setAdding(true)} />
           )}
         </div>
       </Popover>
@@ -128,6 +163,7 @@ function TargetPicker() {
 }
 
 function Choice({
+  ref,
   icon,
   label,
   hint,
@@ -135,6 +171,7 @@ function Choice({
   checked,
   onClick,
 }: {
+  ref?: React.Ref<HTMLButtonElement>;
   icon: React.ReactNode;
   label: string;
   hint?: string;
@@ -144,12 +181,13 @@ function Choice({
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       role="option"
       aria-selected={checked}
       onClick={onClick}
       title={title}
-      className="flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left text-ink -outline-offset-2 hover:bg-cloud-line focus-visible:bg-cloud-line"
+      className="flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-2 text-left text-ink hover:bg-cloud-line focus-visible:bg-cloud-line"
     >
       <span className="shrink-0 text-ink-mute">{icon}</span>
       <span className="min-w-0 flex-1 truncate font-medium">{label}</span>

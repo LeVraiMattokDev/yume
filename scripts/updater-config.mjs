@@ -22,7 +22,7 @@ const config = {
     updater: {
       pubkey,
       endpoints: [endpoint],
-      windows: { installMode: "passive" },
+      windows: { installMode: "quiet" },
     },
   },
 };

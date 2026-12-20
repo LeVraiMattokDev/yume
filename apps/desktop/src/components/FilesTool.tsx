@@ -8,6 +8,7 @@ import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { call, onDaemonEvent } from "../state/store.ts";
 import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+import { SplitHandle, useSplit } from "./Splitter.tsx";
 
 // highlight.js and its languages load with the first preview, not with the app.
 const highlighter = () => import("../lib/highlight.ts");
@@ -23,6 +24,8 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const [selected, setSelected] = useState<string | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
+  const column = useRef<HTMLDivElement>(null);
+  const split = useSplit("yume.filesSplit", 0.4);
 
   const load = useCallback(
     async (path: string, quiet = false) => {
@@ -93,10 +96,12 @@ export function FilesTool({ thread }: { thread: Thread }) {
         </button>
       </header>
 
+      <div ref={column} className="flex min-h-0 flex-1 flex-col">
       <div
         role="tree"
         aria-label={t.tools.files}
-        className={cx("yume-scroll overflow-y-auto p-1.5", selected ? "max-h-[40%] shrink-0 border-b border-cloud-line" : "min-h-0 flex-1")}
+        className={cx("yume-scroll overflow-y-auto p-1.5", selected ? "shrink-0 border-b border-cloud-line" : "min-h-0 flex-1")}
+        style={selected ? { height: `${split.value * 100}%` } : undefined}
       >
         {root === "loading" || root === undefined ? (
           <p className="px-2.5 py-2 text-sm text-ink-mute">{t.common.loading}</p>
@@ -125,7 +130,9 @@ export function FilesTool({ thread }: { thread: Thread }) {
         )}
       </div>
 
+      {selected && <SplitHandle container={column} split={split} label={t.files.resize} />}
       {selected && <Preview threadId={thread.id} path={selected} onClose={() => setSelected(null)} />}
+      </div>
     </div>
   );
 }

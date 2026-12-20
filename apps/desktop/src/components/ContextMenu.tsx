@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
-import { cutSelection, menuKeyAction } from "../lib/context-menu.ts";
+import { clickCounts, confirmStep, cutSelection, menuKeyAction, type Armed } from "../lib/context-menu.ts";
 import { usePresence } from "../lib/presence.ts";
 import { IconClipboard, IconCopy, IconScissors, IconSelectAll } from "./icons.tsx";
 
@@ -199,7 +199,8 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
   const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
   const [active, setActive] = useState(-1);
   const [asking, setAsking] = useState<string | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
+  const askedAt = useRef(0);
+  const [armed, setArmed] = useState<Armed>(null);
 
   // Keeps the last menu on screen while it fades out.
   if (menu && menu !== shown) {
@@ -249,7 +250,14 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
         closeContextMenu();
         if (action.refocus) menu.origin?.focus();
       } else if (action.kind === "highlight") setActive(action.index);
-      else if (action.kind === "run") run(items[action.index]!);
+      else if (action.kind === "run") run(items[action.index]!, true);
+      else if (action.kind === "cycle") {
+        const buttons = [...(panel.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+        if (!buttons.length) return;
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const next = action.back ? (at <= 0 ? buttons.length - 1 : at - 1) : (at + 1) % buttons.length;
+        buttons[next]!.focus();
+      }
     };
     const close = () => closeContextMenu();
     // Scrolling by the user closes it; the thread following a streaming reply (scroll events) does not.
@@ -272,10 +280,18 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
     };
   });
 
-  function run(entry: Extract<MenuEntry, { label: string }>) {
+  /** `keyboard`: Enter or Space, never the tail of a double click, so no delay applies. */
+  function run(entry: Extract<MenuEntry, { label: string }>, keyboard = false) {
     if (entry.disabled) return;
-    if (entry.ask) return setAsking(entry.id);
-    if (entry.confirm && armed !== entry.id) return setArmed(entry.id);
+    if (entry.ask) {
+      askedAt.current = keyboard ? 0 : Date.now();
+      return setAsking(entry.id);
+    }
+    if (entry.confirm) {
+      const step = confirmStep(armed, entry.id, keyboard ? Infinity : Date.now());
+      if (step === "arm") return setArmed({ id: entry.id, at: Date.now() });
+      if (step === "ignore") return;
+    }
     closeContextMenu();
     entry.onSelect();
   }
@@ -304,10 +320,12 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
               type="button"
               autoFocus
               onClick={() => {
+                // The click that opened the question may land here as a double click: ignored.
+                if (!clickCounts(askedAt.current, Date.now())) return;
                 closeContextMenu();
                 question.onSelect();
               }}
-              className="yume-press flex-1 rounded-chip bg-ember px-2.5 py-1.5 text-sm font-medium text-white"
+              className="yume-press flex-1 rounded-item yume-item bg-ember px-2.5 py-1.5 text-sm font-medium text-white"
             >
               {question.ask.action}
             </button>
@@ -327,16 +345,16 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
               onClick={() => run(entry)}
               onMouseEnter={() => setActive(items.indexOf(entry))}
               className={cx(
-                "flex w-full items-center gap-2.5 rounded-chip px-2.5 py-1.5 text-left outline-none disabled:opacity-40",
-                armed === entry.id
+                "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-1.5 text-left outline-none disabled:opacity-40",
+                armed?.id === entry.id
                   ? "bg-ember text-white"
                   : entry.danger
                     ? cx("text-ember", items.indexOf(entry) === active && "bg-ember/8")
                     : cx("text-ink", items.indexOf(entry) === active && !entry.disabled && "bg-cloud-line"),
               )}
             >
-              <span className={armed === entry.id || entry.danger ? "" : "text-ink-mute"}>{entry.icon}</span>
-              <span className="min-w-0 flex-1 truncate">{armed === entry.id ? entry.confirm : entry.label}</span>
+              <span className={armed?.id === entry.id || entry.danger ? "" : "text-ink-mute"}>{entry.icon}</span>
+              <span className="min-w-0 flex-1 truncate">{armed?.id === entry.id ? entry.confirm : entry.label}</span>
             </button>
           ),
         )
@@ -349,7 +367,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
 function CancelButton({ onClick }: { onClick: () => void }) {
   const t = useT();
   return (
-    <button type="button" onClick={onClick} className="rounded-chip px-2.5 py-1.5 text-sm text-ink-soft hover:bg-cloud-line">
+    <button type="button" onClick={onClick} className="rounded-item yume-item px-2.5 py-1.5 text-sm text-ink-soft hover:bg-cloud-line">
       {t.common.cancel}
     </button>
   );

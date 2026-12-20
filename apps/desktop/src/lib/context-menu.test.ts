@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cutSelection, menuKeyAction, type CutCommands, type MenuKeyState } from "./context-menu.ts";
+import { ARM_GUARD_MS, clickCounts, confirmStep, cutSelection, menuKeyAction, type CutCommands, type MenuKeyState } from "./context-menu.ts";
 
 /** A field holding "hello world" with "world" selected, and a page that records what ran. */
 function page(copy: CutCommands["copy"]) {
@@ -86,5 +86,36 @@ describe("menuKeyAction", () => {
     for (const key of ["Shift", "Control", "F10", "ContextMenu"]) expect(menuKeyAction({ key }, open())).toEqual({ kind: "pass" });
     expect(menuKeyAction({ key: "Enter" }, { ...open(), asking: true })).toEqual({ kind: "pass" });
     expect(menuKeyAction({ key: "Escape" }, { ...open(), asking: true })).toEqual({ kind: "close", refocus: true, consume: true });
+  });
+});
+
+describe("confirmStep", () => {
+  it("arms on the first click and runs on a later one", () => {
+    expect(confirmStep(null, "delete", 1000)).toBe("arm");
+    expect(confirmStep({ id: "delete", at: 1000 }, "delete", 1400)).toBe("run");
+  });
+
+  it("ignores the second half of a double click", () => {
+    expect(confirmStep({ id: "delete", at: 1000 }, "delete", 1150)).toBe("ignore");
+    expect(confirmStep({ id: "delete", at: 1000 }, "delete", 1399)).toBe("ignore");
+  });
+
+  it("arms another entry instead of running it", () => {
+    expect(confirmStep({ id: "delete", at: 1000 }, "archive", 5000)).toBe("arm");
+  });
+
+  it("lets a confirmation button count only after the guard", () => {
+    expect(clickCounts(1000, 1200)).toBe(false);
+    expect(clickCounts(1000, 1000 + ARM_GUARD_MS)).toBe(true);
+    // Opened from the keyboard: no delay.
+    expect(clickCounts(0, Date.now())).toBe(true);
+  });
+});
+
+describe("menuKeyAction in a confirmation", () => {
+  it("keeps Tab inside the confirmation buttons", () => {
+    const asking: MenuKeyState = { asking: true, active: -1, enabled: [0] };
+    expect(menuKeyAction({ key: "Tab" }, asking)).toEqual({ kind: "cycle", back: false });
+    expect(menuKeyAction({ key: "Tab", shiftKey: true }, asking)).toEqual({ kind: "cycle", back: true });
   });
 });

@@ -11,11 +11,12 @@ import {
   type RpcMethod,
   type RpcResults,
   type ServerFrame,
+  type Thread,
 } from "@yume/protocol";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { gitDiff, gitStatus } from "./git.ts";
+import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openInEditor } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -66,6 +67,23 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     return project;
   };
 
+  const worktreeOf = (thread: Thread) => {
+    if (!thread.worktree) throw new RpcError("bad_request", "This thread works in the project folder, not in a worktree.");
+    return { worktree: thread.worktree, project: requireProject(thread.projectId) };
+  };
+  /** Git actions: their refusals reach the user as plain messages, then the Changes panel refreshes. */
+  const gitAction = async <T,>(threadId: string, run: (thread: Thread) => Promise<T>, changes = true): Promise<T> => {
+    const thread = requireThread(threadId);
+    try {
+      return await run(thread);
+    } catch (err) {
+      if (err instanceof GitError) throw new RpcError("bad_request", err.message);
+      throw err;
+    } finally {
+      if (changes) bus.publish({ type: "git.changed", threadId });
+    }
+  };
+
   const handlers: Handlers = {
     "daemon.info": () => info,
     "providers.list": () => providers.list(),
@@ -88,6 +106,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       await threads.removeProject(p.projectId);
       return { ok: true };
     },
+    "projects.git": async (p) => ({ isRepo: await isGitRepo(requireProject(p.projectId).path) }),
     "threads.list": (p) => store.listThreads({ projectId: p.projectId, includeArchived: p.includeArchived }),
     "threads.create": (p) =>
       threads.create({
@@ -146,9 +165,46 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.promote": (p) => ({ ok: turns.promote(p.threadId, p.queueId) }),
     "approvals.list": (p) => turns.listApprovals(p.threadId),
     "threads.interrupt": (p) => ({ ok: turns.interrupt(p.threadId) }),
-    "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision) }),
+    "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision, p.remember) }),
+    "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
     "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
+    "git.discard": (p) => gitAction(p.threadId, async (thread) => {
+      await gitDiscard(thread.cwd, p.path);
+      return { ok: true } as const;
+    }),
+    "git.discardAll": (p) =>
+      gitAction(p.threadId, async (thread) => {
+        // Only a worktree is the thread's own: the project folder may hold the user's work.
+        if (!thread.worktree) throw new RpcError("bad_request", "Only a worktree thread can drop all its changes.");
+        if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
+        await gitDiscardAll(thread.worktree.path);
+        return { ok: true } as const;
+      }),
+    "git.commit": (p) => gitAction(p.threadId, (thread) => gitCommit(thread.cwd, p.message, p.paths)),
+    "git.branch": async (p) => {
+      // Read only: no git.changed (the panel reads it again on each status).
+      const { worktree, project } = worktreeOf(requireThread(p.threadId));
+      return { ahead: await branchAhead(project.path, worktree), base: worktree.baseRef, branch: worktree.branch };
+    },
+    "git.merge": (p) =>
+      gitAction(p.threadId, (thread) => {
+        const { worktree, project } = worktreeOf(thread);
+        if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
+        return turns.gate.run(project.id, () => gitMerge(project.path, worktree));
+      }),
+    "git.pullRequest": (p) => gitAction(p.threadId, (thread) => gitPullRequest(worktreeOf(thread).worktree)),
+    "files.open": (p) => {
+      if (config.mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
+      return gitAction(
+        p.threadId,
+        async (thread) => {
+          await openInEditor(thread.cwd, p.path);
+          return { ok: true } as const;
+        },
+        false,
+      );
+    },
     "files.list": (p) => listFolder(requireThread(p.threadId).cwd, p.path),
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
     "browser.probe": (p) => probePage(p.url, { policy: config.mode }),
@@ -190,7 +246,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "usage.models": (p) => usage.models(p.period),
     "mcp.list": () => mcp.list(),
     "mcp.add": (p) => mcp.add({ name: p.name, transport: p.transport, enabled: p.enabled }),
-    "mcp.update": (p) => mcp.update(p.serverId, { enabled: p.enabled, name: p.name }),
+    "mcp.update": (p) => mcp.update(p.serverId, { enabled: p.enabled, name: p.name, transport: p.transport }),
     "mcp.remove": async (p) => {
       await mcp.remove(p.serverId);
       return { ok: true };

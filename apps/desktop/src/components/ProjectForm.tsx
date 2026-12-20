@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
@@ -6,8 +6,33 @@ import { createProject, useApp } from "../state/store.ts";
 import { IconFolder } from "./icons.tsx";
 
 /** Registers a working folder (path on the daemon machine, local or remote). */
-export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"; onDone?: () => void }) {
+export function ProjectForm({
+  tone = "paper",
+  onDone,
+  onCancel = onDone,
+}: {
+  tone?: "sky" | "paper";
+  /** Added (and, without onCancel, cancelled). */
+  onDone?: () => void;
+  /** Cancel or Escape: closes the form only, never what holds it, and never stops the agent. */
+  onCancel?: () => void;
+}) {
   const t = useT();
+  const form = useRef<HTMLFormElement>(null);
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  // Before anything else hears it (a popover holding the form closes on Escape at the document):
+  // Escape inside the form cancels the form alone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !cancel.current || !form.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +73,7 @@ export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"
   );
 
   return (
-    <form onSubmit={submit} className="space-y-2">
+    <form ref={form} onSubmit={submit} className="space-y-2">
       <div className="flex gap-1.5">
         <input
           className={field}
@@ -75,7 +100,11 @@ export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"
         )}
       </div>
       <input className={field} placeholder={t.project.nameOptional} value={name} onChange={(e) => setName(e.target.value)} aria-label={t.project.projectName} />
-      {error && <p className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember")}>{error}</p>}
+      {error && (
+        <p role="alert" className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember")}>
+          {error}
+        </p>
+      )}
       <div className="flex gap-2">
         <button
           type="submit"
@@ -87,8 +116,8 @@ export function ProjectForm({ tone = "paper", onDone }: { tone?: "sky" | "paper"
         >
           {t.common.add}
         </button>
-        {onDone && (
-          <button type="button" onClick={onDone} className={cx("px-2 text-sm", tone === "sky" ? "text-white/70 hover:text-white" : "text-ink-mute hover:text-ink")}>
+        {onCancel && (
+          <button type="button" onClick={onCancel} className={cx("px-2 text-sm", tone === "sky" ? "text-white/70 hover:text-white" : "text-ink-mute hover:text-ink")}>
             {t.common.cancel}
           </button>
         )}

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
 import { browserStorage, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
+import { prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
   type DaemonEvent,
@@ -28,6 +29,7 @@ import {
 } from "@yume/protocol";
 import { resolveConnection, saveConnection } from "../lib/connection.ts";
 import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
+import { attentionFor, notifyAttention } from "../lib/notify.ts";
 
 export interface Selection {
   providerId: string;
@@ -51,6 +53,15 @@ export interface OutgoingAttachment {
   previewUrl?: string;
 }
 
+/** What the composer holds for one thread, kept when the view changes. */
+export interface ComposerDraft {
+  text: string;
+  files: OutgoingAttachment[];
+}
+
+/** Draft key of the next thread (the home screen), apart from every thread's own. */
+export const NEW_DRAFT = "__new__";
+
 /** Target of a new thread that has no project yet (it runs in the scratch folder). */
 export const NO_PROJECT = "__no_project__";
 
@@ -60,6 +71,10 @@ export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
   connection: ConnectionStatus;
   target: ConnectionTarget | null;
+  /** Why the last connection attempt failed (token rejected, unreachable), shown on the connect screen. */
+  connectError: string | null;
+  /** "Connect to another computer" dialog, over the app. */
+  connectOpen: boolean;
   providers: ProviderInfo[];
   projects: Project[];
   threads: Thread[];
@@ -68,6 +83,8 @@ export interface AppState {
   queues: Record<string, QueuedMessage[] | undefined>;
   lastUsage: Record<string, TurnUsage | undefined>;
   turnErrors: Record<string, string | undefined>;
+  /** Why a thread's messages could not be loaded (shown with Retry in the thread view). */
+  loadErrors: Record<string, string | undefined>;
   activeProjectId: string | null;
   activeThreadId: string | null;
   /** Provider, model, mode and workspace of the next thread. */
@@ -84,6 +101,10 @@ export interface AppState {
   mcpServers: McpServerInfo[];
   mcpTools: Record<string, McpToolInfo[] | undefined>;
   search: string;
+  /** Pinned threads, newest pin first (remembered on this computer). */
+  pinnedThreads: string[];
+  /** Projects open in the sidebar (remembered); NO_PROJECT for the threads without a project. */
+  expandedProjects: string[];
   showArchived: boolean;
   theme: Theme;
   /** Daemon settings (Settings panel). */
@@ -103,6 +124,10 @@ export interface AppState {
   screenSection: string | null;
   /** Versions shown by "What's new" (newest first). */
   whatsNew: Release[];
+  /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). */
+  drafts: Record<string, ComposerDraft | undefined>;
+  /** Whether each project folder is a git repository (worktrees need one); unknown until checked. */
+  projectGit: Record<string, boolean | undefined>;
 }
 
 export type Tool = "files" | "browser" | "git";
@@ -112,6 +137,8 @@ const initial: AppState = {
   boot: "resolving",
   connection: { state: "idle" },
   target: null,
+  connectError: null,
+  connectOpen: false,
   providers: [],
   projects: [],
   threads: [],
@@ -119,9 +146,11 @@ const initial: AppState = {
   queues: {},
   lastUsage: {},
   turnErrors: {},
+  loadErrors: {},
   activeProjectId: null,
   activeThreadId: null,
-  draft: { providerId: "claude-code", model: "opus", mode: "auto-accept-edits", effort: null, workspace: "root" },
+  // Ask until the settings load: a new install starts there (the daemon keeps a saved choice).
+  draft: { providerId: "claude-code", model: "opus", mode: "approval-required", effort: null, workspace: "root" },
   daemon: null,
   panels: readPanels(),
   tool: readTool(),
@@ -131,6 +160,8 @@ const initial: AppState = {
   mcpServers: [],
   mcpTools: {},
   search: "",
+  pinnedThreads: readIds("yume.pinned"),
+  expandedProjects: readIds("yume.expanded"),
   showArchived: false,
   theme: readTheme(),
   settings: null,
@@ -142,6 +173,8 @@ const initial: AppState = {
   screen: null,
   screenSection: null,
   whatsNew: [],
+  drafts: {},
+  projectGit: {},
 };
 
 function readTheme(): Theme {
@@ -156,6 +189,11 @@ function readJson<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function readIds(key: string): string[] {
+  const saved = readJson<unknown>(key, []);
+  return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : [];
 }
 
 function readPeriod(): UsagePeriod {
@@ -230,7 +268,7 @@ export function onDaemonEvent(fn: (e: DaemonEvent) => void) {
 /* ------------------------------------------------------------------ */
 
 export async function boot() {
-  set({ boot: "resolving" });
+  set({ boot: "resolving", connectError: null });
   // Decided before the daemon answers: the notes show even on the connect screen.
   announceReleases(null);
   const target = await resolveConnection();
@@ -238,25 +276,113 @@ export async function boot() {
     set({ boot: "no-daemon" });
     return;
   }
-  connectTo(target);
+  const error = await connectTo(target);
+  // A saved address that no longer answers, or a rejected token: the connect screen says why.
+  if (error) set({ boot: "no-daemon", target, connectError: error });
 }
 
-export function connectTo(target: ConnectionTarget, remember = false) {
+/** How long a first connection may take before it counts as unreachable. */
+const CONNECT_TIMEOUT = 10_000;
+
+/**
+ * Connects to a Yume service and resolves once it accepts (null) or first refuses (the reason:
+ * token rejected, unreachable, incompatible). The app switches over only on success, so a wrong
+ * address or token never leaves an empty app. `remember` saves it for the next launches.
+ */
+export function connectTo(target: ConnectionTarget, remember = false): Promise<string | null> {
+  const next = new DaemonClient(target);
+  // The first connection is the app's right away (calls made meanwhile fail softly); a switch
+  // keeps the current one until the new one is accepted.
+  if (!client) client = next;
+  return new Promise((resolve) => {
+    let done = false;
+    const settle = (error: string | null) => {
+      if (done) return;
+      done = true;
+      off();
+      clearTimeout(timer);
+      if (error) {
+        next.close();
+        if (client === next) client = null;
+      } else adopt(next, target, remember);
+      resolve(error);
+    };
+    const off = next.onStatus((status) => {
+      if (status.state === "open") settle(null);
+      else if (status.state === "closed") settle(status.reason);
+    });
+    const timer = setTimeout(() => settle(getT().connection.unreachable), CONNECT_TIMEOUT);
+    next.connect();
+  });
+}
+
+/** Makes an accepted client the app's connection; data of another computer is dropped. */
+function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) {
   if (remember) saveConnection(target);
-  client?.close();
+  const switching = state.target !== null && state.target.url !== target.url;
+  if (client && client !== next) client.close();
   subscribed.clear();
-  client = new DaemonClient(target);
-  client.onStatus((connection) => set(connection.state === "open" ? { connection, daemon: connection.daemon } : { connection }));
-  client.onEvent(onEvent);
-  client.onOpen(() => void loadAll());
-  set({ target, boot: "ready" });
-  client.connect();
+  client = next;
+  // Listeners of a replaced client stay quiet: its last "closed" must not reach the new state.
+  next.onStatus((connection) => {
+    if (client === next) set(connection.state === "open" ? { connection, daemon: connection.daemon } : { connection });
+  });
+  next.onEvent((e) => {
+    if (client === next) onEvent(e);
+  });
+  // Added while the hello frame is handled: it runs right after, then on every reconnection.
+  next.onOpen(() => {
+    if (client === next) void loadAll();
+  });
+  const connection = next.status;
+  set({
+    ...(switching
+      ? {
+          providers: [],
+          projects: [],
+          threads: [],
+          messages: {},
+          queues: {},
+          lastUsage: {},
+          turnErrors: {},
+          loadErrors: {},
+          activeProjectId: null,
+          activeThreadId: null,
+          git: {},
+          diffPath: {},
+          mcpServers: [],
+          mcpTools: {},
+          settings: null,
+          usage: null,
+          usageReport: null,
+          usageReportError: null,
+        }
+      : {}),
+    target,
+    boot: "ready",
+    connectError: null,
+    connectOpen: false,
+    connection,
+    ...(connection.state === "open" ? { daemon: connection.daemon } : {}),
+  });
+}
+
+/** Back to this computer's own Yume service: the saved remote address is forgotten. */
+export function connectLocal() {
+  saveConnection(null);
+  void boot();
+}
+
+/** Shows or hides the "Connect to another computer" dialog. */
+export function openConnect(open = true) {
+  set({ connectOpen: open });
 }
 
 export function forgetConnection() {
   saveConnection(null);
-  client?.close();
+  const old = client;
   client = null;
+  old?.close();
   set({ ...initial, boot: "no-daemon" });
 }
 
@@ -312,6 +438,9 @@ function pickDefault(providers: ProviderInfo[], settings: Settings | null): Sele
 
 function onEvent(e: DaemonEvent) {
   for (const fn of eventListeners) fn(e);
+  // A turn ended or an approval waits while Yume is in the background: a desktop notification.
+  const attention = attentionFor(e, state.threads);
+  if (attention) notifyAttention(attention, getT().notify[attention.kind], (id) => void selectThread(id));
   switch (e.type) {
     case "project.updated":
       set((s) => ({ projects: upsert(s.projects, e.project).sort((a, b) => b.updatedAt - a.updatedAt) }));
@@ -336,7 +465,10 @@ function onEvent(e: DaemonEvent) {
       return;
     case "turn.completed":
       set((s) => ({ lastUsage: { ...s.lastUsage, [e.threadId]: e.usage } }));
-      if (state.screen === "usage") void loadUsageReport();
+      if (state.screen === "usage") {
+        void loadUsageReport();
+        void loadUsage({ silent: true });
+      }
       return;
     case "turn.failed":
       set((s) => ({ turnErrors: { ...s.turnErrors, [e.threadId]: e.error } }));
@@ -387,14 +519,27 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 export async function selectThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
   set({ activeThreadId: threadId, ...(thread ? { activeProjectId: thread.projectId } : {}) });
-  const c = rpc();
-  if (!subscribed.has(threadId)) {
-    subscribed.add(threadId);
-    await c.call("threads.subscribe", { threadId });
+  // The open thread is always visible in the sidebar.
+  if (thread) toggleProject(expandKey(thread.projectId), true);
+  if (state.loadErrors[threadId]) set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
+  try {
+    const c = rpc();
+    if (!subscribed.has(threadId)) {
+      subscribed.add(threadId);
+      try {
+        await c.call("threads.subscribe", { threadId });
+      } catch (err) {
+        subscribed.delete(threadId);
+        throw err;
+      }
+    }
+    if (state.panels.tools) void refreshGit(threadId);
+    const [messages, queue] = await Promise.all([c.call("threads.messages", { threadId }), c.call("threads.queue", { threadId })]);
+    set((s) => ({ messages: { ...s.messages, [threadId]: messages }, queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }));
+  } catch (err) {
+    // Shown in the thread view with Retry, instead of an empty thread.
+    set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
   }
-  if (state.panels.tools) void refreshGit(threadId);
-  const [messages, queue] = await Promise.all([c.call("threads.messages", { threadId }), c.call("threads.queue", { threadId })]);
-  set((s) => ({ messages: { ...s.messages, [threadId]: messages }, queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }));
 }
 
 export function startNewThread(projectId?: string) {
@@ -411,14 +556,33 @@ export function startScratchThread() {
   set((s) => ({ activeThreadId: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
+/** Target project of the next thread (the Welcome picker): stays on the new thread screen. */
 export function selectProject(projectId: string) {
   if (projectId === NO_PROJECT || state.projects.find((p) => p.id === projectId)?.scratch) {
     startScratchThread();
     return;
   }
-  const first = state.threads.find((t) => t.projectId === projectId && !t.archivedAt);
-  if (first) void selectThread(first.id);
-  else set({ activeProjectId: projectId, activeThreadId: null });
+  set({ activeProjectId: projectId, activeThreadId: null });
+}
+
+/** Sidebar key of a project: the scratch project is the "Chats" entry. */
+export function expandKey(projectId: string): string {
+  return state.projects.find((p) => p.id === projectId)?.scratch ? NO_PROJECT : projectId;
+}
+
+/** Opens or closes a project in the sidebar (several can be open); remembered. */
+export function toggleProject(key: string, open?: boolean) {
+  if (open !== undefined && state.expandedProjects.includes(key) === open) return;
+  const expandedProjects = toggleId(state.expandedProjects, key, open);
+  writeJson("yume.expanded", expandedProjects);
+  set({ expandedProjects });
+}
+
+/** Pins a thread on top of the sidebar, or unpins it; remembered on this computer. */
+export function togglePin(threadId: string, on?: boolean) {
+  const pinnedThreads = prunePins(toggleId(state.pinnedThreads, threadId, on), state.threads.map((t) => t.id).concat(threadId));
+  writeJson("yume.pinned", pinnedThreads);
+  set({ pinnedThreads });
 }
 
 export async function createProject(name: string, path: string) {
@@ -500,7 +664,13 @@ export function setWorkspace(workspace: Draft["workspace"]) {
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
  */
-export async function send(text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
+export async function send(
+  text: string,
+  attachments: OutgoingAttachment[] = [],
+  delivery: "auto" | "steer" = "auto",
+  /** Progress of a first send: the thread (or its worktree) is being made, then the message goes. */
+  onPhase?: (phase: SendPhase) => void,
+) {
   const c = rpc();
   let threadId = state.activeThreadId;
   if (!threadId) {
@@ -509,6 +679,7 @@ export async function send(text: string, attachments: OutgoingAttachment[] = [],
     if (!scratch && !projectId) throw new Error(getT().project.pickFirst);
     const { providerId, model, mode, effort } = state.draft;
     const workspace = scratch ? "root" : state.draft.workspace;
+    onPhase?.(workspace === "worktree" ? "worktree" : "starting");
     const thread = await c.call(
       "threads.create",
       { projectId: projectId ?? undefined, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
@@ -519,11 +690,60 @@ export async function send(text: string, attachments: OutgoingAttachment[] = [],
     await c.call("threads.subscribe", { threadId: thread.id });
     threadId = thread.id;
   }
+  onPhase?.("sending");
   await c.call(
     "threads.send",
     { threadId, text, delivery, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
+}
+
+export type SendPhase = "worktree" | "starting" | "sending";
+
+/** Draft key of the composer on screen: the open thread's, else the next thread's. */
+export const draftKeyOf = (s: AppState) => s.activeThreadId ?? NEW_DRAFT;
+
+export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
+  set((s) => {
+    const next = { text: "", files: [], ...s.drafts[key], ...patch };
+    const empty = !next.text && !next.files.length;
+    return { drafts: { ...s.drafts, [key]: empty ? undefined : next } };
+  });
+}
+
+/**
+ * Sends the draft under `key` and clears it only once the daemon took it. If the first send of a
+ * new thread fails after the thread was made, the draft follows it there, so nothing is lost.
+ */
+export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", onPhase?: (phase: SendPhase) => void) {
+  const draft = state.drafts[key];
+  const text = draft?.text.trim() ?? "";
+  const files = draft?.files ?? [];
+  if (!text && !files.length) return;
+  try {
+    await send(text, files, delivery, onPhase);
+  } catch (err) {
+    const made = key === NEW_DRAFT ? state.activeThreadId : null;
+    if (made) {
+      setComposerDraft(made, { text: draft?.text ?? "", files });
+      if (state.drafts[NEW_DRAFT] === draft) setComposerDraft(NEW_DRAFT, { text: "", files: [] });
+    }
+    throw err;
+  }
+  files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+  // The field is read-only while sending: what it holds is what was sent.
+  setComposerDraft(key, { text: "", files: [] });
+}
+
+/** Whether a project's folder is a git repository, asked once per project (older daemons: unknown). */
+export async function checkProjectGit(projectId: string) {
+  if (state.projectGit[projectId] !== undefined || projectId === NO_PROJECT) return;
+  try {
+    const { isRepo } = await rpc().call("projects.git", { projectId });
+    set((s) => ({ projectGit: { ...s.projectGit, [projectId]: isRepo } }));
+  } catch {
+    // unknown: the worktree choice stays open and the daemon explains if it fails
+  }
 }
 
 function titleFrom(text: string) {
@@ -545,8 +765,9 @@ export async function interrupt() {
   if (threadId) await rpc().call("threads.interrupt", { threadId });
 }
 
-export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny") {
-  await rpc().call("approvals.respond", { threadId, requestId, decision });
+/** `remember`: "Allow for this thread", later requests of the same tool go through without a card. */
+export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny", remember = false) {
+  await rpc().call("approvals.respond", { threadId, requestId, decision, ...(remember ? { remember } : {}) });
 }
 
 export async function renameThread(threadId: string, title: string) {
@@ -646,9 +867,20 @@ export async function addMcpServer(name: string, transport: McpTransportConfig) 
   return server;
 }
 
-export async function updateMcpServer(serverId: string, patch: { enabled?: boolean; name?: string }) {
+export async function updateMcpServer(serverId: string, patch: { enabled?: boolean; name?: string; transport?: McpTransportConfig }) {
   const server = await rpc().call("mcp.update", { serverId, ...patch });
   set((s) => ({ mcpServers: upsert(s.mcpServers, server) }));
+  return server;
+}
+
+/** MCP servers for the footer badge: enabled ones, those connected, and those in error. */
+export function mcpSummary(servers: readonly McpServerInfo[]): { enabled: number; connected: number; failing: number } {
+  const on = servers.filter((m) => m.enabled);
+  return {
+    enabled: on.length,
+    connected: on.filter((m) => m.state.status === "connected").length,
+    failing: on.filter((m) => m.state.status === "error").length,
+  };
 }
 
 export async function removeMcpServer(serverId: string) {
@@ -704,10 +936,21 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
 }
 
 /** Reads the usage; `refresh` asks the CLIs again (free), `providerId` alone checks one (Claude: a tiny request). */
-export async function loadUsage(opts: { refresh?: boolean; providerId?: string } = {}) {
+/** `silent`: a background refresh of the open Usage screen, no spinner and no error thrown. */
+export async function loadUsage(opts: { refresh?: boolean; providerId?: string; silent?: boolean } = {}) {
+  const { silent, ...query } = opts;
+  if (silent) {
+    if (state.usageBusy !== null) return;
+    try {
+      set({ usage: await rpc().call("usage.list", query, 90_000) });
+    } catch {
+      // the next tick tries again; the figures on screen stay
+    }
+    return;
+  }
   set({ usageBusy: opts.providerId ?? "all" });
   try {
-    const usage = await rpc().call("usage.list", opts, 90_000);
+    const usage = await rpc().call("usage.list", query, 90_000);
     set({ usage });
   } finally {
     set({ usageBusy: null });

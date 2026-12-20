@@ -158,6 +158,17 @@ export interface TurnUsage {
   models?: ModelTokens[];
 }
 
+/** Everything a thread spent so far, summed over its finished turns (`threads.usage`). */
+export interface ThreadUsage {
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Reported by the agent, else estimated from public API prices; null when no price is known. */
+  costUsd: number | null;
+}
+
 /** Known provider ids. The list is open: a third-party provider can register itself. */
 export type ProviderId =
   | "claude-code"

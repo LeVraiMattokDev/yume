@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { LocalUsage, ModelUsage, ProviderUsage, QuotaWindow, UsagePeriod, UsageReport } from "@yume/protocol";
 import { getLocale, useT, type Messages } from "../i18n/index.ts";
@@ -11,6 +11,28 @@ import { Segmented } from "./Segmented.tsx";
 
 type Tab = "models" | "limits";
 const PERIODS: UsagePeriod[] = ["7d", "30d", "all"];
+/** While the screen is open: figures reread this often (the daemon reuses free reads for 60 s). */
+const AUTO_REFRESH_MS = 30_000;
+
+/** Keeps the open Usage screen current: on a timer, and when the window comes back to the front. */
+function useAutoRefresh() {
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadUsage({ silent: true });
+      void loadUsageReport();
+    };
+    const id = setInterval(tick, AUTO_REFRESH_MS);
+    const onVisible = () => document.visibilityState === "visible" && tick();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
+}
 
 function readTab(): Tab {
   try {
@@ -31,6 +53,7 @@ export function UsageScreen() {
   const busy = useApp((s) => s.usageBusy);
   const period = useApp((s) => s.usagePeriod);
   const [tab, setTab] = useState<Tab>(readTab);
+  useAutoRefresh();
   const choose = (next: Tab) => {
     setTab(next);
     try {

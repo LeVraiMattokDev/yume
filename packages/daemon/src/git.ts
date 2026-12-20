@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
-import { childEnv } from "./providers/process.ts";
+import { childEnv, resolveCommand, spawnCommand } from "./providers/process.ts";
 
 export class GitError extends Error {}
 
@@ -227,4 +228,229 @@ export async function gitDiff(cwd: string, path: string): Promise<GitDiff> {
 
 function nullDevice() {
   return process.platform === "win32" ? "NUL" : "/dev/null";
+}
+
+/* ------------------------------------------------------------------ */
+/* Actions: discard, commit, merge, pull request                       */
+/* ------------------------------------------------------------------ */
+
+/** Pathspecs taken as plain names: "*" or ":" in a file name never widen what a command touches. */
+const LITERAL = "--literal-pathspecs";
+
+/** Repository root of a folder (git paths are relative to it). */
+async function topLevel(cwd: string): Promise<string> {
+  if (!(await isGitRepo(cwd))) throw new GitError("This folder is not a git repository.");
+  return (await realpath((await git(cwd, ["rev-parse", "--show-toplevel"])).stdout.trim())).replace(/[\\/]+$/, "");
+}
+
+/** Validates a repo-relative path and checks that it stays inside the thread's folder. */
+async function ownPath(cwd: string, top: string, path: string): Promise<string> {
+  const clean = path.replace(/\\/g, "/");
+  if (!clean || clean.includes("\0") || clean.startsWith("/") || /^[a-zA-Z]:/.test(clean) || clean.split("/").includes("..")) {
+    throw new GitError("Invalid path");
+  }
+  const base = await realpath(cwd);
+  // The parent folder is resolved through links: a link out of the folder is refused.
+  const parent = await realpath(dirname(join(top, clean))).catch(() => resolve(top, dirname(clean)));
+  if (!inside(base, join(parent, basename(clean)))) throw new GitError("This file is outside the thread's folder.");
+  return clean;
+}
+
+function inside(base: string, target: string): boolean {
+  const r = relative(base, target);
+  return r === "" || (!isAbsolute(r) && r !== ".." && !r.startsWith(`..${sep}`) && !r.startsWith("../"));
+}
+
+/** Changed files of the folder, as `git status` lists them, limited to the thread's folder. */
+async function ownChanges(cwd: string, top: string): Promise<GitFileChange[]> {
+  const status = parseStatusV2((await git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])).stdout);
+  const base = await realpath(cwd);
+  return status.files.filter((f) => inside(base, join(top, f.path)));
+}
+
+/**
+ * Puts one file back as it is in HEAD: edits undone, a new file deleted, a deleted file restored.
+ * A rename is undone on both sides. Only files inside the thread's folder.
+ */
+export async function gitDiscard(cwd: string, path: string): Promise<void> {
+  const top = await topLevel(cwd);
+  const rel = await ownPath(cwd, top, path);
+  const change = (await ownChanges(cwd, top)).find((f) => f.path === rel);
+  if (!change) return;
+  const paths = change.oldPath ? [rel, await ownPath(cwd, top, change.oldPath)] : [rel];
+  const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
+  for (const p of paths) {
+    const inHead = hasHead && (await git(top, ["cat-file", "-e", `HEAD:${p}`], { allowFail: true })).code === 0;
+    if (inHead) {
+      await git(top, [LITERAL, "checkout", "HEAD", "--", p]);
+      continue;
+    }
+    // Not in HEAD: unstage it if staged, then remove the file (git clean never follows links).
+    if ((await git(top, [LITERAL, "ls-files", "--error-unmatch", "--", p], { allowFail: true })).code === 0) {
+      await git(top, [LITERAL, "rm", "--cached", "--force", "--quiet", "--", p]);
+    }
+    await git(top, [LITERAL, "clean", "--force", "--quiet", "--", p]);
+  }
+}
+
+/** Drops every uncommitted change of a worktree (tracked edits and new files; ignored files stay). */
+export async function gitDiscardAll(worktreePath: string): Promise<void> {
+  await topLevel(worktreePath);
+  await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"]);
+  await git(worktreePath, ["clean", "-d", "--force", "--quiet"]);
+}
+
+/** Commits the given files (all changed files of the folder when omitted). Returns the new commit. */
+export async function gitCommit(cwd: string, message: string, paths?: string[]): Promise<{ commit: string; files: number }> {
+  const text = message.trim();
+  if (!text) throw new GitError("Write a commit message first.");
+  const top = await topLevel(cwd);
+  const changes = await ownChanges(cwd, top);
+  const wanted = paths ? new Set(await Promise.all(paths.map((p) => ownPath(cwd, top, p)))) : null;
+  const picked = changes.filter((f) => !wanted || wanted.has(f.path));
+  if (!picked.length) throw new GitError("Nothing to commit.");
+  if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
+  const specs = [...new Set(picked.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))];
+  await git(top, [LITERAL, "add", "--all", "--", ...specs]);
+  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, "--", ...specs], { allowFail: true });
+  if (r.code !== 0) {
+    const err = r.stderr.trim() || r.stdout.trim();
+    if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");
+    throw new GitError(err || "Commit failed");
+  }
+  const commit = (await git(top, ["rev-parse", "--short", "HEAD"])).stdout.trim();
+  return { commit, files: picked.length };
+}
+
+/** Commits of the worktree branch not yet in its base branch. */
+export async function branchAhead(repo: string, worktree: ThreadWorktree): Promise<number> {
+  const r = await git(repo, ["rev-list", "--count", `${worktree.baseRef}..${worktree.branch}`], { allowFail: true });
+  return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
+}
+
+async function isBranch(repo: string, name: string): Promise<boolean> {
+  return (await git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], { allowFail: true })).code === 0;
+}
+
+/**
+ * Merges a thread's branch into its base branch, in the project folder. Refuses when the thread
+ * still has uncommitted changes, when the project folder is on another branch or has uncommitted
+ * changes of its own. On a conflict the merge is aborted: the project folder is left as it was.
+ */
+export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
+  const base = worktree.baseRef;
+  if (!(await isBranch(repo, base))) throw new GitError(`The thread started from ${base}, which is not a branch: merge it by hand.`);
+  if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
+  const current = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
+  if (current !== base) throw new GitError(`Your project folder is on ${current || "a detached HEAD"}. Switch it to ${base} first.`);
+  const dirty = (await git(repo, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
+  if (dirty) throw new GitError(`Your project folder has uncommitted changes. Commit or stash them first.`);
+  const commits = await branchAhead(repo, worktree);
+  if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);
+  const r = await git(repo, ["merge", "--no-ff", "--no-edit", worktree.branch], { allowFail: true, timeoutMs: 120_000 });
+  if (r.code !== 0) {
+    const conflicts = (await git(repo, ["diff", "--name-only", "--diff-filter=U", "-z"], { allowFail: true })).stdout.split("\0").filter(Boolean);
+    await git(repo, ["merge", "--abort"], { allowFail: true });
+    if (conflicts.length) {
+      const shown = conflicts.slice(0, 5).join(", ") + (conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : "");
+      throw new GitError(`Merge conflict in ${shown}. Nothing was changed.`);
+    }
+    throw new GitError(r.stderr.trim() || "Merge failed. Nothing was changed.");
+  }
+  return { base, commits };
+}
+
+/** Web page to open a pull request from `branch` into `base`, from a remote's URL. Null when unknown. */
+export function compareUrl(remote: string, base: string, branch: string): string | null {
+  let host: string;
+  let repoPath: string;
+  const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.+)$/.exec(remote);
+  if (/^[a-z+]+:\/\//i.test(remote)) {
+    let url: URL;
+    try {
+      url = new URL(remote);
+    } catch {
+      return null;
+    }
+    if (url.protocol === "file:") return null;
+    host = url.hostname;
+    repoPath = url.pathname;
+  } else if (scp) {
+    host = scp[1]!;
+    repoPath = scp[2]!;
+  } else return null;
+  repoPath = repoPath.replace(/^\/+/, "").replace(/\.git\/?$/, "").replace(/\/+$/, "");
+  if (!host || !repoPath) return null;
+  const root = `https://${host}/${repoPath}`;
+  const e = encodeURIComponent;
+  if (/gitlab/i.test(host)) return `${root}/-/merge_requests/new?merge_request[source_branch]=${e(branch)}&merge_request[target_branch]=${e(base)}`;
+  if (/bitbucket/i.test(host)) return `${root}/pull-requests/new?source=${e(branch)}&dest=${e(base)}`;
+  return `${root}/compare/${base.split("/").map(e).join("/")}...${branch.split("/").map(e).join("/")}?expand=1`;
+}
+
+function runTool(command: string, args: string[], cwd: string, timeoutMs = 60_000): Promise<GitResult | null> {
+  if (!resolveCommand(command)) return Promise.resolve(null);
+  return new Promise((done) => {
+    const child = spawnCommand(command, args, { cwd, env: childEnv({ GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" }), stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.stdout?.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
+    child.stderr?.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
+    child.on("error", () => {
+      clearTimeout(timer);
+      done(null);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      done({ code: code ?? 1, stdout, stderr });
+    });
+  });
+}
+
+/**
+ * Pushes a thread's branch, then opens a pull request: with the GitHub CLI when it is installed
+ * and signed in (`gh pr create --fill`), else returns the remote's compare page for the browser.
+ */
+export async function gitPullRequest(worktree: ThreadWorktree): Promise<{ url: string; created: boolean }> {
+  const cwd = worktree.path;
+  const base = worktree.baseRef;
+  if (!(await isBranch(cwd, base))) throw new GitError(`The thread started from ${base}, which is not a branch.`);
+  if (!(await branchAhead(cwd, worktree))) throw new GitError("Commit your changes first: this branch has nothing new yet.");
+  const remotes = (await git(cwd, ["remote"])).stdout.split("\n").map((r) => r.trim()).filter(Boolean);
+  const remote = remotes.includes("origin") ? "origin" : remotes[0];
+  if (!remote) throw new GitError("This repository has no remote to push to.");
+  const pushed = await git(cwd, ["push", "--set-upstream", remote, `${worktree.branch}:${worktree.branch}`], { allowFail: true, timeoutMs: 120_000 });
+  if (pushed.code !== 0) throw new GitError(`Push failed: ${pushed.stderr.trim().split("\n").pop() || "unknown error"}`);
+  const gh = await runTool("gh", ["pr", "create", "--fill", "--base", base, "--head", worktree.branch], cwd, 60_000);
+  const found = gh && /https?:\/\/\S+/.exec(`${gh.stdout}\n${gh.stderr}`);
+  if (gh && gh.code === 0 && found) return { url: found[0], created: true };
+  // An existing pull request for the branch: gh names it.
+  if (gh && found && /already exists/i.test(gh.stderr)) return { url: found[0], created: false };
+  const url = compareUrl((await git(cwd, ["remote", "get-url", remote])).stdout.trim(), base, worktree.branch);
+  if (!url) throw new GitError("Pushed, but the remote has no web page Yume knows how to open.");
+  return { url, created: false };
+}
+
+/** Opens a file of the thread in VS Code when installed, else in the system's default app. */
+export async function openInEditor(cwd: string, path: string): Promise<void> {
+  const base = await realpath(cwd);
+  const clean = path.replace(/\\/g, "/");
+  if (!clean || clean.includes("\0") || clean.startsWith("/") || /^[a-zA-Z]:/.test(clean) || clean.split("/").includes("..")) throw new GitError("Invalid path");
+  const target = await realpath(join(base, clean)).catch(() => null);
+  if (!target) throw new GitError("File not found");
+  if (!inside(base, target)) throw new GitError("This file is outside the thread's folder.");
+  const [command, args] = resolveCommand("code")
+    ? ["code", ["--goto", target]]
+    : process.platform === "darwin"
+      ? ["open", [target]]
+      : process.platform === "win32"
+        ? ["explorer.exe", [target]]
+        : ["xdg-open", [target]];
+  const child = spawnCommand(command, args, { detached: true, stdio: "ignore", cwd: base });
+  await new Promise<void>((done, fail) => {
+    child.once("error", (e) => fail(new GitError(`Could not open an editor: ${e.message}`)));
+    child.once("spawn", () => done());
+  });
+  child.unref();
 }

@@ -47,7 +47,8 @@ export function Sky({ theme, shade = 0 }: { theme: Theme; /** Width of the colum
           className="absolute inset-y-0 left-0"
           style={{
             width: shade + 280,
-            background: `linear-gradient(to bottom, transparent 6%, ${tint(themeInfo(theme).shade, 42)} 36%, ${tint(themeInfo(theme).shade, 84)} 66%)`,
+            // From the very top: the header, the search and the first rows stay readable on bright skies.
+            background: `linear-gradient(to bottom, ${tint(themeInfo(theme).shade, 50)}, ${tint(themeInfo(theme).shade, 58)} 36%, ${tint(themeInfo(theme).shade, 84)} 66%)`,
             maskImage: `linear-gradient(to right, #000 ${shade - 24}px, rgb(0 0 0 / 0.55) ${shade + 72}px, transparent)`,
           }}
         />

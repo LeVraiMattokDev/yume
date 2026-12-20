@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import type { McpServerConfig, McpServerInfo, McpServerState, McpToolInfo } from "@yume/protocol";
+import type { McpServerConfig, McpServerInfo, McpServerState, McpToolInfo, McpTransportConfig } from "@yume/protocol";
 import type { Store } from "../store.ts";
 import type { EventBus } from "../turns.ts";
 
@@ -41,7 +41,7 @@ export class McpManager {
   }
 
   /** Enables/disables or renames a server. Disabled: disconnected and no longer injected into agents. */
-  async update(id: string, patch: { enabled?: boolean; name?: string }): Promise<McpServerInfo> {
+  async update(id: string, patch: { enabled?: boolean; name?: string; transport?: McpTransportConfig }): Promise<McpServerInfo> {
     const before = this.store.listMcpServers().find((s) => s.id === id);
     if (!before) throw new Error("MCP server not found");
     this.store.updateMcpServer(id, patch);
@@ -49,7 +49,8 @@ export class McpManager {
     if (patch.enabled === false) {
       await this.disconnect(id);
       this.setState(config, { status: "disconnected" });
-    } else if (patch.enabled === true && !before.enabled) {
+    } else if ((patch.enabled === true && !before.enabled) || (patch.transport && config.enabled)) {
+      // Turned on, or pointed somewhere else: connect again with the new settings.
       return this.connect(id);
     } else {
       this.setState(config, this.states.get(id) ?? { status: "disconnected" });

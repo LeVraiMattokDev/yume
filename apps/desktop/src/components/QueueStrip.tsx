@@ -47,7 +47,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
             <button
               type="button"
               onClick={act(() => removeQueued(threadId, q.id))}
-              className="shrink-0 rounded-icon p-1 text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
+              className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
               aria-label={t.queue.remove(q.text.slice(0, 40))}
             >
               <IconClose width={14} height={14} />
@@ -55,7 +55,11 @@ export function QueueStrip({ threadId }: { threadId: string }) {
           </li>
         ))}
       </ol>
-      {error && <p className="mt-1 px-1 text-xs text-ember">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-1 px-1 text-xs text-ember">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

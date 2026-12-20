@@ -128,6 +128,32 @@ export const IconRefresh = (p: P) => (
   </Icon>
 );
 
+/** Restart a process: one arrow coming back around to a fresh start. */
+export const IconRestart = (p: P) => (
+  <Icon {...p}>
+    <path d="M5.1 7.25a5.4 5.4 0 1 1-.55 4.5" />
+    <path d="M4.5 3.9v3.6h3.6" />
+  </Icon>
+);
+
+/** Plan: a short checklist, one row done. */
+export const IconPlan = (p: P) => (
+  <Icon {...p}>
+    <path d="m4 6.25 1.2 1.2L7.4 5.2" />
+    <path d="M10 6.25h6" />
+    <circle cx="5.6" cy="13.75" r="1.35" />
+    <path d="M10 13.75h6" />
+  </Icon>
+);
+
+/** Jump down to the latest message. */
+export const IconArrowDown = (p: P) => (
+  <Icon {...p}>
+    <path d="M10 4.75v10.5" />
+    <path d="m5.75 11 4.25 4.25L14.25 11" />
+  </Icon>
+);
+
 export const IconCopy = (p: P) => (
   <Icon {...p}>
     <rect x="7.25" y="7.25" width="9" height="9" rx="2.4" />
@@ -155,6 +181,23 @@ export const IconArchive = (p: P) => (
     <rect x="3.25" y="4" width="13.5" height="3.75" rx="1.5" />
     <path d="M4.75 7.75v6a2.25 2.25 0 0 0 2.25 2.25h6a2.25 2.25 0 0 0 2.25-2.25v-6" />
     <path d="M8.5 11h3" />
+  </Icon>
+);
+
+/** Back out of the archive: the box with an arrow rising from it. */
+export const IconUnarchive = (p: P) => (
+  <Icon {...p}>
+    <rect x="3.25" y="4" width="13.5" height="3.75" rx="1.5" />
+    <path d="M4.75 7.75v6a2.25 2.25 0 0 0 2.25 2.25h6a2.25 2.25 0 0 0 2.25-2.25v-6" />
+    <path d="M10 14.25V10.5" />
+    <path d="m8.25 12 1.75-1.75L11.75 12" />
+  </Icon>
+);
+
+export const IconPin = (p: P) => (
+  <Icon {...p}>
+    <path d="M7.25 3.75h5.5l-.75 4.5 2.5 2.75v1H5.5v-1L8 8.25Z" />
+    <path d="M10 12v4.25" />
   </Icon>
 );
 

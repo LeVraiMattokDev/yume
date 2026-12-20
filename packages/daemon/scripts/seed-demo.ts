@@ -46,7 +46,8 @@ async function turn(threadId: string, text: string, wait = true) {
   while (wait && !doneTurns.has(turnId)) await new Promise((r) => setTimeout(r, 100));
 }
 
-const thread = (p: Record<string, unknown>) => call<Thread>("threads.create", p);
+// New installs default to Ask: demo turns run in Auto-edit unless a thread asks otherwise.
+const thread = (p: Record<string, unknown>) => call<Thread>("threads.create", { mode: "auto-accept-edits", ...p });
 
 const yume = await call<{ id: string }>("projects.create", { name: "yume", path: projectRoot });
 await call("projects.create", { name: "portfolio", path: secondProject });

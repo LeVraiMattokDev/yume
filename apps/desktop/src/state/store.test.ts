@@ -11,12 +11,25 @@ vi.mock("../lib/connection.ts", () => ({
 
 vi.mock("../lib/daemon-client.ts", () => ({
   DaemonClient: class {
-    onStatus() {}
+    status: { state: string; daemon?: unknown } = { state: "idle" };
+    private statusFns = new Set<(s: unknown) => void>();
+    private openFns = new Set<() => void>();
+    onStatus(fn: (s: unknown) => void) {
+      this.statusFns.add(fn);
+      return () => this.statusFns.delete(fn);
+    }
     onEvent() {}
     onOpen(fn: () => void) {
-      daemon.open = fn;
+      this.openFns.add(fn);
     }
-    connect() {}
+    // Like the real client: the status turns "open", then the open listeners run.
+    connect() {
+      daemon.open = () => {
+        this.status = { state: "open", daemon: { version: "0.0.0", mode: "local", hostname: "test" } };
+        for (const fn of [...this.statusFns]) fn(this.status);
+        for (const fn of this.openFns) fn();
+      };
+    }
     close() {}
     async call(method: string) {
       if (method === "projects.list") return [{ id: "prj_1", name: "Yume", path: "/p", scratch: false, createdAt: 0, updatedAt: 0 }];
@@ -33,9 +46,12 @@ async function startFresh(saved: Record<string, unknown> = {}) {
   vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
   vi.resetModules();
   const store = await import("./store.ts");
-  await store.boot();
+  // The app stays on the startup screen until the daemon accepts the connection.
+  const booted = store.boot();
   const connect = async () => {
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
     daemon.open!();
+    await booted;
     await vi.waitFor(() => expect(store.getState().projects).toHaveLength(1));
   };
   return { store, connect };

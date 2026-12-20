@@ -1,17 +1,32 @@
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { IconClose } from "./icons.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 /** True while the open panel plays its exit animation (set by App). */
 export const PanelClosing = createContext(false);
 
-/** Panel over the app (Settings, Usage, What's new): Escape or a click outside closes it. */
+const FOCUSABLE =
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** Open modals, newest last: only the top one answers Escape. */
+const stack: symbol[] = [];
+
+/** Whether a modal (Settings, MCP, shortcuts, a dialog) is open: global shortcuts stay quiet behind it. */
+export const modalOpen = () => stack.length > 0 || document.querySelector('[aria-modal="true"]') !== null;
+
+/**
+ * Panel over the app (Settings, Usage, What's new): Escape or a click outside closes it.
+ * The focus moves in on open (the field marked `data-autofocus`, else the panel), Tab stays inside, and the focus
+ * goes back where it was on close. With `dirty`, closing asks first, so a half typed form survives.
+ */
 export function Modal({
   title,
   onClose,
   width = 640,
   actions,
+  dirty = false,
   children,
 }: {
   title: string;
@@ -19,40 +34,130 @@ export function Modal({
   width?: number;
   /** Buttons next to the close button. */
   actions?: ReactNode;
+  /** Unsaved input inside: closing asks to discard it first. */
+  dirty?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
   const closing = useContext(PanelClosing);
+  const box = useRef<HTMLElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const [asking, setAsking] = useState(false);
+  const latest = useRef({ dirty, asking, onClose });
+  latest.current = { dirty, asking, onClose };
+
+  const requestClose = () => {
+    if (latest.current.dirty) setAsking(true);
+    else latest.current.onClose();
+  };
+  const requestRef = useRef(requestClose);
+  requestRef.current = requestClose;
+
   useEffect(() => {
+    if (!dirty) setAsking(false);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (asking) keep.current?.focus();
+  }, [asking]);
+
+  // Stack, Escape, initial focus and focus return.
+  useEffect(() => {
+    const me = Symbol("modal");
+    stack.push(me);
+    const before = document.activeElement as HTMLElement | null;
+    const el = box.current;
+    if (el && !el.contains(document.activeElement)) {
+      // A form marks its first field with data-autofocus; a page of settings takes the focus itself.
+      const field = el.querySelector<HTMLElement>("[data-autofocus]");
+      (field ?? el).focus({ preventScroll: true });
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
+      if (e.key !== "Escape" || e.defaultPrevented || stack[stack.length - 1] !== me) return;
+      e.preventDefault();
+      if (latest.current.asking) setAsking(false);
+      else requestRef.current();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      stack.splice(stack.indexOf(me), 1);
+      const active = document.activeElement;
+      const lost = !active || active === document.body || el?.contains(active);
+      if (lost && before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, []);
+
+  const trap = (e: ReactKeyboardEvent) => {
+    const el = box.current;
+    if (e.key !== "Tab" || e.defaultPrevented || !el || !el.contains(e.target as Node)) return;
+    const stops = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+    if (stops.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = stops[0]!;
+    const last = stops[stops.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === el)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   return (
     <div
       data-closing={closing || undefined}
       className="yume-backdrop fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
     >
       <section
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
+        onKeyDown={trap}
         style={{ maxWidth: width }}
-        className="yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]"
+        className="yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none"
       >
         <header className="flex items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4">
           <h1 className="min-w-0 flex-1 truncate font-display text-xl font-medium text-ink">{title}</h1>
-          {actions}
-          <button type="button" onClick={onClose} className="yume-press rounded-icon p-1.5 text-ink-mute hover:bg-cloud-line hover:text-ink" aria-label={t.common.close}>
-            <IconClose />
-          </button>
+          {asking ? (
+            <div role="alert" className="flex items-center gap-2">
+              <span className="text-sm text-ink-soft">{t.modal.discard}</span>
+              <button
+                ref={keep}
+                type="button"
+                onClick={() => setAsking(false)}
+                className="yume-press rounded-chip px-2.5 py-1.5 text-sm font-medium text-ink hover:bg-cloud-line"
+              >
+                {t.modal.keep}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAsking(false);
+                  onClose();
+                }}
+                className="yume-press rounded-chip bg-ember px-2.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)]"
+              >
+                {t.modal.discardConfirm}
+              </button>
+            </div>
+          ) : (
+            <>
+              {actions}
+              <Tooltip label={t.common.close} keys="Esc">
+                <button type="button" onClick={requestClose} className="yume-press rounded-icon p-1.5 text-ink-mute hover:bg-cloud-line hover:text-ink" aria-label={t.common.close}>
+                  <IconClose />
+                </button>
+              </Tooltip>
+            </>
+          )}
         </header>
         <div className="yume-scroll min-h-0 flex-1 overflow-y-auto px-7 py-6">{children}</div>
       </section>
@@ -105,15 +210,15 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 
 /** Secondary button used in panels. */
 export function SoftButton({ children, onClick, disabled, title }: { children: ReactNode; onClick: () => void; disabled?: boolean; title?: string }) {
-  return (
+  const button = (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      title={title}
       className="yume-press flex items-center gap-1.5 rounded-chip px-2.5 py-1.5 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50"
     >
       {children}
     </button>
   );
+  return title ? <Tooltip label={title}>{button}</Tooltip> : button;
 }

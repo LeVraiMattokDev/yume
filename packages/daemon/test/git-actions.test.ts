@@ -1,0 +1,141 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { compareUrl, createWorktree, gitCommit, gitDiscard, gitDiscardAll, gitMerge, gitStatus } from "../src/git.ts";
+
+const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+function makeRepo(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  run(dir, "init", "--quiet", "--initial-branch=main");
+  run(dir, "config", "user.email", "test@example.com");
+  run(dir, "config", "user.name", "Test");
+  run(dir, "config", "commit.gpgsign", "false");
+  writeFileSync(join(dir, "a.txt"), "one\n");
+  writeFileSync(join(dir, "b.txt"), "two\n");
+  mkdirSync(join(dir, "sub"));
+  writeFileSync(join(dir, "sub", "c.txt"), "three\n");
+  run(dir, "add", ".");
+  run(dir, "commit", "--quiet", "-m", "init");
+}
+
+describe("git actions", () => {
+  let dir: string;
+  let repo: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "yume-git-"));
+    repo = join(dir, "repo");
+    makeRepo(repo);
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("discards an edit, a new file, a deletion and a staged new file", async () => {
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    writeFileSync(join(repo, "new.txt"), "new\n");
+    writeFileSync(join(repo, "staged.txt"), "staged\n");
+    run(repo, "add", "staged.txt");
+    rmSync(join(repo, "b.txt"));
+    for (const path of ["a.txt", "new.txt", "b.txt", "staged.txt"]) await gitDiscard(repo, path);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("two\n");
+    expect(existsSync(join(repo, "new.txt"))).toBe(false);
+    expect(existsSync(join(repo, "staged.txt"))).toBe(false);
+    expect((await gitStatus(repo)).files).toEqual([]);
+  });
+
+  it("takes glob characters literally", async () => {
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    writeFileSync(join(repo, "*.txt"), "star\n");
+    await gitDiscard(repo, "*.txt");
+    expect(existsSync(join(repo, "*.txt"))).toBe(false);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("changed\n");
+  });
+
+  it("refuses paths outside the thread's folder", async () => {
+    const sub = join(repo, "sub");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    await expect(gitDiscard(repo, "../x")).rejects.toThrow(/Invalid path/);
+    await expect(gitDiscard(repo, "/etc/passwd")).rejects.toThrow(/Invalid path/);
+    // A thread working in a subfolder never touches its siblings.
+    await expect(gitDiscard(sub, "a.txt")).rejects.toThrow(/outside/);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("changed\n");
+    // Nor through a link that leaves the folder.
+    symlinkSync(repo, join(sub, "up"));
+    await expect(gitDiscard(sub, "sub/up/a.txt")).rejects.toThrow(/outside/);
+  });
+
+  it("commits all or some files of the folder only", async () => {
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    writeFileSync(join(repo, "sub", "c.txt"), "changed\n");
+    writeFileSync(join(repo, "sub", "d.txt"), "new\n");
+    const sub = join(repo, "sub");
+    const r = await gitCommit(sub, "sub work");
+    expect(r.files).toBe(2);
+    expect(run(repo, "show", "--name-only", "--format=%s", "HEAD").split("\n")).toEqual(["sub work", "", "sub/c.txt", "sub/d.txt"]);
+    // a.txt is outside the subfolder: left uncommitted.
+    expect(run(repo, "status", "--porcelain")).toBe("M a.txt");
+    writeFileSync(join(repo, "b.txt"), "changed\n");
+    await gitCommit(repo, "only b", ["b.txt"]);
+    expect(run(repo, "show", "--name-only", "--format=%s", "HEAD").split("\n")).toEqual(["only b", "", "b.txt"]);
+    await expect(gitCommit(repo, "  ")).rejects.toThrow(/message/);
+    await expect(gitCommit(repo, "x", ["sub/c.txt"])).rejects.toThrow(/Nothing to commit/);
+  });
+
+  it("merges a worktree into its base, refuses when dirty, aborts on conflict", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    expect(wt.baseRef).toBe("main");
+    await expect(gitMerge(repo, wt)).rejects.toThrow(/Nothing to merge/);
+    writeFileSync(join(wt.path, "a.txt"), "from thread\n");
+    await expect(gitMerge(repo, wt)).rejects.toThrow(/Commit or discard/);
+    await gitCommit(wt.path, "thread work");
+    writeFileSync(join(repo, "b.txt"), "dirty\n");
+    await expect(gitMerge(repo, wt)).rejects.toThrow(/uncommitted/);
+    run(repo, "checkout", "--quiet", "b.txt");
+    const merged = await gitMerge(repo, wt);
+    expect(merged).toEqual({ base: "main", commits: 1 });
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("from thread\n");
+
+    // Conflict: both sides change the same line.
+    writeFileSync(join(wt.path, "b.txt"), "thread\n");
+    await gitCommit(wt.path, "thread b");
+    writeFileSync(join(repo, "b.txt"), "main\n");
+    run(repo, "commit", "--quiet", "-am", "main b");
+    const head = run(repo, "rev-parse", "HEAD");
+    await expect(gitMerge(repo, wt)).rejects.toThrow(/Merge conflict in b\.txt/);
+    expect(run(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("drops every change of a worktree, ignored files kept", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread654321", title: "Try" });
+    writeFileSync(join(wt.path, ".gitignore"), "cache/\n");
+    run(wt.path, "add", ".gitignore");
+    run(wt.path, "commit", "--quiet", "-m", "ignore");
+    mkdirSync(join(wt.path, "cache"));
+    writeFileSync(join(wt.path, "cache", "keep"), "x");
+    writeFileSync(join(wt.path, "a.txt"), "changed\n");
+    mkdirSync(join(wt.path, "newdir"));
+    writeFileSync(join(wt.path, "newdir", "f"), "x");
+    await gitDiscardAll(wt.path);
+    expect((await gitStatus(wt.path)).files).toEqual([]);
+    expect(existsSync(join(wt.path, "newdir"))).toBe(false);
+    expect(existsSync(join(wt.path, "cache", "keep"))).toBe(true);
+    // The project folder is untouched.
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+  });
+});
+
+describe("compareUrl", () => {
+  it("builds the pull request page of common hosts", () => {
+    expect(compareUrl("git@github.com:me/app.git", "main", "yume/fix-1")).toBe("https://github.com/me/app/compare/main...yume/fix-1?expand=1");
+    expect(compareUrl("https://user:secret@github.com/me/app.git", "main", "b")).toBe("https://github.com/me/app/compare/main...b?expand=1");
+    expect(compareUrl("ssh://git@gitlab.com/g/sub/app.git", "dev", "yume/x")).toBe(
+      "https://gitlab.com/g/sub/app/-/merge_requests/new?merge_request[source_branch]=yume%2Fx&merge_request[target_branch]=dev",
+    );
+    expect(compareUrl("git@bitbucket.org:t/r.git", "main", "b")).toBe("https://bitbucket.org/t/r/pull-requests/new?source=b&dest=main");
+    expect(compareUrl("/srv/git/app.git", "main", "b")).toBe(null);
+    expect(compareUrl("file:///srv/git/app.git", "main", "b")).toBe(null);
+  });
+});

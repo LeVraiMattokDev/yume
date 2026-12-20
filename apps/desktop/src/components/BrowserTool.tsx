@@ -135,6 +135,14 @@ export function BrowserTool({ projectId }: { projectId: string }) {
             setInvalid(false);
           }}
           onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            // Escape puts the address back and never reaches the agent.
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            setInput(url ? displayUrl(url) : "");
+            setInvalid(false);
+            e.currentTarget.blur();
+          }}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
