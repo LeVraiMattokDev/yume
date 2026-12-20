@@ -3,7 +3,21 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { effectiveEffort } from "@yume/protocol";
-import type { DaemonEvent, Message, MessagePart, ModelOption, PendingApproval, ProviderQuota, QueuedMessage, SendDelivery, SendResult, Thread, TurnUsage } from "@yume/protocol";
+import type {
+  DaemonEvent,
+  Message,
+  MessagePart,
+  ModelOption,
+  PendingApproval,
+  ProviderQuota,
+  QueuedMessage,
+  SendDelivery,
+  SendResult,
+  Thread,
+  ThreadUsage,
+  TurnUsage,
+} from "@yume/protocol";
+import { estimateCost } from "./pricing.ts";
 import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -109,6 +123,11 @@ export class TurnRunner {
   requestApproval(threadId: string, req: ApprovalRequest): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
     if (!turn) return Promise.resolve("deny");
+    // "Allow for this thread" was chosen earlier for this tool: no card, the agent goes on.
+    if (this.allowedTools(threadId).includes(req.toolName)) {
+      this.store.appendEvent(threadId, turn.turnId, "approval.auto", { ...req });
+      return Promise.resolve("allow");
+    }
     const requestId = newId("apr");
     const cwd = this.store.getThread(threadId)?.cwd ?? "";
     const title = relativeTitle(req.title, cwd);
@@ -230,11 +249,57 @@ export class TurnRunner {
     this.bus.publish({ type: "thread.queue", threadId, queue: this.queue(threadId) });
   }
 
-  respondApproval(threadId: string, requestId: string, decision: ApprovalDecision): boolean {
-    const resolve = this.running.get(threadId)?.pending.get(requestId);
-    if (!resolve) return false;
+  /**
+   * Answers an approval card. `remember` with "allow" keeps the tool allowed on this thread
+   * (saved, so it survives a restart), and answers the same tool's other open cards too.
+   */
+  respondApproval(threadId: string, requestId: string, decision: ApprovalDecision, remember = false): boolean {
+    const turn = this.running.get(threadId);
+    const resolve = turn?.pending.get(requestId);
+    if (!turn || !resolve) return false;
+    const toolName = turn.approvals.get(requestId)?.toolName;
     resolve(decision);
+    if (remember && decision === "allow" && toolName) {
+      this.allowTool(threadId, toolName);
+      for (const other of [...turn.approvals.values()]) {
+        if (other.toolName === toolName) turn.pending.get(other.requestId)?.("allow");
+      }
+    }
     return true;
+  }
+
+  /** Tools allowed for the whole thread ("Allow for this thread"). */
+  allowedTools(threadId: string): string[] {
+    return this.store.getSetting<string[]>(allowKey(threadId)) ?? [];
+  }
+
+  allowTool(threadId: string, toolName: string) {
+    const tools = this.allowedTools(threadId);
+    if (!tools.includes(toolName)) this.store.setSetting(allowKey(threadId), [...tools, toolName]);
+  }
+
+  /** Tokens and cost of the thread's finished turns, from the event log. */
+  threadUsage(threadId: string): ThreadUsage {
+    const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
+    for (const e of this.store.listEvents(threadId)) {
+      if (e.type !== "turn.completed" && e.type !== "turn.interrupted") continue;
+      const usage = (e.payload as { usage?: TurnUsage } | null)?.usage;
+      if (!usage) continue;
+      const tokens = {
+        inputTokens: usage.inputTokens ?? 0,
+        outputTokens: usage.outputTokens ?? 0,
+        cacheReadTokens: usage.cacheReadTokens ?? 0,
+        cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+      };
+      total.turns += 1;
+      total.inputTokens += tokens.inputTokens;
+      total.outputTokens += tokens.outputTokens;
+      total.cacheReadTokens += tokens.cacheReadTokens;
+      total.cacheWriteTokens += tokens.cacheWriteTokens;
+      const cost = usage.costUsd ?? estimateCost(usage.model, tokens, e.createdAt);
+      if (cost != null) total.costUsd = (total.costUsd ?? 0) + cost;
+    }
+    return total;
   }
 
   send(threadId: string, text: string, attachments: AttachmentInput[] = []): { turnId: string; messageId: string } {
@@ -536,6 +601,8 @@ export class MessageAssembler {
     this.publish({ type: "message.completed", threadId: this.message.threadId, messageId: this.message.id, state });
   }
 }
+
+const allowKey = (threadId: string) => `approvals.allow.${threadId}`;
 
 function relativeTitle(title: string, cwd: string) {
   const root = cwd.replace(/[\\/]+$/, "");

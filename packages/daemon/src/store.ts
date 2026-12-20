@@ -287,7 +287,7 @@ export class Store {
     return server;
   }
 
-  updateMcpServer(id: string, patch: { enabled?: boolean; name?: string }) {
+  updateMcpServer(id: string, patch: { enabled?: boolean; name?: string; transport?: McpTransportConfig }) {
     this.db.update(mcpServers).set(patch).where(eq(mcpServers.id, id)).run();
   }
 

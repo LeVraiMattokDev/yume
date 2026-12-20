@@ -8,7 +8,7 @@ import { RpcError } from "./turns.ts";
 const DEFAULTS: Settings = {
   enabledProviders: null,
   defaultProviderId: null,
-  defaultMode: "auto-accept-edits",
+  defaultMode: "approval-required",
   defaultEffort: null,
   scratchDir: null,
 };
@@ -25,7 +25,15 @@ export class SettingsService {
   private onChange: ((settings: Settings) => void) | null = null;
   private onModels: (() => void) | null = null;
 
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: Store) {
+    // A new install starts in Ask. One that already ran threads keeps Auto-edit, its default until
+    // now; either way the mode is saved, so it never changes under the user afterwards.
+    const saved = store.getSetting<Partial<Settings>>("settings");
+    if (!saved?.defaultMode) {
+      const used = store.listThreads({ includeArchived: true }).length > 0;
+      store.setSetting("settings", { ...saved, defaultMode: used ? "auto-accept-edits" : "approval-required" });
+    }
+  }
 
   listen(handlers: { settings: (settings: Settings) => void; models: () => void }) {
     this.onChange = handlers.settings;

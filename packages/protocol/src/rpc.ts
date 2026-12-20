@@ -17,6 +17,7 @@ import type {
   Settings,
   TerminalSession,
   Thread,
+  ThreadUsage,
   UsageReport,
 } from "./entities.ts";
 import type { DaemonEvent } from "./events.ts";
@@ -66,6 +67,8 @@ export const rpcParamSchemas = {
   "projects.update": z.object({ projectId: id, name: z.string().trim().min(1).max(120) }),
   /** Removes the project from Yume only (database rows). Files and folders on disk are never touched. */
   "projects.delete": z.object({ projectId: id }),
+  /** Whether the project folder is a git repository (a worktree needs one). */
+  "projects.git": z.object({ projectId: id }),
   "threads.list": z.object({ projectId: id.optional(), includeArchived: z.boolean().optional() }),
   "threads.create": z.object({
     /** Omitted: thread without a project, in the `scratchDir` folder (home folder by default). */
@@ -109,10 +112,27 @@ export const rpcParamSchemas = {
   "threads.dequeue": z.object({ threadId: id, queueId: id }),
   "threads.promote": z.object({ threadId: id, queueId: id }),
   "threads.interrupt": z.object({ threadId: id }),
-  "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]) }),
+  /** Tokens and cost of all the thread's finished turns. */
+  "threads.usage": z.object({ threadId: id }),
+  /** `remember` with "allow": later requests of the same tool on this thread are allowed without asking. */
+  "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]), remember: z.boolean().optional() }),
   "approvals.list": z.object({ threadId: id.optional() }),
   "git.status": z.object({ threadId: id }),
   "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /** Puts one file back as in HEAD (edits undone, new file deleted). Only inside the thread's folder. */
+  "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
+  "git.discardAll": z.object({ threadId: id }),
+  /** Commits `paths` (all changed files of the thread's folder when omitted). */
+  "git.commit": z.object({ threadId: id, message: z.string().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).max(5000).optional() }),
+  /** Worktree thread: commits ahead of its base branch. */
+  "git.branch": z.object({ threadId: id }),
+  /** Worktree thread: merges its branch into the base branch, in the project folder. */
+  "git.merge": z.object({ threadId: id }),
+  /** Worktree thread: pushes its branch and opens a pull request (gh CLI, else the compare page). */
+  "git.pullRequest": z.object({ threadId: id }),
+  /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
+  "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** Folder of the thread ("" for its root); paths always relative, never outside it. */
   "files.list": z.object({ threadId: id, path: z.string().max(4096) }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
@@ -135,7 +155,7 @@ export const rpcParamSchemas = {
   "usage.models": z.object({ period: z.enum(["7d", "30d", "all"]) }),
   "mcp.list": z.object({}),
   "mcp.add": z.object({ name: z.string().min(1).max(80), transport: mcpTransport, enabled: z.boolean().default(true) }),
-  "mcp.update": z.object({ serverId: id, enabled: z.boolean().optional(), name: z.string().min(1).max(80).optional() }),
+  "mcp.update": z.object({ serverId: id, enabled: z.boolean().optional(), name: z.string().min(1).max(80).optional(), transport: mcpTransport.optional() }),
   "mcp.remove": z.object({ serverId: id }),
   "mcp.connect": z.object({ serverId: id }),
   "mcp.tools": z.object({ serverId: id.optional() }),
@@ -157,6 +177,7 @@ export interface RpcResults {
   "projects.create": Project;
   "projects.update": Project;
   "projects.delete": { ok: true };
+  "projects.git": { isRepo: boolean };
   "threads.list": Thread[];
   "threads.create": Thread;
   "threads.update": Thread;
@@ -170,10 +191,18 @@ export interface RpcResults {
   "threads.dequeue": { ok: boolean };
   "threads.promote": { ok: boolean };
   "threads.interrupt": { ok: boolean };
+  "threads.usage": ThreadUsage;
   "approvals.respond": { ok: boolean };
   "approvals.list": PendingApproval[];
   "git.status": GitStatus;
   "git.diff": GitDiff;
+  "git.discard": { ok: true };
+  "git.discardAll": { ok: true };
+  "git.commit": { commit: string; files: number };
+  "git.branch": { ahead: number; base: string; branch: string };
+  "git.merge": { base: string; commits: number };
+  "git.pullRequest": { url: string; created: boolean };
+  "files.open": { ok: true };
   "files.list": FileListing;
   "files.read": FilePreview;
   "browser.probe": PageProbe;

@@ -165,7 +165,7 @@ describe("daemon WebSocket", () => {
     }
 
     const project = await c.call<{ id: string }>("projects.create", { name: "Yume", path: dir });
-    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "auto-accept-edits" });
     await c.call("threads.subscribe", { threadId: thread.id });
     await c.call("threads.send", { threadId: thread.id, text: "Add a night mode" });
 
@@ -216,6 +216,35 @@ describe("daemon WebSocket", () => {
     expect(stored[1]!.parts.find((p) => p.kind === "tool" && p.category === "edit")).toMatchObject({ status: "error" });
     c.ws.close();
   });
+
+  it("remembers 'Allow for this thread' per tool and sums the thread usage", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Remember", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "approval-required" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    const pendingCards = () =>
+      c.events.filter((e) => e.type === "message.part" && e.threadId === thread.id && e.part.kind === "approval" && e.part.status === "pending");
+
+    await c.call("threads.send", { threadId: thread.id, text: "First change" });
+    await waitFor(() => pendingCards().length === 1, 5000);
+    const first = pendingCards()[0];
+    const requestId = first?.type === "message.part" && first.part.kind === "approval" ? first.part.requestId : "";
+    expect(await c.call("approvals.respond", { threadId: thread.id, requestId, decision: "allow", remember: true })).toEqual({ ok: true });
+    await waitFor(() => c.events.filter((e) => e.type === "turn.completed" && e.threadId === thread.id).length === 1, 10_000);
+
+    // Same tool again: no card, the edit goes through.
+    await c.call("threads.send", { threadId: thread.id, text: "Second change" });
+    await waitFor(() => c.events.filter((e) => e.type === "turn.completed" && e.threadId === thread.id).length === 2, 10_000);
+    expect(pendingCards()).toHaveLength(1);
+    const stored = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const lastEdit = stored[3]!.parts.find((p) => p.kind === "tool" && p.category === "edit");
+    expect(lastEdit).toMatchObject({ status: "done" });
+
+    const usage = await c.call<{ turns: number; inputTokens: number; outputTokens: number; costUsd: number | null }>("threads.usage", { threadId: thread.id });
+    expect(usage).toMatchObject({ turns: 2, inputTokens: 1624, outputTokens: 328 });
+    c.ws.close();
+  }, 30_000);
 
   it("isolates a thread in a git worktree and exposes status and diff", async () => {
     const c = connect();
@@ -293,7 +322,7 @@ describe("v0.2: threads without a project, settings, usage", () => {
     const c = connect();
     await c.ready;
     const settings = await c.call<{ scratchDir: string | null; defaultMode: string }>("settings.get");
-    expect(settings).toMatchObject({ scratchDir: null, enabledProviders: null, defaultMode: "auto-accept-edits" });
+    expect(settings).toMatchObject({ scratchDir: null, enabledProviders: null, defaultMode: "approval-required" });
 
     const scratch = join(dir, "scratch");
     mkdirSync(scratch);
