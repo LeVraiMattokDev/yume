@@ -586,6 +586,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.3.0": {
+        added: ["Paleta de comandos y atajos de teclado", "Commit, merge y pull requests desde Changes", "Comandos / y menciones @ de archivos en la barra de mensajes", "El uso se actualiza solo"],
+        fixed: ["Las actualizaciones se instalan en un paso, con progreso claro", "Ir hacia un modelo ya no cambia de proveedor", "Esquinas coherentes en todos los menús"],
+      },
       "0.2.4": {
         added: ["Cielos pintados, uno por tema"],
         fixed: ["La barra de mensajes cabe en una línea, incluso durante un turno", "Los selectores funcionan con el teclado", "Los botones de la barra lateral se leen bien en todos los cielos"],
