@@ -380,7 +380,7 @@ export const es: Messages = {
       stop: "Detener el agente",
       send: "Enviar",
       newline: "Nueva línea",
-      steer: "Enviar ahora",
+      queue: "Poner en cola para después de la respuesta",
       files: "Archivos",
       browser: "Navegador",
       changes: "Cambios",
