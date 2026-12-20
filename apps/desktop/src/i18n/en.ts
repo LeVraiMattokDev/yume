@@ -589,6 +589,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.3.0": {
+        added: ["Command palette and keyboard shortcuts", "Commit, merge and open pull requests from Changes", "Slash commands and @ file mentions in the composer", "Usage refreshes on its own"],
+        fixed: ["Updates install in one step with clear progress", "Moving to a model no longer switches provider", "Consistent corners in every menu"],
+      },
       "0.2.4": {
         added: ["Painted skies, one for each theme"],
         fixed: ["The composer stays on one line, even during a turn", "Pickers work from the keyboard", "Sidebar buttons stay readable on every sky"],

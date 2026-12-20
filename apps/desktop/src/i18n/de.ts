@@ -586,6 +586,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.3.0": {
+        added: ["Befehlspalette und Tastenkürzel", "Commit, Merge und Pull Requests direkt aus Changes", "Slash-Befehle und @-Dateierwähnungen im Eingabefeld", "Die Nutzung aktualisiert sich von selbst"],
+        fixed: ["Updates installieren sich in einem Schritt mit klarem Fortschritt", "Der Weg zu einem Modell wechselt nicht mehr den Anbieter", "Einheitliche Ecken in allen Menüs"],
+      },
       "0.2.4": {
         added: ["Gemalte Himmel, einer pro Thema"],
         fixed: ["Das Eingabefeld bleibt einzeilig, auch während einer Runde", "Auswahlmenüs funktionieren mit der Tastatur", "Die Knöpfe der Seitenleiste bleiben auf jedem Himmel lesbar"],

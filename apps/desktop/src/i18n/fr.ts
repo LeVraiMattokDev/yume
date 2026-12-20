@@ -586,6 +586,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.3.0": {
+        added: ["Palette de commandes et raccourcis clavier", "Commit, merge et pull request depuis Changes", "Commandes / et mentions @ de fichiers dans la zone de saisie", "L'utilisation se met à jour toute seule"],
+        fixed: ["Les mises à jour s'installent en une étape, avec une progression claire", "Aller vers un modèle ne change plus de fournisseur", "Des coins cohérents dans tous les menus"],
+      },
       "0.2.4": {
         added: ["Ciels peints, un par thème"],
         fixed: ["La zone de saisie tient sur une ligne, même pendant un tour", "Les sélecteurs s'utilisent au clavier", "Les boutons de la barre latérale restent lisibles sur tous les ciels"],
