@@ -636,6 +636,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.4.0": {
+        added: ["Les agents reprennent la conversation quand un fil change d'agent", "Revenir à n'importe quel message, fichiers compris dans les worktrees", "AppShot : Maj gauche + Maj droite envoie une capture d'écran dans la zone de saisie", "Dictée avec Whisper, sur ton ordinateur"],
+        fixed: ["Les messages écrits au même instant gardent leur ordre"],
+      },
       "0.3.0": {
         added: ["Palette de commandes et raccourcis clavier", "Commit, merge et pull request depuis Changes", "Commandes / et mentions @ de fichiers dans la zone de saisie", "L'utilisation se met à jour toute seule"],
         fixed: ["Les mises à jour s'installent en une étape, avec une progression claire", "Aller vers un modèle ne change plus de fournisseur", "Des coins cohérents dans tous les menus"],

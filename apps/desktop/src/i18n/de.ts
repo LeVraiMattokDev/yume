@@ -636,6 +636,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.4.0": {
+        added: ["Agenten übernehmen das Gespräch, wenn ein Thread den Agenten wechselt", "Zu jeder Nachricht zurückspulen, Dateien in Worktrees inklusive", "AppShot: Linke + rechte Umschalttaste schickt einen Screenshot ins Eingabefeld", "Diktieren mit Whisper, auf deinem Computer"],
+        fixed: ["Gleichzeitig geschriebene Nachrichten behalten ihre Reihenfolge"],
+      },
       "0.3.0": {
         added: ["Befehlspalette und Tastenkürzel", "Commit, Merge und Pull Requests direkt aus Changes", "Slash-Befehle und @-Dateierwähnungen im Eingabefeld", "Die Nutzung aktualisiert sich von selbst"],
         fixed: ["Updates installieren sich in einem Schritt mit klarem Fortschritt", "Der Weg zu einem Modell wechselt nicht mehr den Anbieter", "Einheitliche Ecken in allen Menüs"],

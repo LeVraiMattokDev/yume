@@ -636,6 +636,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.4.0": {
+        added: ["Los agentes retoman la conversación cuando un hilo cambia de agente", "Vuelve a cualquier mensaje, archivos incluidos en los worktrees", "AppShot: Mayús izquierda + Mayús derecha envía una captura al cuadro de texto", "Dictado con Whisper, en tu ordenador"],
+        fixed: ["Los mensajes escritos en el mismo instante mantienen su orden"],
+      },
       "0.3.0": {
         added: ["Paleta de comandos y atajos de teclado", "Commit, merge y pull requests desde Changes", "Comandos / y menciones @ de archivos en la barra de mensajes", "El uso se actualiza solo"],
         fixed: ["Las actualizaciones se instalan en un paso, con progreso claro", "Ir hacia un modelo ya no cambia de proveedor", "Esquinas coherentes en todos los menús"],
