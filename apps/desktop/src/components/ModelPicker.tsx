@@ -42,6 +42,9 @@ export function aimsAt(prev: Point, cur: Point, rect: { left: number; top: numbe
 /** How long a hover waits while the pointer aims at the models: it switches once the pointer rests. */
 const AIM_DELAY_MS = 180;
 
+/** Tallest the picker gets: an agent with more models than fit scrolls its column. */
+const MAX_HEIGHT = 460;
+
 /**
  * Agent + model picker in two columns: agents on the left, models (or the install command)
  * on the right. Rendered above everything in a popover, placed where there is room.
@@ -74,6 +77,9 @@ export function ModelPicker({
   const providers = all.filter((p) => p.enabled !== false || p.id === value.providerId);
   const [open, setOpen] = useState(defaultOpen);
   const [focused, setFocused] = useState<string | null>(null);
+  // While the pointer is over the agents, the panel keeps its height: switching to an agent with
+  // fewer models cannot move the rows under the pointer. It fits the shown models once it leaves.
+  const [steady, setSteady] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const models = useRef<HTMLDivElement>(null);
   const modelsPane = useRef<HTMLDivElement>(null);
@@ -85,7 +91,9 @@ export function ModelPicker({
   };
   useEffect(() => cancelAim, []);
   useEffect(() => {
-    if (!open) cancelAim();
+    if (open) return;
+    cancelAim();
+    setSteady(false);
   }, [open]);
   const handled = useRef(openRequest);
   useEffect(() => {
@@ -147,18 +155,29 @@ export function ModelPicker({
         <IconChevron width={16} height={16} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
       </button>
 
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={480} prefer={prefer} label={t.models.picker}>
-        <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
-          <div className="flex min-h-0 flex-col border-r border-cloud-line bg-cloud">
+      <Popover
+        anchor={anchor}
+        open={open}
+        onClose={() => setOpen(false)}
+        width={480}
+        maxHeight={MAX_HEIGHT}
+        steady={steady}
+        prefer={prefer}
+        label={t.models.picker}
+      >
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
+          <div className="flex min-h-0 min-w-0 flex-col border-r border-cloud-line bg-cloud">
           <ul
             className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5"
             role="listbox"
             aria-label={t.models.agents}
+            onMouseEnter={() => setSteady(true)}
             onMouseMove={(e) => {
               pointer.current = { prev: pointer.current.cur, cur: { x: e.clientX, y: e.clientY } };
             }}
             onMouseLeave={() => {
               pointer.current = { prev: null, cur: null };
+              setSteady(false);
             }}
           >
             {providers.map((p) => {
@@ -209,48 +228,51 @@ export function ModelPicker({
           </button>
           </div>
 
-          {/* Every agent's column sits in the same cell, only the shown one visible: the panel opens at
-              the height of the longest, and hovering another agent never moves its edge. */}
-          <div ref={modelsPane} onMouseEnter={cancelAim} className="grid min-h-0 grid-rows-1">
-            {providers.map((p) => {
-              const current = p.id === shown?.id;
-              return (
-                <div key={p.id} inert={!current} aria-hidden={!current || undefined} className={cx("col-start-1 row-start-1 flex min-h-0 flex-col", !current && "invisible")}>
-                  {p.availability.state === "ready" ? (
-                    <div ref={current ? models : undefined} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.modelsOf(p.label)}>
-                      {p.models.map((m) => {
-                        const checked = value.providerId === p.id && (value.model ?? "") === m.id;
-                        return (
-                          <button
-                            key={m.id || "default"}
-                            type="button"
-                            role="option"
-                            aria-selected={checked}
-                            onClick={() => {
-                              onChange({ providerId: p.id, model: m.id || null });
-                              setOpen(false);
-                            }}
-                            className={cx(
-                              "flex w-full items-center gap-3 rounded-item yume-item px-2.5 py-2 text-left",
-                              checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
-                            )}
-                          >
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-medium">{m.label}</span>
-                              {m.hint && <span className={cx("block truncate text-xs", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>}
-                            </span>
-                            {checked && <IconCheck width={16} height={16} />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <InstallHint provider={p} />
-                  )}
+          {/* Only the shown agent's models: the panel takes their height (up to MAX_HEIGHT, then they
+              scroll). The gutter is kept on both edges so rows stay centered with or without a scrollbar. */}
+          {shown && (
+            <div ref={modelsPane} onMouseEnter={cancelAim} className="flex min-h-0 min-w-0 flex-col">
+              {shown.availability.state === "ready" ? (
+                <div
+                  ref={models}
+                  className="yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-0.5 py-1.5 [scrollbar-gutter:stable_both-edges]"
+                  role="listbox"
+                  aria-label={t.models.modelsOf(shown.label)}
+                >
+                  {shown.models.map((m) => {
+                    const checked = value.providerId === shown.id && (value.model ?? "") === m.id;
+                    return (
+                      <button
+                        key={m.id || "default"}
+                        type="button"
+                        role="option"
+                        aria-selected={checked}
+                        title={m.hint ? `${m.label}\n${m.hint}` : m.label}
+                        onClick={() => {
+                          onChange({ providerId: shown.id, model: m.id || null });
+                          setOpen(false);
+                        }}
+                        className={cx(
+                          "flex w-full min-w-0 items-center gap-3 rounded-item yume-item px-2.5 py-2 text-left",
+                          checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
+                        )}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{m.label}</span>
+                          {m.hint && (
+                            <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>
+                          )}
+                        </span>
+                        {checked && <IconCheck width={16} height={16} className="shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
+              ) : (
+                <InstallHint provider={shown} />
+              )}
+            </div>
+          )}
         </div>
       </Popover>
     </>
