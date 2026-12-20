@@ -175,7 +175,12 @@ export const fr: Messages = {
     copyCode: "Copier le code",
     copyReply: "Copier la réponse",
     edit: "Modifier",
-    editHint: "Remettre ce message dans la zone de saisie",
+    editHint: "Revenir à ce message pour le modifier",
+    rewindQuestion: (n) =>
+      n === 0 ? "Modifier ce message ? Il revient dans la zone de saisie." : `Reprendre d'ici ? ${n === 1 ? "La réponse quitte" : `Les ${n} messages suivants quittent`} le fil.`,
+    restoreFiles: "Restaurer les fichiers",
+    restoreFilesHint: "Remettre les fichiers comme avant ce message",
+    rewind: "Revenir",
     steps: (n) => `${n} étapes`,
     stepsFailed: (n) => (n === 1 ? "1 échec" : `${n} échecs`),
     contextFrom: (agents) => `Contexte de ${agents}`,

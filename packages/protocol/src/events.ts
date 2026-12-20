@@ -22,7 +22,9 @@ export type ThreadEvent =
   | { type: "terminal.data"; threadId: Id; terminalId: Id; data: string }
   | { type: "terminal.exit"; threadId: Id; terminalId: Id; exitCode: number | null }
   /** Files in the working directory probably changed: the UI reloads git status. */
-  | { type: "git.changed"; threadId: Id };
+  | { type: "git.changed"; threadId: Id }
+  /** Rewind: this message and every later one left the thread. */
+  | { type: "messages.removed"; threadId: Id; fromMessageId: Id };
 
 export type GlobalEvent =
   | { type: "project.updated"; project: Project }
@@ -65,6 +67,10 @@ export function applyMessageEvent(messages: Message[], event: ThreadEvent): Mess
       });
     case "message.completed":
       return messages.map((m) => (m.id === event.messageId ? { ...m, state: event.state } : m));
+    case "messages.removed": {
+      const i = messages.findIndex((m) => m.id === event.fromMessageId);
+      return i < 0 ? messages : messages.slice(0, i);
+    }
     default:
       return messages;
   }

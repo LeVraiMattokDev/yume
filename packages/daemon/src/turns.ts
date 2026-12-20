@@ -22,6 +22,7 @@ import { estimateCost } from "./pricing.ts";
 import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
+import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
 import { buildHandoff } from "./handoff.ts";
 import { prettyModelId } from "./providers/models.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
@@ -450,10 +451,8 @@ export class TurnRunner {
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const mcpServers = this.store.listMcpServers().filter((s) => s.enabled);
     const started = Date.now();
-    void this.providers
-      .efforts(thread.providerId, thread.model)
-      .catch(() => undefined)
-      .then((efforts) =>
+    void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
+      .then(([, efforts]) =>
         adapter.runTurn({
           threadId,
           turnId,
@@ -524,6 +523,18 @@ export class TurnRunner {
     return { turnId, messageId: assistant.id };
   }
 
+  /** Worktree threads: the files as they are before the turn, so a rewind can put them back. Never fails the turn. */
+  private async checkpoint(thread: Thread, turnId: string): Promise<void> {
+    if (!thread.worktree) return;
+    const ref = checkpointRef(thread.id, turnId);
+    try {
+      await takeCheckpoint(thread.worktree.path, ref);
+      this.store.appendEvent(thread.id, turnId, "checkpoint", { ref });
+    } catch (err) {
+      console.error(`[turns] checkpoint for ${thread.id}`, err);
+    }
+  }
+
   /**
    * Messages the thread's agent missed, as a prompt prefix and a notice. `fresh`: its session is new,
    * so it missed everything; otherwise only what came after it last ran (another agent's turns).
@@ -547,7 +558,10 @@ export class TurnRunner {
       return model ? `${agentOf(m)} (${prettyModelId(model)})` : agentOf(m);
     };
 
-    if (this.opts.shareContext && !this.opts.shareContext()) {
+    // Sharing off keeps one agent's replies away from another vendor. Its own replies (a rewind
+    // drops the sessions) and the user's messages can still go back to it.
+    const foreign = missed.some((m) => m.role === "assistant" && (m.turnId ? ran.get(m.turnId)?.providerId : undefined) !== thread.providerId);
+    if (foreign && this.opts.shareContext && !this.opts.shareContext()) {
       const agents = [...new Set(missed.filter((m) => m.role === "assistant").map(agentOf))];
       return { text: "", tail: "", part: { kind: "context", shared: false, agents, messages: 0, omitted: 0, tokens: 0 } };
     }

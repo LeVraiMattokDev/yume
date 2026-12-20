@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { ExecutionMode, Message, Project, Thread } from "@yume/protocol";
-import { createWorktree, discardWorktree, removeWorktree } from "./git.ts";
+import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
+import { createWorktree, discardWorktree, git, removeWorktree } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -146,6 +147,8 @@ export class ThreadService {
     turns.interrupt(threadId);
     await turns.waitForIdle(threadId);
     terminals.closeThread(threadId);
+    // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
+    await this.forgetCheckpoints(thread);
     let patch: Partial<Thread> = { archivedAt: Date.now(), status: "idle" };
     if (removeWorktreeDir && thread.worktree) {
       const project = store.getProject(thread.projectId);
@@ -155,6 +158,69 @@ export class ThreadService {
     const updated = store.updateThread(threadId, patch);
     bus.publish({ type: "thread.updated", thread: updated });
     return updated;
+  }
+
+  /**
+   * Rewind: removes a user message and everything after it, and gives its text back for the
+   * composer. `restoreFiles` (worktree threads) also puts the files back as they were before that
+   * turn. Every agent session of the thread is dropped: they remember the removed turns. The next
+   * agent starts a new session and gets the remaining conversation (context handoff).
+   */
+  async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<{ text: string; restored: boolean }> {
+    const { store, turns, bus } = this.deps;
+    const thread = store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    return turns.gate.run(thread.projectId, async () => {
+      if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
+      if (turns.isRunning(threadId)) throw new RpcError("conflict", "Stop the turn before rewinding");
+      const messages = store.listMessages(threadId);
+      const from = messages.findIndex((m) => m.id === messageId);
+      const target = messages[from];
+      if (!target || target.role !== "user") throw new RpcError("bad_request", "Rewind starts at one of your messages");
+      const removed = messages.slice(from);
+      const turnIds = [...new Set(removed.map((m) => m.turnId).filter((t): t is string => Boolean(t)))];
+
+      let restored = false;
+      if (restoreFiles) {
+        if (!thread.worktree || !target.turnId) throw new RpcError("bad_request", "Files can only be restored in a worktree thread");
+        const ref = checkpointRef(threadId, target.turnId);
+        if (!(await hasCheckpoint(thread.worktree.path, ref))) throw new RpcError("bad_request", "No saved files for this message");
+        await restoreCheckpoint(thread.worktree.path, ref);
+        restored = true;
+      }
+
+      store.removeMessages(threadId, removed.map((m) => m.id), turnIds);
+      if (thread.worktree) await dropCheckpoints(thread.worktree.path, turnIds.map((t) => checkpointRef(threadId, t)));
+      const updated = store.updateThread(threadId, { providerSessionId: null, sessions: null, status: "idle" });
+      bus.publish({ type: "messages.removed", threadId, fromMessageId: messageId });
+      bus.publish({ type: "thread.updated", thread: updated });
+      if (restored) bus.publish({ type: "git.changed", threadId });
+      return { text: messageText(target), restored };
+    });
+  }
+
+  /** Turns whose files a rewind can restore. */
+  checkpoints(threadId: string): string[] {
+    const thread = this.deps.store.getThread(threadId);
+    if (!thread?.worktree) return [];
+    return this.deps.store
+      .listEventsOfType(threadId, "checkpoint")
+      .map((e) => e.turnId)
+      .filter((t): t is string => Boolean(t));
+  }
+
+  /** Drops a thread's checkpoint refs (they live in the repository, not in the worktree). */
+  async forgetCheckpoints(thread: Thread): Promise<void> {
+    const project = this.deps.store.getProject(thread.projectId);
+    const repo = thread.worktree?.path ?? project?.path;
+    if (!repo) return;
+    try {
+      const prefix = `refs/yume/checkpoints/${thread.id}/`;
+      const r = await git(repo, ["for-each-ref", "--format=%(refname)", prefix], { allowFail: true });
+      if (r.code === 0) await dropCheckpoints(repo, r.stdout.split("\n").filter(Boolean));
+    } catch {
+      // Folder gone or not a repository: nothing to drop.
+    }
   }
 
   /** A thread's last assistant reply, as text. */

@@ -10,7 +10,7 @@ import { kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
-import { respondApproval, setComposerDraft } from "../state/store.ts";
+import { respondApproval, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -64,44 +64,122 @@ function CopyButton({ text, label, className }: { text: string; label: string; c
   );
 }
 
-/** Puts a sent message back in the composer of its thread, to fix it and send again. */
-function editMessage(message: Message) {
-  setComposerDraft(message.threadId, { text: messageText(message, "\n\n") });
-  window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+/** Where a user message can rewind to: how many messages follow it, and whether files can come back. */
+export interface RewindOptions {
+  after: number;
+  worktree: boolean;
+}
+
+/** The confirm button ignores clicks for a moment, so a double click never rewinds by accident. */
+const ARM_GUARD_MS = 400;
+
+/**
+ * Inline confirm under a user message: rewinding removes it and what follows, and puts its text
+ * back in the composer. In a worktree thread the files can come back too (opt in).
+ */
+function RewindStrip({ message, options, onClose }: { message: Message; options: RewindOptions; onClose: () => void }) {
+  const t = useT();
+  const [canRestore, setCanRestore] = useState(false);
+  const [restore, setRestore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const armedAt = useRef(performance.now());
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    cancel.current?.focus();
+    if (!options.worktree || !message.turnId) return;
+    let live = true;
+    threadCheckpoints(message.threadId).then(
+      (turns) => live && setCanRestore(turns.includes(message.turnId!)),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [message.threadId, message.turnId, options.worktree]);
+
+  const confirm = async () => {
+    if (performance.now() - armedAt.current < ARM_GUARD_MS) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await rewindThread(message.threadId, message.id, canRestore && restore);
+      window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  const question = t.message.rewindQuestion(options.after);
+  return (
+    <div
+      role="alertdialog"
+      aria-label={question}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+      className="yume-enter ml-auto flex max-w-[min(82%,620px)] flex-wrap items-center gap-x-2 gap-y-1.5 rounded-control bg-glow/12 px-3 py-2 text-xs text-ink"
+      data-find-skip
+    >
+      <span className="min-w-0 flex-1 basis-48">{error ?? question}</span>
+      {canRestore && (
+        <label className="flex cursor-pointer items-center gap-1.5 text-ink-soft" title={t.message.restoreFilesHint}>
+          <input type="checkbox" checked={restore} onChange={(e) => setRestore(e.target.checked)} disabled={busy} className="accent-sky" />
+          {t.message.restoreFiles}
+        </label>
+      )}
+      <button ref={cancel} type="button" onClick={onClose} disabled={busy} className="h-7 rounded-chip px-2.5 font-medium text-ink-soft hover:bg-cloud-line">
+        {t.common.cancel}
+      </button>
+      <button type="button" onClick={() => void confirm()} disabled={busy} className="yume-press h-7 rounded-chip bg-sky px-2.5 font-medium text-white disabled:opacity-60">
+        {t.message.rewind}
+      </button>
+    </div>
+  );
 }
 
 /** User message: a piece of sky resting on the paper, attachments included. */
-function UserMessage({ message, editable }: { message: Message; editable?: boolean }) {
+function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOptions }) {
   const t = useT();
+  const [confirming, setConfirming] = useState(false);
   const text = message.parts.map((p) => (p.kind === "text" ? p.text : "")).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
   return (
-    <div className="yume-enter group/msg flex items-end justify-end gap-1">
-      {editable && text.trim() && (
-        <button
-          type="button"
-          onClick={() => editMessage(message)}
-          title={t.message.editHint}
-          className="flex shrink-0 items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute opacity-0 transition-opacity group-hover/msg:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100"
-        >
-          <IconPencil width={14} height={14} />
-          {t.message.edit}
-        </button>
-      )}
-      <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
-        {text && <p className="whitespace-pre-wrap">{text}</p>}
-        {files.length > 0 && (
-          <ul className={cx("flex flex-wrap gap-1.5", text && "mt-2")}>
-            {files.map((f, i) => (
-              <li key={i} className="flex max-w-full items-center gap-1.5 rounded-chip bg-white/14 px-2 py-1 text-xs" title={f.path}>
-                <IconFile width={14} height={14} className="shrink-0 opacity-80" />
-                <span className="truncate">{f.name}</span>
-                <span className="shrink-0 text-white/65">{formatBytes(f.size)}</span>
-              </li>
-            ))}
-          </ul>
+    <div className="space-y-2">
+      <div className="yume-enter group/msg flex items-end justify-end gap-1">
+        {rewind && text.trim() && !confirming && (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            title={t.message.editHint}
+            className="flex shrink-0 items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute opacity-0 transition-opacity group-hover/msg:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100"
+          >
+            <IconPencil width={14} height={14} />
+            {t.message.edit}
+          </button>
         )}
+        <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
+          {text && <p className="whitespace-pre-wrap">{text}</p>}
+          {files.length > 0 && (
+            <ul className={cx("flex flex-wrap gap-1.5", text && "mt-2")}>
+              {files.map((f, i) => (
+                <li key={i} className="flex max-w-full items-center gap-1.5 rounded-chip bg-white/14 px-2 py-1 text-xs" title={f.path}>
+                  <IconFile width={14} height={14} className="shrink-0 opacity-80" />
+                  <span className="truncate">{f.name}</span>
+                  <span className="shrink-0 text-white/65">{formatBytes(f.size)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
+      {confirming && rewind && <RewindStrip message={message} options={rewind} onClose={() => setConfirming(false)} />}
     </div>
   );
 }
@@ -561,16 +639,19 @@ export const MessageView = memo(function MessageView({
   message,
   providerLabel,
   cwd,
-  editable,
+  rewindAfter,
+  worktree,
 }: {
   message: Message;
   providerLabel: string;
   cwd?: string;
-  /** The last user message: it can go back to the composer ("Edit"). */
-  editable?: boolean;
+  /** User message the thread can rewind to ("Edit"): how many messages follow it. Absent while a turn runs or once settled. */
+  rewindAfter?: number;
+  /** Worktree thread: a rewind can restore the files too. */
+  worktree?: boolean;
 }) {
   return message.role === "user" ? (
-    <UserMessage message={message} editable={editable} />
+    <UserMessage message={message} rewind={rewindAfter === undefined ? undefined : { after: rewindAfter, worktree: Boolean(worktree) }} />
   ) : (
     <AssistantMessage message={message} providerLabel={providerLabel} cwd={cwd} />
   );

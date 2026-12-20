@@ -146,12 +146,15 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         turns.interrupt(p.threadId);
         await turns.waitForIdle(p.threadId);
         terminals.closeThread(p.threadId);
+        await threads.forgetCheckpoints(thread);
         store.deleteThread(p.threadId);
         bus.publish({ type: "thread.deleted", threadId: p.threadId, projectId: thread.projectId });
         return { ok: true };
       });
     },
     "threads.messages": (p) => store.listMessages(p.threadId),
+    "threads.rewind": (p) => threads.rewind(p.threadId, p.messageId, p.restoreFiles),
+    "threads.checkpoints": (p) => threads.checkpoints(requireThread(p.threadId).id),
     "threads.subscribe": (p, s) => {
       s.subscriptions.add(p.threadId);
       return { ok: true };
@@ -396,6 +399,7 @@ function threadScope(event: DaemonEvent): string | null {
     case "terminal.data":
     case "terminal.exit":
     case "git.changed":
+    case "messages.removed":
       return event.threadId;
     default:
       return null;

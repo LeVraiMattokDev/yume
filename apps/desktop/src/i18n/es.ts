@@ -175,7 +175,12 @@ export const es: Messages = {
     copyCode: "Copiar código",
     copyReply: "Copiar respuesta",
     edit: "Editar",
-    editHint: "Devolver este mensaje al campo de texto",
+    editHint: "Volver a este mensaje y editarlo",
+    rewindQuestion: (n) =>
+      n === 0 ? "¿Editar este mensaje? Vuelve al cuadro de texto." : `¿Retomar desde aquí? ${n === 1 ? "La respuesta sale" : `${n} mensajes posteriores salen`} del hilo.`,
+    restoreFiles: "Restaurar archivos",
+    restoreFilesHint: "Dejar los archivos como antes de este mensaje",
+    rewind: "Rebobinar",
     steps: (n) => `${n} pasos`,
     stepsFailed: (n) => (n === 1 ? "1 fallido" : `${n} fallidos`),
     contextFrom: (agents) => `Contexto de ${agents}`,
