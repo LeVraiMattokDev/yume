@@ -11,7 +11,7 @@ import { openExternal } from "../lib/open-external.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
-import { respondApproval, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { call, respondApproval, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -152,12 +152,66 @@ function RewindStrip({ message, options, closing, onClose }: { closing: boolean;
   );
 }
 
+/** Images already read, by path: rendering the thread again does not ask the daemon again. */
+const sentImages = new Map<string, Promise<string | null>>();
+const SENT_IMAGES_KEPT = 40;
+
+/** The image sent with a message, as a data URL; null when it cannot be shown (too large, gone). */
+function sentImage(threadId: string, path: string): Promise<string | null> {
+  const known = sentImages.get(path);
+  if (known) return known;
+  const file = path.split(/[\\/]/).pop() ?? "";
+  const read = call("attachments.read", { threadId, file }).then(
+    (p) => (p.kind === "image" && p.dataUrl ? p.dataUrl : null),
+    () => {
+      // Not kept: the daemon may be back on the next render.
+      sentImages.delete(path);
+      return null;
+    },
+  );
+  sentImages.set(path, read);
+  if (sentImages.size > SENT_IMAGES_KEPT) sentImages.delete(sentImages.keys().next().value!);
+  return read;
+}
+
+/** A file in a sent message: images show as a preview, the rest (or an image that cannot load) as a chip. */
+function SentAttachment({ threadId, file }: { threadId: string; file: AttachmentPart }) {
+  const image = file.mime.startsWith("image/");
+  // undefined while loading, null when there is nothing to show.
+  const [src, setSrc] = useState<string | null | undefined>(image ? undefined : null);
+  useEffect(() => {
+    if (!image) return;
+    let live = true;
+    void sentImage(threadId, file.path).then((url) => live && setSrc(url));
+    return () => {
+      live = false;
+    };
+  }, [image, threadId, file.path]);
+  const label = `${file.name}, ${formatBytes(file.size)}`;
+
+  if (src === undefined) return <li className="h-24 w-32 animate-pulse rounded-control bg-white/14" aria-label={label} />;
+  if (src)
+    return (
+      <li className="max-w-full">
+        <img src={src} alt={file.name} title={label} className="block max-h-48 max-w-full rounded-control object-contain" />
+      </li>
+    );
+  return (
+    <li className="flex max-w-full items-center gap-1.5 rounded-chip bg-white/14 px-2 py-1 text-xs" title={file.path}>
+      <IconFile width={14} height={14} className="shrink-0 opacity-80" />
+      <span className="truncate">{file.name}</span>
+      <span className="shrink-0 text-white/65">{formatBytes(file.size)}</span>
+    </li>
+  );
+}
+
 /** User message: a piece of sky resting on the paper, attachments included. */
 function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOptions }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
   const { mounted, closing } = usePresence(confirming);
-  const text = message.parts.map((p) => (p.kind === "text" ? p.text : "")).join("\n");
+  // Text parts only: the attachments would add empty lines under it.
+  const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
   return (
     <div className="space-y-2">
@@ -176,13 +230,9 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
         <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
           {text && <p className="whitespace-pre-wrap">{text}</p>}
           {files.length > 0 && (
-            <ul className={cx("flex flex-wrap gap-1.5", text && "mt-2")}>
+            <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>
               {files.map((f, i) => (
-                <li key={i} className="flex max-w-full items-center gap-1.5 rounded-chip bg-white/14 px-2 py-1 text-xs" title={f.path}>
-                  <IconFile width={14} height={14} className="shrink-0 opacity-80" />
-                  <span className="truncate">{f.name}</span>
-                  <span className="shrink-0 text-white/65">{formatBytes(f.size)}</span>
-                </li>
+                <SentAttachment key={i} threadId={message.threadId} file={f} />
               ))}
             </ul>
           )}
