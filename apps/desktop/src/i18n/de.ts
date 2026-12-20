@@ -638,7 +638,7 @@ export const de: Messages = {
     notes: {
       "0.4.1": {
         added: ["Gesendete Bilder erscheinen als Vorschau in der Nachricht", "Enter lenkt den laufenden Durchgang um, Strg+Enter reiht die Nachricht ein", "Denken und Werkzeuge falten sich in eine Zeile, und die Ansicht folgt der Antwort"],
-        fixed: ["Die Modellauswahl schneidet keine Beschreibungen mehr ab und passt sich den Modellen jedes Agenten an", "Die Stopp-Taste ist im Thema Dämmerung gut lesbar", "Das Diktieren stürzt auf den meisten Prozessoren nicht mehr ab"],
+        fixed: ["Die Modellauswahl behält eine feste Größe und scrollt, und Beschreibungen werden nicht mehr abgeschnitten", "Die Stopp-Taste ist im Thema Dämmerung gut lesbar", "Das Diktieren stürzt auf den meisten Prozessoren nicht mehr ab"],
       },
       "0.4.0": {
         added: ["Agenten übernehmen das Gespräch, wenn ein Thread den Agenten wechselt", "Zu jeder Nachricht zurückspulen, Dateien in Worktrees inklusive", "AppShot: Linke + rechte Umschalttaste schickt einen Screenshot ins Eingabefeld", "Diktieren mit Whisper, auf deinem Computer", "Neue, flüssige Animationen in der ganzen App"],

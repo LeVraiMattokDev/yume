@@ -638,7 +638,7 @@ export const es: Messages = {
     notes: {
       "0.4.1": {
         added: ["Las imágenes enviadas se muestran como vista previa en el mensaje", "Intro redirige el turno en curso, Ctrl+Intro pone el mensaje en cola", "El razonamiento y las herramientas se pliegan en una línea, y la vista sigue la respuesta"],
-        fixed: ["El selector de modelo ya no corta las descripciones y se ajusta a los modelos de cada agente", "El botón Detener se lee bien en el tema Crepúsculo", "El dictado ya no se cierra en la mayoría de procesadores"],
+        fixed: ["El selector de modelo mantiene un tamaño fijo y se desplaza, y las descripciones ya no se cortan", "El botón Detener se lee bien en el tema Crepúsculo", "El dictado ya no se cierra en la mayoría de procesadores"],
       },
       "0.4.0": {
         added: ["Los agentes retoman la conversación cuando un hilo cambia de agente", "Vuelve a cualquier mensaje, archivos incluidos en los worktrees", "AppShot: Mayús izquierda + Mayús derecha envía una captura al cuadro de texto", "Dictado con Whisper, en tu ordenador", "Nuevas animaciones fluidas en toda la app"],
