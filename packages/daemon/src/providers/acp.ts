@@ -7,7 +7,7 @@ import { acpModels } from "./models.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { shortPath, unifiedDiff } from "./tools.ts";
 import { readTokens } from "./tokens.ts";
-import { promptWithAttachments, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
+import { promptWithAttachments, withContext, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
 
 /*
  * ACP (Agent Client Protocol) client: JSON-RPC 2.0 over the agent's standard input/output, one message per line.
@@ -511,7 +511,9 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (ctx.effort) await setEffort(conn, sessionId, ctx.effort, thought, ctx);
 
     if (ctx.signal.aborted) return;
-    const result = await conn.request<Json>("session/prompt", { sessionId, prompt: promptBlocks(ctx, imageSupport) });
+    // Resume failed or nothing to resume: the new session gets the earlier conversation.
+    const prompt = withContext(ctx, sessionId !== ctx.sessionId, false);
+    const result = await conn.request<Json>("session/prompt", { sessionId, prompt: promptBlocks({ ...ctx, prompt }, imageSupport) });
     promptDone = true;
     if (result?.usage) mapper.addUsage(result.usage as Json);
     if (Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });

@@ -1,5 +1,6 @@
 import type {
   ExecutionMode,
+  MessagePart,
   McpServerConfig,
   ModelOption,
   ProviderAvailability,
@@ -41,7 +42,9 @@ export type ProviderEvent =
   | { type: "efforts"; model: string; efforts: string[] }
   /** Raw unstructured output (stderr, non-JSON lines): logged and visible in terminal mode. */
   | { type: "raw"; data: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** The earlier conversation went with the prompt (or sharing is off): a notice in the thread. */
+  | { type: "context"; part: Extract<MessagePart, { kind: "context" }> };
 
 /** Attachment stored on the daemon side for this turn. */
 export interface StoredAttachment {
@@ -82,6 +85,11 @@ export interface TurnContext {
   effort: string | null;
   /** Session to resume (null on the first turn). */
   sessionId: string | null;
+  /**
+   * Earlier conversation this agent has not seen, asked once per turn through `withContext`.
+   * `fresh`: the agent starts a new session (none to resume, or resume failed). Absent in tests.
+   */
+  context?: (fresh: boolean) => SharedContext | null;
   /** MCP servers enabled in Yume, injected into the CLI when possible. */
   mcpServers: McpServerConfig[];
   attachments: StoredAttachment[];
@@ -118,6 +126,29 @@ export interface ProviderAdapter {
   shapeModels?(models: ModelOption[]): ModelOption[];
   /** Runs a full turn. Resolves when the turn ends, rejects on failure. */
   runTurn(ctx: TurnContext): Promise<void>;
+}
+
+/** What `TurnContext.context` hands over: prompt prefixes, and the notice for the thread. */
+export interface SharedContext {
+  /** Empty when sharing is off: the notice still says the agent started without the conversation. */
+  text: string;
+  /** Short form for a prompt passed as a command line argument. */
+  tail: string;
+  part: Extract<MessagePart, { kind: "context" }>;
+}
+
+/**
+ * The prompt with the earlier conversation in front, when this agent has not seen it.
+ * `argv`: the prompt goes on the command line, so only its short form fits.
+ * A slash command is sent alone: a prefix would stop the CLI from reading it as a command.
+ */
+export function withContext(ctx: TurnContext, fresh: boolean, argv: boolean): string {
+  if (ctx.prompt.trimStart().startsWith("/")) return ctx.prompt;
+  const shared = ctx.context?.(fresh);
+  if (!shared) return ctx.prompt;
+  ctx.emit({ type: "context", part: shared.part });
+  if (!shared.text) return ctx.prompt;
+  return `${argv ? shared.tail : shared.text}${ctx.prompt}`;
 }
 
 /** Prompt text extended with the attachments the CLI cannot receive natively. */

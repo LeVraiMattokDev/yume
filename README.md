@@ -11,6 +11,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 ## Features
 
 - **Five agents, one thread list.** Installed CLIs are detected (on Windows too: native installers, npm, pnpm, Scoop, Volta and the full user PATH), models are listed, text and tool calls stream live, and the whole process tree stops cleanly. Each thread keeps its agent, model and session.
+- **Context follows the thread.** Switch from Claude Code to Codex mid thread and Codex gets the conversation so far (budgeted, the full transcript in a file). Switch back and Claude Code resumes its own session with only what it missed. A thin divider says what was shared; it can be turned off in Settings.
 - **Native protocols.** ACP for Gemini CLI, Cursor Agent and Antigravity, app-server for Codex, stream-json for Claude Code. Headless JSON is the fallback.
 - **Execution modes.** **Ask** (the agent asks before edits and commands, with an Allow/Deny card in the thread, for all five agents), **Auto-edit** (edits accepted, the rest gated) and **Full access**.
 - **Queue and steer.** While a turn runs, Enter **queues** the message for the end of the turn. `Ctrl+Enter` or **Steer** stops the turn and restarts with that message. Queued items have **Send now**.

@@ -24,6 +24,7 @@ import type { SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
+import { sessionFor } from "./handoff.ts";
 import type { UsageService } from "./usage.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
@@ -131,8 +132,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         ...(p.mode !== undefined ? { mode: p.mode } : {}),
         ...(p.effort !== undefined ? { effort: p.effort } : {}),
         ...(p.archived !== undefined ? { archivedAt: p.archived ? Date.now() : null } : {}),
-        // Switching provider starts a new session on the CLI side.
-        ...(providerChanged ? { providerSessionId: null } : {}),
+        // Switching agent resumes that agent's own session in this thread, or starts a new one.
+        ...(providerChanged ? { providerSessionId: sessionFor(existing, p.providerId!) } : {}),
       });
       bus.publish({ type: "thread.updated", thread });
       return thread;

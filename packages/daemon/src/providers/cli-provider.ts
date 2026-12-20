@@ -1,7 +1,7 @@
 import type { ProviderAvailability, ProviderCapabilities } from "@yume/protocol";
 import { runAcpTurn } from "./acp.ts";
 import { captureHelp, readVersion, resolveCommand, runProcess, type ProcessMode } from "./process.ts";
-import type { ProviderAdapter, ProviderDescriptor, ProviderEvent, TurnContext } from "./types.ts";
+import { withContext, type ProviderAdapter, type ProviderDescriptor, type ProviderEvent, type TurnContext } from "./types.ts";
 
 export interface Invocation {
   args: string[];
@@ -63,6 +63,9 @@ export abstract class CliProvider implements ProviderAdapter {
   /** Version command arguments (some CLIs have no `--version`). */
   protected versionArgs = ["--version"];
 
+  /** The headless CLI only reads its prompt as an argument, whatever the process mode (Cursor). */
+  protected readonly promptAlwaysInArgs: boolean = false;
+
   /** Optional ACP support (Antigravity, Gemini CLI, Cursor). */
   protected readonly acp: AcpSupport | null = null;
   /** Detected ACP arguments: undefined until the CLI's help has been read, null if no ACP. */
@@ -121,7 +124,9 @@ export abstract class CliProvider implements ProviderAdapter {
 
   private async runHeadless(ctx: TurnContext): Promise<void> {
     const promptInArgs = this.processMode === "pty";
-    const inv = await this.buildInvocation(ctx, promptInArgs);
+    // A headless session is never resumed silently: no session id means a new one.
+    const prompt = withContext(ctx, !ctx.sessionId, promptInArgs || this.promptAlwaysInArgs);
+    const inv = await this.buildInvocation({ ...ctx, prompt }, promptInArgs);
     const parser = this.createParser(ctx);
     let sawError: string | null = null;
 

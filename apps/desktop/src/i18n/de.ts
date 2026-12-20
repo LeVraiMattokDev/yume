@@ -178,6 +178,12 @@ export const de: Messages = {
     editHint: "Diese Nachricht zurück ins Eingabefeld legen",
     steps: (n) => `${n} Schritte`,
     stepsFailed: (n) => `${n} fehlgeschlagen`,
+    contextFrom: (agents) => `Kontext von ${agents}`,
+    contextShared: "Kontext geteilt",
+    contextDetail: (messages, tokens, omitted) =>
+      `${messages} Nachrichten, etwa ${tokens} Tokens${omitted ? `, ${omitted} ausgelassen` : ""}`,
+    contextOff: "Ohne Kontext gestartet",
+    contextOffHint: "Teilen ist in den Einstellungen aus",
   },
   models: {
     manage: "Agenten verwalten",
@@ -494,6 +500,8 @@ export const de: Messages = {
     defaultMode: "Standardmodus",
     defaultEffort: "Standardaufwand",
     defaultEffortHint: "Nächste Stufe je Modell",
+    shareContext: "Kontext beim Wechsel teilen",
+    shareContextHint: "Ein neuer Agent erhält den bisherigen Verlauf",
     noProject: "Chat-Ordner",
     folder: "Chat-Ordner",
     home: "Benutzerordner",

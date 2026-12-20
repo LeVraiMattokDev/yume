@@ -7,6 +7,7 @@ import { EXECUTION_MODES, SEND_DELIVERIES, type Message, type MessagePart, type 
 import { z } from "zod";
 import { gitDiff, gitStatus } from "../git.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
+import { sessionFor } from "../handoff.ts";
 import type { Store } from "../store.ts";
 import { messageText, type ThreadService } from "../threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
@@ -508,7 +509,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       }
       const thread = store.updateThread(threadId, {
         ...(title !== undefined ? { title } : {}),
-        ...(providerId !== undefined && providerId !== existing.providerId ? { providerId, providerSessionId: null } : {}),
+        ...(providerId !== undefined && providerId !== existing.providerId ? { providerId, providerSessionId: sessionFor(existing, providerId) } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(mode !== undefined ? { mode: mode as Thread["mode"] } : {}),
       });

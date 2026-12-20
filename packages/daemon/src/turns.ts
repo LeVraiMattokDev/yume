@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { effectiveEffort } from "@yume/protocol";
 import type {
+  AgentSession,
   DaemonEvent,
   Message,
   MessagePart,
@@ -21,7 +22,9 @@ import { estimateCost } from "./pricing.ts";
 import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import type { ApprovalDecision, ApprovalRequest, ProviderEvent, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
+import { buildHandoff } from "./handoff.ts";
+import { prettyModelId } from "./providers/models.ts";
+import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { newId, type Store } from "./store.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
@@ -51,6 +54,8 @@ export interface TurnRunnerOptions {
   dataDir: string;
   /** Access to Yume's MCP server for a given thread (null if disabled). */
   yumeMcp?: (threadId: string) => YumeMcpAccess | null;
+  /** Settings > Share context when switching agent (default: on). */
+  shareContext?: () => boolean;
 }
 
 interface ActiveTurn {
@@ -66,6 +71,17 @@ interface ActiveTurn {
 
 interface QueueEntry extends QueuedMessage {
   inputs: AttachmentInput[];
+}
+
+/**
+ * Messages a resumed session has not seen. No entry: a session from before Yume tracked this,
+ * taken as up to date. A seen message that no longer exists: everything, to be safe.
+ */
+function missedSince(earlier: Message[], session: AgentSession | undefined): Message[] {
+  if (!session) return [];
+  if (!session.seenMessageId) return earlier;
+  const i = earlier.findIndex((m) => m.id === session.seenMessageId);
+  return i < 0 ? earlier : earlier.slice(i + 1);
 }
 
 /** Tool categories that can change the working tree: notify the Git panel. */
@@ -368,8 +384,14 @@ export class TurnRunner {
     const onEvent = (e: ProviderEvent) => {
       switch (e.type) {
         case "session":
-          if (e.sessionId !== current.providerSessionId) {
-            current = this.store.updateThread(threadId, { providerSessionId: e.sessionId });
+          if (e.sessionId !== current.providerSessionId || current.sessions?.[thread.providerId]?.sessionId !== e.sessionId) {
+            const prev = current.sessions?.[thread.providerId];
+            // A new session has seen nothing yet: the end of the turn says how far it got.
+            const entry = { sessionId: e.sessionId, seenMessageId: prev?.sessionId === e.sessionId ? prev.seenMessageId : null };
+            current = this.store.updateThread(threadId, {
+              providerSessionId: e.sessionId,
+              sessions: { ...(current.sessions ?? {}), [thread.providerId]: entry },
+            });
           }
           // The CLI says which model really runs: alias ("opus") or default ("") → exact version.
           if (e.model) served = e.model;
@@ -402,9 +424,27 @@ export class TurnRunner {
           this.store.appendEvent(threadId, turnId, e.type, e);
           if (TOUCHES_GIT.has(toolCategories.get(e.toolId) ?? "")) this.bus.publish({ type: "git.changed", threadId });
           break;
+        case "context":
+          this.store.appendEvent(threadId, turnId, "context.shared", e.part);
+          break;
       }
       assembler.apply(e);
       save(e.type === "tool.start" || e.type === "tool.end");
+    };
+
+    // Earlier conversation this agent has not seen: asked once by the adapter, which knows whether
+    // its session is new. "unasked": a slash command went alone, so nothing counts as seen.
+    let contextState: "unasked" | "given" = "unasked";
+    const context = (fresh: boolean): SharedContext | null => {
+      if (contextState !== "unasked") return null;
+      contextState = "given";
+      try {
+        return this.contextFor(thread, turnId, fresh, cwd);
+      } catch (err) {
+        // Never a failed turn for this: the agent starts without the conversation.
+        console.error(`[turns] context for ${threadId}`, err);
+        return null;
+      }
     };
 
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
@@ -424,6 +464,7 @@ export class TurnRunner {
           // Never a level the model does not offer: the closest one, or none.
           effort: effectiveEffort(thread.effort, efforts),
           sessionId: thread.providerSessionId,
+          context,
           // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
           mcpServers,
           attachments: stored,
@@ -460,6 +501,13 @@ export class TurnRunner {
         },
       )
       .finally(() => {
+        // The agent's session has now seen the thread up to here (unless its context was held back).
+        const latest = this.store.getThread(threadId);
+        const own = latest?.sessions?.[thread.providerId];
+        if (latest && own && contextState === "given") {
+          const last = this.store.listMessages(threadId).at(-1);
+          this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: { ...own, seenMessageId: last?.id ?? null } } });
+        }
         for (const resolve of turn.pending.values()) resolve("deny");
         this.running.delete(threadId);
         rmSync(scratchDir, { recursive: true, force: true });
@@ -474,6 +522,62 @@ export class TurnRunner {
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
 
     return { turnId, messageId: assistant.id };
+  }
+
+  /**
+   * Messages the thread's agent missed, as a prompt prefix and a notice. `fresh`: its session is new,
+   * so it missed everything; otherwise only what came after it last ran (another agent's turns).
+   */
+  private contextFor(thread: Thread, turnId: string, fresh: boolean, cwd: string): SharedContext | null {
+    const earlier = this.store.listMessages(thread.id).filter((m) => m.turnId !== turnId && m.state !== "streaming");
+    const missed = fresh ? earlier : missedSince(earlier, thread.sessions?.[thread.providerId]);
+    if (!missed.some((m) => m.role !== "system")) return null;
+
+    const ran = new Map<string, { providerId: string; model: string | null }>();
+    for (const e of this.store.listEventsOfType(thread.id, "turn.started")) {
+      const p = e.payload as { providerId?: string; model?: string | null };
+      if (e.turnId && p.providerId) ran.set(e.turnId, { providerId: p.providerId, model: p.model ?? null });
+    }
+    const agentOf = (m: Message) => {
+      const id = (m.turnId && ran.get(m.turnId)?.providerId) || "agent";
+      return this.providers.get(id)?.descriptor.label ?? id;
+    };
+    const authorOf = (m: Message) => {
+      const model = m.turnId ? ran.get(m.turnId)?.model : null;
+      return model ? `${agentOf(m)} (${prettyModelId(model)})` : agentOf(m);
+    };
+
+    if (this.opts.shareContext && !this.opts.shareContext()) {
+      const agents = [...new Set(missed.filter((m) => m.role === "assistant").map(agentOf))];
+      return { text: "", tail: "", part: { kind: "context", shared: false, agents, messages: 0, omitted: 0, tokens: 0 } };
+    }
+
+    const dir = join(this.opts.dataDir, "attachments", thread.id);
+    const file = join(dir, `context-${turnId}.md`);
+    const handoff = buildHandoff({
+      messages: missed,
+      authorOf,
+      agentOf,
+      fresh,
+      cwd,
+      branch: thread.worktree?.branch ?? null,
+      file,
+    });
+    if (!handoff) return null;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, handoff.full);
+    return {
+      text: handoff.text,
+      tail: handoff.tail,
+      part: {
+        kind: "context",
+        shared: true,
+        agents: handoff.agents,
+        messages: handoff.messages - handoff.omitted,
+        omitted: handoff.omitted,
+        tokens: Math.round(handoff.text.length / 4),
+      },
+    };
   }
 
   private saveAttachments(threadId: string, inputs: AttachmentInput[]): StoredAttachment[] {
@@ -567,6 +671,13 @@ export class MessageAssembler {
         const part: MessagePart = { ...prev, output: e.output, status: e.isError ? "error" : "done", ...(e.diff ? { diff: e.diff } : {}) };
         parts[index] = part;
         this.publish({ type: "message.part", ...base, partIndex: index, part });
+        return;
+      }
+      case "context": {
+        // Always first: it tells what the agent knew before it started writing.
+        parts.unshift(e.part);
+        for (const [id, i] of this.toolIndex) this.toolIndex.set(id, i + 1);
+        parts.forEach((part, partIndex) => this.publish({ type: "message.part", ...base, partIndex, part }));
         return;
       }
     }

@@ -36,6 +36,7 @@ async function main() {
   const mcpUrl = `http://${connectHost.includes(":") ? `[${connectHost}]` : connectHost}:${config.port}/mcp`;
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: config.dataDir,
+    shareContext: () => settings.get().shareContext,
     learn: {
       resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),
       models: (providerId, models) => settings.recordOfferedModels(providerId, models),

@@ -149,6 +149,7 @@ export const rpcParamSchemas = {
     defaultMode: mode.optional(),
     defaultEffort: effort.optional(),
     scratchDir: z.string().min(1).max(4096).nullable().optional(),
+    shareContext: z.boolean().optional(),
   }),
   /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
   "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
