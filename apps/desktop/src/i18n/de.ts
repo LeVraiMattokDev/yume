@@ -175,7 +175,12 @@ export const de: Messages = {
     copyCode: "Code kopieren",
     copyReply: "Antwort kopieren",
     edit: "Bearbeiten",
-    editHint: "Diese Nachricht zurück ins Eingabefeld legen",
+    editHint: "Zu dieser Nachricht zurückkehren und bearbeiten",
+    rewindQuestion: (n) =>
+      n === 0 ? "Diese Nachricht bearbeiten? Sie kommt zurück ins Eingabefeld." : `Ab hier neu? ${n === 1 ? "Die Antwort verlässt" : `${n} spätere Nachrichten verlassen`} den Verlauf.`,
+    restoreFiles: "Dateien wiederherstellen",
+    restoreFilesHint: "Dateien wie vor dieser Nachricht zurücksetzen",
+    rewind: "Zurückspulen",
     steps: (n) => `${n} Schritte`,
     stepsFailed: (n) => `${n} fehlgeschlagen`,
     contextFrom: (agents) => `Kontext von ${agents}`,

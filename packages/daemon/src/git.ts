@@ -14,11 +14,11 @@ interface GitResult {
 }
 
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
-export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number } = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string> } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
       cwd,
-      env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" }),
+      env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...opts.env }),
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });

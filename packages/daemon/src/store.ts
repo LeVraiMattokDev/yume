@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNull, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
@@ -154,6 +154,14 @@ export class Store {
     const message: Message = { id: newId("msg"), ...input, createdAt: now, updatedAt: now };
     this.db.insert(messages).values(message).run();
     return message;
+  }
+
+  /** Rewind: messages and the event log of their turns go (usage stays counted). */
+  removeMessages(threadId: string, messageIds: string[], turnIds: string[]) {
+    this.db.transaction((tx) => {
+      if (messageIds.length) tx.delete(messages).where(and(eq(messages.threadId, threadId), inArray(messages.id, messageIds))).run();
+      if (turnIds.length) tx.delete(events).where(and(eq(events.threadId, threadId), inArray(events.turnId, turnIds))).run();
+    });
   }
 
   saveMessage(message: Pick<Message, "id" | "parts" | "state">) {

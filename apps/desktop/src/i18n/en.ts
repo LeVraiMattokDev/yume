@@ -178,7 +178,12 @@ export const en = {
     copyCode: "Copy code",
     copyReply: "Copy reply",
     edit: "Edit",
-    editHint: "Put this message back in the composer",
+    editHint: "Rewind to this message and edit it",
+    rewindQuestion: (n: number) =>
+      n === 0 ? "Edit this message? It goes back to the composer." : `Edit from here? ${n === 1 ? "The reply leaves" : `${n} later messages leave`} the thread.`,
+    restoreFiles: "Restore files",
+    restoreFilesHint: "Put the files back as they were before this message",
+    rewind: "Rewind",
     steps: (n: number) => `${n} steps`,
     stepsFailed: (n: number) => `${n} failed`,
     contextFrom: (agents: string) => `Context from ${agents}`,

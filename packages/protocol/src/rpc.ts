@@ -96,6 +96,10 @@ export const rpcParamSchemas = {
   "threads.settle": z.object({ threadId: id, removeWorktree: z.boolean().default(false) }),
   "threads.delete": z.object({ threadId: id }),
   "threads.messages": z.object({ threadId: id }),
+  /** Removes a user message and everything after it; `restoreFiles` puts the worktree back as it was before that turn. */
+  "threads.rewind": z.object({ threadId: id, messageId: id, restoreFiles: z.boolean() }),
+  /** Turns of the thread whose files can be restored (worktree threads). */
+  "threads.checkpoints": z.object({ threadId: id }),
   "threads.subscribe": z.object({ threadId: id }),
   "threads.unsubscribe": z.object({ threadId: id }),
   "threads.send": z.object({
@@ -185,6 +189,9 @@ export interface RpcResults {
   "threads.settle": Thread;
   "threads.delete": { ok: true };
   "threads.messages": Message[];
+  /** `text`: the removed message, for the composer. */
+  "threads.rewind": { text: string; restored: boolean };
+  "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
   "threads.send": SendResult;

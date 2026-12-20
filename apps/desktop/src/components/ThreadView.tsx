@@ -235,8 +235,15 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             ) : !loaded ? (
               <Skeleton label={t.common.loading} />
             ) : (
-              messages.map((m) => (
-                <MessageView key={m.id} message={m} providerLabel={label.provider} cwd={thread.cwd} editable={m === lastUser && !archived} />
+              messages.map((m, i) => (
+                <MessageView
+                  key={m.id}
+                  message={m}
+                  providerLabel={label.provider}
+                  cwd={thread.cwd}
+                  rewindAfter={m.role === "user" && !archived && !running ? messages.length - i - 1 : undefined}
+                  worktree={Boolean(thread.worktree)}
+                />
               ))
             )}
             {error && !running && <TurnError error={error} retryText={lastUser ? userText(lastUser) : ""} disabled={archived} />}

@@ -476,7 +476,8 @@ function onEvent(e: DaemonEvent) {
     case "message.created":
     case "message.delta":
     case "message.part":
-    case "message.completed": {
+    case "message.completed":
+    case "messages.removed": {
       const threadId = e.type === "message.created" ? e.message.threadId : e.threadId;
       set((s) => {
         const current = s.messages[threadId];
@@ -768,6 +769,19 @@ export async function interrupt() {
 /** `remember`: "Allow for this thread", later requests of the same tool go through without a card. */
 export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny", remember = false) {
   await rpc().call("approvals.respond", { threadId, requestId, decision, ...(remember ? { remember } : {}) });
+}
+
+/** Turns of a thread whose files a rewind can restore. */
+export async function threadCheckpoints(threadId: string): Promise<string[]> {
+  return rpc().call("threads.checkpoints", { threadId });
+}
+
+/** Rewinds to one of the user's messages; its text goes back to the composer. */
+export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
+  const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
+  set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
+  setComposerDraft(threadId, { text: result.text });
+  return result;
 }
 
 export async function renameThread(threadId: string, title: string) {
