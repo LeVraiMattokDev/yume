@@ -1,11 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "@yume/ui";
 import type { ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { compactModel } from "../lib/models.ts";
 import { openScreen, refreshProviders, type Selection } from "../state/store.ts";
-import { IconCheck, IconChevron, IconCopy, IconSettings } from "./icons.tsx";
+import { IconCheck, IconChevron, IconSettings } from "./icons.tsx";
+import { InstallCommand } from "./NoAgent.tsx";
 import { Popover, listEntry } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
@@ -23,6 +24,24 @@ function statusText(p: ProviderInfo, t: Messages) {
   return p.availability.state === "planned" ? t.models.soon : t.models.notInstalled;
 }
 
+type Point = { x: number; y: number };
+
+/**
+ * Menu aim: whether the pointer, going from `prev` to `cur`, heads into the models column
+ * (inside the triangle from `prev` to that column's left edge). Then crossing another agent on
+ * the way does not switch the list under the pointer.
+ */
+export function aimsAt(prev: Point, cur: Point, rect: { left: number; top: number; bottom: number }): boolean {
+  if (cur.x >= rect.left || cur.x <= prev.x) return false;
+  const slope = (a: Point, b: Point) => (b.y - a.y) / (b.x - a.x);
+  const top = { x: rect.left, y: rect.top - 8 };
+  const bottom = { x: rect.left, y: rect.bottom + 8 };
+  return slope(cur, top) < slope(prev, top) && slope(cur, bottom) > slope(prev, bottom);
+}
+
+/** How long a hover waits while the pointer aims at the models: it switches once the pointer rests. */
+const AIM_DELAY_MS = 180;
+
 /**
  * Agent + model picker in two columns: agents on the left, models (or the install command)
  * on the right. Rendered above everything in a popover, placed where there is room.
@@ -35,6 +54,7 @@ export function ModelPicker({
   defaultOpen = false,
   prefer = "up",
   compact = false,
+  openRequest = 0,
 }: {
   providers: ProviderInfo[];
   value: Selection;
@@ -46,6 +66,8 @@ export function ModelPicker({
   /** During a turn (the choice is locked and the thread header names it): the model's name leaves room
    *  sooner for Steer, Queue and Stop, and the whole chip gives way on a narrow composer. */
   compact?: boolean;
+  /** Opens the menu each time it changes (the /model command). */
+  openRequest?: number;
 }) {
   const t = useT();
   // Only the agents turned on in Settings (plus the current one, so it never disappears).
@@ -54,6 +76,46 @@ export function ModelPicker({
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const models = useRef<HTMLDivElement>(null);
+  const modelsPane = useRef<HTMLDivElement>(null);
+  const pointer = useRef<{ prev: Point | null; cur: Point | null }>({ prev: null, cur: null });
+  const aimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelAim = () => {
+    if (aimTimer.current) clearTimeout(aimTimer.current);
+    aimTimer.current = null;
+  };
+  useEffect(() => cancelAim, []);
+  useEffect(() => {
+    if (!open) cancelAim();
+  }, [open]);
+  const handled = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === handled.current) return;
+    handled.current = openRequest;
+    if (disabled) return;
+    setFocused(null);
+    void refreshProviders().catch(() => {});
+    setOpen(true);
+  }, [openRequest, disabled]);
+
+  /** Hover on an agent: switch now, unless the pointer is on its way to the models. */
+  const hoverAgent = (id: string) => {
+    cancelAim();
+    const { prev, cur } = pointer.current;
+    const rect = modelsPane.current?.getBoundingClientRect();
+    if (prev && cur && rect && aimsAt(prev, cur, rect)) {
+      const retry = () => {
+        const p = pointer.current;
+        // Still moving toward the models: wait again; resting or turning away: switch.
+        if (p.prev && p.cur && (p.prev.x !== p.cur.x || p.prev.y !== p.cur.y) && aimsAt(p.prev, p.cur, rect)) {
+          pointer.current.prev = p.cur;
+          aimTimer.current = setTimeout(retry, AIM_DELAY_MS);
+        } else setFocused(id);
+      };
+      aimTimer.current = setTimeout(retry, AIM_DELAY_MS);
+      return;
+    }
+    setFocused(id);
+  };
   const label = modelLabel(providers, value, t);
   const shown = providers.find((p) => p.id === (focused ?? value.providerId)) ?? providers[0];
 
@@ -88,7 +150,17 @@ export function ModelPicker({
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={480} prefer={prefer} label={t.models.picker}>
         <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
           <div className="flex min-h-0 flex-col border-r border-cloud-line bg-cloud">
-          <ul className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.agents}>
+          <ul
+            className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5"
+            role="listbox"
+            aria-label={t.models.agents}
+            onMouseMove={(e) => {
+              pointer.current = { prev: pointer.current.cur, cur: { x: e.clientX, y: e.clientY } };
+            }}
+            onMouseLeave={() => {
+              pointer.current = { prev: null, cur: null };
+            }}
+          >
             {providers.map((p) => {
               const active = p.id === shown?.id;
               const ready = p.availability.state === "ready";
@@ -99,16 +171,18 @@ export function ModelPicker({
                     role="option"
                     aria-selected={value.providerId === p.id}
                     data-active={active || undefined}
-                    onMouseEnter={() => setFocused(p.id)}
+                    onMouseEnter={() => hoverAgent(p.id)}
                     onFocus={() => setFocused(p.id)}
                     onClick={(e) => {
+                      cancelAim();
                       flushSync(() => setFocused(p.id));
                       // From the keyboard (Enter or Space), go on to this agent's models.
                       if (e.detail === 0) listEntry(models.current)?.focus();
                     }}
                     className={cx(
-                      "flex w-full items-center gap-2.5 rounded-chip px-2.5 py-2 text-left -outline-offset-2",
-                      active ? "bg-cloud-line" : "hover:bg-cloud-line/60 focus-visible:bg-cloud-line/60",
+                      "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-2 text-left",
+                      // The focused agent is the active one (onFocus): only one row ever looks highlighted.
+                      active ? "bg-cloud-line" : "hover:bg-cloud-line/60",
                     )}
                   >
                     <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
@@ -128,7 +202,7 @@ export function ModelPicker({
               setOpen(false);
               openScreen("settings", "agents");
             }}
-            className="m-1.5 mt-0 flex items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
+            className="m-1.5 mt-0 flex items-center gap-2 rounded-item yume-item px-2.5 py-1.5 text-left text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
           >
             <IconSettings width={14} height={14} />
             {t.models.manage}
@@ -136,7 +210,7 @@ export function ModelPicker({
           </div>
 
           {shown && (
-            <div className="flex min-h-0 flex-col">
+            <div ref={modelsPane} onMouseEnter={cancelAim} className="flex min-h-0 flex-col">
               {shown.availability.state === "ready" ? (
                 <div ref={models} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.modelsOf(shown.label)}>
                   {shown.models.map((m) => {
@@ -152,7 +226,7 @@ export function ModelPicker({
                           setOpen(false);
                         }}
                         className={cx(
-                          "flex w-full items-center gap-3 rounded-chip px-2.5 py-2 text-left -outline-offset-2",
+                          "flex w-full items-center gap-3 rounded-item yume-item px-2.5 py-2 text-left",
                           checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
                         )}
                       >
@@ -178,28 +252,11 @@ export function ModelPicker({
 
 function InstallHint({ provider }: { provider: ProviderInfo }) {
   const t = useT();
-  const [copied, setCopied] = useState(false);
   const hint = provider.availability.state === "missing" ? provider.availability.installHint : undefined;
   return (
     <div className="space-y-3 p-4 text-sm">
       <p className="font-medium text-ink">{t.models.notInstalled}</p>
-      {hint && (
-        <div className="flex items-start gap-2 rounded-chip bg-night px-3 py-2.5 font-mono text-xs leading-relaxed text-night-ink">
-          <code className="min-w-0 flex-1 break-words">{hint}</code>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(hint).then(() => setCopied(true));
-              setTimeout(() => setCopied(false), 1500);
-            }}
-            className="shrink-0 rounded-icon p-0.5 text-white/60 hover:text-white"
-            aria-label={t.models.copyCommand}
-            title={copied ? t.common.copied : t.common.copy}
-          >
-            {copied ? <IconCheck width={15} height={15} /> : <IconCopy width={15} height={15} />}
-          </button>
-        </div>
-      )}
+      {hint && <InstallCommand command={hint} />}
     </div>
   );
 }

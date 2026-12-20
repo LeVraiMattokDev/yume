@@ -1,0 +1,73 @@
+/**
+ * What the composer's caret is in: a "/" command at the start of the field, or an "@" file
+ * mention anywhere. Pure functions, so the menus stay simple to test.
+ */
+
+/** The command typed so far ("mo" for "/mo"), when the field is a single "/word" up to the caret. */
+export function slashQuery(text: string, caret: number): string | null {
+  if (!text.startsWith("/")) return null;
+  const head = text.slice(1, caret);
+  if (caret < 1 || /\s/.test(head)) return null;
+  return head;
+}
+
+export interface Mention {
+  /** Index of the "@". */
+  start: number;
+  /** Text after the "@" up to the caret: "src/comp". */
+  query: string;
+}
+
+/** The "@path" being typed at the caret: "@" at the start or after a space, no space since. */
+export function mentionQuery(text: string, caret: number): Mention | null {
+  const before = text.slice(0, caret);
+  const at = before.lastIndexOf("@");
+  if (at === -1) return null;
+  if (at > 0 && !/\s/.test(before[at - 1]!)) return null;
+  const query = before.slice(at + 1);
+  if (/\s/.test(query)) return null;
+  return { start: at, query };
+}
+
+/** Folder to list and the name typed in it: "src/comp" gives "src" and "comp". */
+export function splitMention(query: string): { dir: string; partial: string } {
+  const clean = query.replace(/\\/g, "/");
+  const slash = clean.lastIndexOf("/");
+  if (slash === -1) return { dir: "", partial: clean };
+  return { dir: clean.slice(0, slash), partial: clean.slice(slash + 1) };
+}
+
+/** Entries matching a partial name: names starting with it first, then names containing it. Hidden files only when asked. */
+export function matchEntries<T extends { name: string }>(entries: T[], partial: string, limit = 40): T[] {
+  const q = partial.toLowerCase();
+  const visible = q.startsWith(".") ? entries : entries.filter((e) => !e.name.startsWith("."));
+  const starts = visible.filter((e) => e.name.toLowerCase().startsWith(q));
+  const contains = q ? visible.filter((e) => !e.name.toLowerCase().startsWith(q) && e.name.toLowerCase().includes(q)) : [];
+  return [...starts, ...contains].slice(0, limit);
+}
+
+/**
+ * Puts a chosen path in place of the "@query" at the caret. A folder keeps the mention open
+ * ("@src/") so the next level can be picked; a file ends it with a space.
+ */
+export function insertMention(text: string, mention: Mention, caret: number, path: string, dir: boolean): { text: string; caret: number } {
+  const quoted = /\s/.test(path) ? `"${path}"` : path;
+  const insert = `@${quoted}${dir ? "/" : " "}`;
+  const after = text.slice(caret).replace(/^\S*/, "");
+  const next = text.slice(0, mention.start) + insert + (dir ? after : after.replace(/^ /, ""));
+  return { text: next, caret: mention.start + insert.length };
+}
+
+export interface SlashCommand {
+  id: string;
+  /** What is typed after "/". */
+  name: string;
+  hint: string;
+}
+
+/** Commands whose name starts with the query, then those that contain it. */
+export function matchCommands<T extends SlashCommand>(commands: T[], query: string): T[] {
+  const q = query.toLowerCase();
+  const starts = commands.filter((c) => c.name.startsWith(q));
+  return [...starts, ...commands.filter((c) => !c.name.startsWith(q) && c.name.includes(q))];
+}

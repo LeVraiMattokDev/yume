@@ -1,16 +1,56 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { cx } from "@yume/ui";
-import type { ExecutionMode } from "@yume/protocol";
+import type { ExecutionMode, FileEntry } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
+import { insertMention, matchCommands, matchEntries, mentionQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
-import { interrupt, selectedModel, send, setEffort, setMode, setSelection, useApp, type OutgoingAttachment, type Selection } from "../state/store.ts";
+import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
+import {
+  call,
+  connectTo,
+  draftKeyOf,
+  getState,
+  interrupt,
+  NEW_DRAFT,
+  selectedModel,
+  sendDraft,
+  setComposerDraft,
+  setEffort,
+  setMode,
+  setSelection,
+  startNewThread,
+  useApp,
+  type OutgoingAttachment,
+  type Selection,
+  type SendPhase,
+} from "../state/store.ts";
 import { EffortPicker } from "./EffortPicker.tsx";
-import { IconClose, IconFile, IconPaperclip, IconSend, IconSteer, IconStop } from "./icons.tsx";
+import { IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconSteer, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
+import { NoAgent, noAgentReady } from "./NoAgent.tsx";
 
 const MAX_FILES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
+const NO_FILES: OutgoingAttachment[] = [];
+
+/** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
+export const FOCUS_COMPOSER = "yume:focus-composer";
+
+/** Send errors waiting for the composer of the thread they belong to (a first send that failed once the thread existed). */
+const waitingErrors = new Map<string, string>();
 
 function readFile(file: File): Promise<OutgoingAttachment> {
   return new Promise((resolve, reject) => {
@@ -30,11 +70,33 @@ function readFile(file: File): Promise<OutgoingAttachment> {
   });
 }
 
+type CommandId = "new" | "model" | "mode" | "effort" | "clear-draft";
+
+/** One row of the "/" or "@" menu. */
+interface MenuItem {
+  id: string;
+  label: string;
+  hint?: string;
+  icon?: ReactNode;
+  run: () => void;
+}
+
+/** Whether the focus sits in another field or a dialog: then the composer does not take it. */
+function focusIsBusy() {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el || el === document.body) return false;
+  return el.matches("input, textarea, select, [contenteditable]") || Boolean(el.closest('[role="dialog"], [aria-modal="true"]'));
+}
+
 /**
  * Floating composer: a cloud resting on the paper (or on the sky on the home screen).
  * Two levels: the message first, then one quiet toolbar. Attach on the left, then what runs the
  * turn (agent and model, effort, mode), and send alone on the right. The toolbar follows the
  * composer's own width (container queries), so it stays on one line from about 320 px up.
+ *
+ * What is typed lives in the store per thread (and apart for the next thread), so switching
+ * threads or a failed first send never loses it. "/" opens commands, "@" the thread's files,
+ * and Up on an empty field recalls earlier prompts.
  */
 export function Composer({
   selection,
@@ -59,72 +121,245 @@ export function Composer({
 }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
-  const connected = useApp((s) => s.connection.state === "open");
+  const connection = useApp((s) => s.connection);
+  const connected = connection.state === "open";
+  const key = useApp(draftKeyOf);
+  const threadId = useApp((s) => s.activeThreadId);
+  const text = useApp((s) => s.drafts[key]?.text ?? "");
+  const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
+  const messages = useApp((s) => (threadId ? s.messages[threadId] : undefined));
   const prefer = hero ? "down" : "up";
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<OutgoingAttachment[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(() => takeError(key));
+  const [phase, setPhase] = useState<SendPhase | null>(null);
+  const [caret, setCaret] = useState(0);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const [historyAt, setHistoryAt] = useState<number | null>(null);
+  const [openModel, setOpenModel] = useState(0);
+  const [openMode, setOpenMode] = useState(0);
+  const [openEffort, setOpenEffort] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const nextCaret = useRef<number | null>(null);
+  const sending = phase !== null;
+  const efforts = selectedModel(providers, selection)?.efforts;
+
+  const setText = (value: string) => setComposerDraft(key, { text: value });
+  const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
+  const focusField = () => ref.current?.focus({ preventScroll: true });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    if (nextCaret.current !== null) {
+      el.setSelectionRange(nextCaret.current, nextCaret.current);
+      setCaret(nextCaret.current);
+      nextCaret.current = null;
+    }
   }, [text]);
 
-  // Previews are released when the composer unmounts (removed files are released right away).
-  const filesRef = useRef(files);
-  filesRef.current = files;
-  useEffect(() => () => filesRef.current.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl)), []);
+  // Another thread: its own draft, no stale error or history step, and the caret comes along
+  // (selecting a thread, the first send), unless the user is typing somewhere else.
+  const shownKey = useRef(key);
+  useEffect(() => {
+    if (shownKey.current !== key) {
+      shownKey.current = key;
+      setError(takeError(key));
+    }
+    setHistoryAt(null);
+    setDismissed(null);
+    if (!focusIsBusy()) focusField();
+  }, [key]);
+
+  useEffect(() => {
+    const onFocus = () => focusField();
+    window.addEventListener(FOCUS_COMPOSER, onFocus);
+    return () => window.removeEventListener(FOCUS_COMPOSER, onFocus);
+  }, []);
+
+  /* "/" commands and "@" mentions ----------------------------------------------------------- */
+
+  const slash = slashQuery(text, caret);
+  const mention: Mention | null = slash === null ? mentionQuery(text, caret) : null;
+  const menuKey = slash !== null ? `/${slash}` : mention ? `@${mention.start}` : null;
+  const { dir, partial } = splitMention(mention?.query ?? "");
+  const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
+  const listings = useRef(new Map<string, FileEntry[]>());
+  const listingKey = threadId && mention ? `${threadId}:${dir}` : null;
+
+  useEffect(() => {
+    if (!listingKey || !threadId) return;
+    const cached = listings.current.get(listingKey);
+    if (cached) return setListing({ at: listingKey, entries: cached });
+    let live = true;
+    call("files.list", { threadId, path: dir })
+      .then((res) => {
+        listings.current.set(listingKey, res.entries);
+        if (live) setListing({ at: listingKey, entries: res.entries });
+      })
+      .catch(() => live && setListing({ at: listingKey, entries: [] }));
+    return () => {
+      live = false;
+    };
+  }, [listingKey, threadId, dir]);
+
+  // Listings go stale once the agent works: read again on the next "@".
+  const mentioning = mention !== null;
+  useEffect(() => {
+    if (!mentioning) listings.current.clear();
+  }, [mentioning]);
+
+  const commands = useMemo(() => {
+    const all: { id: CommandId; name: string; hint: string }[] = [
+      { id: "new", name: "new", hint: t.composer.cmd.new },
+      { id: "model", name: "model", hint: t.composer.cmd.model },
+      { id: "mode", name: "mode", hint: t.composer.cmd.mode },
+      { id: "effort", name: "effort", hint: t.composer.cmd.effort },
+      { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
+    ];
+    return all.filter((c) => c.id !== "effort" || efforts?.length);
+  }, [t, efforts?.length]);
+
+  function runCommand(id: CommandId) {
+    setText("");
+    if (id === "clear-draft") {
+      files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+      setFiles([]);
+    } else if (id === "new") {
+      startNewThread();
+    } else if (id === "model") setOpenModel((n) => n + 1);
+    else if (id === "mode") setOpenMode((n) => n + 1);
+    else if (id === "effort") setOpenEffort((n) => n + 1);
+    if (id === "new" || id === "clear-draft") focusField();
+  }
+
+  function pickEntry(entry: FileEntry) {
+    if (!mention) return;
+    const next = insertMention(text, mention, caret, entry.path, entry.kind === "dir");
+    nextCaret.current = next.caret;
+    setText(next.text);
+    focusField();
+  }
+
+  let menu: { label: string; items: MenuItem[]; note?: string } | null = null;
+  if (menuKey !== null && menuKey !== dismissed && !sending) {
+    if (slash !== null) {
+      const items = matchCommands(commands, slash).map((c) => ({ id: c.id, label: `/${c.name}`, hint: c.hint, run: () => runCommand(c.id) }));
+      // Nothing local matches: the text goes to the agent as typed (its own commands).
+      if (items.length) menu = { label: t.composer.commands, items };
+    } else if (mention) {
+      if (!threadId) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
+      else {
+        const entries = listing?.at === listingKey ? listing.entries : null;
+        const items = matchEntries(
+          (entries ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
+          partial,
+        ).map((e) => ({
+          id: e.path,
+          label: e.kind === "dir" ? `${e.name}/` : e.name,
+          hint: dir || undefined,
+          icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
+          run: () => pickEntry(e),
+        }));
+        menu = { label: t.composer.files, items, note: entries === null ? t.common.loading : items.length ? undefined : t.composer.noMatch };
+      }
+    }
+  }
+  const items = menu?.items ?? [];
+  const activeIndex = Math.min(active, Math.max(0, items.length - 1));
+
+  useEffect(() => setActive(0), [menuKey, slash, mention?.query]);
+
+  /* Files ----------------------------------------------------------------------------------- */
 
   async function addFiles(list: FileList | File[]) {
     const incoming = [...list];
     if (!incoming.length) return;
-    const tooBig = incoming.find((f) => f.size > MAX_BYTES);
-    if (tooBig) {
-      setError(t.composer.tooBig(tooBig.name));
-      return;
-    }
-    if (files.length + incoming.length > MAX_FILES) {
-      setError(t.composer.maxFiles(MAX_FILES));
-      return;
-    }
+    // A file too large or one too many is left out alone: the others still come in.
+    const tooBig = incoming.filter((f) => f.size > MAX_BYTES);
+    const fitting = incoming.filter((f) => f.size <= MAX_BYTES);
+    const room = Math.max(0, MAX_FILES - files.length);
+    const taken = fitting.slice(0, room);
+    const problems = [tooBig.length ? t.composer.tooBig(tooBig.map((f) => f.name).join(", ")) : null, fitting.length > room ? t.composer.maxFiles(MAX_FILES) : null];
+    setError(problems.filter(Boolean).join(". ") || null);
+    if (!taken.length) return;
     try {
-      const read = await Promise.all(incoming.map(readFile));
-      setError(null);
-      setFiles((prev) => [...prev, ...read]);
+      const read = await Promise.all(taken.map(readFile));
+      const current = getState().drafts[key]?.files ?? [];
+      setComposerDraft(key, { files: [...current, ...read] });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
+
+  /* Sending --------------------------------------------------------------------------------- */
 
   /** During a turn: "auto" queues the message, "steer" restarts the turn with it. */
   async function submit(delivery: "auto" | "steer" = "auto") {
-    const value = text.trim();
-    if ((!value && !files.length) || !connected || sending) return;
+    if ((!text.trim() && !files.length) || !connected || sending) return;
     setError(null);
-    setSending(true);
-    const sent = files;
-    setText("");
-    setFiles([]);
+    setHistoryAt(null);
+    setPhase("sending");
     try {
-      await send(value, sent, delivery);
-      sent.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+      await sendDraft(key, delivery, setPhase);
+      focusField();
     } catch (err) {
-      setText(value);
-      setFiles(sent);
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      const made = key === NEW_DRAFT ? getState().activeThreadId : null;
+      // The thread exists but the message did not go: its own composer shows why.
+      if (made) waitingErrors.set(made, message);
+      setError(message);
     } finally {
-      setSending(false);
+      setPhase(null);
     }
   }
 
+  const history = useMemo(() => promptsOf(messages), [messages]);
+
+  function recall(dir: "up" | "down") {
+    const at = stepHistory(history, historyAt, dir);
+    setHistoryAt(at);
+    const value = at === null ? "" : history[at]!;
+    nextCaret.current = value.length;
+    setText(value);
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.nativeEvent.isComposing) return;
+    if (menu) {
+      if (e.key === "Escape") {
+        // Closes the menu only: never stops the agent.
+        e.preventDefault();
+        setDismissed(menuKey);
+        return;
+      }
+      if (items.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault();
+        const n = items.length;
+        setActive((activeIndex + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+        return;
+      }
+      if (items.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
+        e.preventDefault();
+        items[activeIndex]!.run();
+        return;
+      }
+    }
+    if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && (text === "" || (historyAt !== null && text === history[historyAt]))) {
+      if (!history.length) return;
+      e.preventDefault();
+      recall("up");
+      return;
+    }
+    if (e.key === "ArrowDown" && historyAt !== null && text === history[historyAt]) {
+      e.preventDefault();
+      recall("down");
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit(running && (e.ctrlKey || e.metaKey) ? "steer" : "auto");
     }
@@ -136,6 +371,14 @@ export function Composer({
       e.preventDefault();
       void addFiles(pasted);
     }
+  }
+
+  /** A click on the composer's padding or the toolbar's gaps puts the caret in the field. */
+  function onMouseDown(e: MouseEvent<HTMLDivElement>) {
+    const target = e.target as HTMLElement;
+    if (target === ref.current || target.closest("button, a, input, textarea, [role='listbox'], [role='option'], li")) return;
+    e.preventDefault();
+    focusField();
   }
 
   const dragProps = {
@@ -155,11 +398,18 @@ export function Composer({
     },
   };
 
+  if (connected && noAgentReady(providers)) return <NoAgent providers={providers} />;
+
   const canSend = (text.trim().length > 0 || files.length > 0) && connected && !sending;
+  const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
+  const status = phase === "worktree" ? t.composer.creatingWorktree : phase === "starting" ? t.composer.starting : null;
+  const listId = `composer-menu-${hero ? "home" : "thread"}`;
+  const optionId = (i: number) => `${listId}-${i}`;
 
   return (
     <div
       {...dragProps}
+      onMouseDown={onMouseDown}
       className={cx(
         "@container/composer relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
         dragging ? "ring-2 ring-sky" : "ring-cloud-shade/70",
@@ -170,14 +420,48 @@ export function Composer({
           {t.composer.dropFiles}
         </div>
       )}
+      {menu && (
+        <div
+          className={cx(
+            "absolute inset-x-0 z-20 overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade",
+            hero ? "top-full mt-2" : "bottom-full mb-2",
+          )}
+        >
+          <p className="px-4 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">{menu.label}</p>
+          {items.length > 0 && (
+            <ul id={listId} role="listbox" aria-label={menu.label} className="yume-scroll max-h-[264px] overflow-y-auto p-1.5 pt-0">
+              {items.map((item, i) => (
+                <li
+                  key={item.id}
+                  id={optionId(i)}
+                  role="option"
+                  aria-selected={i === activeIndex}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseMove={() => i !== activeIndex && setActive(i)}
+                  onClick={item.run}
+                  className={cx(
+                    "flex cursor-default items-center gap-2.5 rounded-item px-2.5 py-1.5 text-sm",
+                    i === activeIndex ? "bg-cloud-line text-ink" : "text-ink-soft",
+                  )}
+                >
+                  {item.icon && <span className="shrink-0 text-ink-mute">{item.icon}</span>}
+                  <span className="shrink-0 font-medium text-ink">{item.label}</span>
+                  {item.hint && <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-mute">{item.hint}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {menu.note && <p className="px-4 pt-0.5 pb-3 text-xs text-ink-mute">{menu.note}</p>}
+        </div>
+      )}
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t.composer.attachments}>
           {files.map((f, i) => (
-            <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-7 pl-1 text-xs text-ink">
+            <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
               {f.previewUrl ? (
-                <img src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-chip object-cover" />
+                <img src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-icon object-cover" />
               ) : (
-                <span className="grid size-8 shrink-0 place-items-center rounded-chip bg-cloud-warm text-ink-soft">
+                <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
                   <IconFile width={16} height={16} />
                 </span>
               )}
@@ -187,11 +471,12 @@ export function Composer({
               </span>
               <button
                 type="button"
+                disabled={sending}
                 onClick={() => {
                   if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
-                  setFiles((prev) => prev.filter((_, j) => j !== i));
+                  setFiles(files.filter((_, j) => j !== i));
                 }}
-                className="absolute top-1/2 right-1 -translate-y-1/2 rounded-icon p-0.5 text-ink-mute hover:bg-cloud-shade hover:text-ink"
+                className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
                 aria-label={t.composer.removeFile(f.name)}
               >
                 <IconClose width={14} height={14} />
@@ -203,24 +488,61 @@ export function Composer({
       <textarea
         ref={ref}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        readOnly={sending}
+        onChange={(e) => {
+          setText(e.target.value);
+          setCaret(e.target.selectionStart);
+          setHistoryAt(null);
+          setDismissed(null);
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         rows={hero ? 2 : 1}
         autoFocus={autoFocus}
         placeholder={placeholder ?? t.composer.askAnything}
         aria-label={t.composer.message}
-        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
+        aria-autocomplete="list"
+        aria-controls={menu && items.length ? listId : undefined}
+        aria-activedescendant={menu && items.length ? optionId(activeIndex) : undefined}
+        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
       />
-      {error && <p className="px-4 pb-2 text-xs text-ember">{error}</p>}
+      {error && (
+        <p role="alert" className="px-4 pb-2 text-xs text-ember">
+          {error}
+        </p>
+      )}
+      {status && (
+        <p role="status" className="px-4 pb-2 text-xs text-ink-mute">
+          {status}
+        </p>
+      )}
+      {lost && (
+        <p role="status" className="flex items-center gap-2 px-4 pb-2 text-xs text-ink-soft">
+          <span className="size-1.5 shrink-0 rounded-full bg-ember" aria-hidden />
+          {t.composer.disconnected}
+          <button
+            type="button"
+            onClick={() => {
+              const target = getState().target;
+              if (target) void connectTo(target);
+            }}
+            className="rounded-icon px-1.5 py-0.5 font-medium text-sky-ink hover:bg-sky/10"
+          >
+            {t.common.retry}
+          </button>
+        </p>
+      )}
       {/* One line from 320 px up, in every language. During a turn the toolbar is compact: the agent
           chip (locked, and named in the thread header) gives way below 448 px, Steer is an icon below
-          576 px and the effort label waits for 672 px. Wrapping stays a last resort. */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-2.5 pb-2.5">
+          576 px and the effort label waits for 672 px. Wrapping stays a last resort. The toolbar sits
+          12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-3 pb-3">
         <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void addFiles(e.target.files), (e.target.value = ""))} />
         <button
           type="button"
           onClick={() => picker.current?.click()}
+          disabled={sending}
           className="yume-press grid size-8 shrink-0 place-items-center rounded-chip text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           aria-label={t.composer.attachFiles}
           title={t.composer.attach}
@@ -232,21 +554,38 @@ export function Composer({
           <ModelPicker
             providers={providers}
             value={selection}
-            onChange={(sel) => void setSelection(sel)}
+            onChange={(sel) => {
+              void setSelection(sel);
+              focusField();
+            }}
             disabled={running || !connected}
             defaultOpen={pickerOpen}
             prefer={prefer}
             compact={running}
+            openRequest={openModel}
           />
           <EffortPicker
             value={effort}
-            efforts={selectedModel(providers, selection)?.efforts}
-            onChange={(e) => void setEffort(e)}
+            efforts={efforts}
+            onChange={(e) => {
+              void setEffort(e);
+              focusField();
+            }}
             disabled={!connected}
             prefer={prefer}
             compact={running}
+            openRequest={openEffort}
           />
-          <ModeSelect value={mode} onChange={(m) => void setMode(m)} disabled={!connected} prefer={prefer} />
+          <ModeSelect
+            value={mode}
+            onChange={(m) => {
+              void setMode(m);
+              focusField();
+            }}
+            disabled={!connected}
+            prefer={prefer}
+            openRequest={openMode}
+          />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {running && canSend && (
@@ -256,7 +595,7 @@ export function Composer({
                 onClick={() => void submit("steer")}
                 className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink @xl/composer:px-2.5"
                 aria-label={t.composer.steer}
-                title={`${t.composer.steer} (Ctrl+Enter)`}
+                title={`${t.composer.steerHint} (${kbd("Mod+Enter")})`}
               >
                 <IconSteer width={16} height={16} className="shrink-0 @xl/composer:hidden" />
                 <span className="hidden @xl/composer:inline">{t.composer.steer}</span>
@@ -266,7 +605,7 @@ export function Composer({
                 onClick={() => void submit("auto")}
                 className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
                 aria-label={t.composer.queue}
-                title={`${t.composer.queue} (Enter)`}
+                title={`${t.composer.queueHint} (${kbd("Enter")})`}
               >
                 <IconSend />
               </button>
@@ -287,18 +626,26 @@ export function Composer({
               type="button"
               onClick={() => void submit()}
               disabled={!canSend}
+              aria-busy={sending || undefined}
               className={cx(
                 "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full transition-all",
-                canSend ? "bg-sky text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px" : "bg-cloud-line text-ink-mute",
+                canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
+                canSend && "hover:-translate-y-px",
               )}
               aria-label={t.composer.send}
-              title={`${t.composer.send} (Enter)`}
+              title={`${t.composer.send} (${kbd("Enter")})`}
             >
-              <IconSend />
+              {sending ? <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <IconSend />}
             </button>
           )}
         </div>
       </div>
     </div>
   );
+}
+
+function takeError(key: string): string | null {
+  const error = waitingErrors.get(key) ?? null;
+  waitingErrors.delete(key);
+  return error;
 }
