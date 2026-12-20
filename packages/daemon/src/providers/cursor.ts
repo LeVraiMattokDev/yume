@@ -57,6 +57,8 @@ export class CursorProvider extends CliProvider {
     return result;
   }
 
+  protected override readonly promptAlwaysInArgs = true;
+
   protected buildInvocation(ctx: TurnContext): Invocation {
     const args = ["-p", "--output-format", "stream-json", "--stream-partial-output", "--trust"];
     if (ctx.mode === "full-access") args.push("--force", "--approve-mcps");

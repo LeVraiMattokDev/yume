@@ -181,6 +181,12 @@ export const en = {
     editHint: "Put this message back in the composer",
     steps: (n: number) => `${n} steps`,
     stepsFailed: (n: number) => `${n} failed`,
+    contextFrom: (agents: string) => `Context from ${agents}`,
+    contextShared: "Context shared",
+    contextDetail: (messages: number, tokens: string, omitted: number) =>
+      `${messages} messages, about ${tokens} tokens${omitted ? `, ${omitted} left out` : ""}`,
+    contextOff: "Started without context",
+    contextOffHint: "Sharing is off in Settings",
   },
   models: {
     manage: "Manage agents",
@@ -497,6 +503,8 @@ export const en = {
     defaultMode: "Default mode",
     defaultEffort: "Default effort",
     defaultEffortHint: "Closest level per model",
+    shareContext: "Share context on switch",
+    shareContextHint: "A new agent gets the conversation so far",
     noProject: "Chats folder",
     folder: "Chats folder",
     home: "Home folder",

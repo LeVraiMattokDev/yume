@@ -11,6 +11,7 @@ const DEFAULTS: Settings = {
   defaultMode: "approval-required",
   defaultEffort: null,
   scratchDir: null,
+  shareContext: true,
 };
 
 /**
@@ -51,6 +52,7 @@ export class SettingsService {
     if (patch.defaultMode !== undefined) next.defaultMode = patch.defaultMode;
     if (patch.defaultEffort !== undefined) next.defaultEffort = patch.defaultEffort;
     if (patch.scratchDir !== undefined) next.scratchDir = patch.scratchDir === null ? null : checkDir(patch.scratchDir);
+    if (patch.shareContext !== undefined) next.shareContext = patch.shareContext;
     this.store.setSetting("settings", next);
     this.onChange?.(next);
     return next;

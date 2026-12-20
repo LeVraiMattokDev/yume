@@ -103,6 +103,16 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE usage_log ADD COLUMN turn_id TEXT;
   CREATE INDEX usage_log_time_idx ON usage_log(created_at);
   `,
+  // v6: one session per agent in a thread, so switching back resumes it. The current session is
+  // taken as up to date: its agent has seen the thread until now.
+  `
+  ALTER TABLE threads ADD COLUMN sessions TEXT;
+  UPDATE threads SET sessions = json_object(provider_id, json_object(
+      'sessionId', provider_session_id,
+      'seenMessageId', (SELECT id FROM messages WHERE thread_id = threads.id ORDER BY created_at DESC, rowid DESC LIMIT 1)
+    ))
+    WHERE provider_session_id IS NOT NULL;
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

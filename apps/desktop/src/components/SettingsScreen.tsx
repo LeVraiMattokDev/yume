@@ -233,6 +233,9 @@ function Agents() {
               onChange={(level) => save({ defaultEffort: level || null })}
             />
           </Row>
+          <Row label={t.settings.shareContext} hint={t.settings.shareContextHint}>
+            <Toggle checked={settings.shareContext !== false} onChange={(on) => save({ shareContext: on })} label={t.settings.shareContext} />
+          </Row>
         </>
       )}
       <ErrorLine error={error} />

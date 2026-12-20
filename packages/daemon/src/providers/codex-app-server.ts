@@ -4,7 +4,7 @@ import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { truncate } from "./cli-provider.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
-import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /*
  * Codex via `codex app-server`: JSON-RPC 2.0 over stdio, like ACP but with Codex's vocabulary
@@ -415,8 +415,10 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
 
     if (ctx.signal.aborted) return;
     const isImage = (a: { isImage: boolean }) => a.isImage;
+    // Resume failed or nothing to resume: the new Codex thread gets the earlier conversation.
+    const prompt = withContext(ctx, threadId !== ctx.sessionId, false);
     const input = [
-      { type: "text", text: promptWithAttachments(ctx.prompt, ctx.attachments, isImage), text_elements: [] },
+      { type: "text", text: promptWithAttachments(prompt, ctx.attachments, isImage), text_elements: [] },
       ...ctx.attachments.filter(isImage).map((a) => ({ type: "localImage", path: a.path })),
     ];
     // `effort`: one of the levels the model advertises (null leaves Codex's own setting).

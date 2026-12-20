@@ -178,6 +178,12 @@ export const es: Messages = {
     editHint: "Devolver este mensaje al campo de texto",
     steps: (n) => `${n} pasos`,
     stepsFailed: (n) => (n === 1 ? "1 fallido" : `${n} fallidos`),
+    contextFrom: (agents) => `Contexto de ${agents}`,
+    contextShared: "Contexto compartido",
+    contextDetail: (messages, tokens, omitted) =>
+      `${messages} mensajes, unos ${tokens} tokens${omitted ? `, ${omitted} omitidos` : ""}`,
+    contextOff: "Iniciado sin contexto",
+    contextOffHint: "Compartir está desactivado en Ajustes",
   },
   models: {
     manage: "Gestionar agentes",
@@ -494,6 +500,8 @@ export const es: Messages = {
     defaultMode: "Modo por defecto",
     defaultEffort: "Esfuerzo por defecto",
     defaultEffortHint: "Nivel más cercano según el modelo",
+    shareContext: "Compartir contexto al cambiar",
+    shareContextHint: "Un agente nuevo recibe la conversación",
     noProject: "Carpeta de chats",
     folder: "Carpeta de chats",
     home: "Carpeta personal",

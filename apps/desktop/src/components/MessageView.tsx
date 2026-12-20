@@ -488,6 +488,21 @@ function ToolGroup({ parts, cwd }: { parts: ToolPart[]; cwd?: string }) {
   );
 }
 
+/** Thin divider: this agent got the earlier conversation (or started without it). Details on hover. */
+function ContextNotice({ part }: { part: Extract<MessagePart, { kind: "context" }> }) {
+  const t = useT();
+  const label = !part.shared ? t.message.contextOff : part.agents.length ? t.message.contextFrom(part.agents.join(", ")) : t.message.contextShared;
+  const tokens = part.tokens >= 1000 ? `${Math.round(part.tokens / 1000)}k` : String(part.tokens);
+  const detail = part.shared ? t.message.contextDetail(part.messages, tokens, part.omitted) : t.message.contextOffHint;
+  return (
+    <div className="flex items-center gap-3 text-xs text-ink-mute" title={detail} role="note" aria-label={`${label}. ${detail}`} data-find-skip>
+      <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+      <span aria-hidden>{label}</span>
+      <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+    </div>
+  );
+}
+
 function AssistantMessage({ message, providerLabel, cwd }: { message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const streaming = message.state === "streaming";
@@ -506,6 +521,8 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
             return <Markdown key={i} text={part.text} caret={streaming && i === lastTextIndex && lastIsText} />;
           case "approval":
             return <ApprovalCard key={part.requestId} part={part} threadId={message.threadId} cwd={cwd} />;
+          case "context":
+            return <ContextNotice key={i} part={part} />;
           case "reasoning":
             return (
               <details key={i} className="group text-sm text-ink-mute">

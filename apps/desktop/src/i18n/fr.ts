@@ -178,6 +178,12 @@ export const fr: Messages = {
     editHint: "Remettre ce message dans la zone de saisie",
     steps: (n) => `${n} étapes`,
     stepsFailed: (n) => (n === 1 ? "1 échec" : `${n} échecs`),
+    contextFrom: (agents) => `Contexte de ${agents}`,
+    contextShared: "Contexte partagé",
+    contextDetail: (messages, tokens, omitted) =>
+      `${messages} messages, environ ${tokens} tokens${omitted ? `, ${omitted} laissés de côté` : ""}`,
+    contextOff: "Démarré sans contexte",
+    contextOffHint: "Le partage est désactivé dans les réglages",
   },
   models: {
     manage: "Gérer les agents",
@@ -494,6 +500,8 @@ export const fr: Messages = {
     defaultMode: "Mode par défaut",
     defaultEffort: "Effort par défaut",
     defaultEffortHint: "Niveau le plus proche selon le modèle",
+    shareContext: "Partager le contexte",
+    shareContextHint: "Un nouvel agent reçoit la conversation",
     noProject: "Dossier des discussions",
     folder: "Dossier des discussions",
     home: "Dossier personnel",

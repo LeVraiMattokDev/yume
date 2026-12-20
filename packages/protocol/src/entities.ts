@@ -58,8 +58,20 @@ export interface Thread {
   archivedAt: number | null;
   /** CLI-side session id (Claude Code session, Codex thread...) used to resume the conversation. */
   providerSessionId: string | null;
+  /**
+   * Every agent session this thread opened, by provider: switching back to an agent resumes its own
+   * session, and it only receives the messages after `seenMessageId`. Null until a first session opens.
+   */
+  sessions: { [providerId: string]: AgentSession } | null;
   createdAt: number;
   updatedAt: number;
+}
+
+/** One agent's session in a thread. */
+export interface AgentSession {
+  sessionId: string;
+  /** Last message of the thread this session has seen; null: none yet (session opened this turn). */
+  seenMessageId: string | null;
 }
 
 export type MessageRole = "user" | "assistant" | "system";
@@ -90,6 +102,19 @@ export type MessagePart =
       size: number;
       /** File path on the daemon side (passed to the agent). */
       path: string;
+    }
+  | {
+      /** Earlier messages of the thread given to an agent that had not seen them (agent switch). */
+      kind: "context";
+      /** False: sharing is turned off in Settings, the agent started without the conversation. */
+      shared: boolean;
+      /** Agents whose replies were shared ("Claude Code"). */
+      agents: string[];
+      /** Messages shared, and messages left out to fit the budget (all of them are in `file`). */
+      messages: number;
+      omitted: number;
+      /** Rough size of what was sent, in tokens. */
+      tokens: number;
     }
   | {
       kind: "approval";
@@ -250,6 +275,8 @@ export interface Settings {
   defaultEffort: string | null;
   /** Working folder of threads without a project; null: the home folder. */
   scratchDir: string | null;
+  /** Give the earlier conversation to an agent that joins a thread (agent switch). */
+  shareContext: boolean;
 }
 
 /* ------------------------------------------------------------------ */

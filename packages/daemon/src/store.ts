@@ -109,6 +109,7 @@ export class Store {
       parentThreadId: input.parentThreadId,
       archivedAt: null,
       providerSessionId: null,
+      sessions: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -138,7 +139,8 @@ export class Store {
   /* Messages */
 
   listMessages(threadId: string): Message[] {
-    return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt)).all();
+    // rowid breaks ties: two messages written in the same millisecond keep their order.
+    return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt), sql`rowid`).all();
   }
 
   insertMessage(input: {
@@ -166,6 +168,16 @@ export class Store {
 
   appendEvent(threadId: string, turnId: string | null, type: string, payload: unknown) {
     this.db.insert(events).values({ threadId, turnId, type, payload, createdAt: Date.now() }).run();
+  }
+
+  /** One type of event in a thread, oldest first ("turn.started" tells which agent ran each turn). */
+  listEventsOfType(threadId: string, type: string) {
+    return this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.threadId, threadId), eq(events.type, type)))
+      .orderBy(asc(events.seq))
+      .all();
   }
 
   listEvents(threadId: string, turnId?: string) {

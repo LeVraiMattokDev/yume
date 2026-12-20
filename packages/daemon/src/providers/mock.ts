@@ -1,6 +1,6 @@
 import type { ProviderAvailability } from "@yume/protocol";
 import { unifiedDiff } from "./tools.ts";
-import type { ProviderAdapter, TurnContext } from "./types.ts";
+import { withContext, type ProviderAdapter, type TurnContext } from "./types.ts";
 
 /**
  * "Dream" demo provider: simulates an agent that reads, runs a command, proposes an edit
@@ -42,6 +42,7 @@ export class MockProvider implements ProviderAdapter {
 
     try {
       ctx.emit({ type: "session", sessionId: ctx.sessionId ?? `dream-${ctx.threadId}` });
+      withContext(ctx, !ctx.sessionId, false);
       await wait(250);
       ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
       await wait(200);
