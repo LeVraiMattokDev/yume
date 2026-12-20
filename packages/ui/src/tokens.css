@@ -73,6 +73,8 @@
    */
   --radius-icon: 0.375rem;
   --radius-chip: 0.5rem;
+  /* Rows inside a rounded-bubble popover with p-1.5 padding: bubble minus padding, so corners nest. */
+  --radius-item: 0.875rem;
   --radius-control: 0.875rem;
   --radius-bubble: 1.25rem;
   --radius-panel: 1.75rem;

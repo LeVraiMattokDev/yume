@@ -79,3 +79,17 @@ export function highlight(path: string, text: string): string | null {
     return null;
   }
 }
+
+/**
+ * Colored HTML for a fenced code block of a chat message, from its info string ("ts", "python",
+ * "sh"), or null when the language is unknown or the block too long. Escaped by highlight.js.
+ */
+export function highlightCode(language: string | undefined, text: string): string | null {
+  const name = language?.trim().toLowerCase();
+  if (!name || name === "text" || name === "plaintext" || text.length > MAX_HIGHLIGHT_CHARS || !hljs.getLanguage(name)) return null;
+  try {
+    return hljs.highlight(text, { language: name, ignoreIllegals: true }).value;
+  } catch {
+    return null;
+  }
+}

@@ -22,8 +22,8 @@ export function relativeTime(ts: number, now = Date.now()): string {
 
 export function formatTokens(n?: number): string | null {
   if (n == null) return null;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)} M`;
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)} k` : String(n);
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n);
 }
 
 /** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. */

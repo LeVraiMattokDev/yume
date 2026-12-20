@@ -82,12 +82,17 @@ export function Popover({
       const origin = `${Math.round(x)}px ${up ? "100%" : "0"}`;
       setPos(up ? { left, bottom: vh - a.top + gap, maxHeight: above, origin } : { left, top: a.bottom + gap, maxHeight: below, origin });
     };
+    // Its own lists scroll inside it: only a scroll of the page around the anchor moves it.
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && panel.current?.contains(e.target)) return;
+      place();
+    };
     place();
     window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [open, anchor, width, prefer, align]);
 

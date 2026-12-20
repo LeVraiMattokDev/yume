@@ -38,6 +38,8 @@ export type MenuKeyAction =
   | { kind: "run"; index: number }
   /** Swallowed: the open menu owns the keyboard, nothing reaches the field behind it. */
   | { kind: "swallow" }
+  /** Tab inside a confirmation: the focus goes round its buttons, it never leaves the open menu. */
+  | { kind: "cycle"; back: boolean }
   | { kind: "pass" };
 
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Fn"]);
@@ -48,7 +50,7 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsL
  */
 export function menuKeyAction(e: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean }, state: MenuKeyState): MenuKeyAction {
   if (e.key === "Escape") return { kind: "close", refocus: true, consume: true };
-  if (state.asking) return { kind: "pass" };
+  if (state.asking) return e.key === "Tab" ? { kind: "cycle", back: Boolean(e.shiftKey) } : { kind: "pass" };
   // Modifiers alone, function keys, the Menu key: nothing typed into the field (Shift F10 opens a menu again).
   if (MODIFIERS.has(e.key) || /^F\d{1,2}$/.test(e.key) || e.key === "ContextMenu") return { kind: "pass" };
   const { enabled, active } = state;
@@ -77,3 +79,20 @@ export function menuKeyAction(e: { key: string; ctrlKey?: boolean; metaKey?: boo
       return { kind: "swallow" };
   }
 }
+
+/** Time after arming a two step entry during which clicks are ignored: a double click never confirms. */
+export const ARM_GUARD_MS = 400;
+
+export type Armed = { id: string; at: number } | null;
+
+/**
+ * A click on an entry that asks for confirmation. The first click arms it; a click on the armed entry
+ * runs it, unless it comes within `guard` ms of arming (the second half of a double click).
+ */
+export function confirmStep(armed: Armed, id: string, now: number, guard = ARM_GUARD_MS): "arm" | "ignore" | "run" {
+  if (!armed || armed.id !== id) return "arm";
+  return now - armed.at < guard ? "ignore" : "run";
+}
+
+/** Whether a click on a confirmation shown at `shownAt` counts (not the tail of the click that showed it). */
+export const clickCounts = (shownAt: number, now: number, guard = ARM_GUARD_MS) => now - shownAt >= guard;

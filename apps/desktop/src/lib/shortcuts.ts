@@ -1,0 +1,108 @@
+/**
+ * Every keyboard shortcut of the app, in one list: the "?" overlay and the Settings page render it,
+ * so a new shortcut only needs a line here (and its label in `t.shortcuts.items`).
+ * Combos use the `kbd()` format: "Mod+Shift+G", where Mod is Ctrl (Cmd on macOS).
+ */
+export type ShortcutGroup = "general" | "threads" | "composer" | "tools";
+
+export type ShortcutId =
+  | "newThread"
+  | "search"
+  | "focusComposer"
+  | "shortcuts"
+  | "threadN"
+  | "prevThread"
+  | "nextThread"
+  | "stop"
+  | "send"
+  | "newline"
+  | "steer"
+  | "files"
+  | "browser"
+  | "changes"
+  | "terminal"
+  | "find"
+  | "rename";
+
+export interface Shortcut {
+  id: ShortcutId;
+  group: ShortcutGroup;
+  /** Alternatives, each one a combo for `kbd()`. */
+  keys: string[];
+}
+
+export const SHORTCUTS: readonly Shortcut[] = [
+  { id: "newThread", group: "general", keys: ["Mod+N"] },
+  { id: "search", group: "general", keys: ["Mod+K"] },
+  { id: "focusComposer", group: "general", keys: ["Mod+L"] },
+  { id: "shortcuts", group: "general", keys: ["Mod+/", "?"] },
+  { id: "threadN", group: "threads", keys: ["Mod+1…9"] },
+  { id: "prevThread", group: "threads", keys: ["Alt+Up"] },
+  { id: "nextThread", group: "threads", keys: ["Alt+Down"] },
+  { id: "stop", group: "threads", keys: ["Esc"] },
+  { id: "find", group: "threads", keys: ["Mod+F"] },
+  { id: "rename", group: "threads", keys: ["F2"] },
+  { id: "send", group: "composer", keys: ["Enter"] },
+  { id: "newline", group: "composer", keys: ["Shift+Enter"] },
+  { id: "steer", group: "composer", keys: ["Mod+Enter"] },
+  { id: "files", group: "tools", keys: ["Mod+Shift+E"] },
+  { id: "browser", group: "tools", keys: ["Mod+Shift+B"] },
+  { id: "changes", group: "tools", keys: ["Mod+Shift+G"] },
+  { id: "terminal", group: "tools", keys: ["Ctrl+`"] },
+];
+
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["general", "threads", "composer", "tools"];
+
+/** Shortcuts grouped for display, in list order. */
+export function groupedShortcuts(list: readonly Shortcut[] = SHORTCUTS): { group: ShortcutGroup; items: Shortcut[] }[] {
+  return SHORTCUT_GROUPS.map((group) => ({ group, items: list.filter((s) => s.group === group) })).filter((g) => g.items.length > 0);
+}
+
+/** Window event the composer listens to (Mod+L): it focuses its message box. */
+export const FOCUS_COMPOSER_EVENT = "yume:focus-composer";
+
+type FocusLike = { tagName: string; isContentEditable?: boolean; closest?: (selector: string) => unknown } | null;
+
+/** A field where letters and Escape belong to the user's typing (input, textarea, editable). */
+export function isTypingTarget(el: FocusLike): boolean {
+  if (!el) return false;
+  const tag = el.tagName.toUpperCase();
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el.isContentEditable);
+}
+
+/**
+ * Whether Escape may stop the running agent: only with the focus on nothing in particular (the
+ * page itself) or in the message box. Every other field keeps Escape for itself (search, rename,
+ * address bar), and so does the terminal (its xterm textarea).
+ */
+export function escapeStopsAgent(el: FocusLike, body: unknown): boolean {
+  if (!el || el === body || el.tagName.toUpperCase() === "BODY") return true;
+  if (el.tagName.toUpperCase() !== "TEXTAREA") return false;
+  return !el.closest?.(".xterm") && !el.closest?.('[role="dialog"]');
+}
+
+interface ThreadLike {
+  id: string;
+  projectId: string;
+  archivedAt?: number | null;
+}
+
+/**
+ * Threads that Mod+1..9 and Alt+Up/Down move through: the open ones of the current project
+ * (the active thread's, else the selected project), in sidebar order.
+ */
+export function threadCycle<T extends ThreadLike>(threads: readonly T[], activeThreadId: string | null, projectId: string | null): T[] {
+  const active = threads.find((t) => t.id === activeThreadId);
+  const project = active?.projectId ?? projectId;
+  if (!project) return [];
+  return threads.filter((t) => t.projectId === project && (!t.archivedAt || t.id === activeThreadId));
+}
+
+/** Thread to open for a step (-1 up, +1 down, wraps around) or a 1 based position (Mod+1..9). */
+export function pickThread<T extends { id: string }>(list: readonly T[], activeThreadId: string | null, move: { step: 1 | -1 } | { index: number }): T | null {
+  if (list.length === 0) return null;
+  if ("index" in move) return list[move.index - 1] ?? null;
+  const i = list.findIndex((t) => t.id === activeThreadId);
+  if (i < 0) return move.step > 0 ? list[0]! : list[list.length - 1]!;
+  return list[(i + move.step + list.length) % list.length]!;
+}
