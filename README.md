@@ -158,6 +158,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `pnpm -r test` | Daemon tests (parsers for the five agents, full WebSocket turn, approvals, worktrees, terminal, MCP server, project removal that leaves the disk alone and refuses work started meanwhile) and desktop tests (What's new, versions in sync, notes in every language, right-click menu keys and cut, bot URL and token mask, folder picker) |
 | `pnpm -r typecheck` | TypeScript check for all packages |
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
+| `pnpm --filter @yume/web dev` | The website (`apps/web`), built to `apps/web/dist`: see [its README](apps/web/README.md) |
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
 | `pnpm check:ui` | Browser checks in four languages: the composer stays on one line from 320 px, pickers work from the keyboard (demo daemon and Vite running) |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
