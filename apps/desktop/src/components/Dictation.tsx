@@ -13,6 +13,7 @@ import {
   type DictationModel,
   type ModelInfo,
 } from "../lib/dictation.ts";
+import { useLingering } from "../lib/presence.ts";
 import { Segmented } from "./Segmented.tsx";
 import { IconMic, IconStop } from "./icons.tsx";
 
@@ -53,6 +54,7 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
   // A recording never outlives the composer.
   useEffect(() => () => void recorder.current?.cancel(), []);
 
+  const { value: dialog, closing } = useLingering(phase.kind === "offer" || phase.kind === "downloading" ? phase : null);
   if (!dictationAvailable()) return null;
 
   const listen = async () => {
@@ -117,22 +119,26 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
           listening ? "bg-ember/12 text-ember" : "text-ink-mute hover:bg-cloud-line hover:text-ink",
         )}
       >
-        {listening && (
-          // The ring breathes with the voice.
-          <span aria-hidden className="absolute inset-0 rounded-chip ring-2 ring-ember/40 transition-transform" style={{ transform: `scale(${1 + level * 0.25})` }} />
-        )}
-        {listening ? <IconStop width={14} height={14} /> : <IconMic width={18} height={18} className={cx(phase.kind === "writing" && "animate-pulse")} />}
+        <span
+          aria-hidden
+          className="yume-meter absolute inset-0 rounded-chip ring-2 ring-ember/40"
+          style={{ opacity: listening ? 1 : 0, transform: `scale(${listening ? 1 + level * 0.25 : 0.8})` }}
+        />
+        <span className="yume-swap grid place-items-center" aria-hidden>
+          <span data-hidden={!listening || undefined}><IconStop width={14} height={14} /></span>
+          <span data-hidden={listening || undefined}><IconMic width={18} height={18} className={cx(phase.kind === "writing" && "animate-pulse")} /></span>
+        </span>
       </button>
       {(listening || phase.kind === "writing") && (
-        <span className="ml-1 text-xs whitespace-nowrap text-ink-mute tabular-nums" aria-live="polite">
+        <span key={phase.kind} className="yume-unfold ml-1 text-xs whitespace-nowrap text-ink-mute tabular-nums" aria-live="polite">
           {listening ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : t.dictation.writing}
         </span>
       )}
-      {(phase.kind === "offer" || phase.kind === "downloading") && (
-        <div role="dialog" aria-label={t.dictation.label} className="yume-enter absolute bottom-full left-0 z-20 mb-2 w-72 rounded-control bg-cloud-warm p-3 text-xs text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade">
-          {phase.kind === "offer" ? (
+      {dialog && (
+        <div role="dialog" inert={closing} data-closing={closing || undefined} aria-label={t.dictation.label} className="yume-pop origin-bottom-left absolute bottom-full left-0 z-20 mb-2 w-72 rounded-control bg-cloud-warm p-3 text-xs text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade">
+          {dialog.kind === "offer" ? (
             <>
-              <p className="text-ink-soft">{t.dictation.needModel(phase.megabytes)}</p>
+              <p className="text-ink-soft">{t.dictation.needModel(dialog.megabytes)}</p>
               <div className="mt-2.5 flex justify-end gap-1.5">
                 <button type="button" onClick={() => setPhase({ kind: "idle" })} className="h-7 rounded-chip px-2.5 font-medium text-ink-soft hover:bg-cloud-line">
                   {t.common.cancel}
@@ -144,9 +150,9 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
             </>
           ) : (
             <>
-              <p className="text-ink-soft">{t.dictation.downloading(Math.round(phase.fraction * 100))}</p>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-cloud-line" role="progressbar" aria-valuenow={Math.round(phase.fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
-                <div className="h-full rounded-full bg-sky transition-[width]" style={{ width: `${phase.fraction * 100}%` }} />
+              <p className="text-ink-soft">{t.dictation.downloading(Math.round(dialog.fraction * 100))}</p>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-cloud-line" role="progressbar" aria-valuenow={Math.round(dialog.fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-sky yume-progress" style={{ transform: `scaleX(${dialog.fraction})` }} />
               </div>
             </>
           )}

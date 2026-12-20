@@ -640,7 +640,7 @@ export const en = {
     ok: "Got it",
     notes: {
       "0.4.0": {
-        added: ["Agents pick up the conversation when a thread switches agent", "Rewind to any message, files included in worktrees", "AppShot: Left Shift + Right Shift sends a screenshot to the composer", "Dictation with Whisper, on your computer"],
+        added: ["Agents pick up the conversation when a thread switches agent", "Rewind to any message, files included in worktrees", "AppShot: Left Shift + Right Shift sends a screenshot to the composer", "Dictation with Whisper, on your computer", "Fluid new animations across the app"],
         fixed: ["Messages written in the same instant keep their order"],
       },
       "0.3.0": {

@@ -8,6 +8,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { highlightCode } from "../lib/highlight.ts";
 import { kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
+import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
 import { respondApproval, rewindThread, threadCheckpoints } from "../state/store.ts";
@@ -77,7 +78,7 @@ const ARM_GUARD_MS = 400;
  * Inline confirm under a user message: rewinding removes it and what follows, and puts its text
  * back in the composer. In a worktree thread the files can come back too (opt in).
  */
-function RewindStrip({ message, options, onClose }: { message: Message; options: RewindOptions; onClose: () => void }) {
+function RewindStrip({ message, options, closing, onClose }: { closing: boolean; message: Message; options: RewindOptions; onClose: () => void }) {
   const t = useT();
   const [canRestore, setCanRestore] = useState(false);
   const [restore, setRestore] = useState(false);
@@ -87,6 +88,8 @@ function RewindStrip({ message, options, onClose }: { message: Message; options:
   const cancel = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (closing) return;
+    armedAt.current = performance.now();
     cancel.current?.focus();
     if (!options.worktree || !message.turnId) return;
     let live = true;
@@ -97,7 +100,7 @@ function RewindStrip({ message, options, onClose }: { message: Message; options:
     return () => {
       live = false;
     };
-  }, [message.threadId, message.turnId, options.worktree]);
+  }, [closing, message.threadId, message.turnId, options.worktree]);
 
   const confirm = async () => {
     if (performance.now() - armedAt.current < ARM_GUARD_MS) return;
@@ -124,7 +127,9 @@ function RewindStrip({ message, options, onClose }: { message: Message; options:
           onClose();
         }
       }}
-      className="yume-enter ml-auto flex max-w-[min(82%,620px)] flex-wrap items-center gap-x-2 gap-y-1.5 rounded-control bg-glow/12 px-3 py-2 text-xs text-ink"
+      data-closing={closing || undefined}
+      inert={closing}
+      className="yume-pop origin-top-right [--pop-shift:-4px] ml-auto flex max-w-[min(82%,620px)] flex-wrap items-center gap-x-2 gap-y-1.5 rounded-control bg-glow/12 px-3 py-2 text-xs text-ink"
       data-find-skip
     >
       <span className="min-w-0 flex-1 basis-48">{error ?? question}</span>
@@ -148,11 +153,12 @@ function RewindStrip({ message, options, onClose }: { message: Message; options:
 function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOptions }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
+  const { mounted, closing } = usePresence(confirming);
   const text = message.parts.map((p) => (p.kind === "text" ? p.text : "")).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
   return (
     <div className="space-y-2">
-      <div className="yume-enter group/msg flex items-end justify-end gap-1">
+      <div className="group/msg flex items-end justify-end gap-1">
         {rewind && text.trim() && !confirming && (
           <button
             type="button"
@@ -179,7 +185,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
           )}
         </div>
       </div>
-      {confirming && rewind && <RewindStrip message={message} options={rewind} onClose={() => setConfirming(false)} />}
+      {mounted && rewind && <RewindStrip closing={closing} message={message} options={rewind} onClose={() => setConfirming(false)} />}
     </div>
   );
 }
@@ -278,6 +284,8 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   // A failed call opens by itself: its output says what went wrong.
   const failed = part.status === "error" && hasBody;
   const [open, setOpen] = useState(failed);
+  const [unfold, setUnfold] = useState(!failed);
+  const [wasRunning] = useState(part.status === "running");
   useEffect(() => {
     if (failed) setOpen(true);
   }, [failed]);
@@ -287,6 +295,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
       <span
         className={cx(
           "grid size-6 shrink-0 place-items-center rounded-chip",
+          wasRunning && part.status !== "running" && "yume-result",
           part.status === "error" ? "bg-ember/12 text-ember" : part.status === "running" ? "bg-glow/25 text-ink" : "bg-cloud-line text-ink-soft",
         )}
       >
@@ -309,14 +318,17 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
     <div className={cx("rounded-control transition-colors", open && "bg-cloud-line/45 pb-2")}>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setUnfold(true);
+          setOpen((v) => !v);
+        }}
         aria-expanded={open}
         className="flex w-full items-center gap-2.5 rounded-control px-1 py-1 text-left text-sm hover:bg-cloud-line/60"
       >
         {row}
       </button>
       {open && (
-        <div className="yume-unfold mt-1 space-y-2 px-2">
+        <div className={cx("mt-1 space-y-2 px-2", unfold && "yume-unfold")}>
           {category === "command" && (
             <pre className="yume-scroll max-h-80 overflow-auto rounded-icon bg-night px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-night-ink shadow-[var(--shadow-ink-sm)]">
               {command && (
@@ -367,7 +379,7 @@ function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
 }
 
 /** Approval card: the agent waits for an answer before acting. */
-function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: string; cwd?: string }) {
+function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; part: ApprovalPart; threadId: string; cwd?: string }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const card = useRef<HTMLDivElement>(null);
@@ -376,6 +388,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
   const file = str(part.input, "file_path", "path", "notebook_path");
   const content = str(part.input, "content", "new_string");
   const pending = part.status === "pending";
+  const [wasPending] = useState(pending);
   const hasDetails = Boolean(command || diff || content);
 
   const decide = async (decision: "allow" | "deny", remember = false) => {
@@ -440,7 +453,8 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
       tabIndex={pending ? -1 : undefined}
       data-approval-pending={pending ? "" : undefined}
       className={cx(
-        "yume-enter overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
+        "overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
+        entering && "yume-unfold",
         pending ? "shadow-[var(--shadow-ink)] ring-glow/70 focus-visible:ring-2 focus-visible:ring-glow" : "ring-cloud-shade",
       )}
       role={pending ? "alertdialog" : undefined}
@@ -456,6 +470,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
         {!pending && (
           <span
             className={cx(
+              wasPending && "yume-result",
               "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium",
               part.status === "allowed" ? "bg-leaf/12 text-leaf" : part.status === "denied" ? "bg-ember/10 text-ember" : "bg-cloud-line text-ink-mute",
             )}
@@ -567,13 +582,13 @@ function ToolGroup({ parts, cwd }: { parts: ToolPart[]; cwd?: string }) {
 }
 
 /** Thin divider: this agent got the earlier conversation (or started without it). Details on hover. */
-function ContextNotice({ part }: { part: Extract<MessagePart, { kind: "context" }> }) {
+function ContextNotice({ part, entering }: { entering: boolean; part: Extract<MessagePart, { kind: "context" }> }) {
   const t = useT();
   const label = !part.shared ? t.message.contextOff : part.agents.length ? t.message.contextFrom(part.agents.join(", ")) : t.message.contextShared;
   const tokens = part.tokens >= 1000 ? `${Math.round(part.tokens / 1000)}k` : String(part.tokens);
   const detail = part.shared ? t.message.contextDetail(part.messages, tokens, part.omitted) : t.message.contextOffHint;
   return (
-    <div className="flex items-center gap-3 text-xs text-ink-mute" title={detail} role="note" aria-label={`${label}. ${detail}`} data-find-skip>
+    <div className={cx("flex items-center gap-3 text-xs text-ink-mute", entering && "yume-context")} title={detail} role="note" aria-label={`${label}. ${detail}`} data-find-skip>
       <span className="h-px flex-1 bg-cloud-line" aria-hidden />
       <span aria-hidden>{label}</span>
       <span className="h-px flex-1 bg-cloud-line" aria-hidden />
@@ -581,8 +596,9 @@ function ContextNotice({ part }: { part: Extract<MessagePart, { kind: "context" 
   );
 }
 
-function AssistantMessage({ message, providerLabel, cwd }: { message: Message; providerLabel: string; cwd?: string }) {
+function AssistantMessage({ message, providerLabel, cwd, entering }: { entering: boolean; message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
+  const [initialParts] = useState(entering ? 0 : message.parts.length);
   const streaming = message.state === "streaming";
   const lastTextIndex = message.parts.map((p) => p.kind).lastIndexOf("text");
   const lastIsText = lastTextIndex === message.parts.length - 1;
@@ -590,7 +606,7 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
   const reply = streaming ? "" : messageText(message, "\n\n");
 
   return (
-    <div className="yume-enter group/msg space-y-3">
+    <div className="group/msg space-y-3">
       {groupParts(message.parts).map((group) => {
         if (group.kind === "tools") return <ToolGroup key={group.start} parts={group.parts} cwd={cwd} />;
         const { part, index: i } = group;
@@ -598,9 +614,9 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
           case "text":
             return <Markdown key={i} text={part.text} caret={streaming && i === lastTextIndex && lastIsText} />;
           case "approval":
-            return <ApprovalCard key={part.requestId} part={part} threadId={message.threadId} cwd={cwd} />;
+            return <ApprovalCard entering={i >= initialParts} key={part.requestId} part={part} threadId={message.threadId} cwd={cwd} />;
           case "context":
-            return <ContextNotice key={i} part={part} />;
+            return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
           case "reasoning":
             return (
               <details key={i} className="group text-sm text-ink-mute">
@@ -637,12 +653,16 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
 
 export const MessageView = memo(function MessageView({
   message,
+  entering = false,
+  removed = false,
   providerLabel,
   cwd,
   rewindAfter,
   worktree,
 }: {
   message: Message;
+  entering?: boolean;
+  removed?: boolean;
   providerLabel: string;
   cwd?: string;
   /** User message the thread can rewind to ("Edit"): how many messages follow it. Absent while a turn runs or once settled. */
@@ -650,9 +670,13 @@ export const MessageView = memo(function MessageView({
   /** Worktree thread: a rewind can restore the files too. */
   worktree?: boolean;
 }) {
-  return message.role === "user" ? (
-    <UserMessage message={message} rewind={rewindAfter === undefined ? undefined : { after: rewindAfter, worktree: Boolean(worktree) }} />
-  ) : (
-    <AssistantMessage message={message} providerLabel={providerLabel} cwd={cwd} />
+  return (
+    <div inert={removed} data-find-skip={removed || undefined} className={removed ? "yume-removed" : entering ? "yume-enter" : undefined}>
+      {message.role === "user" ? (
+        <UserMessage message={message} rewind={rewindAfter === undefined ? undefined : { after: rewindAfter, worktree: Boolean(worktree) }} />
+      ) : (
+        <AssistantMessage entering={entering} message={message} providerLabel={providerLabel} cwd={cwd} />
+      )}
+    </div>
   );
 });

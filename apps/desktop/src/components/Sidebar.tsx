@@ -113,9 +113,30 @@ function useWaitingApprovals(): Set<string> {
 }
 
 /** Sidebar painted directly on the sky: white text, no card. */
+/**
+ * Threads that appear after the list loaded (created here, by an agent or on another device): their
+ * row rises in once. The first load, and a reload after switching daemons, stays still.
+ */
+const arrivals = { primed: false, seen: new Map<string, number>() };
+const ARRIVAL_MS = 400;
+
+function noteArrivals(threads: Thread[]) {
+  if (!threads.length) {
+    arrivals.primed = false;
+    arrivals.seen.clear();
+    return;
+  }
+  const now = performance.now();
+  for (const t of threads) if (!arrivals.seen.has(t.id)) arrivals.seen.set(t.id, arrivals.primed ? now : 0);
+  arrivals.primed = true;
+}
+
+const arrived = (id: string) => performance.now() - (arrivals.seen.get(id) || -Infinity) < ARRIVAL_MS;
+
 export function Sidebar() {
   const projects = useApp((s) => s.projects);
   const threads = useApp((s) => s.threads);
+  noteArrivals(threads);
   const activeThreadId = useApp((s) => s.activeThreadId);
   const showArchived = useApp((s) => s.showArchived);
   const pinnedIds = useApp((s) => s.pinnedThreads);
@@ -473,7 +494,7 @@ function ProjectRow({
             </li>
           )}
           {treeOf(list).map(({ thread, depth, children }) => (
-            <li key={thread.id} style={depth ? { paddingLeft: Math.min(depth, 3) * 12 } : undefined}>
+            <li key={thread.id} className={cx(arrived(thread.id) && "yume-enter")} style={depth ? { paddingLeft: Math.min(depth, 3) * 12 } : undefined}>
               <ThreadRow
                 thread={thread}
                 active={thread.id === activeThreadId}

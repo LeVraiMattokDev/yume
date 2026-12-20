@@ -637,7 +637,7 @@ export const es: Messages = {
     ok: "Entendido",
     notes: {
       "0.4.0": {
-        added: ["Los agentes retoman la conversación cuando un hilo cambia de agente", "Vuelve a cualquier mensaje, archivos incluidos en los worktrees", "AppShot: Mayús izquierda + Mayús derecha envía una captura al cuadro de texto", "Dictado con Whisper, en tu ordenador"],
+        added: ["Los agentes retoman la conversación cuando un hilo cambia de agente", "Vuelve a cualquier mensaje, archivos incluidos en los worktrees", "AppShot: Mayús izquierda + Mayús derecha envía una captura al cuadro de texto", "Dictado con Whisper, en tu ordenador", "Nuevas animaciones fluidas en toda la app"],
         fixed: ["Los mensajes escritos en el mismo instante mantienen su orden"],
       },
       "0.3.0": {
