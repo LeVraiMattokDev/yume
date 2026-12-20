@@ -636,6 +636,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.4.2": {
+        added: ["El selector de modelo mantiene un tamaño fijo, las listas largas se desplazan dentro"],
+        fixed: [],
+      },
       "0.4.1": {
         added: ["Las imágenes enviadas se muestran como vista previa en el mensaje", "Intro redirige el turno en curso, Ctrl+Intro pone el mensaje en cola", "El razonamiento y las herramientas se pliegan en una línea, y la vista sigue la respuesta"],
         fixed: ["El selector de modelo mantiene un tamaño fijo y se desplaza, y las descripciones ya no se cortan", "El botón Detener se lee bien en el tema Crepúsculo", "El dictado ya no se cierra en la mayoría de procesadores"],
