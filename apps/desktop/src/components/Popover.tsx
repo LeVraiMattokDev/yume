@@ -26,8 +26,8 @@ function focusEl(el: HTMLElement | null | undefined) {
 
 /**
  * Popover rendered in the body (above everything, z-50), placed against its anchor:
- * up or down depending on available room, height capped to the free space,
- * never outside the window. Closes on outside click and Escape.
+ * up or down depending on available room, as tall as its content but capped to the free space
+ * (and to `maxHeight`), never outside the window. Closes on outside click and Escape.
  *
  * Keyboard: on open the focus moves in (to the chosen entry of the first list, else the panel),
  * arrows move within a list (left and right between lists), Tab stays inside and counts each
@@ -43,6 +43,8 @@ export function Popover({
   align = "start",
   className,
   label,
+  maxHeight,
+  steady = false,
 }: {
   anchor: RefObject<HTMLElement | null>;
   open: boolean;
@@ -53,6 +55,10 @@ export function Popover({
   align?: "start" | "end";
   className?: string;
   label?: string;
+  /** Upper bound on the height, below the free space: longer content scrolls inside. */
+  maxHeight?: number;
+  /** While true the panel never gets shorter (see `floor`); released, it fits its content again. */
+  steady?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number; origin: string } | null>(null);
@@ -96,22 +102,23 @@ export function Popover({
     };
   }, [open, anchor, width, prefer, align]);
 
-  // Never shorter than it has been while open. Placed above its trigger, a panel whose content
-  // shrinks (an agent without models in the picker) would drop its top edge under a still pointer,
-  // hover the row above, grow back, and flicker between the two.
+  // While `steady`, never shorter than it has been. Placed above its trigger, a panel whose content
+  // shrinks under a hovered row (an agent with fewer models in the picker) would drop its top edge
+  // under a still pointer, hover the row above, grow back, and flicker between the two.
   const [floor, setFloor] = useState(0);
+  const hold = open && steady;
   useEffect(() => {
-    if (!open) setFloor(0);
-  }, [open]);
+    if (!hold) setFloor(0);
+  }, [hold]);
   useLayoutEffect(() => {
     const el = panel.current;
-    if (!open || !placed || !el) return;
+    if (!hold || !placed || !el) return;
     const grow = () => setFloor((f) => Math.max(f, el.offsetHeight));
     grow();
     const observer = new ResizeObserver(grow);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [open, placed]);
+  }, [hold, placed]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -206,6 +213,7 @@ export function Popover({
 
   if (!mounted || !pos) return null;
   const up = pos.bottom !== undefined;
+  const height = maxHeight === undefined ? pos.maxHeight : Math.min(maxHeight, pos.maxHeight);
   return createPortal(
     <div
       ref={panel}
@@ -220,8 +228,8 @@ export function Popover({
           top: pos.top,
           bottom: pos.bottom,
           width: Math.min(width, window.innerWidth - 24),
-          maxHeight: pos.maxHeight,
-          minHeight: Math.min(floor, pos.maxHeight) || undefined,
+          maxHeight: height,
+          minHeight: Math.min(floor, height) || undefined,
           transformOrigin: pos.origin,
           "--pop-shift": up ? "6px" : "-6px",
         } as React.CSSProperties
