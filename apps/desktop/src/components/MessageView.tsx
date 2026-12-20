@@ -35,6 +35,9 @@ const remarkPlugins = [remarkGfm];
 type ToolPart = Extract<MessagePart, { kind: "tool" }>;
 type AttachmentPart = Extract<MessagePart, { kind: "attachment" }>;
 type ApprovalPart = Extract<MessagePart, { kind: "approval" }>;
+type ReasoningPart = Extract<MessagePart, { kind: "reasoning" }>;
+/** What the agent does between two pieces of text: thinking and tool calls. */
+type WorkPart = ToolPart | ReasoningPart;
 
 /** Text of a message's text parts, as the clipboard and the composer get it. */
 function messageText(message: Message, separator: string) {
@@ -524,19 +527,81 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
   );
 }
 
-type Group = { kind: "tools"; start: number; parts: ToolPart[] } | { kind: "single"; index: number; part: Exclude<MessagePart, ToolPart> };
+type Group = { kind: "work"; start: number; parts: WorkPart[] } | { kind: "single"; index: number; part: Exclude<MessagePart, WorkPart> };
 
-/** Consecutive tool calls form a single activity block. */
+/** Thinking and tool calls in a row form one work block; text, approvals and notices stand alone. */
 function groupParts(parts: MessagePart[]): Group[] {
   const groups: Group[] = [];
   parts.forEach((part, index) => {
     const last = groups[groups.length - 1];
-    if (part.kind === "tool") {
-      if (last?.kind === "tools") last.parts.push(part);
-      else groups.push({ kind: "tools", start: index, parts: [part] });
+    if (part.kind === "tool" || part.kind === "reasoning") {
+      if (part.kind === "reasoning" && !part.text.trim()) return;
+      if (last?.kind === "work") last.parts.push(part);
+      else groups.push({ kind: "work", start: index, parts: [part] });
     } else groups.push({ kind: "single", index, part });
   });
   return groups;
+}
+
+/**
+ * A work block folded into one line, so the replies stay readable. While it runs, the line shows
+ * the current step; once done, how much was done. Failures stay visible on the line. Opens on click.
+ */
+function WorkGroup({ parts, cwd, live }: { parts: WorkPart[]; cwd?: string; live: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const tools = parts.filter((p): p is ToolPart => p.kind === "tool");
+  const thought = parts.some((p) => p.kind === "reasoning");
+  const failed = tools.filter((p) => p.status === "error").length;
+  const last = parts[parts.length - 1];
+  const done = [thought && t.message.thinking, tools.length > 0 && t.message.steps(tools.length)].filter(Boolean).join(", ");
+  const now = live && last ? (last.kind === "tool" ? last.title : t.message.thinking) : null;
+
+  // Inside: thinking as quiet text, each run of calls as before (long runs still fold).
+  const inner: ReactNode[] = [];
+  for (let i = 0; i < parts.length; ) {
+    const part = parts[i]!;
+    if (part.kind === "reasoning") {
+      inner.push(
+        <p key={i} className="border-l-2 border-cloud-shade pl-3 text-sm whitespace-pre-wrap text-ink-mute">
+          {part.text}
+        </p>,
+      );
+      i++;
+      continue;
+    }
+    const run: ToolPart[] = [];
+    const start = i;
+    while (i < parts.length && parts[i]!.kind === "tool") run.push(parts[i++] as ToolPart);
+    inner.push(<ToolGroup key={start} parts={run} cwd={cwd} />);
+  }
+
+  return (
+    <div className={cx("rounded-control transition-colors", open && "bg-cloud-line/30 pb-2")}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2.5 rounded-control px-1 py-1 text-left text-sm text-ink-soft hover:bg-cloud-line/60 hover:text-ink"
+      >
+        <span className="grid size-6 shrink-0 place-items-center rounded-chip bg-cloud-line">
+          {live ? <StreamingMark label={t.common.running} className="scale-75" /> : <IconTool width={14} height={14} />}
+        </span>
+        <span key={now ?? "done"} className={cx("min-w-0 truncate", live && "yume-tool-in")}>
+          {now ?? done}
+        </span>
+        {live && tools.length > 1 && <span className="shrink-0 text-ink-mute">{t.message.steps(tools.length)}</span>}
+        {failed > 0 && (
+          <span className="flex shrink-0 items-center gap-1 text-ember">
+            <IconAlert width={13} height={13} />
+            {t.message.stepsFailed(failed)}
+          </span>
+        )}
+        <IconChevron width={15} height={15} className={cx("ml-auto shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
+      </button>
+      {open && <div className="yume-unfold mt-1 space-y-2 px-1">{inner}</div>}
+    </div>
+  );
 }
 
 /** Past this many calls in a row, the earlier ones fold into one "12 steps" line. */
@@ -604,11 +669,15 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
   const lastIsText = lastTextIndex === message.parts.length - 1;
   const waiting = message.parts.some((p) => p.kind === "approval" && p.status === "pending");
   const reply = streaming ? "" : messageText(message, "\n\n");
+  const groups = groupParts(message.parts);
+  const lastGroup = groups[groups.length - 1];
+  // The live work line already says the agent is busy.
+  const busyLine = streaming && !lastIsText && !waiting && lastGroup?.kind !== "work";
 
   return (
     <div className="group/msg space-y-3">
-      {groupParts(message.parts).map((group) => {
-        if (group.kind === "tools") return <ToolGroup key={group.start} parts={group.parts} cwd={cwd} />;
+      {groups.map((group) => {
+        if (group.kind === "work") return <WorkGroup key={group.start} parts={group.parts} cwd={cwd} live={streaming && group === lastGroup} />;
         const { part, index: i } = group;
         switch (part.kind) {
           case "text":
@@ -617,21 +686,11 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
             return <ApprovalCard entering={i >= initialParts} key={part.requestId} part={part} threadId={message.threadId} cwd={cwd} />;
           case "context":
             return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
-          case "reasoning":
-            return (
-              <details key={i} className="group text-sm text-ink-mute">
-                <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-ink-soft [&::-webkit-details-marker]:hidden">
-                  {t.message.thinking}
-                  <IconChevron width={14} height={14} className="transition-transform group-open:rotate-180" />
-                </summary>
-                <p className="mt-1 border-l-2 border-cloud-shade pl-3 whitespace-pre-wrap">{part.text}</p>
-              </details>
-            );
           default:
             return null;
         }
       })}
-      {streaming && !lastIsText && !waiting && (
+      {busyLine && (
         <div className="flex items-center gap-2.5 pt-1 text-sm text-ink-mute">
           <StreamingMark label={t.common.running} />
           {t.message.working(providerLabel)}

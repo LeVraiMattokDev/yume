@@ -209,41 +209,48 @@ export function ModelPicker({
           </button>
           </div>
 
-          {shown && (
-            <div ref={modelsPane} onMouseEnter={cancelAim} className="flex min-h-0 flex-col">
-              {shown.availability.state === "ready" ? (
-                <div ref={models} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.modelsOf(shown.label)}>
-                  {shown.models.map((m) => {
-                    const checked = value.providerId === shown.id && (value.model ?? "") === m.id;
-                    return (
-                      <button
-                        key={m.id || "default"}
-                        type="button"
-                        role="option"
-                        aria-selected={checked}
-                        onClick={() => {
-                          onChange({ providerId: shown.id, model: m.id || null });
-                          setOpen(false);
-                        }}
-                        className={cx(
-                          "flex w-full items-center gap-3 rounded-item yume-item px-2.5 py-2 text-left",
-                          checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
-                        )}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{m.label}</span>
-                          {m.hint && <span className={cx("block truncate text-xs", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>}
-                        </span>
-                        {checked && <IconCheck width={16} height={16} />}
-                      </button>
-                    );
-                  })}
+          {/* Every agent's column sits in the same cell, only the shown one visible: the panel opens at
+              the height of the longest, and hovering another agent never moves its edge. */}
+          <div ref={modelsPane} onMouseEnter={cancelAim} className="grid min-h-0 grid-rows-1">
+            {providers.map((p) => {
+              const current = p.id === shown?.id;
+              return (
+                <div key={p.id} inert={!current} aria-hidden={!current || undefined} className={cx("col-start-1 row-start-1 flex min-h-0 flex-col", !current && "invisible")}>
+                  {p.availability.state === "ready" ? (
+                    <div ref={current ? models : undefined} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t.models.modelsOf(p.label)}>
+                      {p.models.map((m) => {
+                        const checked = value.providerId === p.id && (value.model ?? "") === m.id;
+                        return (
+                          <button
+                            key={m.id || "default"}
+                            type="button"
+                            role="option"
+                            aria-selected={checked}
+                            onClick={() => {
+                              onChange({ providerId: p.id, model: m.id || null });
+                              setOpen(false);
+                            }}
+                            className={cx(
+                              "flex w-full items-center gap-3 rounded-item yume-item px-2.5 py-2 text-left",
+                              checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
+                            )}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium">{m.label}</span>
+                              {m.hint && <span className={cx("block truncate text-xs", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>}
+                            </span>
+                            {checked && <IconCheck width={16} height={16} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <InstallHint provider={p} />
+                  )}
                 </div>
-              ) : (
-                <InstallHint provider={shown} />
-              )}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </div>
       </Popover>
     </>

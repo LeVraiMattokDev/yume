@@ -52,6 +52,9 @@ const userText = (m: Message) =>
     .trim();
 
 /** The thread lives on a large sheet of cloud paper floating on the sky. */
+/** How close to the bottom counts as "at the bottom" again, to follow the reply. */
+const FOLLOW_PX = 4;
+
 export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?: boolean }) {
   const t = useT();
   const loaded = useApp((s) => s.messages[thread.id]);
@@ -83,7 +86,8 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
     if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
   }, []);
 
-  // Stick to the bottom while streaming, unless the user scrolls up, clicks or opens a block.
+  // Follow the reply while it grows. Only the user lets go: scrolling up (wheel, keys, scrollbar,
+  // touch), clicking in the text or opening a block. Coming back to the bottom follows again.
   const lastRole = messages[messages.length - 1]?.role;
   useLayoutEffect(() => {
     if (lastRole === "user") stick.current = true;
@@ -96,6 +100,18 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   useEffect(() => {
     stick.current = true;
   }, [thread.id]);
+  // Content also grows on its own (code highlighting, images, a block unfolding): stay at the bottom.
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = content.current;
+    if (!el || !inner) return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      measure();
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [measure]);
 
   const toLatest = () => {
     const el = scroller.current;
@@ -211,9 +227,19 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
         <div
           ref={scroller}
           onScroll={(e) => {
+            // Only ever turns following back on: our own scrolling (and "Latest") never stops it.
             const el = e.currentTarget;
-            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_PX) stick.current = true;
             measure();
+          }}
+          onWheel={(e) => {
+            if (e.deltaY < 0) stick.current = false;
+          }}
+          onTouchMove={() => {
+            stick.current = false;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home") stick.current = false;
           }}
           // Opening a block or selecting text keeps the view where it is; plain buttons (Allow, Copy) do not.
           onPointerDown={(e) => {
