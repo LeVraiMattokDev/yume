@@ -650,7 +650,7 @@ export function Composer({
             aria-busy={(!running && sending) || undefined}
             className={cx(
               "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full",
-              running ? "bg-ink text-white shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
+              running ? "bg-ink text-cloud shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
               (running || canSend) && "hover:-translate-y-px",
             )}
             aria-label={running ? t.composer.stop : t.composer.send}
