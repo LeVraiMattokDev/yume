@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 mod appshot;
+mod dictation;
 
 /// Connection info for the local daemon, written by the daemon to `~/.yume/daemon.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -260,16 +261,25 @@ pub fn run() {
             }
             #[cfg(desktop)]
             appshot::watch(app.handle().clone());
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                dictation::allow_microphone(&window);
+            }
             Ok(())
         })
         .manage(appshot::AppShot::default())
+        .manage(dictation::Dictation::default())
         .invoke_handler(tauri::generate_handler![
             local_daemon_info,
             ensure_local_daemon,
             stop_local_daemon,
             appshot::appshot_set_keys,
             appshot::appshot_take,
-            appshot::appshot_capture
+            appshot::appshot_capture,
+            dictation::dictation_models,
+            dictation::dictation_download,
+            dictation::dictation_remove,
+            dictation::dictation_transcribe
         ])
         .run(tauri::generate_context!())
         .expect("error while starting Yume");

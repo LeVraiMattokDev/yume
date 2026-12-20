@@ -15,6 +15,7 @@ import { openConnect, openMcp, openScreen, showWhatsNew, updateSettings, useApp 
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
+import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -172,6 +173,7 @@ function General() {
       <Row label={t.themes.sky}>
         <SkyChoices />
       </Row>
+      <DictationSetting />
     </Section>
   );
 }
