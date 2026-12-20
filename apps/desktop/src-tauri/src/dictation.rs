@@ -66,6 +66,10 @@ pub fn dictation_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
 /// Downloads a model, with `dictation-progress` events, then checks its SHA-256.
 #[tauri::command]
 pub async fn dictation_download(app: AppHandle, state: State<'_, Dictation>, model: String) -> Result<(), String> {
+    // No point downloading a model this processor cannot run.
+    if !cpu_supported() {
+        return Err(CPU_TOO_OLD.into());
+    }
     let file = file_of(&model)?;
     {
         let mut busy = state.downloading.lock().map_err(|e| e.to_string())?;
@@ -192,8 +196,25 @@ pub async fn dictation_transcribe(app: AppHandle, state: State<'_, Dictation>, r
         .map_err(|e| e.to_string())?
 }
 
+/// Release builds run whisper.cpp with AVX2, FMA and F16C: an older processor would crash on them.
+fn cpu_supported() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") && std::arch::is_x86_feature_detected!("f16c")
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        true
+    }
+}
+
+const CPU_TOO_OLD: &str = "This processor is too old for dictation (it needs AVX2)";
+
 /// The model, loaded once and kept for the next dictations.
 fn context(app: &AppHandle, state: &Dictation, model: &str) -> Result<Arc<WhisperContext>, String> {
+    if !cpu_supported() {
+        return Err(CPU_TOO_OLD.into());
+    }
     let mut loaded = state.loaded.lock().map_err(|e| e.to_string())?;
     if let Some((id, ctx)) = loaded.as_ref() {
         if id == model {
