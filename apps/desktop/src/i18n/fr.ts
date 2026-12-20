@@ -638,7 +638,7 @@ export const fr: Messages = {
     notes: {
       "0.4.1": {
         added: ["Les images envoyées s'affichent en aperçu dans le message", "Entrée réoriente le tour en cours, Ctrl+Entrée met le message en file", "La réflexion et les outils se replient en une ligne, et la vue suit la réponse"],
-        fixed: ["Le sélecteur de modèle ne coupe plus les descriptions et s'ajuste aux modèles de chaque agent", "Le bouton Arrêter est lisible dans le thème Crépuscule", "La dictée ne plante plus sur la plupart des processeurs"],
+        fixed: ["Le sélecteur de modèle garde une taille fixe et défile, et les descriptions ne sont plus coupées", "Le bouton Arrêter est lisible dans le thème Crépuscule", "La dictée ne plante plus sur la plupart des processeurs"],
       },
       "0.4.0": {
         added: ["Les agents reprennent la conversation quand un fil change d'agent", "Revenir à n'importe quel message, fichiers compris dans les worktrees", "AppShot : Maj gauche + Maj droite envoie une capture d'écran dans la zone de saisie", "Dictée avec Whisper, sur ton ordinateur", "De nouvelles animations fluides dans toute l'app"],

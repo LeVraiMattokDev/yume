@@ -641,7 +641,7 @@ export const en = {
     notes: {
       "0.4.1": {
         added: ["Images you send show as a preview in the message", "Enter steers the running turn, Ctrl+Enter queues the message", "Thinking and tool calls fold into one line, and the view follows the reply"],
-        fixed: ["The model picker no longer cuts descriptions and fits each agent's models", "The Stop button is readable in the Dusk theme", "Dictation no longer crashes on most processors"],
+        fixed: ["The model picker keeps one size and scrolls, and descriptions are no longer cut", "The Stop button is readable in the Dusk theme", "Dictation no longer crashes on most processors"],
       },
       "0.4.0": {
         added: ["Agents pick up the conversation when a thread switches agent", "Rewind to any message, files included in worktrees", "AppShot: Left Shift + Right Shift sends a screenshot to the composer", "Dictation with Whisper, on your computer", "Fluid new animations across the app"],

@@ -42,8 +42,8 @@ export function aimsAt(prev: Point, cur: Point, rect: { left: number; top: numbe
 /** How long a hover waits while the pointer aims at the models: it switches once the pointer rests. */
 const AIM_DELAY_MS = 180;
 
-/** Tallest the picker gets: an agent with more models than fit scrolls its column. */
-const MAX_HEIGHT = 460;
+/** The picker always has this height, whatever the agent: a longer list scrolls in its column. */
+const HEIGHT = 420;
 
 /**
  * Agent + model picker in two columns: agents on the left, models (or the install command)
@@ -77,9 +77,6 @@ export function ModelPicker({
   const providers = all.filter((p) => p.enabled !== false || p.id === value.providerId);
   const [open, setOpen] = useState(defaultOpen);
   const [focused, setFocused] = useState<string | null>(null);
-  // While the pointer is over the agents, the panel keeps its height: switching to an agent with
-  // fewer models cannot move the rows under the pointer. It fits the shown models once it leaves.
-  const [steady, setSteady] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const models = useRef<HTMLDivElement>(null);
   const modelsPane = useRef<HTMLDivElement>(null);
@@ -91,9 +88,7 @@ export function ModelPicker({
   };
   useEffect(() => cancelAim, []);
   useEffect(() => {
-    if (open) return;
-    cancelAim();
-    setSteady(false);
+    if (!open) cancelAim();
   }, [open]);
   const handled = useRef(openRequest);
   useEffect(() => {
@@ -160,8 +155,7 @@ export function ModelPicker({
         open={open}
         onClose={() => setOpen(false)}
         width={480}
-        maxHeight={MAX_HEIGHT}
-        steady={steady}
+        height={HEIGHT}
         prefer={prefer}
         label={t.models.picker}
       >
@@ -171,13 +165,11 @@ export function ModelPicker({
             className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5"
             role="listbox"
             aria-label={t.models.agents}
-            onMouseEnter={() => setSteady(true)}
             onMouseMove={(e) => {
               pointer.current = { prev: pointer.current.cur, cur: { x: e.clientX, y: e.clientY } };
             }}
             onMouseLeave={() => {
               pointer.current = { prev: null, cur: null };
-              setSteady(false);
             }}
           >
             {providers.map((p) => {
@@ -228,8 +220,8 @@ export function ModelPicker({
           </button>
           </div>
 
-          {/* Only the shown agent's models: the panel takes their height (up to MAX_HEIGHT, then they
-              scroll). The gutter is kept on both edges so rows stay centered with or without a scrollbar. */}
+          {/* Only the shown agent's models, scrolling inside the fixed height of the panel.
+              The gutter is kept on both edges so rows stay centered with or without a scrollbar. */}
           {shown && (
             <div ref={modelsPane} onMouseEnter={cancelAim} className="flex min-h-0 min-w-0 flex-col">
               {shown.availability.state === "ready" ? (
