@@ -1,0 +1,29 @@
+{
+  "name": "@yume/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Yume's showcase website: a static page built with Vite.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "images": "node scripts/images.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource-variable/noto-serif-jp": "^5.3.2",
+    "@fontsource-variable/onest": "^5.3.2",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^24.10.0",
+    "@yume/ui": "workspace:*",
+    "tailwindcss": "^4.1.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12"
+  }
+}

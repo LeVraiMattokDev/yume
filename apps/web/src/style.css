@@ -1,0 +1,944 @@
+/*
+ * Yume's site: the app's own sky. The painting fills the window behind everything, the way it does
+ * in the app, and everything you read rests on cloud paper. Colors, radii and ink shadows come from
+ * @yume/ui (the five skies switch them through `:root[data-theme]`); this file only lays out the page.
+ */
+@import "tailwindcss";
+@import "@yume/ui/tokens.css";
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/geist-mono";
+
+/* Only the one kanji of the name (夢), cut from Noto Serif JP: a 27 KB file instead of the family. */
+@font-face {
+  font-family: "Noto Serif JP Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("../node_modules/@fontsource-variable/noto-serif-jp/files/noto-serif-jp-102-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+5922;
+}
+
+:root {
+  --font-kanji: "Noto Serif JP Variable", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --gutter: clamp(20px, 4.5vw, 64px);
+  --page: min(1240px, 100% - 2 * var(--gutter));
+  --section-gap: clamp(104px, 13vw, 184px);
+  /* The painting's mean color (until it is decoded) and its zenith, as in apps/desktop/src/lib/themes.ts */
+  --sky-fill: #427fce;
+  --sky-shade: #124eb0;
+  --focus: var(--color-glow);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme="sunrise"] {
+  --sky-fill: #a68aa7;
+  --sky-shade: #50599c;
+}
+:root[data-theme="sunset"] {
+  --sky-fill: #b15f51;
+  --sky-shade: #5a315f;
+}
+:root[data-theme="dusk"] {
+  --sky-fill: #28325e;
+  --sky-shade: #0c1633;
+}
+:root[data-theme="mist"] {
+  --sky-fill: #8899ae;
+  --sky-shade: #415673;
+}
+
+html {
+  background-color: var(--sky-fill);
+  scroll-behavior: smooth;
+  scroll-padding-top: 16px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+.display {
+  font-family: var(--font-display);
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 0;
+  font-optical-sizing: auto;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+/* The brushed shade behind the hero words may reach past the window edge: never a sideways scroll. */
+main {
+  overflow-x: clip;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.kanji {
+  font-family: var(--font-kanji);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--focus);
+  outline-offset: 3px;
+}
+/* On paper the sunlit ring is too pale: focus takes the sky's ink there. */
+:where(.note, .sheet, .pill) * {
+  --focus: var(--color-sky-ink);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-sky) 22%, transparent);
+}
+
+.skip {
+  position: absolute;
+  top: -100px;
+  left: 16px;
+  z-index: 10;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--color-cloud);
+  color: var(--color-ink);
+  font-weight: 500;
+  box-shadow: var(--shadow-ink-sm);
+}
+.skip:focus-visible {
+  top: 16px;
+}
+
+/* The sky: fixed behind the page like the app's window, the painting kept along the bottom. */
+.sky {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100vh;
+  height: 100lvh;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: var(--sky-fill);
+  transition: background-color 700ms var(--ease-drift);
+}
+.sky-base,
+.sky-layer {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: center bottom;
+}
+.sky-base {
+  background-image: url("./assets/skies/day.jpg");
+}
+:root[data-theme="sunrise"] .sky-base {
+  background-image: url("./assets/skies/sunrise.jpg");
+}
+:root[data-theme="sunset"] .sky-base {
+  background-image: url("./assets/skies/sunset.jpg");
+}
+:root[data-theme="dusk"] .sky-base {
+  background-image: url("./assets/skies/dusk.jpg");
+}
+:root[data-theme="mist"] .sky-base {
+  background-image: url("./assets/skies/mist.jpg");
+}
+.sky-layer {
+  animation: sky-in 700ms var(--ease-drift) both;
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Paper and pills follow the sky gently when it changes. */
+.note,
+.sheet,
+.pill,
+.button,
+.chips li,
+.tabs button,
+.sky-choices button {
+  transition:
+    background-color 500ms var(--ease-drift),
+    color 500ms var(--ease-drift),
+    box-shadow 200ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+
+/* Paper pill: readable on every sky, like the app's sidebar controls. */
+.pill {
+  background: var(--color-cloud);
+  color: var(--color-ink);
+  border-radius: 999px;
+  box-shadow: var(--shadow-ink-sm);
+}
+
+/* The logo: the painted moon on its blue disc, as delivered, in every sky. */
+.moon {
+  display: block;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22);
+}
+
+/* Round painted swatch cut from each sky's own painting. */
+.swatch {
+  display: block;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background-size: cover;
+  background-position: 12% bottom;
+  background-repeat: no-repeat;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.35);
+}
+.swatch[data-sky="day"] {
+  background-color: #427fce;
+  background-image: url("./assets/skies/day-swatch.webp");
+}
+.swatch[data-sky="sunrise"] {
+  background-color: #a68aa7;
+  background-image: url("./assets/skies/sunrise-swatch.webp");
+}
+.swatch[data-sky="sunset"] {
+  background-color: #b15f51;
+  background-image: url("./assets/skies/sunset-swatch.webp");
+}
+.swatch[data-sky="dusk"] {
+  background-color: #28325e;
+  background-image: url("./assets/skies/dusk-swatch.webp");
+}
+.swatch[data-sky="mist"] {
+  background-color: #8899ae;
+  background-image: url("./assets/skies/mist-swatch.webp");
+}
+
+/* Header */
+.top {
+  width: var(--page);
+  margin-inline: auto;
+  padding-block: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: #fff;
+  text-decoration: none;
+  border-radius: 999px;
+}
+.brand-name {
+  font-family: var(--font-display);
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 0;
+  font-size: 1.625rem;
+  font-weight: 500;
+  line-height: 1;
+}
+.brand-kanji {
+  font-size: 1rem;
+  color: rgb(255 255 255 / 0.78);
+}
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sky-picker {
+  display: flex;
+  gap: 2px;
+  padding: 5px;
+}
+.sky-picker [role="radio"] {
+  padding: 3px;
+  border-radius: 50%;
+}
+.sky-picker [role="radio"]:hover {
+  box-shadow: 0 0 0 2px var(--color-cloud-shade);
+}
+.sky-picker [role="radio"][aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--color-sky);
+}
+.pill-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.pill-icon:hover {
+  transform: translateY(-1px);
+}
+
+/* Buttons */
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 24px;
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.button:hover {
+  transform: translateY(-1px);
+}
+.button:active {
+  transform: scale(0.98);
+}
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* On the sky, actions are paper, like "New thread" and the footer pills in the app. */
+.button-paper,
+.hero .button-primary {
+  background: var(--color-cloud);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-ink-sm);
+}
+.hero .button-primary {
+  font-weight: 600;
+}
+.hero .button-primary .icon {
+  color: var(--color-sky-ink);
+}
+.button-paper {
+  color: var(--color-ink-soft);
+}
+.button-paper:hover,
+.hero .button-primary:hover {
+  background: var(--color-cloud-warm);
+  color: var(--color-ink);
+}
+/* On paper: the main action is the sky, like "Got it" in the app. */
+.button-primary {
+  background: var(--color-sky);
+  color: #fff;
+  box-shadow: var(--shadow-ink-sm);
+}
+.button-primary:hover {
+  background: var(--color-sky-zenith);
+}
+.button-quiet {
+  color: var(--color-sky-ink);
+  box-shadow: inset 0 0 0 1.5px var(--color-cloud-shade);
+}
+.button-quiet:hover {
+  background: var(--color-cloud-line);
+}
+
+/* Hero */
+.hero {
+  width: var(--page);
+  margin-inline: auto;
+  padding-block: clamp(16px, 5vh, 64px) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7.4fr);
+  gap: clamp(32px, 4.5vw, 72px);
+  align-items: center;
+}
+.hero-copy {
+  position: relative;
+  color: #fff;
+}
+/* The sky's zenith, brushed in behind the words, as the app does under its sidebar. */
+.hero-copy::before {
+  content: "";
+  position: absolute;
+  inset: -24% -24% -20% -32%;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--sky-shade) 72%, transparent),
+    color-mix(in srgb, var(--sky-shade) 60%, transparent) 52%,
+    color-mix(in srgb, var(--sky-shade) 24%, transparent) 80%,
+    transparent
+  );
+  transition: background 700ms var(--ease-drift);
+}
+.hero-title {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.12em;
+  font-size: clamp(4.5rem, 9.4vw, 9rem);
+  font-weight: 450;
+  line-height: 0.92;
+  letter-spacing: -0.035em;
+  text-shadow: 0 3px 0 rgb(9 24 61 / 0.1);
+}
+.hero-title .kanji {
+  margin-top: 0.12em;
+  font-size: 0.36em;
+  font-weight: 400;
+  color: rgb(255 255 255 / 0.82);
+}
+.hero-tagline {
+  margin-top: 0.4em;
+  font-family: var(--font-display);
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 0;
+  font-size: clamp(1.625rem, 2.7vw, 2.375rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.hero-lede {
+  margin-top: 18px;
+  max-width: 36ch;
+  font-size: 1.125rem;
+  line-height: 1.6;
+  text-shadow: 0 1px 2px rgb(9 24 61 / 0.35);
+}
+.hero .cta {
+  margin-top: 30px;
+}
+/* Small print sits on a paper pill: it stays readable wherever the clouds are. */
+.hero-note {
+  margin-top: 16px;
+  display: inline-block;
+  padding: 6px 16px;
+  border-radius: 18px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--color-ink-soft);
+  box-shadow: 0 1px 0 rgb(13 31 71 / 0.06);
+}
+.hero-note a {
+  color: var(--color-sky-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* Screenshots: real app windows, floating on the sky with the ink shadow underneath. */
+.shot {
+  margin: 0;
+  min-width: 0;
+}
+.shot img {
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-control);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.3),
+    var(--shadow-ink-lg);
+}
+.panel-in {
+  animation: panel-in 260ms var(--ease-out) both;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Paper notes: what you read rests on paper. */
+.note {
+  background: var(--color-cloud);
+  color: var(--color-ink);
+  border-radius: var(--radius-panel);
+  padding: clamp(24px, 2.8vw, 40px);
+  box-shadow: var(--shadow-ink);
+}
+.note h2,
+.sheet h2 {
+  margin: 0;
+  font-size: clamp(1.75rem, 2.7vw, 2.5rem);
+  line-height: 1.08;
+}
+.note p {
+  margin-top: 14px;
+  max-width: 44ch;
+  color: var(--color-ink-soft);
+}
+.note a:not(.button) {
+  color: var(--color-sky-ink);
+  text-underline-offset: 3px;
+}
+
+/* Feature: a note pinned on the edge of its window, sides alternating. */
+.feature {
+  width: var(--page);
+  margin: var(--section-gap) auto 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 24px;
+  align-items: center;
+}
+.feature > .note {
+  grid-row: 1;
+  grid-column: 1 / span 5;
+  z-index: 1;
+}
+.feature > .shot {
+  grid-row: 1;
+  grid-column: 5 / -1;
+}
+.feature-flip > .note {
+  grid-column: 8 / -1;
+}
+.feature-flip > .shot {
+  grid-column: 1 / span 8;
+}
+.feature-center {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  row-gap: 28px;
+}
+.feature-center > .note,
+.feature-center > .shot {
+  grid-column: 1;
+}
+.feature-center > .note {
+  max-width: 600px;
+  text-align: center;
+}
+.feature-center > .note p {
+  margin-inline: auto;
+}
+.feature-center > .shot {
+  grid-row: 2;
+  width: min(100%, 900px);
+}
+
+.chips {
+  margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chips li {
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: var(--color-cloud-line);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+/* Segmented tabs, like the app's: the chosen view sits on a raised paper pill. */
+.tabs {
+  margin-top: 22px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  background: var(--color-cloud-line);
+  box-shadow: none;
+}
+.tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  color: var(--color-ink-soft);
+}
+.tabs [role="tab"]:hover {
+  color: var(--color-ink);
+}
+.tabs [role="tab"][aria-selected="true"] {
+  background: var(--color-cloud);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-ink-sm);
+}
+
+/* Five painted skies: the one section that changes the page around it. */
+.skies {
+  width: var(--page);
+  margin: var(--section-gap) auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+.skies > .note {
+  max-width: 620px;
+  text-align: center;
+}
+.skies > .note p {
+  margin-inline: auto;
+}
+.sky-choices {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+}
+.sky-choices [role="radio"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 18px 6px 6px;
+  border-radius: 999px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+.sky-choices .swatch {
+  width: 40px;
+  height: 40px;
+}
+.sky-choices [role="radio"]:hover {
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-cloud-line) 60%, transparent);
+}
+.sky-choices [role="radio"][aria-checked="true"] {
+  background: var(--color-cloud-line);
+  color: var(--color-ink);
+}
+.sky-choices [role="radio"][aria-checked="true"] .swatch {
+  box-shadow:
+    0 0 0 2px var(--color-cloud),
+    0 0 0 4px var(--color-sky);
+}
+.skies-shots {
+  margin-top: 8px;
+  width: min(100%, 1160px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.335fr);
+  gap: 24px;
+  align-items: stretch;
+}
+/* The sidebar pills on every sky: the left column of the capture, at rest. */
+.shot-pills img {
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+}
+
+/* Native and open source */
+.facts {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-cloud-line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.facts dt {
+  font-family: var(--font-display);
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 0;
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.facts abbr {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  text-decoration: none;
+  letter-spacing: 0.02em;
+}
+.facts dd {
+  margin-top: 4px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--color-ink-soft);
+}
+
+/* Also inside: one sheet of paper, a quiet list. */
+.sheet {
+  width: min(var(--page), 1000px);
+  margin: var(--section-gap) auto 0;
+  padding: clamp(28px, 4vw, 56px);
+  border-radius: var(--radius-panel);
+  background: var(--color-cloud);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-ink);
+}
+.more {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 48px;
+}
+.more li {
+  position: relative;
+  padding: 13px 0 13px 22px;
+  border-top: 1px solid var(--color-cloud-line);
+}
+/* Moon dots, the accent of Yume's icon set. */
+.more li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: calc(13px + 0.8em - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-sky-ink);
+}
+
+/* Closing */
+.closing {
+  width: var(--page);
+  margin: var(--section-gap) auto 0;
+  display: flex;
+  justify-content: center;
+}
+.note-center {
+  max-width: 640px;
+  text-align: center;
+}
+.note-center p {
+  margin-inline: auto;
+}
+.note-center .cta {
+  margin-top: 26px;
+  justify-content: center;
+}
+
+/* Footer: one paper bar over the clouds. */
+.foot {
+  width: var(--page);
+  margin: clamp(72px, 9vw, 120px) auto 0;
+  padding-bottom: 28px;
+}
+.foot-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 28px;
+  padding: 10px 24px 10px 10px;
+  font-size: 0.9375rem;
+}
+.foot-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-ink);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 0;
+  font-size: 1.125rem;
+  font-weight: 500;
+  border-radius: 999px;
+}
+.foot-brand .kanji {
+  font-size: 0.8rem;
+  color: var(--color-ink-mute);
+}
+.foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+}
+.foot a:not(.foot-brand) {
+  color: var(--color-ink-soft);
+  text-decoration: none;
+  border-radius: 4px;
+}
+.foot a:not(.foot-brand):hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.foot-credit {
+  color: var(--color-ink-soft);
+}
+
+/* Tablet and phone: one column, each note above its window. */
+@media (max-width: 900px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+  .feature {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 20px;
+  }
+  .feature > .note,
+  .feature-flip > .note {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .feature > .shot,
+  .feature-flip > .shot {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .note p {
+    max-width: none;
+  }
+  .skies-shots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shot-pills img {
+    height: auto;
+  }
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .facts div {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .facts dd {
+    margin-top: 0;
+  }
+  .more {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  body {
+    font-size: 1rem;
+  }
+  .top {
+    padding-block: 16px;
+  }
+  .brand {
+    gap: 10px;
+  }
+  .brand .moon {
+    width: 34px;
+    height: 34px;
+  }
+  .brand-name {
+    font-size: 1.375rem;
+  }
+  .brand-kanji {
+    font-size: 0.875rem;
+  }
+  .top-actions {
+    gap: 8px;
+  }
+  .sky-picker {
+    padding: 4px;
+    gap: 0;
+  }
+  .sky-picker .swatch {
+    width: 22px;
+    height: 22px;
+  }
+  .pill-icon {
+    width: 40px;
+    height: 40px;
+  }
+  .hero-title {
+    font-size: 4.75rem;
+  }
+  .hero-lede {
+    font-size: 1.0625rem;
+  }
+  .hero .cta {
+    flex-direction: column;
+  }
+  .hero .button {
+    width: 100%;
+  }
+  .note {
+    padding: 24px 20px;
+    border-radius: var(--radius-bubble);
+  }
+  .tabs {
+    display: flex;
+    width: 100%;
+  }
+  .tabs [role="tab"] {
+    flex: 1;
+    padding: 7px 6px;
+    font-size: 0.875rem;
+  }
+  .tabs [role="tab"] .icon {
+    display: none;
+  }
+  .sky-choices {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-radius: var(--radius-bubble);
+    padding: 6px;
+  }
+  .sky-choices [role="radio"] {
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 2px 6px;
+    border-radius: var(--radius-control);
+    font-size: 0.8125rem;
+  }
+  .sky-choices .swatch {
+    width: 38px;
+    height: 38px;
+  }
+  .sheet {
+    border-radius: var(--radius-bubble);
+  }
+  .note-center .cta {
+    flex-direction: column;
+  }
+  .foot-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    border-radius: var(--radius-bubble);
+    padding: 18px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .button:hover,
+  .button:active,
+  .pill-icon:hover {
+    transform: none;
+  }
+}
