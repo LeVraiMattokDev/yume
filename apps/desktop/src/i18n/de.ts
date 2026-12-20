@@ -637,7 +637,7 @@ export const de: Messages = {
     ok: "Verstanden",
     notes: {
       "0.4.0": {
-        added: ["Agenten übernehmen das Gespräch, wenn ein Thread den Agenten wechselt", "Zu jeder Nachricht zurückspulen, Dateien in Worktrees inklusive", "AppShot: Linke + rechte Umschalttaste schickt einen Screenshot ins Eingabefeld", "Diktieren mit Whisper, auf deinem Computer"],
+        added: ["Agenten übernehmen das Gespräch, wenn ein Thread den Agenten wechselt", "Zu jeder Nachricht zurückspulen, Dateien in Worktrees inklusive", "AppShot: Linke + rechte Umschalttaste schickt einen Screenshot ins Eingabefeld", "Diktieren mit Whisper, auf deinem Computer", "Neue, flüssige Animationen in der ganzen App"],
         fixed: ["Gleichzeitig geschriebene Nachrichten behalten ihre Reihenfolge"],
       },
       "0.3.0": {

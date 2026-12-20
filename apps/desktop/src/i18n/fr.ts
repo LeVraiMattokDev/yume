@@ -637,7 +637,7 @@ export const fr: Messages = {
     ok: "Compris",
     notes: {
       "0.4.0": {
-        added: ["Les agents reprennent la conversation quand un fil change d'agent", "Revenir à n'importe quel message, fichiers compris dans les worktrees", "AppShot : Maj gauche + Maj droite envoie une capture d'écran dans la zone de saisie", "Dictée avec Whisper, sur ton ordinateur"],
+        added: ["Les agents reprennent la conversation quand un fil change d'agent", "Revenir à n'importe quel message, fichiers compris dans les worktrees", "AppShot : Maj gauche + Maj droite envoie une capture d'écran dans la zone de saisie", "Dictée avec Whisper, sur ton ordinateur", "De nouvelles animations fluides dans toute l'app"],
         fixed: ["Les messages écrits au même instant gardent leur ordre"],
       },
       "0.3.0": {
