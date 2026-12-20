@@ -169,10 +169,20 @@ body {
 /* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */
 :root {
   --motion-fast: 120ms;
-  --motion-enter: 180ms;
+  --motion-enter: 220ms;
+  --spring-soft: cubic-bezier(0.22, 0.74, 0.24, 1);
+  --spring-snappy: cubic-bezier(0.18, 0.86, 0.24, 1);
   --motion-exit: 140ms;
   --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
   --ease-in: cubic-bezier(0.4, 0, 0.9, 0.6);
+}
+
+/* Sampled critically damped springs. */
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --spring-soft: linear(0, .062 5%, .191, .338, .475, .594, .692, .829 40%, .908, .952, .976, .989, .996, 1);
+    --spring-snappy: linear(0, .09 5%, .264, .442, .594, .713, .801, .908 40%, .96, .983, .993, .998 80%, 1);
+  }
 }
 
 /* Every control eases its color, background and shadow changes (base layer: utilities win). */
@@ -195,85 +205,109 @@ body {
   transform: scale(0.95);
 }
 
-/* Messages slide in */
+/* One-shot arrivals. Leave transforms off the element once settled. */
 .yume-enter {
-  animation: yume-enter 240ms var(--ease-out) both;
+  animation: yume-enter 240ms var(--spring-soft);
 }
 @keyframes yume-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(7px);
   }
 }
-
-/* Popovers grow from their trigger (transform-origin set inline) */
-.yume-pop {
-  animation: yume-pop var(--motion-enter) var(--ease-out) both;
+.yume-result {
+  animation: yume-result 200ms var(--spring-snappy);
 }
-.yume-pop[data-closing] {
-  animation: yume-pop-out var(--motion-exit) var(--ease-in) both;
-  pointer-events: none;
-}
-@keyframes yume-pop {
+@keyframes yume-result {
   from {
     opacity: 0;
-    transform: translateY(var(--pop-shift, 4px)) scale(0.96);
+    transform: scale(0.85);
   }
 }
-@keyframes yume-pop-out {
+.yume-context > .h-px {
+  animation: yume-rule 300ms var(--spring-soft);
+}
+.yume-context > :first-child { transform-origin: right; }
+.yume-context > :last-child { transform-origin: left; }
+@keyframes yume-rule {
+  from { transform: scaleX(0); }
+}
+.yume-removed {
+  animation: yume-removed var(--motion-exit) var(--ease-in) forwards;
+  transform-origin: top;
+}
+@keyframes yume-removed {
   to {
     opacity: 0;
-    transform: translateY(var(--pop-shift, 4px)) scale(0.97);
+    transform: translateY(-6px) scale(0.985);
   }
 }
 
-/* Panels: the backdrop fades, the panel rises and settles */
+/* Shared start and end poses let an interrupted transition reverse in place. */
+.yume-pop,
+.yume-panel,
 .yume-backdrop {
-  animation: yume-fade var(--motion-enter) var(--ease-out) both;
+  transition: opacity 160ms var(--ease-out), transform var(--motion-enter) var(--spring-snappy);
 }
-.yume-backdrop[data-closing] {
-  animation: yume-fade-out var(--motion-exit) var(--ease-in) both;
-  pointer-events: none;
+.yume-pop {
+  --rest-pose: translateY(var(--pop-shift, 4px)) scale(0.94);
 }
 .yume-panel {
-  animation: yume-panel 220ms var(--ease-out) both;
+  --rest-pose: translateY(14px) scale(0.955);
+  transition: opacity 180ms var(--ease-out), transform 310ms var(--spring-soft), filter 200ms var(--ease-out);
+}
+.yume-pop[data-closing],
+.yume-backdrop[data-closing],
+[data-closing] > .yume-panel {
+  opacity: 0;
+  transform: var(--rest-pose, none);
+  transition-duration: var(--motion-exit);
+  transition-timing-function: var(--ease-in);
+  pointer-events: none;
 }
 [data-closing] > .yume-panel {
-  animation: yume-panel-out var(--motion-exit) var(--ease-in) both;
+  filter: blur(2px);
+}
+@starting-style {
+  .yume-pop,
+  .yume-backdrop,
+  .yume-panel {
+    opacity: 0;
+    transform: var(--rest-pose, none);
+  }
+  .yume-panel {
+    filter: blur(2px);
+  }
 }
 @keyframes yume-fade {
-  from {
-    opacity: 0;
-  }
+  from { opacity: 0; }
 }
-@keyframes yume-fade-out {
-  to {
-    opacity: 0;
-  }
+
+/* Keep both glyphs mounted so a fast second click reverses the swap. */
+.yume-swap > * {
+  grid-area: 1 / 1;
+  transition: transform 210ms var(--spring-snappy), opacity 150ms var(--ease-out);
 }
-@keyframes yume-panel {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.97);
-  }
+.yume-swap > [data-hidden] {
+  opacity: 0;
+  transform: scale(0.65);
 }
-@keyframes yume-panel-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
+.yume-meter {
+  transition: transform 120ms var(--ease-out), opacity 160ms var(--ease-out);
+}
+.yume-progress {
+  transform-origin: left;
+  transition: transform 180ms var(--ease-out);
 }
 
 /* Segmented controls: the active pill slides between options */
 .yume-thumb {
-  transition:
-    transform 220ms var(--ease-out),
-    width 220ms var(--ease-out);
+  transition: transform 230ms var(--spring-snappy);
 }
 
 /* Expanding blocks (tool calls, thinking) unfold */
 .yume-unfold {
-  animation: yume-unfold var(--motion-enter) var(--ease-out) both;
+  animation: yume-unfold var(--motion-enter) var(--spring-snappy);
 }
 @keyframes yume-unfold {
   from {
@@ -284,7 +318,7 @@ body {
 
 /* Tools panel: slides in from the right edge, each tool fades in when brought to the front */
 .yume-slide-in {
-  animation: yume-slide-in 240ms var(--ease-out) both;
+  animation: yume-slide-in 280ms var(--spring-soft);
 }
 @keyframes yume-slide-in {
   from {
@@ -489,9 +523,11 @@ body {
   *,
   *::before,
   *::after {
+    /* Near zero, not none: animationend still fires (the sky drops its old layers on it). */
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
   .yume-caret-last > :last-child:not(ul, ol, pre)::after,
   .yume-caret-last > :is(ul, ol):last-child > li:last-child::after,
@@ -499,8 +535,9 @@ body {
   .yume-float-shadow {
     animation: none !important;
   }
+  .yume-meter,
   .yume-press:not(:disabled):active {
-    transform: none;
+    transform: none !important;
   }
   .yume-loading-bar::after {
     animation: none !important;

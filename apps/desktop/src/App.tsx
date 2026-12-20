@@ -66,7 +66,11 @@ export function App() {
     return () => window.removeEventListener("yume:shortcuts", open);
   }, []);
 
+  // Strict Mode replays effects. A second connection would close the first during load.
+  const started = useRef(false);
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     void boot();
     startUpdateChecks();
   }, []);

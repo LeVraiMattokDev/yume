@@ -90,7 +90,7 @@ async function actionChecks(page, locale) {
     await page.waitForTimeout(60);
     const names = await page.evaluate((sel) => {
       const bar = document.querySelector(sel).lastElementChild;
-      return ["Ctrl+Enter", "(Enter)", "(Esc)"].map((key) => {
+      return ["(Ctrl Enter)", "(Enter)", "(Esc)"].map((key) => {
         const b = [...bar.querySelectorAll("button")].find((x) => x.title.includes(key));
         return b && b.checkVisibility() ? { label: b.getAttribute("aria-label") ?? "", title: b.title } : null;
       });

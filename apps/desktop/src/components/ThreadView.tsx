@@ -7,6 +7,7 @@ import { findRanges, stepMatch } from "../lib/find.ts";
 import { formatDuration, formatTokens, formatUsd } from "../lib/format.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { compactModel } from "../lib/models.ts";
+import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { displayPath } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
@@ -100,7 +101,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
     const el = scroller.current;
     if (!el) return;
     stick.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? "instant" : "smooth" });
   };
 
   // Mod+F finds in the thread, F2 renames it (not from the terminal, a field or a dialog).
@@ -223,7 +224,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
         >
           <div ref={content} className="mx-auto max-w-[760px] space-y-7 px-7 pt-8 pb-10">
             {loadError && !loaded ? (
-              <div role="alert" className="flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
+              <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
                 <IconAlert className="shrink-0 text-ember" />
                 <p className="min-w-0 flex-1 text-ink-soft">
                   {t.thread.loadFailed} <span className="text-ink-mute">{loadError}</span>
@@ -235,16 +236,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             ) : !loaded ? (
               <Skeleton label={t.common.loading} />
             ) : (
-              messages.map((m, i) => (
-                <MessageView
-                  key={m.id}
-                  message={m}
-                  providerLabel={label.provider}
-                  cwd={thread.cwd}
-                  rewindAfter={m.role === "user" && !archived && !running ? messages.length - i - 1 : undefined}
-                  worktree={Boolean(thread.worktree)}
-                />
-              ))
+              <MessageList messages={messages} thread={thread} providerLabel={label.provider} editable={!archived && !running} />
             )}
             {error && !running && <TurnError error={error} retryText={lastUser ? userText(lastUser) : ""} disabled={archived} />}
           </div>
@@ -331,7 +323,7 @@ function TurnError({ error, retryText, disabled }: { error: string; retryText: s
     }
   };
   return (
-    <div role="alert" className="flex gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm text-ink ring-1 ring-ember/25">
+    <div role="alert" className="yume-enter flex gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm text-ink ring-1 ring-ember/25">
       <IconAlert className="mt-0.5 shrink-0 text-ember" />
       <div className="min-w-0 flex-1">
         <p className="break-words whitespace-pre-wrap text-ink-soft">{error}</p>
@@ -586,7 +578,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
     const range = ranges[next];
     if (!range) return;
     onJump();
-    range.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" });
+    range.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "instant" : "smooth" });
     if (!highlights) {
       const sel = window.getSelection();
       sel?.removeAllRanges();
@@ -797,4 +789,45 @@ function Subagents({ thread }: { thread: Thread }) {
       </ul>
     </nav>
   );
+}
+
+/** Mount only after history arrives. Keep a rewound suffix inert until it fades. */
+function MessageList({ messages, thread, providerLabel, editable }: {
+  messages: Message[];
+  thread: Thread;
+  providerLabel: string;
+  editable: boolean;
+}) {
+  const [history] = useState(() => new Set(messages.map((m) => m.id)));
+  const [previous, setPrevious] = useState(messages);
+  const [removed, setRemoved] = useState<Message[]>([]);
+  useEffect(() => {
+    if (!removed.length) return;
+    const timer = setTimeout(() => setRemoved(EMPTY), EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [removed]);
+
+  // Adjust before reconciliation so exiting rows keep their DOM and local state.
+  if (previous !== messages) {
+    setPrevious(messages);
+    if (previous.length > messages.length && !prefersReducedMotion()) {
+      setRemoved(previous.slice(messages.length));
+    } else if (removed.length) {
+      setRemoved(EMPTY);
+    }
+    return null;
+  }
+
+  return (removed.length ? messages.concat(removed) : messages).map((m, i) => (
+    <MessageView
+      key={m.id}
+      message={m}
+      entering={!history.has(m.id)}
+      removed={i >= messages.length}
+      providerLabel={providerLabel}
+      cwd={thread.cwd}
+      rewindAfter={m.role === "user" && editable && i < messages.length ? messages.length - i - 1 : undefined}
+      worktree={Boolean(thread.worktree)}
+    />
+  ));
 }

@@ -24,7 +24,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
         {queue.map((q, i) => (
           <li
             key={q.id}
-            className="flex items-center gap-2 rounded-control bg-cloud-warm/80 py-1.5 pr-1.5 pl-3 text-sm text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade/60"
+            className="yume-enter flex items-center gap-2 rounded-control bg-cloud-warm/80 py-1.5 pr-1.5 pl-3 text-sm text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade/60"
           >
             <span className="grid size-5 shrink-0 place-items-center rounded-full bg-sky/12 text-2xs font-semibold text-sky-ink">{i + 1}</span>
             <span className="min-w-0 flex-1 truncate" title={q.text}>
@@ -56,7 +56,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
         ))}
       </ol>
       {error && (
-        <p role="alert" className="mt-1 px-1 text-xs text-ember">
+        <p role="alert" className="yume-unfold mt-1 px-1 text-xs text-ember">
           {error}
         </p>
       )}

@@ -151,6 +151,11 @@ export function Composer({
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
   const focusField = () => ref.current?.focus({ preventScroll: true });
 
+  // Keyboard selection lets the popover return focus to its trigger.
+  const afterPick = () => {
+    if (!document.activeElement?.matches('[role="option"]:focus-visible')) focusField();
+  };
+
   /** Dictated text goes where the caret is, with a space on each side when words touch. */
   const insertText = (spoken: string) => {
     const el = ref.current;
@@ -484,7 +489,7 @@ export function Composer({
           {files.map((f, i) => (
             <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
               {f.previewUrl ? (
-                <img src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-icon object-cover" />
+                <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-icon object-cover" />
               ) : (
                 <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
                   <IconFile width={16} height={16} />
@@ -533,7 +538,7 @@ export function Composer({
         className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
       />
       {error && (
-        <p role="alert" className="px-4 pb-2 text-xs text-ember">
+        <p role="alert" className="yume-unfold px-4 pb-2 text-xs text-ember">
           {error}
         </p>
       )}
@@ -582,7 +587,7 @@ export function Composer({
             value={selection}
             onChange={(sel) => {
               void setSelection(sel);
-              focusField();
+              afterPick();
             }}
             disabled={running || !connected}
             defaultOpen={pickerOpen}
@@ -595,7 +600,7 @@ export function Composer({
             efforts={efforts}
             onChange={(e) => {
               void setEffort(e);
-              focusField();
+              afterPick();
             }}
             disabled={!connected}
             prefer={prefer}
@@ -606,7 +611,7 @@ export function Composer({
             value={mode}
             onChange={(m) => {
               void setMode(m);
-              focusField();
+              afterPick();
             }}
             disabled={!connected}
             prefer={prefer}
@@ -621,7 +626,7 @@ export function Composer({
                 onClick={() => void submit("steer")}
                 className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink @xl/composer:px-2.5"
                 aria-label={t.composer.steer}
-                title={`${t.composer.steerHint} (${kbd("Mod+Enter")})`}
+                title={`${t.composer.steer}, ${t.composer.steerHint} (${kbd("Mod+Enter")})`}
               >
                 <IconSteer width={16} height={16} className="shrink-0 @xl/composer:hidden" />
                 <span className="hidden @xl/composer:inline">{t.composer.steer}</span>
@@ -631,39 +636,32 @@ export function Composer({
                 onClick={() => void submit("auto")}
                 className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
                 aria-label={t.composer.queue}
-                title={`${t.composer.queueHint} (${kbd("Enter")})`}
+                title={`${t.composer.queue}, ${t.composer.queueHint} (${kbd("Enter")})`}
               >
                 <IconSend />
               </button>
             </>
           )}
-          {running ? (
-            <button
-              type="button"
-              onClick={() => void interrupt()}
-              className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-              aria-label={t.composer.stop}
-              title={`${t.composer.stop} (Esc)`}
-            >
-              <IconStop />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void submit()}
-              disabled={!canSend}
-              aria-busy={sending || undefined}
-              className={cx(
-                "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full transition-all",
-                canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
-                canSend && "hover:-translate-y-px",
-              )}
-              aria-label={t.composer.send}
-              title={`${t.composer.send} (${kbd("Enter")})`}
-            >
-              {sending ? <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <IconSend />}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => void (running ? interrupt() : submit())}
+            disabled={!running && !canSend}
+            aria-busy={(!running && sending) || undefined}
+            className={cx(
+              "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full",
+              running ? "bg-ink text-white shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
+              (running || canSend) && "hover:-translate-y-px",
+            )}
+            aria-label={running ? t.composer.stop : t.composer.send}
+            title={running ? `${t.composer.stop} (Esc)` : `${t.composer.send} (${kbd("Enter")})`}
+          >
+            <span className="yume-swap grid place-items-center" aria-hidden>
+              <span data-hidden={!running || undefined}><IconStop /></span>
+              <span data-hidden={running || undefined} className="grid place-items-center">
+                {sending ? <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <IconSend />}
+              </span>
+            </span>
+          </button>
         </div>
       </div>
     </div>
