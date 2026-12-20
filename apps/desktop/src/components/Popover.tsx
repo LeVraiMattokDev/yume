@@ -96,6 +96,23 @@ export function Popover({
     };
   }, [open, anchor, width, prefer, align]);
 
+  // Never shorter than it has been while open. Placed above its trigger, a panel whose content
+  // shrinks (an agent without models in the picker) would drop its top edge under a still pointer,
+  // hover the row above, grow back, and flicker between the two.
+  const [floor, setFloor] = useState(0);
+  useEffect(() => {
+    if (!open) setFloor(0);
+  }, [open]);
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!open || !placed || !el) return;
+    const grow = () => setFloor((f) => Math.max(f, el.offsetHeight));
+    grow();
+    const observer = new ResizeObserver(grow);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, placed]);
+
   useLayoutEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -204,6 +221,7 @@ export function Popover({
           bottom: pos.bottom,
           width: Math.min(width, window.innerWidth - 24),
           maxHeight: pos.maxHeight,
+          minHeight: Math.min(floor, pos.maxHeight) || undefined,
           transformOrigin: pos.origin,
           "--pop-shift": up ? "6px" : "-6px",
         } as React.CSSProperties
