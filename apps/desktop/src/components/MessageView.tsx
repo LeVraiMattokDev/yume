@@ -1,11 +1,16 @@
-import { memo, useMemo, useState, type ComponentType, type SVGProps } from "react";
-import ReactMarkdown from "react-markdown";
+import { isValidElement, memo, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Message, MessagePart, ToolCategory } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { copyText } from "../lib/clipboard.ts";
+import { highlightCode } from "../lib/highlight.ts";
+import { kbd } from "../lib/kbd.ts";
+import { openExternal } from "../lib/open-external.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
-import { respondApproval } from "../state/store.ts";
+import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
+import { respondApproval, setComposerDraft } from "../state/store.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -13,7 +18,9 @@ import {
   IconChevron,
   IconFile,
   IconGlobe,
+  IconCopy,
   IconPencil,
+  IconPlan,
   IconPlug,
   IconSearch,
   IconShield,
@@ -28,12 +35,59 @@ type ToolPart = Extract<MessagePart, { kind: "tool" }>;
 type AttachmentPart = Extract<MessagePart, { kind: "attachment" }>;
 type ApprovalPart = Extract<MessagePart, { kind: "approval" }>;
 
+/** Text of a message's text parts, as the clipboard and the composer get it. */
+function messageText(message: Message, separator: string) {
+  return message.parts
+    .flatMap((p) => (p.kind === "text" && p.text.trim() ? [p.text.trim()] : []))
+    .join(separator);
+}
+
+/** Small icon button that copies a text and shows a check for a moment. */
+function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), 1500);
+    return () => clearTimeout(timer);
+  }, [done]);
+  return (
+    <button
+      type="button"
+      onClick={() => void copyText(text).then(() => setDone(true), () => {})}
+      aria-label={done ? t.common.copied : label}
+      title={done ? t.common.copied : label}
+      className={cx("grid size-7 place-items-center rounded-chip transition-[opacity,color,background-color]", className)}
+    >
+      {done ? <IconCheck width={15} height={15} /> : <IconCopy width={15} height={15} />}
+    </button>
+  );
+}
+
+/** Puts a sent message back in the composer of its thread, to fix it and send again. */
+function editMessage(message: Message) {
+  setComposerDraft(message.threadId, { text: messageText(message, "\n\n") });
+  window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+}
+
 /** User message: a piece of sky resting on the paper, attachments included. */
-function UserMessage({ message }: { message: Message }) {
+function UserMessage({ message, editable }: { message: Message; editable?: boolean }) {
+  const t = useT();
   const text = message.parts.map((p) => (p.kind === "text" ? p.text : "")).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
   return (
-    <div className="yume-enter flex justify-end">
+    <div className="yume-enter group/msg flex items-end justify-end gap-1">
+      {editable && text.trim() && (
+        <button
+          type="button"
+          onClick={() => editMessage(message)}
+          title={t.message.editHint}
+          className="flex shrink-0 items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute opacity-0 transition-opacity group-hover/msg:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100"
+        >
+          <IconPencil width={14} height={14} />
+          {t.message.edit}
+        </button>
+      )}
       <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
         {text && <p className="whitespace-pre-wrap">{text}</p>}
         {files.length > 0 && (
@@ -52,10 +106,62 @@ function UserMessage({ message }: { message: Message }) {
   );
 }
 
+/** Plain text of a code element's children (react-markdown gives strings). */
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children);
+  return "";
+}
+
+/** Fenced code block: colored by language, with a copy button in its corner. */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const t = useT();
+  const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children : null;
+  const language = /language-([\w+#-]+)/.exec(code?.props.className ?? "")?.[1];
+  const text = textOf(code?.props.children ?? children).replace(/\n$/, "");
+  const html = useMemo(() => highlightCode(language, text), [language, text]);
+  // The pre stays the block (the caret rule skips it); its code scrolls, so the button stays put.
+  return (
+    <pre className="group/code relative" style={{ overflow: "visible", padding: 0 }}>
+      {html !== null ? (
+        <code className="yume-code yume-scroll block overflow-x-auto px-[1.1rem] py-[0.9rem]" dangerouslySetInnerHTML={{ __html: html }} />
+      ) : (
+        <code className="yume-scroll block overflow-x-auto px-[1.1rem] py-[0.9rem]">{text}</code>
+      )}
+      <CopyButton
+        text={text}
+        label={t.message.copyCode}
+        className="absolute top-1.5 right-1.5 bg-night text-night-mute opacity-0 group-hover/code:opacity-100 hover:bg-white/10 hover:text-night-ink focus-visible:opacity-100"
+      />
+    </pre>
+  );
+}
+
+/** Links leave the app for the system browser; the webview never navigates away. */
+const markdownComponents: Components = {
+  a: ({ href, children, node: _node, ...props }) => (
+    <a
+      {...props}
+      href={href}
+      onClick={(e) => {
+        e.preventDefault();
+        if (href && /^(https?:|mailto:)/i.test(href)) void openExternal(href).catch(() => {});
+      }}
+      title={href}
+    >
+      {children}
+    </a>
+  ),
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+};
+
 const Markdown = memo(function Markdown({ text, caret }: { text: string; caret: boolean }) {
   return (
     <div data-select-root className={cx("yume-prose", caret && "yume-caret-last")}>
-      <ReactMarkdown remarkPlugins={remarkPlugins}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>
+        {text}
+      </ReactMarkdown>
     </div>
   );
 });
@@ -68,7 +174,7 @@ const CATEGORY_ICON: Record<ToolCategory, ComponentType<SVGProps<SVGSVGElement>>
   web: IconGlobe,
   mcp: IconPlug,
   agent: IconSparkle,
-  plan: IconCheck,
+  plan: IconPlan,
   other: IconTool,
 };
 
@@ -91,7 +197,12 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   const stats = useMemo(() => (part.diff ? diffStats(part.diff) : null), [part.diff]);
   const command = category === "command" ? str(part.input, "command", "CommandLine", "cmd") : undefined;
   const hasBody = Boolean(part.output || part.diff || (category === "mcp" && part.input));
-  const [open, setOpen] = useState(false);
+  // A failed call opens by itself: its output says what went wrong.
+  const failed = part.status === "error" && hasBody;
+  const [open, setOpen] = useState(failed);
+  useEffect(() => {
+    if (failed) setOpen(true);
+  }, [failed]);
 
   const row = (
     <>
@@ -129,7 +240,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
       {open && (
         <div className="yume-unfold mt-1 space-y-2 px-2">
           {category === "command" && (
-            <pre className="yume-scroll max-h-80 overflow-auto rounded-chip bg-night px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-night-ink shadow-[var(--shadow-ink-sm)]">
+            <pre className="yume-scroll max-h-80 overflow-auto rounded-icon bg-night px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-night-ink shadow-[var(--shadow-ink-sm)]">
               {command && (
                 <span className="text-night-mute">
                   <span className="text-glow select-none">$ </span>
@@ -141,19 +252,19 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
             </pre>
           )}
           {part.diff && (
-            <div className="overflow-hidden rounded-chip bg-cloud-warm ring-1 ring-cloud-shade">
+            <div className="overflow-hidden rounded-icon bg-cloud-warm ring-1 ring-cloud-shade">
               <DiffView diff={part.diff} maxHeight={360} />
             </div>
           )}
           {category === "mcp" && part.input != null && (
-            <pre className="yume-scroll max-h-48 overflow-auto rounded-chip bg-cloud-warm px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-soft ring-1 ring-cloud-shade">
+            <pre className="yume-scroll max-h-48 overflow-auto rounded-icon bg-cloud-warm px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-soft ring-1 ring-cloud-shade">
               {JSON.stringify(part.input, null, 2)}
             </pre>
           )}
           {category !== "command" && part.output && (
             <pre
               className={cx(
-                "yume-scroll max-h-64 overflow-auto rounded-chip px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap",
+                "yume-scroll max-h-64 overflow-auto rounded-icon px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap",
                 part.status === "error" ? "bg-ember/8 text-ink" : "bg-cloud-warm text-ink-soft ring-1 ring-cloud-shade",
               )}
             >
@@ -166,29 +277,93 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   );
 }
 
+/** Whether a key press may answer the approval card on screen (Y / N). */
+function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return false;
+  if (document.querySelector("[data-approval-pending]") !== card) return false; // the first open card answers
+  if (document.querySelector('[role="dialog"]')) return false;
+  const target = e.target instanceof HTMLElement ? e.target : null;
+  if (!target || target === document.body || card.contains(target)) return true;
+  // The message box, while empty: typing a reply that starts with "y" never answers.
+  return target instanceof HTMLTextAreaElement && target.value === "" && !target.closest(".xterm");
+}
+
 /** Approval card: the agent waits for an answer before acting. */
 function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: string; cwd?: string }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
   const command = str(part.input, "command", "CommandLine");
   const diff = str(part.input, "diff");
   const file = str(part.input, "file_path", "path", "notebook_path");
   const content = str(part.input, "content", "new_string");
   const pending = part.status === "pending";
-  const decide = async (decision: "allow" | "deny") => {
+  const hasDetails = Boolean(command || diff || content);
+
+  const decide = async (decision: "allow" | "deny", remember = false) => {
+    if (busy) return;
+    // The buttons go away with the answer: the focus goes back to the message box.
+    const hadFocus = card.current?.contains(document.activeElement) ?? false;
     setBusy(true);
     try {
-      await respondApproval(threadId, part.requestId, decision);
+      await respondApproval(threadId, part.requestId, decision, remember);
     } finally {
       setBusy(false);
     }
+    if (hadFocus) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
   };
+  const decideRef = useRef(decide);
+  decideRef.current = decide;
+
+  // A new card takes the focus, unless the user is typing something.
+  useEffect(() => {
+    if (!pending) return;
+    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    if (active && isTypingTarget(active) && active.value) return;
+    card.current?.focus({ preventScroll: true });
+  }, [pending]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = card.current;
+      const key = e.key.toLowerCase();
+      if (!el || (key !== "y" && key !== "n") || !answersApproval(e, el)) return;
+      e.preventDefault();
+      void decideRef.current(key === "y" ? "allow" : "deny");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending]);
+
+  const details = hasDetails && (
+    <>
+      {command ? (
+        <pre className="yume-scroll max-h-40 overflow-auto rounded-icon bg-night px-3 py-2 font-mono text-xs whitespace-pre-wrap text-night-ink">
+          <span className="text-glow select-none">$ </span>
+          {command}
+        </pre>
+      ) : diff ? (
+        <div className="overflow-hidden rounded-icon ring-1 ring-cloud-shade">
+          <DiffView diff={diff} maxHeight={240} />
+        </div>
+      ) : (
+        <pre className="yume-scroll max-h-40 overflow-auto rounded-icon bg-cloud-line/60 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-ink-soft">
+          {file && <span className="block text-ink-mute">{relativeTo(file, cwd)}</span>}
+          {content}
+        </pre>
+      )}
+    </>
+  );
 
   return (
     <div
+      ref={card}
+      tabIndex={pending ? -1 : undefined}
+      data-approval-pending={pending ? "" : undefined}
       className={cx(
-        "yume-enter overflow-hidden rounded-control bg-cloud-warm ring-1",
-        pending ? "shadow-[var(--shadow-ink)] ring-glow/70" : "ring-cloud-shade",
+        "yume-enter overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
+        pending ? "shadow-[var(--shadow-ink)] ring-glow/70 focus-visible:ring-2 focus-visible:ring-glow" : "ring-cloud-shade",
       )}
       role={pending ? "alertdialog" : undefined}
       aria-label={pending ? t.message.allowTitle(part.title) : undefined}
@@ -203,7 +378,7 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
         {!pending && (
           <span
             className={cx(
-              "shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium",
+              "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium",
               part.status === "allowed" ? "bg-leaf/12 text-leaf" : part.status === "denied" ? "bg-ember/10 text-ember" : "bg-cloud-line text-ink-mute",
             )}
           >
@@ -211,42 +386,44 @@ function ApprovalCard({ part, threadId, cwd }: { part: ApprovalPart; threadId: s
           </span>
         )}
       </div>
-      {pending && (command || diff || content) && (
-        <div className="px-4 pb-3">
-          {command ? (
-            <pre className="yume-scroll max-h-40 overflow-auto rounded-chip bg-night px-3 py-2 font-mono text-xs whitespace-pre-wrap text-night-ink">
-              <span className="text-glow select-none">$ </span>
-              {command}
-            </pre>
-          ) : diff ? (
-            <div className="overflow-hidden rounded-chip ring-1 ring-cloud-shade">
-              <DiffView diff={diff} maxHeight={240} />
-            </div>
-          ) : (
-            <pre className="yume-scroll max-h-40 overflow-auto rounded-chip bg-cloud-line/60 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-ink-soft">
-              {file && <span className="block text-ink-mute">{relativeTo(file, cwd)}</span>}
-              {content}
-            </pre>
-          )}
-        </div>
+      {pending && details && <div className="px-4 pb-3">{details}</div>}
+      {!pending && details && (
+        <details className="group px-4 pb-3 text-xs text-ink-mute">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-icon hover:text-ink-soft [&::-webkit-details-marker]:hidden">
+            {t.message.details}
+            <IconChevron width={14} height={14} className="transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-2">{details}</div>
+        </details>
       )}
       {pending && (
-        <div className="flex items-center justify-end gap-2 border-t border-cloud-line bg-cloud px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-cloud-line bg-cloud px-3 py-2.5">
           <button
             type="button"
             disabled={busy}
             onClick={() => void decide("deny")}
-            className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+            className="flex items-center gap-2 rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
           >
             {t.message.deny}
+            <kbd className="font-sans text-2xs text-ink-mute">{kbd("N")}</kbd>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void decide("allow", true)}
+            title={t.message.allowThreadHint}
+            className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+          >
+            {t.message.allowThread}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => void decide("allow")}
-            className="rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
+            className="flex items-center gap-2 rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
           >
             {t.message.allow}
+            <kbd className="font-sans text-2xs text-white/75">{kbd("Y")}</kbd>
           </button>
         </div>
       )}
@@ -269,24 +446,60 @@ function groupParts(parts: MessagePart[]): Group[] {
   return groups;
 }
 
+/** Past this many calls in a row, the earlier ones fold into one "12 steps" line. */
+const FOLD_AFTER = 6;
+/** Calls kept in view under the folded line: the latest progress stays visible. */
+const KEEP_VISIBLE = 3;
+
+/** A run of tool calls; a long one folds its beginning into one line that opens it again. */
+function ToolGroup({ parts, cwd }: { parts: ToolPart[]; cwd?: string }) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const folds = parts.length > FOLD_AFTER && !expanded;
+  const hidden = folds ? parts.slice(0, parts.length - KEEP_VISIBLE) : [];
+  const shown = folds ? parts.slice(-KEEP_VISIBLE) : parts;
+  const failed = hidden.filter((p) => p.status === "error").length;
+  return (
+    <div className="space-y-0.5 border-l-2 border-cloud-line pl-2.5">
+      {folds && (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-expanded={false}
+          className="flex w-full items-center gap-2.5 rounded-control px-1 py-1 text-left text-sm text-ink-soft hover:bg-cloud-line/60 hover:text-ink"
+        >
+          <span className="grid size-6 shrink-0 place-items-center rounded-chip bg-cloud-line">
+            <IconTool width={14} height={14} />
+          </span>
+          {t.message.steps(hidden.length)}
+          {failed > 0 && (
+            <span className="flex items-center gap-1 text-ember">
+              <IconAlert width={13} height={13} />
+              {t.message.stepsFailed(failed)}
+            </span>
+          )}
+          <IconChevron width={15} height={15} className="ml-auto shrink-0 text-ink-mute" />
+        </button>
+      )}
+      {shown.map((part) => (
+        <ToolBlock key={part.toolId} part={part} cwd={cwd} />
+      ))}
+    </div>
+  );
+}
+
 function AssistantMessage({ message, providerLabel, cwd }: { message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const streaming = message.state === "streaming";
   const lastTextIndex = message.parts.map((p) => p.kind).lastIndexOf("text");
   const lastIsText = lastTextIndex === message.parts.length - 1;
   const waiting = message.parts.some((p) => p.kind === "approval" && p.status === "pending");
+  const reply = streaming ? "" : messageText(message, "\n\n");
 
   return (
-    <div className="yume-enter space-y-3">
+    <div className="yume-enter group/msg space-y-3">
       {groupParts(message.parts).map((group) => {
-        if (group.kind === "tools")
-          return (
-            <div key={group.start} className="space-y-0.5 border-l-2 border-cloud-line pl-2.5">
-              {group.parts.map((part) => (
-                <ToolBlock key={part.toolId} part={part} cwd={cwd} />
-              ))}
-            </div>
-          );
+        if (group.kind === "tools") return <ToolGroup key={group.start} parts={group.parts} cwd={cwd} />;
         const { part, index: i } = group;
         switch (part.kind) {
           case "text":
@@ -314,10 +527,34 @@ function AssistantMessage({ message, providerLabel, cwd }: { message: Message; p
         </div>
       )}
       {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">{t.message.noReply}</p>}
+      {reply && (
+        <div className="-mt-1 flex" data-find-skip>
+          <CopyButton
+            text={reply}
+            label={t.message.copyReply}
+            className="-ml-1.5 text-ink-mute opacity-0 group-hover/msg:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100"
+          />
+        </div>
+      )}
     </div>
   );
 }
 
-export const MessageView = memo(function MessageView({ message, providerLabel, cwd }: { message: Message; providerLabel: string; cwd?: string }) {
-  return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} providerLabel={providerLabel} cwd={cwd} />;
+export const MessageView = memo(function MessageView({
+  message,
+  providerLabel,
+  cwd,
+  editable,
+}: {
+  message: Message;
+  providerLabel: string;
+  cwd?: string;
+  /** The last user message: it can go back to the composer ("Edit"). */
+  editable?: boolean;
+}) {
+  return message.role === "user" ? (
+    <UserMessage message={message} editable={editable} />
+  ) : (
+    <AssistantMessage message={message} providerLabel={providerLabel} cwd={cwd} />
+  );
 });

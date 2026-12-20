@@ -1,0 +1,63 @@
+import type { Message } from "@yume/protocol";
+
+export interface ExportLabels {
+  /** Heading of the user's messages ("You"). */
+  user: string;
+  /** Heading of the agent's messages ("Claude Code"). */
+  agent: string;
+}
+
+/** Fence that never closes early: one backtick more than the longest run inside the text. */
+function fence(text: string): string {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
+  return "`".repeat(longest + 1);
+}
+
+/**
+ * A thread as a Markdown document: the title, then each message under its author. Replies keep
+ * their Markdown; tool calls become one line each ("- Run · pnpm test"), command output and
+ * thinking are left out so the export reads like the conversation.
+ */
+export function threadToMarkdown(title: string, messages: Message[], labels: ExportLabels): string {
+  const blocks: string[] = [`# ${title}`];
+  for (const m of messages) {
+    if (m.role === "system") continue;
+    const body: string[] = [];
+    for (const p of m.parts) {
+      if (p.kind === "text" && p.text.trim()) {
+        if (m.role === "user") {
+          const f = fence(p.text);
+          body.push(/^\s*[#>*\-`|]/m.test(p.text) ? `${f}text\n${p.text}\n${f}` : p.text.trim());
+        } else body.push(p.text.trim());
+      } else if (p.kind === "attachment") body.push(`- Attached: ${p.name}`);
+      else if (p.kind === "tool") body.push(`- ${p.title}${p.status === "error" ? " (failed)" : ""}`);
+      else if (p.kind === "approval") body.push(`- ${p.title} (${p.status})`);
+    }
+    if (!body.length) continue;
+    blocks.push(`## ${m.role === "user" ? labels.user : labels.agent}`, joinBody(body));
+  }
+  return blocks.join("\n\n") + "\n";
+}
+
+/** Consecutive one line items ("- ...") stay one list; other blocks are separated by a blank line. */
+function joinBody(body: string[]): string {
+  let out = "";
+  body.forEach((b, i) => {
+    if (i > 0) out += b.startsWith("- ") && body[i - 1]!.startsWith("- ") ? "\n" : "\n\n";
+    out += b;
+  });
+  return out;
+}
+
+/** File name for an export: the title in lowercase words joined by hyphens. */
+export function exportFileName(title: string): string {
+  const slug = title
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/, "");
+  return `${slug || "thread"}.md`;
+}
