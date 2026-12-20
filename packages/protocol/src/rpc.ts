@@ -140,6 +140,8 @@ export const rpcParamSchemas = {
   /** Folder of the thread ("" for its root); paths always relative, never outside it. */
   "files.list": z.object({ threadId: id, path: z.string().max(4096) }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /** A file sent with a message of the thread, by its name in the thread's attachments folder (images come back as a data URL). */
+  "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),
   /** Reads a page's headers to tell whether it can be framed. http and https only. */
   "browser.probe": z.object({ url: z.string().url().max(4096) }),
   "terminal.open": z.object({ threadId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
@@ -213,6 +215,7 @@ export interface RpcResults {
   "files.open": { ok: true };
   "files.list": FileListing;
   "files.read": FilePreview;
+  "attachments.read": FilePreview;
   "browser.probe": PageProbe;
   "terminal.open": TerminalSession;
   "terminal.input": { ok: true };

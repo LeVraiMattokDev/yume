@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
@@ -212,6 +212,10 @@ describe("daemon WebSocket", () => {
     const att = stored[0]!.parts.find((p) => p.kind === "attachment");
     expect(att).toMatchObject({ name: "note.txt", mime: "text/plain", size: 7 });
     expect(att?.kind === "attachment" && readFileSync(att.path, "utf8")).toBe("goodbye");
+    // The app reads it back by its name in the thread's folder, and nothing outside it.
+    const file = att?.kind === "attachment" ? basename(att.path) : "";
+    expect(await c.call("attachments.read", { threadId: thread.id, file })).toMatchObject({ kind: "text", content: "goodbye" });
+    await expect(c.call("attachments.read", { threadId: thread.id, file: "../../yume.sqlite" })).rejects.toThrow();
     expect(stored[1]!.parts.find((p) => p.kind === "approval")).toMatchObject({ status: "denied" });
     expect(stored[1]!.parts.find((p) => p.kind === "tool" && p.category === "edit")).toMatchObject({ status: "error" });
     c.ws.close();

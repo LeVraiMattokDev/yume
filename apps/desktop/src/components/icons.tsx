@@ -47,6 +47,15 @@ export const IconSteer = (p: P) => (
     <path d="m11.75 4.5 3.25 3.25L11.75 11" />
   </Icon>
 );
+/** Lines waiting their turn: send after the reply. */
+export const IconQueue = (p: P) => (
+  <Icon {...p}>
+    <path d="M4.5 5.75h11" />
+    <path d="M4.5 10h11" />
+    <path d="M4.5 14.25h5.5" />
+    <path d="m13 12.25 2.25 2-2.25 2" />
+  </Icon>
+);
 
 export const IconPlus = (p: P) => (
   <Icon {...p}>

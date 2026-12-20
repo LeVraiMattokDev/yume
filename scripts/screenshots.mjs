@@ -212,7 +212,7 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   const box = page.getByRole("textbox", { name: "Message" });
   for (const text of ["Also add a reconnect test", "Then update the README"]) {
     await box.fill(text);
-    await box.press("Enter");
+    await box.press("Control+Enter");
     await page.getByText(text).last().waitFor();
   }
   await box.fill("And note it in the changelog");

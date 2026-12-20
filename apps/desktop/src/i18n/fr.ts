@@ -380,7 +380,7 @@ export const fr: Messages = {
       stop: "Arrêter l'agent",
       send: "Envoyer",
       newline: "Nouvelle ligne",
-      steer: "Envoyer maintenant",
+      queue: "Mettre en file pour après la réponse",
       files: "Fichiers",
       browser: "Navigateur",
       changes: "Modifications",

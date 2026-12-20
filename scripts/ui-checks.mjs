@@ -7,7 +7,7 @@
  * YUME_CHECK_LOCALES (default en,fr,de,es).
  *
  * 1. Composer toolbar: one line from 320 px to 800 px, at rest and during a turn with a message
- *    typed (Steer, Queue and Stop shown), in every language and with the longest agent names.
+ *    typed (Queue, Steer and Stop shown), in every language and with the longest agent names.
  *    Icon actions keep an accessible name and a tooltip.
  * 2. Pickers from the keyboard (agent, effort, mode, project): Enter opens and moves the focus to the
  *    chosen entry, arrows move within a list (left and right between agents and models), Tab stays
@@ -95,7 +95,7 @@ async function actionChecks(page, locale) {
         return b && b.checkVisibility() ? { label: b.getAttribute("aria-label") ?? "", title: b.title } : null;
       });
     }, COMPOSER);
-    names.forEach((n, i) => check(n && n.label.length > 0 && n.title.startsWith(n.label), `${locale} turn at ${w} px: ${["Steer", "Queue", "Stop"][i]} without a name or tooltip`));
+    names.forEach((n, i) => check(n && n.label.length > 0 && n.title.startsWith(n.label), `${locale} turn at ${w} px: ${["Queue", "Steer", "Stop"][i]} without a name or tooltip`));
   }
   await toolbar(page, 0, null);
 }
@@ -252,7 +252,7 @@ for (const locale of locales) {
   await pickerChecks(page, locale, "project", page.locator(`main button[aria-haspopup="dialog"]:not(${COMPOSER} *)`).first(), { choose: false });
   await panelChecks(page, locale, "connection", page.locator('aside footer button[aria-haspopup="dialog"]').first());
 
-  // A turn running, a new message typed: Steer, Queue and Stop.
+  // A turn running, a new message typed: Queue, Steer and Stop.
   await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().click();
   await page.waitForTimeout(500);
   await composer.locator("textarea").fill("Also cover the rename case");

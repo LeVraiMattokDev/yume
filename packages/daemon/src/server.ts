@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   CloseCodes,
@@ -211,6 +212,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     },
     "files.list": (p) => listFolder(requireThread(p.threadId).cwd, p.path),
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
+    // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
+    "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
     "browser.probe": (p) => probePage(p.url, { policy: config.mode }),
     "terminal.open": (p) => {
       const thread = requireThread(p.threadId);

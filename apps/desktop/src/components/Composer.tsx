@@ -39,7 +39,7 @@ import {
 } from "../state/store.ts";
 import { EffortPicker } from "./EffortPicker.tsx";
 import { DictationButton } from "./Dictation.tsx";
-import { IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconSteer, IconStop } from "./icons.tsx";
+import { IconClose, IconFile, IconFolder, IconPaperclip, IconQueue, IconSend, IconSteer, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NoAgent, noAgentReady } from "./NoAgent.tsx";
@@ -391,7 +391,8 @@ export function Composer({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void submit(running && (e.ctrlKey || e.metaKey) ? "steer" : "auto");
+      // During a turn Enter steers (the agent reads it now), Mod+Enter queues it for after the reply.
+      void submit(running && !(e.ctrlKey || e.metaKey) ? "steer" : "auto");
     }
   }
 
@@ -564,7 +565,7 @@ export function Composer({
         </p>
       )}
       {/* One line from 320 px up, in every language. During a turn the toolbar is compact: the agent
-          chip (locked, and named in the thread header) gives way below 448 px, Steer is an icon below
+          chip (locked, and named in the thread header) gives way below 448 px, Queue is an icon below
           576 px and the effort label waits for 672 px. Wrapping stays a last resort. The toolbar sits
           12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-3 pb-3">
@@ -623,22 +624,22 @@ export function Composer({
             <>
               <button
                 type="button"
-                onClick={() => void submit("steer")}
+                onClick={() => void submit("auto")}
                 className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink @xl/composer:px-2.5"
-                aria-label={t.composer.steer}
-                title={`${t.composer.steer}, ${t.composer.steerHint} (${kbd("Mod+Enter")})`}
+                aria-label={t.composer.queue}
+                title={`${t.composer.queue}, ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
               >
-                <IconSteer width={16} height={16} className="shrink-0 @xl/composer:hidden" />
-                <span className="hidden @xl/composer:inline">{t.composer.steer}</span>
+                <IconQueue width={16} height={16} className="shrink-0 @xl/composer:hidden" />
+                <span className="hidden @xl/composer:inline">{t.composer.queue}</span>
               </button>
               <button
                 type="button"
-                onClick={() => void submit("auto")}
+                onClick={() => void submit("steer")}
                 className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
-                aria-label={t.composer.queue}
-                title={`${t.composer.queue}, ${t.composer.queueHint} (${kbd("Enter")})`}
+                aria-label={t.composer.steer}
+                title={`${t.composer.steer}, ${t.composer.steerHint} (${kbd("Enter")})`}
               >
-                <IconSend />
+                <IconSteer />
               </button>
             </>
           )}
@@ -649,7 +650,7 @@ export function Composer({
             aria-busy={(!running && sending) || undefined}
             className={cx(
               "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full",
-              running ? "bg-ink text-white shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
+              running ? "bg-ink text-cloud shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
               (running || canSend) && "hover:-translate-y-px",
             )}
             aria-label={running ? t.composer.stop : t.composer.send}

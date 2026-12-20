@@ -383,7 +383,7 @@ export const en = {
       stop: "Stop the agent",
       send: "Send",
       newline: "New line",
-      steer: "Send now",
+      queue: "Queue for after the reply",
       files: "Files",
       browser: "Browser",
       changes: "Changes",
