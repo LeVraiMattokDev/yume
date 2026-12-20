@@ -6,6 +6,8 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { usePresence } from "../lib/presence.ts";
 import { THEMES } from "../lib/themes.ts";
+import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
+import { isTauri } from "../lib/connection.ts";
 import {
   NO_PROJECT,
   expandKey,
@@ -19,7 +21,7 @@ import {
   toggleProject,
   useApp,
 } from "../state/store.ts";
-import { IconArchive, IconBranch, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconBranch, IconCamera, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -104,6 +106,17 @@ function Panel({ closing }: { closing: boolean }) {
         icon: <span className="grid size-4 place-items-center text-xs font-semibold">?</span>,
         run: () => window.dispatchEvent(new CustomEvent("yume:shortcuts")),
       },
+      ...(isTauri()
+        ? [
+            {
+              id: "a:appshot",
+              label: t.appshot.take,
+              keywords: "screenshot screen capture appshot",
+              icon: <IconCamera width={16} height={16} />,
+              run: () => void takeAppShot().catch((e: unknown) => window.dispatchEvent(new CustomEvent(APPSHOT_ERROR_EVENT, { detail: String(e) }))),
+            },
+          ]
+        : []),
       {
         id: "a:archived",
         label: showArchived ? t.palette.hideArchived : t.palette.showArchived,

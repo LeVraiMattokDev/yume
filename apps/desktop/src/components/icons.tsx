@@ -295,6 +295,14 @@ export const IconHome = (p: P) => (
   </Icon>
 );
 
+/** AppShot: a screen with a shutter corner. */
+export const IconCamera = (p: P) => (
+  <Icon {...p}>
+    <path d="M4.25 6.25h2.1l1.15-1.75h5l1.15 1.75h2.1c.7 0 1.25.55 1.25 1.25v6.75c0 .7-.55 1.25-1.25 1.25H4.25c-.7 0-1.25-.55-1.25-1.25V7.5c0-.7.55-1.25 1.25-1.25Z" />
+    <circle cx="10" cy="10.75" r="2.6" />
+  </Icon>
+);
+
 export const IconFile = (p: P) => (
   <Icon {...p}>
     <path d="M5.75 3.5h4.9c.45 0 .9.2 1.2.5l2.65 2.65c.3.3.5.75.5 1.2v6.4a2.25 2.25 0 0 1-2.25 2.25h-7a2.25 2.25 0 0 1-2.25-2.25V5.75A2.25 2.25 0 0 1 5.75 3.5Z" />

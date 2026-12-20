@@ -13,6 +13,7 @@ import {
 import { cx } from "@yume/ui";
 import type { ExecutionMode, FileEntry } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
+import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, matchCommands, matchEntries, mentionQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
 import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
@@ -294,6 +295,15 @@ export function Composer({
       setError(err instanceof Error ? err.message : String(err));
     }
   }
+  // The end of an AppShot (or any other part of the app) hands files to the composer on screen.
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  useEffect(() => {
+    const onAttach = (e: Event) => void addFilesRef.current((e as CustomEvent<File[]>).detail);
+    window.addEventListener(ATTACH_FILES_EVENT, onAttach);
+    return () => window.removeEventListener(ATTACH_FILES_EVENT, onAttach);
+  }, []);
+
 
   /* Sending --------------------------------------------------------------------------------- */
 
