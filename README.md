@@ -14,6 +14,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Context follows the thread.** Switch from Claude Code to Codex mid thread and Codex gets the conversation so far (budgeted, the full transcript in a file). Switch back and Claude Code resumes its own session with only what it missed. A thin divider says what was shared; it can be turned off in Settings.
 - **Rewind.** **Edit** on any of your messages takes the thread back to it: that message returns to the composer and what followed leaves the thread. In a worktree thread, **Restore files** also puts the files back as they were before that turn (Yume saves them before every turn, without touching the branch). The agent starts a fresh session with the conversation that remains.
 - **AppShot.** Press **Left Shift + Right Shift** together from any app: Yume takes the whole screen, comes forward and drops the picture into the composer with a short flash. The chord can be changed in Settings > Shortcuts, or turned off; the command palette takes one too. On Linux the picture comes from the desktop's screenshot portal; global keys need an X11 session (Wayland apps cannot read the keyboard).
+- **Dictation.** The microphone button in the composer turns speech into text with Whisper (whisper.cpp), on your computer: nothing is sent anywhere. The model (57 MB fast, or 181 MB accurate) is downloaded once on first use and checked against its published SHA-256. Talk, click again, and the text lands at the caret; Escape drops it.
 - **Native protocols.** ACP for Gemini CLI, Cursor Agent and Antigravity, app-server for Codex, stream-json for Claude Code. Headless JSON is the fallback.
 - **Execution modes.** **Ask** (the agent asks before edits and commands, with an Allow/Deny card in the thread, for all five agents), **Auto-edit** (edits accepted, the rest gated) and **Full access**.
 - **Queue and steer.** While a turn runs, Enter **queues** the message for the end of the turn. `Ctrl+Enter` or **Steer** stops the turn and restarts with that message. Queued items have **Send now**.
@@ -64,7 +65,7 @@ Other platforms: build from source (below).
 
 ## Getting started
 
-Requirements: Node 22.12+, pnpm 10, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`).
+Requirements: Node 22.12+, pnpm 10, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform, and CMake (dictation builds whisper.cpp). On Linux without libclang, set `WHISPER_DONT_GENERATE_BINDINGS=1` to use the bindings shipped with whisper-rs. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`).
 
 ```bash
 pnpm install

@@ -295,6 +295,14 @@ export const IconHome = (p: P) => (
   </Icon>
 );
 
+/** Dictation: a microphone. */
+export const IconMic = (p: P) => (
+  <Icon {...p}>
+    <rect x="7.25" y="3" width="5.5" height="9" rx="2.75" />
+    <path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75V17" />
+  </Icon>
+);
+
 /** AppShot: a screen with a shutter corner. */
 export const IconCamera = (p: P) => (
   <Icon {...p}>

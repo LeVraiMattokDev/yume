@@ -38,6 +38,7 @@ import {
   type SendPhase,
 } from "../state/store.ts";
 import { EffortPicker } from "./EffortPicker.tsx";
+import { DictationButton } from "./Dictation.tsx";
 import { IconClose, IconFile, IconFolder, IconPaperclip, IconSend, IconSteer, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -149,6 +150,20 @@ export function Composer({
   const setText = (value: string) => setComposerDraft(key, { text: value });
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
   const focusField = () => ref.current?.focus({ preventScroll: true });
+
+  /** Dictated text goes where the caret is, with a space on each side when words touch. */
+  const insertText = (spoken: string) => {
+    const el = ref.current;
+    const current = getState().drafts[key]?.text ?? "";
+    const start = el?.selectionStart ?? current.length;
+    const end = el?.selectionEnd ?? current.length;
+    const before = current.slice(0, start);
+    const after = current.slice(end);
+    const piece = `${before && !/\s$/.test(before) ? " " : ""}${spoken}${after && !/^\s/.test(after) ? " " : ""}`;
+    nextCaret.current = before.length + piece.length;
+    setText(before + piece + after);
+    focusField();
+  };
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -559,6 +574,7 @@ export function Composer({
         >
           <IconPaperclip width={18} height={18} />
         </button>
+        <DictationButton onText={insertText} onError={setError} disabled={sending} />
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade @max-xs/composer:hidden" />
         <div className="flex min-w-0 flex-auto items-center gap-1">
           <ModelPicker
