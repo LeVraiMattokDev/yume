@@ -636,6 +636,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.4.2": {
+        added: ["Die Modellauswahl behält eine feste Größe, lange Listen scrollen darin"],
+        fixed: [],
+      },
       "0.4.1": {
         added: ["Gesendete Bilder erscheinen als Vorschau in der Nachricht", "Enter lenkt den laufenden Durchgang um, Strg+Enter reiht die Nachricht ein", "Denken und Werkzeuge falten sich in eine Zeile, und die Ansicht folgt der Antwort"],
         fixed: ["Die Modellauswahl behält eine feste Größe und scrollt, und Beschreibungen werden nicht mehr abgeschnitten", "Die Stopp-Taste ist im Thema Dämmerung gut lesbar", "Das Diktieren stürzt auf den meisten Prozessoren nicht mehr ab"],

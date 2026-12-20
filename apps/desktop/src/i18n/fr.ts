@@ -636,6 +636,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.4.2": {
+        added: ["Le sélecteur de modèle garde une taille fixe, les longues listes défilent à l'intérieur"],
+        fixed: [],
+      },
       "0.4.1": {
         added: ["Les images envoyées s'affichent en aperçu dans le message", "Entrée réoriente le tour en cours, Ctrl+Entrée met le message en file", "La réflexion et les outils se replient en une ligne, et la vue suit la réponse"],
         fixed: ["Le sélecteur de modèle garde une taille fixe et défile, et les descriptions ne sont plus coupées", "Le bouton Arrêter est lisible dans le thème Crépuscule", "La dictée ne plante plus sur la plupart des processeurs"],

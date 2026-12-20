@@ -639,6 +639,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.4.2": {
+        added: ["The model picker keeps one fixed size, long lists scroll inside it"],
+        fixed: [],
+      },
       "0.4.1": {
         added: ["Images you send show as a preview in the message", "Enter steers the running turn, Ctrl+Enter queues the message", "Thinking and tool calls fold into one line, and the view follows the reply"],
         fixed: ["The model picker keeps one size and scrolls, and descriptions are no longer cut", "The Stop button is readable in the Dusk theme", "Dictation no longer crashes on most processors"],
