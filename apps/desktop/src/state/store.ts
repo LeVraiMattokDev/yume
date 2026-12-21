@@ -138,6 +138,8 @@ export interface AppState {
   sending: Record<string, SendPhase | undefined>;
   /** Why the last send of a draft failed, until the next one (same keys). */
   sendErrors: Record<string, string | undefined>;
+  /** What just failed, for actions with no place of their own to say it; a new object each time. */
+  notice: { text: string } | null;
   /** Whether each project folder is a git repository (worktrees need one); unknown until checked. */
   projectGit: Record<string, boolean | undefined>;
   /** Message to bring into view (picked in the search), until its thread has shown it. */
@@ -194,6 +196,7 @@ const initial: AppState = {
   drafts: {},
   sending: {},
   sendErrors: {},
+  notice: null,
   projectGit: {},
   jump: null,
 };
@@ -563,6 +566,19 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 /* ------------------------------------------------------------------ */
 /* Actions                                                             */
 /* ------------------------------------------------------------------ */
+
+/** Runs an action nobody waits for (menu entries, pickers, Stop): its failure shows as a notice. */
+export function attempt(work: Promise<unknown>) {
+  work.catch((err: unknown) => showNotice(err instanceof Error ? err.message : String(err)));
+}
+
+export function showNotice(text: string) {
+  set({ notice: { text } });
+}
+
+export function dismissNotice() {
+  set({ notice: null });
+}
 
 export async function selectThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
@@ -955,7 +971,7 @@ export function openMcp(open = true) {
     return showWaitingReleases();
   }
   set({ mcpOpen: true, screen: null, screenSection: null });
-  void rpc().call("mcp.list", {}).then((mcpServers) => set({ mcpServers }));
+  attempt(call("mcp.list", {}).then((mcpServers) => set({ mcpServers })));
 }
 
 export async function addMcpServer(name: string, transport: McpTransportConfig) {
@@ -1003,7 +1019,7 @@ export function openScreen(screen: Screen | null, section: string | null = null)
   set({ screen, screenSection: section });
   if (!screen) return showWaitingReleases();
   if (screen === "usage") {
-    void loadUsage();
+    attempt(loadUsage());
     void loadUsageReport();
   }
   // Settings that failed to load (older or unreachable daemon) are retried when the panel opens.

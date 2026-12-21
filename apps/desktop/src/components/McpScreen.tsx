@@ -6,7 +6,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
 import { parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
-import { addMcpServer, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
+import { addMcpServer, attempt, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlus, IconTrash } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -130,7 +130,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
   const state = server.state;
 
   useEffect(() => {
-    if (open && state.status === "connected" && !tools) void loadMcpTools(server.id);
+    if (open && state.status === "connected" && !tools) attempt(loadMcpTools(server.id));
   }, [open, state.status, tools, server.id]);
 
   async function test() {
@@ -192,7 +192,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
         >
           <IconPencil width={15} height={15} />
         </button>
-        <RemoveButton label={t.mcp.remove(server.name)} confirm={t.mcp.removeConfirm} onRemove={() => void removeMcpServer(server.id)} />
+        <RemoveButton label={t.mcp.remove(server.name)} confirm={t.mcp.removeConfirm} onRemove={() => attempt(removeMcpServer(server.id))} />
       </div>
       {(failure || state.status === "error") && (
         <p role="alert" className="border-t border-cloud-line px-4 py-2 text-xs text-ember [overflow-wrap:anywhere]">

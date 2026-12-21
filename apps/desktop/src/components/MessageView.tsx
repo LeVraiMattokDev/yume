@@ -12,7 +12,7 @@ import { openExternal } from "../lib/open-external.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
-import { call, respondApproval, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { call, respondApproval, rewindThread, showNotice, threadCheckpoints } from "../state/store.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -459,6 +459,8 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
     setBusy(true);
     try {
       await respondApproval(threadId, part.requestId, decision, remember);
+    } catch (err) {
+      return showNotice(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }

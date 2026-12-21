@@ -20,6 +20,7 @@ import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
 import {
+  attempt,
   call,
   connectTo,
   draftKeyOf,
@@ -581,7 +582,7 @@ export function Composer({
             providers={providers}
             value={selection}
             onChange={(sel) => {
-              void setSelection(sel);
+              attempt(setSelection(sel));
               afterPick();
             }}
             disabled={running || thread?.status === "compacting" || !connected}
@@ -594,7 +595,7 @@ export function Composer({
             value={effort}
             efforts={efforts}
             onChange={(e) => {
-              void setEffort(e);
+              attempt(setEffort(e));
               afterPick();
             }}
             disabled={!connected}
@@ -605,7 +606,7 @@ export function Composer({
           <ModeSelect
             value={mode}
             onChange={(m) => {
-              void setMode(m);
+              attempt(setMode(m));
               afterPick();
             }}
             disabled={!connected}
@@ -640,11 +641,12 @@ export function Composer({
           )}
           <button
             type="button"
-            onClick={() => void (running ? interrupt() : submit())}
-            disabled={!running && !canSend}
+            onClick={() => (running ? attempt(interrupt()) : void submit())}
+            disabled={running ? !connected : !canSend}
             aria-busy={(!running && sending) || undefined}
             className={cx(
               "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full",
+              running && !connected && "opacity-60",
               running ? "bg-ink text-cloud shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
               (running || canSend) && "hover:-translate-y-px",
             )}

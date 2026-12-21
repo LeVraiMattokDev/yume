@@ -7,6 +7,7 @@ import { kbd } from "../lib/kbd.ts";
 import { splitPinned } from "../lib/sidebar.ts";
 import {
   NO_PROJECT,
+  attempt,
   deleteThread,
   openMcp,
   openScreen,
@@ -296,7 +297,7 @@ function Slot({ info, children }: { info: ReactNode; children: ReactNode }) {
 }
 
 /** Inline rename field: Enter or a click elsewhere saves, Esc cancels (and never stops the agent). */
-function RenameInput({ value, label, onDone }: { value: string; label: string; onDone: (next: string | null, refocus: boolean) => void }) {
+function RenameInput({ value, label, maxLength, onDone }: { value: string; label: string; maxLength: number; onDone: (next: string | null, refocus: boolean) => void }) {
   const [text, setText] = useState(value);
   const done = useRef(false);
   const finish = (next: string | null, refocus: boolean) => {
@@ -308,6 +309,7 @@ function RenameInput({ value, label, onDone }: { value: string; label: string; o
     <input
       autoFocus
       value={text}
+      maxLength={maxLength}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => finish(text, false)}
@@ -364,7 +366,7 @@ function ProjectRow({
   pinned: Set<string>;
 }) {
   const t = useT();
-  const rename = useRename((name) => void renameProject(row.id, name), row.name);
+  const rename = useRename((name) => attempt(renameProject(row.id, name)), row.name);
   const list = row.list;
   const newThread = () => {
     toggleProject(row.id, true);
@@ -385,7 +387,7 @@ function ProjectRow({
             icon: <IconFolderMinus width={16} height={16} />,
             danger: true,
             ask: { title: t.sidebar.removeProjectTitle(row.name), note: t.sidebar.removeProjectNote, action: t.sidebar.remove },
-            onSelect: () => void removeProject(row.id),
+            onSelect: () => attempt(removeProject(row.id)),
           },
         ] satisfies MenuEntry[])),
   ];
@@ -393,7 +395,7 @@ function ProjectRow({
   return (
     <li>
       {rename.editing ? (
-        <RenameInput value={row.name} label={t.project.projectName} onDone={rename.onDone} />
+        <RenameInput value={row.name} label={t.project.projectName} maxLength={120} onDone={rename.onDone} />
       ) : (
         <div
           className="group relative flex items-center rounded-chip text-white/85 hover:bg-white/8 hover:text-white data-[menu-open]:bg-white/10"
@@ -486,7 +488,7 @@ function ThreadRow({
   pinned: boolean;
 }) {
   const t = useT();
-  const rename = useRename((title) => void renameThread(thread.id, title), thread.title);
+  const rename = useRename((title) => attempt(renameThread(thread.id, title)), thread.title);
   const archived = thread.archivedAt !== null;
   const running = subagents.filter((x) => x.status === "running").length;
 
@@ -496,9 +498,9 @@ function ThreadRow({
       ? []
       : [{ id: "pin", label: pinned ? t.sidebar.unpin : t.sidebar.pin, icon: <IconPin width={16} height={16} />, onSelect: () => togglePin(thread.id, !pinned) }]),
     ...(archived
-      ? [{ id: "reopen", label: t.sidebar.reopen, icon: <IconUnarchive width={16} height={16} />, onSelect: () => void reopenThread(thread.id) }]
+      ? [{ id: "reopen", label: t.sidebar.reopen, icon: <IconUnarchive width={16} height={16} />, onSelect: () => attempt(reopenThread(thread.id)) }]
       : [
-          { id: "archive", label: t.sidebar.archive, icon: <IconArchive width={16} height={16} />, onSelect: () => void settleThread(thread.id, false) },
+          { id: "archive", label: t.sidebar.archive, icon: <IconArchive width={16} height={16} />, onSelect: () => attempt(settleThread(thread.id, false)) },
           ...(thread.worktree
             ? [
                 {
@@ -506,7 +508,7 @@ function ThreadRow({
                   label: t.sidebar.archiveWorktree,
                   icon: <IconBranch width={16} height={16} />,
                   confirm: t.sidebar.archiveWorktreeConfirm,
-                  onSelect: () => void settleThread(thread.id, true),
+                  onSelect: () => attempt(settleThread(thread.id, true)),
                 },
               ]
             : []),
@@ -518,11 +520,11 @@ function ThreadRow({
       icon: <IconTrash width={16} height={16} />,
       danger: true,
       confirm: t.sidebar.deleteConfirm,
-      onSelect: () => void deleteThread(thread.id),
+      onSelect: () => attempt(deleteThread(thread.id)),
     },
   ];
 
-  if (rename.editing) return <RenameInput value={thread.title} label={t.thread.title} onDone={rename.onDone} />;
+  if (rename.editing) return <RenameInput value={thread.title} label={t.thread.title} maxLength={200} onDone={rename.onDone} />;
 
   return (
     <div

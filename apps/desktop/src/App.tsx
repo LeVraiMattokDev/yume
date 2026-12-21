@@ -8,6 +8,7 @@ import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
+import { Notice } from "./components/Notice.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { UpdateOverlay } from "./components/Update.tsx";
 import { ToolsPanel } from "./components/ToolsPanel.tsx";
@@ -20,7 +21,7 @@ import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT,
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread, threadCycle } from "./lib/shortcuts.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
-import { boot, getState, interrupt, NO_PROJECT, openTool, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
+import { attempt, boot, getState, interrupt, NO_PROJECT, openTool, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -129,7 +130,7 @@ export function App() {
       } else if (e.key === "Escape" && !e.defaultPrevented && escapeStopsAgent(focused, document.body)) {
         // Only from the page or the message box: Escape in any other field is that field's.
         const t = s.threads.find((x) => x.id === s.activeThreadId);
-        if (t?.status === "running") void interrupt();
+        if (t?.status === "running") attempt(interrupt());
       }
     };
     window.addEventListener("keydown", onKey);
@@ -179,6 +180,7 @@ export function App() {
       <ContextMenuHost />
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}
+      <Notice />
       <UpdateOverlay />
       {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}
       {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (

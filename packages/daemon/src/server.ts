@@ -446,7 +446,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     }
     const parsed = schema.safeParse(params ?? {});
     if (!parsed.success) {
-      send(session.ws, { t: "res", id, ok: false, error: { code: "bad_request", message: parsed.error.message } });
+      const message = parsed.error.issues.map((i) => [...i.path, i.message].join(": ")).join(", ");
+      send(session.ws, { t: "res", id, ok: false, error: { code: "bad_request", message } });
       return;
     }
     try {

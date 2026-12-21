@@ -4,7 +4,7 @@ import type { LocalUsage, ModelUsage, ProviderUsage, QuotaWindow, UsagePeriod, U
 import { getLocale, useT, type Messages } from "../i18n/index.ts";
 import { formatTokens, formatUsd, relativeTime } from "../lib/format.ts";
 import { quotaPace, totalTokens } from "../lib/usage.ts";
-import { loadUsage, loadUsageReport, openScreen, useApp } from "../state/store.ts";
+import { attempt, loadUsage, loadUsageReport, openScreen, useApp } from "../state/store.ts";
 import { IconRefresh } from "./icons.tsx";
 import { Modal, SoftButton } from "./Modal.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -71,7 +71,7 @@ export function UsageScreen() {
       actions={
         <SoftButton
           onClick={() => {
-            void loadUsage({ refresh: true });
+            attempt(loadUsage({ refresh: true }));
             void loadUsageReport();
           }}
           disabled={busy !== null}
@@ -284,7 +284,7 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
         {plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{plan}</span>}
         <span className="ml-auto text-xs text-ink-mute">{usage.quota ? relativeTime(usage.quota.checkedAt) : null}</span>
         {usage.refresh === "request" && usage.status !== "missing" && (
-          <SoftButton onClick={() => void loadUsage({ refresh: true, providerId: usage.providerId })} disabled={busy} title={t.usage.checkHint}>
+          <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={t.usage.checkHint}>
             {busy ? t.usage.checking : t.usage.check}
           </SoftButton>
         )}
