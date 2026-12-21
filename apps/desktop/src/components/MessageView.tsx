@@ -2,8 +2,9 @@ import { isValidElement, memo, useEffect, useMemo, useRef, useState, type Compon
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
-import type { Message, MessagePart, ToolCategory } from "@yume/protocol";
-import { useT, type Messages } from "../i18n/index.ts";
+import { NOTHING_NEW, type Message, type MessagePart, type ToolCategory } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
+import { askOf, toolTitle } from "../lib/baku.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { formatTokens } from "../lib/format.ts";
 import { highlightCode } from "../lib/highlight.ts";
@@ -11,17 +12,21 @@ import { kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
-import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
-import { call, respondApproval, rewindThread, showNotice, threadCheckpoints } from "../state/store.ts";
+import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { useApproval } from "../lib/use-approval.ts";
+import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { AskCard } from "./baku/AskCard.tsx";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
   IconCheck,
   IconCompact,
   IconChevron,
+  IconClock,
   IconFile,
   IconGlobe,
   IconCopy,
+  IconMessage,
   IconPencil,
   IconPlan,
   IconPlug,
@@ -207,6 +212,28 @@ function SentAttachment({ threadId, file }: { threadId: string; file: Attachment
   );
 }
 
+/** Not typed by the user: a routine that ran, or another Baku asking. One quiet line, its words behind a click. */
+function SentBy({ origin, text }: { origin: Extract<MessagePart, { kind: "origin" }>; text: string }) {
+  const t = useT();
+  const Icon = origin.by === "routine" ? IconClock : IconMessage;
+  return (
+    <details className="group text-sm text-ink-mute">
+      <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+        <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+        <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-cloud-line/70 px-3 py-1 text-xs hover:text-ink">
+          <Icon width={14} height={14} className="shrink-0" />
+          <span className="truncate">{t.baku.origin[origin.by](origin.name)}</span>
+          <IconChevron width={13} height={13} className="shrink-0 transition-transform group-open:rotate-180" />
+        </span>
+        <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+      </summary>
+      <p data-select-root className="mx-auto mt-2 max-w-[60ch] text-center whitespace-pre-wrap">
+        {text}
+      </p>
+    </details>
+  );
+}
+
 /** User message: a piece of sky resting on the paper, attachments included. */
 function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOptions }) {
   const t = useT();
@@ -215,6 +242,8 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   // Text parts only: the attachments would add empty lines under it.
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
+  const origin = message.parts.find((p) => p.kind === "origin");
+  if (origin) return <SentBy origin={origin} text={text} />;
   return (
     <div className="space-y-2">
       <div className="group/msg flex items-end justify-end gap-1">
@@ -326,12 +355,6 @@ function str(input: unknown, ...keys: string[]) {
   return undefined;
 }
 
-/** "Run · pnpm test" with its verb in the reader's language. */
-function toolTitle(title: string, t: Messages) {
-  const [verb, ...rest] = title.split(" · ");
-  return [t.message.verbs[verb!] ?? verb, ...rest].join(" · ");
-}
-
 /** A tool call: one compact row that expands to its output, diff or parameters. */
 function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   const t = useT();
@@ -428,67 +451,17 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   );
 }
 
-/** Whether a key press may answer the approval card on screen (Y / N). */
-function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return false;
-  if (document.querySelector("[data-approval-pending]") !== card) return false; // the first open card answers
-  if (document.querySelector('[role="dialog"]')) return false;
-  const target = e.target instanceof HTMLElement ? e.target : null;
-  if (!target || target === document.body || card.contains(target)) return true;
-  // The message box, while empty: typing a reply that starts with "y" never answers.
-  return target instanceof HTMLTextAreaElement && target.value === "" && !target.closest(".xterm");
-}
-
 /** Approval card: the agent waits for an answer before acting. */
 function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; part: ApprovalPart; threadId: string; cwd?: string }) {
   const t = useT();
-  const [busy, setBusy] = useState(false);
-  const card = useRef<HTMLDivElement>(null);
+  const pending = part.status === "pending";
+  const { card, busy, decide } = useApproval(threadId, part.requestId, pending);
   const command = str(part.input, "command", "CommandLine");
   const diff = str(part.input, "diff");
   const file = str(part.input, "file_path", "path", "notebook_path");
   const content = str(part.input, "content", "new_string");
-  const pending = part.status === "pending";
   const [wasPending] = useState(pending);
   const hasDetails = Boolean(command || diff || content);
-
-  const decide = async (decision: "allow" | "deny", remember = false) => {
-    if (busy) return;
-    // The buttons go away with the answer: the focus goes back to the message box.
-    const hadFocus = card.current?.contains(document.activeElement) ?? false;
-    setBusy(true);
-    try {
-      await respondApproval(threadId, part.requestId, decision, remember);
-    } catch (err) {
-      return showNotice(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-    if (hadFocus) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
-  };
-  const decideRef = useRef(decide);
-  decideRef.current = decide;
-
-  // A new card takes the focus, unless the user is typing something.
-  useEffect(() => {
-    if (!pending) return;
-    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-    if (active && isTypingTarget(active) && active.value) return;
-    card.current?.focus({ preventScroll: true });
-  }, [pending]);
-
-  useEffect(() => {
-    if (!pending) return;
-    const onKey = (e: KeyboardEvent) => {
-      const el = card.current;
-      const key = e.key.toLowerCase();
-      if (!el || (key !== "y" && key !== "n") || !answersApproval(e, el)) return;
-      e.preventDefault();
-      void decideRef.current(key === "y" ? "allow" : "deny");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pending]);
 
   const details = hasDetails && (
     <>
@@ -760,6 +733,17 @@ function Elapsed({ since }: { since: number }) {
   return <span className="shrink-0 text-ink-mute/80 tabular-nums">{s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}</span>;
 }
 
+/** A routine that found nothing worth telling. */
+function QuietLine() {
+  const t = useT();
+  return (
+    <p className="flex items-center gap-2 text-sm text-ink-mute">
+      <IconCheck width={15} height={15} />
+      {t.baku.nothingNew}
+    </p>
+  );
+}
+
 function AssistantMessage({ message, providerLabel, cwd, entering }: { entering: boolean; message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const [initialParts] = useState(entering ? 0 : message.parts.length);
@@ -780,9 +764,13 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
         const { part, index: i } = group;
         switch (part.kind) {
           case "text":
+            if (part.text.trim() === NOTHING_NEW) return <QuietLine key={i} />;
             return <Markdown key={i} text={part.text} caret={streaming && i === lastTextIndex && lastIsText} />;
-          case "approval":
-            return <ApprovalCard entering={i >= initialParts} key={part.requestId} part={part} threadId={message.threadId} cwd={cwd} />;
+          case "approval": {
+            const ask = part.toolName.startsWith("baku:") ? askOf(part) : null;
+            const props = { part, threadId: message.threadId, entering: i >= initialParts };
+            return ask ? <AskCard key={part.requestId} ask={ask} {...props} /> : <ApprovalCard key={part.requestId} cwd={cwd} {...props} />;
+          }
           case "context":
             return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
           case "compaction":

@@ -2,10 +2,13 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { PendingApproval } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { askOf } from "../lib/baku.ts";
 import { clickCounts } from "../lib/context-menu.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
+import { BakuFace } from "./baku/BakuFace.tsx";
 import { IconClose, IconShield } from "./icons.tsx";
 import { closeModals, modalOpen } from "./Modal.tsx";
 
@@ -15,6 +18,8 @@ const SHOWN = 3;
 const CARD_PX = 125;
 /** From this width of the thread, the cards stand beside its text. */
 const BESIDE_PX = 1480;
+/** Under this width a card covers the thread from side to side: one at a time. */
+const COLUMN_PX = 520;
 
 /** The thread on screen; none on the home screen, or while a panel covers it. */
 const threadInFront = (s: AppState) => (s.screen || s.mcpOpen || !s.threads.some((t) => t.id === s.activeThreadId) ? null : s.activeThreadId);
@@ -45,7 +50,7 @@ function Stack({ waiting, place }: { waiting: PendingApproval[]; place: "thread"
   // Too narrow to stand beside "Latest" in a thread, or AppShot's messages in the window: the cards leave them the bottom line.
   const narrow = width < (place === "thread" ? 800 : 1200);
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const shown = all ? cards : cards.slice(0, Math.min(Math.max(room, 1), SHOWN));
+  const shown = all ? cards : cards.slice(0, place === "thread" && width < COLUMN_PX ? 1 : Math.min(Math.max(room, 1), SHOWN));
   const rest = waiting.length - shown.length;
   const movedAt = useCardMoves(area, shown);
   useClearance(area, list, place === "thread" && width < BESIDE_PX, narrow);
@@ -149,6 +154,10 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
   const [busy, setBusy] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const command = commandOf(approval);
+  const ask = askOf(approval);
+  const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
+  // Only the user can do it, on the Baku's screen: nothing to answer from here.
+  const handOver = ask?.kind === "hand_over";
 
   /** A card that just came or moved under the pointer takes no click yet. */
   const onSettled = (run: () => void) => () => clickCounts(Math.max(shownAt, movedAt.current), performance.now()) && run();
@@ -179,9 +188,13 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
       className="yume-enter shrink-0 rounded-control bg-cloud-warm p-3 text-sm text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-glow/70"
     >
       <div className="flex items-center gap-2">
-        <span className="grid size-6 shrink-0 place-items-center rounded-chip bg-glow/30">
-          <IconShield width={14} height={14} />
-        </span>
+        {baku ? (
+          <BakuFace look={baku.look} mood="asking" size={24} />
+        ) : (
+          <span className="grid size-6 shrink-0 place-items-center rounded-chip bg-glow/30">
+            <IconShield width={14} height={14} />
+          </span>
+        )}
         <p className="min-w-0 flex-1 truncate font-medium" title={thread?.title}>
           {thread?.title}
         </p>
@@ -200,6 +213,10 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
           <span className="text-glow select-none">$ </span>
           {command}
         </pre>
+      ) : ask ? (
+        <p className="mt-2 text-xs break-words text-ink-soft">
+          <span className="font-medium text-ink">{t.baku.ask[ask.kind]}</span> {ask.about}
+        </p>
       ) : (
         <p className="mt-2 font-mono text-xs break-words text-ink-soft">{approval.title}</p>
       )}
@@ -208,22 +225,26 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
         <button type="button" onClick={onSettled(open)} className="mr-auto rounded-chip px-2.5 py-1 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
           {t.approvals.open}
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onSettled(() => void answer("deny"))}
-          className="rounded-chip px-2.5 py-1 font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
-        >
-          {t.message.deny}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onSettled(() => void answer("allow"))}
-          className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60"
-        >
-          {t.message.allow}
-        </button>
+        {!handOver && (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSettled(() => void answer("deny"))}
+              className="rounded-chip px-2.5 py-1 font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+            >
+              {t.message.deny}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSettled(() => void answer("allow"))}
+              className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60"
+            >
+              {t.message.allow}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
