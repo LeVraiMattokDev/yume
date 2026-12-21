@@ -116,6 +116,10 @@ const TOUCHES_GIT = new Set(["edit", "command"]);
  * Translates ProviderEvents into persisted messages and normalized ThreadEvents.
  * Also handles attachments, MCP injection, approvals and the turn's temporary folder.
  */
+/** Written at the end of an answer the user cut short. */
+export const INTERRUPTED = "_Interrupted._";
+export const STEERED = "_Steered to a new message._";
+
 export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
   private readonly queues = new Map<string, QueueEntry[]>();
@@ -554,7 +558,7 @@ export class TurnRunner {
           // Queue: continue after a completed turn, or after a turn interrupted for a "steer" message.
           drainAfter = !interrupted || turn.steered;
           completed = !interrupted;
-          if (interrupted) assembler.apply({ type: "text", text: turn.steered ? "_Steered to a new message._" : "_Interrupted._" });
+          if (interrupted) assembler.apply({ type: "text", text: turn.steered ? STEERED : INTERRUPTED });
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };

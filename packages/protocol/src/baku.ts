@@ -64,6 +64,8 @@ export interface BakuState {
   shotAt: number | null;
   /** Next run of its routines. */
   nextRunAt: number | null;
+  /** The last thing it told the user, shortened. "Nothing new." and answers cut short do not count. */
+  said: { text: string; at: number } | null;
 }
 
 /** Something a Baku keeps in mind between conversations. The user can read and edit it. */

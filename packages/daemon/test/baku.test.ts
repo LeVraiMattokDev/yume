@@ -249,6 +249,11 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     expect(message!.parts[0]).toEqual({ kind: "origin", by: "routine", name: "Price" });
     expect((message!.parts[1] as { text: string }).text).toContain("New on the page:\n> 9 €\nGone from the page:\n> 12 €");
     expect(reply!.parts).toMatchObject([{ kind: "text", text: "Noted" }]);
+    expect(daemon.bakus.state(baku.id).said).toEqual({ text: "Noted", at: reply!.updatedAt });
+    await play(baku, "say Nothing new.");
+    expect(daemon.bakus.state(baku.id).said?.text).toBe("Noted");
+    await client.call("bakus.clear", { bakuId: baku.id });
+    expect(daemon.bakus.state(baku.id).said).toBeNull();
     // Its tabs are its own: the page was read on the side.
     expect(daemon.bakus.state(baku.id).tabs).toHaveLength(1);
 

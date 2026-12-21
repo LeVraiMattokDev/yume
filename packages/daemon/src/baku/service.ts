@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { join } from "node:path";
-import type { Baku, BakuInput, BakuList, BakuLook, BakuNote, BakuRoutine, BakuState, BakuTrust, Message, RoutineTrigger, Thread } from "@yume/protocol";
+import { NOTHING_NEW, type Baku, type BakuInput, type BakuList, type BakuLook, type BakuNote, type BakuRoutine, type BakuState, type BakuTrust, type Message, type RoutineTrigger, type Thread } from "@yume/protocol";
 import { addressAllowed } from "../browser.ts";
 import { RpcError } from "../errors.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
@@ -9,7 +9,7 @@ import type { SettingsService } from "../settings.ts";
 import { newId, type Store } from "../store.ts";
 import type { TerminalManager } from "../terminal.ts";
 import type { ThreadService } from "../threads.ts";
-import type { EventBus, TurnRunner } from "../turns.ts";
+import { INTERRUPTED, STEERED, type EventBus, type TurnRunner } from "../turns.ts";
 import { buildBrief } from "./brief.ts";
 import { BakuBrowser, BrowserError } from "./browser.ts";
 import { findBrowser, openOrdinaryWindow } from "./chrome.ts";
@@ -58,6 +58,8 @@ interface Live {
   watchers: number;
   usedAt: number;
   shotAt: number | null;
+  /** Undefined: not read from the conversation yet. */
+  said: BakuState["said"] | undefined;
   /** One action at a time, in the order they were asked. */
   queue: Promise<unknown>;
 }
@@ -68,6 +70,7 @@ const IDLE_MS = 5 * 60_000;
 /** Beyond this many open browsers, the one idle for longest closes first. */
 const MAX_OPEN = 6;
 const SHOT_SCALE = 0.5;
+const SAID_LENGTH = 400;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -90,6 +93,16 @@ function finalText(messages: Message[]): string {
   return (last?.parts ?? []).flatMap((p) => (p.kind === "text" ? p.text.trim() : [])).join("\n\n");
 }
 
+/** The latest answer worth telling, cut to what a card shows. */
+function lastWords(messages: Message[]): BakuState["said"] {
+  for (const { role, parts, updatedAt } of messages.toReversed()) {
+    const last = role === "assistant" ? parts.findLast((p) => p.kind === "text") : undefined;
+    const said = last?.text.trim();
+    if (said && said !== NOTHING_NEW && !said.endsWith(INTERRUPTED) && !said.endsWith(STEERED)) return { text: [...said].slice(0, SAID_LENGTH).join(""), at: updatedAt };
+  }
+  return null;
+}
+
 /** Creates the Bakus, runs their browsers, and wakes them for their routines. */
 export class BakuService {
   private readonly live = new Map<string, Live>();
@@ -101,13 +114,15 @@ export class BakuService {
   constructor(private readonly deps: BakuDeps) {
     deps.bus.on("event", (e) => {
       if (e.type === "settings.updated" && !e.settings.bakus) void this.sleepAll();
-      if (e.type !== "turn.started" && e.type !== "turn.completed" && e.type !== "turn.failed") return;
+      if (e.type !== "turn.started" && e.type !== "turn.completed" && e.type !== "turn.failed" && e.type !== "messages.removed") return;
       const bakuId = deps.store.getThread(e.threadId)?.bakuId;
       if (!bakuId) return;
       const live = this.liveOf(bakuId);
       live.usedAt = Date.now();
       // Writing to a Baku gives it its mouse back.
-      if (e.type === "turn.started") this.handBack(bakuId);
+      if (e.type === "turn.started") return this.handBack(bakuId);
+      live.said = undefined;
+      this.publishState(bakuId);
     });
   }
 
@@ -258,7 +273,7 @@ export class BakuService {
   private liveOf(bakuId: string): Live {
     let live = this.live.get(bakuId);
     if (!live) {
-      live = { browser: null, opening: null, window: null, holder: "baku", watchers: 0, usedAt: 0, shotAt: null, queue: Promise.resolve() };
+      live = { browser: null, opening: null, window: null, holder: "baku", watchers: 0, usedAt: 0, shotAt: null, said: undefined, queue: Promise.resolve() };
       this.live.set(bakuId, live);
     }
     return live;
@@ -266,6 +281,10 @@ export class BakuService {
 
   state(bakuId: string): BakuState {
     const live = this.liveOf(bakuId);
+    if (live.said === undefined) {
+      const baku = this.deps.data.get(bakuId);
+      live.said = baku ? lastWords(this.deps.store.listMessages(baku.threadId)) : null;
+    }
     return {
       bakuId,
       browser: live.window ? "signin" : live.browser ? "on" : live.opening ? "starting" : "off",
@@ -275,6 +294,7 @@ export class BakuService {
       dialog: live.browser?.dialog ?? null,
       shotAt: live.shotAt ?? (existsSync(this.shotFile(bakuId)) ? 0 : null),
       nextRunAt: this.enabled ? this.deps.data.nextRunAt(bakuId) : null,
+      said: live.said,
     };
   }
 
