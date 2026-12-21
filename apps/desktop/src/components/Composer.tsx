@@ -36,6 +36,7 @@ import {
   setSelection,
   startNewThread,
   useApp,
+  type DraftSender,
   type OutgoingAttachment,
   type Selection,
 } from "../state/store.ts";
@@ -72,6 +73,17 @@ function readFile(file: File): Promise<OutgoingAttachment> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+/** What the composer writes to when it is not one thread: agents to compare, or the ones being compared. */
+export interface ComposerTarget {
+  send: DraftSender;
+  /** Stops all of them, while they run. */
+  stop?: () => Promise<void>;
+  /** In place of the agent, effort and mode pickers. */
+  controls?: ReactNode;
+  /** Shown while the message waits for the worktrees. */
+  creating?: string;
 }
 
 type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
@@ -114,6 +126,7 @@ export function Composer({
   pickerOpen,
   autoFocus,
   hero = false,
+  target,
 }: {
   selection: Selection;
   mode: ExecutionMode;
@@ -127,6 +140,8 @@ export function Composer({
   autoFocus?: boolean;
   /** Home screen: a taller field, and menus open downward where the sky leaves room. */
   hero?: boolean;
+  /** Absent: the open thread, or a new one. */
+  target?: ComposerTarget;
 }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
@@ -270,6 +285,7 @@ export function Composer({
     if (!mentioning) listings.current.clear();
   }, [mentioning]);
 
+  const picks = !target;
   const commands = useMemo(() => {
     const all: { id: CommandId; name: string; hint: string }[] = [
       { id: "new", name: "new", hint: t.composer.cmd.new },
@@ -280,9 +296,9 @@ export function Composer({
       { id: "prompts", name: "prompts", hint: t.composer.cmd.prompts },
       { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
     ];
-    const offered = { effort: Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: !baku };
+    const offered = { model: picks, effort: picks && Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: picks && !baku };
     return all.filter((c) => offered[c.id as keyof typeof offered] ?? true);
-  }, [t, efforts?.length, compactable, prompts, baku]);
+  }, [t, efforts?.length, compactable, prompts, baku, picks]);
 
   function runCommand(id: CommandId) {
     setText("");
@@ -404,7 +420,7 @@ export function Composer({
     if ((!text.trim() && !files.length) || !connected || sending) return;
     setError(null);
     setHistoryAt(null);
-    await sendDraft(key, delivery);
+    await sendDraft(key, delivery, target?.send);
     if (shownKey.current === key) focusField();
   }
 
@@ -496,7 +512,7 @@ export function Composer({
 
   const canSend = (text.trim().length > 0 || files.length > 0) && connected && !sending;
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
-  const status = phase === "worktree" ? t.composer.creatingWorktree : phase === "starting" ? t.composer.starting : null;
+  const status = phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
   const listId = `composer-menu-${hero ? "home" : "thread"}`;
   const optionId = (i: number) => `${listId}-${i}`;
 
@@ -652,7 +668,8 @@ export function Composer({
         </button>
         <DictationButton onText={insertText} onError={setError} disabled={sending} />
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade @max-xs/composer:hidden" />
-        <div className="flex min-w-0 flex-auto items-center gap-1">
+        {target?.controls}
+        <div hidden={!picks} className="flex min-w-0 flex-auto items-center gap-1">
           <ModelPicker
             providers={providers}
             value={selection}
@@ -718,7 +735,7 @@ export function Composer({
           )}
           <button
             type="button"
-            onClick={() => (running ? attempt(interrupt()) : void submit())}
+            onClick={() => (running ? attempt((target?.stop ?? interrupt)()) : void submit())}
             disabled={running ? !connected : !canSend}
             aria-busy={(!running && sending) || undefined}
             className={cx(

@@ -402,6 +402,16 @@ export const IconShield = (p: P) => (
   </Icon>
 );
 
+/** Compare: two sheets side by side, each with its moon dot. */
+export const IconCompare = (p: P) => (
+  <Icon {...p}>
+    <rect x="3.25" y="4.25" width="5.5" height="11.5" rx="2" />
+    <rect x="11.25" y="4.25" width="5.5" height="11.5" rx="2" />
+    <circle cx="6" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+    <circle cx="14" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
 /** What's new: a four point star with a small companion. */
 export const IconSparkle = (p: P) => (
   <Icon {...p}>

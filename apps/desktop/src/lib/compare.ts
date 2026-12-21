@@ -1,0 +1,129 @@
+import type { Comparison, ContenderChanges, GitFileChange, Message, ProviderInfo, Thread } from "@yume/protocol";
+
+/** An agent picked to run in a comparison. */
+export interface Contender {
+  providerId: string;
+  model: string | null;
+  effort: string | null;
+}
+
+/** Threads of a comparison, in the order their agents were picked. */
+export const contendersOf = (comparison: Comparison, threads: Thread[]) => comparison.threadIds.flatMap((id) => threads.find((t) => t.id === id) ?? []);
+
+export type ContenderState = "working" | "waiting" | "done" | "failed" | "stopped" | "archived";
+
+/** What the daemon writes at the end of a reply the user stopped. */
+const STOPPED = "_Interrupted._";
+
+export function contenderState(thread: Thread, messages: Message[]): ContenderState {
+  if (thread.archivedAt) return "archived";
+  const last = messages[messages.length - 1];
+  if (thread.status === "running" || thread.status === "compacting") {
+    return last?.parts.some((p) => p.kind === "approval" && p.status === "pending") ? "waiting" : "working";
+  }
+  if (thread.status === "error") return "failed";
+  const end = last?.role === "assistant" ? last.parts[last.parts.length - 1] : undefined;
+  return end?.kind === "text" && end.text.endsWith(STOPPED) ? "stopped" : "done";
+}
+
+/** Time spent answering, over every turn: from each message to the end of its reply. */
+export function workTime(messages: Message[], now: number): number {
+  let total = 0;
+  let asked: number | null = null;
+  let end = 0;
+  for (const m of messages) {
+    if (m.role === "user") {
+      if (asked !== null) total += end - asked;
+      asked = end = m.createdAt;
+    } else end = m.state === "streaming" ? now : Math.max(end, m.updatedAt);
+  }
+  return Math.max(0, asked === null ? 0 : total + end - asked);
+}
+
+export interface Totals {
+  files: number;
+  additions: number;
+  deletions: number;
+}
+
+export function totalsOf(files: GitFileChange[]): Totals {
+  return files.reduce(
+    (sum, f) => ({ files: sum.files + 1, additions: sum.additions + (f.additions ?? 0), deletions: sum.deletions + (f.deletions ?? 0) }),
+    { files: 0, additions: 0, deletions: 0 },
+  );
+}
+
+/** A file and the contenders that changed it, by thread id. */
+export interface TouchedFile {
+  path: string;
+  by: Map<string, GitFileChange>;
+}
+
+/** Every file changed by someone: the ones most contenders touched first, as they are the ones to compare. */
+export function touchedFiles(changes: ContenderChanges[]): TouchedFile[] {
+  const files = new Map<string, TouchedFile>();
+  for (const { threadId, files: changed } of changes) {
+    for (const change of changed ?? []) {
+      const file = files.get(change.path) ?? { path: change.path, by: new Map<string, GitFileChange>() };
+      file.by.set(threadId, change);
+      files.set(change.path, file);
+    }
+  }
+  return [...files.values()].sort((a, b) => b.by.size - a.by.size || a.path.localeCompare(b.path));
+}
+
+/** Threads to list together: a comparison's, or a thread with the ones it started. */
+export interface ThreadGroup {
+  key: string;
+  comparison?: Comparison;
+  threads: Thread[];
+}
+
+/**
+ * Sidebar order of a project's threads with each comparison in one piece, at the place of its most
+ * recent contender. Threads started by a contender stay with it.
+ */
+export function groupThreads(list: Thread[], comparisons: Comparison[]): ThreadGroup[] {
+  const byId = new Map(list.map((t) => [t.id, t]));
+  const rootOf = (t: Thread): Thread => {
+    const parent = t.parentThreadId ? byId.get(t.parentThreadId) : undefined;
+    return parent ? rootOf(parent) : t;
+  };
+  const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
+  const groups = new Map<string, ThreadGroup>();
+  for (const root of list.filter((t) => rootOf(t) === t)) {
+    const comparison = comparisonOf.get(root.id);
+    const key = comparison?.id ?? root.id;
+    if (!groups.has(key)) groups.set(key, { key, comparison, threads: [] });
+  }
+  for (const t of list) {
+    const root = rootOf(t);
+    groups.get(comparisonOf.get(root.id)?.id ?? root.id)!.threads.push(t);
+  }
+  for (const { comparison, threads } of groups.values()) {
+    if (!comparison) continue;
+    const place = (t: Thread) => (comparison.threadIds.includes(t.id) ? comparison.threadIds.indexOf(t.id) : comparison.threadIds.length);
+    threads.sort((a, b) => place(a) - place(b));
+  }
+  return [...groups.values()];
+}
+
+const usableAgents = (providers: ProviderInfo[]) => providers.filter((p) => p.availability.state === "ready" && p.enabled !== false);
+
+/** Agent proposed next to the ones already picked: one not there yet, else another model of the last one. */
+export function nextContender(providers: ProviderInfo[], lineup: Contender[]): Contender {
+  const usable = usableAgents(providers);
+  const other = usable.find((p) => lineup.every((c) => c.providerId !== p.id));
+  if (other) return { providerId: other.id, model: other.defaultModel, effort: null };
+  const last = lineup[lineup.length - 1]!;
+  const models = usable.find((p) => p.id === last.providerId)?.models ?? [];
+  const model = models.find((m) => m.id && lineup.every((c) => c.providerId !== last.providerId || c.model !== m.id));
+  return { ...last, model: model?.id ?? last.model };
+}
+
+/** Agents offered when a comparison is set up: the last ones used when they still work here, else the one of the next thread and another. */
+export function startingLineup(providers: ProviderInfo[], first: Contender, saved: Contender[]): Contender[] {
+  const usable = usableAgents(providers);
+  const known = saved.filter((c) => usable.some((p) => p.id === c.providerId));
+  return known.length > 1 ? known : [first, nextContender(providers, [first])];
+}

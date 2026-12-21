@@ -2,12 +2,14 @@ import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
 import { browserStorage, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
+import type { Contender } from "../lib/compare.ts";
 import { prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
   findModel,
   titleFrom,
   type CompactOutcome,
+  type Comparison,
   type DaemonEvent,
   type DaemonInfo,
   type ExecutionMode,
@@ -31,6 +33,7 @@ import {
   type TurnUsage,
   type UsagePeriod,
   type UsageReport,
+  type WorktreeLeft,
 } from "@yume/protocol";
 import { resolveConnection, saveConnection } from "../lib/connection.ts";
 import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
@@ -96,6 +99,13 @@ export interface AppState {
   loadErrors: Record<string, string | undefined>;
   activeProjectId: string | null;
   activeThreadId: string | null;
+  comparisons: Comparison[];
+  /** Comparison on screen, while no thread is open. */
+  activeComparisonId: string | null;
+  /** Agents that get the next message side by side; null: it starts a single thread. */
+  lineup: Contender[] | null;
+  /** Worktrees the last archived contenders keep, and why. */
+  worktreesLeft: WorktreeLeft[];
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
@@ -172,6 +182,10 @@ const initial: AppState = {
   loadErrors: {},
   activeProjectId: null,
   activeThreadId: null,
+  comparisons: [],
+  activeComparisonId: null,
+  lineup: null,
+  worktreesLeft: [],
   // Ask until the settings load: a new install starts there (the daemon keeps a saved choice).
   draft: { providerId: "claude-code", model: "opus", mode: "approval-required", effort: null, workspace: "root" },
   daemon: null,
@@ -210,7 +224,7 @@ function readTheme(): Theme {
   return isTheme(stored) ? stored : "day";
 }
 
-function readJson<T>(key: string, fallback: T): T {
+export function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
@@ -242,7 +256,7 @@ function readTool(): Tool {
   return readJson<{ git?: unknown }>("yume.panels", {}).git ? "git" : "files";
 }
 
-function writeJson(key: string, value: unknown) {
+export function writeJson(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -255,7 +269,7 @@ const listeners = new Set<() => void>();
 let client: DaemonClient | null = null;
 const subscribed = new Set<string>();
 
-function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
+export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
   for (const l of listeners) l();
 }
@@ -382,6 +396,8 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           activeProjectId: null,
           activeThreadId: null,
           den: false,
+          comparisons: [],
+          activeComparisonId: null,
           git: {},
           diffPath: {},
           mcpServers: [],
@@ -436,6 +452,8 @@ async function loadAll(first: boolean) {
   const work = Promise.all([
     c.call("projects.list", {}).then((projects) => set({ projects })),
     c.call("threads.list", { includeArchived: true }).then((threads) => set({ threads })),
+    // An older daemon has no comparisons.
+    c.call("compare.list", {}).then((comparisons) => set({ comparisons }), () => {}),
   ]).then(() => openAfterLoad(first));
   const agents = Promise.all([
     c.call("providers.list", {}).then((providers) => set({ providers })),
@@ -446,13 +464,15 @@ async function loadAll(first: boolean) {
 }
 
 function openAfterLoad(first: boolean): Promise<void> | undefined {
-  const { projects, threads } = state;
+  const { projects, threads, comparisons } = state;
   announceReleases(projects.length > 0 || threads.length > 0);
   const known = (id: string) => id === NO_PROJECT || projects.some((p) => p.id === id);
   const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
   const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt && !t.bakuId) : undefined);
-  set({ activeProjectId, activeThreadId: open?.id ?? null });
-  return open && selectThread(open.id);
+  // The latest thread is one of several contenders: back to the comparison they belong to.
+  const comparison = comparisons.find((c) => c.id === state.activeComparisonId || (!state.activeThreadId && open && c.threadIds.includes(open.id)));
+  set({ activeProjectId, activeThreadId: comparison ? null : (open?.id ?? null), activeComparisonId: comparison?.id ?? null });
+  return comparison ? selectComparison(comparison.id) : open && selectThread(open.id);
 }
 
 /** What the user picked for the next thread, else the defaults of the settings. */
@@ -502,6 +522,15 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
+      }));
+      return;
+    case "compare.updated":
+      set((s) => ({ comparisons: upsert(s.comparisons, e.comparison) }));
+      return;
+    case "compare.deleted":
+      set((s) => ({
+        comparisons: s.comparisons.filter((c) => c.id !== e.comparisonId),
+        activeComparisonId: s.activeComparisonId === e.comparisonId ? null : s.activeComparisonId,
       }));
       return;
     case "thread.queue":
@@ -587,7 +616,7 @@ export function dismissNotice() {
 
 /** Shows the Bakus. */
 export function openDen() {
-  set({ den: true, activeThreadId: null });
+  set({ den: true, activeThreadId: null, activeComparisonId: null });
 }
 
 const ofBaku = (threadId: string) => Boolean(state.threads.find((t) => t.id === threadId)?.bakuId);
@@ -596,9 +625,24 @@ export async function selectThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
-  set({ activeThreadId: threadId, den: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
+  set({ activeThreadId: threadId, activeComparisonId: null, den: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   // The open thread is always visible in the sidebar.
   if (listed) toggleProject(expandKey(thread.projectId), true);
+  await loadThread(threadId);
+}
+
+/** Opens a comparison in place of a thread, and follows all its contenders. */
+export async function selectComparison(comparisonId: string) {
+  const comparison = state.comparisons.find((c) => c.id === comparisonId);
+  if (!comparison) return;
+  set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, activeProjectId: comparison.projectId });
+  toggleProject(expandKey(comparison.projectId), true);
+  await Promise.all(comparison.threadIds.map(loadThread));
+}
+
+/** Loads a thread's messages and follows its events from now on. */
+export async function loadThread(threadId: string) {
+  const thread = state.threads.find((t) => t.id === threadId);
   if (state.loadErrors[threadId]) set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
   try {
     const c = rpc();
@@ -638,7 +682,7 @@ export function endJump() {
 }
 
 export function startNewThread(projectId?: string) {
-  set((s) => ({ activeThreadId: null, den: false, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
 }
 
 /** True when the active target is "no project" (the scratch folder). */
@@ -648,7 +692,7 @@ export function isNoProject(s: AppState = state): boolean {
 
 /** New thread without a project. */
 export function startScratchThread() {
-  set((s) => ({ activeThreadId: null, den: false, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
 /** Target project of the next thread (the Welcome picker): stays on the new thread screen. */
@@ -657,7 +701,7 @@ export function selectProject(projectId: string) {
     startScratchThread();
     return;
   }
-  set({ activeProjectId: projectId, activeThreadId: null, den: false });
+  set({ activeProjectId: projectId, activeThreadId: null, activeComparisonId: null, den: false });
 }
 
 /** Sidebar key of a project: the scratch project is the "Chats" entry. */
@@ -682,7 +726,7 @@ export function togglePin(threadId: string, on?: boolean) {
 
 export async function createProject(name: string, path: string) {
   const project = await rpc().call("projects.create", { name, path });
-  set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null, den: false }));
+  set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null, activeComparisonId: null, den: false }));
   return project;
 }
 
@@ -705,6 +749,8 @@ function forgetProject(projectId: string) {
       projects,
       threads: s.threads.filter((t) => !gone.has(t.id)),
       activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
+      comparisons: s.comparisons.filter((c) => c.projectId !== projectId),
+      activeComparisonId: s.comparisons.some((c) => c.id === s.activeComparisonId && c.projectId === projectId) ? null : s.activeComparisonId,
       activeProjectId: s.activeProjectId === projectId ? (projects.find((p) => !p.scratch)?.id ?? NO_PROJECT) : s.activeProjectId,
     };
   });
@@ -768,7 +814,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
     { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
     120_000,
   );
-  const waiting = state.activeThreadId === null && !state.den && state.activeProjectId === target;
+  const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
   subscribed.add(thread.id);
   rpc().call("threads.subscribe", { threadId: thread.id }).catch(() => subscribed.delete(thread.id));
@@ -788,9 +834,10 @@ export async function send(threadId: string, text: string, attachments: Outgoing
 }
 
 export type SendPhase = "worktree" | "starting" | "sending";
+export type DraftSender = (text: string, files: OutgoingAttachment[], delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 
-/** Draft key of the composer on screen: the open thread's, else the next thread's. */
-export const draftKeyOf = (s: AppState) => s.activeThreadId ?? NEW_DRAFT;
+/** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
+export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
 
 export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   set((s) => {
@@ -803,19 +850,25 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
 /**
  * Sends the draft under `key` and clears it only once the daemon took it. If the first send of a
  * new thread fails after the thread was made, the draft follows it there, so nothing is lost.
+ * `via`: who takes the message in place of the thread on screen.
  */
-export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto") {
+export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", via?: DraftSender) {
   const draft = state.drafts[key];
   const text = draft?.text.trim() ?? "";
   const files = draft?.files ?? [];
   if (state.sending[key] || (!text && !files.length)) return;
   const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
-  let threadId = key === NEW_DRAFT ? null : key;
+  let threadId = via || key === NEW_DRAFT ? null : key;
   try {
-    threadId ??= await createThread(text, setPhase);
-    setPhase("sending");
-    await send(threadId, text, files, delivery);
+    if (via) {
+      setPhase("sending");
+      await via(text, files, delivery, setPhase);
+    } else {
+      threadId ??= await createThread(text, setPhase);
+      setPhase("sending");
+      await send(threadId, text, files, delivery);
+    }
   } catch (err) {
     const holder = threadId ?? key;
     if (holder !== key) {
