@@ -337,8 +337,8 @@ export interface RpcResults {
   "threads.delete": { ok: true };
   "threads.messages": Message[];
   "threads.search": MessageHit[];
-  /** `text`: the removed message, for the composer. */
-  "threads.rewind": { text: string; restored: boolean };
+  /** The removed message, for the composer. `attachments`: absent from an older daemon. */
+  "threads.rewind": { text: string; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };

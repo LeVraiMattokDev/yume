@@ -86,7 +86,7 @@ const ARM_GUARD_MS = 400;
 
 /**
  * Inline confirm under a user message: rewinding removes it and what follows, and puts its text
- * back in the composer. In a worktree thread the files can come back too (opt in).
+ * and files back in the composer. In a worktree thread the files can come back too (opt in).
  */
 function RewindStrip({ message, options, closing, onClose }: { closing: boolean; message: Message; options: RewindOptions; onClose: () => void }) {
   const t = useT();

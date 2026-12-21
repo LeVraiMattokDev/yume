@@ -1,5 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExecutionMode, Message, Project, Thread } from "@yume/protocol";
+import type { ExecutionMode, Message, Project, RpcResult, Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { createWorktree, discardWorktree, git, removeWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -168,12 +169,12 @@ export class ThreadService {
   }
 
   /**
-   * Rewind: removes a user message and everything after it, and gives its text back for the
+   * Rewind: removes a user message and everything after it, and gives its text and files back for the
    * composer. `restoreFiles` (worktree threads) also puts the files back as they were before that
    * turn. Every agent session of the thread is dropped: they remember the removed turns. The next
    * agent starts a new session and gets the remaining conversation (context handoff).
    */
-  async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<{ text: string; restored: boolean }> {
+  async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<RpcResult<"threads.rewind">> {
     const { store, turns, bus } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
@@ -202,7 +203,7 @@ export class ThreadService {
       bus.publish({ type: "messages.removed", threadId, fromMessageId: messageId });
       bus.publish({ type: "thread.updated", thread: updated });
       if (restored) bus.publish({ type: "git.changed", threadId });
-      return { text: messageText(target), restored };
+      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), attachments: attachmentsOf(target), restored };
     });
   }
 
@@ -236,6 +237,13 @@ export class ThreadService {
     const last = [...messages].reverse().find((m) => m.role === "assistant");
     return { text: last ? messageText(last) : "", state: last?.state ?? null };
   }
+}
+
+/** Files sent with a message, as the composer holds them. One that is no longer on disk is left out. */
+function attachmentsOf(m: Message) {
+  return m.parts.flatMap((p) =>
+    p.kind === "attachment" && existsSync(p.path) ? [{ name: p.name, mime: p.mime, size: p.size, dataBase64: readFileSync(p.path, "base64") }] : [],
+  );
 }
 
 /** Text rendering of a message (text + summarized tools), for MCP clients. */

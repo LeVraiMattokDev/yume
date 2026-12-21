@@ -888,7 +888,10 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
   const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
   set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
-  setComposerDraft(threadId, { text: result.text });
+  // What was being written stays, after the message that comes back.
+  const draft = state.drafts[threadId];
+  const files = (result.attachments ?? []).map((a) => ({ ...a, previewUrl: a.mime.startsWith("image/") ? `data:${a.mime};base64,${a.dataBase64}` : undefined }));
+  setComposerDraft(threadId, { text: [result.text, draft?.text.trim()].filter(Boolean).join("\n\n"), files: [...files, ...(draft?.files ?? [])] });
   return result;
 }
 
