@@ -10,6 +10,7 @@ import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, ty
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { BakuService } from "../src/baku/service.ts";
 import { BakuStore } from "../src/baku/store.ts";
+import { CompareService } from "../src/compare.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { McpManager } from "../src/mcp/manager.ts";
@@ -67,6 +68,7 @@ beforeAll(async () => {
   });
   const terminals = new TerminalManager(bus);
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
+  const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, "test");
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, terminals, bus, dataDir: dir, remote: false });
   const info = {
@@ -81,7 +83,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage, bakus });
+  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;

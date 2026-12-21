@@ -224,6 +224,10 @@ export class Store {
     this.db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
   }
 
+  deleteSetting(key: string) {
+    this.db.delete(settings).where(eq(settings.key, key)).run();
+  }
+
   /* Local usage */
 
   /**

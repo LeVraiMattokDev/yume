@@ -1,4 +1,5 @@
 import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
+import type { Comparison } from "./compare.ts";
 import type { Id, Message, MessagePart, PendingApproval, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
@@ -37,6 +38,9 @@ export type GlobalEvent =
   /** A thread's requests waiting for an answer changed (asked, answered, expired). The full list is `approvals.list`. */
   | { type: "thread.approvals"; threadId: Id; approvals: PendingApproval[] }
   | { type: "settings.updated"; settings: Settings }
+  /** A comparison was started, renamed, lost a thread or had its winner kept. */
+  | { type: "compare.updated"; comparison: Comparison }
+  | { type: "compare.deleted"; comparisonId: Id }
   /** Model lists or labels changed (a CLI reported a new version): reload `providers.list`. */
   | { type: "providers.changed" }
   | { type: "baku.updated"; baku: Baku }

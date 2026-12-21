@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BAKU_COATS, BAKU_MARKS, ROUTINE_MIN_MINUTES } from "./baku.ts";
 import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
+import { MAX_CONTENDERS, MIN_CONTENDERS, type Comparison, type ContenderChanges, type WorktreeLeft } from "./compare.ts";
 import type {
   PendingApproval,
   QueuedMessage,
@@ -194,6 +195,24 @@ export const rpcParamSchemas = {
   "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),
   /** Reads a page's headers to tell whether it can be framed. http and https only. */
   "browser.probe": z.object({ url: z.string().url().max(4096) }),
+  "compare.list": z.object({}),
+  /** Creates one worktree thread per contender, all from the same commit, then sends them the same message. */
+  "compare.start": z.object({
+    projectId: id,
+    title: z.string().trim().min(1).max(200),
+    text: z.string().max(200_000),
+    attachments: z.array(attachmentInput).max(10).optional(),
+    mode: mode.optional(),
+    contenders: z.array(z.object({ providerId: z.string().min(1), model: z.string().nullable(), effort })).min(MIN_CONTENDERS).max(MAX_CONTENDERS),
+  }),
+  "compare.rename": z.object({ comparisonId: id, title: z.string().trim().min(1).max(200) }),
+  "compare.changes": z.object({ comparisonId: id }),
+  /** One contender's version of a file, against the commit they all started from. */
+  "compare.diff": z.object({ comparisonId: id, threadId: id, path: z.string().min(1).max(4096) }),
+  /** Commits the contender's pending changes with `message`, then merges its branch into the base branch. */
+  "compare.keep": z.object({ comparisonId: id, threadId: id, message: z.string().trim().min(1).max(10_000) }),
+  /** Settles contenders. Before a worktree is removed, its pending changes are committed to its branch. */
+  "compare.settle": z.object({ comparisonId: id, threadIds: z.array(id).min(1).max(MAX_CONTENDERS), removeWorktrees: z.boolean() }),
   "terminal.open": z.object({ threadId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.input": z.object({ terminalId: id, data: z.string().max(1_000_000) }),
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
@@ -341,6 +360,13 @@ export interface RpcResults {
   "files.read": FilePreview;
   "attachments.read": FilePreview;
   "browser.probe": PageProbe;
+  "compare.list": Comparison[];
+  "compare.start": Comparison;
+  "compare.rename": Comparison;
+  "compare.changes": ContenderChanges[];
+  "compare.diff": GitDiff;
+  "compare.keep": { base: string; commits: number };
+  "compare.settle": { left: WorktreeLeft[] };
   "terminal.open": TerminalSession;
   "terminal.input": { ok: true };
   "terminal.resize": { ok: true };

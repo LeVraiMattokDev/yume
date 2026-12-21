@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { ExecutionMode, Message, Project, Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { createWorktree, discardWorktree, git, removeWorktree } from "./git.ts";
+import { createWorktree, discardWorktree, git, removeWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -29,6 +29,8 @@ export interface CreateThreadInput {
   /** Omitted: the `defaultEffort` setting. Null: the agent's own setting. */
   effort?: string | null;
   workspace?: "root" | "worktree";
+  /** Where its worktree starts. Omitted: the project folder's current commit. */
+  from?: StartPoint;
   parentThreadId?: string | null;
   /** Conversation of a Baku, which works in a folder of its own. */
   baku?: { id: string; cwd: string };
@@ -67,6 +69,7 @@ export class ThreadService {
           projectName: project.name,
           threadId: id,
           title: input.title || project.name,
+          from: input.from,
         });
       } catch (err) {
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));

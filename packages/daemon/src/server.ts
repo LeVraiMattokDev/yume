@@ -14,6 +14,7 @@ import {
   type ServerFrame,
   type Thread,
 } from "@yume/protocol";
+import type { CompareService } from "./compare.ts";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -38,6 +39,7 @@ export interface ServerDeps {
   providers: ProviderRegistry;
   turns: TurnRunner;
   threads: ThreadService;
+  compare: CompareService;
   terminals: TerminalManager;
   mcp: McpManager;
   bus: EventBus;
@@ -65,7 +67,7 @@ const AUTH_TIMEOUT_MS = 5000;
 const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, terminals, mcp, bus, info, settings, usage, bakus } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -240,6 +242,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
     "browser.probe": (p) => probePage(p.url, { policy: config.mode }),
+    "compare.list": () => compare.list(),
+    "compare.start": (p) => compare.start(p),
+    "compare.rename": (p) => compare.rename(p.comparisonId, p.title),
+    "compare.changes": (p) => compare.changes(p.comparisonId),
+    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path),
+    "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
+    "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
     "terminal.open": (p) => {
       const thread = requireThread(p.threadId);
       // No terminal left open on a project being removed.

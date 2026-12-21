@@ -7,6 +7,7 @@ import { PROTOCOL_VERSION, type DaemonEvent, type RpcMethod, type RpcParams, typ
 import { BakuService } from "../../src/baku/service.ts";
 import { BakuStore } from "../../src/baku/store.ts";
 import { describeBakuTool } from "../../src/baku/tools.ts";
+import { CompareService } from "../../src/compare.ts";
 import { loadConfig } from "../../src/config.ts";
 import { openDb } from "../../src/db/index.ts";
 import { McpManager } from "../../src/mcp/manager.ts";
@@ -54,6 +55,7 @@ export async function startDaemon() {
     providers,
     turns,
     threads,
+    compare: new CompareService({ store, turns, threads, bus }),
     terminals,
     mcp: new McpManager(store, bus, "test"),
     bus,
