@@ -5,8 +5,8 @@ import { useLocale, useT } from "../../i18n/index.ts";
 import { triggerText, type AskKind, type BakuAsk } from "../../lib/baku.ts";
 import { kbd } from "../../lib/kbd.ts";
 import { useApproval } from "../../lib/use-approval.ts";
-import { showView, useBakus } from "../../state/bakus.ts";
-import { attempt, call } from "../../state/store.ts";
+import { showView, takeMouse, useBakus } from "../../state/bakus.ts";
+import { attempt } from "../../state/store.ts";
 import { IconCheck, IconClock, IconFile, IconHand, IconMessage, IconSend, IconStar, IconTrash } from "../icons.tsx";
 import { BakuFace } from "./BakuFace.tsx";
 
@@ -40,7 +40,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
   const take = () => {
     if (!baku) return;
     showView("screen");
-    attempt(call("bakus.hold", { bakuId: baku.id, holder: "user" }, 60_000));
+    attempt(takeMouse(baku.id));
   };
 
   const quiet = "yume-press rounded-chip px-3 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60";

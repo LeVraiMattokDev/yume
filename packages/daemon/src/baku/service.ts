@@ -648,7 +648,7 @@ export class BakuService {
     await this.run(bakuId, routineId, true);
   }
 
-  /** Runs what is due, and closes the browsers nobody uses. */
+  /** Runs what is due, takes back a mouse left behind, and closes the browsers nobody uses. */
   private async tick() {
     if (this.ticking || !this.enabled) return;
     this.ticking = true;
@@ -663,7 +663,10 @@ export class BakuService {
         else await this.run(routine.bakuId, routine.id);
       }
       for (const [id, live] of this.live) {
-        if (live.browser && !this.inUse(id) && now - live.usedAt > IDLE_MS) await this.sleep(id);
+        if (now - live.usedAt < IDLE_MS) continue;
+        // The window it was taken in was closed.
+        if (live.holder === "user" && !live.watchers) this.handBack(id);
+        if (live.browser && !this.inUse(id)) await this.sleep(id);
       }
     } catch (err) {
       console.error("[baku] routines", err);

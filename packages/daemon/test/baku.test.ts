@@ -210,6 +210,22 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       expect(client.events.slice(before).some((e) => e.type === "baku.frame")).toBe(false);
     });
 
+    it("gets back a mouse left behind, not one that somebody watches", async () => {
+      const live = daemon.bakus["live"].get(baku.id)!;
+      const later = () => {
+        live.usedAt -= 10 * 60_000;
+        return daemon.bakus["tick"]();
+      };
+      await play(baku, step("open", { url: url("/form") }));
+      await client.call("bakus.watch", { bakuId: baku.id, on: true });
+      await client.call("bakus.hold", { bakuId: baku.id, holder: "user" });
+      await later();
+      expect(daemon.bakus.state(baku.id).holder).toBe("user");
+      await client.call("bakus.watch", { bakuId: baku.id, on: false });
+      await later();
+      expect(daemon.bakus.state(baku.id).holder).toBe("baku");
+    });
+
     it("comes back to its page after its browser was closed from outside", async () => {
       await play(baku, step("open", { url: url("/form") }));
       const { chrome } = daemon.bakus["live"].get(baku.id)!.browser as unknown as { chrome: { child: ChildProcess } };

@@ -6,7 +6,7 @@ import { addressOrSearch, askOf, toolTitle } from "../../lib/baku.ts";
 import { buttonOf, keyInput, modifiersOf, pointIn } from "../../lib/baku-input.ts";
 import { displayUrl } from "../../lib/browser-url.ts";
 import { hasMod } from "../../lib/kbd.ts";
-import { useBakus, useShot } from "../../state/bakus.ts";
+import { takeMouse, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, call, onDaemonEvent, respondApproval, useApp } from "../../state/store.ts";
 import { IconBack, IconClose, IconExternal, IconForward, IconHand, IconRefresh } from "../icons.tsx";
 import { Tooltip } from "../Tooltip.tsx";
@@ -53,7 +53,6 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
   const held = state?.holder === "user";
   const signin = state?.browser === "signin";
   const words = turn ? askOf(turn)!.about : signin ? t.baku.screen.signinHint : held ? t.baku.screen.yours : mood === "busy" && step ? toolTitle(step, t) : status;
-  const hold = (holder: "user" | "baku") => attempt(call("bakus.hold", { bakuId: baku.id, holder }, 60_000));
 
   return (
     <div className="mb-3 flex min-w-0 flex-1 items-center gap-3">
@@ -70,14 +69,14 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
           turn ? (
             <Action onClick={() => attempt(respondApproval(baku.threadId, turn.requestId, "allow"))}>{t.baku.ask.done}</Action>
           ) : (
-            <Action onClick={() => hold("baku")}>{t.baku.screen.give}</Action>
+            <Action onClick={() => attempt(call("bakus.hold", { bakuId: baku.id, holder: "baku" }))}>{t.baku.screen.give}</Action>
           )
         ) : (
           available && (
             <button
               type="button"
               disabled={state?.browser === "starting"}
-              onClick={() => hold("user")}
+              onClick={() => attempt(takeMouse(baku.id))}
               className="yume-press flex items-center gap-1.5 rounded-control bg-cloud py-2 pr-3.5 pl-2.5 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:translate-y-0 disabled:opacity-60"
             >
               <IconHand width={17} height={17} className="text-sky-ink" />

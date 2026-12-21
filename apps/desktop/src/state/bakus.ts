@@ -90,6 +90,7 @@ onDaemonEvent((e: DaemonEvent) => {
     }
     case "baku.state": {
       const before = data.states[e.state.bakuId];
+      if (before?.holder === "user" && e.state.holder === "baku") taken.delete(e.state.bakuId);
       set({ states: { ...data.states, [e.state.bakuId]: e.state } });
       if (before && e.state.said && e.state.said.at !== before.said?.at) announce(e.state);
       return;
@@ -132,6 +133,19 @@ export function openBaku(baku: Baku, view?: RoomView) {
 
 export function showView(view: RoomView) {
   set({ view });
+}
+
+/** Bakus whose mouse was taken in this window: another window may have the one of the others. */
+const taken = new Set<string>();
+
+export async function takeMouse(bakuId: string) {
+  taken.add(bakuId);
+  await call("bakus.hold", { bakuId, holder: "user" }, 60_000);
+}
+
+/** Leaving with the mouse in hand would keep the Baku waiting for nothing. */
+export function leaveMouse(bakuId: string) {
+  if (taken.delete(bakuId) && data.states[bakuId]?.holder === "user") void call("bakus.hold", { bakuId, holder: "baku" }).catch(() => {});
 }
 
 /** Opens the window that makes a new Baku. */

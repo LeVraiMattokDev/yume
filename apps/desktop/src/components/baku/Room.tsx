@@ -4,8 +4,8 @@ import type { Baku, Thread } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { inOrder } from "../../lib/baku.ts";
 import { FOCUS_COMPOSER_EVENT } from "../../lib/shortcuts.ts";
-import { getBakus, hear, makeBaku, openBaku, ROOM_VIEWS, showView, useBakus, type RoomView } from "../../state/bakus.ts";
-import { call, openDen, setComposerDraft, useApp } from "../../state/store.ts";
+import { hear, leaveMouse, makeBaku, openBaku, ROOM_VIEWS, showView, useBakus, type RoomView } from "../../state/bakus.ts";
+import { openDen, setComposerDraft, useApp } from "../../state/store.ts";
 import { ApprovalCards } from "../ApprovalCards.tsx";
 import { openContextMenu, menuPoint, openMenuFrom } from "../ContextMenu.tsx";
 import { Conversation, conversationMenu } from "../Conversation.tsx";
@@ -73,13 +73,7 @@ function Inside({ baku, thread }: { baku: Baku; thread: Thread }) {
     return () => window.removeEventListener("focus", listen);
   }, [baku.id, saidAt, chat]);
 
-  // Leaving with the mouse in hand would keep the Baku waiting for nothing.
-  useEffect(
-    () => () => {
-      if (getBakus().states[baku.id]?.holder === "user") void call("bakus.hold", { bakuId: baku.id, holder: "baku" }).catch(() => {});
-    },
-    [baku.id],
-  );
+  useEffect(() => () => leaveMouse(baku.id), [baku.id]);
 
   const views = ROOM_VIEWS.filter((v) => v !== "chat" || !wide);
   const named = wide && width * (1 - split.value) >= NAMED_VIEWS;
