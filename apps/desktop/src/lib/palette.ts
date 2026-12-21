@@ -1,6 +1,4 @@
-/** Folds accents and case: "Café" matches "cafe". */
-const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-export const fold = (s: string) => plain(s).toLowerCase();
+import { fold, stripAccents } from "@yume/protocol";
 
 /** Start of a word: after a separator, or a capital after a small letter ("ModelPicker"). */
 function isBoundary(text: string, i: number): boolean {
@@ -19,7 +17,7 @@ function isBoundary(text: string, i: number): boolean {
 export function fuzzyScore(query: string, text: string): number | null {
   const q = fold(query.trim());
   if (!q) return 0;
-  const source = plain(text);
+  const source = stripAccents(text);
   const folded = source.toLowerCase();
   const at = folded.indexOf(q);
   if (at === 0) return 1000 - folded.length;

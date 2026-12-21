@@ -194,6 +194,16 @@ export interface Message {
   updatedAt: number;
 }
 
+/** A message whose text holds the words searched (`threads.search`), with what surrounds them on one line. */
+export interface MessageHit {
+  threadId: Id;
+  messageId: Id;
+  before: string;
+  /** Exactly as written in the message: its accents, case and line breaks. */
+  match: string;
+  after: string;
+}
+
 /** Tokens one model spent. `inputTokens` never includes cache reads or writes. */
 export interface ModelTokens {
   model: string;

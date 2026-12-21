@@ -23,6 +23,14 @@ export interface UsageGroup {
 export const newId = (prefix: string) => `${prefix}_${nanoid(16)}`;
 
 /** Data access. All operations are synchronous (better-sqlite3). */
+export interface MessageTexts {
+  /** Grows with each message written. */
+  row: number;
+  id: string;
+  threadId: string;
+  texts: string[];
+}
+
 export class Store {
   constructor(private readonly db: Db) {}
 
@@ -143,6 +151,17 @@ export class Store {
   listMessages(threadId: string): Message[] {
     // rowid breaks ties: two messages written in the same millisecond keep their order.
     return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt), sql`rowid`).all();
+  }
+
+  /** What users and agents wrote, latest first, without the tool payloads: SQLite drops them, they weigh the most. */
+  messageTexts(beforeRow: number, limit: number): MessageTexts[] {
+    return this.db
+      .all<{ row: number; id: string; threadId: string; texts: string }>(
+        sql`SELECT rowid AS row, id, thread_id AS threadId,
+            (SELECT json_group_array(value ->> '$.text') FROM json_each(parts) WHERE value ->> '$.kind' = 'text') AS texts
+          FROM messages WHERE rowid < ${beforeRow} AND role <> 'system' ORDER BY rowid DESC LIMIT ${limit}`,
+      )
+      .map((m) => ({ ...m, texts: JSON.parse(m.texts) as string[] }));
   }
 
   insertMessage(input: {

@@ -12,6 +12,7 @@ import type {
   McpServerInfo,
   McpToolInfo,
   Message,
+  MessageHit,
   PageProbe,
   Project,
   ProviderInfo,
@@ -34,6 +35,9 @@ const id = z.string().min(1).max(128);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
 /** Reasoning effort level ("high"); null: the agent's own setting. */
 const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
+
+/** Longest text to search for. */
+export const SEARCH_MAX = 200;
 
 /** Attachment sent with a message (10 MB max per file). */
 export const SEND_DELIVERIES = ["auto", "now", "queue", "steer"] as const;
@@ -136,6 +140,8 @@ export const rpcParamSchemas = {
   "threads.settle": z.object({ threadId: id, removeWorktree: z.boolean().default(false) }),
   "threads.delete": z.object({ threadId: id }),
   "threads.messages": z.object({ threadId: id }),
+  /** Finds text in the messages of every thread, latest first. A new search ends the client's previous one. */
+  "threads.search": z.object({ query: z.string().trim().min(1).max(SEARCH_MAX), limit: z.number().int().min(1).max(50).default(20) }),
   /** Removes a user message and everything after it; `restoreFiles` puts the worktree back as it was before that turn. */
   "threads.rewind": z.object({ threadId: id, messageId: id, restoreFiles: z.boolean() }),
   /** Turns of the thread whose files can be restored (worktree threads). */
@@ -304,6 +310,7 @@ export interface RpcResults {
   "threads.settle": Thread;
   "threads.delete": { ok: true };
   "threads.messages": Message[];
+  "threads.search": MessageHit[];
   /** `text`: the removed message, for the composer. */
   "threads.rewind": { text: string; restored: boolean };
   "threads.checkpoints": string[];

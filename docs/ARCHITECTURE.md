@@ -30,6 +30,7 @@ The UI never talks to the CLIs. It talks to the **daemon** over a single WebSock
 - Thread-scoped events, sent only to subscribers (`threads.subscribe`): message stream, `terminal.data`, `terminal.exit`, `git.changed`.
 - RPCs added in phase 2: `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.open/write/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.
 - `threads.send` accepts `delivery` (`now`, `auto`, `queue`, `steer`) and returns `{ status: "started", turnId }` or `{ status: "queued", queueId, position }`. The global `thread.queue` event broadcasts a thread's queue.
+- `threads.search` reads the messages back, latest first and 100 at a time (`src/search.ts`), so it needs no index: SQLite takes the written text out of `parts`, then case and accents are folded in JavaScript. A common word answers in milliseconds; a word found nowhere reads everything (about 1.3 s for 550 MB), without ever holding the daemon for more than a page. A new search on the same connection ends the previous one.
 
 ## Agents (`packages/daemon/src/providers`)
 

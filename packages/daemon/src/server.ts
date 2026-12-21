@@ -26,6 +26,7 @@ import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
 import { sessionFor } from "./handoff.ts";
+import { searchMessages } from "./search.ts";
 import type { UsageService } from "./usage.ts";
 import type { BakuService } from "./baku/service.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
@@ -55,6 +56,8 @@ interface Session {
   subscriptions: Set<string>;
   /** Bakus whose screen this client looks at. */
   watching: Set<string>;
+  /** Searches asked so far: only the last one goes on. */
+  searches: number;
 }
 
 const AUTH_TIMEOUT_MS = 5000;
@@ -170,6 +173,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       });
     },
     "threads.messages": (p) => store.listMessages(p.threadId),
+    "threads.search": (p, s) => {
+      const search = ++s.searches;
+      return searchMessages(store, p.query, p.limit, () => s.searches !== search || s.ws.readyState !== s.ws.OPEN);
+    },
     "threads.rewind": (p) => threads.rewind(p.threadId, p.messageId, p.restoreFiles),
     "threads.checkpoints": (p) => threads.checkpoints(requireThread(p.threadId).id),
     "threads.subscribe": (p, s) => {
@@ -383,7 +390,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   });
 
   function onConnection(ws: WebSocket, req: IncomingMessage) {
-    const session: Session = { ws, authed: false, subscriptions: new Set(), watching: new Set() };
+    const session: Session = { ws, authed: false, subscriptions: new Set(), watching: new Set(), searches: 0 };
     sessions.add(session);
 
     // Non-browser clients (Tauri app on the Rust side, CLI): Authorization header accepted.
