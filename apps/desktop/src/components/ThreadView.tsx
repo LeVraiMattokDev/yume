@@ -275,7 +275,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             ) : (
               <MessageList messages={messages} thread={thread} providerLabel={label.provider} editable={!archived && !running && !compacting} />
             )}
-            {error && !running && <TurnError error={error} retryText={lastUser ? userText(lastUser) : ""} disabled={archived} />}
+            {error && !running && <TurnError threadId={thread.id} error={error} retryText={lastUser ? userText(lastUser) : ""} disabled={archived} />}
           </div>
         </div>
         {!atBottom && loaded && messages.length > 0 && (
@@ -346,7 +346,7 @@ function Skeleton({ label }: { label: string }) {
 }
 
 /** The last turn failed: what went wrong, with Retry (sends the last message again) and Copy. */
-function TurnError({ error, retryText, disabled }: { error: string; retryText: string; disabled: boolean }) {
+function TurnError({ threadId, error, retryText, disabled }: { threadId: string; error: string; retryText: string; disabled: boolean }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -355,7 +355,7 @@ function TurnError({ error, retryText, disabled }: { error: string; retryText: s
     setBusy(true);
     setRetryError(null);
     try {
-      await send(retryText);
+      await send(threadId, retryText);
     } catch (err) {
       setRetryError(err instanceof Error ? err.message : String(err));
     } finally {

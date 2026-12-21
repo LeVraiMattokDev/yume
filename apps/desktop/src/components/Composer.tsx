@@ -25,7 +25,6 @@ import {
   draftKeyOf,
   getState,
   interrupt,
-  NEW_DRAFT,
   selectedModel,
   sendDraft,
   setComposerDraft,
@@ -36,7 +35,6 @@ import {
   useApp,
   type OutgoingAttachment,
   type Selection,
-  type SendPhase,
 } from "../state/store.ts";
 import { COMPACT_EVENT, ContextGauge } from "./ContextGauge.tsx";
 import { EffortPicker } from "./EffortPicker.tsx";
@@ -52,9 +50,6 @@ const NO_FILES: OutgoingAttachment[] = [];
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
-
-/** Send errors waiting for the composer of the thread they belong to (a first send that failed once the thread existed). */
-const waitingErrors = new Map<string, string>();
 
 function readFile(file: File): Promise<OutgoingAttachment> {
   return new Promise((resolve, reject) => {
@@ -137,8 +132,10 @@ export function Composer({
   const messages = useApp((s) => (threadId ? s.messages[threadId] : undefined));
   const prefer = hero ? "down" : "up";
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<string | null>(() => takeError(key));
-  const [phase, setPhase] = useState<SendPhase | null>(null);
+  const [localError, setError] = useState<string | null>(null);
+  const sendError = useApp((s) => s.sendErrors[key]);
+  const error = localError ?? sendError;
+  const phase = useApp((s) => s.sending[key]);
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [active, setActive] = useState(0);
@@ -149,7 +146,7 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
-  const sending = phase !== null;
+  const sending = phase !== undefined;
   const efforts = selectedModel(providers, selection)?.efforts;
   const compactable = canCompact(thread, providers) && thread?.status === "idle";
 
@@ -194,7 +191,7 @@ export function Composer({
   useEffect(() => {
     if (shownKey.current !== key) {
       shownKey.current = key;
-      setError(takeError(key));
+      setError(null);
     }
     setHistoryAt(null);
     setDismissed(null);
@@ -340,19 +337,8 @@ export function Composer({
     if ((!text.trim() && !files.length) || !connected || sending) return;
     setError(null);
     setHistoryAt(null);
-    setPhase("sending");
-    try {
-      await sendDraft(key, delivery, setPhase);
-      focusField();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const made = key === NEW_DRAFT ? getState().activeThreadId : null;
-      // The thread exists but the message did not go: its own composer shows why.
-      if (made) waitingErrors.set(made, message);
-      setError(message);
-    } finally {
-      setPhase(null);
-    }
+    await sendDraft(key, delivery);
+    if (shownKey.current === key) focusField();
   }
 
   const history = useMemo(() => promptsOf(messages), [messages]);
@@ -676,10 +662,4 @@ export function Composer({
       </div>
     </div>
   );
-}
-
-function takeError(key: string): string | null {
-  const error = waitingErrors.get(key) ?? null;
-  waitingErrors.delete(key);
-  return error;
 }

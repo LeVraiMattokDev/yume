@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DaemonEvent, PendingApproval } from "@yume/protocol";
 
-/** The fake daemon opens when the test says so, like a slow first connection. */
+type Answer = (params: Record<string, unknown>) => unknown;
+
+/** The fake daemon opens when the test says so, like a slow first connection; `answers` replaces its replies per method. */
 const daemon = vi.hoisted(() => ({
   open: null as null | (() => void),
   emit: null as null | ((e: DaemonEvent) => void),
   approvals: [] as PendingApproval[],
   usageModels: null as null | (() => Promise<unknown>),
+  answers: {} as Record<string, Answer>,
 }));
 
 vi.mock("../lib/connection.ts", () => ({
@@ -39,7 +42,8 @@ vi.mock("../lib/daemon-client.ts", () => ({
       };
     }
     close() {}
-    async call(method: string) {
+    async call(method: string, params: Record<string, unknown>) {
+      if (daemon.answers[method]) return daemon.answers[method](params);
       if (method === "projects.list") return [{ id: "prj_1", name: "Yume", path: "/p", scratch: false, createdAt: 0, updatedAt: 0 }];
       if (method === "settings.get") return null;
       if (method === "approvals.list") return daemon.approvals;
@@ -70,6 +74,7 @@ beforeEach(() => {
   daemon.open = null;
   daemon.approvals = [];
   daemon.usageModels = null;
+  daemon.answers = {};
 });
 
 describe("What's new after an update", () => {
@@ -259,5 +264,66 @@ describe("Usage per model", () => {
     answers[0]!(report("7d", 1));
     await first;
     expect(store.getState().usageReport).toMatchObject({ period: "7d", turns: 2 });
+  });
+});
+
+describe("First send of a new thread", () => {
+  const made = { id: "thr_new", projectId: "prj_1", title: "New thread", status: "idle", archivedAt: null, updatedAt: 2 };
+  const other = { ...made, id: "thr_other", updatedAt: 1 };
+
+  /** On the new thread screen, a message typed, and a daemon that makes the thread when the test says so. */
+  async function typed(threads: unknown[] = []) {
+    daemon.answers["threads.list"] = () => threads;
+    const { store, connect } = await startFresh();
+    await connect();
+    store.selectProject("prj_1");
+    store.setComposerDraft(store.NEW_DRAFT, { text: "Fix the build" });
+    let create!: () => void;
+    daemon.answers["threads.create"] = () => new Promise((r) => (create = () => r(made)));
+    return { store, create: () => create() };
+  }
+
+  it("shows the thread it makes", async () => {
+    const { store, create } = await typed();
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    expect(store.getState().sending[store.NEW_DRAFT]).toBe("starting");
+    create();
+    await sent;
+    expect(store.getState().activeThreadId).toBe("thr_new");
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+    expect(store.getState().sending[store.NEW_DRAFT]).toBeUndefined();
+  });
+
+  it("stays on the thread opened while it was being made", async () => {
+    const { store, create } = await typed([other]);
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    await store.selectThread("thr_other");
+    create();
+    await sent;
+    expect(store.getState().activeThreadId).toBe("thr_other");
+  });
+
+  it("gives a refused message back to its own thread, not to the one on screen", async () => {
+    const { store, create } = await typed([other]);
+    daemon.answers["threads.send"] = () => Promise.reject(new Error("Working folder not found"));
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    await store.selectThread("thr_other");
+    create();
+    await sent;
+    const { drafts, sendErrors } = store.getState();
+    expect(drafts).toMatchObject({ thr_new: { text: "Fix the build" } });
+    expect(drafts.thr_other).toBeUndefined();
+    expect(sendErrors).toMatchObject({ thr_new: "Working folder not found" });
+  });
+
+  it("goes out once, even asked twice", async () => {
+    const { store, create } = await typed();
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    const asked = vi.fn(() => made);
+    daemon.answers["threads.create"] = asked;
+    await store.sendDraft(store.NEW_DRAFT);
+    create();
+    await sent;
+    expect(asked).not.toHaveBeenCalled();
   });
 });

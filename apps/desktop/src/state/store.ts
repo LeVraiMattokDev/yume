@@ -134,6 +134,10 @@ export interface AppState {
   whatsNew: Release[];
   /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). */
   drafts: Record<string, ComposerDraft | undefined>;
+  /** Drafts on their way to the agent, with what their send is doing now (same keys). */
+  sending: Record<string, SendPhase | undefined>;
+  /** Why the last send of a draft failed, until the next one (same keys). */
+  sendErrors: Record<string, string | undefined>;
   /** Whether each project folder is a git repository (worktrees need one); unknown until checked. */
   projectGit: Record<string, boolean | undefined>;
   /** Message to bring into view (picked in the search), until its thread has shown it. */
@@ -188,6 +192,8 @@ const initial: AppState = {
   screenSection: null,
   whatsNew: [],
   drafts: {},
+  sending: {},
+  sendErrors: {},
   projectGit: {},
   jump: null,
 };
@@ -697,38 +703,32 @@ export function setWorkspace(workspace: Draft["workspace"]) {
   set((s) => ({ draft: { ...s.draft, workspace } }));
 }
 
+/** Makes the thread of a first send, and shows it unless the user went elsewhere meanwhile. */
+async function createThread(text: string, onPhase: (phase: SendPhase) => void): Promise<string> {
+  const target = state.activeProjectId;
+  const scratch = isNoProject();
+  if (!scratch && !target) throw new Error(getT().project.pickFirst);
+  const { providerId, model, mode, effort } = state.draft;
+  const workspace = scratch ? "root" : state.draft.workspace;
+  onPhase(workspace === "worktree" ? "worktree" : "starting");
+  const thread = await rpc().call(
+    "threads.create",
+    { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
+    120_000,
+  );
+  const waiting = state.activeThreadId === null && state.activeProjectId === target;
+  set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
+  subscribed.add(thread.id);
+  rpc().call("threads.subscribe", { threadId: thread.id }).catch(() => subscribed.delete(thread.id));
+  return thread.id;
+}
+
 /**
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
  */
-export async function send(
-  text: string,
-  attachments: OutgoingAttachment[] = [],
-  delivery: "auto" | "steer" = "auto",
-  /** Progress of a first send: the thread (or its worktree) is being made, then the message goes. */
-  onPhase?: (phase: SendPhase) => void,
-) {
-  const c = rpc();
-  let threadId = state.activeThreadId;
-  if (!threadId) {
-    const scratch = isNoProject();
-    const projectId = scratch ? undefined : state.activeProjectId;
-    if (!scratch && !projectId) throw new Error(getT().project.pickFirst);
-    const { providerId, model, mode, effort } = state.draft;
-    const workspace = scratch ? "root" : state.draft.workspace;
-    onPhase?.(workspace === "worktree" ? "worktree" : "starting");
-    const thread = await c.call(
-      "threads.create",
-      { projectId: projectId ?? undefined, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
-      120_000,
-    );
-    set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, activeThreadId: thread.id }));
-    subscribed.add(thread.id);
-    await c.call("threads.subscribe", { threadId: thread.id });
-    threadId = thread.id;
-  }
-  onPhase?.("sending");
-  await c.call(
+export async function send(threadId: string, text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
+  await rpc().call(
     "threads.send",
     { threadId, text, delivery, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
@@ -752,20 +752,28 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
  * Sends the draft under `key` and clears it only once the daemon took it. If the first send of a
  * new thread fails after the thread was made, the draft follows it there, so nothing is lost.
  */
-export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", onPhase?: (phase: SendPhase) => void) {
+export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto") {
   const draft = state.drafts[key];
   const text = draft?.text.trim() ?? "";
   const files = draft?.files ?? [];
-  if (!text && !files.length) return;
+  if (state.sending[key] || (!text && !files.length)) return;
+  const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
+  set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
+  let threadId = key === NEW_DRAFT ? null : key;
   try {
-    await send(text, files, delivery, onPhase);
+    threadId ??= await createThread(text, setPhase);
+    setPhase("sending");
+    await send(threadId, text, files, delivery);
   } catch (err) {
-    const made = key === NEW_DRAFT ? state.activeThreadId : null;
-    if (made) {
-      setComposerDraft(made, { text: draft?.text ?? "", files });
-      if (state.drafts[NEW_DRAFT] === draft) setComposerDraft(NEW_DRAFT, { text: "", files: [] });
+    const holder = threadId ?? key;
+    if (holder !== key) {
+      setComposerDraft(holder, { text: draft?.text ?? "", files });
+      setComposerDraft(key, { text: "", files: [] });
     }
-    throw err;
+    set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
+    return;
+  } finally {
+    setPhase();
   }
   files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   // The field is read-only while sending: what it holds is what was sent.
