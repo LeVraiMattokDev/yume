@@ -684,6 +684,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.4.3": {
+        added: ["Un anillo en el campo de texto muestra lo lleno que está el contexto del agente", "Claude Code y Codex compactan su contexto en segundo plano, entre dos respuestas", "Fija tus modelos favoritos en lo alto del selector", "Los nuevos modelos de Claude aparecen sin actualizar Yume", "Uso indica si vas por delante o por detrás de tu cuota"],
+        fixed: ["Los tokens y el coste de los hilos de Claude reanudados ya no se cuentan varias veces", "Las insignias y los botones se leen bien en el tema Crepúsculo"],
+      },
       "0.4.2": {
         added: ["El selector de modelo mantiene un tamaño fijo, las listas largas se desplazan dentro"],
         fixed: [],

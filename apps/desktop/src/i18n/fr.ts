@@ -683,6 +683,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.4.3": {
+        added: ["Un anneau dans la zone de saisie montre à quel point le contexte de l'agent est rempli", "Claude Code et Codex compactent leur contexte en arrière-plan, entre deux réponses", "Épinglez vos modèles favoris en haut du sélecteur", "Les nouveaux modèles Claude apparaissent sans mettre à jour Yume", "L'écran Utilisation indique si vous êtes en avance ou en retard sur votre quota"],
+        fixed: ["Les tokens et le coût des fils Claude repris ne sont plus comptés plusieurs fois", "Les badges et les boutons sont lisibles dans le thème Crépuscule"],
+      },
       "0.4.2": {
         added: ["Le sélecteur de modèle garde une taille fixe, les longues listes défilent à l'intérieur"],
         fixed: [],

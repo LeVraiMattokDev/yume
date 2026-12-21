@@ -684,6 +684,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.4.3": {
+        added: ["Ein Ring im Eingabefeld zeigt, wie voll der Kontext des Agenten ist", "Claude Code und Codex komprimieren ihren Kontext im Hintergrund, zwischen zwei Antworten", "Lieblingsmodelle lassen sich oben in der Auswahl anheften", "Neue Claude-Modelle erscheinen ohne Update von Yume", "Die Nutzung zeigt, ob du deinem Kontingent voraus bist oder hinterherhinkst"],
+        fixed: ["Tokens und Kosten fortgesetzter Claude-Threads werden nicht mehr mehrfach gezählt", "Badges und Tasten sind im Thema Dämmerung gut lesbar"],
+      },
       "0.4.2": {
         added: ["Die Modellauswahl behält eine feste Größe, lange Listen scrollen darin"],
         fixed: [],
