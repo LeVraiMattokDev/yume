@@ -220,7 +220,7 @@ export const en = {
     restoreFiles: "Restore files",
     restoreFilesHint: "Put the files back as they were before this message",
     rewind: "Rewind",
-    steps: (n: number) => `${n} steps`,
+    steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
     stepsFailed: (n: number) => `${n} failed`,
     contextFrom: (agents: string) => `Context from ${agents}`,
     contextShared: "Context shared",

@@ -258,7 +258,7 @@ export const es: Messages = {
     restoreFiles: "Restaurar archivos",
     restoreFilesHint: "Dejar los archivos como antes de este mensaje",
     rewind: "Rebobinar",
-    steps: (n) => `${n} pasos`,
+    steps: (n) => (n === 1 ? "1 paso" : `${n} pasos`),
     stepsFailed: (n) => (n === 1 ? "1 fallido" : `${n} fallidos`),
     contextFrom: (agents) => `Contexto de ${agents}`,
     contextShared: "Contexto compartido",

@@ -257,7 +257,7 @@ export const fr: Messages = {
     restoreFiles: "Restaurer les fichiers",
     restoreFilesHint: "Remettre les fichiers comme avant ce message",
     rewind: "Revenir",
-    steps: (n) => `${n} étapes`,
+    steps: (n) => (n === 1 ? "1 étape" : `${n} étapes`),
     stepsFailed: (n) => (n === 1 ? "1 échec" : `${n} échecs`),
     contextFrom: (agents) => `Contexte de ${agents}`,
     contextShared: "Contexte partagé",
