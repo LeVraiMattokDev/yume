@@ -71,6 +71,11 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
     );
   });
 
+  it("knows the title of a page before anybody reads it", async () => {
+    await browser.goto(url("/form"));
+    await expect.poll(() => browser.list()[0]).toMatchObject({ url: url("/form"), title: "Contact" });
+  });
+
   it("clicks, and tells what changed, late content included", async () => {
     await open("/");
     await click(/Add to cart/);

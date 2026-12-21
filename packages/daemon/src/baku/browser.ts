@@ -299,7 +299,6 @@ export class BakuBrowser {
     const tab = this.current();
     const page = await this.unlessDialog(tab, this.readFrames(tab));
     if (!page) throw new BrowserError(waitingFor(tab.dialog!));
-    // The browser is slow to tell a new title.
     this.rename(tab, page.title, page.url);
     const fresh = page.lines.filter((l) => !tab.seen.has(l));
     tab.seen = new Set(page.lines);
@@ -588,7 +587,9 @@ export class BakuBrowser {
         if (sessionId === tab.sessionId) tab.readable = true;
         return;
       case "Page.frameStoppedLoading":
-        if (params.frameId === tab.id) tab.loading = false;
+        if (params.frameId !== tab.id) return;
+        tab.loading = false;
+        void this.askTitle(tab);
         return;
       case "Page.frameNavigated":
         if (params.frame.id !== tab.id) return;
@@ -613,6 +614,13 @@ export class BakuBrowser {
       case "Fetch.requestPaused":
         void this.screen(params, sessionId);
     }
+  }
+
+  /** The browser is slow to tell a new title: the page itself knows it as soon as it is loaded. */
+  private async askTitle(tab: Tab) {
+    const answer = await this.chrome.send("Runtime.evaluate", { expression: "[document.title, location.href]", returnByValue: true }, tab.sessionId).catch(() => null);
+    const [title, url] = answer?.result?.value ?? [];
+    if (typeof title === "string" && typeof url === "string") this.rename(tab, title, url);
   }
 
   private rename(tab: Tab, title: string, url: string) {
@@ -651,7 +659,10 @@ export class BakuBrowser {
       if (this.opts.guard) send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] });
     }
     if (target.type === "page") {
-      if (!this.opts.windowed) send("Emulation.setDeviceMetricsOverride", { ...SCREEN, deviceScaleFactor: 1, mobile: false });
+      if (!this.opts.windowed) {
+        send("Emulation.setDeviceMetricsOverride", { ...SCREEN, deviceScaleFactor: 1, mobile: false });
+        send("Emulation.setScrollbarsHidden", { hidden: true });
+      }
       // Pages behave as if their tab was in front, even when it is not.
       send("Emulation.setFocusEmulationEnabled", { enabled: true });
       const first = this.tabs.size === 0;
