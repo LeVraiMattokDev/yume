@@ -259,7 +259,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
           </button>
         )}
         <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
-          {text && <p className="whitespace-pre-wrap">{text}</p>}
+          {text && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
           {files.length > 0 && (
             <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>
               {files.map((f, i) => (
@@ -596,7 +596,7 @@ function WorkGroup({ parts, cwd, live, since }: { parts: WorkPart[]; cwd?: strin
     const part = parts[i]!;
     if (part.kind === "reasoning") {
       inner.push(
-        <p key={i} className="border-l-2 border-cloud-shade pl-3 text-sm whitespace-pre-wrap text-ink-mute">
+        <p key={i} className="border-l-2 border-cloud-shade pl-3 text-sm whitespace-pre-wrap text-ink-mute [overflow-wrap:anywhere]">
           {part.text}
         </p>,
       );
