@@ -142,6 +142,23 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
     expect((await browser.read()).fresh).toEqual(["Momo"]);
   });
 
+  it("does nothing on a page that asks something, and never waits for it", async () => {
+    await open("/dialogs");
+    await click(/Ask/);
+    for (const action of [() => browser.scroll(1), () => browser.press("Escape"), () => browser.screenshot(), () => browser.hasText("Kept")]) {
+      await expect(action()).rejects.toThrow(/Delete everything/);
+    }
+    // Going elsewhere closes the question.
+    expect((await open("/")).title).toBe("Lantern shop");
+    expect(browser.dialog).toBeNull();
+  });
+
+  it("gives up on a server that never answers", async () => {
+    await open("/");
+    await expect(browser.goto(url("/slow"))).rejects.toThrow(/no answer/);
+    expect((await browser.read()).page.title).toBe("Lantern shop");
+  });
+
   it("follows a new tab, comes back, and keeps downloads", async () => {
     await open("/popup");
     await click(/New tab/);

@@ -75,6 +75,18 @@ async function until(condition: () => boolean, ms: number): Promise<boolean> {
   return true;
 }
 
+/** Undefined when it takes longer than this. */
+async function within<T>(ms: number, work: Promise<T>): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  // What was left behind may still fail.
+  work.catch(() => {});
+  try {
+    return await Promise.race([work, new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Shortest time between two frames sent to a viewer. */
 const FRAME_MS = 80;
 /** A page that never finishes loading is used as it is after this long. */
@@ -140,6 +152,14 @@ export class BakuBrowser {
     return tab;
   }
 
+  /** The tab in front, when its page can answer. */
+  private free(): Tab {
+    const tab = this.current();
+    if (tab.dialog) throw new BrowserError(waitingFor(tab.dialog));
+    if (tab.crashed) throw new BrowserError(CRASHED);
+    return tab;
+  }
+
   async show(id: string) {
     const tab = this.tabs.get(id);
     if (!tab) throw new BrowserError("This tab is closed");
@@ -176,7 +196,13 @@ export class BakuBrowser {
     tab.loading = true;
     tab.readable = false;
     tab.crashed = false;
-    const { errorText } = await this.chrome.send("Page.navigate", { url }, tab.sessionId);
+    const answer = await within(LOAD_MS, this.chrome.send("Page.navigate", { url }, tab.sessionId));
+    if (!answer) {
+      tab.loading = false;
+      void this.chrome.send("Page.stopLoading", {}, tab.sessionId).catch(() => {});
+      throw new BrowserError(`Could not open ${url}: no answer`);
+    }
+    const { errorText } = answer;
     if (errorText) {
       tab.loading = false;
       // A link that starts a download ends its navigation at once.
@@ -229,13 +255,21 @@ export class BakuBrowser {
     }
   }
 
+  /** Asks the page something whose answer is needed. */
+  private async ask(tab: Tab, method: string, params: Json, sessionId = tab.sessionId): Promise<Json> {
+    const answer = await this.unlessDialog(tab, this.chrome.send(method, params, sessionId));
+    if (!answer) throw new BrowserError(waitingFor(tab.dialog!));
+    return answer;
+  }
+
   /* Reading */
 
   private page = (tab: Tab): Frame => ({ letter: "", frameId: tab.id, sessionId: tab.sessionId });
 
-  private async evaluate(frame: Frame, call: string, byValue: boolean): Promise<Json> {
-    const { executionContextId } = await this.chrome.send("Page.createIsolatedWorld", { frameId: frame.frameId, worldName: "yume" }, frame.sessionId);
-    const { result, exceptionDetails } = await this.chrome.send(
+  private async evaluate(tab: Tab, frame: Frame, call: string, byValue: boolean): Promise<Json> {
+    const { executionContextId } = await this.ask(tab, "Page.createIsolatedWorld", { frameId: frame.frameId, worldName: "yume" }, frame.sessionId);
+    const { result, exceptionDetails } = await this.ask(
+      tab,
       "Runtime.evaluate",
       { expression: `${PAGE_SCRIPT}\n__yume.${call}`, contextId: executionContextId, returnByValue: byValue, awaitPromise: true },
       frame.sessionId,
@@ -246,16 +280,14 @@ export class BakuBrowser {
 
   /** Calls one of the functions of the page script, in one frame. */
   private async run<T>(tab: Tab, frame: Frame, call: string): Promise<T> {
-    if (tab.dialog) throw new BrowserError(waitingFor(tab.dialog));
-    if (tab.crashed) throw new BrowserError(CRASHED);
-    return (await this.evaluate(frame, call, true)).value as T;
+    return (await this.evaluate(tab, frame, call, true)).value as T;
   }
 
   /** The page's documents that are large enough to matter, the page itself first. */
   private async listFrames(tab: Tab): Promise<Frame[]> {
     const found: Frame[] = [];
     for (const sessionId of [tab.sessionId, ...tab.children.keys()]) {
-      const tree = await this.chrome.send("Page.getFrameTree", {}, sessionId).catch(() => null);
+      const tree = await this.ask(tab, "Page.getFrameTree", {}, sessionId).catch(() => null);
       const visit = (node: Json) => {
         const frameId = String(node.frame.id);
         let letter = "";
@@ -283,8 +315,8 @@ export class BakuBrowser {
     const own = tab.children.get(sessionId);
     const around = own?.frameId === frameId ? own.parent : sessionId;
     try {
-      const { backendNodeId } = await this.chrome.send("DOM.getFrameOwner", { frameId }, around);
-      const { model } = await this.chrome.send("DOM.getBoxModel", { backendNodeId }, around);
+      const { backendNodeId } = await this.ask(tab, "DOM.getFrameOwner", { frameId }, around);
+      const { model } = await this.ask(tab, "DOM.getBoxModel", { backendNodeId }, around);
       if (model.width < SMALLEST_FRAME || model.height < SMALLEST_FRAME) return null;
       const base = around === tab.sessionId ? { x: 0, y: 0 } : await this.originOf(tab, { frameId: tab.children.get(around)!.frameId, sessionId: around });
       return base && { x: base.x + model.content[0], y: base.y + model.content[1] };
@@ -306,9 +338,8 @@ export class BakuBrowser {
 
   /** The page as text, with the lines the Baku has not read yet. */
   async read(): Promise<{ page: PageText; fresh: string[] }> {
-    const tab = this.current();
-    const page = await this.unlessDialog(tab, this.readFrames(tab));
-    if (!page) throw new BrowserError(waitingFor(tab.dialog!));
+    const tab = this.free();
+    const page = await this.readFrames(tab);
     this.rename(tab, page.title, page.url);
     const fresh = page.lines.filter((l) => !tab.seen.has(l));
     tab.seen = new Set(page.lines);
@@ -338,7 +369,7 @@ export class BakuBrowser {
   }
 
   async hasText(text: string): Promise<boolean> {
-    const tab = this.current();
+    const tab = this.free();
     for (const frame of await this.listFrames(tab)) {
       if (await this.run<boolean>(tab, frame, `hasText(${JSON.stringify(text)})`).catch(() => false)) return true;
     }
@@ -347,7 +378,7 @@ export class BakuBrowser {
 
   /** Always the whole screen, as it is: cropping or scaling it here would shake the picture of those who watch. */
   async screenshot(quality = 65): Promise<string> {
-    const { data } = await this.chrome.send("Page.captureScreenshot", { format: "jpeg", quality }, this.current().sessionId);
+    const { data } = await this.ask(this.free(), "Page.captureScreenshot", { format: "jpeg", quality });
     return data as string;
   }
 
@@ -368,7 +399,7 @@ export class BakuBrowser {
 
   /** Brings an element into view and says what it is. */
   async locate(ref: string): Promise<Located> {
-    const tab = this.current();
+    const tab = this.free();
     const frame = this.frameOf(tab, ref);
     const found = await this.run<Located | null>(tab, frame, `locate("${ref}")`);
     if (!found) throw new BrowserError(`[${ref}] is gone. Read the page again.`);
@@ -379,7 +410,7 @@ export class BakuBrowser {
 
   /** The element that has the keyboard, when there is one. */
   async focused(): Promise<Located | null> {
-    const tab = this.current();
+    const tab = this.free();
     for (const frame of await this.listFrames(tab)) {
       const found = await this.run<Located | null>(tab, frame, "focused()").catch(() => null);
       if (found) return found;
@@ -389,14 +420,14 @@ export class BakuBrowser {
 
   private async viewOf(tab: Tab) {
     if (this.opts.windowed) {
-      const { cssVisualViewport: v } = await this.chrome.send("Page.getLayoutMetrics", {}, tab.sessionId);
+      const { cssVisualViewport: v } = await this.ask(tab, "Page.getLayoutMetrics", {});
       tab.view = { width: v.clientWidth, height: v.clientHeight };
     }
     return tab.view;
   }
 
   private mouse(tab: Tab, type: string, at: { x: number; y: number }, extra: Json = {}) {
-    return this.chrome.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...extra }, tab.sessionId);
+    return this.unlessDialog(tab, this.chrome.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...extra }, tab.sessionId));
   }
 
   private async pointAt(tab: Tab, at: { x: number; y: number }) {
@@ -408,27 +439,24 @@ export class BakuBrowser {
   }
 
   async hover(at: { x: number; y: number }) {
-    await this.pointAt(this.current(), at);
+    await this.pointAt(this.free(), at);
     await this.settle();
   }
 
   async click(at: { x: number; y: number }, clicks = 1) {
-    const tab = this.current();
+    const tab = this.free();
     await this.pointAt(tab, at);
     this.opts.hooks.pointer(at.x / tab.view.width, at.y / tab.view.height, true);
-    const press = async () => {
-      for (let clickCount = 1; clickCount <= clicks; clickCount++) {
-        await this.mouse(tab, "mousePressed", at, { button: "left", buttons: 1, clickCount });
-        await this.mouse(tab, "mouseReleased", at, { button: "left", clickCount });
-      }
-    };
-    await this.unlessDialog(tab, press());
+    for (let clickCount = 1; clickCount <= clicks; clickCount++) {
+      await this.mouse(tab, "mousePressed", at, { button: "left", buttons: 1, clickCount });
+      await this.mouse(tab, "mouseReleased", at, { button: "left", clickCount });
+    }
     await this.settle();
   }
 
   /** Replaces the text of a field. */
   async write(ref: string, text: string) {
-    const tab = this.current();
+    const tab = this.free();
     await this.run(tab, this.frameOf(tab, ref), `selectText("${ref}")`);
     if (!text) return this.stroke(tab, parseKeys("Backspace")!);
     // Written in a few steps: autocompletes react, and whoever watches sees it happen.
@@ -441,13 +469,13 @@ export class BakuBrowser {
 
   /** Dates, colors, sliders: fields that are set rather than typed in. Returns the value they kept. */
   async setValue(ref: string, value: string): Promise<string> {
-    const tab = this.current();
+    const tab = this.free();
     return this.run(tab, this.frameOf(tab, ref), `setValue("${ref}", ${JSON.stringify(value)})`);
   }
 
   /** Picks an option of a list by its text; the options there are when none matches. Null: not a list. */
   async choose(ref: string, option: string): Promise<{ chosen: string } | { options: string[] } | null> {
-    const tab = this.current();
+    const tab = this.free();
     return this.run(tab, this.frameOf(tab, ref), `choose("${ref}", ${JSON.stringify(option)})`);
   }
 
@@ -460,14 +488,14 @@ export class BakuBrowser {
   async press(combo: string) {
     const stroke = parseKeys(combo);
     if (!stroke) throw new BrowserError(`Unknown key: ${combo}`);
-    const tab = this.current();
+    const tab = this.free();
     await this.unlessDialog(tab, this.stroke(tab, stroke));
     await this.settle();
   }
 
   /** Turns the wheel over the middle of the page, `screens` screens down (up when negative). */
   async scroll(screens: number) {
-    const tab = this.current();
+    const tab = this.free();
     const { width, height } = await this.viewOf(tab);
     await this.mouse(tab, "mouseWheel", { x: width / 2, y: height / 2 }, { deltaX: 0, deltaY: Math.round(height * screens) });
     await this.settle();
@@ -484,10 +512,10 @@ export class BakuBrowser {
 
   /** Gives files to a file picker: the one behind `ref`, or the one a click just opened. */
   async upload(ref: string | null, files: string[]) {
-    const tab = this.current();
+    const tab = this.free();
     if (ref) {
       const frame = this.frameOf(tab, ref);
-      const { objectId } = await this.evaluate(frame, `element("${ref}")`, false);
+      const { objectId } = await this.evaluate(tab, frame, `element("${ref}")`, false);
       if (!objectId) throw new BrowserError(`[${ref}] is gone. Read the page again.`);
       await this.chrome.send("DOM.setFileInputFiles", { files, objectId }, frame.sessionId).catch(() => {
         throw new BrowserError(`[${ref}] does not take files. Click the button that adds a file, then upload without a ref.`);
@@ -610,6 +638,12 @@ export class BakuBrowser {
         return;
       case "Page.javascriptDialogOpening":
         this.onDialog(tab, params);
+        return;
+      case "Page.javascriptDialogClosed":
+        // Leaving the page closes it as well.
+        if (!tab.dialog) return;
+        tab.dialog = null;
+        this.opts.hooks.changed();
         return;
       case "Page.fileChooserOpened":
         if (!params.backendNodeId) return;
