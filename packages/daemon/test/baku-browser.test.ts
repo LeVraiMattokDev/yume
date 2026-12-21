@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BakuBrowser } from "../src/baku/browser.ts";
 import { findBrowser } from "../src/baku/chrome.ts";
 import { consequenceOf } from "../src/baku/gate.ts";
@@ -214,6 +214,29 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
     await expect(browser.locate("999")).rejects.toThrow(/gone/);
     await expect(browser.locate("z1")).rejects.toThrow(/no \[z1\]/);
     await expect(browser.press("NotAKey")).rejects.toThrow(/Unknown key/);
+  });
+
+  it("gives up on a page that froze, and goes on elsewhere", async () => {
+    await open("/stuck");
+    const button = await browser.locate(await ref(/Freeze/));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const click = expect(browser.click(button)).rejects.toThrow(/does not answer/);
+      await new Promise((r) => setTimeout(r, 1000));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await click;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await open("/")).title).toBe("Lantern shop");
+  });
+
+  it("says that a page crashed, and brings it back", async () => {
+    await open("/long");
+    await browser.goto("chrome://crash");
+    await expect(browser.read()).rejects.toThrow(/crashed/);
+    await browser.move("reload");
+    expect((await browser.read()).page.title).toBe("Long");
   });
 
   it("closes for good", async () => {

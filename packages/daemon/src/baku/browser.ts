@@ -20,9 +20,13 @@ interface Tab {
   sessionId: string;
   title: string;
   url: string;
+  /** Everything asked of a new tab is in place. Going somewhere before that can crash it. */
+  ready: Promise<unknown>;
   loading: boolean;
   /** The document is there; some images or scripts may not be. */
   readable: boolean;
+  /** Out of memory, most often: it takes nothing but a new address. */
+  crashed: boolean;
   dialog: BakuDialog | null;
   /** Sessions of the frames that live in another process, with the session each one is embedded in. */
   children: Map<string, { frameId: string; parent: string }>;
@@ -168,8 +172,10 @@ export class BakuBrowser {
   }
 
   private async navigate(tab: Tab, url: string) {
+    await tab.ready;
     tab.loading = true;
     tab.readable = false;
+    tab.crashed = false;
     const { errorText } = await this.chrome.send("Page.navigate", { url }, tab.sessionId);
     if (errorText) {
       tab.loading = false;
@@ -186,6 +192,7 @@ export class BakuBrowser {
     if (where === "reload") {
       tab.loading = true;
       tab.readable = false;
+      tab.crashed = false;
       await this.chrome.send("Page.reload", {}, tab.sessionId);
       return this.settle();
     }
@@ -204,15 +211,17 @@ export class BakuBrowser {
     await this.unlessDialog(tab, this.run(tab, this.page(tab), "quiet(250, 2000)")).catch(() => {});
   }
 
-  /** A dialog freezes the page: whatever was asked of it would never answer. Undefined when one opens. */
+  /** A dialog or a crash freezes the page: whatever was asked of it would never answer. Undefined when a dialog opens. */
   private async unlessDialog<T>(tab: Tab, work: Promise<T>): Promise<T | undefined> {
     let over = false;
     const dialog = (async () => {
-      while (!over && !tab.dialog) await wait(50);
+      while (!over && !tab.dialog && !tab.crashed) await wait(50);
+      if (tab.crashed) throw new BrowserError(CRASHED);
       return undefined;
     })();
-    // The work left behind may fail once the dialog is answered.
+    // Whichever is left behind may still fail.
     work.catch(() => {});
+    dialog.catch(() => {});
     try {
       return await Promise.race([work, dialog]);
     } finally {
@@ -238,6 +247,7 @@ export class BakuBrowser {
   /** Calls one of the functions of the page script, in one frame. */
   private async run<T>(tab: Tab, frame: Frame, call: string): Promise<T> {
     if (tab.dialog) throw new BrowserError(waitingFor(tab.dialog));
+    if (tab.crashed) throw new BrowserError(CRASHED);
     return (await this.evaluate(frame, call, true)).value as T;
   }
 
@@ -586,6 +596,11 @@ export class BakuBrowser {
         tab.loading = false;
         void this.askTitle(tab);
         return;
+      case "Inspector.targetCrashed":
+        if (sessionId !== tab.sessionId) return;
+        tab.crashed = true;
+        tab.loading = false;
+        return;
       case "Page.frameNavigated":
         if (params.frame.id !== tab.id) return;
         tab.seen = new Set();
@@ -668,8 +683,10 @@ export class BakuBrowser {
         sessionId,
         title: target.title,
         url: target.url,
+        ready: Promise.resolve(),
         loading: false,
         readable: false,
+        crashed: false,
         dialog: null,
         children: new Map(),
         frames: new Map(),
@@ -689,8 +706,11 @@ export class BakuBrowser {
     }
     send("Runtime.runIfWaitingForDebugger");
     // A page can close while it is being set up.
-    await Promise.allSettled(setUp);
-    if (target.type !== "page") return;
+    const ready = Promise.allSettled(setUp);
+    const tab = this.tabs.get(target.targetId);
+    if (tab) tab.ready = ready;
+    await ready;
+    if (!tab) return;
     await this.cast();
     this.opts.hooks.changed();
   }
@@ -707,6 +727,7 @@ export class BakuBrowser {
   }
 }
 
+const CRASHED = "The page crashed. Open it again, or go elsewhere.";
 const waitingFor = (dialog: BakuDialog) => `The page is asking: "${dialog.message}". Answer it with dialog first.`;
 
 export function hostOf(url: string): string {

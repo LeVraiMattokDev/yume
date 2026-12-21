@@ -60,7 +60,8 @@ const profileArgs = (profile: string) => [
 ];
 
 const CLOSE_GRACE_MS = 4000;
-const LAUNCH_TIMEOUT_MS = 30_000;
+/** Answers take milliseconds, but a page stuck in a loop never gives one. */
+const ANSWER_MS = 30_000;
 
 /**
  * A browser driven over the DevTools protocol, through a pipe: no port is opened, so nothing else
@@ -68,7 +69,7 @@ const LAUNCH_TIMEOUT_MS = 30_000;
  */
 export class Chrome {
   private nextId = 0;
-  private readonly waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private readonly waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private buffer: Buffer[] = [];
   private gone = false;
   readonly closed: Promise<void>;
@@ -86,8 +87,7 @@ export class Chrome {
       const end = () => {
         if (this.gone) return;
         this.gone = true;
-        for (const { reject } of this.waiting.values()) reject(new Error("The browser closed"));
-        this.waiting.clear();
+        for (const id of this.waiting.keys()) this.take(id)!.reject(new Error("The browser closed"));
         resolve();
       };
       child.once("exit", end);
@@ -110,17 +110,11 @@ export class Chrome {
     // Descriptors 3 and 4 are the DevTools pipe.
     const child = spawn(opts.app.path, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: !opts.windowed });
     const chrome = new Chrome(child, child.stdio[3] as Writable, child.stdio[4] as Readable, opts.onEvent);
-    let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([
-        chrome.send("Browser.getVersion"),
-        new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("The browser did not answer")), LAUNCH_TIMEOUT_MS))),
-      ]);
+      await chrome.send("Browser.getVersion");
     } catch (err) {
       killTree(child.pid, "SIGKILL");
       throw err;
-    } finally {
-      clearTimeout(timer);
     }
     return chrome;
   }
@@ -129,9 +123,25 @@ export class Chrome {
     if (this.gone) return Promise.reject(new Error("The browser closed"));
     const id = ++this.nextId;
     return new Promise<T>((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject });
+      const timer = setTimeout(() => this.giveUp(id, sessionId), ANSWER_MS);
+      this.waiting.set(id, { resolve, reject, timer });
       this.input.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
     });
+  }
+
+  private giveUp(id: number, sessionId: string | undefined) {
+    const call = this.take(id);
+    if (!sessionId) return call?.reject(new Error("The browser does not answer"));
+    call?.reject(new Error("The page does not answer. Open it again, or go elsewhere."));
+    // The one request a page takes in the middle of a loop: it could not be left otherwise.
+    this.input.write(`${JSON.stringify({ id: ++this.nextId, method: "Runtime.terminateExecution", sessionId })}\0`);
+  }
+
+  private take(id: number) {
+    const call = this.waiting.get(id);
+    this.waiting.delete(id);
+    clearTimeout(call?.timer);
+    return call;
   }
 
   /** Messages are separated by a null byte. Chunks are joined once, at the end of a message: frames are large. */
@@ -149,8 +159,7 @@ export class Chrome {
 
   private dispatch(message: Json) {
     if (message.id === undefined) return this.onEvent({ method: message.method, params: message.params ?? {}, sessionId: message.sessionId });
-    const call = this.waiting.get(message.id);
-    this.waiting.delete(message.id);
+    const call = this.take(message.id);
     if (message.error) call?.reject(new Error(message.error.message));
     else call?.resolve(message.result ?? {});
   }

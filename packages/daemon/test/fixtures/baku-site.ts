@@ -64,6 +64,7 @@ const PAGES: Record<string, (port: number) => string> = {
       `<my-box></my-box><div id="editor" contenteditable="true" aria-label="Chat"></div>
        <script>customElements.define("my-box", class extends HTMLElement { constructor() { super(); this.attachShadow({mode:"open"}).innerHTML = '<p>In the shadow</p><button onclick="this.textContent=\\'Pressed\\'">Deep</button>'; } });</script>`,
     ),
+  "/stuck": () => page("Stuck", '<button onclick="for (;;);">Freeze</button>'),
   "/long": () => page("Long", `<div style="height:3000px">Top</div><button onclick="document.title='Reached'">Bottom</button>`),
 };
 
