@@ -392,3 +392,42 @@ describe("First send of a new thread", () => {
     expect(asked).not.toHaveBeenCalled();
   });
 });
+
+describe("Bakus", () => {
+  const own = { id: "thr_1", projectId: "prj_1", status: "idle", archivedAt: null } as Thread;
+  const room = { id: "thr_b", projectId: "prj_0", status: "idle", archivedAt: null, bakuId: "baku_1" } as Thread;
+
+  it("never opens the room of a Baku on its own at startup", async () => {
+    daemon.answers["threads.list"] = () => [{ ...room, projectId: "prj_1" }, own];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe("thr_1"));
+  });
+
+  it("leaves the project of the next thread alone when a room opens", async () => {
+    daemon.answers["threads.list"] = () => [own, room];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe("thr_1"));
+    store.openDen();
+    expect(store.getState()).toMatchObject({ den: true, activeThreadId: null });
+    await store.selectThread("thr_b");
+    expect(store.getState()).toMatchObject({ den: false, activeThreadId: "thr_b", activeProjectId: "prj_1" });
+    store.openDen();
+    store.startNewThread();
+    expect(store.getState()).toMatchObject({ den: false, activeThreadId: null, activeProjectId: "prj_1" });
+  });
+
+  it("keeps the model picked for a Baku out of the next thread", async () => {
+    daemon.answers["threads.list"] = () => [own, room];
+    daemon.answers["threads.update"] = (patch) => ({ ...room, ...patch });
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().threads).toHaveLength(2));
+    const before = store.getState().draft;
+    await store.selectThread("thr_b");
+    await store.setSelection({ providerId: "codex", model: "gpt" });
+    await store.setEffort("low");
+    expect(store.getState().draft).toMatchObject({ providerId: before.providerId, model: before.model, effort: before.effort });
+  });
+});

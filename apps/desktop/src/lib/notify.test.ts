@@ -14,6 +14,10 @@ describe("attentionFor", () => {
     expect(attentionFor({ type: "thread.updated", thread: thread("running") }, [thread("idle")])).toBeNull();
     expect(attentionFor({ type: "thread.updated", thread: thread("idle") }, [])).toBeNull();
   });
+  it("leaves the answers of a Baku to its own notification", () => {
+    expect(attentionFor({ type: "thread.updated", thread: thread("idle", { bakuId: "b1" }) }, [thread("running", { bakuId: "b1" })])).toBeNull();
+    expect(attentionFor({ type: "thread.updated", thread: thread("error", { bakuId: "b1" }) }, [thread("running", { bakuId: "b1" })])?.kind).toBe("failed");
+  });
   it("fires on a pending approval", () => {
     const ask = (requestId: string) => ({ threadId: "t1", turnId: "u1", requestId, toolName: "Bash", title: "Run tests", createdAt: 1 });
     const a = attentionFor({ type: "thread.approvals", threadId: "t1", approvals: [ask("r1"), ask("r2")] }, [thread("running")]);

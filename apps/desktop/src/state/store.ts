@@ -144,6 +144,8 @@ export interface AppState {
   projectGit: Record<string, boolean | undefined>;
   /** Message to bring into view (picked in the search), until its thread has shown it. */
   jump: MessageJump | null;
+  /** The Bakus are on screen; one of them has the screen to itself when its thread is the active one. */
+  den: boolean;
 }
 
 export type MessageJump = Pick<MessageHit, "threadId" | "messageId" | "match">;
@@ -199,6 +201,7 @@ const initial: AppState = {
   notice: null,
   projectGit: {},
   jump: null,
+  den: false,
 };
 
 function readTheme(): Theme {
@@ -377,6 +380,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           loadErrors: {},
           activeProjectId: null,
           activeThreadId: null,
+          den: false,
           git: {},
           diffPath: {},
           mcpServers: [],
@@ -445,7 +449,7 @@ function openAfterLoad(first: boolean): Promise<void> | undefined {
   announceReleases(projects.length > 0 || threads.length > 0);
   const known = (id: string) => id === NO_PROJECT || projects.some((p) => p.id === id);
   const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
-  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt) : undefined);
+  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt && !t.bakuId) : undefined);
   set({ activeProjectId, activeThreadId: open?.id ?? null });
   return open && selectThread(open.id);
 }
@@ -580,11 +584,20 @@ export function dismissNotice() {
   set({ notice: null });
 }
 
+/** Shows the Bakus. */
+export function openDen() {
+  set({ den: true, activeThreadId: null });
+}
+
+const ofBaku = (threadId: string) => Boolean(state.threads.find((t) => t.id === threadId)?.bakuId);
+
 export async function selectThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
-  set({ activeThreadId: threadId, ...(thread ? { activeProjectId: thread.projectId } : {}) });
+  // The conversation of a Baku has no place in the sidebar, nor a project of its own.
+  const listed = thread && !thread.bakuId;
+  set({ activeThreadId: threadId, den: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   // The open thread is always visible in the sidebar.
-  if (thread) toggleProject(expandKey(thread.projectId), true);
+  if (listed) toggleProject(expandKey(thread.projectId), true);
   if (state.loadErrors[threadId]) set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
   try {
     const c = rpc();
@@ -624,7 +637,7 @@ export function endJump() {
 }
 
 export function startNewThread(projectId?: string) {
-  set((s) => ({ activeThreadId: null, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
+  set((s) => ({ activeThreadId: null, den: false, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
 }
 
 /** True when the active target is "no project" (the scratch folder). */
@@ -634,7 +647,7 @@ export function isNoProject(s: AppState = state): boolean {
 
 /** New thread without a project. */
 export function startScratchThread() {
-  set((s) => ({ activeThreadId: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
+  set((s) => ({ activeThreadId: null, den: false, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
 /** Target project of the next thread (the Welcome picker): stays on the new thread screen. */
@@ -643,7 +656,7 @@ export function selectProject(projectId: string) {
     startScratchThread();
     return;
   }
-  set({ activeProjectId: projectId, activeThreadId: null });
+  set({ activeProjectId: projectId, activeThreadId: null, den: false });
 }
 
 /** Sidebar key of a project: the scratch project is the "Chats" entry. */
@@ -668,7 +681,7 @@ export function togglePin(threadId: string, on?: boolean) {
 
 export async function createProject(name: string, path: string) {
   const project = await rpc().call("projects.create", { name, path });
-  set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null }));
+  set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null, den: false }));
   return project;
 }
 
@@ -704,7 +717,7 @@ export async function setSelection(sel: Selection) {
     return;
   }
   const thread = await rpc().call("threads.update", { threadId, providerId: sel.providerId, model: sel.model });
-  set((s) => ({ threads: upsert(s.threads, thread), draft: { ...s.draft, ...sel } }));
+  set((s) => ({ threads: upsert(s.threads, thread), ...(thread.bakuId ? {} : { draft: { ...s.draft, ...sel } }) }));
 }
 
 export async function setMode(mode: ExecutionMode) {
@@ -720,7 +733,7 @@ export async function setMode(mode: ExecutionMode) {
 
 export async function setEffort(effort: string | null) {
   const threadId = state.activeThreadId;
-  set((s) => ({ draft: { ...s.draft, effort } }));
+  if (!threadId || !ofBaku(threadId)) set((s) => ({ draft: { ...s.draft, effort } }));
   if (!threadId) {
     draftTouched = true;
     return;
@@ -754,7 +767,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
     { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
     120_000,
   );
-  const waiting = state.activeThreadId === null && state.activeProjectId === target;
+  const waiting = state.activeThreadId === null && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
   subscribed.add(thread.id);
   rpc().call("threads.subscribe", { threadId: thread.id }).catch(() => subscribed.delete(thread.id));

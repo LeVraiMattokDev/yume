@@ -11,6 +11,8 @@ export function attentionFor(e: DaemonEvent, threads: readonly Thread[]): Attent
     const before = threads.find((t) => t.id === e.thread.id);
     if (before?.status !== "running" || e.thread.status === "running" || e.thread.archivedAt) return null;
     const kind = e.thread.status === "error" ? "failed" : "done";
+    // What a Baku says is told in its own words, when it has something to say (see bakus.ts).
+    if (e.thread.bakuId && kind === "done") return null;
     return { threadId: e.thread.id, title: e.thread.title, kind, key: `${kind}:${e.thread.id}:${e.thread.updatedAt}` };
   }
   if (e.type !== "thread.approvals") return null;
