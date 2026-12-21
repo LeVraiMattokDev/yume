@@ -785,6 +785,30 @@ describe("v0.2.2: renaming and removing a project", () => {
   });
 });
 
+describe("a failed turn", () => {
+  it("tells a client that comes later why the last turn failed", async () => {
+    registry.register({
+      ...slowStop,
+      descriptor: { ...slowStop.descriptor, id: "always-fails", label: "Always fails (test)" },
+      runTurn: () => Promise.reject(new Error("Not logged in")),
+    });
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Failing", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "always-fails" });
+    expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: null });
+    await c.call("threads.send", { threadId: thread.id, text: "Hello" });
+    await waitFor(() => c.events.some((e) => e.type === "thread.updated" && e.thread.id === thread.id && e.thread.status === "error"), 5000);
+    expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: "Not logged in" });
+    // Another agent takes over: the thread is fine again.
+    await c.call("threads.update", { threadId: thread.id, providerId: "mock", model: "cloud", mode: "full-access" });
+    await c.call("threads.send", { threadId: thread.id, text: "Hello again" });
+    await waitFor(() => c.events.some((e) => e.type === "thread.updated" && e.thread.id === thread.id && e.thread.status === "idle" && e.thread.providerId === "mock"), 10_000);
+    expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: null });
+    c.ws.close();
+  }, 20_000);
+});
+
 describe("runProcess", () => {
   it("reads stdout line by line in pipe mode and pty mode", async () => {
     for (const mode of ["pipe", "pty"] as const) {

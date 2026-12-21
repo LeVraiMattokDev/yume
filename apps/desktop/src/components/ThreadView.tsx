@@ -65,7 +65,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   const loadError = useApp((s) => s.loadErrors[thread.id]);
   const providers = useApp((s) => s.providers);
   const usage = useApp((s) => s.lastUsage[thread.id]);
-  const error = useApp((s) => s.turnErrors[thread.id]);
+  const error = useApp((s) => (thread.status === "error" ? s.turnErrors[thread.id] : undefined));
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const panels = useApp((s) => s.panels);
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);

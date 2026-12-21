@@ -196,6 +196,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.compact": async (p) => ({ outcome: await turns.compact(p.threadId) }),
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision, p.remember) }),
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
+    "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
     "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
     "git.discard": (p) => gitAction(p.threadId, async (thread) => {

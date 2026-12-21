@@ -166,6 +166,8 @@ export const rpcParamSchemas = {
   "threads.compact": z.object({ threadId: id }),
   /** Tokens and cost of all the thread's finished turns. */
   "threads.usage": z.object({ threadId: id }),
+  /** Why the thread's last turn failed, for a client that was not there when it did. */
+  "threads.failure": z.object({ threadId: id }),
   /** `remember` with "allow": later requests of the same tool on this thread are allowed without asking. */
   "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]), remember: z.boolean().optional() }),
   "approvals.list": z.object({ threadId: id.optional() }),
@@ -323,6 +325,7 @@ export interface RpcResults {
   "threads.interrupt": { ok: boolean };
   "threads.compact": { outcome: CompactOutcome };
   "threads.usage": ThreadUsage;
+  "threads.failure": { error: string | null };
   "approvals.respond": { ok: boolean };
   "approvals.list": PendingApproval[];
   "git.status": GitStatus;

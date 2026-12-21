@@ -322,6 +322,16 @@ describe("Opening a running thread", () => {
   });
 });
 
+describe("Opening a thread whose last turn failed", () => {
+  it("asks why when it was not there to hear it", async () => {
+    daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", title: "Failed", status: "error", archivedAt: null, updatedAt: 1 }];
+    daemon.answers["threads.failure"] = () => ({ error: "Not logged in" });
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().turnErrors.thr_1).toBe("Not logged in"));
+  });
+});
+
 describe("First send of a new thread", () => {
   const made = { id: "thr_new", projectId: "prj_1", title: "New thread", status: "idle", archivedAt: null, updatedAt: 2 };
   const other = { ...made, id: "thr_other", updatedAt: 1 };

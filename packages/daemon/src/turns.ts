@@ -342,6 +342,13 @@ export class TurnRunner {
     if (!tools.includes(toolName)) this.store.setSetting(allowKey(threadId), [...tools, toolName]);
   }
 
+  /** Why the thread's last turn failed, null when it did not. */
+  lastFailure(thread: Thread): string | null {
+    if (thread.status !== "error") return null;
+    const failed = this.store.listEventsOfType(thread.id, "turn.failed").at(-1);
+    return (failed?.payload as { error?: string } | undefined)?.error ?? null;
+  }
+
   /** Tokens and cost of the thread's finished turns, from the event log. */
   threadUsage(threadId: string): ThreadUsage {
     const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };

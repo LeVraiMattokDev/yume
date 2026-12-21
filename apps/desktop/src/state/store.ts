@@ -587,6 +587,10 @@ export async function selectThread(threadId: string) {
       c.call("threads.messages", { threadId }).then((messages) => set((s) => ({ messages: { ...s.messages, [threadId]: messages } }))),
       c.call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }))),
     ]);
+    if (thread?.status === "error" && !state.turnErrors[threadId]) {
+      const { error } = await c.call("threads.failure", { threadId }).catch(() => ({ error: null }));
+      if (error) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: error } }));
+    }
   } catch (err) {
     // Shown in the thread view with Retry, instead of an empty thread.
     set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
