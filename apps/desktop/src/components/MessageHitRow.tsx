@@ -1,5 +1,6 @@
 import type { MessageHit } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { ContenderModel } from "./ContenderModel.tsx";
 import { IconMessage } from "./icons.tsx";
 
 /** A message found by the search: its thread, and one line of text around the match. */
@@ -11,6 +12,7 @@ export function MessageHitRow({ hit, title, project, archived }: { hit: MessageH
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2.5">
           <span className="min-w-0 flex-1 truncate">{title}</span>
+          <ContenderModel threadId={hit.threadId} />
           {archived && <span className="shrink-0 rounded-full bg-cloud-line px-2 text-2xs text-ink-soft ring-1 ring-cloud-shade">{t.common.archived}</span>}
           {project && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{project}</span>}
         </span>

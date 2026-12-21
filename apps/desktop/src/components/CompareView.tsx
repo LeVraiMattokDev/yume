@@ -7,6 +7,7 @@ import { compactModel } from "../lib/models.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { archiveContenders, renameComparison, sendToAll, stopComparison } from "../state/compare.ts";
 import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
+import { ApprovalCards } from "./ApprovalCards.tsx";
 import { CompareColumn } from "./CompareColumn.tsx";
 import { CompareFiles } from "./CompareFiles.tsx";
 import { comparisonEntries } from "./CompareRow.tsx";
@@ -66,13 +67,16 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
         onView={setView}
         fileCount={files.length}
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 @min-[52rem]/compare:flex-row">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-3 @min-[52rem]/compare:flex-row">
         {file && <CompareFiles files={files} contenders={contenders} value={file.path} onChange={setPicked} />}
         <Columns contenders={contenders}>
           {threads.map((thread, place) => (
             <CompareColumn key={thread.id} comparison={comparison} thread={thread} place={place} changes={changes.find((c) => c.threadId === thread.id)} path={file?.path ?? null} />
           ))}
         </Columns>
+        <div className="pointer-events-none absolute inset-x-0 top-0 bottom-14">
+          <ApprovalCards place="thread" />
+        </div>
       </div>
       <WorktreesLeft contenders={contenders} />
       {askArchive && others.length > 0 && <ArchiveOthers comparison={comparison} others={others} onClose={() => setAskArchive(false)} />}

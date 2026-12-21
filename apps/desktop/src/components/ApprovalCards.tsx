@@ -9,6 +9,7 @@ import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
 import { BakuFace } from "./baku/BakuFace.tsx";
+import { ContenderModel } from "./ContenderModel.tsx";
 import { IconClose, IconShield } from "./icons.tsx";
 import { closeModals, modalOpen } from "./Modal.tsx";
 
@@ -24,25 +25,26 @@ const COLUMN_PX = 520;
 /** The thread on screen; none on the home screen, or while a panel covers it. */
 const threadInFront = (s: AppState) => (s.screen || s.mcpOpen || !s.threads.some((t) => t.id === s.activeThreadId) ? null : s.activeThreadId);
 
-/** The comparison on screen: its columns show the requests of their own thread. */
-const comparedInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : s.comparisons.find((c) => c.id === s.activeComparisonId)?.threadIds);
+/** The comparison on screen, in the same way: each column shows the requests of its own thread. */
+const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : s.comparisons.find((c) => c.id === s.activeComparisonId));
 
 /**
  * Approval requests of the threads out of sight, in the bottom right corner. Over a thread they sit
- * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools.
+ * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools;
+ * over a comparison, folded to a line, as its columns may have cards of their own to answer.
  * Anywhere else, in the corner of the window: above the panels, and under the menus of the home screen's composer.
  */
 export function ApprovalCards({ place }: { place: "thread" | "window" }) {
   const inFront = useApp(threadInFront);
-  const compared = useApp(comparedInFront);
+  const comparison = useApp(comparisonInFront);
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
-  const waiting = approvals.filter((a) => a.threadId !== inFront && !compared?.includes(a.threadId));
-  if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront)) return null;
-  return <Stack waiting={waiting} place={place} />;
+  const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
+  if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront || comparison)) return null;
+  return <Stack waiting={waiting} place={place} folded={Boolean(comparison)} />;
 }
 
-function Stack({ waiting, place }: { waiting: PendingApproval[]; place: "thread" | "window" }) {
+function Stack({ waiting, place, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; folded: boolean }) {
   const t = useT();
   const later = useApp((s) => s.laterApprovals);
   const overPanel = useApp((s) => Boolean(s.screen || s.mcpOpen));
@@ -54,7 +56,8 @@ function Stack({ waiting, place }: { waiting: PendingApproval[]; place: "thread"
   // Too narrow to stand beside "Latest" in a thread, or AppShot's messages in the window: the cards leave them the bottom line.
   const narrow = width < (place === "thread" ? 800 : 1200);
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const shown = all ? cards : cards.slice(0, place === "thread" && width < COLUMN_PX ? 1 : Math.min(Math.max(room, 1), SHOWN));
+  const most = folded ? 0 : place === "thread" && width < COLUMN_PX ? 1 : Math.min(Math.max(room, 1), SHOWN);
+  const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
   const movedAt = useCardMoves(area, shown);
   useClearance(area, list, place === "thread" && width < BESIDE_PX, narrow);
@@ -202,6 +205,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
         <p className="min-w-0 flex-1 truncate font-medium" title={thread?.title}>
           {thread?.title}
         </p>
+        <ContenderModel threadId={threadId} />
         <button
           type="button"
           onClick={onSettled(() => postponeApproval(requestId))}
