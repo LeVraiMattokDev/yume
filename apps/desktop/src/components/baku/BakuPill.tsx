@@ -33,7 +33,10 @@ export function BakuPill() {
           here ? "bg-cloud text-ink shadow-[var(--shadow-ink-sm)]" : "bg-white/14 text-white hover:bg-white/22",
         )}
       >
-        <BakuFace look={look} mood={asking ? "asking" : working ? "busy" : "awake"} size={21} />
+        {/* On its own cloud: a blue coat would get lost in the sky. */}
+        <span className="grid size-[22px] place-items-center rounded-full bg-cloud">
+          <BakuFace look={look} mood={asking ? "asking" : working ? "busy" : "awake"} size={19} />
+        </span>
         Baku
         {count > 0 ? (
           <span className={cx("grid h-4 min-w-4 place-items-center rounded-full px-1 text-[0.6875rem] font-semibold tabular-nums", asking ? "bg-glow text-night-deep" : here ? "bg-sky text-white" : "bg-white text-sky")}>
