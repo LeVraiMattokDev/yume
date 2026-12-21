@@ -494,7 +494,7 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
       tabIndex={pending ? -1 : undefined}
       data-approval-pending={pending ? "" : undefined}
       className={cx(
-        "overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
+        "@container/approval overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
         entering && "yume-unfold",
         pending ? "shadow-[var(--shadow-ink)] ring-glow/70 focus-visible:ring-2 focus-visible:ring-glow" : "ring-cloud-shade",
       )}
@@ -546,7 +546,8 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
             disabled={busy}
             onClick={() => void decide("allow", true)}
             title={t.message.allowThreadHint}
-            className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+            // In a narrow column (Compare) the two short answers stay together, this one goes under them.
+            className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 @max-sm/approval:order-last @max-sm/approval:w-full"
           >
             {t.message.allowThread}
           </button>

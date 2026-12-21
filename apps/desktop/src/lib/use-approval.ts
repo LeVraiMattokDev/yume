@@ -5,7 +5,9 @@ import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "./shortcuts.ts";
 /** Whether a key press may answer the approval card on screen (Y / N). */
 function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return false;
-  if (document.querySelector("[data-approval-pending]") !== card) return false; // the first open card answers
+  // Several cards can wait side by side: the one with the focus answers, else the first.
+  const focused = document.activeElement?.closest("[data-approval-pending]");
+  if ((focused ?? document.querySelector("[data-approval-pending]")) !== card) return false;
   if (document.querySelector('[role="dialog"]')) return false;
   const target = e.target instanceof HTMLElement ? e.target : null;
   if (!target || target === document.body || card.contains(target)) return true;
@@ -35,11 +37,11 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
   const decideRef = useRef(decide);
   decideRef.current = decide;
 
-  // A new card takes the focus, unless the user is typing something.
+  // A new card takes the focus, unless the user is typing something or reading another card.
   useEffect(() => {
     if (!pending) return;
     const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-    if (active && isTypingTarget(active) && active.value) return;
+    if (active && ((isTypingTarget(active) && active.value) || active.closest("[data-approval-pending]"))) return;
     card.current?.focus({ preventScroll: true });
   }, [pending]);
 
