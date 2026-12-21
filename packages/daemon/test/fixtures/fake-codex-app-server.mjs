@@ -42,7 +42,7 @@ async function playTurn(turnId, params) {
 
   const mcp = { type: "mcpToolCall", id: "mcp-1", server: "yume", tool: "list_projects", status: "inProgress", arguments: {}, result: null, error: null };
   notify("item/started", { ...base, item: mcp });
-  notify("item/completed", { ...base, item: { ...mcp, status: "completed", result: { content: [{ type: "text", text: "demo" }] } } });
+  notify("item/completed", { ...base, item: { ...mcp, status: "completed", result: { content: [{ type: "text", text: "demo" }, { type: "image", data: "AAAA", mimeType: "image/png" }] } } });
 
   notify("item/reasoning/summaryTextDelta", { ...base, itemId: "r-1", delta: "Thinking.", summaryIndex: 0 });
   notify("item/completed", { ...base, item: { type: "agentMessage", id: "m-1", text: "Commentary.", phase: "commentary" } });

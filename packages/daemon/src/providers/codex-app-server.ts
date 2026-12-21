@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
-import { truncate } from "./cli-provider.ts";
+import { contentToText, truncate } from "./cli-provider.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext, type YumeMcpAccess } from "./types.ts";
@@ -252,9 +252,8 @@ export class CodexItemMapper {
       case "mcpToolCall": {
         this.tool(id, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, "mcp", item.arguments);
         if (completed) {
-          const result = item.result as { content?: Json[] } | null;
-          const text = result?.content?.map((c) => (typeof c.text === "string" ? c.text : JSON.stringify(c))).join("\n");
-          this.end(id, { output: text ? truncate(text) : item.error ? String(item.error.message ?? item.error) : undefined, isError: item.status === "failed" });
+          const text = truncate(contentToText(item.result?.content));
+          this.end(id, { output: text || (item.error ? String(item.error.message ?? item.error) : undefined), isError: item.status === "failed" });
         }
         return;
       }
