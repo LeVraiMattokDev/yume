@@ -161,6 +161,13 @@ export class TurnRunner {
     return this.running.get(threadId)?.done ?? Promise.resolve();
   }
 
+  /** The thread's messages, with the reply being written as it is now: the database lags behind the stream. */
+  messages(threadId: string): Message[] {
+    const saved = this.store.listMessages(threadId);
+    const live = this.running.get(threadId)?.assembler?.message;
+    return live ? saved.map((m) => (m.id === live.id ? live : m)) : saved;
+  }
+
   /**
    * Approval request for a thread's current turn: adds a card to the assistant message
    * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops.

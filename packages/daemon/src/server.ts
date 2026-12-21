@@ -172,7 +172,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         return { ok: true };
       });
     },
-    "threads.messages": (p) => store.listMessages(p.threadId),
+    "threads.messages": (p) => turns.messages(p.threadId),
     "threads.search": (p, s) => {
       const search = ++s.searches;
       return searchMessages(store, p.query, p.limit, () => s.searches !== search || s.ws.readyState !== s.ws.OPEN);

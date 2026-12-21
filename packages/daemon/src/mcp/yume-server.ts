@@ -429,7 +429,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ threadId, limit, before, after, detail, includeDiffs }) => {
       const thread = requireThread(threadId);
-      const all = store.listMessages(threadId);
+      const all = turns.messages(threadId);
       let start = 0;
       let end = all.length;
       if (after) {
@@ -473,8 +473,8 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ threadId, turnId, limit, cursor, includeDiffs }) => {
       requireThread(threadId);
-      const items = store
-        .listMessages(threadId)
+      const items = turns
+        .messages(threadId)
         .filter((m) => m.role === "assistant" && (!turnId || m.turnId === turnId))
         .flatMap((m) =>
           m.parts

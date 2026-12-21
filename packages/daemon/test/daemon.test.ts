@@ -197,6 +197,23 @@ describe("daemon WebSocket", () => {
     // Detecting the five agent CLIs, then a full demo turn: about 5 s on a busy machine.
   }, 20_000);
 
+  it("gives a thread opened mid turn everything streamed so far", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Mid turn", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "auto-accept-edits" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    await c.call("threads.send", { threadId: thread.id, text: "Explain the panels" });
+    const streamed = () => c.events.map((e) => (e.type === "message.delta" && e.kind === "text" ? e.text : "")).join("");
+    await waitFor(() => streamed().length > 80, 10_000);
+
+    const before = streamed();
+    const [, reply] = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const text = reply!.parts.map((p) => (p.kind === "text" ? p.text : "")).join("");
+    expect(text.slice(0, before.length)).toBe(before);
+    c.ws.close();
+  });
+
   it("waits for user approval in approval mode and stores attachments", async () => {
     const c = connect();
     await c.ready;
