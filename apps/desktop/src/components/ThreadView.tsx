@@ -13,6 +13,7 @@ import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
 import { call, getState, renameThread, reopenThread, selectThread, send, togglePanel, useApp } from "../state/store.ts";
 import { Composer } from "./Composer.tsx";
+import { CompactionStrip } from "./ContextGauge.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
 import {
@@ -71,6 +72,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   const selection = useMemo(() => ({ providerId: thread.providerId, model: thread.model }), [thread.providerId, thread.model]);
   const label = modelLabel(providers, selection, t);
   const running = thread.status === "running";
+  const compacting = thread.status === "compacting";
   const archived = thread.archivedAt !== null;
 
   const section = useRef<HTMLElement>(null);
@@ -100,7 +102,8 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   useEffect(() => {
     stick.current = true;
   }, [thread.id]);
-  // Content also grows on its own (code highlighting, images, a block unfolding): stay at the bottom.
+  // Content also grows on its own (code highlighting, images, a block unfolding), and the queue or a
+  // notice takes room from the thread: stay at the bottom.
   useEffect(() => {
     const el = scroller.current;
     const inner = content.current;
@@ -110,6 +113,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
       measure();
     });
     observer.observe(inner);
+    observer.observe(el);
     return () => observer.disconnect();
   }, [measure]);
 
@@ -169,7 +173,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
 
   return (
     <section ref={section} className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
-      <header className="flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4">
+      <header className="@container/header flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4">
         <div className="min-w-0 flex-1">
           <Title thread={thread} editing={renaming} setEditing={setRenaming} />
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-ink-mute">
@@ -262,7 +266,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             ) : !loaded ? (
               <Skeleton label={t.common.loading} />
             ) : (
-              <MessageList messages={messages} thread={thread} providerLabel={label.provider} editable={!archived && !running} />
+              <MessageList messages={messages} thread={thread} providerLabel={label.provider} editable={!archived && !running && !compacting} />
             )}
             {error && !running && <TurnError error={error} retryText={lastUser ? userText(lastUser) : ""} disabled={archived} />}
           </div>
@@ -271,7 +275,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           <button
             type="button"
             onClick={toLatest}
-            className="yume-enter absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-white"
+            className="yume-enter absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-cloud-line"
           >
             <IconArrowDown width={14} height={14} />
             {t.thread.latest}
@@ -284,11 +288,13 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           <ArchivedBar threadId={thread.id} />
         ) : (
           <>
+            {compacting && <CompactionStrip provider={label.provider} />}
             <QueueStrip threadId={thread.id} />
             <Composer
               selection={selection}
               mode={thread.mode}
               effort={thread.effort ?? null}
+              thread={thread}
               running={running}
               placeholder={running ? t.thread.queueFollowUp : undefined}
               pickerOpen={pickerOpen}
@@ -360,7 +366,7 @@ function TurnError({ error, retryText, disabled }: { error: string; retryText: s
               type="button"
               disabled={busy}
               onClick={() => void retry()}
-              className="flex items-center gap-1.5 rounded-chip bg-cloud px-2.5 py-1 text-xs font-medium text-ink ring-1 ring-cloud-shade hover:bg-white disabled:opacity-60"
+              className="flex items-center gap-1.5 rounded-chip bg-cloud px-2.5 py-1 text-xs font-medium text-ink ring-1 ring-cloud-shade hover:bg-cloud-line disabled:opacity-60"
             >
               <IconRefresh width={14} height={14} />
               {t.common.retry}
@@ -434,7 +440,7 @@ function HeaderMeta({ threadId, provider, model, usage }: { threadId: string; pr
     </span>
   );
   const body = (
-    <div className="shrink-0 text-right text-xs text-ink-mute" tabIndex={tip ? 0 : undefined}>
+    <div className="hidden shrink-0 text-right text-xs text-ink-mute @md/header:block" tabIndex={tip ? 0 : undefined}>
       <div className="text-ink-soft" title={`${provider}, ${model}`}>
         {provider} {compactModel(provider, model)}
       </div>
@@ -542,7 +548,7 @@ function ToolbarButton({
       >
         {children}
         {badge !== undefined && !active && (
-          <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-ink">{badge}</span>
+          <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-night-deep">{badge}</span>
         )}
       </button>
     </Tooltip>
@@ -801,7 +807,7 @@ function Subagents({ thread }: { thread: Thread }) {
                 onClick={() => void selectThread(child.id)}
                 title={`${child.title} (${agent.provider}, ${agent.model})`}
                 className={cx(
-                  "yume-press flex max-w-[260px] items-center gap-2 rounded-chip bg-cloud-warm px-2.5 py-1 text-xs text-ink ring-1 ring-cloud-shade hover:bg-white hover:ring-sky/40",
+                  "yume-press flex max-w-[260px] items-center gap-2 rounded-chip bg-cloud-warm px-2.5 py-1 text-xs text-ink ring-1 ring-cloud-shade hover:bg-cloud-line hover:ring-sky/40",
                   child.archivedAt !== null && "opacity-60",
                 )}
               >
@@ -833,6 +839,12 @@ function MessageList({ messages, thread, providerLabel, editable }: {
     return () => clearTimeout(timer);
   }, [removed]);
 
+  /** Messages after each one, notices left out: what a rewind would remove. */
+  const following = useMemo(() => {
+    let after = messages.filter((m) => m.role !== "system").length;
+    return messages.map((m) => (m.role === "system" ? after : --after));
+  }, [messages]);
+
   // Adjust before reconciliation so exiting rows keep their DOM and local state.
   if (previous !== messages) {
     setPrevious(messages);
@@ -852,7 +864,7 @@ function MessageList({ messages, thread, providerLabel, editable }: {
       removed={i >= messages.length}
       providerLabel={providerLabel}
       cwd={thread.cwd}
-      rewindAfter={m.role === "user" && editable && i < messages.length ? messages.length - i - 1 : undefined}
+      rewindAfter={m.role === "user" && editable && i < messages.length ? following[i] : undefined}
       worktree={Boolean(thread.worktree)}
     />
   ));

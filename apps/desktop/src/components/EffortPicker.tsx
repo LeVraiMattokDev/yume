@@ -69,7 +69,7 @@ export function EffortPicker({
       >
         <IconEffort level={effortBars(current)} width={16} height={16} className="shrink-0" />
         {/* Shown once the composer is wide enough (its container query), after the mode's label. */}
-        <span className={compact ? "hidden @2xl/composer:inline" : "hidden @xl/composer:inline"}>{label}</span>
+        <span className={compact ? "hidden @min-[45rem]/composer:inline" : "hidden @xl/composer:inline"}>{label}</span>
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={256} prefer={prefer} label={t.effort.label}>
         <div className="px-4 pt-3 pb-1">

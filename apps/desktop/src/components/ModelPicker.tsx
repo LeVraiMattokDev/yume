@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "@yume/ui";
-import type { ProviderInfo } from "@yume/protocol";
+import { findModel, type FavoriteModel, type ModelOption, type ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
+import { favoriteEntries, isFavorite, toggleFavorite } from "../lib/favorites.ts";
 import { compactModel } from "../lib/models.ts";
-import { openScreen, refreshProviders, type Selection } from "../state/store.ts";
-import { IconCheck, IconChevron, IconSettings } from "./icons.tsx";
+import { openScreen, refreshProviders, updateSettings, useApp, type Selection } from "../state/store.ts";
+import { IconCheck, IconChevron, IconSettings, IconStar } from "./icons.tsx";
 import { InstallCommand } from "./NoAgent.tsx";
 import { Popover, listEntry } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
   const p = providers.find((x) => x.id === sel.providerId);
-  const m = p?.models.find((x) => x.id === (sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
+  const m = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
   return { provider: p?.label ?? sel.providerId, model: m?.label ?? t.models.default };
 }
 
@@ -39,6 +40,10 @@ export function aimsAt(prev: Point, cur: Point, rect: { left: number; top: numbe
   return slope(cur, top) < slope(prev, top) && slope(cur, bottom) > slope(prev, bottom);
 }
 
+/** Row of the pinned models, listed above the agents. */
+const FAVORITES = "favorites";
+const NO_FAVORITES: FavoriteModel[] = [];
+
 /** How long a hover waits while the pointer aims at the models: it switches once the pointer rests. */
 const AIM_DELAY_MS = 180;
 
@@ -47,7 +52,9 @@ const HEIGHT = 420;
 
 /**
  * Agent + model picker in two columns: agents on the left, models (or the install command)
- * on the right. Rendered above everything in a popover, placed where there is room.
+ * on the right. Pinned models of every agent gather under Favorites, on top, and the picker
+ * opens there when the current model is one of them. Rendered above everything in a popover, placed
+ * where there is room.
  */
 export function ModelPicker({
   providers: all,
@@ -120,7 +127,50 @@ export function ModelPicker({
     setFocused(id);
   };
   const label = modelLabel(providers, value, t);
-  const shown = providers.find((p) => p.id === (focused ?? value.providerId)) ?? providers[0];
+  const saved = useApp((s) => s.settings?.favoriteModels ?? NO_FAVORITES);
+  const favorites = favoriteEntries(saved, providers);
+  const active = providers.find((p) => p.id === value.providerId);
+  const current = active && findModel(active.models, value.model ?? "");
+  const currentPinned = favorites.some((f) => f.model === current);
+  const pane = focused ?? (currentPinned ? FAVORITES : value.providerId);
+  const onFavorites = pane === FAVORITES && favorites.length > 0;
+  const shown = providers.find((p) => p.id === (pane === FAVORITES ? value.providerId : pane)) ?? providers[0];
+
+  const agentRow = (id: string) => ({
+    "data-active": (onFavorites ? id === FAVORITES : id === shown?.id) || undefined,
+    onMouseEnter: () => hoverAgent(id),
+    onFocus: () => setFocused(id),
+    onClick: (e: MouseEvent) => {
+      cancelAim();
+      flushSync(() => setFocused(id));
+      // From the keyboard (Enter or Space), go on to this agent's models.
+      if (e.detail === 0) listEntry(models.current)?.focus();
+    },
+    className: cx(
+      "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-2 text-left",
+      // The focused agent is the active one (onFocus): only one row ever looks highlighted.
+      (onFavorites ? id === FAVORITES : id === shown?.id) ? "bg-cloud-line" : "hover:bg-cloud-line/60",
+    ),
+  });
+
+  const modelRow = (provider: ProviderInfo, model: ModelOption, hint?: string) => (
+    <ModelRow
+      key={`${provider.id}:${model.id}`}
+      model={model}
+      hint={hint}
+      checked={model === current}
+      pinned={isFavorite(saved, provider, model)}
+      onPick={() => {
+        onChange({ providerId: provider.id, model: model.id || null });
+        setOpen(false);
+      }}
+      onPin={() => {
+        // The list on show stays put: pinning the current model must not jump to Favorites.
+        setFocused(pane);
+        void updateSettings({ favoriteModels: toggleFavorite(saved, provider, model) }).catch(() => {});
+      }}
+    />
+  );
 
   return (
     <>
@@ -172,30 +222,20 @@ export function ModelPicker({
               pointer.current = { prev: null, cur: null };
             }}
           >
+            {favorites.length > 0 && (
+              <li className="mb-1 border-b border-cloud-line pb-1">
+                <button type="button" role="option" aria-selected={currentPinned} {...agentRow(FAVORITES)}>
+                  <IconStar filled width={14} height={14} className="-mx-[3px] shrink-0 text-glow" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{t.models.favorites}</span>
+                  <span className="text-xs text-ink-mute tabular-nums">{favorites.length}</span>
+                </button>
+              </li>
+            )}
             {providers.map((p) => {
-              const active = p.id === shown?.id;
               const ready = p.availability.state === "ready";
               return (
                 <li key={p.id}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={value.providerId === p.id}
-                    data-active={active || undefined}
-                    onMouseEnter={() => hoverAgent(p.id)}
-                    onFocus={() => setFocused(p.id)}
-                    onClick={(e) => {
-                      cancelAim();
-                      flushSync(() => setFocused(p.id));
-                      // From the keyboard (Enter or Space), go on to this agent's models.
-                      if (e.detail === 0) listEntry(models.current)?.focus();
-                    }}
-                    className={cx(
-                      "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-2 text-left",
-                      // The focused agent is the active one (onFocus): only one row ever looks highlighted.
-                      active ? "bg-cloud-line" : "hover:bg-cloud-line/60",
-                    )}
-                  >
+                  <button type="button" role="option" aria-selected={value.providerId === p.id && !currentPinned} {...agentRow(p.id)}>
                     <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className={cx("block truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
@@ -224,41 +264,14 @@ export function ModelPicker({
               The gutter is kept on both edges so rows stay centered with or without a scrollbar. */}
           {shown && (
             <div ref={modelsPane} onMouseEnter={cancelAim} className="flex min-h-0 min-w-0 flex-col">
-              {shown.availability.state === "ready" ? (
+              {onFavorites || shown.availability.state === "ready" ? (
                 <div
                   ref={models}
                   className="yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-0.5 py-1.5 [scrollbar-gutter:stable_both-edges]"
                   role="listbox"
-                  aria-label={t.models.modelsOf(shown.label)}
+                  aria-label={onFavorites ? t.models.favorites : t.models.modelsOf(shown.label)}
                 >
-                  {shown.models.map((m) => {
-                    const checked = value.providerId === shown.id && (value.model ?? "") === m.id;
-                    return (
-                      <button
-                        key={m.id || "default"}
-                        type="button"
-                        role="option"
-                        aria-selected={checked}
-                        title={m.hint ? `${m.label}\n${m.hint}` : m.label}
-                        onClick={() => {
-                          onChange({ providerId: shown.id, model: m.id || null });
-                          setOpen(false);
-                        }}
-                        className={cx(
-                          "flex w-full min-w-0 items-center gap-3 rounded-item yume-item px-2.5 py-2 text-left",
-                          checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
-                        )}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{m.label}</span>
-                          {m.hint && (
-                            <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>
-                          )}
-                        </span>
-                        {checked && <IconCheck width={16} height={16} className="shrink-0" />}
-                      </button>
-                    );
-                  })}
+                  {onFavorites ? favorites.map((f) => modelRow(f.provider, f.model, f.provider.label)) : shown.models.map((m) => modelRow(shown, m, m.hint))}
                 </div>
               ) : (
                 <InstallHint provider={shown} />
@@ -268,6 +281,70 @@ export function ModelPicker({
         </div>
       </Popover>
     </>
+  );
+}
+
+/** A model, and the star that pins it (F from the keyboard). */
+function ModelRow({
+  model,
+  hint,
+  checked,
+  pinned,
+  onPick,
+  onPin,
+}: {
+  model: ModelOption;
+  hint?: string;
+  checked: boolean;
+  pinned: boolean;
+  onPick: () => void;
+  onPin: () => void;
+}) {
+  const t = useT();
+  const pinLabel = pinned ? t.models.unpin(model.label) : t.models.pin(model.label);
+  return (
+    <div role="presentation" className="group/model relative">
+      <button
+        type="button"
+        role="option"
+        aria-selected={checked}
+        aria-keyshortcuts="F"
+        title={hint ? `${model.label}\n${hint}` : model.label}
+        onClick={onPick}
+        onKeyDown={(e) => {
+          if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey) return;
+          e.preventDefault();
+          onPin();
+        }}
+        className={cx(
+          "flex w-full min-w-0 items-center gap-3 rounded-item yume-item py-2 pr-10 pl-2.5 text-left",
+          checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
+        )}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{model.label}</span>
+          {hint && <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/75" : "text-ink-mute")}>{hint}</span>}
+        </span>
+        {checked && <IconCheck width={16} height={16} className="shrink-0" />}
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        // The focus stays on the model, so the arrows go on from there.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onPin}
+        aria-pressed={pinned}
+        aria-label={pinLabel}
+        title={`${pinLabel} (F)`}
+        className={cx(
+          "yume-press absolute top-1/2 right-2 grid size-7 -translate-y-1/2 place-items-center rounded-icon transition-opacity",
+          checked ? "hover:bg-white/15" : "hover:bg-cloud-shade",
+          pinned ? "text-glow" : cx("opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100", checked ? "text-white/75" : "text-ink-mute"),
+        )}
+      >
+        <IconStar filled={pinned} width={16} height={16} />
+      </button>
+    </div>
   );
 }
 

@@ -20,7 +20,7 @@ export const threads = sqliteTable(
     title: text("title").notNull(),
     providerId: text("provider_id").notNull(),
     model: text("model"),
-    status: text("status", { enum: ["idle", "running", "error"] }).notNull().default("idle"),
+    status: text("status", { enum: ["idle", "running", "compacting", "error"] }).notNull().default("idle"),
     mode: text("mode").$type<ExecutionMode>().notNull().default("auto-accept-edits"),
     effort: text("effort"),
     cwd: text("cwd").notNull().default(""),

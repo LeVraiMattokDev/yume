@@ -69,7 +69,7 @@ export function ProjectForm({
     "w-full min-w-0 rounded-chip px-3 py-2 text-sm outline-none transition-shadow",
     tone === "sky"
       ? "bg-white/12 text-white placeholder:text-white/45 focus:bg-white/18 focus:shadow-[0_0_0_2px_rgb(255_255_255/0.35)]"
-      : "bg-white text-ink placeholder:text-ink-mute shadow-[inset_0_0_0_1px_var(--color-cloud-shade)] focus:shadow-[inset_0_0_0_2px_var(--color-sky)]",
+      : "bg-cloud-warm text-ink placeholder:text-ink-mute shadow-[inset_0_0_0_1px_var(--color-cloud-shade)] focus:shadow-[inset_0_0_0_2px_var(--color-sky)]",
   );
 
   return (

@@ -34,6 +34,8 @@ const TOKEN = "t".repeat(43);
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "yume-test-"));
+  // The models of whoever runs the tests stay out of them.
+  process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
   const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
   const { db } = openDb(config.dbPath);
   database = db;

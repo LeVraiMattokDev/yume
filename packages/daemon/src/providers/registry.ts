@@ -1,4 +1,4 @@
-import type { ModelOption, ProviderInfo } from "@yume/protocol";
+import { findModel, type ModelOption, type ProviderInfo } from "@yume/protocol";
 import type { SettingsService } from "../settings.ts";
 import { AntigravityProvider } from "./antigravity.ts";
 import { ClaudeCodeProvider } from "./claude-code.ts";
@@ -63,9 +63,9 @@ export class ProviderRegistry {
     }
     const [{ models }] = this.withSettings([info]) as [ProviderInfo];
     const id = model ?? "";
-    const found = models.find((m) => m.id === id) ?? models.find((m) => m.resolved === id);
+    const found = findModel(models, id);
     if (found || model !== null) return found?.efforts;
-    return models.find((m) => m.id === adapter.descriptor.defaultModel)?.efforts;
+    return findModel(models, adapter.descriptor.defaultModel ?? "")?.efforts;
   }
 
   /** Applied on every call (cheap): enabled flag, model names and thinking levels learned since the detection. */

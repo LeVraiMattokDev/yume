@@ -3,7 +3,7 @@ import { StreamingMark, cx } from "@yume/ui";
 import type { LocalUsage, ModelUsage, ProviderUsage, QuotaWindow, UsagePeriod, UsageReport } from "@yume/protocol";
 import { getLocale, useT, type Messages } from "../i18n/index.ts";
 import { formatTokens, formatUsd, relativeTime } from "../lib/format.ts";
-import { totalTokens } from "../lib/usage.ts";
+import { quotaPace, totalTokens } from "../lib/usage.ts";
 import { loadUsage, loadUsageReport, openScreen, useApp } from "../state/store.ts";
 import { IconRefresh } from "./icons.tsx";
 import { Modal, SoftButton } from "./Modal.tsx";
@@ -324,26 +324,43 @@ function statusText(u: ProviderUsage, t: Messages) {
   }
 }
 
-/** One window: what is left, as a bar, and when it resets. */
+/** One window: what is left, as a bar, with a mark where an even use would be, and when it resets. */
 function WindowBar({ window: w, t }: { window: QuotaWindow; t: Messages }) {
   const left = Math.round((1 - w.usedFraction) * 100);
+  const name = w.scope ? (w.scope.name ?? t.usage.oneModel) : t.usage.windows[w.kind];
+  const pace = quotaPace(w);
+  const paceText = pace && (pace.margin > 0 ? t.usage.underPace(pace.margin) : pace.margin < 0 ? t.usage.overPace(-pace.margin) : t.usage.onPace);
   return (
-    <div className="grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-3">
-      <span className="text-xs text-ink-soft">{t.usage.windows[w.kind]}</span>
+    <div className="grid grid-cols-[88px_minmax(0,1fr)_88px] items-center gap-x-3 gap-y-1">
+      <span className="text-xs text-ink-soft">{name}</span>
       <div
-        className="h-1.5 overflow-hidden rounded-full bg-cloud-line"
+        className="relative h-2.5"
+        title={pace ? t.usage.paceHint : undefined}
         role="meter"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={left}
-        aria-label={`${t.usage.windows[w.kind]}: ${t.usage.left(left)}`}
+        aria-valuetext={paceText ? `${t.usage.left(left)}, ${paceText}` : t.usage.left(left)}
+        aria-label={name}
       >
-        <div className={cx("h-full rounded-full", left <= 15 ? "bg-ember" : "bg-sky")} style={{ width: `${left}%` }} />
+        <div className="h-full overflow-hidden rounded-full bg-cloud-line">
+          <div className={cx("h-full rounded-full", left <= 15 ? "bg-ember" : "bg-sky")} style={{ width: `${left}%` }} />
+        </div>
+        {pace && (
+          <span
+            aria-hidden
+            className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-ink ring-2 ring-cloud-warm"
+            style={{ left: `${pace.expected * 100}%` }}
+          />
+        )}
       </div>
-      <span className="text-right text-xs text-ink-soft tabular-nums">
-        {t.usage.left(left)}
-        {w.resetsAt && w.usedFraction > 0 ? <span className="text-ink-mute"> · {t.usage.resets(relativeTime(w.resetsAt))}</span> : null}
-      </span>
+      <span className="text-right text-xs text-ink-soft tabular-nums">{t.usage.left(left)}</span>
+      {pace && w.resetsAt && (
+        <div className="col-start-2 col-end-4 flex justify-between gap-3 text-2xs tabular-nums">
+          <span className={pace.margin < 0 ? "text-ember" : "text-ink-soft"}>{paceText}</span>
+          <span className="text-ink-mute">{t.usage.resets(relativeTime(w.resetsAt))}</span>
+        </div>
+      )}
     </div>
   );
 }

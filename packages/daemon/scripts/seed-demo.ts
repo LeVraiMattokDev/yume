@@ -1,5 +1,5 @@
 /**
- * Fills a running daemon with demo data ("Dream" provider, no quota).
+ * Fills a running daemon with demo data ("Dream" provider, no quota). The daemon must run with `--mock`.
  *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
  * Creates: a thread isolated in a worktree (with changes), root threads,
  * a pending approval, sub-agents (done, failed, working), a settled thread and MCP servers.

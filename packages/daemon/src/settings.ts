@@ -12,6 +12,8 @@ const DEFAULTS: Settings = {
   defaultEffort: null,
   scratchDir: null,
   shareContext: true,
+  autoCompact: true,
+  favoriteModels: [],
 };
 
 /**
@@ -20,7 +22,8 @@ const DEFAULTS: Settings = {
  * - `models.resolved.<provider>`: alias → full model id last reported by the CLI;
  * - `models.offered.<provider>`: models an ACP agent announced;
  * - `models.efforts.<provider>`: thinking levels an ACP agent offered, per model;
- * - `quota.<provider>`: last subscription limits read.
+ * - `quota.<provider>`: last subscription limits read;
+ * - `quota.scopes.<provider>`: names learned for the limits some models have to themselves.
  */
 export class SettingsService {
   private onChange: ((settings: Settings) => void) | null = null;
@@ -53,6 +56,8 @@ export class SettingsService {
     if (patch.defaultEffort !== undefined) next.defaultEffort = patch.defaultEffort;
     if (patch.scratchDir !== undefined) next.scratchDir = patch.scratchDir === null ? null : checkDir(patch.scratchDir);
     if (patch.shareContext !== undefined) next.shareContext = patch.shareContext;
+    if (patch.autoCompact !== undefined) next.autoCompact = patch.autoCompact;
+    if (patch.favoriteModels !== undefined) next.favoriteModels = patch.favoriteModels;
     this.store.setSetting("settings", next);
     this.onChange?.(next);
     return next;
@@ -112,7 +117,24 @@ export class SettingsService {
   }
 
   recordQuota(providerId: string, quota: ProviderQuota) {
-    this.store.setSetting(`quota.${providerId}`, quota);
+    const names = this.scopeNames(providerId, quota);
+    const groups = quota.groups.map((g) => ({
+      ...g,
+      windows: g.windows.map((w) => (w.scope ? { ...w, scope: { ...w.scope, name: names[w.scope.id]?.join(", ") ?? null } } : w)),
+    }));
+    this.store.setSetting(`quota.${providerId}`, { ...quota, groups });
+  }
+
+  /** Models seen on each limit, by id, with the ones this reading brings: several can share a limit. */
+  private scopeNames(providerId: string, quota: ProviderQuota): Record<string, string[]> {
+    const key = `quota.scopes.${providerId}`;
+    const names = this.store.getSetting<Record<string, string[]>>(key) ?? {};
+    for (const { scope } of quota.groups.flatMap((g) => g.windows)) {
+      if (!scope?.name || names[scope.id]?.includes(scope.name)) continue;
+      names[scope.id] = [...(names[scope.id] ?? []), scope.name].sort();
+      this.store.setSetting(key, names);
+    }
+    return names;
   }
 }
 

@@ -11,10 +11,11 @@ import {
   type ReactNode,
 } from "react";
 import { cx } from "@yume/ui";
-import type { ExecutionMode, FileEntry } from "@yume/protocol";
+import type { ExecutionMode, FileEntry, Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, matchCommands, matchEntries, mentionQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { canCompact } from "../lib/context.ts";
 import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
@@ -37,6 +38,7 @@ import {
   type Selection,
   type SendPhase,
 } from "../state/store.ts";
+import { COMPACT_EVENT, ContextGauge } from "./ContextGauge.tsx";
 import { EffortPicker } from "./EffortPicker.tsx";
 import { DictationButton } from "./Dictation.tsx";
 import { IconClose, IconFile, IconFolder, IconPaperclip, IconQueue, IconSend, IconSteer, IconStop } from "./icons.tsx";
@@ -72,7 +74,7 @@ function readFile(file: File): Promise<OutgoingAttachment> {
   });
 }
 
-type CommandId = "new" | "model" | "mode" | "effort" | "clear-draft";
+type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "clear-draft";
 
 /** One row of the "/" or "@" menu. */
 interface MenuItem {
@@ -104,6 +106,7 @@ export function Composer({
   selection,
   mode,
   effort,
+  thread,
   running,
   placeholder,
   pickerOpen,
@@ -114,6 +117,8 @@ export function Composer({
   mode: ExecutionMode;
   /** Reasoning effort; null: the agent's own setting. */
   effort: string | null;
+  /** Absent on the home screen. */
+  thread?: Thread;
   running: boolean;
   placeholder?: string;
   pickerOpen?: boolean;
@@ -146,6 +151,7 @@ export function Composer({
   const nextCaret = useRef<number | null>(null);
   const sending = phase !== null;
   const efforts = selectedModel(providers, selection)?.efforts;
+  const compactable = canCompact(thread, providers) && thread?.status === "idle";
 
   const setText = (value: string) => setComposerDraft(key, { text: value });
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
@@ -239,10 +245,11 @@ export function Composer({
       { id: "model", name: "model", hint: t.composer.cmd.model },
       { id: "mode", name: "mode", hint: t.composer.cmd.mode },
       { id: "effort", name: "effort", hint: t.composer.cmd.effort },
+      { id: "compact", name: "compact", hint: t.composer.cmd.compact },
       { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
     ];
-    return all.filter((c) => c.id !== "effort" || efforts?.length);
-  }, [t, efforts?.length]);
+    return all.filter((c) => (c.id === "effort" ? efforts?.length : c.id === "compact" ? compactable : true));
+  }, [t, efforts?.length, compactable]);
 
   function runCommand(id: CommandId) {
     setText("");
@@ -254,6 +261,7 @@ export function Composer({
     } else if (id === "model") setOpenModel((n) => n + 1);
     else if (id === "mode") setOpenMode((n) => n + 1);
     else if (id === "effort") setOpenEffort((n) => n + 1);
+    else if (id === "compact") window.dispatchEvent(new CustomEvent(COMPACT_EVENT));
     if (id === "new" || id === "clear-draft") focusField();
   }
 
@@ -566,8 +574,8 @@ export function Composer({
       )}
       {/* One line from 320 px up, in every language. During a turn the toolbar is compact: the agent
           chip (locked, and named in the thread header) gives way below 448 px, Queue is an icon below
-          576 px and the effort label waits for 672 px. Wrapping stays a last resort. The toolbar sits
-          12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
+          576 px and the effort label waits for 720 px, next to the context ring. Wrapping stays a last
+          resort. The toolbar sits 12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-3 pb-3">
         <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void addFiles(e.target.files), (e.target.value = ""))} />
         <button
@@ -590,7 +598,7 @@ export function Composer({
               void setSelection(sel);
               afterPick();
             }}
-            disabled={running || !connected}
+            disabled={running || thread?.status === "compacting" || !connected}
             defaultOpen={pickerOpen}
             prefer={prefer}
             compact={running}
@@ -620,6 +628,7 @@ export function Composer({
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {thread && <ContextGauge thread={thread} prefer={prefer} />}
           {running && canSend && (
             <>
               <button

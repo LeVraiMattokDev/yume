@@ -180,6 +180,9 @@ export class AcpUpdateMapper {
         return;
       }
       case "usage_update": {
+        if (typeof update.used === "number") {
+          this.emit({ type: "window", usedTokens: update.used, ...(typeof update.size === "number" ? { windowTokens: update.size } : {}) });
+        }
         const meta = ((update._meta as Json | undefined)?.antigravity as Json | undefined)?.turnUsage as Json | undefined;
         if (meta) this.addUsage(meta);
         return;

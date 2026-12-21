@@ -5,6 +5,7 @@ import { openDb } from "./db/index.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
+import { PriceFeed } from "./price-feed.ts";
 import { augmentPath } from "./providers/process.ts";
 import { createRegistry } from "./providers/registry.ts";
 import { startServer } from "./server.ts";
@@ -32,11 +33,13 @@ async function main() {
     models: () => bus.publish({ type: "providers.changed" }),
   });
   const usage = new UsageService(store, settings, providers);
+  const priceFeed = config.disablePriceFeed ? null : new PriceFeed(store);
   const connectHost = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
   const mcpUrl = `http://${connectHost.includes(":") ? `[${connectHost}]` : connectHost}:${config.port}/mcp`;
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: config.dataDir,
     shareContext: () => settings.get().shareContext,
+    autoCompact: () => settings.get().autoCompact,
     learn: {
       resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),
       models: (providerId, models) => settings.recordOfferedModels(providerId, models),
@@ -77,6 +80,7 @@ async function main() {
   const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
+  priceFeed?.start();
 
   console.log(`[yume] daemon ${VERSION} ready on ws://${config.host}:${config.port}/ws (${config.mode}, ${config.processMode})`);
   console.log(`[yume] data: ${config.dataDir}, connection: ${connectionFile}`);
@@ -85,6 +89,7 @@ async function main() {
   const shutdown = async () => {
     if (closing) return;
     closing = true;
+    priceFeed?.stop();
     turns.interruptAll();
     terminals.closeAll();
     await mcp.closeAll();

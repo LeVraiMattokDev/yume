@@ -153,8 +153,9 @@ export function Popover({
       const stops: HTMLElement[] = [];
       const lists = new Set<Element>();
       for (const el of root.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-        if (!shown(el)) continue;
-        const box = el.getAttribute("role") === "option" ? el.closest('[role="listbox"]') : null;
+        const option = el.getAttribute("role") === "option";
+        if (!shown(el) || (el.tabIndex < 0 && !option)) continue;
+        const box = option ? el.closest('[role="listbox"]') : null;
         if (!box) {
           stops.push(el);
         } else if (!lists.has(box)) {

@@ -80,6 +80,8 @@ export class CodexItemMapper {
   private turnId: string | null | undefined;
   /** Token reports for some turn that came before turn/start answered: counted once it is known. */
   private early: Json[] = [];
+  /** Context size reported since the compaction in progress started. */
+  private compacted: number | undefined;
 
   constructor(
     private readonly cwd: string,
@@ -132,8 +134,15 @@ export class CodexItemMapper {
         this.emit({ type: "tool.end", toolId: "codex-plan", output: lines.join("\n") });
         return;
       }
-      case "thread/tokenUsage/updated":
+      case "thread/tokenUsage/updated": {
+        const used = p.tokenUsage?.last?.totalTokens;
+        const size = p.tokenUsage?.modelContextWindow;
+        if (typeof used === "number") {
+          this.compacted = used;
+          this.emit({ type: "window", usedTokens: used, ...(typeof size === "number" ? { windowTokens: size } : {}) });
+        }
         return this.tokens(p);
+      }
     }
   }
 
@@ -217,7 +226,8 @@ export class CodexItemMapper {
         if (completed) this.end(id, {});
         return;
       case "contextCompaction":
-        if (completed) this.emit({ type: "raw", data: "[codex] context compacted\n" });
+        if (!completed) this.compacted = undefined;
+        this.emit(completed ? { type: "compaction", status: "done", afterTokens: this.compacted } : { type: "compaction", status: "running" });
         return;
     }
   }
@@ -317,6 +327,10 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       if (!turnId || params.turn?.id === turnId) turnDone((params.turn ?? {}) as Json);
       return;
     }
+    if (method === "turn/started" && ctx.compact) {
+      turnId = String(params.turn?.id ?? "") || null;
+      return;
+    }
     if (method === "account/rateLimits/updated") {
       const quota = codexQuota(params.rateLimits);
       if (quota) ctx.emit({ type: "quota", quota });
@@ -403,6 +417,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       try {
         thread = await conn.request<Json>("thread/resume", { threadId: ctx.sessionId, ...threadParams, excludeTurns: true });
       } catch (err) {
+        if (ctx.compact) throw err;
         ctx.emit({ type: "raw", data: `[yume] could not resume the Codex thread (${(err as Error).message}), starting a new thread\n` });
       }
     }
@@ -414,17 +429,23 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     ctx.emit({ type: "session", sessionId: threadId, ...(thread.model ? { model: String(thread.model) } : {}) });
 
     if (ctx.signal.aborted) return;
-    const isImage = (a: { isImage: boolean }) => a.isImage;
-    // Resume failed or nothing to resume: the new Codex thread gets the earlier conversation.
-    const prompt = withContext(ctx, threadId !== ctx.sessionId, false);
-    const input = [
-      { type: "text", text: promptWithAttachments(prompt, ctx.attachments, isImage), text_elements: [] },
-      ...ctx.attachments.filter(isImage).map((a) => ({ type: "localImage", path: a.path })),
-    ];
-    // `effort`: one of the levels the model advertises (null leaves Codex's own setting).
-    const started = await conn.request<Json>("turn/start", { threadId, input, ...(ctx.effort ? { effort: ctx.effort } : {}) });
-    turnId = String(started.turn?.id ?? "") || null;
-    mapper.setTurn(turnId);
+    if (ctx.compact) {
+      // Codex runs it as a turn of its own, announced by `turn/started`.
+      mapper.setTurn(null);
+      await conn.request("thread/compact/start", { threadId });
+    } else {
+      const isImage = (a: { isImage: boolean }) => a.isImage;
+      // Resume failed or nothing to resume: the new Codex thread gets the earlier conversation.
+      const prompt = withContext(ctx, threadId !== ctx.sessionId, false);
+      const input = [
+        { type: "text", text: promptWithAttachments(prompt, ctx.attachments, isImage), text_elements: [] },
+        ...ctx.attachments.filter(isImage).map((a) => ({ type: "localImage", path: a.path })),
+      ];
+      // `effort`: one of the levels the model advertises (null leaves Codex's own setting).
+      const started = await conn.request<Json>("turn/start", { threadId, input, ...(ctx.effort ? { effort: ctx.effort } : {}) });
+      turnId = String(started.turn?.id ?? "") || null;
+      mapper.setTurn(turnId);
+    }
     if (ctx.signal.aborted && turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
 
     const turn = await turnResult;
@@ -472,6 +493,7 @@ export function codexQuota(raw: unknown, now = Date.now()): ProviderQuota | null
       kind: windowKind(w.windowDurationMins),
       usedFraction: Math.min(1, Math.max(0, w.usedPercent / 100)),
       resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null,
+      ...(typeof w.windowDurationMins === "number" ? { durationMs: w.windowDurationMins * 60_000 } : {}),
     });
   }
   if (!windows.length) return null;

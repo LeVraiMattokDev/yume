@@ -1,4 +1,4 @@
-import type { ModelTokens, TurnUsage } from "@yume/protocol";
+import type { ModelTokens, SessionTotals, TurnUsage } from "@yume/protocol";
 
 type Json = Record<string, unknown>;
 type Tokens = Pick<TurnUsage, "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens">;
@@ -73,10 +73,38 @@ export function readModelUsage(modelUsage: unknown): ModelTokens[] | undefined {
   return out.length ? out : undefined;
 }
 
+const COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+
+/**
+ * This turn's share of a report whose cost and models cover the whole session. `before`: the totals
+ * after the previous turn. Unknown (a session older than this bookkeeping), only the turn's own
+ * tokens are kept and the price list gives the cost.
+ */
+export function turnShare(usage: TurnUsage, before: SessionTotals | undefined): TurnUsage {
+  const { costUsd, models, ...own } = usage;
+  if (!before) return own;
+  const share = (models ?? []).map((m) => {
+    const prev = before.models?.find((x) => x.model === m.model);
+    const rest: ModelTokens = { ...m };
+    for (const k of COUNTS) rest[k] -= prev?.[k] ?? 0;
+    if (m.costUsd !== undefined) rest.costUsd = Math.max(0, m.costUsd - (prev?.costUsd ?? 0));
+    return rest;
+  });
+  // Less than what the turn itself says it spent: the agent started counting again from zero.
+  const restarted = COUNTS.some((k) => share.some((m) => m[k] < 0) || share.reduce((n, m) => n + m[k], 0) < (own[k] ?? 0));
+  if (restarted) return usage;
+  const spent = share.filter((m) => COUNTS.some((k) => m[k] > 0));
+  return {
+    ...own,
+    ...(costUsd !== undefined ? { costUsd: Math.max(0, costUsd - (before.costUsd ?? 0)) } : {}),
+    ...(spent.length ? { models: spent } : {}),
+  };
+}
+
 /** Adds two token reports field by field (several reports in one turn). */
 export function addTokens(a: Tokens, b: Tokens): Tokens {
   const out: Tokens = { ...a };
-  for (const k of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const) {
+  for (const k of COUNTS) {
     if (b[k] !== undefined) out[k] = (a[k] ?? 0) + b[k]!;
   }
   return out;

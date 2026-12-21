@@ -1,11 +1,15 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ProviderQuota, QuotaWindow, QuotaWindowKind } from "@yume/protocol";
+import type { ContextUsage, ModelOption, ProviderQuota, QuotaWindow, QuotaWindowKind } from "@yume/protocol";
+import { mergeAliases, newestOpus, readClaudeCatalog } from "./claude-catalog.ts";
 import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, prettyModelId } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { readModelUsage, readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+
+/** Asked before each message: the CLI answers from what it knows, without a model request. */
+const CONTEXT_REQUEST = JSON.stringify({ type: "control_request", request_id: "context", request: { subtype: "get_context_usage" } });
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -28,11 +32,23 @@ export class ClaudeCodeProvider extends CliProvider {
       ...(hint ? { hint } : {}),
       efforts: CLAUDE_EFFORTS,
     })),
-    defaultModel: "opus",
-    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    // Read each time: new threads start on a new Opus as soon as the account has it.
+    get defaultModel() {
+      return newestOpus(readClaudeCatalog()) ?? "opus";
+    },
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true, compact: true },
     // Native installer (one command to copy, for the daemon's own platform).
     installHint: process.platform === "win32" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash",
   };
+
+  /** Every model of the account, when Claude Code has listed them, and the aliases. */
+  async listModels(): Promise<ModelOption[]> {
+    return [...this.descriptor.models, ...readClaudeCatalog()];
+  }
+
+  shapeModels(models: ModelOption[]): ModelOption[] {
+    return mergeAliases(models);
+  }
 
   protected buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
@@ -62,12 +78,12 @@ export class ClaudeCodeProvider extends CliProvider {
     }
 
     const native = (a: { mime: string }) => !promptInArgs && IMAGE_MIMES.has(a.mime);
-    const text = promptWithAttachments(ctx.prompt, ctx.attachments, native);
+    const text = ctx.compact ? "/compact" : promptWithAttachments(ctx.prompt, ctx.attachments, native);
     const content: unknown[] = [{ type: "text", text }];
     for (const a of ctx.attachments.filter(native)) {
       content.push({ type: "image", source: { type: "base64", media_type: a.mime, data: readFileSync(a.path).toString("base64") } });
     }
-    const stdin = JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+    const stdin = `${CONTEXT_REQUEST}\n${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
     return { args, stdin, promptArgs: [text] };
   }
 
@@ -80,6 +96,9 @@ export class ClaudeStreamParser implements LineParser {
   /** API messages whose text was already streamed via stream_event (the final block is then ignored). */
   private streamedMessages = new Set<string>();
   private currentStreamMessage: string | null = null;
+  private model: string | null = null;
+  /** Tokens of the system prompt, tools, memory...: a compaction leaves them in place. */
+  private fixedTokens: number | null = null;
 
   push(line: string): ProviderEvent[] {
     const obj = safeJson(line);
@@ -89,12 +108,29 @@ export class ClaudeStreamParser implements LineParser {
     switch (obj.type) {
       case "system": {
         if (obj.subtype === "init" && typeof obj.session_id === "string") {
-          out.push({ type: "session", sessionId: obj.session_id, model: typeof obj.model === "string" ? obj.model : undefined });
+          if (typeof obj.model === "string") this.model = obj.model;
+          out.push({ type: "session", sessionId: obj.session_id, model: this.model ?? undefined });
+        } else if (obj.subtype === "status" && obj.status === "compacting") {
+          out.push({ type: "compaction", status: "running" });
+        } else if (obj.subtype === "status" && obj.compact_result && obj.compact_result !== "success") {
+          out.push({ type: "compaction", status: "failed" });
+        } else if (obj.subtype === "compact_boundary") {
+          const meta = (obj.compact_metadata ?? {}) as { pre_tokens?: number; post_tokens?: number };
+          // `post_tokens` only counts the summary and the messages kept.
+          const after = typeof meta.post_tokens === "number" && this.fixedTokens !== null ? meta.post_tokens + this.fixedTokens : undefined;
+          out.push({ type: "compaction", status: "done", beforeTokens: meta.pre_tokens, afterTokens: after });
         }
         break;
       }
+      case "control_response": {
+        const context = claudeContext((obj.response as { response?: unknown } | undefined)?.response);
+        if (!context) break;
+        this.fixedTokens = context.fixed?.reduce((n, f) => n + f.tokens, 0) ?? null;
+        out.push({ type: "window", ...context });
+        break;
+      }
       case "rate_limit_event": {
-        const quota = claudeQuota(obj.rate_limit_info);
+        const quota = claudeQuota(obj.rate_limit_info, this.model);
         if (quota) out.push({ type: "quota", quota });
         break;
       }
@@ -102,6 +138,11 @@ export class ClaudeStreamParser implements LineParser {
         const ev = (obj.event ?? {}) as Record<string, any>;
         if (ev.type === "message_start" && typeof ev.message?.id === "string") {
           this.currentStreamMessage = ev.message.id;
+        } else if (ev.type === "message_delta" && ev.usage && !obj.parent_tool_use_id) {
+          // A sub-agent's messages fill its own window, not this one.
+          const t = readTokens(ev.usage);
+          const used = (t.inputTokens ?? 0) + (t.cacheReadTokens ?? 0) + (t.cacheWriteTokens ?? 0) + (t.outputTokens ?? 0);
+          if (used) out.push({ type: "window", usedTokens: used });
         } else if (ev.type === "content_block_delta") {
           if (ev.delta?.type === "text_delta" && typeof ev.delta.text === "string") {
             if (this.currentStreamMessage) this.streamedMessages.add(this.currentStreamMessage);
@@ -140,8 +181,11 @@ export class ClaudeStreamParser implements LineParser {
       }
       case "result": {
         const models = readModelUsage(obj.modelUsage);
+        const size = (obj.modelUsage as Record<string, { contextWindow?: unknown }> | undefined)?.[this.model ?? ""]?.contextWindow;
+        if (typeof size === "number") out.push({ type: "window", windowTokens: size });
         out.push({
           type: "usage",
+          cumulative: true,
           usage: {
             ...readTokens(obj.usage),
             costUsd: typeof obj.total_cost_usd === "number" ? obj.total_cost_usd : undefined,
@@ -159,10 +203,36 @@ export class ClaudeStreamParser implements LineParser {
   }
 }
 
+/** Answer to `get_context_usage`: what fills the window, by category. */
+export function claudeContext(raw: unknown): ContextUsage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, any>;
+  const size = r.rawMaxTokens ?? r.maxTokens;
+  if (typeof r.totalTokens !== "number" || typeof size !== "number") return null;
+  const categories = (Array.isArray(r.categories) ? r.categories : []) as { id?: unknown; kind?: unknown; tokens?: unknown }[];
+  const fixed = categories.flatMap((c) => (c.kind === "used" && c.id !== "messages" && typeof c.id === "string" && typeof c.tokens === "number" && c.tokens > 0 ? [{ id: c.id, tokens: c.tokens }] : []));
+  return {
+    usedTokens: r.totalTokens,
+    windowTokens: size,
+    ...(r.isAutoCompactEnabled && typeof r.autoCompactThreshold === "number" ? { compactAt: r.autoCompactThreshold } : {}),
+    fixed,
+  };
+}
+
 const CLAUDE_WINDOWS: Record<string, QuotaWindowKind> = { five_hour: "5h", seven_day: "week" };
 
-/** `rate_limit_event.rate_limit_info`: utilization per window (5 hours, 7 days), as sent by Claude Code. */
-export function claudeQuota(info: unknown, now = Date.now()): ProviderQuota | null {
+/** "claude-fable-5-2" → "Fable": limits follow the family, not the version. */
+function familyOf(model: string | null): string | null {
+  const family = /^claude-([a-z]+)/.exec(model ?? "")?.[1];
+  return family ? prettyModelId(family) : null;
+}
+
+/**
+ * `rate_limit_event.rate_limit_info`: utilization per window (5 hours, 7 days), as sent by Claude Code.
+ * Some models also have a limit of their own (`usageScopes`), known by an opaque id. The one the
+ * request counted toward (`claimed`) belongs to `model`; the others are named from earlier turns.
+ */
+export function claudeQuota(info: unknown, model: string | null = null, now = Date.now()): ProviderQuota | null {
   if (!info || typeof info !== "object") return null;
   const i = info as Record<string, any>;
   const windows: QuotaWindow[] = [];
@@ -177,6 +247,16 @@ export function claudeQuota(info: unknown, now = Date.now()): ProviderQuota | nu
   }
   if (!windows.length) return null;
   windows.sort((a, b) => (a.kind === "5h" ? -1 : b.kind === "5h" ? 1 : 0));
+  const week = windows.find((w) => w.kind === "week");
+  const addScope = (id: unknown, raw: unknown, name: string | null) => {
+    const s = raw as { utilization?: unknown; resets_at?: unknown } | null;
+    if (typeof id !== "string" || typeof s?.utilization !== "number") return;
+    const resetsAt = typeof s.resets_at === "number" ? s.resets_at * 1000 : null;
+    windows.push({ kind: week && resetsAt === week.resetsAt ? "week" : "other", usedFraction: clamp01(s.utilization), resetsAt, scope: { id, name } });
+  };
+  const claimed = i.usageScopes?.claimed;
+  addScope(claimed?.usage_scope, claimed, familyOf(model));
+  for (const [id, s] of Object.entries(i.usageScopes?.others ?? {})) addScope(id, s, null);
   return { groups: [{ name: null, windows }], plan: null, checkedAt: now };
 }
 

@@ -70,7 +70,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   }, []);
 
   const badge = changes > 0 && (
-    <span className="ml-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-ink tabular-nums">{changes}</span>
+    <span className="ml-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-night-deep tabular-nums">{changes}</span>
   );
   const tabs = (short: boolean): SegmentOption<Tool>[] => [
     { id: "files", label: short ? null : t.tools.files, name: short ? t.tools.files : undefined, icon: <IconFolder />, title: `${t.tools.files} (${kbd("Mod+Shift+E")})` },

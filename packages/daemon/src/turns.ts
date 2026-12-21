@@ -2,9 +2,11 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { effectiveEffort } from "@yume/protocol";
+import { BACKGROUND_COMPACT_AT, contextLimit, effectiveEffort } from "@yume/protocol";
 import type {
   AgentSession,
+  CompactOutcome,
+  ContextUsage,
   DaemonEvent,
   Message,
   MessagePart,
@@ -25,6 +27,7 @@ import type { ProviderRegistry } from "./providers/registry.ts";
 import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
 import { buildHandoff } from "./handoff.ts";
 import { prettyModelId } from "./providers/models.ts";
+import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { newId, type Store } from "./store.ts";
 
@@ -57,12 +60,17 @@ export interface TurnRunnerOptions {
   yumeMcp?: (threadId: string) => YumeMcpAccess | null;
   /** Settings > Share context when switching agent (default: on). */
   shareContext?: () => boolean;
+  /** Settings > Compact in the background (default: off here, on in the settings). */
+  autoCompact?: () => boolean;
 }
 
 interface ActiveTurn {
   turnId: string;
   ctrl: AbortController;
-  assembler: MessageAssembler;
+  /** Null while the agent compacts its session: nothing is written in the thread. */
+  assembler: MessageAssembler | null;
+  /** Context tokens when the compaction in progress started. */
+  sizeBefore?: number;
   pending: Map<string, (d: ApprovalDecision) => void>;
   approvals: Map<string, PendingApproval>;
   /** Turn ended by Yume to move on to a "steer" message. */
@@ -85,6 +93,8 @@ function missedSince(earlier: Message[], session: AgentSession | undefined): Mes
   return i < 0 ? earlier : earlier.slice(i + 1);
 }
 
+type CompactionEvent = Extract<ProviderEvent, { type: "compaction" }>;
+
 /** Tool categories that can change the working tree: notify the Git panel. */
 const TOUCHES_GIT = new Set(["edit", "command"]);
 
@@ -98,6 +108,8 @@ export class TurnRunner {
   private readonly queues = new Map<string, QueueEntry[]>();
   /** Threads whose next queued message is about to be sent (between two turns). */
   private readonly draining = new Set<string>();
+  /** Threads where a background compaction did not help: only the user asks again. */
+  private readonly keepAsIs = new Set<string>();
   /** No new turn on a project being removed; the thread service shares it for creations and removals. */
   readonly gate = new ProjectGate();
 
@@ -108,13 +120,15 @@ export class TurnRunner {
     private readonly opts: TurnRunnerOptions,
   ) {}
 
+  /** The agent holds the thread's session: a turn, or a compaction. */
   isRunning(threadId: string) {
     return this.running.has(threadId);
   }
 
-  /** Turn in progress, or a queued message about to be sent. */
+  /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
   isBusy(threadId: string) {
-    return this.running.has(threadId) || this.draining.has(threadId);
+    const turn = this.running.get(threadId);
+    return Boolean(turn?.assembler) || this.draining.has(threadId) || Boolean(turn && this.queues.get(threadId)?.length);
   }
 
   interrupt(threadId: string): boolean {
@@ -139,7 +153,8 @@ export class TurnRunner {
    */
   requestApproval(threadId: string, req: ApprovalRequest): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
-    if (!turn) return Promise.resolve("deny");
+    const assembler = turn?.assembler;
+    if (!turn || !assembler) return Promise.resolve("deny");
     // "Allow for this thread" was chosen earlier for this tool: no card, the agent goes on.
     if (this.allowedTools(threadId).includes(req.toolName)) {
       this.store.appendEvent(threadId, turn.turnId, "approval.auto", { ...req });
@@ -148,8 +163,8 @@ export class TurnRunner {
     const requestId = newId("apr");
     const cwd = this.store.getThread(threadId)?.cwd ?? "";
     const title = relativeTitle(req.title, cwd);
-    turn.assembler.upsertApproval({ kind: "approval", requestId, toolName: req.toolName, title, input: req.input, status: "pending" });
-    this.store.saveMessage(turn.assembler.message);
+    assembler.upsertApproval({ kind: "approval", requestId, toolName: req.toolName, title, input: req.input, status: "pending" });
+    this.store.saveMessage(assembler.message);
     this.store.appendEvent(threadId, turn.turnId, "approval.requested", { requestId, ...req });
     turn.approvals.set(requestId, { threadId, turnId: turn.turnId, requestId, toolName: req.toolName, title, input: req.input, createdAt: Date.now() });
     return new Promise<ApprovalDecision>((resolve) => {
@@ -157,8 +172,8 @@ export class TurnRunner {
         if (!turn.pending.delete(requestId)) return;
         turn.approvals.delete(requestId);
         turn.ctrl.signal.removeEventListener("abort", onAbort);
-        turn.assembler.setApprovalStatus(requestId, status);
-        this.store.saveMessage(turn.assembler.message);
+        assembler.setApprovalStatus(requestId, status);
+        this.store.saveMessage(assembler.message);
         this.store.appendEvent(threadId, turn.turnId, "approval.resolved", { requestId, status });
         resolve(decision);
       };
@@ -177,6 +192,7 @@ export class TurnRunner {
   /**
    * Sends a message whether or not the thread is busy. Idle: the turn starts.
    * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
+   * During a compaction, "now" waits too: the thread looks idle to whoever sends.
    */
   submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now"): SendResult {
     const thread = this.store.getThread(threadId);
@@ -184,7 +200,7 @@ export class TurnRunner {
     this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
     if (!turn) return { status: "started", ...this.send(threadId, text, attachments) };
-    if (delivery === "now") throw new RpcError("conflict", "A turn is already running on this thread");
+    if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const entry: QueueEntry = {
@@ -299,7 +315,7 @@ export class TurnRunner {
   threadUsage(threadId: string): ThreadUsage {
     const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
     for (const e of this.store.listEvents(threadId)) {
-      if (e.type !== "turn.completed" && e.type !== "turn.interrupted") continue;
+      if (e.type !== "turn.completed" && e.type !== "turn.interrupted" && e.type !== "compaction") continue;
       const usage = (e.payload as { usage?: TurnUsage } | null)?.usage;
       if (!usage) continue;
       const tokens = {
@@ -308,7 +324,7 @@ export class TurnRunner {
         cacheReadTokens: usage.cacheReadTokens ?? 0,
         cacheWriteTokens: usage.cacheWriteTokens ?? 0,
       };
-      total.turns += 1;
+      if (e.type !== "compaction") total.turns += 1;
       total.inputTokens += tokens.inputTokens;
       total.outputTokens += tokens.outputTokens;
       total.cacheReadTokens += tokens.cacheReadTokens;
@@ -343,11 +359,12 @@ export class TurnRunner {
     this.bus.publish({ type: "message.created", message: userMessage });
 
     const isFirst = thread.title === "New thread";
-    let current = this.store.updateThread(threadId, {
-      status: "running",
-      ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") } : {}),
-    });
-    this.publishThread(current);
+    this.publishThread(
+      this.store.updateThread(threadId, {
+        status: "running",
+        ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") } : {}),
+      }),
+    );
 
     const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
     this.bus.publish({ type: "message.created", message: assistant });
@@ -367,6 +384,7 @@ export class TurnRunner {
       done: new Promise((r) => (finishTurn = r)),
     };
     let drainAfter = false;
+    let completed = false;
     this.running.set(threadId, turn);
 
     let usage: TurnUsage | undefined;
@@ -385,15 +403,7 @@ export class TurnRunner {
     const onEvent = (e: ProviderEvent) => {
       switch (e.type) {
         case "session":
-          if (e.sessionId !== current.providerSessionId || current.sessions?.[thread.providerId]?.sessionId !== e.sessionId) {
-            const prev = current.sessions?.[thread.providerId];
-            // A new session has seen nothing yet: the end of the turn says how far it got.
-            const entry = { sessionId: e.sessionId, seenMessageId: prev?.sessionId === e.sessionId ? prev.seenMessageId : null };
-            current = this.store.updateThread(threadId, {
-              providerSessionId: e.sessionId,
-              sessions: { ...(current.sessions ?? {}), [thread.providerId]: entry },
-            });
-          }
+          this.openSession(threadId, thread.providerId, e.sessionId);
           // The CLI says which model really runs: alias ("opus") or default ("") → exact version.
           if (e.model) served = e.model;
           if (e.model && e.model !== (thread.model ?? "")) this.opts.learn?.resolution(thread.providerId, thread.model ?? "", e.model);
@@ -408,7 +418,10 @@ export class TurnRunner {
           this.opts.learn?.quota(thread.providerId, e.quota);
           return;
         case "usage":
-          usage = { ...usage, ...stripUndefined(e.usage) };
+          usage = { ...usage, ...stripUndefined(e.cumulative ? this.shareOf(thread, e.usage) : e.usage) };
+          return;
+        case "window":
+          this.recordContext(threadId, thread.providerId, e);
           return;
         case "raw":
           this.bus.publish({ type: "terminal.output", threadId, turnId, data: e.data });
@@ -427,6 +440,9 @@ export class TurnRunner {
           break;
         case "context":
           this.store.appendEvent(threadId, turnId, "context.shared", e.part);
+          break;
+        case "compaction":
+          e = this.recordCompaction(threadId, thread.providerId, e);
           break;
       }
       assembler.apply(e);
@@ -479,6 +495,7 @@ export class TurnRunner {
           const interrupted = ctrl.signal.aborted;
           // Queue: continue after a completed turn, or after a turn interrupted for a "steer" message.
           drainAfter = !interrupted || turn.steered;
+          completed = !interrupted;
           if (interrupted) assembler.apply({ type: "text", text: turn.steered ? "_Steered to a new message._" : "_Interrupted._" });
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
@@ -515,12 +532,164 @@ export class TurnRunner {
         if (drainAfter && this.queues.get(threadId)?.length) {
           this.draining.add(threadId);
           setImmediate(() => this.drain(threadId));
-        }
+        } else if (completed) setImmediate(() => this.compactIfFull(threadId));
       })
       // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
 
     return { turnId, messageId: assistant.id };
+  }
+
+  /**
+   * Has the agent summarize its session. The thread's session is held meanwhile: messages are
+   * queued and go out right after, "Send now" and an interrupt stop the compaction (the session
+   * then stays as it was).
+   */
+  async compact(threadId: string): Promise<CompactOutcome> {
+    const thread = this.store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    this.gate.assertOpen(thread.projectId);
+    if (this.running.has(threadId)) throw new RpcError("conflict", "A turn is already running on this thread");
+    if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
+    const adapter = this.providers.get(thread.providerId);
+    if (!adapter?.descriptor.capabilities.compact) throw new RpcError("bad_request", `${adapter?.descriptor.label ?? thread.providerId} cannot compact on request`);
+    if (!thread.providerSessionId) return "nothing";
+    const cwd = thread.cwd || this.store.getProject(thread.projectId)?.path || "";
+    if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
+
+    const turnId = newId("turn");
+    const ctrl = new AbortController();
+    let finishTurn!: () => void;
+    const turn: ActiveTurn = {
+      turnId,
+      ctrl,
+      assembler: null,
+      pending: new Map(),
+      approvals: new Map(),
+      steered: false,
+      done: new Promise((r) => (finishTurn = r)),
+    };
+    this.running.set(threadId, turn);
+    this.publishThread(this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt }));
+
+    let result: CompactionEvent | undefined;
+    let usage: TurnUsage | undefined;
+    const emit = (e: ProviderEvent) => {
+      if (e.type === "window") this.recordContext(threadId, thread.providerId, e);
+      else if (e.type === "compaction") result = this.recordCompaction(threadId, thread.providerId, e);
+      else if (e.type === "usage") usage = e.cumulative ? this.shareOf(thread, e.usage) : e.usage;
+      else if (e.type === "quota") this.opts.learn?.quota(thread.providerId, e.quota);
+    };
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
+    try {
+      const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
+      await adapter.runTurn({
+        threadId,
+        turnId,
+        cwd,
+        prompt: "",
+        compact: true,
+        model: thread.model,
+        mode: thread.mode,
+        effort: effectiveEffort(thread.effort, efforts),
+        sessionId: thread.providerSessionId,
+        // Same tools as in a turn, so that the agent still finds its prompt in the cache.
+        mcpServers: this.store.listMcpServers().filter((s) => s.enabled),
+        yumeMcp: this.opts.yumeMcp?.(threadId) ?? null,
+        attachments: [],
+        scratchDir,
+        requestApproval: async () => "deny",
+        signal: ctrl.signal,
+        emit,
+      });
+      if (result?.status === "failed") throw new Error(`${adapter.descriptor.label} could not compact the context`);
+      if (result?.status !== "done") return ctrl.signal.aborted ? "cancelled" : "nothing";
+
+      const { beforeTokens, afterTokens } = result;
+      const part: MessagePart = { kind: "compaction", status: "done", beforeTokens, afterTokens };
+      this.bus.publish({ type: "message.created", message: this.store.insertMessage({ threadId, turnId, role: "system", parts: [part], state: "complete" }) });
+      if (usage?.models) this.store.logUsage(thread.providerId, thread.model, usage, Date.now(), turnId);
+      this.store.appendEvent(threadId, turnId, "compaction", { beforeTokens, afterTokens, usage });
+      this.keepAsIs.delete(threadId);
+      return "done";
+    } finally {
+      this.running.delete(threadId);
+      rmSync(scratchDir, { recursive: true, force: true });
+      this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
+      finishTurn();
+      if (this.queues.get(threadId)?.length) {
+        this.draining.add(threadId);
+        setImmediate(() => this.drain(threadId));
+      }
+    }
+  }
+
+  /** Between two turns: compacts a nearly full context now, so the agent never has to stop for it mid-turn. */
+  private compactIfFull(threadId: string) {
+    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId) || this.running.has(threadId)) return;
+    const thread = this.store.getThread(threadId);
+    if (!thread || thread.archivedAt || !this.isNearlyFull(thread)) return;
+    if (!this.providers.get(thread.providerId)?.descriptor.capabilities.compact) return;
+    this.compact(threadId).then(
+      (outcome) => {
+        const after = this.store.getThread(threadId);
+        if (outcome === "nothing" || (outcome === "done" && after && this.isNearlyFull(after))) this.keepAsIs.add(threadId);
+      },
+      (err: unknown) => {
+        this.keepAsIs.add(threadId);
+        console.error(`[turns] background compaction of ${threadId}`, err);
+      },
+    );
+  }
+
+  private isNearlyFull(thread: Thread): boolean {
+    const context = thread.sessions?.[thread.providerId]?.context;
+    const limit = context && contextLimit(context);
+    return Boolean(limit && context.usedTokens >= limit * BACKGROUND_COMPACT_AT);
+  }
+
+  /** The agent told which session it runs. A new one has seen nothing yet: the end of the turn says how far it got. */
+  private openSession(threadId: string, providerId: string, sessionId: string) {
+    const thread = this.store.getThread(threadId);
+    const known = thread?.sessions?.[providerId];
+    if (!thread || (thread.providerSessionId === sessionId && known?.sessionId === sessionId)) return;
+    const entry = known?.sessionId === sessionId ? known : { sessionId, seenMessageId: null };
+    this.store.updateThread(threadId, { providerSessionId: sessionId, sessions: { ...thread.sessions, [providerId]: entry } });
+  }
+
+  private updateSession(threadId: string, providerId: string, patch: Partial<AgentSession>): Thread | null {
+    const thread = this.store.getThread(threadId);
+    const session = thread?.sessions?.[providerId];
+    if (!thread || !session) return null;
+    return this.store.updateThread(threadId, { sessions: { ...thread.sessions, [providerId]: { ...session, ...patch } }, updatedAt: thread.updatedAt });
+  }
+
+  private recordContext(threadId: string, providerId: string, report: Partial<ContextUsage> & { type?: string }) {
+    const { type: _type, ...fields } = report;
+    const known = this.store.getThread(threadId)?.sessions?.[providerId]?.context;
+    const context: ContextUsage = { usedTokens: 0, windowTokens: null, ...known, ...stripUndefined(fields) };
+    if (JSON.stringify(context) === JSON.stringify(known)) return;
+    const updated = this.updateSession(threadId, providerId, { context });
+    if (updated) this.publishThread(updated);
+  }
+
+  /** Completes the agent's report with the size known before, and moves the gauge to the size after. */
+  private recordCompaction(threadId: string, providerId: string, e: CompactionEvent): CompactionEvent {
+    const turn = this.running.get(threadId);
+    // Codex gives the new size before the end: the old one is noted at the start.
+    if (e.status === "running" && turn) turn.sizeBefore = this.store.getThread(threadId)?.sessions?.[providerId]?.context?.usedTokens;
+    if (e.status !== "done") return e;
+    const before = e.beforeTokens ?? turn?.sizeBefore;
+    if (e.afterTokens !== undefined) this.recordContext(threadId, providerId, { usedTokens: e.afterTokens });
+    return { ...e, beforeTokens: before };
+  }
+
+  /** What this turn adds to an agent's session totals (`thread`: as it was before the turn). */
+  private shareOf(thread: Thread, usage: TurnUsage): TurnUsage {
+    const session = this.store.getThread(thread.id)?.sessions?.[thread.providerId];
+    if (!session) return usage;
+    this.updateSession(thread.id, thread.providerId, { totals: { costUsd: usage.costUsd, models: usage.models } });
+    return session.sessionId === thread.providerSessionId ? turnShare(usage, session.totals) : usage;
   }
 
   /** Worktree threads: the files as they are before the turn, so a rewind can put them back. Never fails the turn. */
@@ -630,6 +799,7 @@ export class MessageAssembler {
     switch (e.type) {
       case "text.delta":
       case "reasoning.delta": {
+        if (!e.text) return;
         const kind = e.type === "text.delta" ? "text" : "reasoning";
         let index = parts.length - 1;
         const last = parts[index];
@@ -694,6 +864,15 @@ export class MessageAssembler {
         parts.forEach((part, partIndex) => this.publish({ type: "message.part", ...base, partIndex, part }));
         return;
       }
+      case "compaction": {
+        const { type: _type, ...rest } = e;
+        const part: MessagePart = { kind: "compaction", ...rest };
+        const open = parts.findIndex((p) => p.kind === "compaction" && p.status === "running");
+        const partIndex = open < 0 ? parts.length : open;
+        parts[partIndex] = part;
+        this.publish({ type: "message.part", ...base, partIndex, part });
+        return;
+      }
     }
   }
 
@@ -714,10 +893,10 @@ export class MessageAssembler {
   }
 
   finish(state: Message["state"]) {
-    // A tool still "running" at the end of the turn is considered finished.
+    // A tool still "running" at the end of the turn is considered finished; a compaction was cut short.
     this.message.parts.forEach((p, i) => {
-      if (p.kind === "tool" && p.status === "running") {
-        const part: MessagePart = { ...p, status: state === "error" ? "error" : "done" };
+      if ((p.kind === "tool" || p.kind === "compaction") && p.status === "running") {
+        const part: MessagePart = p.kind === "tool" ? { ...p, status: state === "error" ? "error" : "done" } : { ...p, status: "failed" };
         this.message.parts[i] = part;
         this.publish({ type: "message.part", threadId: this.message.threadId, messageId: this.message.id, partIndex: i, part });
       }

@@ -1,8 +1,14 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { openDb } from "../src/db/index.ts";
 import { claudeQuota } from "../src/providers/claude-code.ts";
 import { codexQuota } from "../src/providers/codex-app-server.ts";
 import { acpModels, prettyModelId, versionOf, withVersion } from "../src/providers/models.ts";
 import { exactModels } from "../src/providers/registry.ts";
+import { SettingsService } from "../src/settings.ts";
+import { Store } from "../src/store.ts";
 import { agyQuota } from "../src/usage.ts";
 
 describe("exact model names", () => {
@@ -55,6 +61,7 @@ describe("subscription limits, as each CLI reports them", () => {
           five_hour: { utilization: 0.34, resetsAt: 1797694800, status: "allowed" },
         },
       },
+      null,
       1,
     );
     expect(quota).toEqual({
@@ -73,6 +80,28 @@ describe("subscription limits, as each CLI reports them", () => {
     expect(claudeQuota({ status: "allowed" })).toBeNull();
   });
 
+  it("names a model's own limit once a turn counts toward it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "yume-quota-"));
+    const { sqlite, db } = openDb(join(dir, "test.sqlite"));
+    try {
+      const settings = new SettingsService(new Store(db));
+      const unifiedWindows = { seven_day: { utilization: 0.26, resetsAt: 1798275600 } };
+      const scope = { utilization: 0.02, resets_at: 1798275600, at_limit: false };
+      const read = (usageScopes: unknown, model: string) => {
+        settings.recordQuota("claude-code", claudeQuota({ unifiedWindows, usageScopes }, model)!);
+        return settings.quota("claude-code")!.groups[0]!.windows[1];
+      };
+      expect(read({ others: { abc: scope } }, "claude-opus-5-6")).toMatchObject({ kind: "week", usedFraction: 0.02, scope: { id: "abc", name: null } });
+      expect(read({ claimed: { usage_scope: "abc", ...scope }, others: {} }, "claude-fable-5-2")?.scope).toEqual({ id: "abc", name: "Fable" });
+      expect(read({ others: { abc: scope } }, "claude-opus-5-6")?.scope).toEqual({ id: "abc", name: "Fable" });
+      // Two models on the same limit: both names, whichever ran last.
+      expect(read({ claimed: { usage_scope: "abc", ...scope }, others: {} }, "claude-mythos-5-2")?.scope?.name).toBe("Fable, Mythos");
+    } finally {
+      sqlite.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("Codex account/rateLimits/read", () => {
     const quota = codexQuota(
       {
@@ -84,8 +113,8 @@ describe("subscription limits, as each CLI reports them", () => {
     );
     expect(quota?.plan).toBe("plus");
     expect(quota?.groups[0]?.windows).toEqual([
-      { kind: "5h", usedFraction: 0.01, resetsAt: 1797695691_000 },
-      { kind: "week", usedFraction: 0.22, resetsAt: 1798054622_000 },
+      { kind: "5h", usedFraction: 0.01, resetsAt: 1797695691_000, durationMs: 18_000_000 },
+      { kind: "week", usedFraction: 0.22, resetsAt: 1798054622_000, durationMs: 604_800_000 },
     ]);
   });
 

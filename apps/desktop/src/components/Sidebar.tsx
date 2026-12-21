@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Message, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
-import { relativeTime } from "../lib/format.ts";
+import { relativeTime, shortAge } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
 import { splitPinned } from "../lib/sidebar.ts";
 import {
@@ -597,7 +597,7 @@ function ThreadRow({
         {thread.worktree && <IconBranch width={14} height={14} className="shrink-0 opacity-75" aria-label={t.common.worktree} />}
         <span className="flex min-w-0 flex-1 flex-col items-start">
           <span className="w-full truncate">{thread.title}</span>
-          {waiting && <span className="mt-0.5 rounded-full bg-glow px-1.5 py-px text-2xs font-medium text-ink">{t.sidebar.needsApproval}</span>}
+          {waiting && <span className="mt-0.5 rounded-full bg-glow px-1.5 py-px text-2xs font-medium text-night-deep">{t.sidebar.needsApproval}</span>}
         </span>
         {subagents.length > 0 && (
           <span
@@ -620,7 +620,9 @@ function ThreadRow({
           ) : archived ? (
             <IconArchive width={13} height={13} className="opacity-80" aria-label={t.common.archived} />
           ) : (
-            <span className="text-2xs text-white/75">{relativeTime(thread.updatedAt)}</span>
+            <span className="text-2xs text-white/75" title={relativeTime(thread.updatedAt)}>
+              {shortAge(thread.updatedAt)}
+            </span>
           )
         }
       >

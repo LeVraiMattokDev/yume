@@ -17,10 +17,12 @@ export interface DaemonConfig {
   platform: string;
   /** "pipe" (default, robust for JSON streams) or "pty" (node-pty, for terminal mode). */
   processMode: "pipe" | "pty";
-  /** Enables the "Dream" demo provider (no network calls). */
+  /** Adds the "Dream" demo provider, for tests and work on the UI (`--mock`). Never on by default. */
   enableMock: boolean;
   /** Do not inject Yume's MCP server into agents (YUME_NO_AGENT_MCP=1). */
   disableYumeMcp: boolean;
+  /** Do not fetch the prices of new models (YUME_NO_PRICE_FEED=1). */
+  disablePriceFeed: boolean;
   /**
    * Public address of the daemon behind a tunnel or reverse proxy (e.g. https://yume.example.com),
    * shown on the MCP screen to connect a remote assistant. `--public-url` or YUME_PUBLIC_URL.
@@ -84,8 +86,9 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
     hostname: env.YUME_HOSTNAME || hostname(),
     platform: platform(),
     processMode: values.pty || env.YUME_PROCESS_MODE === "pty" ? "pty" : "pipe",
-    enableMock: (values.mock as boolean | undefined) ?? env.YUME_ENABLE_MOCK !== "0",
+    enableMock: Boolean(values.mock) || env.YUME_ENABLE_MOCK === "1",
     disableYumeMcp: env.YUME_NO_AGENT_MCP === "1",
+    disablePriceFeed: env.YUME_NO_PRICE_FEED === "1",
     publicUrl: normalizePublicUrl((values["public-url"] as string | undefined) ?? env.YUME_PUBLIC_URL),
   };
 }

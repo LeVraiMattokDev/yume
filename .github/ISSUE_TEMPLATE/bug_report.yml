@@ -58,7 +58,7 @@ body:
     attributes:
       label: Agent and version
       description: Output of the agent's version command, if the bug involves an agent.
-      placeholder: "Claude Code 2.x, Codex 0.x, Gemini CLI, Cursor Agent, Antigravity, Dream (demo)"
+      placeholder: "Claude Code 2.x, Codex 0.x, Gemini CLI, Cursor Agent, Antigravity"
   - type: dropdown
     id: daemon
     attributes:
