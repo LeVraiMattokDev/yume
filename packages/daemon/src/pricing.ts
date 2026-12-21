@@ -4,17 +4,17 @@ import { CLAUDE_ALIASES, prettyModelId } from "./providers/models.ts";
  * Public API list prices, to show what the tokens spent through Yume would cost on each
  * provider's API. Subscriptions bill differently: this is an estimate, labelled as such.
  *
- * USD per million tokens. `cacheWrite` is the 5 minute cache write (Anthropic); OpenAI and Gemini
- * do not bill cache writes apart, so it equals the input price there. Long prompt surcharges
- * (Claude Haiku 5.5 above 100K, GPT 5.5 above 272K, Gemini 3.1 Pro above 200K) are left out: a turn
- * sums many requests and their sizes are not known.
+ * USD per million tokens. `cacheWrite` is the shortest cache write (5 minutes at Anthropic, 30 at
+ * OpenAI). Gemini and OpenAI models before GPT 5.6 do not bill cache writes apart, so it equals the
+ * input price there. Long prompt surcharges (Claude Haiku 5.5 above 100K, GPT above 272K, Gemini 3.1
+ * Pro above 200K) are left out: a turn sums many requests and their sizes are not known.
  *
  * Sources, read on PRICES_AS_OF:
  * - https://platform.claude.com/docs/en/about-claude/pricing
  * - https://developers.openai.com/api/docs/pricing (Standard tier)
  * - https://aistudio.google.com/docs/pricing (paid tier, Standard)
  */
-export const PRICES_AS_OF = "2026-12-19";
+export const PRICES_AS_OF = "2026-12-21";
 
 export interface Price {
   input: number;
@@ -23,16 +23,20 @@ export interface Price {
   cacheWrite: number;
 }
 
-interface Entry extends Price {
+export interface ListedPrice extends Price {
   /** Official model id. */
   model: string;
+}
+
+interface Entry extends ListedPrice {
   /** The price applies from this day (inclusive, UTC). */
   since?: string;
   /** The price applies until this day (exclusive, UTC). */
   until?: string;
 }
 
-const claude = (model: string, input: number, output: number, cacheRead: number): Entry => ({
+/** Cache writes cost a quarter more than the input. */
+const cached = (model: string, input: number, output: number, cacheRead: number): Entry => ({
   model,
   input,
   output,
@@ -52,39 +56,41 @@ const flat = (model: string, input: number, output: number, cacheRead: number, d
 
 const PRICES: Entry[] = [
   // Anthropic
-  claude("claude-fable-5-2", 8, 40, 0.2),
-  claude("claude-mythos-5-2", 8, 40, 0.2),
-  claude("claude-fable-5-1", 10, 50, 0.25),
-  claude("claude-mythos-5-1", 10, 50, 0.25),
-  claude("claude-fable-5", 10, 50, 1),
-  claude("claude-mythos-5", 10, 50, 1),
-  claude("claude-opus-5-5", 4, 20, 0.2),
-  claude("claude-opus-5", 5, 25, 0.5),
-  claude("claude-opus-4-8", 5, 25, 0.5),
-  claude("claude-opus-4-7", 5, 25, 0.5),
-  claude("claude-opus-4-6", 5, 25, 0.5),
-  claude("claude-opus-4-5", 5, 25, 0.5),
-  claude("claude-opus-4-1", 15, 75, 1.5),
-  claude("claude-opus-4", 15, 75, 1.5),
-  claude("claude-sonnet-5-5", 2, 10, 0.1),
-  claude("claude-sonnet-5", 2, 10, 0.2),
-  claude("claude-sonnet-4-6", 3, 15, 0.3),
-  claude("claude-sonnet-4-5", 3, 15, 0.3),
-  claude("claude-sonnet-4", 3, 15, 0.3),
-  claude("claude-haiku-5-5", 0.1, 0.5, 0.01),
-  claude("claude-haiku-4-5", 1, 5, 0.1),
+  cached("claude-fable-5-2", 8, 40, 0.2),
+  cached("claude-mythos-5-2", 8, 40, 0.2),
+  cached("claude-fable-5-1", 10, 50, 0.25),
+  cached("claude-mythos-5-1", 10, 50, 0.25),
+  cached("claude-fable-5", 10, 50, 1),
+  cached("claude-mythos-5", 10, 50, 1),
+  cached("claude-opus-5-6", 4, 20, 0.2),
+  cached("claude-opus-5-5", 4, 20, 0.2),
+  cached("claude-opus-5", 5, 25, 0.5),
+  cached("claude-opus-4-8", 5, 25, 0.5),
+  cached("claude-opus-4-7", 5, 25, 0.5),
+  cached("claude-opus-4-6", 5, 25, 0.5),
+  cached("claude-opus-4-5", 5, 25, 0.5),
+  cached("claude-opus-4-1", 15, 75, 1.5),
+  cached("claude-opus-4", 15, 75, 1.5),
+  cached("claude-sonnet-5-6", 2, 10, 0.1),
+  cached("claude-sonnet-5-5", 2, 10, 0.1),
+  cached("claude-sonnet-5", 2, 10, 0.2),
+  cached("claude-sonnet-4-6", 3, 15, 0.3),
+  cached("claude-sonnet-4-5", 3, 15, 0.3),
+  cached("claude-sonnet-4", 3, 15, 0.3),
+  cached("claude-haiku-5-5", 0.1, 0.5, 0.01),
+  cached("claude-haiku-4-5", 1, 5, 0.1),
   // OpenAI
-  flat("gpt-6.3-astra", 8, 40, 0.4),
-  flat("gpt-6.2-astra", 8, 40, 0.4),
-  flat("gpt-6-astra", 10, 50, 1),
-  flat("gpt-6.2-sol", 2, 10, 0.1),
-  flat("gpt-6.1-sol", 2, 10, 0.1),
-  flat("gpt-6-sol", 2, 10, 0.2),
-  flat("gpt-6.1-terra", 1, 5, 0.05),
-  flat("gpt-6-luna", 0.1, 0.5, 0.01),
-  flat("gpt-5.6-sol", 5, 30, 0.5),
-  flat("gpt-5.6-terra", 2, 12, 0.2),
-  flat("gpt-5.6-luna", 0.2, 1.2, 0.02),
+  cached("gpt-6.3-astra", 8, 40, 0.4),
+  cached("gpt-6.2-astra", 8, 40, 0.4),
+  cached("gpt-6-astra", 10, 50, 1),
+  cached("gpt-6.2-sol", 2, 10, 0.1),
+  cached("gpt-6.1-sol", 2, 10, 0.1),
+  cached("gpt-6-sol", 2, 10, 0.2),
+  cached("gpt-6.1-terra", 1, 5, 0.05),
+  cached("gpt-6-luna", 0.1, 0.5, 0.01),
+  cached("gpt-5.6-sol", 5, 30, 0.5),
+  cached("gpt-5.6-terra", 2, 12, 0.2),
+  cached("gpt-5.6-luna", 0.2, 1.2, 0.02),
   flat("gpt-5.5", 5, 30, 0.5),
   flat("gpt-5.5-pro", 30, 180, 30),
   flat("gpt-5.4", 2.5, 15, 0.25),
@@ -116,6 +122,15 @@ for (const e of PRICES) {
   const key = keyOf(e.model);
   BY_KEY.set(key, [...(BY_KEY.get(key) ?? []), e]);
 }
+
+/** Models this version of Yume does not know, priced by the feed (`price-feed.ts`). */
+let fetched = new Map<string, Entry[]>();
+
+export function setFetchedPrices(prices: ListedPrice[]) {
+  fetched = new Map(prices.map((p) => [keyOf(p.model), [p]]));
+}
+
+const entriesOf = (key: string) => BY_KEY.get(key) ?? fetched.get(key);
 
 /** Lower case, dots and spaces as dashes: "GPT 6.3 Astra" and "gpt-6.3-astra" share one key. */
 function keyOf(name: string): string {
@@ -161,7 +176,7 @@ export function officialModel(name: string | null | undefined): string | null {
 }
 
 function match(key: string): string | null {
-  const direct = BY_KEY.get(key);
+  const direct = entriesOf(key);
   if (direct) return direct[0]!.model;
   // Cursor and older names: "claude-4-5-sonnet", "sonnet-4-5", "opus".
   const reordered =
@@ -170,7 +185,7 @@ function match(key: string): string | null {
     const [a, b] = [reordered[1]!, reordered[2]!];
     const family = /^\d/.test(a) ? b : a;
     const version = /^\d/.test(a) ? a : b;
-    return BY_KEY.get(`claude-${family}-${version}`)?.[0]!.model ?? null;
+    return entriesOf(`claude-${family}-${version}`)?.[0]!.model ?? null;
   }
   const alias = CLAUDE_ALIASES.find((a) => a.alias === key.replace(/^claude-/, ""));
   return alias ? alias.fallback : null;
@@ -181,7 +196,7 @@ export function priceOf(model: string | null | undefined, at = Date.now()): Pric
   const official = officialModel(model);
   if (!official) return null;
   const day = new Date(at).toISOString().slice(0, 10);
-  const entry = BY_KEY.get(keyOf(official))?.find((e) => (!e.since || e.since <= day) && (!e.until || day < e.until));
+  const entry = entriesOf(keyOf(official))?.find((e) => (!e.since || e.since <= day) && (!e.until || day < e.until));
   return entry ? { input: entry.input, output: entry.output, cacheRead: entry.cacheRead, cacheWrite: entry.cacheWrite } : null;
 }
 

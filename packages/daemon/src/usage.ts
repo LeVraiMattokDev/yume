@@ -224,7 +224,7 @@ async function probeClaude(command: string, timeoutMs = 60_000): Promise<{ quota
     try {
       const obj = JSON.parse(line) as Record<string, any>;
       if (obj.type === "system" && obj.subtype === "init" && typeof obj.model === "string") model = obj.model;
-      if (obj.type === "rate_limit_event") quota = claudeQuota(obj.rate_limit_info) ?? quota;
+      if (obj.type === "rate_limit_event") quota = claudeQuota(obj.rate_limit_info, model) ?? quota;
     } catch {
       // not JSON
     }

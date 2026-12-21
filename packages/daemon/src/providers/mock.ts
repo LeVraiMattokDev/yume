@@ -2,6 +2,12 @@ import type { ProviderAvailability } from "@yume/protocol";
 import { unifiedDiff } from "./tools.ts";
 import { withContext, type ProviderAdapter, type TurnContext } from "./types.ts";
 
+const FIXED = [
+  { id: "system_prompt", tokens: 3_800 },
+  { id: "system_tools", tokens: 17_200 },
+  { id: "memory_files", tokens: 2_100 },
+];
+
 /**
  * "Dream" demo provider: simulates an agent that reads, runs a command, proposes an edit
  * and streams its answer. Used for UI development and screenshots, without calling any CLI or touching files.
@@ -17,8 +23,10 @@ export class MockProvider implements ProviderAdapter {
       { id: "cloud", label: "Cloud", hint: "Fast" },
     ],
     defaultModel: "moon",
-    capabilities: { resume: true, mcp: false, interactiveApproval: true, images: true },
+    capabilities: { resume: true, mcp: false, interactiveApproval: true, images: true, compact: true },
   };
+  /** Tokens each pretend session holds. */
+  private readonly held = new Map<string, number>();
 
   async detect(): Promise<ProviderAvailability> {
     return { state: "ready", version: "demo" };
@@ -40,8 +48,24 @@ export class MockProvider implements ProviderAdapter {
         );
       });
 
+    const sessionId = ctx.sessionId ?? `dream-${ctx.threadId}`;
+    const base = FIXED.reduce((n, f) => n + f.tokens, 0);
+    const hold = (tokens: number) => {
+      this.held.set(sessionId, tokens);
+      ctx.emit({ type: "window", usedTokens: tokens, windowTokens: 200_000, compactAt: 167_000, fixed: FIXED });
+    };
+    const held = this.held.get(sessionId) ?? base;
+
     try {
-      ctx.emit({ type: "session", sessionId: ctx.sessionId ?? `dream-${ctx.threadId}` });
+      ctx.emit({ type: "session", sessionId });
+      if (ctx.compact) {
+        ctx.emit({ type: "compaction", status: "running" });
+        await wait(speed * 120);
+        hold(base + 6_400);
+        ctx.emit({ type: "compaction", status: "done", beforeTokens: held, afterTokens: base + 6_400 });
+        return;
+      }
+      hold(held + 1_200);
       withContext(ctx, !ctx.sessionId, false);
       await wait(250);
       ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
@@ -51,6 +75,7 @@ export class MockProvider implements ProviderAdapter {
       ctx.emit({ type: "tool.start", toolId: `${ctx.turnId}-read`, name: "Read", title: `Read · ${file}`, category: "read", input: { file_path: file } });
       await wait(320);
       ctx.emit({ type: "tool.end", toolId: `${ctx.turnId}-read`, output: "(file read, 214 lines)" });
+      hold(held + 14_600);
 
       const cmd = "pnpm --filter @yume/daemon test";
       ctx.emit({ type: "tool.start", toolId: `${ctx.turnId}-cmd`, name: "Bash", title: `Run · ${cmd}`, category: "command", input: { command: cmd } });
@@ -77,6 +102,7 @@ export class MockProvider implements ProviderAdapter {
         ctx.emit({ type: "text.delta", text: chunk });
         await wait(speed + Math.random() * speed);
       }
+      hold(held + 31_800);
       ctx.emit({ type: "usage", usage: { inputTokens: 812, outputTokens: 164, durationMs: 2400 } });
     } catch (err) {
       if (ctx.signal.aborted) return;

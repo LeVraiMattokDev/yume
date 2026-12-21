@@ -60,8 +60,10 @@ describe("API equivalent", () => {
     // Claude Opus 5.5: $4 in, $20 out, $0.20 cache read, $5 cache write (5 minutes).
     const cost = estimateCost("claude-opus-5-5", { inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 2_000_000, cacheWriteTokens: 200_000 });
     expect(cost).toBeCloseTo(4 + 2 + 0.4 + 1, 6);
-    // OpenAI: cache writes cost the input price.
-    expect(estimateCost("gpt-6.3-astra", { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000 })).toBeCloseTo(0.4 + 8, 6);
+    // OpenAI: cache writes cost more than the input since GPT 5.6, and the input price before.
+    const cache = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000 };
+    expect(estimateCost("gpt-6.3-astra", cache)).toBeCloseTo(0.4 + 10, 6);
+    expect(estimateCost("gpt-5.5", cache)).toBeCloseTo(0.5 + 5, 6);
     expect(estimateCost("kimi-k3", { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBeNull();
   });
 
@@ -113,6 +115,7 @@ describe("token reports", () => {
     );
     expect(events[0]).toEqual({
       type: "usage",
+      cumulative: true,
       usage: {
         inputTokens: 30,
         outputTokens: 900,

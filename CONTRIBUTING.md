@@ -9,7 +9,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). To
 - Node 22.12 or later (CI uses Node 24)
 - pnpm 10 (the exact version is pinned in `packageManager`; `corepack enable` picks it up)
 - For the desktop app: Rust and the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
-- At least one agent CLI to test real turns (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`), or the demo provider
+- At least one agent CLI to test real turns (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`), or the demo agent (`--mock`)
 
 ## Local development
 
@@ -20,9 +20,10 @@ pnpm dev:ui            # UI in the browser at http://localhost:1420
 pnpm tauri dev         # or the Tauri desktop app
 ```
 
-To work on the UI without any agent quota, seed demo data for the "Dream (demo)" provider:
+To work on the UI without any agent quota, start the daemon with its demo agent (`--mock`, off otherwise) and seed some data:
 
 ```bash
+pnpm --filter @yume/daemon start --mock
 pnpm --filter @yume/daemon seed:demo
 ```
 

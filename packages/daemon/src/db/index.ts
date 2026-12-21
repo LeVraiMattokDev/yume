@@ -121,8 +121,8 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
   migrate(sqlite);
-  // A thread cannot stay "running" after the daemon restarts.
-  sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status = 'running'").run();
+  // A thread cannot stay "running" or "compacting" after the daemon restarts.
+  sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
   sqlite.prepare("UPDATE messages SET state = 'error' WHERE state = 'streaming'").run();
   return { db: drizzle(sqlite, { schema }), sqlite };
 }

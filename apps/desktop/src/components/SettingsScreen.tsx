@@ -52,6 +52,7 @@ export function SettingsScreen() {
         <NoProject />
         <Shortcuts />
         <Connection />
+        <Beta />
         <About />
       </div>
     </Modal>
@@ -240,6 +241,9 @@ function Agents() {
           <Row label={t.settings.shareContext} hint={t.settings.shareContextHint}>
             <Toggle checked={settings.shareContext !== false} onChange={(on) => save({ shareContext: on })} label={t.settings.shareContext} />
           </Row>
+          <Row label={t.context.auto} hint={t.settings.autoCompactHint}>
+            <Toggle checked={settings.autoCompact !== false} onChange={(on) => save({ autoCompact: on })} label={t.context.auto} />
+          </Row>
         </>
       )}
       <ErrorLine error={error} />
@@ -372,6 +376,15 @@ function Connection() {
           {t.settings.open}
         </SoftButton>
       </Row>
+    </Section>
+  );
+}
+
+function Beta() {
+  const t = useT();
+  return (
+    <Section title={t.settings.beta} id="beta">
+      <p className="py-3.5 text-sm text-ink-mute">{t.settings.betaEmpty}</p>
     </Section>
   );
 }

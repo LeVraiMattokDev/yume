@@ -20,10 +20,20 @@ export function relativeTime(ts: number, now = Date.now()): string {
   return new Date(ts).toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
-export function formatTokens(n?: number): string | null {
+/** Age for narrow places, without "ago": "5m" in English, "5 min" in French. */
+export function shortAge(ts: number, now = Date.now()): string {
+  const locale = getLocale();
+  const s = Math.max(0, Math.round((now - ts) / 1000));
+  if (s < 45 || s >= 86_400 * 7) return relativeTime(ts, now);
+  const [value, unit] = s < 3600 ? [s / 60, "minute"] : s < 86_400 ? [s / 3600, "hour"] : [s / 86_400, "day"];
+  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: locale === "en" ? "narrow" : "short" }).format(Math.max(1, Math.round(value)));
+}
+
+export function formatTokens(n?: number, locale = getLocale()): string | null {
   if (n == null) return null;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n);
+  const scaled = (v: number, digits: number) => new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(v);
+  if (n >= 1_000_000) return `${scaled(n / 1_000_000, n >= 10_000_000 ? 0 : 1)}M`;
+  return n >= 1000 ? `${scaled(n / 1000, n >= 10_000 ? 0 : 1)}k` : String(n);
 }
 
 /** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. */

@@ -5,6 +5,8 @@ import { isTheme, type Theme } from "../lib/themes.ts";
 import { prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
+  findModel,
+  type CompactOutcome,
   type DaemonEvent,
   type DaemonInfo,
   type ExecutionMode,
@@ -653,8 +655,8 @@ export async function setEffort(effort: string | null) {
 export function selectedModel(providers: ProviderInfo[], sel: Selection): ModelOption | undefined {
   const p = providers.find((x) => x.id === sel.providerId);
   if (!p) return undefined;
-  if (sel.model) return p.models.find((m) => m.id === sel.model) ?? p.models.find((m) => m.resolved === sel.model);
-  return p.models.find((m) => m.id === "") ?? p.models.find((m) => m.id === p.defaultModel);
+  if (sel.model) return findModel(p.models, sel.model);
+  return p.models.find((m) => m.id === "") ?? findModel(p.models, p.defaultModel ?? "");
 }
 
 export function setWorkspace(workspace: Draft["workspace"]) {
@@ -759,6 +761,11 @@ export async function removeQueued(threadId: string, queueId: string) {
 /** Sends a queued message right away (the running turn is steered). */
 export async function sendQueuedNow(threadId: string, queueId: string) {
   await rpc().call("threads.promote", { threadId, queueId });
+}
+
+/** Has the agent summarize the conversation; a long one takes minutes. */
+export async function compactThread(threadId: string): Promise<CompactOutcome> {
+  return (await rpc().call("threads.compact", { threadId }, 15 * 60_000)).outcome;
 }
 
 export async function interrupt() {

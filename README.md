@@ -12,6 +12,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 
 - **Five agents, one thread list.** Installed CLIs are detected (on Windows too: native installers, npm, pnpm, Scoop, Volta and the full user PATH), models are listed, text and tool calls stream live, and the whole process tree stops cleanly. Each thread keeps its agent, model and session.
 - **Context follows the thread.** Switch from Claude Code to Codex mid thread and Codex gets the conversation so far (budgeted, the full transcript in a file). Switch back and Claude Code resumes its own session with only what it missed. A thin divider says what was shared; it can be turned off in Settings.
+- **Context at a glance.** A ring in the composer shows how full the agent's context is; click it for what fills it (conversation, tools, memory, skills). When it passes 80%, Claude Code and Codex compact it **in the background**, between two replies: keep typing, your message goes right after. **Compact now**, `/compact` and the command palette do it on demand. Gemini CLI, Cursor Agent and Antigravity show their context when they report it, and compact on their own.
 - **Rewind.** **Edit** on any of your messages takes the thread back to it: that message returns to the composer and what followed leaves the thread. In a worktree thread, **Restore files** also puts the files back as they were before that turn (Yume saves them before every turn, without touching the branch). The agent starts a fresh session with the conversation that remains.
 - **AppShot.** Press **Left Shift + Right Shift** together from any app: Yume takes the whole screen, comes forward and drops the picture into the composer with a short flash. The chord can be changed in Settings > Shortcuts, or turned off; the command palette takes one too. On Linux the picture comes from the desktop's screenshot portal; global keys need an X11 session (Wayland apps cannot read the keyboard).
 - **Dictation.** The microphone button in the composer turns speech into text with Whisper (whisper.cpp), on your computer: nothing is sent anywhere. The model (57 MB fast, or 181 MB accurate) is downloaded once on first use and checked against its published SHA-256. Talk, click again, and the text lands at the caret; Escape drops it.
@@ -29,6 +30,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Projects.** Add one by typing its path or with the system folder picker (desktop app, local daemon). Rename it, or remove it from Yume: that only forgets it in Yume's database, no file or folder on disk is touched.
 - **No project needed.** Start a thread right away, like in a terminal: it runs in your home folder (or the folder set in Settings). Projects stay one click away.
 - **Exact model names.** `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 4 Neon`: versions come from the CLIs themselves (session init, ACP model lists), so a new release shows up with its real name.
+- **Favorite models.** The star next to a model (or `F` from the keyboard) pins it under **Favorites**, at the top of the picker, whatever its agent. The picker opens there when the current model is one of them.
 - **Reasoning effort.** Pick how hard the agent thinks, per thread, right next to the model: Claude Code `--effort` (Low to Max), Codex reasoning effort and the Antigravity thinking level. Only the levels the model really accepts are offered, and the picker hides when there are none (Gemini CLI, for one). A default effort lives in Settings.
 - **Subscription usage.** The gauge at the bottom of the sidebar shows what each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself.
 - **Tokens per model.** Input, output and cache tokens per model over 7 days, 30 days or all time, with what the same tokens would cost on the public API (Claude, OpenAI, Gemini list prices, dated). It is labelled as an estimate; models without a known price say so instead of guessing.
@@ -78,9 +80,10 @@ The daemon writes `~/.yume/daemon.json` (address and token). The Tauri app and t
 
 The Tauri app starts the local daemon itself if it does not respond. A packaged build runs the bundled daemon (`resources/daemon/yume-daemon.mjs`) with the bundled Node if present, otherwise `node` from `PATH`. In development it runs `pnpm --filter @yume/daemon start`.
 
-Demo data with the "Dream (demo)" provider, no agent quota needed:
+To work on the UI without any agent quota, start the daemon with its demo agent (`--mock`, off otherwise) and seed some data:
 
 ```bash
+pnpm --filter @yume/daemon start --mock
 pnpm --filter @yume/daemon seed:demo
 ```
 
@@ -149,6 +152,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `YUME_HOSTNAME` | Machine name shown in the UI |
 | `YUME_SHELL` | Shell for the built-in terminal (default `$SHELL`, `pwsh`/`powershell.exe` on Windows) |
 | `YUME_PUBLIC_URL` (or `--public-url`) | Public daemon address behind a tunnel or reverse proxy, shown in the MCP screen |
+| `YUME_NO_PRICE_FEED=1` | Do not fetch the prices of new models from models.dev (once a day) |
 | `YUME_NO_AGENT_MCP=1` | Do not give Yume's MCP server to agents (disables interactive approvals for Claude Code) |
 | `YUME_NO_ACP` | `1`: headless mode for all agents. Or a list (`cursor,gemini,codex`): only for those (for Codex, disables app-server) |
 | `YUME_CLAUDE_BIN`, `YUME_CODEX_BIN`, `YUME_GEMINI_BIN`, `YUME_CURSOR_BIN`, `YUME_AGY_BIN` | Path to an agent CLI |

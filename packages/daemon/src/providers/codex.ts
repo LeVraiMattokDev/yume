@@ -61,7 +61,7 @@ export class CodexProvider extends CliProvider {
 
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/^\s+app-server\b/m.test(help) ? ["app-server"] : null),
-    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true, compact: true },
     loginHint: "codex login",
     run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: CLIENT_VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
   };

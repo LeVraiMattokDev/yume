@@ -37,13 +37,16 @@ const text = (value: unknown) => ({
 const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : null);
 const excerpt = (s: string | undefined, max = EXCERPT) => (s && s.length > max ? `${s.slice(0, max)}… (${s.length - max} more characters)` : s);
 
+/** A compacting thread takes messages like an idle one (they wait their turn), so clients see it idle. */
+const statusOf = (t: Thread) => (t.status === "compacting" ? "idle" : t.status);
+
 const threadSummary = (t: Thread) => ({
   id: t.id,
   projectId: t.projectId,
   title: t.title,
   providerId: t.providerId,
   model: t.model,
-  status: t.status,
+  status: statusOf(t),
   mode: t.mode,
   effort: t.effort,
   cwd: t.cwd,
@@ -192,7 +195,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     const { text: reply, state } = threads.lastAssistantText(threadId);
     return {
       threadId,
-      status: running ? (approvals.length ? "waiting_approval" : "running") : thread.status,
+      status: running ? (approvals.length ? "waiting_approval" : "running") : statusOf(thread),
       ...(reason ? { stoppedBecause: reason } : {}),
       reply,
       replyState: state,
@@ -257,7 +260,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
           availability: p.availability,
           defaultModel: p.defaultModel,
           enabled: p.enabled,
-          models: p.models.map((m) => ({ id: m.id || null, label: m.label, hint: m.hint, resolved: m.resolved, efforts: m.efforts })),
+          models: p.models.map((m) => ({ id: m.id || null, label: m.label, hint: m.hint, alias: m.alias, resolved: m.resolved, efforts: m.efforts })),
           capabilities: p.capabilities,
         })),
       });
@@ -283,7 +286,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       const q = query?.trim().toLowerCase();
       const all = store
         .listThreads({ projectId, includeArchived })
-        .filter((t) => (!status || t.status === status) && (!q || t.title.toLowerCase().includes(q)))
+        .filter((t) => (!status || statusOf(t) === status) && (!q || t.title.toLowerCase().includes(q)))
         .sort((a, b) => b.updatedAt - a.updatedAt);
       const offset = decodeCursor(cursor);
       const page = all.slice(offset, offset + limit);

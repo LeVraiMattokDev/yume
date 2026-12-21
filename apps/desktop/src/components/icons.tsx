@@ -413,6 +413,20 @@ export const IconGauge = (p: P) => (
   </Icon>
 );
 
+/** Favorite model: filled once pinned. */
+export const IconStar = ({ filled, ...p }: P & { filled?: boolean }) => (
+  <Icon {...p}>
+    <path d="m10 3.5 1.95 4.05 4.45.6-3.25 3.1.8 4.4L10 13.5l-3.95 2.15.8-4.4-3.25-3.1 4.45-.6L10 3.5Z" fill={filled ? "currentColor" : "none"} />
+  </Icon>
+);
+
+/** Compact: two arrows press on a line. */
+export const IconCompact = (p: P) => (
+  <Icon {...p}>
+    <path d="M4 10h12M10 3v4M8 5.25l2 2 2-2M10 17v-4M8 14.75l2-2 2 2" />
+  </Icon>
+);
+
 /** Settings: two sliders, each with its knob. */
 export const IconSettings = (p: P) => (
   <Icon {...p}>

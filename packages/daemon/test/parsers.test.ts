@@ -39,7 +39,7 @@ describe("ClaudeStreamParser", () => {
       { type: "text.delta", text: "lo" },
       { type: "tool.start", toolId: "t1", name: "Read", title: "Read · /a/b.ts", category: "read", diff: undefined, input: { file_path: "/a/b.ts" } },
       { type: "tool.end", toolId: "t1", output: "ok", isError: false },
-      { type: "usage", usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.01, durationMs: undefined } },
+      { type: "usage", cumulative: true, usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.01, durationMs: undefined } },
     ]);
   });
 

@@ -19,7 +19,8 @@ export interface Project {
   updatedAt: number;
 }
 
-export type ThreadStatus = "idle" | "running" | "error";
+/** "compacting": Yume has the agent summarize its session; messages sent meanwhile are queued. */
+export type ThreadStatus = "idle" | "running" | "compacting" | "error";
 
 /**
  * Autonomy level granted to the agent for a thread.
@@ -72,7 +73,30 @@ export interface AgentSession {
   sessionId: string;
   /** Last message of the thread this session has seen; null: none yet (session opened this turn). */
   seenMessageId: string | null;
+  /** What its context window holds; absent until the agent reports it. */
+  context?: ContextUsage;
+  /** Running totals of the whole session, from agents that report those instead of each turn (Claude Code). */
+  totals?: SessionTotals;
 }
+
+/** How full an agent's context window is, as it last reported. */
+export interface ContextUsage {
+  usedTokens: number;
+  /** Size of the window; null when the agent does not say it. */
+  windowTokens: number | null;
+  /** Where the agent compacts by itself, when that is before the end of the window. */
+  compactAt?: number;
+  /** Tokens sent with every request whatever was said: "system_prompt", "system_tools", "skills"... */
+  fixed?: { id: string; tokens: number }[];
+}
+
+export type SessionTotals = Pick<TurnUsage, "costUsd" | "models">;
+
+/** Tokens a session can hold before its agent compacts it; null when unknown. */
+export const contextLimit = (c: ContextUsage): number | null => c.compactAt ?? c.windowTokens;
+
+/** Share of `contextLimit` from which Yume compacts between two turns, before the agent has to in the middle of one. */
+export const BACKGROUND_COMPACT_AT = 0.8;
 
 export type MessageRole = "user" | "assistant" | "system";
 
@@ -115,6 +139,13 @@ export type MessagePart =
       omitted: number;
       /** Rough size of what was sent, in tokens. */
       tokens: number;
+    }
+  | {
+      /** The agent summarized the conversation to free its context window. */
+      kind: "compaction";
+      status: "running" | "done" | "failed";
+      beforeTokens?: number;
+      afterTokens?: number;
     }
   | {
       kind: "approval";
@@ -211,8 +242,15 @@ export interface ModelOption {
   hint?: string;
   /** Full model id an alias currently points to ("opus" → "claude-opus-5-5"), as last reported by the CLI. */
   resolved?: string;
+  /** Alias that currently runs this model ("opus"): threads that use the alias show this entry. */
+  alias?: string;
   /** Reasoning effort levels the agent accepts for this model, lowest first. Absent: no effort setting. */
   efforts?: string[];
+}
+
+/** Entry of a model id in a list: the id itself, else the alias or the full name of an entry. */
+export function findModel(models: ModelOption[], id: string): ModelOption | undefined {
+  return models.find((m) => m.id === id) ?? models.find((m) => m.alias === id) ?? models.find((m) => m.resolved === id);
 }
 
 /** Known effort levels, lowest first. Agents may offer others ("persistent"); those match exactly. */
@@ -248,6 +286,8 @@ export interface ProviderCapabilities {
   interactiveApproval: boolean;
   /** Images passed as images (otherwise: file path in the prompt). */
   images: boolean;
+  /** Compacts a session on request, between turns (otherwise only when the agent decides to). */
+  compact?: boolean;
 }
 
 export interface ProviderInfo {
@@ -277,6 +317,16 @@ export interface Settings {
   scratchDir: string | null;
   /** Give the earlier conversation to an agent that joins a thread (agent switch). */
   shareContext: boolean;
+  /** Compact a nearly full context between turns, for the agents that can (`capabilities.compact`). */
+  autoCompact: boolean;
+  /** Models pinned under Favorites in the picker, in order. */
+  favoriteModels: FavoriteModel[];
+}
+
+export interface FavoriteModel {
+  providerId: ProviderId;
+  /** Id of the model in the agent's list ("" for its default entry). */
+  model: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -292,6 +342,10 @@ export interface QuotaWindow {
   usedFraction: number;
   /** Reset time (ms epoch), when known. */
   resetsAt: number | null;
+  /** Length of the window, when the provider tells it. */
+  durationMs?: number;
+  /** Limit that only counts some models ("Fable"); `name` is null until a turn tells which ones. */
+  scope?: { id: string; name: string | null };
 }
 
 export interface QuotaGroup {

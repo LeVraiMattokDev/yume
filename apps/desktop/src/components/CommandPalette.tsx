@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { usePresence } from "../lib/presence.ts";
@@ -21,7 +22,8 @@ import {
   toggleProject,
   useApp,
 } from "../state/store.ts";
-import { IconArchive, IconBranch, IconCamera, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { COMPACT_EVENT } from "./ContextGauge.tsx";
+import { IconArchive, IconBranch, IconCamera, IconCompact, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -78,6 +80,10 @@ function Panel({ closing }: { closing: boolean }) {
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
   const showArchived = useApp((s) => s.showArchived);
+  const compactable = useApp((s) => {
+    const thread = s.screen ? undefined : s.threads.find((x) => x.id === s.activeThreadId);
+    return thread?.status === "idle" && canCompact(thread, s.providers);
+  });
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -97,6 +103,9 @@ function Panel({ closing }: { closing: boolean }) {
       { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
+      ...(compactable
+        ? [{ id: "a:compact", label: t.context.now, keywords: "compact context", icon: <IconCompact width={16} height={16} />, run: () => window.dispatchEvent(new CustomEvent(COMPACT_EVENT)) }]
+        : []),
       { id: "a:mcp", label: t.sidebar.mcp, keywords: "mcp tools", icon: <IconPlug width={16} height={16} />, run: () => openMcp() },
       {
         id: "a:shortcuts",

@@ -3,8 +3,9 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Message, MessagePart, ToolCategory } from "@yume/protocol";
-import { useT } from "../i18n/index.ts";
+import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { formatTokens } from "../lib/format.ts";
 import { highlightCode } from "../lib/highlight.ts";
 import { kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
@@ -16,6 +17,7 @@ import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
   IconCheck,
+  IconCompact,
   IconChevron,
   IconFile,
   IconGlobe,
@@ -324,6 +326,12 @@ function str(input: unknown, ...keys: string[]) {
   return undefined;
 }
 
+/** "Run · pnpm test" with its verb in the reader's language. */
+function toolTitle(title: string, t: Messages) {
+  const [verb, ...rest] = title.split(" · ");
+  return [t.message.verbs[verb!] ?? verb, ...rest].join(" · ");
+}
+
 /** A tool call: one compact row that expands to its output, diff or parameters. */
 function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   const t = useT();
@@ -354,7 +362,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
       >
         {part.status === "error" ? <IconAlert width={14} height={14} /> : <Icon width={14} height={14} />}
       </span>
-      <span className="shrink-0 text-ink-soft">{verb}</span>
+      <span className="shrink-0 text-ink-soft">{t.message.verbs[verb!] ?? verb}</span>
       {target && <span className="min-w-0 truncate font-mono text-[0.8125rem] text-ink">{target}</span>}
       {stats && (stats.additions > 0 || stats.deletions > 0) && (
         <span className="shrink-0 font-mono text-2xs tabular-nums">
@@ -597,7 +605,7 @@ function groupParts(parts: MessagePart[]): Group[] {
  * A work block folded into one line, so the replies stay readable. While it runs, the line shows
  * the current step; once done, how much was done. Failures stay visible on the line. Opens on click.
  */
-function WorkGroup({ parts, cwd, live }: { parts: WorkPart[]; cwd?: string; live: boolean }) {
+function WorkGroup({ parts, cwd, live, since }: { parts: WorkPart[]; cwd?: string; live: boolean; since: number }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const tools = parts.filter((p): p is ToolPart => p.kind === "tool");
@@ -605,7 +613,7 @@ function WorkGroup({ parts, cwd, live }: { parts: WorkPart[]; cwd?: string; live
   const failed = tools.filter((p) => p.status === "error").length;
   const last = parts[parts.length - 1];
   const done = [thought && t.message.thinking, tools.length > 0 && t.message.steps(tools.length)].filter(Boolean).join(", ");
-  const now = live && last ? (last.kind === "tool" ? last.title : t.message.thinking) : null;
+  const now = live && last ? (last.kind === "tool" ? toolTitle(last.title, t) : t.message.thinking) : null;
 
   // Inside: thinking as quiet text, each run of calls as before (long runs still fold).
   const inner: ReactNode[] = [];
@@ -641,6 +649,7 @@ function WorkGroup({ parts, cwd, live }: { parts: WorkPart[]; cwd?: string; live
           {now ?? done}
         </span>
         {live && tools.length > 1 && <span className="shrink-0 text-ink-mute">{t.message.steps(tools.length)}</span>}
+        {live && <Elapsed since={since} />}
         {failed > 0 && (
           <span className="flex shrink-0 items-center gap-1 text-ember">
             <IconAlert width={13} height={13} />
@@ -711,6 +720,44 @@ function ContextNotice({ part, entering }: { entering: boolean; part: Extract<Me
   );
 }
 
+/** Thin divider: the agent summarized what comes before, and how much room that gave back. */
+function CompactionNotice({ part, entering }: { part: Extract<MessagePart, { kind: "compaction" }>; entering: boolean }) {
+  const t = useT();
+  const { beforeTokens: before, afterTokens: after } = part;
+  // A short conversation can come out longer than it was: no sizes then.
+  const freed = before !== undefined && after !== undefined && after < before;
+  const label =
+    part.status === "running"
+      ? t.context.running
+      : part.status === "failed"
+        ? t.context.failed
+        : freed
+          ? t.context.doneSizes(formatTokens(before)!, formatTokens(after)!)
+          : t.context.done;
+  return (
+    <div className={cx("flex items-center gap-3 text-xs text-ink-mute", entering && "yume-context")} title={part.status === "done" ? t.context.doneHint : undefined} role="note" data-find-skip>
+      <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+      <span className="flex items-center gap-1.5">
+        {part.status === "running" ? <StreamingMark label={t.common.running} /> : <IconCompact width={14} height={14} />}
+        {label}
+      </span>
+      <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+    </div>
+  );
+}
+
+/** Time since a turn started, once it is long enough to wonder. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const s = Math.floor((now - since) / 1000);
+  if (s < 5) return null;
+  return <span className="shrink-0 text-ink-mute/80 tabular-nums">{s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}</span>;
+}
+
 function AssistantMessage({ message, providerLabel, cwd, entering }: { entering: boolean; message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const [initialParts] = useState(entering ? 0 : message.parts.length);
@@ -727,7 +774,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
   return (
     <div className="group/msg space-y-3">
       {groups.map((group) => {
-        if (group.kind === "work") return <WorkGroup key={group.start} parts={group.parts} cwd={cwd} live={streaming && group === lastGroup} />;
+        if (group.kind === "work") return <WorkGroup key={group.start} parts={group.parts} cwd={cwd} live={streaming && group === lastGroup} since={message.createdAt} />;
         const { part, index: i } = group;
         switch (part.kind) {
           case "text":
@@ -736,6 +783,8 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
             return <ApprovalCard entering={i >= initialParts} key={part.requestId} part={part} threadId={message.threadId} cwd={cwd} />;
           case "context":
             return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
+          case "compaction":
+            return <CompactionNotice entering={i >= initialParts} key={i} part={part} />;
           default:
             return null;
         }
@@ -744,6 +793,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
         <div className="flex items-center gap-2.5 pt-1 text-sm text-ink-mute">
           <StreamingMark label={t.common.running} />
           {t.message.working(providerLabel)}
+          <Elapsed since={message.createdAt} />
         </div>
       )}
       {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">{t.message.noReply}</p>}

@@ -116,6 +116,8 @@ export const rpcParamSchemas = {
   "threads.dequeue": z.object({ threadId: id, queueId: id }),
   "threads.promote": z.object({ threadId: id, queueId: id }),
   "threads.interrupt": z.object({ threadId: id }),
+  /** Has the agent summarize its session to free its context window; answers once it is done. */
+  "threads.compact": z.object({ threadId: id }),
   /** Tokens and cost of all the thread's finished turns. */
   "threads.usage": z.object({ threadId: id }),
   /** `remember` with "allow": later requests of the same tool on this thread are allowed without asking. */
@@ -156,6 +158,8 @@ export const rpcParamSchemas = {
     defaultEffort: effort.optional(),
     scratchDir: z.string().min(1).max(4096).nullable().optional(),
     shareContext: z.boolean().optional(),
+    autoCompact: z.boolean().optional(),
+    favoriteModels: z.array(z.object({ providerId: z.string().min(1).max(64), model: z.string().max(200) })).max(100).optional(),
   }),
   /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
   "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
@@ -176,6 +180,9 @@ export type RpcParams<M extends RpcMethod> = z.input<(typeof rpcParamSchemas)[M]
 export type SendResult =
   | { status: "started"; turnId: string; messageId: string }
   | { status: "queued"; queueId: string; position: number };
+
+/** "nothing": too little said so far to be worth a summary. */
+export type CompactOutcome = "done" | "nothing" | "cancelled";
 
 export interface RpcResults {
   "daemon.info": DaemonInfo;
@@ -201,6 +208,7 @@ export interface RpcResults {
   "threads.dequeue": { ok: boolean };
   "threads.promote": { ok: boolean };
   "threads.interrupt": { ok: boolean };
+  "threads.compact": { outcome: CompactOutcome };
   "threads.usage": ThreadUsage;
   "approvals.respond": { ok: boolean };
   "approvals.list": PendingApproval[];

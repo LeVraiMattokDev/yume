@@ -1,4 +1,5 @@
 import type {
+  ContextUsage,
   ExecutionMode,
   MessagePart,
   McpServerConfig,
@@ -33,7 +34,12 @@ export type ProviderEvent =
       diff?: string;
     }
   | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; diff?: string }
-  | { type: "usage"; usage: TurnUsage }
+  /** `cumulative`: cost and split per model count the whole session, not this turn alone. */
+  | { type: "usage"; usage: TurnUsage; cumulative?: boolean }
+  /** What the context window holds now; fields left out keep their last value. */
+  | ({ type: "window" } & Partial<ContextUsage>)
+  /** The agent summarizes its session, on its own during a turn or because Yume asked. */
+  | { type: "compaction"; status: "running" | "done" | "failed"; beforeTokens?: number; afterTokens?: number }
   /** Subscription limits reported by the CLI during the turn (Claude Code `rate_limit_event`). */
   | { type: "quota"; quota: ProviderQuota }
   /** Models the agent offers, announced when the session opens (ACP `session/new`). */
@@ -79,6 +85,8 @@ export interface TurnContext {
   turnId: string;
   cwd: string;
   prompt: string;
+  /** Compact the session instead of sending a prompt (only for `capabilities.compact`). */
+  compact?: boolean;
   model: string | null;
   mode: ExecutionMode;
   /** Reasoning effort to apply, already matched to the levels the model offers; null: leave the agent's setting. */

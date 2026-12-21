@@ -127,11 +127,11 @@ export function groupEffortVariants(models: ModelOption[]): ModelOption[] {
   return out;
 }
 
-/** Applies the aliases the CLI resolved ("opus" → "claude-opus-5-6") to a model list. */
+/** Applies the aliases the CLI resolved ("opus" → "claude-opus-5-6") to a model list. Exact models keep their name. */
 export function applyResolutions(models: ModelOption[], resolved: Record<string, string>): ModelOption[] {
   return models.map((m) => {
     const full = resolved[m.id];
-    if (!full || full === m.id) return m;
+    if (!full || full === m.id || m.resolved === m.id) return m;
     return { ...m, label: prettyModelId(full), resolved: full };
   });
 }

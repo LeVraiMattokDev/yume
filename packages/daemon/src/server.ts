@@ -170,6 +170,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.promote": (p) => ({ ok: turns.promote(p.threadId, p.queueId) }),
     "approvals.list": (p) => turns.listApprovals(p.threadId),
     "threads.interrupt": (p) => ({ ok: turns.interrupt(p.threadId) }),
+    "threads.compact": async (p) => ({ outcome: await turns.compact(p.threadId) }),
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision, p.remember) }),
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
