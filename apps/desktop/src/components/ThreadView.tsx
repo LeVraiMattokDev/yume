@@ -8,6 +8,7 @@ import { compactModel } from "../lib/models.ts";
 import { displayPath } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
 import { call, getState, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
+import { ComparisonChip } from "./ComparisonChip.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
 import { Conversation, conversationMenu } from "./Conversation.tsx";
 import { IconAgents, IconArchive, IconBranch, IconMore, IconPanel, IconPencil, IconTerminal } from "./icons.tsx";
@@ -86,6 +87,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             <span className="shrink-[99] truncate" title={thread.cwd}>
               {displayPath(thread.worktree ? (projectPath ?? thread.cwd) : thread.cwd, homeDir)}
             </span>
+            <ComparisonChip threadId={thread.id} />
             {parent && (
               <button
                 type="button"

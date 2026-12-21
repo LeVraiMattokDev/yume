@@ -20,6 +20,7 @@ import {
   openMcp,
   openMessage,
   openScreen,
+  selectComparison,
   selectThread,
   setTheme,
   startNewThread,
@@ -28,9 +29,10 @@ import {
   toggleProject,
   useApp,
 } from "../state/store.ts";
+import { startLineup } from "../state/compare.ts";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconBranch, IconCamera, IconCompact, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
 
 let open = false;
@@ -92,6 +94,7 @@ function Panel({ closing }: { closing: boolean }) {
   const t = useT();
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
+  const comparisons = useApp((s) => s.comparisons);
   const showArchived = useApp((s) => s.showArchived);
   const bakus = useBakus((d) => d.bakus);
   const compactable = useApp((s) => {
@@ -116,6 +119,7 @@ function Panel({ closing }: { closing: boolean }) {
     const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.sidebar.chats : p.name]));
     const actions: Item[] = [
       { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
+      { id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(), startLineup()) },
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
       ...(compactable
@@ -162,18 +166,20 @@ function Panel({ closing }: { closing: boolean }) {
           ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={18} className="-mx-px" />, run: () => openBaku(b) })),
         ]
       : [];
-    const own = threads.filter((x) => !x.bakuId);
-    const recent = own.filter((x) => !x.archivedAt);
-    const threadItems: Item[] = own.map((x) => ({
-      id: `t:${x.id}`,
-      label: x.title,
-      keywords: nameOf.get(x.projectId),
-      hint: nameOf.get(x.projectId),
-      dim: Boolean(x.archivedAt),
-      boost: x.archivedAt ? -60 : 0,
-      icon: x.worktree ? <IconBranch width={16} height={16} /> : <span className="grid size-4 place-items-center"><span className="size-1.5 rounded-full bg-current opacity-60" /></span>,
-      run: () => void selectThread(x.id),
-    }));
+    // Contenders share the title of their comparison: one entry leads to all of them, at the place of the latest.
+    const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
+    const listed = new Set<string>();
+    const threadItems = threads.filter((x) => !x.bakuId).flatMap((x): Item[] => {
+      const shared = { keywords: nameOf.get(x.projectId), hint: nameOf.get(x.projectId), dim: Boolean(x.archivedAt), boost: x.archivedAt ? -60 : 0 };
+      const comparison = comparisonOf.get(x.id);
+      if (!comparison) {
+        const icon = x.worktree ? <IconBranch width={16} height={16} /> : <span className="grid size-4 place-items-center"><span className="size-1.5 rounded-full bg-current opacity-60" /></span>;
+        return [{ ...shared, id: `t:${x.id}`, label: x.title, icon, run: () => void selectThread(x.id) }];
+      }
+      if (listed.has(comparison.id)) return [];
+      listed.add(comparison.id);
+      return [{ ...shared, id: `c:${comparison.id}`, label: comparison.title, icon: <IconCompare width={16} height={16} />, run: () => void selectComparison(comparison.id) }];
+    });
     const projectItems: Item[] = [
       { id: `p:${NO_PROJECT}`, label: t.sidebar.newThreadIn(t.sidebar.chats), keywords: t.sidebar.chats, icon: <IconHome width={16} height={16} />, run: () => (toggleProject(NO_PROJECT, true), startScratchThread()) },
       ...projects
@@ -189,8 +195,7 @@ function Panel({ closing }: { closing: boolean }) {
     ];
     if (!query.trim()) {
       // Nothing typed: the latest threads, then the actions.
-      const latest = new Set(recent.slice(0, 6).map((x) => `t:${x.id}`));
-      return [...threadItems.filter((x) => latest.has(x.id)), ...bakuItems, ...actions];
+      return [...threadItems.filter((x) => !x.dim).slice(0, 6), ...bakuItems, ...actions];
     }
     const messages = hits.flatMap<Item>((hit) => {
       const thread = threads.find((x) => x.id === hit.threadId);
@@ -200,7 +205,7 @@ function Panel({ closing }: { closing: boolean }) {
     });
     const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, bakus, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, bakus, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 
