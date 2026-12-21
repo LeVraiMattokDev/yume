@@ -70,8 +70,22 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** The messages of a thread and the composer under them. `empty` stands in for the messages until there are some. */
-export function Conversation({ thread, pickerOpen, placeholder, empty }: { thread: Thread; pickerOpen?: boolean; placeholder?: string; empty?: ReactNode }) {
+/** The messages of a thread and the composer under them. */
+export function Conversation({
+  thread,
+  pickerOpen,
+  placeholder,
+  agentName,
+  empty,
+}: {
+  thread: Thread;
+  pickerOpen?: boolean;
+  placeholder?: string;
+  /** Who answers; without it, the agent of the thread. */
+  agentName?: string;
+  /** Stands in for the messages until there are some. */
+  empty?: ReactNode;
+}) {
   const t = useT();
   const loaded = useApp((s) => s.messages[thread.id]);
   const messages = loaded ?? EMPTY;
@@ -102,17 +116,20 @@ export function Conversation({ thread, pickerOpen, placeholder, empty }: { threa
   // Follow the reply while it grows. Only the user lets go: scrolling up (wheel, keys, scrollbar,
   // touch), clicking in the text or opening a block. Coming back to the bottom follows again.
   const lastRole = messages[messages.length - 1]?.role;
+  const nothingYet = loaded?.length === 0;
+  useLayoutEffect(() => {
+    stick.current = true;
+  }, [thread.id]);
   useLayoutEffect(() => {
     if (lastRole === "user") stick.current = true;
-  }, [lastRole, messages.length]);
+    // What stands in for the messages reads from its top.
+    else if (nothingYet) stick.current = false;
+  }, [lastRole, messages.length, nothingYet]);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
     measure();
   }, [messages, measure]);
-  useEffect(() => {
-    stick.current = true;
-  }, [thread.id]);
   useMessageJump(thread.id, content, unstick);
   // Content also grows on its own (code highlighting, images, a block unfolding), and the queue or a
   // notice takes room from the thread: stay at the bottom.
@@ -204,7 +221,7 @@ export function Conversation({ thread, pickerOpen, placeholder, empty }: { threa
             ) : empty && !messages.length && !running ? (
               empty
             ) : (
-              <MessageList messages={messages} thread={thread} providerLabel={label.provider} editable={!archived && !running && !compacting} />
+              <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
             )}
             {error && !running && <TurnError threadId={thread.id} error={error} retryText={lastUser ? userText(lastUser) : ""} disabled={archived} />}
           </div>

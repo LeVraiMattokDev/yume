@@ -159,6 +159,8 @@ export function Composer({
   const sending = phase !== undefined;
   const efforts = selectedModel(providers, selection)?.efforts;
   const compactable = canCompact(thread, providers) && thread?.status === "idle";
+  // A Baku has one conversation, and its own way to ask before it acts.
+  const baku = Boolean(thread?.bakuId);
 
   const setText = (value: string) => setComposerDraft(key, { text: value });
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
@@ -257,8 +259,9 @@ export function Composer({
       { id: "prompts", name: "prompts", hint: t.composer.cmd.prompts },
       { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
     ];
-    return all.filter((c) => (c.id === "effort" ? efforts?.length : c.id === "compact" ? compactable : c.id === "prompts" ? prompts : true));
-  }, [t, efforts?.length, compactable, prompts]);
+    const offered = { effort: Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: !baku };
+    return all.filter((c) => offered[c.id as keyof typeof offered] ?? true);
+  }, [t, efforts?.length, compactable, prompts, baku]);
 
   function runCommand(id: CommandId) {
     setText("");
@@ -654,16 +657,18 @@ export function Composer({
             compact={running}
             openRequest={openEffort}
           />
-          <ModeSelect
-            value={mode}
-            onChange={(m) => {
-              attempt(setMode(m));
-              afterPick();
-            }}
-            disabled={!connected}
-            prefer={prefer}
-            openRequest={openMode}
-          />
+          {!baku && (
+            <ModeSelect
+              value={mode}
+              onChange={(m) => {
+                attempt(setMode(m));
+                afterPick();
+              }}
+              disabled={!connected}
+              prefer={prefer}
+              openRequest={openMode}
+            />
+          )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {thread && <ContextGauge thread={thread} prefer={prefer} />}
