@@ -68,9 +68,12 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           <Title thread={thread} editing={renaming} setEditing={setRenaming} />
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-ink-mute">
             {thread.worktree && (
-              <span className="flex shrink-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink" title={t.thread.worktreeFrom(thread.worktree.baseRef)}>
-                <IconBranch width={12} height={12} />
-                {thread.worktree.branch}
+              <span
+                className="flex min-w-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink"
+                title={`${thread.worktree.branch}\n${t.thread.worktreeFrom(thread.worktree.baseRef)}`}
+              >
+                <IconBranch width={12} height={12} className="shrink-0" />
+                <span className="truncate">{thread.worktree.branch}</span>
               </span>
             )}
             {archived && (
@@ -79,8 +82,8 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
                 {t.common.archived}
               </span>
             )}
-            {/* The worktree shows as its branch; the project path reads better than the technical folder. */}
-            <span className="truncate" title={thread.cwd}>
+            {/* The worktree shows as its branch; the project path reads better than the technical folder, and gives way first. */}
+            <span className="shrink-[99] truncate" title={thread.cwd}>
               {displayPath(thread.worktree ? (projectPath ?? thread.cwd) : thread.cwd, homeDir)}
             </span>
             {parent && (

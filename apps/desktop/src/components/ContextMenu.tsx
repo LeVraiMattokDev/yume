@@ -309,7 +309,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
       onMouseDown={(e) => e.preventDefault()}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: pos?.left ?? shown.x, top: pos?.top ?? shown.y, transformOrigin: pos?.origin, visibility: pos ? undefined : "hidden" }}
-      className="yume-pop fixed z-[60] w-[232px] rounded-bubble bg-cloud-warm p-1.5 text-sm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
+      className="yume-pop fixed z-[60] w-[296px] rounded-bubble bg-cloud-warm p-1.5 text-sm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
     >
       {question?.ask ? (
         <div className="space-y-2.5 p-1.5" role="alertdialog" aria-label={question.ask.title}>
