@@ -1,3 +1,5 @@
+import { fold } from "@yume/protocol";
+
 /**
  * What the composer's caret is in: a "/" command at the start of the field, or an "@" file
  * mention anywhere. Pure functions, so the menus stay simple to test.
@@ -56,6 +58,28 @@ export function insertMention(text: string, mention: Mention, caret: number, pat
   const after = text.slice(caret).replace(/^\S*/, "");
   const next = text.slice(0, mention.start) + insert + (dir ? after : after.replace(/^ /, ""));
   return { text: next, caret: mention.start + insert.length };
+}
+
+/** What follows the "/" up to the caret, spaces included: a saved prompt can have a name of several words. */
+export function promptQuery(text: string, caret: number): string | null {
+  if (!text.startsWith("/") || caret < 1) return null;
+  const head = text.slice(1, caret);
+  return head.includes("\n") ? null : head;
+}
+
+/** Saved prompts whose name starts with the query, then those that contain it. After a space, only a name being typed in full counts. */
+export function matchPrompts<T extends { name: string }>(prompts: T[], query: string): T[] {
+  const q = fold(query);
+  const starts = prompts.filter((p) => fold(p.name).startsWith(q));
+  if (/\s/.test(q)) return starts;
+  return [...starts, ...prompts.filter((p) => !starts.includes(p) && fold(p.name).includes(q))];
+}
+
+/** Puts a saved prompt in place of the "/query" at the start of the field; what follows the caret stays. */
+export function insertPrompt(text: string, caret: number, prompt: string): { text: string; caret: number } {
+  const after = text.slice(caret);
+  const touching = after !== "" && !/^\s/.test(after) && !/\s$/.test(prompt);
+  return { text: prompt + (touching ? " " : "") + after, caret: prompt.length };
 }
 
 export interface SlashCommand {

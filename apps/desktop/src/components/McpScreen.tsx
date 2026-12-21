@@ -7,8 +7,10 @@ import { displayPath } from "../lib/paths.ts";
 import { parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
 import { addMcpServer, attempt, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
-import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlus, IconTrash } from "./icons.tsx";
+import { Field, FIELD } from "./Field.tsx";
+import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlus } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
+import { RemoveButton } from "./RemoveButton.tsx";
 import { Segmented } from "./Segmented.tsx";
 
 /** Splits a command line into arguments (single and double quotes respected). */
@@ -363,21 +365,6 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
   );
 }
 
-const FIELD = "w-full rounded-chip bg-cloud-warm px-3 py-2 text-sm text-ink ring-1 ring-cloud-shade outline-none placeholder:text-ink-mute/70 focus:ring-2 focus:ring-glow";
-
-/** A visible label above its field (the placeholder only shows an example). */
-function Field({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: ReactNode }) {
-  return (
-    <label className={cx("block min-w-0", className)}>
-      <span className="mb-1 flex items-baseline gap-2 text-xs font-medium text-ink-soft">
-        {label}
-        {hint && <span className="truncate font-normal text-ink-mute">{hint}</span>}
-      </span>
-      {children}
-    </label>
-  );
-}
-
 /** Paste an `mcpServers` snippet from another app's config: every server in it is added. */
 function PasteForm({ onDone, onDirty }: { onDone: () => void; onDirty: (dirty: boolean) => void }) {
   const t = useT();
@@ -656,36 +643,5 @@ function CopyBlock({ label, text, id, copied, copy }: { label: string; text: str
         </button>
       </div>
     </div>
-  );
-}
-
-/** Trash button that asks in place: the first click arms it, the second one removes. */
-function RemoveButton({ label, confirm, onRemove }: { label: string; confirm: string; onRemove: () => void }) {
-  const [armed, setArmed] = useState(false);
-  // A double click arms then would confirm at once: clicks this soon after arming are ignored.
-  const armedAt = useRef(0);
-  useEffect(() => {
-    if (!armed) return;
-    const timer = setTimeout(() => setArmed(false), 3000);
-    return () => clearTimeout(timer);
-  }, [armed]);
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        if (!armed) {
-          armedAt.current = performance.now();
-          setArmed(true);
-        } else if (performance.now() - armedAt.current >= 400) onRemove();
-      }}
-      className={cx(
-        "yume-press flex h-7 min-w-7 shrink-0 items-center justify-center gap-1.5 rounded-icon text-xs font-medium",
-        armed ? "bg-ember px-2 text-white" : "text-ink-mute hover:bg-ember/10 hover:text-ember",
-      )}
-      aria-label={armed ? confirm : label}
-    >
-      <IconTrash width={16} height={16} />
-      {armed && confirm}
-    </button>
   );
 }

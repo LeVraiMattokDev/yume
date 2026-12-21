@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -14,7 +15,7 @@ import { cx } from "@yume/ui";
 import type { ExecutionMode, FileEntry, Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
-import { insertMention, matchCommands, matchEntries, mentionQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { insertMention, insertPrompt, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
 import { canCompact } from "../lib/context.ts";
 import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
@@ -26,6 +27,7 @@ import {
   draftKeyOf,
   getState,
   interrupt,
+  openScreen,
   selectedModel,
   sendDraft,
   setComposerDraft,
@@ -48,6 +50,8 @@ import { NoAgent, noAgentReady } from "./NoAgent.tsx";
 const MAX_FILES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
+/** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
+const MENU_PX = 384;
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
@@ -70,7 +74,7 @@ function readFile(file: File): Promise<OutgoingAttachment> {
   });
 }
 
-type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "clear-draft";
+type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
 
 /** One row of the "/" or "@" menu. */
 interface MenuItem {
@@ -78,6 +82,8 @@ interface MenuItem {
   label: string;
   hint?: string;
   icon?: ReactNode;
+  /** Title of the group it starts, in a menu with several. */
+  group?: string;
   run: () => void;
 }
 
@@ -95,7 +101,7 @@ function focusIsBusy() {
  * composer's own width (container queries), so it stays on one line from about 320 px up.
  *
  * What is typed lives in the store per thread (and apart for the next thread), so switching
- * threads or a failed first send never loses it. "/" opens commands, "@" the thread's files,
+ * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the thread's files,
  * and Up on an empty field recalls earlier prompts.
  */
 export function Composer({
@@ -131,6 +137,8 @@ export function Composer({
   const text = useApp((s) => s.drafts[key]?.text ?? "");
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
   const messages = useApp((s) => (threadId ? s.messages[threadId] : undefined));
+  // Undefined on a daemon that does not keep them.
+  const prompts = useApp((s) => s.settings?.prompts);
   const prefer = hero ? "down" : "up";
   const [dragging, setDragging] = useState(false);
   const [localError, setError] = useState<string | null>(null);
@@ -144,6 +152,7 @@ export function Composer({
   const [openModel, setOpenModel] = useState(0);
   const [openMode, setOpenMode] = useState(0);
   const [openEffort, setOpenEffort] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
@@ -205,11 +214,12 @@ export function Composer({
     return () => window.removeEventListener(FOCUS_COMPOSER, onFocus);
   }, []);
 
-  /* "/" commands and "@" mentions ----------------------------------------------------------- */
+  /* "/" commands and prompts, "@" mentions --------------------------------------------------- */
 
   const slash = slashQuery(text, caret);
   const mention: Mention | null = slash === null ? mentionQuery(text, caret) : null;
-  const menuKey = slash !== null ? `/${slash}` : mention ? `@${mention.start}` : null;
+  const named = mention ? null : promptQuery(text, caret);
+  const menuKey = mention ? `@${mention.start}` : named !== null ? `/${named}` : null;
   const { dir, partial } = splitMention(mention?.query ?? "");
   const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
   const listings = useRef(new Map<string, FileEntry[]>());
@@ -244,10 +254,11 @@ export function Composer({
       { id: "mode", name: "mode", hint: t.composer.cmd.mode },
       { id: "effort", name: "effort", hint: t.composer.cmd.effort },
       { id: "compact", name: "compact", hint: t.composer.cmd.compact },
+      { id: "prompts", name: "prompts", hint: t.composer.cmd.prompts },
       { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
     ];
-    return all.filter((c) => (c.id === "effort" ? efforts?.length : c.id === "compact" ? compactable : true));
-  }, [t, efforts?.length, compactable]);
+    return all.filter((c) => (c.id === "effort" ? efforts?.length : c.id === "compact" ? compactable : c.id === "prompts" ? prompts : true));
+  }, [t, efforts?.length, compactable, prompts]);
 
   function runCommand(id: CommandId) {
     setText("");
@@ -260,7 +271,17 @@ export function Composer({
     else if (id === "mode") setOpenMode((n) => n + 1);
     else if (id === "effort") setOpenEffort((n) => n + 1);
     else if (id === "compact") window.dispatchEvent(new CustomEvent(COMPACT_EVENT));
+    else if (id === "prompts") openScreen("settings", "prompts");
     if (id === "new" || id === "clear-draft") focusField();
+  }
+
+  function pickPrompt(prompt: string) {
+    const next = insertPrompt(text, caret, prompt);
+    nextCaret.current = next.caret;
+    // A prompt that starts with "/" does not open the menu again.
+    setDismissed(prompt);
+    setText(next.text);
+    focusField();
   }
 
   function pickEntry(entry: FileEntry) {
@@ -273,10 +294,23 @@ export function Composer({
 
   let menu: { label: string; items: MenuItem[]; note?: string } | null = null;
   if (menuKey !== null && menuKey !== dismissed && !sending) {
-    if (slash !== null) {
-      const items = matchCommands(commands, slash).map((c) => ({ id: c.id, label: `/${c.name}`, hint: c.hint, run: () => runCommand(c.id) }));
+    if (named !== null) {
+      const found = (slash === null ? [] : matchCommands(commands, slash)).map((c, i) => ({
+        id: c.id,
+        label: `/${c.name}`,
+        hint: c.hint,
+        group: i === 0 ? t.composer.commands : undefined,
+        run: () => runCommand(c.id),
+      }));
+      const saved = matchPrompts(prompts ?? [], named).map((p, i) => ({
+        id: `prompt:${p.id}`,
+        label: p.name,
+        hint: p.text.slice(0, 200),
+        group: i === 0 ? t.prompts.title : undefined,
+        run: () => pickPrompt(p.text),
+      }));
       // Nothing local matches: the text goes to the agent as typed (its own commands).
-      if (items.length) menu = { label: t.composer.commands, items };
+      if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
     } else if (mention) {
       if (!threadId) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
       else {
@@ -295,10 +329,18 @@ export function Composer({
       }
     }
   }
+  const menuOpen = menu !== null;
+  const [menuRoom, setMenuRoom] = useState(MENU_PX);
+  useLayoutEffect(() => {
+    if (!menuOpen || !box.current) return;
+    const { top, bottom } = box.current.getBoundingClientRect();
+    // Less the title of the menu and the space around it.
+    setMenuRoom(Math.min(MENU_PX, (hero ? window.innerHeight - bottom : top) - 56));
+  }, [menuOpen, hero]);
   const items = menu?.items ?? [];
   const activeIndex = Math.min(active, Math.max(0, items.length - 1));
 
-  useEffect(() => setActive(0), [menuKey, slash, mention?.query]);
+  useEffect(() => setActive(0), [menuKey, mention?.query]);
 
   /* Files ----------------------------------------------------------------------------------- */
 
@@ -364,7 +406,9 @@ export function Composer({
       if (items.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();
         const n = items.length;
-        setActive((activeIndex + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+        const next = (activeIndex + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+        setActive(next);
+        document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
         return;
       }
       if (items.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
@@ -434,6 +478,7 @@ export function Composer({
 
   return (
     <div
+      ref={box}
       {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
@@ -453,27 +498,33 @@ export function Composer({
             hero ? "top-full mt-2" : "bottom-full mb-2",
           )}
         >
-          <p className="px-4 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">{menu.label}</p>
+          {!items[0]?.group && <p className="px-4 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">{menu.label}</p>}
           {items.length > 0 && (
-            <ul id={listId} role="listbox" aria-label={menu.label} className="yume-scroll max-h-[264px] overflow-y-auto p-1.5 pt-0">
+            <ul id={listId} role="listbox" aria-label={menu.label} style={{ maxHeight: menuRoom }} className="yume-scroll overflow-y-auto p-1.5 pt-0">
               {items.map((item, i) => (
-                <li
-                  key={item.id}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={i === activeIndex}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseMove={() => i !== activeIndex && setActive(i)}
-                  onClick={item.run}
-                  className={cx(
-                    "flex cursor-default items-center gap-2.5 rounded-item px-2.5 py-1.5 text-sm",
-                    i === activeIndex ? "bg-cloud-line text-ink" : "text-ink-soft",
+                <Fragment key={item.id}>
+                  {item.group && (
+                    <li role="presentation" className="sticky top-0 bg-cloud-warm px-2.5 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">
+                      {item.group}
+                    </li>
                   )}
-                >
-                  {item.icon && <span className="shrink-0 text-ink-mute">{item.icon}</span>}
-                  <span className="shrink-0 font-medium text-ink">{item.label}</span>
-                  {item.hint && <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-mute">{item.hint}</span>}
-                </li>
+                  <li
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === activeIndex}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseMove={() => i !== activeIndex && setActive(i)}
+                    onClick={item.run}
+                    className={cx(
+                      "flex scroll-mt-8 cursor-default items-center gap-2.5 rounded-item px-2.5 py-1.5 text-sm",
+                      i === activeIndex ? "bg-cloud-line text-ink" : "text-ink-soft",
+                    )}
+                  >
+                    {item.icon && <span className="shrink-0 text-ink-mute">{item.icon}</span>}
+                    <span className="max-w-[70%] shrink-0 truncate font-medium text-ink">{item.label}</span>
+                    {item.hint && <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-mute">{item.hint}</span>}
+                  </li>
+                </Fragment>
               ))}
             </ul>
           )}

@@ -18,6 +18,7 @@ import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { Popover } from "./Popover.tsx";
+import { SavedPrompts } from "./SavedPrompts.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
 
@@ -30,6 +31,8 @@ const DEFAULT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export function SettingsScreen() {
   const t = useT();
   const section = useApp((s) => s.screenSection);
+  // A prompt being written: closing asks first.
+  const [dirty, setDirty] = useState(false);
 
   // Opened for a given section ("Manage agents" in the model picker): bring it into view.
   useEffect(() => {
@@ -45,11 +48,12 @@ export function SettingsScreen() {
   }, [section]);
 
   return (
-    <Modal title={t.settings.title} onClose={close}>
+    <Modal title={t.settings.title} onClose={close} dirty={dirty}>
       <div className="space-y-6">
         <General />
         <Agents />
         <NoProject />
+        <SavedPrompts onDirty={setDirty} />
         <Shortcuts />
         <Connection />
         <Beta />

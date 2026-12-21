@@ -24,6 +24,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
+- **Saved prompts.** Keep the prompts you write often in Settings, with a name. Type `/` in the composer to find one next to the commands: its text lands in your message, nothing is sent.
 - **Attachments.** Drop images and files into the composer. Images are sent natively where the agent supports it, otherwise paths are listed in the prompt.
 - **Thread management.** Search titles and messages of every thread (`Ctrl+K`), rename, close and reopen. Right click (or the discreet "more" button) on a thread or a project opens Yume's own menu; fields and selected text get Copy, Cut, Paste and Select all.
 - **Sub-agents.** Threads an agent starts over MCP sit under their parent in the sidebar with a live dot (working, done, failed), and the parent thread lists them in a strip: one click opens one.
