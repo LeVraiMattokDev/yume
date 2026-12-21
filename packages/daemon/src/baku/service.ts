@@ -449,12 +449,13 @@ export class BakuService {
     return result;
   }
 
-  /** Returns once the Baku has the mouse. */
+  /** Returns once the Baku has the mouse. Refuses what is left of a turn that was stopped. */
   async waitForHands(bakuId: string) {
     const live = this.liveOf(bakuId);
     const { threadId } = this.require(bakuId);
-    while (live.holder === "user" || live.window) {
+    for (;;) {
       if (!this.deps.turns.isRunning(threadId)) throw new BrowserError("Stopped");
+      if (live.holder !== "user" && !live.window) return;
       await wait(250);
     }
   }

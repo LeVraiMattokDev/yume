@@ -158,6 +158,20 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       expect(daemon.bakus.state(baku.id).tabs[0]!.url).toBe(url("/sent"));
     });
 
+    it("leaves out what waited its turn when it is stopped", async () => {
+      await send(baku, step("wait", { seconds: 5 }));
+      const done: string[] = [];
+      const first = daemon.bakus.act(baku.id, async () => {
+        await new Promise((r) => setTimeout(r, 300));
+        done.push("first");
+      });
+      const second = daemon.bakus.act(baku.id, async () => done.push("second"));
+      await client.call("threads.interrupt", { threadId: baku.threadId });
+      await expect(second).rejects.toThrow("Stopped");
+      await first;
+      expect(done).toEqual(["first"]);
+    });
+
     it("refuses the user's clicks while it works, until they take control", async () => {
       await send(baku, step("wait", { seconds: 2 }));
       await until("running", () => daemon.turns.isRunning(baku.threadId));
