@@ -6,6 +6,7 @@ import { prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
   findModel,
+  titleFrom,
   type CompactOutcome,
   type DaemonEvent,
   type DaemonInfo,
@@ -764,7 +765,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   onPhase(workspace === "worktree" ? "worktree" : "starting");
   const thread = await rpc().call(
     "threads.create",
-    { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
+    { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
     120_000,
   );
   const waiting = state.activeThreadId === null && !state.den && state.activeProjectId === target;
@@ -840,11 +841,6 @@ export async function checkProjectGit(projectId: string) {
   } catch {
     // unknown: the worktree choice stays open and the daemon explains if it fails
   }
-}
-
-function titleFrom(text: string) {
-  const line = text.trim().split("\n")[0] ?? "";
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line || undefined;
 }
 
 export async function removeQueued(threadId: string, queueId: string) {

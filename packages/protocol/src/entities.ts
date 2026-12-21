@@ -70,6 +70,12 @@ export interface Thread {
   updatedAt: number;
 }
 
+/** Title of a thread from its first message, null when that has no text. Never cuts an emoji in half. */
+export function titleFrom(text: string): string | null {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line.length > 60 ? line.slice(0, 59).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…" : line || null;
+}
+
 /** One agent's session in a thread. */
 export interface AgentSession {
   sessionId: string;

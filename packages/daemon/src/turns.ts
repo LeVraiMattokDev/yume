@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { BACKGROUND_COMPACT_AT, contextLimit, effectiveEffort } from "@yume/protocol";
+import { BACKGROUND_COMPACT_AT, contextLimit, effectiveEffort, titleFrom } from "@yume/protocol";
 import type {
   AgentSession,
   CompactOutcome,
@@ -410,7 +410,7 @@ export class TurnRunner {
     this.publishThread(
       this.store.updateThread(threadId, {
         status: "running",
-        ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") } : {}),
+        ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") ?? "New thread" } : {}),
       }),
     );
 
@@ -984,11 +984,6 @@ const allowKey = (threadId: string) => `approvals.allow.${threadId}`;
 function relativeTitle(title: string, cwd: string) {
   const root = cwd.replace(/[\\/]+$/, "");
   return root ? title.split(root + "/").join("").split(root + "\\").join("") : title;
-}
-
-function titleFrom(text: string): string {
-  const line = text.trim().split("\n")[0] ?? "";
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line || "New thread";
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
