@@ -230,6 +230,38 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
+  it("tells every client which requests wait, whatever thread it follows", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Elsewhere", path: dir });
+    const ask = async () => {
+      const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "approval-required" });
+      await c.call("threads.send", { threadId: thread.id, text: "Make the change" });
+      const waiting = () => c.events.flatMap((e) => (e.type === "thread.approvals" && e.threadId === thread.id ? [e.approvals] : []));
+      await waitFor(() => waiting().length > 0, 5000);
+      return { threadId: thread.id, waiting, request: waiting()[0]![0]! };
+    };
+    const answered = await ask();
+    const interrupted = await ask();
+
+    // A client that connects now gets the same requests, oldest first.
+    const late = connect();
+    await late.ready;
+    expect(await late.call("approvals.list")).toEqual([answered.request, interrupted.request]);
+
+    await late.call("approvals.respond", { threadId: answered.threadId, requestId: answered.request.requestId, decision: "deny" });
+    await waitFor(() => answered.waiting().length === 2, 5000);
+    await c.call("threads.interrupt", { threadId: interrupted.threadId });
+    await waitFor(() => interrupted.waiting().length === 2, 5000);
+    expect([answered.waiting()[1], interrupted.waiting()[1]]).toEqual([[], []]);
+    expect(await late.call("approvals.list")).toEqual([]);
+    await waitFor(() => c.events.some((e) => e.type === "thread.updated" && e.thread.id === answered.threadId && e.thread.status === "idle"), 10_000);
+    // The messages themselves stay with those who follow the thread.
+    expect(c.events.some((e) => e.type === "message.part")).toBe(false);
+    late.ws.close();
+    c.ws.close();
+  }, 20_000);
+
   it("remembers 'Allow for this thread' per tool and sums the thread usage", async () => {
     const c = connect();
     await c.ready;

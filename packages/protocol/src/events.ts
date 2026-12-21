@@ -1,5 +1,5 @@
 import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
-import type { Id, Message, MessagePart, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
+import type { Id, Message, MessagePart, PendingApproval, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
  * Normalized events broadcast by the daemon.
@@ -34,6 +34,8 @@ export type GlobalEvent =
   | { type: "mcp.updated"; server: McpServerInfo }
   /** A thread's queue changed (added, sent, removed). */
   | { type: "thread.queue"; threadId: Id; queue: QueuedMessage[] }
+  /** A thread's requests waiting for an answer changed (asked, answered, expired). The full list is `approvals.list`. */
+  | { type: "thread.approvals"; threadId: Id; approvals: PendingApproval[] }
   | { type: "settings.updated"; settings: Settings }
   /** Model lists or labels changed (a CLI reported a new version): reload `providers.list`. */
   | { type: "providers.changed" }

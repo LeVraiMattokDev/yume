@@ -181,6 +181,7 @@ export class TurnRunner {
     this.store.saveMessage(assembler.message);
     this.store.appendEvent(threadId, turn.turnId, "approval.requested", { requestId, ...req });
     turn.approvals.set(requestId, { threadId, turnId: turn.turnId, requestId, toolName: req.toolName, title, input: req.input, createdAt: Date.now() });
+    this.publishApprovals(threadId);
     let timer: NodeJS.Timeout | undefined;
     return new Promise<ApprovalDecision>((resolve) => {
       const settle = (decision: ApprovalDecision, status: "allowed" | "denied" | "expired") => {
@@ -189,6 +190,7 @@ export class TurnRunner {
         clearTimeout(timer);
         turn.ctrl.signal.removeEventListener("abort", onAbort);
         assembler.setApprovalStatus(requestId, status);
+        this.publishApprovals(threadId);
         this.store.saveMessage(assembler.message);
         this.store.appendEvent(threadId, turn.turnId, "approval.resolved", { requestId, status });
         resolve(decision);
@@ -198,6 +200,10 @@ export class TurnRunner {
       turn.ctrl.signal.addEventListener("abort", onAbort, { once: true });
       if (req.expiresInMs) timer = setTimeout(onAbort, req.expiresInMs);
     });
+  }
+
+  private publishApprovals(threadId: string) {
+    this.bus.publish({ type: "thread.approvals", threadId, approvals: this.listApprovals(threadId) });
   }
 
   /** Pending approval requests, for one thread or for all. */
