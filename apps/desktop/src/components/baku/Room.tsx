@@ -191,7 +191,7 @@ function Dock({ current }: { current: Baku }) {
       <span aria-hidden className="my-1 h-px w-7 shrink-0 bg-cloud-shade" />
       <ul className="flex min-h-0 w-full flex-col items-center gap-1.5 overflow-y-auto py-0.5 [scrollbar-width:none]">
         {inOrder(bakus).map((baku) => (
-          <li key={baku.id} className="relative flex w-full shrink-0 justify-center">
+          <li key={baku.id} className="shrink-0">
             <DockFace baku={baku} here={baku.id === current.id} />
           </li>
         ))}
@@ -215,25 +215,22 @@ function DockFace({ baku, here }: { baku: Baku; here: boolean }) {
   const menu = useBakuMenu();
   const dot = mood === "asking" || mood === "watching" ? "bg-glow" : unheard && !here ? "bg-sky" : mood === "busy" ? "bg-leaf" : null;
   return (
-    <>
-      <span aria-hidden className={cx("absolute top-1/2 left-0 h-6 w-1 -translate-y-1/2 rounded-r-full bg-sky transition-opacity", !here && "opacity-0")} />
-      <Tooltip label={`${baku.name}, ${status}`} side="bottom">
-        <button
-          type="button"
-          onClick={() => openBaku(baku)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            openContextMenu(menuPoint(e), baku.name, menu(baku, state), e.currentTarget);
-          }}
-          aria-current={here ? "page" : undefined}
-          aria-label={`${baku.name}, ${status}`}
-          className={cx("yume-press relative grid size-11 place-items-center rounded-control", here ? "bg-cloud-line" : "hover:bg-cloud-line/70")}
-        >
-          <BakuFace look={baku.look} mood={mood} size={34} />
-          {dot && <span aria-hidden className={cx("absolute right-0.5 bottom-0.5 size-3 rounded-full ring-2 ring-cloud-warm", dot)} />}
-        </button>
-      </Tooltip>
-    </>
+    <Tooltip label={`${baku.name}, ${status}`} side="bottom">
+      <button
+        type="button"
+        onClick={() => openBaku(baku)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openContextMenu(menuPoint(e), baku.name, menu(baku, state), e.currentTarget);
+        }}
+        aria-current={here ? "page" : undefined}
+        aria-label={`${baku.name}, ${status}`}
+        className={cx("yume-press relative grid size-11 place-items-center rounded-control", here ? "bg-sky/16" : "hover:bg-cloud-line/70")}
+      >
+        <BakuFace look={baku.look} mood={mood} size={34} />
+        {dot && <span aria-hidden className={cx("absolute right-0.5 bottom-0.5 size-3 rounded-full ring-2 ring-cloud-warm", dot)} />}
+      </button>
+    </Tooltip>
   );
 }
 
