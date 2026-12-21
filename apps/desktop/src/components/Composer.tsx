@@ -671,7 +671,8 @@ export function Composer({
         {target?.controls}
         <div hidden={!picks} className="flex min-w-0 flex-auto items-center gap-1">
           <ModelPicker
-            providers={providers}
+            // A Baku works through Yume's tools: no use for an agent that cannot take them.
+            providers={thread?.bakuId ? providers.filter((p) => p.capabilities.mcp) : providers}
             value={selection}
             onChange={(sel) => {
               attempt(setSelection(sel));
