@@ -376,8 +376,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     res.writeHead(404).end();
   });
 
-  // Attachments travel as base64 in `threads.send` (up to 10 files).
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
+  // Attachments travel as base64 in `threads.send`: up to 10 files of 10 MB.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 144 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -421,6 +421,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       }
       if (frame.t === "req") await handleRequest(session, frame.id, frame.method, frame.params);
     });
+
+    // A frame too large or malformed: ws closes that connection, the daemon goes on.
+    ws.on("error", (err) => console.error(`[ws] ${err.message}`));
 
     ws.on("close", () => {
       clearTimeout(timer);

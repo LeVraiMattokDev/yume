@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import type { Server } from "node:http";
+import { get, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -163,6 +163,37 @@ describe("daemon WebSocket", () => {
     const c = connect("mauvais");
     await expect(c.ready).rejects.toThrow("closed 4401");
   });
+
+  it("survives a client that breaks the protocol", async () => {
+    const headers = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": Buffer.alloc(16).toString("base64") };
+    await new Promise<void>((resolve, reject) => {
+      get(url.replace("ws:", "http:"), { headers })
+        .on("upgrade", (_res, socket) => {
+          // The daemon answers with a close frame.
+          socket.once("data", () => resolve(void socket.destroy()));
+          socket.write(Buffer.alloc(8, 0xff));
+        })
+        .on("error", reject);
+    });
+    const c = connect();
+    await c.ready;
+    expect(await c.call("projects.list")).toEqual([]);
+    c.ws.close();
+  });
+
+  it("takes as many large files as the composer lets in", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Large files", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    const file = Buffer.alloc(10 * 1024 * 1024).toString("base64");
+    const attachments = Array.from({ length: 10 }, (_, i) => ({ name: `${i}.bin`, mime: "application/octet-stream", dataBase64: file }));
+    await c.call("threads.send", { threadId: thread.id, text: "Read them", attachments });
+    const [message] = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    expect(message!.parts.filter((p) => p.kind === "attachment")).toHaveLength(10);
+    await c.call("threads.delete", { threadId: thread.id });
+    c.ws.close();
+  }, 20_000);
 
   it("plays a full turn with the demo provider and persists the result", async () => {
     const c = connect();
