@@ -5,49 +5,21 @@
  * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium).
  * For neutral captures: start the daemon with YUME_HOSTNAME=yume-local and a demo HOME
  * (project in ~/projects/yume), see docs/ARCHITECTURE.md.
- * The built-in browser captures open a small demo site this script serves on 127.0.0.1:5173
- * (YUME_DEMO_SITE_PORT to change it): its /account page refuses to be framed.
+ * The built-in browser and the Bakus open small demo sites this script serves on 127.0.0.1:5173
+ * (`demo-site.mjs`; YUME_DEMO_SITE_PORT, set for the daemon too, changes the port). The Bakus need
+ * Chrome or Edge on the daemon's machine.
  */
 import { mkdirSync } from "node:fs";
-import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { serveDemoSite } from "./demo-site.mjs";
 
 const out = resolve(process.argv[2] ?? "docs/screenshots");
 const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
 mkdirSync(out, { recursive: true });
 
-const DEMO_SITE = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Portfolio</title><style>
-  body { margin: 0; font: 15px/1.6 system-ui, sans-serif; color: #1c2333; background: #fbf8f3; }
-  header { padding: 28px 28px 8px; }
-  .tag { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #b4553a; }
-  h1 { margin: 6px 0 4px; font: 600 30px/1.15 Georgia, serif; letter-spacing: -.01em; }
-  p { margin: 0; color: #59627a; }
-  nav { display: flex; gap: 14px; padding: 14px 28px; font-size: 14px; }
-  nav a { color: #1c2333; text-decoration: none; border-bottom: 2px solid #f0c36a; }
-  main { display: grid; gap: 14px; padding: 8px 28px 28px; }
-  .card { background: #fff; border-radius: 14px; padding: 16px 18px; box-shadow: 0 1px 0 #0001, 0 10px 24px -18px #0006; }
-  .card h2 { margin: 0 0 4px; font-size: 16px; }
-  .swatch { height: 92px; border-radius: 10px; margin-bottom: 12px; background: linear-gradient(135deg, #f6c66b, #e0785a 55%, #7d5ba6); }
-  .swatch.b { background: linear-gradient(135deg, #9cc8ff, #3f75d1 60%, #1d4a9f); }
-</style></head><body>
-  <header><span class="tag">Studio notes</span><h1>Small tools, made with care</h1><p>A few projects from this year.</p></header>
-  <nav><a href="#">Work</a><a href="#">Writing</a><a href="/account">Account</a></nav>
-  <main>
-    <section class="card"><div class="swatch"></div><h2>Sunset palette</h2><p>Warm gradients for a reading app.</p></section>
-    <section class="card"><div class="swatch b"></div><h2>Night sky charts</h2><p>Quiet data views in deep blue.</p></section>
-  </main>
-</body></html>`;
-
-/** The demo site: a page any dev server could serve, and one that refuses frames like a login page. */
-const site = createServer((req, res) => {
-  const blocked = req.url?.startsWith("/account");
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...(blocked ? { "x-frame-options": "DENY" } : {}) });
-  res.end(blocked ? "<h1>Sign in</h1>" : DEMO_SITE);
-});
 const sitePort = Number(process.env.YUME_DEMO_SITE_PORT ?? 5173);
-await new Promise((ok, fail) => site.once("error", fail).listen(sitePort, "127.0.0.1", ok));
+const site = await serveDemoSite(sitePort);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 
@@ -396,6 +368,38 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await effort.click();
   await page.getByRole("listbox", { name: "Effort" }).waitFor();
   await shot(page, "26-effort");
+  await page.context().close();
+}
+
+// Bakus at work on the demo shop
+{
+  const page = await open();
+  const pill = page.getByRole("button", { name: /^Bakus/ });
+  const ask = async (name, text) => {
+    await pill.click();
+    await page.getByRole("button", { name: new RegExp(`^${name}, `) }).last().click();
+    await page.getByRole("textbox", { name: "Message" }).fill(text);
+    await page.keyboard.press("Enter");
+  };
+  await ask("Sora", "What is new in the workshop's journal?");
+  await page.getByText("the workshop now").waitFor();
+  await ask("Nami", "Where is my order?");
+  await page.getByText("wants you to sign in").first().waitFor();
+
+  // 34. A careful Baku asks before it sends
+  await ask("Yuzu", "Ask the lantern shop if they ship to France");
+  await page.getByRole("button", { name: /^Go ahead/ }).waitFor();
+  await shot(page, "34-baku-asks", { settle: 1200 });
+
+  // 33. A Baku's room: its conversation and its live screen
+  await ask("Momo", "Find me a lantern for the terrace, under 50 €");
+  await page.getByText("Shall I look for a second one?").waitFor();
+  await shot(page, "33-baku-room", { settle: 1200 });
+
+  // 32. All of them at a glance
+  await pill.click();
+  await page.getByRole("heading", { name: "Bakus" }).waitFor();
+  await shot(page, "32-bakus", { settle: 1500 });
   await page.context().close();
 }
 

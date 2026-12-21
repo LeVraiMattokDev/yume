@@ -2,14 +2,14 @@
  * Fills a running daemon with demo data ("Dream" provider, no quota). The daemon must run with `--mock`.
  *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
  * Creates: a thread isolated in a worktree (with changes), root threads,
- * a pending approval, sub-agents (done, failed, working), a settled thread and MCP servers.
+ * a pending approval, sub-agents (done, failed, working), a settled thread, MCP servers and Bakus.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
 import WebSocket from "ws";
-import { PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
+import { type Baku, type BakuCoat, type BakuMark, PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
 
 const dataDir = process.env.YUME_DATA_DIR ?? join(homedir(), ".yume");
 const { url, token } = JSON.parse(readFileSync(join(dataDir, "daemon.json"), "utf8")) as { url: string; token: string };
@@ -102,6 +102,32 @@ await turn(ask.id, "Emit git.changed after every file edit", false);
 // A thread without a project (runs in the home folder).
 const loose = await thread({ providerId: "mock", model: "cloud", title: "Rename vacation photos" });
 await turn(loose.id, "Rename the photos in ~/Pictures/2026 by date");
+
+// Bakus that have not worked yet: `scripts/screenshots.mjs` serves the shop they visit and sends them there.
+await call("settings.update", { bakus: true });
+const baku = (name: string, coat: BakuCoat, mark: BakuMark, job: string) =>
+  call<Baku>("bakus.create", { name, look: { coat, mark }, job, trust: "careful", providerId: "mock" });
+const momo = await baku("Momo", "coral", "star", "Find the best price for the things I like, and tell me when one drops.");
+await call("bakus.saveNote", { bakuId: momo.id, text: "The terrace is small: nothing wider than 40 cm." });
+await call("bakus.saveRoutine", {
+  bakuId: momo.id,
+  title: "Lantern prices",
+  prompt: "Tell me if a lantern costs less than last time.",
+  trigger: { kind: "daily", time: "09:00", days: null },
+  enabled: true,
+});
+const sora = await baku("Sora", "indigo", "moon", "Read the news I follow every morning, and keep only what matters.");
+await call("bakus.saveRoutine", {
+  bakuId: sora.id,
+  title: "Morning paper",
+  prompt: "Read the workshop journal and sum up what is new.",
+  trigger: { kind: "daily", time: "08:00", days: [1, 2, 3, 4, 5] },
+  enabled: true,
+});
+await baku("Yuzu", "amber", "leaf", "Write to people for me, politely and briefly.");
+await baku("Nami", "sky", "wave", "Follow my orders, from the shop to my door.");
+await baku("Kohaku", "moss", "spots", "Compare trains and hotels when I plan a trip.");
+await baku("Tsuki", "plum", "none", "");
 
 // Illustrative subscription limits and local usage for the Usage screen: the demo HOME has no
 // CLI logins, so real limits cannot be read there. Never used outside the demo data folder.
