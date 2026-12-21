@@ -67,9 +67,10 @@ export const DiffView = memo(function DiffView({ diff, path, className, maxHeigh
               const [from, to] = hunkRange(l.hunk);
               return (
                 <tr key={i}>
-                  <td colSpan={3} className="bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
+                  {/* max-w-0: a long header is cut, it never widens the table (the code lines wrap). */}
+                  <td colSpan={3} title={l.text || undefined} className="max-w-0 truncate bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
                     <span className="font-sans font-medium text-ink-soft">{from === to ? t.git.line(from) : t.git.lines(from, to)}</span>
-                    {l.text && <span className="ml-2 truncate">{l.text}</span>}
+                    {l.text && <span className="ml-2">{l.text}</span>}
                   </td>
                 </tr>
               );
@@ -85,8 +86,8 @@ export const DiffView = memo(function DiffView({ diff, path, className, maxHeigh
             }
             return (
               <tr key={i} className={cx(l.kind === "add" && "bg-[var(--diff-add)]", l.kind === "del" && "bg-[var(--diff-del)]")} data-kind={l.kind}>
-                <td className="w-[1%] px-2 text-right text-2xs text-ink-mute/70 tabular-nums select-none">{l.old ?? ""}</td>
-                <td className="w-[1%] px-2 text-right text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? ""}</td>
+                <td className="w-[1%] px-2 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.old ?? ""}</td>
+                <td className="w-[1%] px-2 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? ""}</td>
                 <td className="pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
                   <span
                     className={cx(
