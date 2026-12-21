@@ -131,6 +131,19 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
     el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? "instant" : "smooth" });
   };
 
+  // The terminal takes the focus when it is opened here, not when it comes along with the thread:
+  // what is typed next is for the agent. Once hidden, it gives the focus back to the message box.
+  const terminalAsked = useRef(false);
+  useEffect(() => {
+    if (!panels.terminal) {
+      terminalAsked.current = true;
+      return;
+    }
+    return () => {
+      if (document.activeElement === document.body) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+    };
+  }, [panels.terminal]);
+
   // Mod+F finds in the thread, F2 renames it (not from the terminal, a field or a dialog).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -311,7 +324,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
         )}
       </div>
 
-      {panels.terminal && <TerminalArea thread={thread} section={section} />}
+      {panels.terminal && <TerminalArea thread={thread} section={section} autoFocus={terminalAsked.current} />}
     </section>
   );
 }
@@ -708,7 +721,7 @@ function clampTerminalHeight(height: number, sectionHeight: number): number {
 }
 
 /** The terminal under the thread, resized from its top edge (drag, or arrow keys when focused). */
-function TerminalArea({ thread, section }: { thread: Thread; section: React.RefObject<HTMLElement | null> }) {
+function TerminalArea({ thread, section, autoFocus }: { thread: Thread; section: React.RefObject<HTMLElement | null>; autoFocus: boolean }) {
   const t = useT();
   const [saved, setSaved] = useState(readTerminalHeight);
   const [live, setLive] = useState<number | null>(null);
@@ -779,7 +792,7 @@ function TerminalArea({ thread, section }: { thread: Thread; section: React.RefO
         <span className={cx("h-1 w-12 rounded-full transition-colors", live !== null ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow")} />
       </div>
       <Suspense fallback={<div className="h-full rounded-[calc(var(--radius-panel)-0.75rem)] bg-night" />}>
-        <TerminalPanel thread={thread} />
+        <TerminalPanel thread={thread} autoFocus={autoFocus} />
       </Suspense>
     </div>
   );
