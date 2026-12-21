@@ -21,7 +21,7 @@ import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, g
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
-import type { SettingsService } from "./settings.ts";
+import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
@@ -106,7 +106,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "providers.list": () => providers.list(),
     "projects.list": () => store.listProjects(),
     "projects.create": (p) => {
-      const project = store.createProject(p);
+      const project = store.createProject({ name: p.name, path: checkDir(p.path) });
       bus.publish({ type: "project.updated", project });
       return project;
     },

@@ -620,6 +620,20 @@ describe("Yume MCP server", () => {
 });
 
 describe("v0.2.2: renaming and removing a project", () => {
+  it("takes a folder as people type it, and refuses one that does not exist", async () => {
+    const c = connect();
+    await c.ready;
+    const add = (path: string) => c.call<{ path: string }>("projects.create", { name: "Typed", path });
+    expect((await add("~")).path).toBe(homedir());
+    // Windows "Copy as path" adds quotes; a trailing separator is common too.
+    expect((await add(`"${repo}"`)).path).toBe(repo);
+    expect((await add(` ${repo}/ `)).path).toBe(repo);
+    await expect(add(join(dir, "nope"))).rejects.toThrow("Folder not found");
+    await expect(add(join(repo, "a.txt"))).rejects.toThrow("Folder not found");
+    await expect(add("projects/app")).rejects.toThrow("absolute path");
+    c.ws.close();
+  });
+
   it("renames a project, and removing it forgets it in Yume without deleting anything on disk", async () => {
     const c = connect();
     await c.ready;

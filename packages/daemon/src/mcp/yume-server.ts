@@ -10,6 +10,7 @@ import type { ProviderRegistry } from "../providers/registry.ts";
 import { sessionFor } from "../handoff.ts";
 import type { BakuService } from "../baku/service.ts";
 import { createBakuMcpServer } from "../baku/tools.ts";
+import { checkDir } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { messageText, type ThreadService } from "../threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
@@ -240,8 +241,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       inputSchema: z.object({ path: z.string().min(1).max(4096), name: z.string().min(1).max(120).optional() }),
     },
     async ({ path, name }) => {
-      const dir = resolve(path);
-      if (!isAbsolute(path) || !existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`Folder not found on the daemon's machine: ${path}`);
+      const dir = checkDir(path);
       const existing = store.listProjects().find((p) => p.path === dir);
       if (existing) return text({ ...existing, alreadyKnown: true });
       const project = store.createProject({ name: name ?? basename(dir), path: dir });
