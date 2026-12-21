@@ -127,6 +127,24 @@ describe("compare", () => {
     expect(changes!.files).toContainEqual(expect.objectContaining({ path: "main.ts", oldPath: "app.ts", status: "renamed" }));
   });
 
+  it("works for a project that is a subfolder of its repository", async () => {
+    mkdirSync(join(repo, "web"));
+    writeFileSync(join(repo, "web", "page.ts"), "one\n");
+    run(repo, "add", ".");
+    run(repo, "commit", "-q", "-m", "web");
+    projectId = store.createProject({ name: "web", path: join(repo, "web") }).id;
+    const c = await start("write web/page.ts two; write root.txt x", "write web/page.ts three; write web/new.ts x");
+    const paths = (await compare.changes(c.id)).map(({ files }) => files!.map((f) => f.path));
+    expect(paths).toEqual([["root.txt", "web/page.ts"], ["web/new.ts", "web/page.ts"]]);
+    expect((await compare.diff(c.id, c.threadIds[1]!, "web/new.ts")).diff).toContain("+x");
+    await compare.keep(c.id, c.threadIds[0]!, "Try it");
+    expect(read("web/page.ts")).toBe("two\n");
+    // Its worktree gone, a contender is read from its branch.
+    await compare.settle(c.id, [c.threadIds[1]!], true);
+    expect((await compare.changes(c.id))[1]!.files!.map((f) => f.path)).toEqual(paths[1]);
+    expect((await compare.diff(c.id, c.threadIds[1]!, "web/page.ts")).diff).toContain("-one\n+three");
+  });
+
   it("leaves nothing behind when a contender cannot be created", async () => {
     const create = threads.create.bind(threads);
     vi.spyOn(threads, "create").mockImplementation((input) => (input.model === "bad" ? Promise.reject(new Error("disk full")) : create(input)));
