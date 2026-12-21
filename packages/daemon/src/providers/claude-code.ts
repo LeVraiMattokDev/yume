@@ -61,7 +61,6 @@ export class ClaudeCodeProvider extends CliProvider {
     switch (ctx.mode) {
       case "approval-required":
         args.push("--permission-mode", "default");
-        if (ctx.yumeMcp) args.push("--permission-prompt-tool", ctx.yumeMcp.approvalTool);
         break;
       case "auto-accept-edits":
         args.push("--permission-mode", "acceptEdits");
@@ -70,6 +69,8 @@ export class ClaudeCodeProvider extends CliProvider {
         args.push("--dangerously-skip-permissions");
         break;
     }
+    // Without this tool, `claude -p` refuses whatever its mode does not allow, and nobody is asked.
+    if (ctx.mode !== "full-access" && ctx.yumeMcp) args.push("--permission-prompt-tool", ctx.yumeMcp.approvalTool);
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.effort) args.push("--effort", ctx.effort);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);

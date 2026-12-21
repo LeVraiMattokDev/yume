@@ -160,6 +160,12 @@ describe("ACP: full turn with a fake agent", () => {
     expect(events.find((e) => e.type === "tool.start" && e.toolId === "call_2")).toMatchObject({ category: "edit", title: "Edit · notes.md" });
   });
 
+  it("auto-edit asks for a command", async () => {
+    const { approvals, text } = await turn({ mode: "auto-accept-edits", decision: "deny" });
+    expect(approvals.map((a) => a.title)).toEqual(["ls -1"]);
+    expect(text).toContain("decision=deny");
+  });
+
   it("sets the thinking level the model offers and learns the levels", async () => {
     // Default model: levels read from the session, level set through its config option.
     const auto = await turn({ mode: "full-access", decision: "allow", effort: "low" });

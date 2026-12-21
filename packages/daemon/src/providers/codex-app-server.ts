@@ -1,4 +1,4 @@
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { truncate } from "./cli-provider.ts";
@@ -12,7 +12,7 @@ import { promptWithAttachments, withContext, type ProviderEvent, type TurnContex
  *
  * Compared with `codex exec --json`, we gain:
  *   - interactive approvals (command, file changes, MCP call);
- *   - a real "approval required" mode (`untrusted` policy), instead of plain read-only;
+ *   - modes that really ask (`untrusted` policy), instead of plain read-only or a silent sandbox;
  *   - clean interruption (`turn/interrupt`) and streamed text.
  * One process per turn; the Codex thread is resumed on the next turn (`thread/resume`).
  */
@@ -22,10 +22,13 @@ type Json = Record<string, any>;
 /** Time given to Codex to close the turn after `turn/interrupt`. */
 const INTERRUPT_TIMEOUT_MS = 5000;
 
-/** Approval policy and sandbox per execution mode. */
+/**
+ * Approval policy and sandbox per execution mode. With `on-request` the model decides when to ask,
+ * so Auto-edit takes `untrusted` too and Yume accepts the edits itself (see `editsStayIn`).
+ */
 export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandbox: string }> = {
   "approval-required": { approvalPolicy: "untrusted", sandbox: "read-only" },
-  "auto-accept-edits": { approvalPolicy: "on-request", sandbox: "workspace-write" },
+  "auto-accept-edits": { approvalPolicy: "untrusted", sandbox: "workspace-write" },
   "full-access": { approvalPolicy: "never", sandbox: "danger-full-access" },
 };
 
@@ -72,6 +75,15 @@ const shortPath = (path: string, cwd: string) => {
   return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel.replaceAll("\\", "/") : path;
 };
 
+/** Whether a patch only touches files of the working folder. */
+export function editsStayIn(cwd: string, paths: string[]) {
+  const inside = (path: string) => {
+    const rel = relative(cwd, resolve(cwd, path));
+    return rel !== "" && rel.split(/[\\/]/)[0] !== ".." && !isAbsolute(rel);
+  };
+  return paths.length > 0 && paths.every(inside);
+}
+
 const short = (s: string, n = 72) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 const POSIX_SHELL = /^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/;
@@ -97,6 +109,8 @@ function minus(a: Json, b: Json): Json {
 /** Turns Codex `item/*` notifications into Yume events. No network state: testable on its own. */
 export class CodexItemMapper {
   private readonly tools = new Map<string, { title: string; done: boolean }>();
+  /** Files each patch writes, the new name of a moved file included. */
+  private readonly patches = new Map<string, string[]>();
   private readonly streamed = new Set<string>();
   private wroteText = false;
   /** Thread totals before this turn's first request, and the latest totals. */
@@ -135,6 +149,10 @@ export class CodexItemMapper {
 
   titleOf(itemId: string) {
     return this.tools.get(itemId)?.title;
+  }
+
+  filesOf(itemId: string) {
+    return this.patches.get(itemId) ?? [];
   }
 
   notification(method: string, p: Json) {
@@ -223,7 +241,8 @@ export class CodexItemMapper {
         return;
       }
       case "fileChange": {
-        const changes = Array.isArray(item.changes) ? (item.changes as { path: string; kind?: { type?: string }; diff?: string }[]) : [];
+        const changes = Array.isArray(item.changes) ? (item.changes as { path: string; kind?: { type?: string; move_path?: string | null }; diff?: string }[]) : [];
+        this.patches.set(id, changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])));
         const paths = changes.map((c) => shortPath(c.path, this.cwd));
         const diff = changes.map((c) => fileDiff(c.path, this.cwd, c.kind?.type, c.diff ?? "")).join("\n") || undefined;
         this.tool(id, "file_change", `Edit · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
@@ -394,6 +413,8 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
         return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }));
       }
       case "item/fileChange/requestApproval": {
+        // A reason means more than a plain edit: Codex wants to write past its sandbox.
+        if (ctx.mode === "auto-accept-edits" && !p.reason && !p.grantRoot && editsStayIn(ctx.cwd, mapper.filesOf(String(p.itemId)))) return decision("allow");
         const title = mapper.titleOf(String(p.itemId)) ?? "File changes";
         return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { itemId: p.itemId, reason: p.reason ?? undefined }));
       }

@@ -50,7 +50,7 @@ Mode mapping:
 | Yume mode | Claude Code | Codex (approval / sandbox) | ACP agents (`session/set_mode`) |
 | --- | --- | --- | --- |
 | Ask | `default` + approval tool | `untrusted` / `read-only` | `default`, `ask` or `normal`; each request becomes a card |
-| Auto-edit | `acceptEdits` | `on-request` / `workspace-write` | `accept-edits`, `acceptEdits`, `auto_edit`, ...; Yume accepts edits on its own |
+| Auto-edit | `acceptEdits` + approval tool | `untrusted` / `workspace-write`; Yume accepts edits inside the thread's folder on its own | `accept-edits`, `acceptEdits`, `auto_edit`, ...; Yume accepts edits on its own |
 | Full access | `--dangerously-skip-permissions` | `never` / `danger-full-access` | `yolo`, `bypassPermissions`, `auto`, ...; Yume accepts everything |
 
 The first mode the agent offers from the candidate list wins. The model is set with `session/set_model` or the `model` config option.

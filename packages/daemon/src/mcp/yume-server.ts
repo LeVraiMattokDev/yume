@@ -594,7 +594,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "list_approvals",
     {
-      description: "Pending approval requests (\"approval required\" mode), for one thread or for all.",
+      description: "Pending approval requests, for one thread or for all.",
       inputSchema: z.object({ threadId: z.string().optional() }),
     },
     async ({ threadId }) =>

@@ -34,10 +34,10 @@ async function playTurn(turnId, params) {
   const ran = cmdDecision === "auto" || cmdDecision === "accept";
   notify("item/completed", { ...base, item: { ...cmd, status: ran ? "completed" : "declined", aggregatedOutput: ran ? "notes.md\n" : null, exitCode: ran ? 0 : null } });
 
-  const change = { type: "fileChange", id: "patch-1", status: "inProgress", changes: [{ path: `${thread.cwd}/notes.md`, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-before\n+after\n" }] };
+  const change = { type: "fileChange", id: "patch-1", status: "inProgress", changes: [{ path: `${thread.cwd}/${text.includes("outside") ? "../" : ""}notes.md`, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-before\n+after\n" }] };
   notify("item/started", { ...base, item: change });
   let fileDecision = "auto";
-  if (thread.approvalPolicy !== "never") fileDecision = (await ask("item/fileChange/requestApproval", { ...base, itemId: "patch-1", reason: null })).decision;
+  if (thread.approvalPolicy !== "never") fileDecision = (await ask("item/fileChange/requestApproval", { ...base, itemId: "patch-1", reason: text.includes("unsandboxed") ? "retry without sandbox" : null })).decision;
   notify("item/completed", { ...base, item: { ...change, status: fileDecision === "decline" ? "declined" : "completed" } });
 
   const mcp = { type: "mcpToolCall", id: "mcp-1", server: "yume", tool: "list_projects", status: "inProgress", arguments: {}, result: null, error: null };
