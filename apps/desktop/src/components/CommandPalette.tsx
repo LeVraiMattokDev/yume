@@ -42,8 +42,8 @@ export function openPalette() {
   setOpen(true);
 }
 
-/** A modal panel (Settings, MCP, a confirmation) owns the keyboard: no palette behind it. */
-const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]'));
+/** A modal panel (Settings, MCP, a confirmation) owns the keyboard: no palette behind it. An approval card in a thread does not. */
+const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]:not([data-approval-pending])'));
 
 /** Titles and actions shown above the messages found, which stay in sight. */
 const TITLES = 8;
