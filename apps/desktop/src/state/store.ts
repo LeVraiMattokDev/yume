@@ -567,8 +567,11 @@ export async function selectThread(threadId: string) {
       }
     }
     if (state.panels.tools) void refreshGit(threadId);
-    const [messages, queue] = await Promise.all([c.call("threads.messages", { threadId }), c.call("threads.queue", { threadId })]);
-    set((s) => ({ messages: { ...s.messages, [threadId]: messages }, queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }));
+    // Each answer goes in as it comes: the events that follow it build on it.
+    await Promise.all([
+      c.call("threads.messages", { threadId }).then((messages) => set((s) => ({ messages: { ...s.messages, [threadId]: messages } }))),
+      c.call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }))),
+    ]);
   } catch (err) {
     // Shown in the thread view with Retry, instead of an empty thread.
     set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));

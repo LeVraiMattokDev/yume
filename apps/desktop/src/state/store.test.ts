@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonEvent, PendingApproval } from "@yume/protocol";
+import type { DaemonEvent, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
@@ -264,6 +264,25 @@ describe("Usage per model", () => {
     answers[0]!(report("7d", 1));
     await first;
     expect(store.getState().usageReport).toMatchObject({ period: "7d", turns: 2 });
+  });
+});
+
+describe("Opening a running thread", () => {
+  it("keeps what is streamed between two answers of the daemon", async () => {
+    const thread = { id: "thr_1", projectId: "prj_1", title: "Long reply", status: "running", archivedAt: null, updatedAt: 1 } as Thread;
+    const reply = { id: "msg_1", threadId: "thr_1", turnId: "trn_1", role: "assistant", state: "streaming", parts: [{ kind: "text", text: "Once" }], createdAt: 0, updatedAt: 0 };
+    let queue!: (q: unknown[]) => void;
+    daemon.answers["threads.messages"] = () => [reply];
+    daemon.answers["threads.queue"] = () => new Promise((r) => (queue = r));
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.emit!({ type: "thread.updated", thread });
+    const opened = store.selectThread("thr_1");
+    await vi.waitFor(() => expect(store.getState().messages.thr_1).toHaveLength(1));
+    daemon.emit!({ type: "message.delta", threadId: "thr_1", messageId: "msg_1", partIndex: 0, kind: "text", text: " upon" });
+    queue([]);
+    await opened;
+    expect(store.getState().messages.thr_1![0]!.parts).toEqual([{ kind: "text", text: "Once upon" }]);
   });
 });
 
