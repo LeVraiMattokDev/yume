@@ -6,6 +6,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { findRanges, stepMatch } from "../lib/find.ts";
 import { formatDuration, formatTokens, formatUsd } from "../lib/format.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
+import { useMessageJump } from "../lib/message-jump.ts";
 import { compactModel } from "../lib/models.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { displayPath } from "../lib/paths.ts";
@@ -88,6 +89,10 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
     if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
   }, []);
 
+  const unstick = useCallback(() => {
+    stick.current = false;
+  }, []);
+
   // Follow the reply while it grows. Only the user lets go: scrolling up (wheel, keys, scrollbar,
   // touch), clicking in the text or opening a block. Coming back to the bottom follows again.
   const lastRole = messages[messages.length - 1]?.role;
@@ -102,6 +107,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
   useEffect(() => {
     stick.current = true;
   }, [thread.id]);
+  useMessageJump(thread.id, content, unstick);
   // Content also grows on its own (code highlighting, images, a block unfolding), and the queue or a
   // notice takes room from the thread: stay at the bottom.
   useEffect(() => {
@@ -227,7 +233,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
       <Subagents thread={thread} />
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={() => (stick.current = false)} />}
+        {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={unstick} />}
         <div
           ref={scroller}
           onScroll={(e) => {

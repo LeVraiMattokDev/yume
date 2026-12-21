@@ -830,7 +830,7 @@ export const MessageView = memo(function MessageView({
   worktree?: boolean;
 }) {
   return (
-    <div inert={removed} data-find-skip={removed || undefined} className={removed ? "yume-removed" : entering ? "yume-enter" : undefined}>
+    <div data-message={message.id} inert={removed} data-find-skip={removed || undefined} className={removed ? "yume-removed" : entering ? "yume-enter" : undefined}>
       {message.role === "user" ? (
         <UserMessage message={message} rewind={rewindAfter === undefined ? undefined : { after: rewindAfter, worktree: Boolean(worktree) }} />
       ) : (

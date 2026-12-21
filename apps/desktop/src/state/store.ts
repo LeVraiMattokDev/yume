@@ -15,6 +15,7 @@ import {
   type McpToolInfo,
   type McpTransportConfig,
   type Message,
+  type MessageHit,
   type ModelOption,
   type Project,
   type ProviderInfo,
@@ -130,7 +131,11 @@ export interface AppState {
   drafts: Record<string, ComposerDraft | undefined>;
   /** Whether each project folder is a git repository (worktrees need one); unknown until checked. */
   projectGit: Record<string, boolean | undefined>;
+  /** Message to bring into view (picked in the search), until its thread has shown it. */
+  jump: MessageJump | null;
 }
+
+export type MessageJump = Pick<MessageHit, "threadId" | "messageId" | "match">;
 
 export type Tool = "files" | "browser" | "git";
 export const TOOLS: Tool[] = ["files", "browser", "git"];
@@ -177,6 +182,7 @@ const initial: AppState = {
   whatsNew: [],
   drafts: {},
   projectGit: {},
+  jump: null,
 };
 
 function readTheme(): Theme {
@@ -543,6 +549,16 @@ export async function selectThread(threadId: string) {
     // Shown in the thread view with Retry, instead of an empty thread.
     set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
   }
+}
+
+/** Opens a thread at one of its messages. */
+export async function openMessage({ threadId, messageId, match }: MessageJump) {
+  await selectThread(threadId);
+  if (state.activeThreadId === threadId) set({ jump: { threadId, messageId, match } });
+}
+
+export function endJump() {
+  set({ jump: null });
 }
 
 export function startNewThread(projectId?: string) {

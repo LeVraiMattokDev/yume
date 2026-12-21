@@ -122,6 +122,12 @@ export const IconMore = (p: P) => (
   </Icon>
 );
 
+export const IconMessage = (p: P) => (
+  <Icon {...p}>
+    <path d="M6.25 4.25h7.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-2.5 2.5H10.5l-3.5 2.75v-2.75h-.75a2.5 2.5 0 0 1-2.5-2.5v-4.5a2.5 2.5 0 0 1 2.5-2.5Z" />
+  </Icon>
+);
+
 export const IconSearch = (p: P) => (
   <Icon {...p}>
     <circle cx="9" cy="9" r="4.9" />

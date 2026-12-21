@@ -1,9 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
+import { SEARCH_MAX, type MessageHit } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
+import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { usePresence } from "../lib/presence.ts";
 import { THEMES } from "../lib/themes.ts";
@@ -13,6 +15,7 @@ import {
   NO_PROJECT,
   expandKey,
   openMcp,
+  openMessage,
   openScreen,
   selectThread,
   setTheme,
@@ -24,6 +27,7 @@ import {
 } from "../state/store.ts";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
 import { IconArchive, IconBranch, IconCamera, IconCompact, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { MessageHitRow } from "./MessageHitRow.tsx";
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -41,15 +45,20 @@ export function openPalette() {
 /** A modal panel (Settings, MCP, a confirmation) owns the keyboard: no palette behind it. */
 const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]'));
 
+/** Titles and actions shown above the messages found, which stay in sight. */
+const TITLES = 8;
+
 interface Item extends PaletteItem {
-  icon: ReactNode;
+  icon?: ReactNode;
   /** Shown on the right: project of a thread, shortcut of an action. */
   hint?: string;
   dim?: boolean;
+  /** Set on a message: how its row reads. */
+  hit?: MessageHit;
   run: () => void;
 }
 
-/** Search over threads, projects and actions, over the whole app. Mounted once (in the sidebar). */
+/** Search over threads, their messages, projects and actions, over the whole app. Mounted once (in the sidebar). */
 export function CommandPalette() {
   const isOpen = useSyncExternalStore(
     (l) => {
@@ -97,6 +106,7 @@ function Panel({ closing }: { closing: boolean }) {
     input.current?.focus();
   }, []);
 
+  const { hits, slow } = useMessageSearch(query);
   const items = useMemo<Item[]>(() => {
     const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.sidebar.chats : p.name]));
     const actions: Item[] = [
@@ -169,8 +179,14 @@ function Panel({ closing }: { closing: boolean }) {
       const latest = new Set(recent.slice(0, 6).map((x) => `t:${x.id}`));
       return [...threadItems.filter((x) => latest.has(x.id)), ...actions];
     }
-    return rankItems([...actions, ...threadItems, ...projectItems], query, 40);
-  }, [threads, projects, showArchived, query, t]);
+    const messages = hits.flatMap<Item>((hit) => {
+      const thread = threads.find((x) => x.id === hit.threadId);
+      if (!thread) return [];
+      return [{ id: `m:${hit.messageId}`, label: thread.title, hint: nameOf.get(thread.projectId), dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
+    });
+    const titles = rankItems([...actions, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
+    return [...titles, ...messages];
+  }, [threads, projects, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 
@@ -229,6 +245,7 @@ function Panel({ closing }: { closing: boolean }) {
                 e.preventDefault();
               }
             }}
+            maxLength={SEARCH_MAX}
             placeholder={t.palette.placeholder}
             aria-label={t.palette.label}
             role="combobox"
@@ -243,28 +260,48 @@ function Panel({ closing }: { closing: boolean }) {
           <kbd className="shrink-0 font-sans text-2xs text-ink-mute">Esc</kbd>
         </div>
         <ul ref={list} id={listId} role="listbox" aria-label={t.palette.label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
-          {items.length === 0 && <li className="px-3 py-6 text-center text-sm text-ink-mute">{t.palette.noResults}</li>}
+          {/* The messages found come a moment after the titles: "No results" waits for them. */}
+          {items.length === 0 && !slow && (
+            <li className="yume-enter px-3 py-6 text-center text-sm text-ink-mute [animation-delay:300ms] [animation-fill-mode:backwards]">{t.palette.noResults}</li>
+          )}
           {items.map((item, i) => (
-            <li
-              key={item.id}
-              id={optionId(i)}
-              data-index={i}
-              role="option"
-              aria-selected={i === current}
-              onMouseMove={() => i !== current && setActive(i)}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runItem(item)}
-              className={cx(
-                "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
-                i === current ? "bg-cloud-line text-ink" : "text-ink-soft",
-                item.dim && "opacity-60",
+            <Fragment key={item.id}>
+              {item.hit && !items[i - 1]?.hit && (
+                <li role="presentation" className="px-3 pt-2.5 pb-1 text-xs font-medium text-ink-mute">
+                  {t.palette.messages}
+                </li>
               )}
-            >
-              <span className="shrink-0 text-ink-mute">{item.icon}</span>
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
-            </li>
+              <li
+                id={optionId(i)}
+                data-index={i}
+                role="option"
+                aria-selected={i === current}
+                onMouseMove={() => i !== current && setActive(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => runItem(item)}
+                className={cx(
+                  "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
+                  i === current ? "bg-cloud-line text-ink" : "text-ink-soft",
+                  item.dim && !item.hit && "opacity-60",
+                )}
+              >
+                {item.hit ? (
+                  <MessageHitRow hit={item.hit} title={item.label} project={item.hint} archived={Boolean(item.dim)} />
+                ) : (
+                  <>
+                    <span className="shrink-0 text-ink-mute">{item.icon}</span>
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
+                  </>
+                )}
+              </li>
+            </Fragment>
           ))}
+          {slow && (
+            <li role="presentation" className="px-3 py-2.5 text-xs text-ink-mute">
+              {t.palette.searching}
+            </li>
+          )}
         </ul>
         <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute" aria-hidden>
           <span>

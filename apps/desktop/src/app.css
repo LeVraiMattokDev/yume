@@ -359,7 +359,8 @@ body {
 }
 
 /* Find in thread: every match tinted with glow, the current one in full */
-::highlight(yume-find) {
+::highlight(yume-find),
+::highlight(yume-jump) {
   background-color: color-mix(in srgb, var(--color-glow) 38%, transparent);
 }
 ::highlight(yume-find-current) {
@@ -543,6 +544,19 @@ body {
     animation: none !important;
     width: 100%;
     opacity: 0.4;
+  }
+}
+
+/* The message opened from the search: a wash around it that fades away (`SHOW_MS` of message-jump.ts) */
+[data-jump] {
+  border-radius: var(--radius-control);
+  animation: yume-jump 2.4s var(--ease-out);
+}
+@keyframes yume-jump {
+  0%,
+  60% {
+    background-color: color-mix(in srgb, var(--color-sky-ink) 12%, transparent);
+    box-shadow: 0 0 0 12px color-mix(in srgb, var(--color-sky-ink) 12%, transparent);
   }
 }
 

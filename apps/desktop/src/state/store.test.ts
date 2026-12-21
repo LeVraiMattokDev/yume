@@ -132,6 +132,22 @@ describe("Tools panel", () => {
   });
 });
 
+describe("Message opened from the search", () => {
+  it("jumps to the message, unless another thread was opened meanwhile", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const hit = { threadId: "thr_1", messageId: "msg_1", match: "Café" };
+    await store.openMessage(hit);
+    expect(store.getState()).toMatchObject({ activeThreadId: "thr_1", jump: hit });
+    store.endJump();
+
+    const slow = store.openMessage(hit);
+    await store.selectThread("thr_2");
+    await slow;
+    expect(store.getState()).toMatchObject({ activeThreadId: "thr_2", jump: null });
+  });
+});
+
 describe("Usage per model", () => {
   const report = (period: string, turns = 1) => ({ period, since: null, turns, costUsd: null, models: [], pricesAsOf: "2026-12-19" });
   /** usage.models answers when the test says so, in any order. */
