@@ -103,6 +103,8 @@ export class BakuBrowser {
   private left = "about:blank";
   /** Session being streamed to the viewers. */
   private casting: string | null = null;
+  /** Last picture of that session. */
+  private latest: string | null = null;
   private watched = false;
   /** Things that happened on their own (alert, download, new tab), told with the next answer. */
   private notices: string[] = [];
@@ -564,6 +566,8 @@ export class BakuBrowser {
 
   async watch(on: boolean) {
     this.watched = on;
+    // For whoever arrives after the others: a page that does not move sends nothing more.
+    if (on && this.latest) this.opts.hooks.frame(this.latest);
     await this.cast();
   }
 
@@ -573,6 +577,7 @@ export class BakuBrowser {
     if (wanted === this.casting) return;
     const previous = this.casting;
     this.casting = wanted;
+    this.latest = null;
     if (previous) await this.chrome.send("Page.stopScreencast", {}, previous).catch(() => {});
     // Another tab may have come to the front meanwhile.
     if (!wanted || this.casting !== wanted) return;
@@ -655,7 +660,7 @@ export class BakuBrowser {
       case "Page.screencastFrame":
         // The user points on this picture: in a real window, its size changes with it.
         if (this.opts.windowed) tab.view = { width: params.metadata.deviceWidth, height: params.metadata.deviceHeight };
-        if (sessionId === this.casting) this.opts.hooks.frame(params.data);
+        if (sessionId === this.casting) this.opts.hooks.frame((this.latest = params.data));
         // The next frame only comes once this one is acknowledged: this sets the pace.
         setTimeout(() => void this.chrome.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => {}), FRAME_MS);
         return;

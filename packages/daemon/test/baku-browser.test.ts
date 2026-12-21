@@ -212,6 +212,11 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
     await browser.watch(true);
     await expect.poll(() => frames.length, { timeout: 5000 }).toBeGreaterThan(0);
     expect(Buffer.from(frames[0]!, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+    // A second viewer sees the page too, even when nothing moves on it.
+    await new Promise((r) => setTimeout(r, 600));
+    const before = frames.length;
+    await browser.watch(true);
+    await expect.poll(() => frames.length, { timeout: 5000 }).toBeGreaterThan(before);
     await browser.watch(false);
   });
 
