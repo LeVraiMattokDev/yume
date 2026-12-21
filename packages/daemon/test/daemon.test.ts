@@ -30,6 +30,7 @@ let mcpUrl: string;
 let repo: string;
 let registry: ProviderRegistry;
 let database: ReturnType<typeof openDb>["db"];
+let sqlite: ReturnType<typeof openDb>["sqlite"];
 const TOKEN = "t".repeat(43);
 
 beforeAll(async () => {
@@ -37,7 +38,9 @@ beforeAll(async () => {
   // The models of whoever runs the tests stay out of them.
   process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
   const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
-  const { db } = openDb(config.dbPath);
+  const opened = openDb(config.dbPath);
+  const { db } = opened;
+  sqlite = opened.sqlite;
   database = db;
   store = new Store(db);
   const bus = new EventBus();
@@ -111,6 +114,7 @@ const slowStop: ProviderAdapter = {
 
 afterAll(() => {
   server?.close();
+  sqlite?.close();
   rmSync(dir, { recursive: true, force: true });
 });
 

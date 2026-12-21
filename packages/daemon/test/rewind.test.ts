@@ -37,6 +37,7 @@ function editor() {
 describe("rewind", () => {
   let dir: string;
   let repo: string;
+  let sqlite: ReturnType<typeof openDb>["sqlite"];
   let store: Store;
   let turns: TurnRunner;
   let threads: ThreadService;
@@ -48,12 +49,15 @@ describe("rewind", () => {
     dir = mkdtempSync(join(tmpdir(), "yume-rewind-"));
     repo = join(dir, "repo");
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    run(repo, "config", "core.autocrlf", "false");
     writeFileSync(join(repo, "README.md"), "original\n");
     writeFileSync(join(repo, ".gitignore"), "*.log\n");
     run(repo, "add", ".");
     run(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
 
-    store = new Store(openDb(join(dir, "db.sqlite")).db);
+    const opened = openDb(join(dir, "db.sqlite"));
+    sqlite = opened.sqlite;
+    store = new Store(opened.db);
     const registry = new ProviderRegistry();
     ed = editor();
     registry.register(ed.adapter);
@@ -74,7 +78,10 @@ describe("rewind", () => {
       parentThreadId: null,
     }).id;
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    sqlite.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   const send = async (text: string) => {
     turns.send(threadId, text);

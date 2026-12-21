@@ -13,6 +13,7 @@ function makeRepo(dir: string) {
   run(dir, "config", "user.email", "test@example.com");
   run(dir, "config", "user.name", "Test");
   run(dir, "config", "commit.gpgsign", "false");
+  run(dir, "config", "core.autocrlf", "false");
   writeFileSync(join(dir, "a.txt"), "one\n");
   writeFileSync(join(dir, "b.txt"), "two\n");
   mkdirSync(join(dir, "sub"));
@@ -45,7 +46,8 @@ describe("git actions", () => {
     expect((await gitStatus(repo)).files).toEqual([]);
   });
 
-  it("takes glob characters literally", async () => {
+  // Windows has no "*" in file names.
+  it.skipIf(process.platform === "win32")("takes glob characters literally", async () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");
     writeFileSync(join(repo, "*.txt"), "star\n");
     await gitDiscard(repo, "*.txt");
@@ -62,7 +64,7 @@ describe("git actions", () => {
     await expect(gitDiscard(sub, "a.txt")).rejects.toThrow(/outside/);
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("changed\n");
     // Nor through a link that leaves the folder.
-    symlinkSync(repo, join(sub, "up"));
+    symlinkSync(repo, join(sub, "up"), "junction");
     await expect(gitDiscard(sub, "sub/up/a.txt")).rejects.toThrow(/outside/);
   });
 

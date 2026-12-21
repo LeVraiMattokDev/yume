@@ -136,6 +136,7 @@ function recorder(id: string, label: string, opts: { failResume?: boolean } = {}
 
 describe("context handoff between agents", () => {
   let dir: string;
+  let sqlite: ReturnType<typeof openDb>["sqlite"];
   let store: Store;
   let turns: TurnRunner;
   let share = true;
@@ -145,7 +146,9 @@ describe("context handoff between agents", () => {
 
   const setup = (betaOpts: { failResume?: boolean } = {}) => {
     dir = mkdtempSync(join(tmpdir(), "yume-handoff-"));
-    store = new Store(openDb(join(dir, "db.sqlite")).db);
+    const opened = openDb(join(dir, "db.sqlite"));
+    sqlite = opened.sqlite;
+    store = new Store(opened.db);
     const registry = new ProviderRegistry();
     alpha = recorder("alpha", "Alpha");
     beta = recorder("beta", "Beta", betaOpts);
@@ -182,7 +185,10 @@ describe("context handoff between agents", () => {
   beforeEach(() => {
     share = true;
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    sqlite.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   it("gives the new agent the conversation, and the old one only what it missed when it comes back", async () => {
     setup();
@@ -263,9 +269,11 @@ describe("migration to one session per agent", () => {
       PRAGMA user_version = 5;
     `);
     sqlite.close();
-    const store = new Store(openDb(path).db);
+    const migrated = openDb(path);
+    const store = new Store(migrated.db);
     expect(store.getThread("t")!.sessions).toEqual({ codex: { sessionId: "sid-1", seenMessageId: "m2" } });
     expect(store.getThread("u")!.sessions).toBeNull();
+    migrated.sqlite.close();
     rmSync(dir, { recursive: true, force: true });
   });
 });
