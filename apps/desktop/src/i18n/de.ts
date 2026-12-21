@@ -378,7 +378,7 @@ export const de: Messages = {
     offline: "Yume-Dienst offline",
     daemonUrl: "Adresse",
     connect: "Verbinden",
-    thisComputer: "Dieser Computer",
+    thisComputer: "Dieser Rechner",
     otherComputer: "Anderer Computer",
     title: "Mit anderem Computer verbinden",
     launchFailed: "Yume konnte seinen Hintergrunddienst nicht starten",

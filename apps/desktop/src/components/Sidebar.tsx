@@ -218,8 +218,7 @@ export function Sidebar() {
           ink on paper, so it reads on white clouds as well as on the deep sky, in every theme. */}
       <footer className="flex items-center gap-2 px-3 pt-2 pb-3">
         <DaemonStatus />
-        <span className="ml-auto" />
-        <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
           <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
             <IconGauge width={18} height={18} />
           </FooterButton>
