@@ -166,7 +166,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         {status?.isRepo ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink-soft">
             <IconBranch width={14} height={14} className="shrink-0 text-ink-mute" />
-            <span className="truncate font-mono">{status.branch ?? t.git.detached}</span>
+            <span className="truncate font-mono" title={status.branch ?? undefined}>{status.branch ?? t.git.detached}</span>
             {(status.ahead > 0 || status.behind > 0) && (
               <span className="shrink-0 text-ink-mute">
                 {status.ahead > 0 && `↑${status.ahead}`} {status.behind > 0 && `↓${status.behind}`}

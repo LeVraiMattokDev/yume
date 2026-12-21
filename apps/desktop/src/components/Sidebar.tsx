@@ -562,7 +562,7 @@ function ThreadRow({
         {child && <SubagentDot thread={thread} />}
         {thread.worktree && <IconBranch width={14} height={14} className="shrink-0 opacity-75" aria-label={t.common.worktree} />}
         <span className="flex min-w-0 flex-1 flex-col items-start">
-          <span className="w-full truncate">{thread.title}</span>
+          <span className="w-full truncate" title={thread.title}>{thread.title}</span>
           {waiting && <span className="mt-0.5 rounded-full bg-glow px-1.5 py-px text-2xs font-medium text-night-deep">{t.sidebar.needsApproval}</span>}
         </span>
         {subagents.length > 0 && (

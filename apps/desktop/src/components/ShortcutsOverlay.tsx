@@ -24,7 +24,7 @@ export function ShortcutList() {
           <dl className="space-y-1">
             {items.map((s) => (
               <div key={s.id} className="flex items-center gap-3 text-sm">
-                <dt className="min-w-0 flex-1 truncate text-ink">{t.shortcuts.items[s.id]}</dt>
+                <dt className="min-w-0 flex-1 text-ink">{t.shortcuts.items[s.id]}</dt>
                 <dd className="flex shrink-0 gap-1">
                   {s.keys.map((k) => (
                     <kbd key={k} className="rounded-icon bg-cloud-line px-1.5 py-0.5 font-sans text-xs text-ink-soft">
