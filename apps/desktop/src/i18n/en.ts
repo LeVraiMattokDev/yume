@@ -673,6 +673,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.4.3": {
+        added: ["A ring in the composer shows how full the agent's context is", "Claude Code and Codex compact their context in the background, between two replies", "Pin your favorite models at the top of the picker", "New Claude models appear without updating Yume", "Usage shows if you are ahead of or behind your quota"],
+        fixed: ["Tokens and cost of resumed Claude threads are no longer counted several times", "Badges and buttons are readable in the Dusk theme"],
+      },
       "0.4.2": {
         added: ["The model picker keeps one fixed size, long lists scroll inside it"],
         fixed: [],
