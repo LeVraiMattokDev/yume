@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { compareUrl, createWorktree, gitCommit, gitDiscard, gitDiscardAll, gitMerge, gitStatus } from "../src/git.ts";
+import { compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -83,6 +83,15 @@ describe("git actions", () => {
     expect(run(repo, "show", "--name-only", "--format=%s", "HEAD").split("\n")).toEqual(["only b", "", "b.txt"]);
     await expect(gitCommit(repo, "  ")).rejects.toThrow(/message/);
     await expect(gitCommit(repo, "x", ["sub/c.txt"])).rejects.toThrow(/Nothing to commit/);
+  });
+
+  it("commits more files than a command line can hold", async () => {
+    const folder = "a-folder-with-a-rather-long-name-like-generated-code-often-has";
+    mkdirSync(join(repo, folder));
+    for (let i = 0; i < 600; i++) writeFileSync(join(repo, folder, `file-${i}.txt`), "x\n");
+    const { files } = await gitStatus(repo);
+    expect((await gitCommit(repo, "many files", files.map((f) => f.path))).files).toBe(600);
+    expect((await gitStatus(repo)).files).toEqual([]);
   });
 
   it("merges a worktree into its base, refuses when dirty, aborts on conflict", async () => {

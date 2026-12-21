@@ -14,14 +14,17 @@ interface GitResult {
 }
 
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
-export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string> } = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
       cwd,
       env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...opts.env }),
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
+    // git may end before it reads everything: its exit code tells.
+    child.stdin.on("error", () => {});
+    child.stdin.end(opts.input ?? "");
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20_000);
@@ -311,8 +314,11 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
   const specs = [...new Set(picked.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))];
-  await git(top, [LITERAL, "add", "--all", "--", ...specs]);
-  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, "--", ...specs], { allowFail: true });
+  // Read from stdin: a command line cannot hold hundreds of paths on Windows.
+  const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+  const input = specs.join("\0");
+  await git(top, [LITERAL, "add", "--all", ...listed], { input });
+  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...listed], { allowFail: true, input });
   if (r.code !== 0) {
     const err = r.stderr.trim() || r.stdout.trim();
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");
