@@ -821,6 +821,24 @@ describe("a failed turn", () => {
     expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: null });
     c.ws.close();
   }, 20_000);
+
+  it("keeps a queued message that cannot go out", async () => {
+    const c = connect();
+    await c.ready;
+    const folder = mkdtempSync(join(dir, "gone-"));
+    const project = await c.call<{ id: string }>("projects.create", { name: "Gone", path: folder });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "full-access" });
+    await c.call("threads.send", { threadId: thread.id, text: "First" });
+    const { queueId } = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Second", delivery: "queue" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    rmSync(folder, { recursive: true });
+    await waitFor(() => c.events.some((e) => e.type === "turn.completed"), 10_000);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId })).rejects.toThrow(/Working folder not found/);
+    mkdirSync(folder);
+    await c.call("threads.promote", { threadId: thread.id, queueId });
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    c.ws.close();
+  }, 20_000);
 });
 
 describe("runProcess", () => {

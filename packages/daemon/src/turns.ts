@@ -293,20 +293,25 @@ export class TurnRunner {
     this.publishQueue(threadId);
   }
 
-  /** Sends the next queued message if the thread is idle. */
+  /** Sends the next queued message if the thread is idle. One that cannot go out stays in the queue. */
   private drain(threadId: string) {
     this.draining.delete(threadId);
     if (this.running.has(threadId)) return;
-    const queue = this.queues.get(threadId);
-    const next = queue?.shift();
-    if (!queue || !next) return;
-    if (!queue.length) this.queues.delete(threadId);
-    this.publishQueue(threadId);
-    try {
-      this.send(threadId, next.text, next.inputs, next.origin);
-    } catch (err) {
-      console.error("[turns] send from queue", err);
-    }
+    const next = this.queues.get(threadId)?.[0];
+    if (!next) return;
+    this.send(threadId, next.text, next.inputs, next.origin);
+    this.dequeue(threadId, next.id);
+  }
+
+  private drainSoon(threadId: string) {
+    this.draining.add(threadId);
+    setImmediate(() => {
+      try {
+        this.drain(threadId);
+      } catch (err) {
+        console.error("[turns] send from queue", err);
+      }
+    });
   }
 
   private publishQueue(threadId: string) {
@@ -583,10 +588,8 @@ export class TurnRunner {
         rmSync(scratchDir, { recursive: true, force: true });
         this.bus.publish({ type: "git.changed", threadId });
         finishTurn();
-        if (drainAfter && this.queues.get(threadId)?.length) {
-          this.draining.add(threadId);
-          setImmediate(() => this.drain(threadId));
-        } else if (completed) setImmediate(() => this.compactIfFull(threadId));
+        if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
+        else if (completed) setImmediate(() => this.compactIfFull(threadId));
       })
       // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
@@ -672,10 +675,7 @@ export class TurnRunner {
       rmSync(scratchDir, { recursive: true, force: true });
       this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
       finishTurn();
-      if (this.queues.get(threadId)?.length) {
-        this.draining.add(threadId);
-        setImmediate(() => this.drain(threadId));
-      }
+      if (this.queues.get(threadId)?.length) this.drainSoon(threadId);
     }
   }
 
