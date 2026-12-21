@@ -4,7 +4,7 @@ import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { truncate } from "./cli-provider.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
-import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext } from "./types.ts";
+import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext, type YumeMcpAccess } from "./types.ts";
 
 /*
  * Codex via `codex app-server`: JSON-RPC 2.0 over stdio, like ACP but with Codex's vocabulary
@@ -29,8 +29,29 @@ export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandb
   "full-access": { approvalPolicy: "never", sandbox: "danger-full-access" },
 };
 
+/** Above the longest wait of Yume's tools (an hour); Codex gives up on a call after a minute by default. */
+const YUME_TOOL_TIMEOUT_S = 3700;
+
+/** Yume's own server. A Baku's tools ask the user themselves when it matters: no second question from Codex. */
+export function codexYumeServer(yume: YumeMcpAccess, confined: boolean | undefined): Json {
+  return { url: yume.url, http_headers: yume.headers, tool_timeout_sec: YUME_TOOL_TIMEOUT_S, ...(confined ? { default_tools_approval_mode: "approve" } : {}) };
+}
+
+/**
+ * What a Baku's agent goes without: a terminal, the desktop, and the accounts connected to ChatGPT
+ * (`apps`: mail, files). A page could talk it into using them.
+ */
+export const CODEX_CONFINED = Object.fromEntries(["shell_tool", "apps", "plugins", "browser_use", "computer_use"].map((f) => [`features.${f}`, false]));
+
+/** Turns off the MCP servers of the user's own Codex settings: mail, files or the desktop are not for a Baku. */
+async function ownServersOff(conn: AcpConnection, cwd: string): Promise<Record<string, Json>> {
+  const { config } = await conn.request<Json>("config/read", { cwd });
+  const names = Object.keys(config?.mcp_servers ?? {}).filter((name) => name !== "yume");
+  return Object.fromEntries(names.map((name) => [`mcp_servers.${name}`, { enabled: false }]));
+}
+
 /** MCP servers (Yume included) in the Codex thread configuration: `mcp_servers.<name>`. */
-export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">): Record<string, Json> {
+export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp" | "confined">): Record<string, Json> {
   const config: Record<string, Json> = {};
   const clean = (v: Json) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
   for (const s of ctx.mcpServers) {
@@ -40,7 +61,7 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">)
         ? clean({ command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env })
         : clean({ url: s.transport.url, http_headers: s.transport.headers });
   }
-  if (ctx.yumeMcp) config["mcp_servers.yume"] = { url: ctx.yumeMcp.url, http_headers: ctx.yumeMcp.headers };
+  if (ctx.yumeMcp) config["mcp_servers.yume"] = codexYumeServer(ctx.yumeMcp, ctx.confined);
   return config;
 }
 
@@ -404,14 +425,6 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
 
   const policy = CODEX_POLICY[ctx.mode];
   const sandbox = opts.sandbox ?? policy.sandbox;
-  const threadParams = {
-    cwd: ctx.cwd,
-    approvalPolicy: policy.approvalPolicy,
-    sandbox,
-    config: codexMcpConfig(ctx),
-    ...(ctx.model ? { model: ctx.model } : {}),
-  };
-
   try {
     await conn.request("initialize", {
       clientInfo: { name: "yume", title: "Yume", version: opts.clientVersion },
@@ -419,6 +432,13 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     });
     conn.notify("initialized", {});
 
+    const threadParams = {
+      cwd: ctx.cwd,
+      approvalPolicy: policy.approvalPolicy,
+      sandbox,
+      config: { ...codexMcpConfig(ctx), ...(ctx.confined ? { ...CODEX_CONFINED, ...(await ownServersOff(conn, ctx.cwd)) } : {}) },
+      ...(ctx.model ? { model: ctx.model } : {}),
+    };
     let thread: Json | null = null;
     if (ctx.sessionId) {
       try {

@@ -51,7 +51,7 @@ describe("Codex app-server: mapping notifications", () => {
       }),
     ).toEqual({
       "mcp_servers.personal_notes": { command: "node", args: ["s.js"] },
-      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" } },
+      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700 },
     });
   });
 });

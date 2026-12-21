@@ -76,6 +76,8 @@ export interface ApprovalRequest {
   toolName: string;
   title: string;
   input?: unknown;
+  /** Counts as a refusal when nobody answers for this long; absent: waits as long as the turn. */
+  expiresInMs?: number;
 }
 
 export type ApprovalDecision = "allow" | "deny";
@@ -98,6 +100,13 @@ export interface TurnContext {
    * `fresh`: the agent starts a new session (none to resume, or resume failed). Absent in tests.
    */
   context?: (fresh: boolean) => SharedContext | null;
+  /** Baku: what its agent must be told about itself before this prompt, if it does not know it yet. */
+  brief?: (fresh: boolean) => string | null;
+  /**
+   * Baku: it reads pages anybody can write, so its agent only gets Yume's tools, the web and its own
+   * folder. No other MCP server, and no terminal when the agent can go without.
+   */
+  confined?: boolean;
   /** MCP servers enabled in Yume, injected into the CLI when possible. */
   mcpServers: McpServerConfig[];
   attachments: StoredAttachment[];
@@ -152,11 +161,12 @@ export interface SharedContext {
  */
 export function withContext(ctx: TurnContext, fresh: boolean, argv: boolean): string {
   if (ctx.prompt.trimStart().startsWith("/")) return ctx.prompt;
+  const prompt = `${ctx.brief?.(fresh) ?? ""}${ctx.prompt}`;
   const shared = ctx.context?.(fresh);
-  if (!shared) return ctx.prompt;
+  if (!shared) return prompt;
   ctx.emit({ type: "context", part: shared.part });
-  if (!shared.text) return ctx.prompt;
-  return `${argv ? shared.tail : shared.text}${ctx.prompt}`;
+  if (!shared.text) return prompt;
+  return `${argv ? shared.tail : shared.text}${prompt}`;
 }
 
 /** Prompt text extended with the attachments the CLI cannot receive natively. */
