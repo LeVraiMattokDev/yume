@@ -132,6 +132,7 @@ export function Composer({
   const providers = useApp((s) => s.providers);
   const connection = useApp((s) => s.connection);
   const connected = connection.state === "open";
+  const noAgent = connected && noAgentReady(providers);
   const key = useApp(draftKeyOf);
   const threadId = useApp((s) => s.activeThreadId);
   const text = useApp((s) => s.drafts[key]?.text ?? "");
@@ -185,17 +186,37 @@ export function Composer({
     focusField();
   };
 
-  useLayoutEffect(() => {
+  const fitHeight = () => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+  };
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    fitHeight();
     if (nextCaret.current !== null) {
       el.setSelectionRange(nextCaret.current, nextCaret.current);
       setCaret(nextCaret.current);
       nextCaret.current = null;
     }
   }, [text]);
+
+  // The lines wrap again when the tools panel opens or the window is resized.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [noAgent]);
 
   // Another thread: its own draft, no stale error or history step, and the caret comes along
   // (selecting a thread, the first send), unless the user is typing somewhere else.
@@ -471,7 +492,7 @@ export function Composer({
     },
   };
 
-  if (connected && noAgentReady(providers)) return <NoAgent providers={providers} />;
+  if (noAgent) return <NoAgent providers={providers} />;
 
   const canSend = (text.trim().length > 0 || files.length > 0) && connected && !sending;
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
