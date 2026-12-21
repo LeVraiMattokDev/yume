@@ -243,6 +243,7 @@ export const fr: Messages = {
       Accept: "Acceptation",
       Tool: "Outil",
     },
+    endings: { "Interrupted.": "Interrompu.", "Steered to a new message.": "Réorienté vers un nouveau message." },
     noReply: "Pas de réponse",
     allowThread: "Autoriser pour ce fil",
     allowThreadHint: "Autoriser cet outil sans redemander dans ce fil",

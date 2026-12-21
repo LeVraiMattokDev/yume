@@ -244,6 +244,7 @@ export const de: Messages = {
       Accept: "Zustimmen",
       Tool: "Tool",
     },
+    endings: { "Interrupted.": "Unterbrochen.", "Steered to a new message.": "Auf eine neue Nachricht umgelenkt." },
     noReply: "Keine Antwort",
     allowThread: "Für diesen Thread erlauben",
     allowThreadHint: "Dieses Werkzeug in diesem Thread ohne erneute Nachfrage erlauben",

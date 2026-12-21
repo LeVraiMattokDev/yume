@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart, type ToolCategory } from "@yume/protocol";
-import { useT } from "../i18n/index.ts";
+import { useT, type Messages } from "../i18n/index.ts";
 import { askOf, toolTitle } from "../lib/baku.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { formatTokens } from "../lib/format.ts";
@@ -51,6 +51,11 @@ function messageText(message: Message, separator: string) {
   return message.parts
     .flatMap((p) => (p.kind === "text" && p.text.trim() ? [p.text.trim()] : []))
     .join(separator);
+}
+
+/** The daemon ends a stopped reply with "_Interrupted._": the same line in the reader's language. */
+function withLocalEnding(text: string, t: Messages) {
+  return text.replace(/_([^_]+)_$/, (line, ending: string) => (t.message.endings[ending] ? `_${t.message.endings[ending]}_` : line));
 }
 
 /** Small icon button that copies a text and shows a check for a moment. */
@@ -751,7 +756,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
   const lastTextIndex = message.parts.map((p) => p.kind).lastIndexOf("text");
   const lastIsText = lastTextIndex === message.parts.length - 1;
   const waiting = message.parts.some((p) => p.kind === "approval" && p.status === "pending");
-  const reply = streaming ? "" : messageText(message, "\n\n");
+  const reply = streaming ? "" : withLocalEnding(messageText(message, "\n\n"), t);
   const groups = groupParts(message.parts);
   const lastGroup = groups[groups.length - 1];
   // The live work line already says the agent is busy.
@@ -765,7 +770,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
         switch (part.kind) {
           case "text":
             if (part.text.trim() === NOTHING_NEW) return <QuietLine key={i} />;
-            return <Markdown key={i} text={part.text} caret={streaming && i === lastTextIndex && lastIsText} />;
+            return <Markdown key={i} text={withLocalEnding(part.text, t)} caret={streaming && i === lastTextIndex && lastIsText} />;
           case "approval": {
             const ask = part.toolName.startsWith("baku:") ? askOf(part) : null;
             const props = { part, threadId: message.threadId, entering: i >= initialParts };

@@ -205,6 +205,8 @@ export const en = {
     working: (provider: string) => `${provider} is working`,
     /** Names the daemon gives to tool calls ("Read", "Run"...); a missing one shows as is. */
     verbs: {} as Record<string, string>,
+    /** Last line the daemon gives to a reply that was stopped. */
+    endings: {} as Record<string, string>,
     noReply: "No reply",
     allowThread: "Allow for this thread",
     allowThreadHint: "Allow this tool without asking again in this thread",

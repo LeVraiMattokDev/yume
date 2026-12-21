@@ -244,6 +244,7 @@ export const es: Messages = {
       Accept: "Aceptación",
       Tool: "Herramienta",
     },
+    endings: { "Interrupted.": "Interrumpido.", "Steered to a new message.": "Redirigido a un mensaje nuevo." },
     noReply: "Sin respuesta",
     allowThread: "Permitir en este hilo",
     allowThreadHint: "Permitir esta herramienta sin volver a preguntar en este hilo",
