@@ -113,6 +113,45 @@ export const MIGRATIONS: string[] = [
     ))
     WHERE provider_session_id IS NOT NULL;
   `,
+  // v7: Bakus. Deleting a Baku's thread takes the Baku with it, then its notes and routines.
+  `
+  ALTER TABLE threads ADD COLUMN baku_id TEXT;
+  CREATE TABLE bakus (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    look TEXT NOT NULL,
+    job TEXT NOT NULL,
+    trust TEXT NOT NULL,
+    windowed INTEGER NOT NULL DEFAULT 0,
+    last_url TEXT,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX bakus_thread_idx ON bakus(thread_id);
+  CREATE TABLE baku_notes (
+    id TEXT PRIMARY KEY,
+    baku_id TEXT NOT NULL REFERENCES bakus(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX baku_notes_idx ON baku_notes(baku_id, created_at);
+  CREATE TABLE baku_routines (
+    id TEXT PRIMARY KEY,
+    baku_id TEXT NOT NULL REFERENCES bakus(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    trigger TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_at INTEGER,
+    last_at INTEGER,
+    last_outcome TEXT,
+    seen TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX baku_routines_idx ON baku_routines(baku_id, created_at);
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

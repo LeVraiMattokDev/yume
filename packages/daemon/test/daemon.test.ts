@@ -8,6 +8,8 @@ import WebSocket from "ws";
 import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { BakuService } from "../src/baku/service.ts";
+import { BakuStore } from "../src/baku/store.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { McpManager } from "../src/mcp/manager.ts";
@@ -66,6 +68,7 @@ beforeAll(async () => {
   const terminals = new TerminalManager(bus);
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
   const mcp = new McpManager(store, bus, "test");
+  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, terminals, bus, dataDir: dir, remote: false });
   const info = {
     name: "yume-daemon" as const,
     version: "test",
@@ -78,7 +81,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
+  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage, bakus });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;

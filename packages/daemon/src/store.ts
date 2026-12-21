@@ -93,6 +93,7 @@ export class Store {
     cwd: string;
     worktree: ThreadWorktree | null;
     parentThreadId: string | null;
+    bakuId?: string;
   }): Thread {
     const now = Date.now();
     const thread: Thread = {
@@ -107,6 +108,7 @@ export class Store {
       cwd: input.cwd,
       worktree: input.worktree,
       parentThreadId: input.parentThreadId,
+      bakuId: input.bakuId ?? null,
       archivedAt: null,
       providerSessionId: null,
       sessions: null,

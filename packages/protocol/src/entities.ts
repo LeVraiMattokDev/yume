@@ -55,6 +55,8 @@ export interface Thread {
   worktree: ThreadWorktree | null;
   /** Parent thread (subagent launched from another thread). */
   parentThreadId: Id | null;
+  /** Conversation of a Baku: shown in its own place, never among the project's threads. */
+  bakuId: Id | null;
   /** Settled thread: hidden from the list by default, still viewable. */
   archivedAt: number | null;
   /** CLI-side session id (Claude Code session, Codex thread...) used to resume the conversation. */
@@ -77,6 +79,8 @@ export interface AgentSession {
   context?: ContextUsage;
   /** Running totals of the whole session, from agents that report those instead of each turn (Claude Code). */
   totals?: SessionTotals;
+  /** Fingerprint of the Baku brief this session was given last; absent once a compaction dropped it. */
+  brief?: string;
 }
 
 /** How full an agent's context window is, as it last reported. */
@@ -105,6 +109,8 @@ export type ToolCategory = "command" | "read" | "edit" | "search" | "web" | "mcp
 
 export type MessagePart =
   | { kind: "text"; text: string }
+  /** A message to a Baku that the user did not type: one of its routines, or another Baku. */
+  | { kind: "origin"; by: "routine" | "baku"; name: string }
   | { kind: "reasoning"; text: string }
   | {
       kind: "tool";
@@ -321,6 +327,8 @@ export interface Settings {
   autoCompact: boolean;
   /** Models pinned under Favorites in the picker, in order. */
   favoriteModels: FavoriteModel[];
+  /** Beta: bots with their own browser. Off: hidden, and their routines wait. */
+  bakus: boolean;
 }
 
 export interface FavoriteModel {

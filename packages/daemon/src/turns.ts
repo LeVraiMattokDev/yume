@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import type {
   SendResult,
   Thread,
   ThreadUsage,
+  ToolCategory,
   TurnUsage,
 } from "@yume/protocol";
 import { estimateCost } from "./pricing.ts";
@@ -64,6 +66,16 @@ export interface TurnRunnerOptions {
   autoCompact?: () => boolean;
 }
 
+/** What a Baku adds to the turns of its thread; set once the service exists. */
+export interface BakuHooks {
+  /** What its agent must know about itself. */
+  brief: (thread: Thread) => string | null;
+  describeTool: (thread: Thread, name: string, args: Record<string, unknown>) => { title: string; category: ToolCategory } | null;
+}
+
+/** Who a message comes from, when the user did not write it. */
+export type MessageOrigin = Pick<Extract<MessagePart, { kind: "origin" }>, "by" | "name">;
+
 interface ActiveTurn {
   turnId: string;
   ctrl: AbortController;
@@ -80,6 +92,7 @@ interface ActiveTurn {
 
 interface QueueEntry extends QueuedMessage {
   inputs: AttachmentInput[];
+  origin?: MessageOrigin;
 }
 
 /**
@@ -110,6 +123,7 @@ export class TurnRunner {
   private readonly draining = new Set<string>();
   /** Threads where a background compaction did not help: only the user asks again. */
   private readonly keepAsIs = new Set<string>();
+  baku: BakuHooks | null = null;
   /** No new turn on a project being removed; the thread service shares it for creations and removals. */
   readonly gate = new ProjectGate();
 
@@ -167,10 +181,12 @@ export class TurnRunner {
     this.store.saveMessage(assembler.message);
     this.store.appendEvent(threadId, turn.turnId, "approval.requested", { requestId, ...req });
     turn.approvals.set(requestId, { threadId, turnId: turn.turnId, requestId, toolName: req.toolName, title, input: req.input, createdAt: Date.now() });
+    let timer: NodeJS.Timeout | undefined;
     return new Promise<ApprovalDecision>((resolve) => {
       const settle = (decision: ApprovalDecision, status: "allowed" | "denied" | "expired") => {
         if (!turn.pending.delete(requestId)) return;
         turn.approvals.delete(requestId);
+        clearTimeout(timer);
         turn.ctrl.signal.removeEventListener("abort", onAbort);
         assembler.setApprovalStatus(requestId, status);
         this.store.saveMessage(assembler.message);
@@ -180,6 +196,7 @@ export class TurnRunner {
       const onAbort = () => settle("deny", "expired");
       turn.pending.set(requestId, (d) => settle(d, d === "allow" ? "allowed" : "denied"));
       turn.ctrl.signal.addEventListener("abort", onAbort, { once: true });
+      if (req.expiresInMs) timer = setTimeout(onAbort, req.expiresInMs);
     });
   }
 
@@ -194,12 +211,12 @@ export class TurnRunner {
    * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
    * During a compaction, "now" waits too: the thread looks idle to whoever sends.
    */
-  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now"): SendResult {
+  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", origin?: MessageOrigin): SendResult {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
-    if (!turn) return { status: "started", ...this.send(threadId, text, attachments) };
+    if (!turn) return { status: "started", ...this.send(threadId, text, attachments, origin) };
     if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
@@ -210,6 +227,7 @@ export class TurnRunner {
       attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) })),
       createdAt: Date.now(),
       inputs: attachments,
+      origin,
     };
     const queue = this.queues.get(threadId) ?? [];
     if (delivery === "steer") queue.unshift(entry);
@@ -224,7 +242,7 @@ export class TurnRunner {
   }
 
   queue(threadId: string): QueuedMessage[] {
-    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, ...m }) => m);
+    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, ...m }) => m);
   }
 
   dequeue(threadId: string, queueId: string): boolean {
@@ -272,7 +290,7 @@ export class TurnRunner {
     if (!queue.length) this.queues.delete(threadId);
     this.publishQueue(threadId);
     try {
-      this.send(threadId, next.text, next.inputs);
+      this.send(threadId, next.text, next.inputs, next.origin);
     } catch (err) {
       console.error("[turns] send from queue", err);
     }
@@ -335,7 +353,7 @@ export class TurnRunner {
     return total;
   }
 
-  send(threadId: string, text: string, attachments: AttachmentInput[] = []): { turnId: string; messageId: string } {
+  send(threadId: string, text: string, attachments: AttachmentInput[] = [], origin?: MessageOrigin): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
@@ -352,6 +370,7 @@ export class TurnRunner {
     const turnId = newId("turn");
     const stored = this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
+      ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
       ...(text.trim() ? [{ kind: "text" as const, text }] : []),
       ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
     ];
@@ -430,7 +449,7 @@ export class TurnRunner {
           return;
         case "tool.start":
           // Paths shown relative to the thread's folder.
-          e = { ...e, title: relativeTitle(e.title, cwd) };
+          e = { ...e, title: relativeTitle(e.title, cwd), ...(thread.bakuId ? this.describeBakuTool(thread, e) : {}) };
           toolCategories.set(e.toolId, e.category);
           this.store.appendEvent(threadId, turnId, e.type, e);
           break;
@@ -443,6 +462,7 @@ export class TurnRunner {
           break;
         case "compaction":
           e = this.recordCompaction(threadId, thread.providerId, e);
+          if (e.status === "done") briefed = null;
           break;
       }
       assembler.apply(e);
@@ -464,8 +484,19 @@ export class TurnRunner {
       }
     };
 
+    // The brief of a Baku: for a new session, one that has an older version of it, or one that was compacted since.
+    let briefed: string | null = null;
+    const brief = (fresh: boolean): string | null => {
+      const wanted = this.baku?.brief(thread) ?? null;
+      const mark = wanted && createHash("sha256").update(wanted).digest("base64url").slice(0, 16);
+      if (!mark || (!fresh && thread.sessions?.[thread.providerId]?.brief === mark)) return null;
+      briefed = mark;
+      return wanted;
+    };
+
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
-    const mcpServers = this.store.listMcpServers().filter((s) => s.enabled);
+    const confined = thread.bakuId !== null;
+    const mcpServers = confined ? [] : this.store.listMcpServers().filter((s) => s.enabled);
     const started = Date.now();
     void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
       .then(([, efforts]) =>
@@ -473,12 +504,14 @@ export class TurnRunner {
           threadId,
           turnId,
           cwd,
-          prompt: text,
+          prompt: origin ? `${introduce(origin)}\n\n${text}` : text,
           model: thread.model,
           mode: thread.mode,
           // Never a level the model does not offer: the closest one, or none.
           effort: effectiveEffort(thread.effort, efforts),
           sessionId: thread.providerSessionId,
+          confined,
+          brief,
           context,
           // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
           mcpServers,
@@ -522,7 +555,8 @@ export class TurnRunner {
         const own = latest?.sessions?.[thread.providerId];
         if (latest && own && contextState === "given") {
           const last = this.store.listMessages(threadId).at(-1);
-          this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: { ...own, seenMessageId: last?.id ?? null } } });
+          const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}) };
+          this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
         for (const resolve of turn.pending.values()) resolve("deny");
         this.running.delete(threadId);
@@ -594,7 +628,8 @@ export class TurnRunner {
         effort: effectiveEffort(thread.effort, efforts),
         sessionId: thread.providerSessionId,
         // Same tools as in a turn, so that the agent still finds its prompt in the cache.
-        mcpServers: this.store.listMcpServers().filter((s) => s.enabled),
+        confined: thread.bakuId !== null,
+        mcpServers: thread.bakuId ? [] : this.store.listMcpServers().filter((s) => s.enabled),
         yumeMcp: this.opts.yumeMcp?.(threadId) ?? null,
         attachments: [],
         scratchDir,
@@ -673,6 +708,12 @@ export class TurnRunner {
     if (updated) this.publishThread(updated);
   }
 
+  private describeBakuTool(thread: Thread, e: Extract<ProviderEvent, { type: "tool.start" }>) {
+    // "mcp__yume__click" from Claude Code, "MCP · yume · click" as a title from the others.
+    const name = /^mcp__yume__(\w+)$/.exec(e.name)?.[1] ?? /\byume\b\W+(\w+)$/.exec(e.title)?.[1];
+    return (name && this.baku?.describeTool(thread, name, (e.input ?? {}) as Record<string, unknown>)) || {};
+  }
+
   /** Completes the agent's report with the size known before, and moves the gauge to the size after. */
   private recordCompaction(threadId: string, providerId: string, e: CompactionEvent): CompactionEvent {
     const turn = this.running.get(threadId);
@@ -680,6 +721,8 @@ export class TurnRunner {
     if (e.status === "running" && turn) turn.sizeBefore = this.store.getThread(threadId)?.sessions?.[providerId]?.context?.usedTokens;
     if (e.status !== "done") return e;
     const before = e.beforeTokens ?? turn?.sizeBefore;
+    // The summary may have lost the brief of a Baku: it goes with the next message.
+    this.updateSession(threadId, providerId, { brief: undefined });
     if (e.afterTokens !== undefined) this.recordContext(threadId, providerId, { usedTokens: e.afterTokens });
     return { ...e, beforeTokens: before };
   }
@@ -904,6 +947,12 @@ export class MessageAssembler {
     this.message.state = state;
     this.publish({ type: "message.completed", threadId: this.message.threadId, messageId: this.message.id, state });
   }
+}
+
+/** Told to the agent, not shown: the thread already says where the message comes from. */
+function introduce({ by, name }: MessageOrigin): string {
+  if (by === "baku") return `(From ${name}, another Baku of the user. Answer it as your final message.)`;
+  return `(Routine "${name}", ${new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}. The user may not be there.)`;
 }
 
 const allowKey = (threadId: string) => `approvals.allow.${threadId}`;

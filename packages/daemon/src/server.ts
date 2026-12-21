@@ -27,6 +27,7 @@ import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
 import { sessionFor } from "./handoff.ts";
 import type { UsageService } from "./usage.ts";
+import type { BakuService } from "./baku/service.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
 export interface ServerDeps {
@@ -41,6 +42,7 @@ export interface ServerDeps {
   bus: EventBus;
   settings: SettingsService;
   usage: UsageService;
+  bakus: BakuService;
 }
 
 type Handlers = {
@@ -51,16 +53,26 @@ interface Session {
   ws: WebSocket;
   authed: boolean;
   subscriptions: Set<string>;
+  /** Bakus whose screen this client looks at. */
+  watching: Set<string>;
 }
 
 const AUTH_TIMEOUT_MS = 5000;
+/** A client this far behind (slow network) skips pictures of a Baku's screen instead of piling them up. */
+const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, terminals, mcp, bus, info, settings, usage } = deps;
+  const { config, store, providers, turns, threads, terminals, mcp, bus, info, settings, usage, bakus } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
+    return thread;
+  };
+  /** A Baku and its conversation go together: `bakus.delete` and `bakus.clear` see to both. */
+  const requireOwnThread = (threadId: string) => {
+    const thread = requireThread(threadId);
+    if (thread.bakuId) throw new RpcError("bad_request", "This is the conversation of a Baku");
     return thread;
   };
   const requireProject = (projectId: string) => {
@@ -126,6 +138,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       const providerChanged = p.providerId !== undefined && p.providerId !== existing.providerId;
       if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Turn in progress");
       if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Unknown provider: ${p.providerId}`);
+      if (existing.bakuId) {
+        if (p.archived !== undefined) requireOwnThread(p.threadId);
+        if (p.providerId !== undefined) bakus.assertDrives(p.providerId);
+      }
       const thread = store.updateThread(p.threadId, {
         ...(p.title !== undefined ? { title: p.title } : {}),
         ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
@@ -139,9 +155,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       bus.publish({ type: "thread.updated", thread });
       return thread;
     },
-    "threads.settle": (p) => threads.settle(p.threadId, p.removeWorktree),
+    "threads.settle": (p) => threads.settle(requireOwnThread(p.threadId).id, p.removeWorktree),
     "threads.delete": (p) => {
-      const thread = requireThread(p.threadId);
+      const thread = requireOwnThread(p.threadId);
       return turns.gate.run(thread.projectId, async () => {
         turns.clearQueue(p.threadId);
         turns.interrupt(p.threadId);
@@ -262,6 +278,66 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "mcp.connect": (p) => mcp.connect(p.serverId),
     "mcp.tools": (p) => mcp.tools(p.serverId),
     "mcp.callTool": (p) => mcp.callTool(p.serverId, p.name, p.arguments),
+    "bakus.list": () => bakus.list(),
+    "bakus.create": (p) => bakus.create(p),
+    "bakus.update": ({ bakuId, ...patch }) => bakus.update(bakuId, patch),
+    "bakus.delete": async (p) => {
+      await bakus.delete(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.clear": async (p) => {
+      await bakus.clear(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.shot": (p) => ({ image: bakus.shot(p.bakuId) }),
+    "bakus.watch": (p, s) => {
+      if (p.on === s.watching.has(p.bakuId)) return bakus.state(p.bakuId);
+      if (p.on) s.watching.add(p.bakuId);
+      else s.watching.delete(p.bakuId);
+      return bakus.watch(p.bakuId, p.on);
+    },
+    "bakus.hold": (p) => bakus.hold(p.bakuId, p.holder),
+    "bakus.input": async (p) => {
+      await bakus.input(p.bakuId, p.input);
+      return { ok: true };
+    },
+    "bakus.go": async (p) => {
+      await bakus.go(p.bakuId, p.to);
+      return { ok: true };
+    },
+    "bakus.tab": async (p) => {
+      await bakus.tab(p.bakuId, p.tabId, p.action);
+      return { ok: true };
+    },
+    "bakus.dialog": async (p) => {
+      await bakus.dialog(p.bakuId, p.accept, p.text);
+      return { ok: true };
+    },
+    "bakus.sleep": async (p) => {
+      await bakus.rest(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.signIn": (p) => bakus.signIn(p.bakuId, p.open, p.url),
+    "bakus.forgetSites": async (p) => {
+      await bakus.forgetSites(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.notes": (p) => bakus.notes(p.bakuId),
+    "bakus.saveNote": (p) => bakus.saveNote(p.bakuId, p.text, p.noteId),
+    "bakus.deleteNote": (p) => {
+      bakus.deleteNote(p.bakuId, p.noteId);
+      return { ok: true };
+    },
+    "bakus.routines": (p) => bakus.routines(p.bakuId),
+    "bakus.saveRoutine": ({ bakuId, routineId, ...routine }) => bakus.saveRoutine(bakuId, routine, routineId),
+    "bakus.deleteRoutine": (p) => {
+      bakus.deleteRoutine(p.bakuId, p.routineId);
+      return { ok: true };
+    },
+    "bakus.runRoutine": async (p) => {
+      await bakus.runRoutine(p.bakuId, p.routineId);
+      return { ok: true };
+    },
   };
 
   const sessions = new Set<Session>();
@@ -284,7 +360,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         res.writeHead(403).end();
         return;
       }
-      handleYumeMcpRequest({ store, providers, turns, threads, bus, version: info.version }, req, res).catch((err: unknown) => {
+      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
         console.error("[mcp] /mcp request", err);
         if (!res.headersSent) res.writeHead(500).end();
       });
@@ -307,7 +383,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   });
 
   function onConnection(ws: WebSocket, req: IncomingMessage) {
-    const session: Session = { ws, authed: false, subscriptions: new Set() };
+    const session: Session = { ws, authed: false, subscriptions: new Set(), watching: new Set() };
     sessions.add(session);
 
     // Non-browser clients (Tauri app on the Rust side, CLI): Authorization header accepted.
@@ -342,6 +418,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     ws.on("close", () => {
       clearTimeout(timer);
       sessions.delete(session);
+      for (const bakuId of session.watching) void bakus.watch(bakuId, false).catch((err: unknown) => console.error("[baku]", err));
     });
   }
 
@@ -378,6 +455,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     for (const s of sessions) {
       if (!s.authed) continue;
       if (threadId && !s.subscriptions.has(threadId)) continue;
+      if (event.type === "baku.frame" || event.type === "baku.pointer") {
+        if (!s.watching.has(event.bakuId)) continue;
+        if (event.type === "baku.frame" && s.ws.bufferedAmount > MAX_BEHIND_BYTES) continue;
+      }
       send(s.ws, { t: "evt", event });
     }
   });

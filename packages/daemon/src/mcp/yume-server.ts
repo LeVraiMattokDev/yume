@@ -8,6 +8,8 @@ import { z } from "zod";
 import { gitDiff, gitStatus } from "../git.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import { sessionFor } from "../handoff.ts";
+import type { BakuService } from "../baku/service.ts";
+import { createBakuMcpServer } from "../baku/tools.ts";
 import type { Store } from "../store.ts";
 import { messageText, type ThreadService } from "../threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
@@ -18,6 +20,8 @@ export interface YumeMcpDeps {
   turns: TurnRunner;
   threads: ThreadService;
   bus: EventBus;
+  bakus: BakuService;
+  dataDir: string;
   version: string;
 }
 
@@ -63,6 +67,12 @@ function partView(p: MessagePart, withDiffs: boolean) {
   switch (p.kind) {
     case "text":
       return { kind: "text", text: p.text };
+    case "origin":
+      return { kind: "origin", by: p.by, name: p.name };
+    case "context":
+      return { kind: "context", agents: p.agents };
+    case "compaction":
+      return { kind: "compaction", status: p.status };
     case "reasoning":
       return { kind: "reasoning", text: excerpt(p.text, 600) };
     case "tool":
@@ -160,9 +170,10 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
   );
 
+  /** Bakus stay the user's: another agent must not write to them, nor answer what they ask. */
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
-    if (!thread) throw new Error(`Thread not found: ${threadId}`);
+    if (!thread || thread.bakuId) throw new Error(`Thread not found: ${threadId}`);
     return thread;
   };
 
@@ -216,7 +227,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
           id: p.id,
           name: p.name,
           path: p.path,
-          threads: store.listThreads({ projectId: p.id }).length,
+          threads: store.listThreads({ projectId: p.id }).filter((t) => !t.bakuId).length,
           updatedAt: iso(p.updatedAt),
         })),
       ),
@@ -286,7 +297,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       const q = query?.trim().toLowerCase();
       const all = store
         .listThreads({ projectId, includeArchived })
-        .filter((t) => (!status || statusOf(t) === status) && (!q || t.title.toLowerCase().includes(q)))
+        .filter((t) => !t.bakuId && (!status || statusOf(t) === status) && (!q || t.title.toLowerCase().includes(q)))
         .sort((a, b) => b.updatedAt - a.updatedAt);
       const offset = decodeCursor(cursor);
       const page = all.slice(offset, offset + limit);
@@ -527,7 +538,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       description: "Interrupts a thread's current turn (the queue is kept).",
       inputSchema: z.object({ threadId: z.string() }),
     },
-    async ({ threadId }) => text({ interrupted: turns.interrupt(threadId) }),
+    async ({ threadId }) => text({ interrupted: turns.interrupt(requireThread(threadId).id) }),
   );
 
   server.registerTool(
@@ -536,7 +547,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       description: "Removes a message from a thread's queue.",
       inputSchema: z.object({ threadId: z.string(), queueId: z.string() }),
     },
-    async ({ threadId, queueId }) => text({ removed: turns.dequeue(threadId, queueId), queue: turns.queue(threadId) }),
+    async ({ threadId, queueId }) => text({ removed: turns.dequeue(requireThread(threadId).id, queueId), queue: turns.queue(threadId) }),
   );
 
   server.registerTool(
@@ -548,6 +559,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ threadId, queueId }) => {
       if (threadId === callerThreadId) throw new Error("A thread cannot steer itself.");
+      requireThread(threadId);
       return text({ promoted: turns.promote(threadId, queueId), queue: turns.queue(threadId) });
     },
   );
@@ -561,6 +573,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ threadId, removeWorktree }) => {
       if (threadId === callerThreadId) throw new Error("A thread cannot settle itself.");
+      requireThread(threadId);
       return text(threadSummary(await threads.settle(threadId, removeWorktree)));
     },
   );
@@ -585,7 +598,12 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       inputSchema: z.object({ threadId: z.string().optional() }),
     },
     async ({ threadId }) =>
-      text(turns.listApprovals(threadId).map((a) => ({ ...a, createdAt: iso(a.createdAt), threadTitle: store.getThread(a.threadId)?.title }))),
+      text(
+        turns.listApprovals(threadId).flatMap((a) => {
+          const thread = store.getThread(a.threadId);
+          return thread && !thread.bakuId ? [{ ...a, createdAt: iso(a.createdAt), threadTitle: thread.title }] : [];
+        }),
+      ),
   );
 
   server.registerTool(
@@ -596,13 +614,19 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ threadId, requestId, decision }) => {
       if (threadId === callerThreadId) throw new Error("An agent cannot approve its own requests.");
+      requireThread(threadId);
       const ok = turns.respondApproval(threadId, requestId, decision);
       if (!ok) throw new Error("Request not found or already handled.");
       return text({ ok, decision });
     },
   );
 
-  // Approval tool in the format Claude Code expects (`--permission-prompt-tool`).
+  registerApprovalTool(server, turns, callerThreadId);
+  return server;
+}
+
+/** Approval tool in the format Claude Code expects (`--permission-prompt-tool`). */
+function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThreadId: string | null) {
   server.registerTool(
     APPROVAL_TOOL,
     {
@@ -623,8 +647,6 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       );
     },
   );
-
-  return server;
 }
 
 function approvalTitle(tool: string, input: Record<string, unknown>) {
@@ -635,8 +657,14 @@ function approvalTitle(tool: string, input: Record<string, unknown>) {
 /** Handles an HTTP request on /mcp (authentication done upstream). */
 export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessage, res: ServerResponse) {
   const header = req.headers[THREAD_HEADER];
-  const callerThreadId = typeof header === "string" && deps.store.getThread(header) ? header : null;
-  const server = createYumeMcpServer(deps, callerThreadId);
+  const caller = typeof header === "string" ? deps.store.getThread(header) : undefined;
+  let server: McpServer;
+  if (caller?.bakuId) {
+    // Its agent drives its own browser, never the user's threads.
+    server = createBakuMcpServer({ bakus: deps.bakus, turns: deps.turns, dataDir: deps.dataDir, version: deps.version }, deps.bakus.require(caller.bakuId), caller);
+    // The others ask through Yume's own channels.
+    if (caller.providerId === "claude-code") registerApprovalTool(server, deps.turns, caller.id);
+  } else server = createYumeMcpServer(deps, caller?.id ?? null);
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: false });
   res.on("close", () => {
     void transport.close();

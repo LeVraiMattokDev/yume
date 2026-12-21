@@ -30,6 +30,8 @@ export interface CreateThreadInput {
   effort?: string | null;
   workspace?: "root" | "worktree";
   parentThreadId?: string | null;
+  /** Conversation of a Baku, which works in a folder of its own. */
+  baku?: { id: string; cwd: string };
 }
 
 /** Creating, settling and reading threads: shared by the WebSocket and Yume's MCP server. */
@@ -83,9 +85,10 @@ export class ThreadService {
         title: input.title,
         mode: input.mode ?? settings.get().defaultMode,
         effort: input.effort !== undefined ? input.effort : settings.get().defaultEffort,
-        cwd: worktree?.path ?? project.path,
+        cwd: worktree?.path ?? input.baku?.cwd ?? project.path,
         worktree,
         parentThreadId: input.parentThreadId ?? null,
+        bakuId: input.baku?.id,
       });
     } catch (err) {
       // Nothing references the new worktree: no folder or branch left behind.

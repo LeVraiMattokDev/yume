@@ -1,4 +1,5 @@
 import type { ProviderAvailability } from "@yume/protocol";
+import { playBaku } from "./mock-baku.ts";
 import { unifiedDiff } from "./tools.ts";
 import { withContext, type ProviderAdapter, type TurnContext } from "./types.ts";
 
@@ -23,7 +24,7 @@ export class MockProvider implements ProviderAdapter {
       { id: "cloud", label: "Cloud", hint: "Fast" },
     ],
     defaultModel: "moon",
-    capabilities: { resume: true, mcp: false, interactiveApproval: true, images: true, compact: true },
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true, compact: true },
   };
   /** Tokens each pretend session holds. */
   private readonly held = new Map<string, number>();
@@ -67,6 +68,7 @@ export class MockProvider implements ProviderAdapter {
       }
       hold(held + 1_200);
       withContext(ctx, !ctx.sessionId, false);
+      if (ctx.confined && ctx.yumeMcp) return await playBaku(ctx, ctx.yumeMcp);
       await wait(250);
       ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
       await wait(200);

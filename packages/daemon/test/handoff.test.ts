@@ -258,8 +258,12 @@ describe("migration to one session per agent", () => {
     const dir = mkdtempSync(join(tmpdir(), "yume-migrate-"));
     const path = join(dir, "db.sqlite");
     const { sqlite } = openDb(path);
-    // Back to v5: a thread with a session and two messages, no `sessions` column yet.
+    // Back to v5: a thread with a session and two messages, no `sessions` column nor Bakus yet.
     sqlite.exec(`
+      DROP TABLE baku_routines;
+      DROP TABLE baku_notes;
+      DROP TABLE bakus;
+      ALTER TABLE threads DROP COLUMN baku_id;
       ALTER TABLE threads DROP COLUMN sessions;
       INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'p', '/p', 1, 1);
       INSERT INTO threads (id, project_id, title, provider_id, provider_session_id, created_at, updated_at) VALUES ('t', 'p', 'T', 'codex', 'sid-1', 1, 1);

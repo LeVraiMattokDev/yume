@@ -1,3 +1,4 @@
+import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import type { Id, Message, MessagePart, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
@@ -35,9 +36,21 @@ export type GlobalEvent =
   | { type: "thread.queue"; threadId: Id; queue: QueuedMessage[] }
   | { type: "settings.updated"; settings: Settings }
   /** Model lists or labels changed (a CLI reported a new version): reload `providers.list`. */
-  | { type: "providers.changed" };
+  | { type: "providers.changed" }
+  | { type: "baku.updated"; baku: Baku }
+  | { type: "baku.deleted"; bakuId: Id }
+  | { type: "baku.state"; state: BakuState }
+  | { type: "baku.notes"; bakuId: Id; notes: BakuNote[] }
+  | { type: "baku.routines"; bakuId: Id; routines: BakuRoutine[] };
 
-export type DaemonEvent = ThreadEvent | GlobalEvent;
+/** Live screen of a Baku, only sent to the clients that watch it (`bakus.watch`). */
+export type BakuScreenEvent =
+  /** `data`: base64 JPEG. */
+  | { type: "baku.frame"; bakuId: Id; data: string }
+  /** Where the Baku points, as shares of its screen (0 to 1). */
+  | { type: "baku.pointer"; bakuId: Id; x: number; y: number; click: boolean };
+
+export type DaemonEvent = ThreadEvent | GlobalEvent | BakuScreenEvent;
 
 /** Applies a streaming event to a list of messages (used by the UI and in tests). */
 export function applyMessageEvent(messages: Message[], event: ThreadEvent): Message[] {

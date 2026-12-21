@@ -14,6 +14,7 @@ const DEFAULTS: Settings = {
   shareContext: true,
   autoCompact: true,
   favoriteModels: [],
+  bakus: false,
 };
 
 /**
@@ -58,6 +59,7 @@ export class SettingsService {
     if (patch.shareContext !== undefined) next.shareContext = patch.shareContext;
     if (patch.autoCompact !== undefined) next.autoCompact = patch.autoCompact;
     if (patch.favoriteModels !== undefined) next.favoriteModels = patch.favoriteModels;
+    if (patch.bakus !== undefined) next.bakus = patch.bakus;
     this.store.setSetting("settings", next);
     this.onChange?.(next);
     return next;

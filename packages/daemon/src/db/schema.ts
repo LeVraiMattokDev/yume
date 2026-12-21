@@ -1,5 +1,5 @@
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { AgentSession, ExecutionMode, McpTransportConfig, MessagePart, ThreadWorktree } from "@yume/protocol";
+import type { AgentSession, BakuLook, BakuTrust, ExecutionMode, McpTransportConfig, MessagePart, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
@@ -26,6 +26,7 @@ export const threads = sqliteTable(
     cwd: text("cwd").notNull().default(""),
     worktree: text("worktree", { mode: "json" }).$type<ThreadWorktree | null>(),
     parentThreadId: text("parent_thread_id"),
+    bakuId: text("baku_id"),
     archivedAt: integer("archived_at"),
     providerSessionId: text("provider_session_id"),
     sessions: text("sessions", { mode: "json" }).$type<Record<string, AgentSession> | null>(),
@@ -80,6 +81,49 @@ export const mcpServers = sqliteTable("mcp_servers", {
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value", { mode: "json" }).notNull(),
+});
+
+export const bakus = sqliteTable("bakus", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  look: text("look", { mode: "json" }).$type<BakuLook>().notNull(),
+  job: text("job").notNull(),
+  trust: text("trust").$type<BakuTrust>().notNull(),
+  windowed: integer("windowed", { mode: "boolean" }).notNull().default(false),
+  /** Page to come back to when its browser opens again. */
+  lastUrl: text("last_url"),
+  threadId: text("thread_id")
+    .notNull()
+    .references(() => threads.id, { onDelete: "cascade" }),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const bakuNotes = sqliteTable("baku_notes", {
+  id: text("id").primaryKey(),
+  bakuId: text("baku_id")
+    .notNull()
+    .references(() => bakus.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const bakuRoutines = sqliteTable("baku_routines", {
+  id: text("id").primaryKey(),
+  bakuId: text("baku_id")
+    .notNull()
+    .references(() => bakus.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  prompt: text("prompt").notNull(),
+  trigger: text("trigger", { mode: "json" }).$type<RoutineTrigger>().notNull(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  nextAt: integer("next_at"),
+  lastAt: integer("last_at"),
+  lastOutcome: text("last_outcome"),
+  /** Text of a watched page the last time it was looked at. */
+  seen: text("seen"),
+  createdAt: integer("created_at").notNull(),
 });
 
 /** One row per finished turn: tokens spent through Yume, per provider. */

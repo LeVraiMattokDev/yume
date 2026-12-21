@@ -137,6 +137,8 @@ function renderPart(p: MessagePart): string {
       return p.text.trim();
     case "tool":
       return `- ${p.title}${p.status === "error" ? " (failed)" : p.status === "running" ? " (stopped)" : ""}`;
+    case "origin":
+      return p.by === "routine" ? `(Routine "${p.name}")` : `(From ${p.name}, another Baku)`;
     case "attachment":
       return `- Attached: ${p.name} (${p.path})`;
     case "approval":
