@@ -99,6 +99,8 @@ const SMALLEST_FRAME = 40;
 export class BakuBrowser {
   private readonly tabs = new Map<string, Tab>();
   private active: string | null = null;
+  /** Page of the last tab, once all of them are gone. */
+  private left = "about:blank";
   /** Session being streamed to the viewers. */
   private casting: string | null = null;
   private watched = false;
@@ -143,7 +145,7 @@ export class BakuBrowser {
   }
 
   get url(): string {
-    return (this.active && this.tabs.get(this.active)?.url) || "about:blank";
+    return (this.active && this.tabs.get(this.active)?.url) || this.left;
   }
 
   private current(): Tab {
@@ -754,7 +756,10 @@ export class BakuBrowser {
       tab.children.delete(sessionId);
       if (tab.sessionId !== sessionId) continue;
       this.tabs.delete(tab.id);
-      if (this.active === tab.id) this.active = this.list().at(-1)?.id ?? null;
+      if (this.active === tab.id) {
+        this.active = this.list().at(-1)?.id ?? null;
+        this.left = tab.url;
+      }
       void this.cast();
       this.opts.hooks.changed();
     }

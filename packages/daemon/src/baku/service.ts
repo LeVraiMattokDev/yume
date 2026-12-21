@@ -358,7 +358,9 @@ export class BakuService {
         frame: (picture) => bus.publish({ type: "baku.frame", bakuId, data: picture }),
         pointer: (x, y, click) => bus.publish({ type: "baku.pointer", bakuId, x, y, click }),
         closed: () => {
-          if (live.browser !== browser) return;
+          if (!browser || live.browser !== browser) return;
+          // Closed by Yume, by the user or by a crash: it comes back to the same page.
+          if (browser.url !== "about:blank") data.setLastUrl(bakuId, browser.url);
           live.browser = null;
           live.holder = "baku";
           this.publishState(bakuId);
@@ -402,9 +404,7 @@ export class BakuService {
     const live = this.liveOf(bakuId);
     await live.opening?.catch(() => {});
     const { browser } = live;
-    if (!browser) return;
-    if (browser.url !== "about:blank") this.deps.data.setLastUrl(bakuId, browser.url);
-    await browser.close();
+    await browser?.close();
   }
 
   private async closeEverything(bakuId: string) {

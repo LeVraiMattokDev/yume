@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { join } from "node:path";
@@ -207,6 +208,14 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       const before = client.events.length;
       await play(baku, step("open", { url: url("/form") }));
       expect(client.events.slice(before).some((e) => e.type === "baku.frame")).toBe(false);
+    });
+
+    it("comes back to its page after its browser was closed from outside", async () => {
+      await play(baku, step("open", { url: url("/form") }));
+      const { chrome } = daemon.bakus["live"].get(baku.id)!.browser as unknown as { chrome: { child: ChildProcess } };
+      chrome.child.kill();
+      await until("closed", () => daemon.bakus.state(baku.id).browser === "off");
+      expect((await play(baku, step("read"))).at(-1)!.output).toMatch(/^Contact/);
     });
 
     it("comes back to its page after a rest", async () => {
