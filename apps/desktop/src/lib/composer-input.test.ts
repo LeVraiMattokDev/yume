@@ -20,10 +20,11 @@ describe("slash commands", () => {
   it("matches names starting with the query first", () => {
     const list = [
       { id: "a", name: "clear-draft", hint: "" },
-      { id: "b", name: "mode", hint: "" },
-      { id: "c", name: "model", hint: "" },
+      { id: "b", name: "model", hint: "" },
+      { id: "c", name: "mode", hint: "" },
     ];
     expect(matchCommands(list, "mod").map((c) => c.id)).toEqual(["b", "c"]);
+    expect(matchCommands(list, "mode").map((c) => c.id)).toEqual(["c", "b"]);
     expect(matchCommands(list, "draft").map((c) => c.id)).toEqual(["a"]);
     expect(matchCommands(list, "").length).toBe(3);
   });

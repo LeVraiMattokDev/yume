@@ -89,9 +89,9 @@ export interface SlashCommand {
   hint: string;
 }
 
-/** Commands whose name starts with the query, then those that contain it. */
+/** The command of that name first, then those starting with the query, then those that contain it. */
 export function matchCommands<T extends SlashCommand>(commands: T[], query: string): T[] {
   const q = query.toLowerCase();
-  const starts = commands.filter((c) => c.name.startsWith(q));
+  const starts = commands.filter((c) => c.name.startsWith(q)).sort((a, b) => Number(b.name === q) - Number(a.name === q));
   return [...starts, ...commands.filter((c) => !c.name.startsWith(q) && c.name.includes(q))];
 }
