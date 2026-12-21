@@ -146,9 +146,10 @@ export class ThreadService {
   private async settleIn(thread: Thread, removeWorktreeDir: boolean): Promise<Thread> {
     const { store, turns, terminals, bus } = this.deps;
     const threadId = thread.id;
-    turns.clearQueue(threadId);
     turns.interrupt(threadId);
     await turns.waitForIdle(threadId);
+    // Once the turn is over: another window may have sent a message meanwhile.
+    turns.clearQueue(threadId);
     terminals.closeThread(threadId);
     // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
     await this.forgetCheckpoints(thread);

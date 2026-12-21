@@ -162,9 +162,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.delete": (p) => {
       const thread = requireOwnThread(p.threadId);
       return turns.gate.run(thread.projectId, async () => {
-        turns.clearQueue(p.threadId);
         turns.interrupt(p.threadId);
         await turns.waitForIdle(p.threadId);
+        turns.clearQueue(p.threadId);
         terminals.closeThread(p.threadId);
         await threads.forgetCheckpoints(thread);
         store.deleteThread(p.threadId);

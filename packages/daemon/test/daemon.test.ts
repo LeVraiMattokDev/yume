@@ -822,6 +822,22 @@ describe("a failed turn", () => {
     c.ws.close();
   }, 20_000);
 
+  it("drops the messages sent while their thread is being settled", async () => {
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Settling", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
+    await c.call("threads.send", { threadId: thread.id, text: "First" });
+    const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
+    await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer" });
+    expect((await settling).archivedAt).toBeTruthy();
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    const messages = await c.call<{ role: string; parts: { text?: string }[] }[]>("threads.messages", { threadId: thread.id });
+    expect(messages.filter((m) => m.role === "user").map((m) => m.parts[0]?.text)).toEqual(["First"]);
+    c.ws.close();
+  }, 20_000);
+
   it("keeps a queued message that cannot go out", async () => {
     const c = connect();
     await c.ready;
