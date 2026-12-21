@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { SEARCH_MAX, type MessageHit } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
@@ -11,9 +12,11 @@ import { usePresence } from "../lib/presence.ts";
 import { THEMES } from "../lib/themes.ts";
 import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
 import { isTauri } from "../lib/connection.ts";
+import { makeBaku, openBaku, useBakus } from "../state/bakus.ts";
 import {
   NO_PROJECT,
   expandKey,
+  openDen,
   openMcp,
   openMessage,
   openScreen,
@@ -25,6 +28,7 @@ import {
   toggleProject,
   useApp,
 } from "../state/store.ts";
+import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
 import { IconArchive, IconBranch, IconCamera, IconCompact, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
@@ -89,6 +93,7 @@ function Panel({ closing }: { closing: boolean }) {
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
   const showArchived = useApp((s) => s.showArchived);
+  const bakus = useBakus((d) => d.bakus);
   const compactable = useApp((s) => {
     const thread = s.screen ? undefined : s.threads.find((x) => x.id === s.activeThreadId);
     return thread?.status === "idle" && canCompact(thread, s.providers);
@@ -150,8 +155,16 @@ function Panel({ closing }: { closing: boolean }) {
         run: () => setTheme(th.id),
       })),
     ];
-    const recent = threads.filter((x) => !x.archivedAt);
-    const threadItems: Item[] = threads.map((x) => ({
+    const bakuItems: Item[] = bakus
+      ? [
+          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", hint: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={18} className="-mx-px" />, run: openDen },
+          { id: "a:baku", label: t.baku.create, keywords: "bots browser", icon: <IconPlus width={16} height={16} />, run: () => makeBaku() },
+          ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={18} className="-mx-px" />, run: () => openBaku(b) })),
+        ]
+      : [];
+    const own = threads.filter((x) => !x.bakuId);
+    const recent = own.filter((x) => !x.archivedAt);
+    const threadItems: Item[] = own.map((x) => ({
       id: `t:${x.id}`,
       label: x.title,
       keywords: nameOf.get(x.projectId),
@@ -177,16 +190,17 @@ function Panel({ closing }: { closing: boolean }) {
     if (!query.trim()) {
       // Nothing typed: the latest threads, then the actions.
       const latest = new Set(recent.slice(0, 6).map((x) => `t:${x.id}`));
-      return [...threadItems.filter((x) => latest.has(x.id)), ...actions];
+      return [...threadItems.filter((x) => latest.has(x.id)), ...bakuItems, ...actions];
     }
     const messages = hits.flatMap<Item>((hit) => {
       const thread = threads.find((x) => x.id === hit.threadId);
       if (!thread) return [];
-      return [{ id: `m:${hit.messageId}`, label: thread.title, hint: nameOf.get(thread.projectId), dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
+      const hint = thread.bakuId ? t.baku.title : nameOf.get(thread.projectId);
+      return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
     });
-    const titles = rankItems([...actions, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
+    const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, showArchived, query, hits, t]);
+  }, [threads, projects, bakus, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 

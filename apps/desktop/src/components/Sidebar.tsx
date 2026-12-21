@@ -44,6 +44,7 @@ import {
   IconTrash,
   IconUnarchive,
 } from "./icons.tsx";
+import { BakuPill } from "./baku/BakuPill.tsx";
 import { CommandPalette, openPalette } from "./CommandPalette.tsx";
 import { DaemonStatus } from "./DaemonStatus.tsx";
 import { Moon } from "./Moon.tsx";
@@ -73,7 +74,6 @@ function useWaitingApprovals(): Set<string> {
   return new Set(approvals.map((a) => a.threadId));
 }
 
-/** Sidebar painted directly on the sky: white text, no card. */
 /**
  * Threads that appear after the list loaded (created here, by an agent or on another device): their
  * row rises in once. The first load, and a reload after switching daemons, stays still.
@@ -94,9 +94,11 @@ function noteArrivals(threads: Thread[]) {
 
 const arrived = (id: string) => performance.now() - (arrivals.seen.get(id) || -Infinity) < ARRIVAL_MS;
 
+/** Sidebar painted directly on the sky: white text, no card. */
 export function Sidebar() {
   const projects = useApp((s) => s.projects);
-  const threads = useApp((s) => s.threads);
+  // The Bakus have a place of their own.
+  const threads = useApp((s) => s.threads).filter((x) => !x.bakuId);
   noteArrivals(threads);
   const activeThreadId = useApp((s) => s.activeThreadId);
   const showArchived = useApp((s) => s.showArchived);
@@ -106,6 +108,7 @@ export function Sidebar() {
   const mcpCount = useApp((s) => mcpSummary(s.mcpServers).enabled);
   const mcpFailing = useApp((s) => mcpSummary(s.mcpServers).failing);
   const waiting = useWaitingApprovals();
+  const withBakus = useApp((s) => Boolean(s.settings?.bakus));
   const [adding, setAdding] = useState(false);
   const t = useT();
 
@@ -126,12 +129,14 @@ export function Sidebar() {
 
   return (
     <aside className="flex h-full min-h-0 flex-col text-white">
-      <header className="flex items-center gap-2.5 px-5 pt-5 pb-4">
+      <header className="@container/brand flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5">
         <Moon size={30} />
         <span className="font-display text-xl font-medium">Yume</span>
-        <span className="text-sm text-white/70" lang="ja" aria-hidden="true">
+        {/* Gives way to the pill in a narrow sidebar. */}
+        <span className={cx("text-sm text-white/70", withBakus && "hidden @[15rem]/brand:inline")} lang="ja" aria-hidden="true">
           夢
         </span>
+        <BakuPill />
       </header>
 
       <div className="space-y-2 px-3">

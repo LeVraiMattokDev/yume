@@ -11,7 +11,7 @@ import { groupedShortcuts } from "../lib/shortcuts.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
@@ -386,9 +386,25 @@ function Connection() {
 
 function Beta() {
   const t = useT();
+  const { error, save } = useSave();
+  // Undefined on a service older than the Bakus.
+  const bakus = useApp((s) => s.settings?.bakus);
   return (
     <Section title={t.settings.beta} id="beta">
-      <p className="py-3.5 text-sm text-ink-mute">{t.settings.betaEmpty}</p>
+      <Row label={t.baku.title} hint={t.baku.settingHint}>
+        {bakus && (
+          <SoftButton
+            onClick={() => {
+              close();
+              openDen();
+            }}
+          >
+            {t.settings.open}
+          </SoftButton>
+        )}
+        <Toggle label={t.baku.title} checked={Boolean(bakus)} disabled={bakus === undefined} onChange={(on) => save({ bakus: on })} />
+      </Row>
+      <ErrorLine error={error} />
     </Section>
   );
 }
