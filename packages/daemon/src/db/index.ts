@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { MessagePart } from "@yume/protocol";
 import * as schema from "./schema.ts";
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -162,8 +163,32 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   migrate(sqlite);
   // A thread cannot stay "running" or "compacting" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
-  sqlite.prepare("UPDATE messages SET state = 'error' WHERE state = 'streaming'").run();
+  endCutReplies(sqlite);
   return { db: drizzle(sqlite, { schema }), sqlite };
+}
+
+/**
+ * Replies the daemon was writing when it stopped: their agent is gone, so no tool still runs and no
+ * approval still waits. Also covers the ones left open by versions that only marked the message.
+ */
+function endCutReplies(sqlite: Database.Database) {
+  const cut = sqlite
+    .prepare(`SELECT id, parts, state FROM messages WHERE state = 'streaming'
+      OR (state = 'error' AND (parts LIKE '%"status":"running"%' OR parts LIKE '%"status":"pending"%'))`)
+    .all() as { id: string; parts: string; state: string }[];
+  const save = sqlite.prepare("UPDATE messages SET parts = ?, state = 'error' WHERE id = ?");
+  for (const m of cut) {
+    const parts = (JSON.parse(m.parts) as MessagePart[]).map(endPart);
+    if (m.state === "streaming") parts.push({ kind: "text", text: "_Interrupted._" });
+    save.run(JSON.stringify(parts), m.id);
+  }
+}
+
+function endPart(part: MessagePart): MessagePart {
+  if (part.kind === "tool" && part.status === "running") return { ...part, status: "error" };
+  if (part.kind === "approval" && part.status === "pending") return { ...part, status: "expired" };
+  if (part.kind === "compaction" && part.status === "running") return { ...part, status: "failed" };
+  return part;
 }
 
 function migrate(sqlite: Database.Database) {
