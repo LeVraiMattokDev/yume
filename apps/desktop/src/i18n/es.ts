@@ -651,6 +651,13 @@ export const es: Messages = {
     reportOld: "Este daemon aún no conoce los tokens por modelo. Actualízalo y vuelve a intentarlo.",
     footnote: (date) => `Coste API estimado con precios públicos (${date}). Las suscripciones se facturan de otra forma.`,
   },
+  approvals: {
+    label: "Solicitudes que esperan respuesta",
+    later: "Más tarde",
+    open: "Abrir",
+    waiting: (n) => (n === 1 ? "1 solicitud en espera" : `${n} solicitudes en espera`),
+    more: (n) => `${n} más`,
+  },
   palette: {
     label: "Paleta de comandos",
     placeholder: "Buscar hilos, mensajes, proyectos, acciones",

@@ -13,6 +13,7 @@ import { displayPath } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
 import { call, getState, renameThread, reopenThread, selectThread, send, togglePanel, useApp } from "../state/store.ts";
+import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
@@ -258,7 +259,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
           }}
           className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
         >
-          <div ref={content} className="mx-auto max-w-[760px] space-y-7 px-7 pt-8 pb-10">
+          <div ref={content} className="mx-auto max-w-[760px] space-y-7 px-7 pt-8 pb-[max(2.5rem,var(--approval-cards,0px))]">
             {loadError && !loaded ? (
               <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
                 <IconAlert className="shrink-0 text-ember" />
@@ -287,6 +288,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
             {t.thread.latest}
           </button>
         )}
+        <ApprovalCards place="thread" />
       </div>
 
       <div className="mx-auto w-full max-w-[808px] px-6 pb-4">

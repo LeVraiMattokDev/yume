@@ -651,6 +651,13 @@ export const de: Messages = {
     reportOld: "Dieser Daemon kennt noch keine Tokens pro Modell. Daemon aktualisieren, dann erneut versuchen.",
     footnote: (date) => `Geschätzte API-Kosten nach öffentlichen Listenpreisen (${date}). Abos werden anders abgerechnet.`,
   },
+  approvals: {
+    label: "Anfragen, die auf eine Antwort warten",
+    later: "Später",
+    open: "Öffnen",
+    waiting: (n) => (n === 1 ? "1 Anfrage wartet" : `${n} Anfragen warten`),
+    more: (n) => (n === 1 ? "1 weitere" : `${n} weitere`),
+  },
   palette: {
     label: "Befehlspalette",
     placeholder: "Threads, Nachrichten, Projekte, Aktionen suchen",

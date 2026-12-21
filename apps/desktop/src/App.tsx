@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
+import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
 import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
@@ -177,6 +178,7 @@ export function App() {
       {shortcutsOpen && <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
       <ContextMenuHost />
       <AppShotHost />
+      {bootState === "ready" && <ApprovalCards place="window" />}
       <UpdateOverlay />
       {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}
       {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (

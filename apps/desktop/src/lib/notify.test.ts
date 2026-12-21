@@ -15,9 +15,9 @@ describe("attentionFor", () => {
     expect(attentionFor({ type: "thread.updated", thread: thread("idle") }, [])).toBeNull();
   });
   it("fires on a pending approval", () => {
-    const part = { kind: "approval", requestId: "r1", toolName: "Bash", title: "Run tests", status: "pending" } as const;
-    const a = attentionFor({ type: "message.part", threadId: "t1", messageId: "m", partIndex: 0, part }, [thread("running")]);
-    expect(a).toMatchObject({ kind: "approval", title: "Fix login", key: "approval:r1" });
-    expect(attentionFor({ type: "message.part", threadId: "t1", messageId: "m", partIndex: 0, part: { ...part, status: "allowed" } }, [])).toBeNull();
+    const ask = (requestId: string) => ({ threadId: "t1", turnId: "u1", requestId, toolName: "Bash", title: "Run tests", createdAt: 1 });
+    const a = attentionFor({ type: "thread.approvals", threadId: "t1", approvals: [ask("r1"), ask("r2")] }, [thread("running")]);
+    expect(a).toMatchObject({ kind: "approval", title: "Fix login", key: "approval:r2" });
+    expect(attentionFor({ type: "thread.approvals", threadId: "t1", approvals: [] }, [thread("running")])).toBeNull();
   });
 });

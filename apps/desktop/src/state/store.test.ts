@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DaemonEvent, PendingApproval } from "@yume/protocol";
 
 /** The fake daemon opens when the test says so, like a slow first connection. */
-const daemon = vi.hoisted(() => ({ open: null as null | (() => void), usageModels: null as null | (() => Promise<unknown>) }));
+const daemon = vi.hoisted(() => ({
+  open: null as null | (() => void),
+  emit: null as null | ((e: DaemonEvent) => void),
+  approvals: [] as PendingApproval[],
+  usageModels: null as null | (() => Promise<unknown>),
+}));
 
 vi.mock("../lib/connection.ts", () => ({
   isTauri: () => false,
@@ -18,7 +24,9 @@ vi.mock("../lib/daemon-client.ts", () => ({
       this.statusFns.add(fn);
       return () => this.statusFns.delete(fn);
     }
-    onEvent() {}
+    onEvent(fn: (e: DaemonEvent) => void) {
+      daemon.emit = fn;
+    }
     onOpen(fn: () => void) {
       this.openFns.add(fn);
     }
@@ -34,6 +42,7 @@ vi.mock("../lib/daemon-client.ts", () => ({
     async call(method: string) {
       if (method === "projects.list") return [{ id: "prj_1", name: "Yume", path: "/p", scratch: false, createdAt: 0, updatedAt: 0 }];
       if (method === "settings.get") return null;
+      if (method === "approvals.list") return daemon.approvals;
       if (method === "usage.models" && daemon.usageModels) return daemon.usageModels();
       return [];
     }
@@ -59,6 +68,7 @@ async function startFresh(saved: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   daemon.open = null;
+  daemon.approvals = [];
   daemon.usageModels = null;
 });
 
@@ -145,6 +155,36 @@ describe("Message opened from the search", () => {
     await store.selectThread("thr_2");
     await slow;
     expect(store.getState()).toMatchObject({ activeThreadId: "thr_2", jump: null });
+  });
+});
+
+describe("Requests waiting for an answer", () => {
+  const ask = (threadId: string, requestId: string, createdAt: number): PendingApproval => ({ threadId, turnId: "trn_1", requestId, toolName: "Bash", title: "Run tests", createdAt });
+
+  it("starts from the daemon's list, again after a reconnection, and follows its events", async () => {
+    daemon.approvals = [ask("thr_1", "r1", 1), ask("thr_2", "r2", 2)];
+    const { store, connect } = await startFresh();
+    const ids = () => store.getState().approvals.map((a) => a.requestId);
+    await connect();
+    expect(ids()).toEqual(["r1", "r2"]);
+
+    daemon.emit!({ type: "thread.approvals", threadId: "thr_1", approvals: [ask("thr_1", "r1", 1), ask("thr_1", "r3", 3)] });
+    expect(ids()).toEqual(["r1", "r2", "r3"]);
+    daemon.emit!({ type: "thread.approvals", threadId: "thr_1", approvals: [] });
+    expect(ids()).toEqual(["r2"]);
+
+    // Answered elsewhere while this client was away.
+    daemon.approvals = [ask("thr_3", "r4", 4)];
+    daemon.open!();
+    await vi.waitFor(() => expect(ids()).toEqual(["r4"]));
+  });
+
+  it("drops a request as soon as it is answered here", async () => {
+    daemon.approvals = [ask("thr_1", "r1", 1), ask("thr_1", "r2", 2)];
+    const { store, connect } = await startFresh();
+    await connect();
+    await store.respondApproval("thr_1", "r1", "allow");
+    expect(store.getState().approvals.map((a) => a.requestId)).toEqual(["r2"]);
   });
 });
 

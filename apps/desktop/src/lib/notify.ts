@@ -1,4 +1,4 @@
-import type { DaemonEvent, MessagePart, Thread } from "@yume/protocol";
+import type { DaemonEvent, Thread } from "@yume/protocol";
 
 export type Attention = { threadId: string; title: string; kind: "done" | "failed" | "approval"; key: string };
 
@@ -13,19 +13,12 @@ export function attentionFor(e: DaemonEvent, threads: readonly Thread[]): Attent
     const kind = e.thread.status === "error" ? "failed" : "done";
     return { threadId: e.thread.id, title: e.thread.title, kind, key: `${kind}:${e.thread.id}:${e.thread.updatedAt}` };
   }
-  let parts: MessagePart[] = [];
-  let threadId = "";
-  if (e.type === "message.created") {
-    parts = e.message.parts;
-    threadId = e.message.threadId;
-  } else if (e.type === "message.part") {
-    parts = [e.part];
-    threadId = e.threadId;
-  } else return null;
-  const ask = parts.find((p) => p.kind === "approval" && p.status === "pending");
-  if (!ask || ask.kind !== "approval") return null;
-  const title = threads.find((t) => t.id === threadId)?.title ?? ask.title;
-  return { threadId, title, kind: "approval", key: `approval:${ask.requestId}` };
+  if (e.type !== "thread.approvals") return null;
+  // The latest one: the others were there before.
+  const ask = e.approvals.at(-1);
+  if (!ask) return null;
+  const title = threads.find((t) => t.id === e.threadId)?.title ?? ask.title;
+  return { threadId: e.threadId, title, kind: "approval", key: `approval:${ask.requestId}` };
 }
 
 const seen = new Set<string>();

@@ -17,6 +17,7 @@ import {
   type Message,
   type MessageHit,
   type ModelOption,
+  type PendingApproval,
   type Project,
   type ProviderInfo,
   type ProviderUsage,
@@ -84,6 +85,10 @@ export interface AppState {
   messages: Record<string, Message[]>;
   /** Queued messages per thread (sent while a turn was running). */
   queues: Record<string, QueuedMessage[] | undefined>;
+  /** Requests waiting for an answer in every thread, oldest first. */
+  approvals: PendingApproval[];
+  /** Requests put aside for later (their ids): they still wait, without their card. */
+  laterApprovals: string[];
   lastUsage: Record<string, TurnUsage | undefined>;
   turnErrors: Record<string, string | undefined>;
   /** Why a thread's messages could not be loaded (shown with Retry in the thread view). */
@@ -151,6 +156,8 @@ const initial: AppState = {
   threads: [],
   messages: {},
   queues: {},
+  approvals: [],
+  laterApprovals: [],
   lastUsage: {},
   turnErrors: {},
   loadErrors: {},
@@ -351,6 +358,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           threads: [],
           messages: {},
           queues: {},
+          approvals: [],
           lastUsage: {},
           turnErrors: {},
           loadErrors: {},
@@ -399,6 +407,8 @@ let draftTouched = false;
 
 async function loadAll() {
   const c = rpc();
+  // Apart from the rest, to be in place before the first change the daemon announces.
+  void c.call("approvals.list", {}).then((approvals) => client === c && set({ approvals }), () => {});
   const [providers, projects, threads, mcpServers, settings] = await Promise.all([
     c.call("providers.list", {}),
     c.call("projects.list", {}),
@@ -467,6 +477,14 @@ function onEvent(e: DaemonEvent) {
       return;
     case "thread.queue":
       set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue.length ? e.queue : undefined } }));
+      return;
+    case "thread.approvals":
+      set((s) => ({
+        approvals: s.approvals
+          .filter((a) => a.threadId !== e.threadId)
+          .concat(e.approvals)
+          .sort((a, b) => a.createdAt - b.createdAt),
+      }));
       return;
     case "turn.started":
       set((s) => ({ turnErrors: { ...s.turnErrors, [e.threadId]: undefined } }));
@@ -792,6 +810,18 @@ export async function interrupt() {
 /** `remember`: "Allow for this thread", later requests of the same tool go through without a card. */
 export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny", remember = false) {
   await rpc().call("approvals.respond", { threadId, requestId, decision, ...(remember ? { remember } : {}) });
+  // An older daemon does not announce it.
+  set((s) => ({ approvals: s.approvals.filter((a) => a.requestId !== requestId) }));
+}
+
+/** Puts a request aside: its card leaves, the thread keeps waiting. */
+export function postponeApproval(requestId: string) {
+  set((s) => ({ laterApprovals: [...s.laterApprovals, requestId] }));
+}
+
+/** Brings back the requests put aside. */
+export function resumeApprovals() {
+  set({ laterApprovals: [] });
 }
 
 /** Turns of a thread whose files a rewind can restore. */

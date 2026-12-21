@@ -650,6 +650,13 @@ export const fr: Messages = {
     reportOld: "Ce daemon ne connaît pas encore les tokens par modèle. Mettez-le à jour, puis réessayez.",
     footnote: (date) => `Coût API estimé aux prix publics (${date}). Les abonnements sont facturés autrement.`,
   },
+  approvals: {
+    label: "Demandes en attente de réponse",
+    later: "Plus tard",
+    open: "Ouvrir",
+    waiting: (n) => (n === 1 ? "1 demande en attente" : `${n} demandes en attente`),
+    more: (n) => (n === 1 ? "1 autre" : `${n} autres`),
+  },
   palette: {
     label: "Palette de commandes",
     placeholder: "Chercher fils, messages, projets, actions",

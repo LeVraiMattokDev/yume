@@ -640,6 +640,13 @@ export const en = {
     reportOld: "This daemon predates tokens per model. Update it, then retry.",
     footnote: (date: string) => `Estimated API cost at public list prices (${date}). Subscriptions bill differently.`,
   },
+  approvals: {
+    label: "Requests waiting for your answer",
+    later: "Later",
+    open: "Open",
+    waiting: (n: number) => (n === 1 ? "1 request waiting" : `${n} requests waiting`),
+    more: (n: number) => `${n} more`,
+  },
   palette: {
     label: "Command palette",
     placeholder: "Search threads, messages, projects, actions",

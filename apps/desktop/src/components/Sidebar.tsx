@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
-import type { Message, Thread } from "@yume/protocol";
+import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { relativeTime, shortAge } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
 import { splitPinned } from "../lib/sidebar.ts";
 import {
   NO_PROJECT,
-  call,
   deleteThread,
   openMcp,
   openScreen,
@@ -67,49 +66,10 @@ function treeOf(list: Thread[]): { thread: Thread; depth: number; children: Thre
   return out;
 }
 
-/** Ids of threads with an approval card still waiting, among the messages already loaded. */
-function waitingInMessages(messages: Record<string, Message[]>): string {
-  const ids: string[] = [];
-  for (const [id, list] of Object.entries(messages)) {
-    if (list.slice(-3).some((m) => m.parts.some((p) => p.kind === "approval" && p.status === "pending"))) ids.push(id);
-  }
-  return ids.sort().join(",");
-}
-
-/**
- * Threads waiting for an approval. Threads opened in this session stream their messages; the others
- * are asked to the daemon every few seconds while something runs.
- */
+/** Threads waiting for an approval. */
 function useWaitingApprovals(): Set<string> {
-  const running = useApp((s) => s.threads.filter((t) => t.status === "running").map((t) => t.id).join(","));
-  const loaded = useApp((s) => waitingInMessages(s.messages));
-  const [polled, setPolled] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!running) {
-      setPolled([]);
-      return;
-    }
-    let live = true;
-    const tick = () => {
-      try {
-        void call("approvals.list", {})
-          .then((list) => live && setPolled([...new Set(list.map((a) => a.threadId))]))
-          .catch(() => {});
-      } catch {
-        // not connected: the next tick tries again
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 3000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [running]);
-
-  const runningIds = new Set(running.split(","));
-  return new Set([...polled, ...loaded.split(",")].filter((id) => id && runningIds.has(id)));
+  const approvals = useApp((s) => s.approvals);
+  return new Set(approvals.map((a) => a.threadId));
 }
 
 /** Sidebar painted directly on the sky: white text, no card. */
