@@ -48,15 +48,22 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">)
 const shortPath = (path: string, cwd: string) => {
   if (!path || !isAbsolute(path)) return path;
   const rel = relative(cwd, path);
-  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : path;
+  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel.replaceAll("\\", "/") : path;
 };
 
 const short = (s: string, n = 72) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-/** Strips the `/bin/bash -lc '…'` wrapper Codex adds around commands. */
+const POSIX_SHELL = /^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/;
+const POWERSHELL = /^(?:"[^"]*[\\/]|\S*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:-(?!c)\w+\s+)*-c(?:ommand)?\s+([\s\S]+)$/i;
+
+/** Strips the shell wrapper Codex adds around commands: `/bin/bash -lc '…'`, or `powershell.exe -Command "…"` on Windows. */
 export function plainCommand(command: string) {
-  const m = /^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command.trim());
-  return m?.[2] ?? command;
+  const posix = POSIX_SHELL.exec(command.trim());
+  if (posix) return posix[2]!;
+  const script = POWERSHELL.exec(command.trim())?.[1];
+  if (!script) return command;
+  if (/^'[\s\S]*'$/.test(script)) return script.slice(1, -1);
+  return /^"[\s\S]*"$/.test(script) ? script.slice(1, -1).replace(/\\(["\\])/g, "$1") : script;
 }
 
 /** Field by field difference of two token reports (thread totals). */

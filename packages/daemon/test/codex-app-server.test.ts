@@ -39,6 +39,11 @@ describe("Codex app-server: mapping notifications", () => {
     expect(CODEX_POLICY["full-access"]).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
     expect(plainCommand("/bin/bash -lc 'ls -1'")).toBe("ls -1");
     expect(plainCommand("git status")).toBe("git status");
+    const powershell = '"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe"';
+    expect(plainCommand(`${powershell} -NoProfile -Command "Get-Content \\"a b.md\\""`)).toBe('Get-Content "a b.md"');
+    expect(plainCommand(`${powershell} -Command 'rg -n todo src'`)).toBe("rg -n todo src");
+    expect(plainCommand("pwsh -c ls")).toBe("ls");
+    expect(plainCommand("powershell.exe -File build.ps1")).toBe("powershell.exe -File build.ps1");
     expect(
       codexMcpConfig({
         mcpServers: [{ id: "1", name: "Personal notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"] } }],
