@@ -32,7 +32,7 @@ const scripted: ProviderAdapter = {
         run(ctx.cwd, "commit", "-q", "-m", "by the agent");
       }
       if (op === "fail") throw new Error("no credit left");
-      if (op === "hang") await new Promise<void>((resolve) => ctx.signal.addEventListener("abort", () => resolve(), { once: true }));
+      if (op === "hang" && !ctx.signal.aborted) await new Promise<void>((resolve) => ctx.signal.addEventListener("abort", () => resolve(), { once: true }));
     }
     ctx.emit({ type: "session", sessionId: `sc-${ctx.threadId}` });
     ctx.emit({ type: "text", text: "done" });
