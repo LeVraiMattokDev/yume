@@ -90,7 +90,7 @@ Other notes:
 - `classifyTool()` sorts each tool call (read, search, command, edit, web, MCP, sub-agent, ...) and computes a unified diff for edits. Paths are shown relative to the thread directory.
 - Process launch: **pipe** mode by default (reliable JSON, no ConPTY reflow on Windows), **pty** as an option. Executable resolution works on Windows (`PATHEXT`, `cross-spawn`), and the whole process tree is stopped (`taskkill /T` or the process group).
 - Antigravity (ACP) and Codex (app-server) are tested against the real CLIs: approval, denial, resume, Yume's MCP server, interrupt. Gemini CLI and Cursor Agent use the same ACP client, covered by a fake ACP agent; they have not yet been run for real on the development machine.
-- "Dream (demo)" provider: simulates reads, commands, edits, approvals and compactions to work on the UI without any quota. Only with `--mock` (or `YUME_ENABLE_MOCK=1`): the app never lists it.
+- "Dream (demo)" provider: simulates reads, commands, edits, approvals and compactions to work on the UI without any quota. In a worktree thread it really writes files, differently for each of its models, so there is something to compare and merge. Only with `--mock` (or `YUME_ENABLE_MOCK=1`): the app never lists it.
 
 ## Approvals
 
@@ -118,8 +118,21 @@ A message sent during a turn goes into the thread's queue (`auto` or `queue`). T
 
 - Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree.
 - Closing (`threads.settle`): stops the turn and the terminal, archives the thread and, if asked, removes the worktree directory (the branch is kept).
+- Reopening (`threads.update` with `archived: false`, `reopen_thread` over MCP): a worktree removed meanwhile is checked out again from its branch, so the thread never moves to the project folder.
 - Status: `git status --porcelain=v2 -z` + `git diff --numstat -z HEAD`. Diffs are against `HEAD`; untracked files are compared with `/dev/null`.
 - `git.changed` is published after each edit or command tool and at the end of the turn. The panel also refreshes every 4 s.
+
+## Compare (`src/compare.ts`)
+
+The same task given to 2 to 4 agents, then one of them kept. A contender is a normal thread in its own worktree, so approvals, queue, terminal and Git work on it as anywhere: `CompareService` only knows which threads go together.
+
+- **Storage**: no table of its own. The `settings` row `compare.<projectId>` holds the comparisons of a project: title, thread ids in the order they were picked, branch and commit they started from, and the thread kept, if any. Every change is broadcast (`compare.updated`, `compare.deleted`). A deleted thread leaves its comparison, which ends when a single one is left; removing the project forgets them all.
+- `compare.start` reads the commit once, creates the worktrees one after the other from it, then sends the message to all. If one cannot be created, those already made are dropped with their branches.
+- `compare.changes` and `compare.diff` read each contender against the starting commit, committed or not. Once its worktree is removed, they read its branch.
+- `compare.keep` goes through the same merge as the Changes tool. The project folder is checked first (right branch, nothing uncommitted), then the contender's pending changes are committed, then its branch is merged. A conflict aborts the merge.
+- `compare.settle` archives contenders. When their worktrees go too, what is not committed is first committed on their branch; if that fails the worktree stays, and the answer says why.
+
+In the app, `CompareView` shows a column per contender (`CompareColumn`), or the files they touched (`CompareFiles`) with the diff of each. The composer takes a `target` in place of the open thread, on the home screen and under the columns. A contender is drawn as a phase of the moon (`Phase`), by its place in the comparison.
 
 ## Terminal (`src/terminal.ts`)
 
