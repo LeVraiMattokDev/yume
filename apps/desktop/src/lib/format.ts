@@ -29,11 +29,15 @@ export function shortAge(ts: number, now = Date.now()): string {
   return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: locale === "en" ? "narrow" : "short" }).format(Math.max(1, Math.round(value)));
 }
 
+/** `toFixed` with the reader's decimal mark. */
+export function formatFixed(n: number, digits: number, locale = getLocale()): string {
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(n);
+}
+
 export function formatTokens(n?: number, locale = getLocale()): string | null {
   if (n == null) return null;
-  const scaled = (v: number, digits: number) => new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(v);
-  if (n >= 1_000_000) return `${scaled(n / 1_000_000, n >= 10_000_000 ? 0 : 1)}M`;
-  return n >= 1000 ? `${scaled(n / 1000, n >= 10_000 ? 0 : 1)}k` : String(n);
+  if (n >= 1_000_000) return `${formatFixed(n / 1_000_000, n >= 10_000_000 ? 0 : 1, locale)}M`;
+  return n >= 1000 ? `${formatFixed(n / 1000, n >= 10_000 ? 0 : 1, locale)}k` : String(n);
 }
 
 /** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. */
@@ -44,9 +48,11 @@ export function formatUsd(n: number, locale = getLocale()): string {
   return money(n, n >= 1000 ? 0 : 2);
 }
 
-export function formatDuration(ms?: number): string | null {
+export function formatDuration(ms?: number, locale = getLocale()): string | null {
   if (ms == null) return null;
-  return ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
+  if (ms < 1000) return `${ms} ms`;
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${formatFixed(ms / 1000, 1, locale)} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
 /** Last path segment, for compact display. */

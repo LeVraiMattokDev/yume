@@ -1,4 +1,5 @@
 import { getT } from "../i18n/index.ts";
+import { formatFixed } from "./format.ts";
 
 /** Shortens the daemon home directory to "~" (display only). */
 export function displayPath(path: string | undefined, homeDir: string | undefined): string {
@@ -20,6 +21,6 @@ export function relativeTo(path: string, cwd: string | undefined): string {
 export function formatBytes(n: number): string {
   const u = getT().units;
   if (n < 1024) return `${n} ${u.b}`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} ${u.kb}`;
-  return `${(n / 1024 / 1024).toFixed(1)} ${u.mb}`;
+  if (n < 1024 * 1024) return `${formatFixed(n / 1024, n < 10 * 1024 ? 1 : 0)} ${u.kb}`;
+  return `${formatFixed(n / 1024 / 1024, 1)} ${u.mb}`;
 }
