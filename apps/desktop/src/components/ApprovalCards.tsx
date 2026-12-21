@@ -5,7 +5,7 @@ import { useT } from "../i18n/index.ts";
 import { clickCounts } from "../lib/context-menu.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
-import { postponeApproval, respondApproval, resumeApprovals, selectThread, useApp, type AppState } from "../state/store.ts";
+import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
 import { IconClose, IconShield } from "./icons.tsx";
 import { closeModals, modalOpen } from "./Modal.tsx";
 
@@ -157,7 +157,12 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
     // From the keyboard: the focus leaves with the buttons, back to the message box.
     const hadFocus = card.current?.contains(document.activeElement);
     setBusy(true);
-    await respondApproval(threadId, requestId, decision).catch(() => setBusy(false));
+    try {
+      await respondApproval(threadId, requestId, decision);
+    } catch (err) {
+      setBusy(false);
+      return showNotice(err instanceof Error ? err.message : String(err));
+    }
     if (hadFocus && !modalOpen()) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
   };
   const open = () => {
