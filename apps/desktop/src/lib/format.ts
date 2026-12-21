@@ -40,10 +40,10 @@ export function formatTokens(n?: number, locale = getLocale()): string | null {
   return n >= 1000 ? `${formatFixed(n / 1000, n >= 10_000 ? 0 : 1, locale)}k` : String(n);
 }
 
-/** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. */
-export function formatUsd(n: number, locale = getLocale()): string {
+/** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. `narrowSymbol`: "0,14 $" where French writes "0,14 $US". */
+export function formatUsd(n: number, locale = getLocale(), currencyDisplay: "symbol" | "narrowSymbol" = "symbol"): string {
   const money = (v: number, digits: number) =>
-    new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+    new Intl.NumberFormat(locale, { style: "currency", currency: "USD", currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
   if (n > 0 && n < 0.01) return `< ${money(0.01, 2)}`;
   return money(n, n >= 1000 ? 0 : 2);
 }
@@ -53,6 +53,14 @@ export function formatDuration(ms?: number, locale = getLocale()): string | null
   if (ms < 1000) return `${ms} ms`;
   const s = Math.round(ms / 1000);
   return s < 60 ? `${formatFixed(ms / 1000, 1, locale)} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/** Stopwatch for narrow places: "0:07", "12:40", "1:05:09". */
+export function formatClock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const minutes = Math.floor(s / 60);
+  return s < 3600 ? `${minutes}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(minutes % 60)}:${two(s % 60)}`;
 }
 
 /** Last path segment, for compact display. */

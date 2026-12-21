@@ -1,6 +1,6 @@
 import { titleFrom } from "@yume/protocol";
 import { startingLineup, type Contender } from "../lib/compare.ts";
-import { call, deleteThread, getState, readJson, selectComparison, send, set, writeJson, type DraftSender, type OutgoingAttachment } from "./store.ts";
+import { call, deleteThread, getState, readJson, reopenThread, selectComparison, send, set, writeJson, type DraftSender, type OutgoingAttachment } from "./store.ts";
 
 /** Agents of the last comparison, offered again for the next one. */
 const LINEUP_KEY = "yume.lineup";
@@ -67,6 +67,11 @@ export async function archiveContenders(comparisonId: string, threadIds: string[
   const { left } = await call("compare.settle", { comparisonId, threadIds, removeWorktrees }, 150_000);
   set({ worktreesLeft: left });
   if (left.length) void selectComparison(comparisonId);
+}
+
+/** One after the other: git locks the repository while a removed worktree comes back. */
+export async function reopenContenders(threadIds: string[]) {
+  for (const id of threadIds) await reopenThread(id);
 }
 
 /** Deletes every contender's thread; the comparison goes with them. */

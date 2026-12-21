@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatTokens, shortAge } from "./format.ts";
+import { formatClock, formatDuration, formatTokens, shortAge } from "./format.ts";
 
 describe("formatTokens", () => {
   it("shortens, with the reader's decimal mark", () => {
@@ -13,6 +13,12 @@ describe("formatDuration", () => {
   it("never says 60 seconds, and uses the reader's decimal mark", () => {
     expect([950, 2_400, 59_970, 119_600, 125_000].map((ms) => formatDuration(ms, "en"))).toEqual(["950 ms", "2.4 s", "1 min 0 s", "2 min 0 s", "2 min 5 s"]);
     expect(formatDuration(2_400, "fr")).toBe("2,4 s");
+  });
+});
+
+describe("formatClock", () => {
+  it("reads like a stopwatch", () => {
+    expect([0, 7_900, 760_000, 3_909_000].map(formatClock)).toEqual(["0:00", "0:07", "12:40", "1:05:09"]);
   });
 });
 

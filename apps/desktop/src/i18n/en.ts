@@ -896,7 +896,7 @@ export const en = {
     keepQuestion: (n: number, base: string) => `Merge ${n === 1 ? "1 file" : `${n} files`} into ${base}?`,
     kept: (base: string) => `Merged into ${base}`,
     archiveOthers: (n: number) => (n === 1 ? "Archive the other one?" : `Archive the other ${n}?`),
-    archiveNote: "Their work stays on their branches.",
+    archiveNote: "Nothing is lost.",
     archiveWorktrees: "Archive and remove worktrees",
     archiveWorktreesConfirm: "Remove worktrees, keep branches",
     later: "Not now",

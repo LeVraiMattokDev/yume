@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { groupThreads } from "../lib/compare.ts";
 import { relativeTime, shortAge } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
+import { compactModel } from "../lib/models.ts";
 import { splitPinned } from "../lib/sidebar.ts";
 import {
   NO_PROJECT,
@@ -46,9 +48,13 @@ import {
 } from "./icons.tsx";
 import { BakuPill } from "./baku/BakuPill.tsx";
 import { CommandPalette, openPalette } from "./CommandPalette.tsx";
+import { CompareRow } from "./CompareRow.tsx";
 import { DaemonStatus } from "./DaemonStatus.tsx";
 import { Moon } from "./Moon.tsx";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
+import { modelLabel } from "./ModelPicker.tsx";
+import { Phase } from "./Phase.tsx";
+import { effortLabel } from "./EffortPicker.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 import { UpdateCard } from "./Update.tsx";
@@ -267,7 +273,7 @@ function FooterButton({ label, onClick, children }: { label: string; onClick: ()
 }
 
 /** Small square button of a row (24 px), shown on hover or focus in the row's fixed slot. */
-function RowButton({ label, onClick, children, menu }: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; children: ReactNode; menu?: boolean }) {
+export function RowButton({ label, onClick, children, menu }: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; children: ReactNode; menu?: boolean }) {
   return (
     <Tooltip label={label}>
       <button
@@ -288,7 +294,7 @@ function RowButton({ label, onClick, children, menu }: { label: string; onClick:
  * slot keeps the width of the wider one and nothing reflows. The info fades out and the buttons fade
  * in on hover, on focus and while the row's menu is open.
  */
-function Slot({ info, children }: { info: ReactNode; children: ReactNode }) {
+export function Slot({ info, children }: { info: ReactNode; children: ReactNode }) {
   return (
     <span className="mr-1 grid h-6 shrink-0 items-center justify-items-end">
       <span className="pointer-events-none flex items-center justify-end pr-1 whitespace-nowrap transition-opacity [grid-area:1/1] group-focus-within:opacity-0 group-hover:opacity-0 group-data-[menu-open]:opacity-0 group-has-[[data-menu-open]]:opacity-0">
@@ -302,7 +308,7 @@ function Slot({ info, children }: { info: ReactNode; children: ReactNode }) {
 }
 
 /** Inline rename field: Enter or a click elsewhere saves, Esc cancels (and never stops the agent). */
-function RenameInput({ value, label, maxLength, onDone }: { value: string; label: string; maxLength: number; onDone: (next: string | null, refocus: boolean) => void }) {
+export function RenameInput({ value, label, maxLength, onDone }: { value: string; label: string; maxLength: number; onDone: (next: string | null, refocus: boolean) => void }) {
   const [text, setText] = useState(value);
   const done = useRef(false);
   const finish = (next: string | null, refocus: boolean) => {
@@ -335,7 +341,7 @@ function RenameInput({ value, label, maxLength, onDone }: { value: string; label
 }
 
 /** Editing state of a row: focus goes back to the row's button once the field closes from the keyboard. */
-function useRename(save: (next: string) => void, current: string) {
+export function useRename(save: (next: string) => void, current: string) {
   const [editing, setEditing] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -373,6 +379,8 @@ function ProjectRow({
   const t = useT();
   const rename = useRename((name) => attempt(renameProject(row.id, name)), row.name);
   const list = row.list;
+  const comparisons = useApp((s) => s.comparisons);
+  const activeComparisonId = useApp((s) => s.activeComparisonId);
   const newThread = () => {
     toggleProject(row.id, true);
     if (row.home) startScratchThread();
@@ -459,18 +467,29 @@ function ProjectRow({
               </button>
             </li>
           )}
-          {treeOf(list).map(({ thread, depth, children }) => (
-            <li key={thread.id} className={cx(arrived(thread.id) && "yume-enter")} style={depth ? { paddingLeft: Math.min(depth, 3) * 12 } : undefined}>
-              <ThreadRow
-                thread={thread}
-                active={thread.id === activeThreadId}
-                child={depth > 0}
-                subagents={children}
-                waiting={waiting.has(thread.id)}
-                pinned={pinned.has(thread.id)}
-              />
-            </li>
-          ))}
+          {groupThreads(list, comparisons).map(({ key, comparison, threads }) => {
+            const rows = treeOf(threads).map(({ thread, depth, children }) => (
+              <li key={thread.id} className={cx(arrived(thread.id) && "yume-enter")} style={depth ? { paddingLeft: Math.min(depth, 3) * 12 } : undefined}>
+                <ThreadRow
+                  thread={thread}
+                  active={thread.id === activeThreadId}
+                  child={depth > 0}
+                  subagents={children}
+                  waiting={waiting.has(thread.id)}
+                  pinned={pinned.has(thread.id)}
+                  place={depth ? undefined : comparison?.threadIds.indexOf(thread.id)}
+                />
+              </li>
+            ));
+            if (!comparison) return <Fragment key={key}>{rows}</Fragment>;
+            const open = key === activeComparisonId || threads.some((x) => x.id === activeThreadId);
+            return (
+              <li key={key} className={cx(arrived(threads[0]!.id) && "yume-enter")}>
+                <CompareRow comparison={comparison} active={key === activeComparisonId} waiting={!open && threads.some((x) => waiting.has(x.id))} />
+                {open && <ul className="yume-unfold mt-px ml-[15px] space-y-px border-l border-white/20 pl-2">{rows}</ul>}
+              </li>
+            );
+          })}
         </ul>
       )}
     </li>
@@ -484,6 +503,7 @@ function ThreadRow({
   subagents,
   waiting,
   pinned,
+  place,
 }: {
   thread: Thread;
   active: boolean;
@@ -491,8 +511,12 @@ function ThreadRow({
   subagents: Thread[];
   waiting: boolean;
   pinned: boolean;
+  /** In a comparison: which contender it is. The title is the same for all, so the model names the row. */
+  place?: number;
 }) {
   const t = useT();
+  const providers = useApp((s) => s.providers);
+  const agent = modelLabel(providers, thread, t);
   const rename = useRename((title) => attempt(renameThread(thread.id, title)), thread.title);
   const archived = thread.archivedAt !== null;
   const running = subagents.filter((x) => x.status === "running").length;
@@ -560,9 +584,16 @@ function ThreadRow({
         className="flex min-w-0 flex-1 items-center gap-2 rounded-chip yume-item py-1.5 pr-1 pl-2 text-left text-sm"
       >
         {child && <SubagentDot thread={thread} />}
-        {thread.worktree && <IconBranch width={14} height={14} className="shrink-0 opacity-75" aria-label={t.common.worktree} />}
+        {place !== undefined ? (
+          <Phase place={place} size={15} />
+        ) : (
+          thread.worktree && <IconBranch width={14} height={14} className="shrink-0 opacity-75" aria-label={t.common.worktree} />
+        )}
         <span className="flex min-w-0 flex-1 flex-col items-start">
-          <span className="w-full truncate" title={thread.title}>{thread.title}</span>
+          <span className="w-full truncate" title={thread.title}>
+            {place === undefined ? thread.title : compactModel(agent.provider, agent.model)}
+            {place !== undefined && thread.effort && <span className="text-white/75"> {effortLabel(thread.effort, t)}</span>}
+          </span>
           {waiting && <span className="mt-0.5 rounded-full bg-glow px-1.5 py-px text-2xs font-medium text-night-deep">{t.sidebar.needsApproval}</span>}
         </span>
         {subagents.length > 0 && (

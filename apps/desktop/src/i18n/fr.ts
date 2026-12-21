@@ -936,7 +936,7 @@ export const fr: Messages = {
     keepQuestion: (n, base) => `Fusionner ${n === 1 ? "1 fichier" : `${n} fichiers`} dans ${base} ?`,
     kept: (base) => `Fusionné dans ${base}`,
     archiveOthers: (n) => (n === 1 ? "Archiver l'autre ?" : `Archiver les ${n} autres ?`),
-    archiveNote: "Leur travail reste sur leur branche.",
+    archiveNote: "Rien n'est perdu.",
     archiveWorktrees: "Archiver et supprimer les worktrees",
     archiveWorktreesConfirm: "Retirer les worktrees, garder les branches",
     later: "Plus tard",

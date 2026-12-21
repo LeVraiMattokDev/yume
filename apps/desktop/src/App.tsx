@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
+import { CompareView } from "./components/CompareView.tsx";
 import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
@@ -23,6 +24,7 @@ import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread, thr
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
+import { stopComparison } from "./state/compare.ts";
 import { attempt, boot, getState, interrupt, NO_PROJECT, openDen, openTool, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
@@ -78,6 +80,7 @@ export function App() {
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
   const thread = threads.find((t) => t.id === activeThreadId);
+  const comparison = useApp((s) => s.comparisons.find((c) => c.id === s.activeComparisonId));
   const den = useApp((s) => s.den);
   const maker = useLingering(useBakus((d) => d.making));
   useBakuSync();
@@ -155,6 +158,7 @@ export function App() {
         // Only from the page or the message box: Escape in any other field is that field's.
         const t = s.threads.find((x) => x.id === s.activeThreadId);
         if (t?.status === "running") attempt(interrupt());
+        else if (s.activeComparisonId) attempt(stopComparison(s.activeComparisonId));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -195,6 +199,8 @@ export function App() {
                 </Suspense>
               ) : thread ? (
                 <ThreadView key={thread.id} thread={thread} />
+              ) : comparison ? (
+                <CompareView key={comparison.id} comparison={comparison} />
               ) : (
                 <Welcome />
               )}

@@ -934,7 +934,7 @@ export const de: Messages = {
     keepQuestion: (n, base) => `${n === 1 ? "1 Datei" : `${n} Dateien`} in ${base} mergen?`,
     kept: (base) => `In ${base} gemergt`,
     archiveOthers: (n) => (n === 1 ? "Den anderen archivieren?" : `Die anderen ${n} archivieren?`),
-    archiveNote: "Ihre Arbeit bleibt auf ihren Branches.",
+    archiveNote: "Nichts geht verloren.",
     archiveWorktrees: "Archivieren und Worktrees entfernen",
     archiveWorktreesConfirm: "Worktrees entfernen, Branches behalten",
     later: "Später",

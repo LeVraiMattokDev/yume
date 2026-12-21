@@ -24,6 +24,9 @@ const COLUMN_PX = 520;
 /** The thread on screen; none on the home screen, or while a panel covers it. */
 const threadInFront = (s: AppState) => (s.screen || s.mcpOpen || !s.threads.some((t) => t.id === s.activeThreadId) ? null : s.activeThreadId);
 
+/** The comparison on screen: its columns show the requests of their own thread. */
+const comparedInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : s.comparisons.find((c) => c.id === s.activeComparisonId)?.threadIds);
+
 /**
  * Approval requests of the threads out of sight, in the bottom right corner. Over a thread they sit
  * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools.
@@ -31,9 +34,10 @@ const threadInFront = (s: AppState) => (s.screen || s.mcpOpen || !s.threads.some
  */
 export function ApprovalCards({ place }: { place: "thread" | "window" }) {
   const inFront = useApp(threadInFront);
+  const compared = useApp(comparedInFront);
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
-  const waiting = approvals.filter((a) => a.threadId !== inFront);
+  const waiting = approvals.filter((a) => a.threadId !== inFront && !compared?.includes(a.threadId));
   if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront)) return null;
   return <Stack waiting={waiting} place={place} />;
 }
