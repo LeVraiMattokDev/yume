@@ -85,6 +85,19 @@ describe("git actions", () => {
     await expect(gitCommit(repo, "x", ["sub/c.txt"])).rejects.toThrow(/Nothing to commit/);
   });
 
+  it("shows the changes of a thread that works in a subfolder", async () => {
+    const sub = join(repo, "sub");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    writeFileSync(join(sub, "c.txt"), "changed\n");
+    writeFileSync(join(sub, "new.txt"), "1\n2\n3\n");
+    const { files } = await gitStatus(sub);
+    // Same files as the actions take: a.txt is not the thread's.
+    expect(files.map((f) => [f.path, f.additions])).toEqual([["sub/c.txt", 1], ["sub/new.txt", 3]]);
+    expect((await gitDiff(sub, "sub/c.txt")).diff).toContain("+changed");
+    expect((await gitDiff(sub, "sub/new.txt")).diff).toContain("+3");
+    expect((await gitCommit(sub, "sub work", files.map((f) => f.path))).files).toBe(2);
+  });
+
   it("commits more files than a command line can hold", async () => {
     const folder = "a-folder-with-a-rather-long-name-like-generated-code-often-has";
     mkdirSync(join(repo, folder));

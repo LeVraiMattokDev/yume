@@ -43,10 +43,16 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
   });
 }
 
+/** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. */
+async function repoPrefix(cwd: string): Promise<string | null> {
+  if (!existsSync(cwd)) return null;
+  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree", "--show-prefix"], { allowFail: true });
+  const [inside, prefix] = r.stdout.split(/\r?\n/);
+  return r.code === 0 && inside === "true" ? (prefix ?? "") : null;
+}
+
 export async function isGitRepo(cwd: string): Promise<boolean> {
-  if (!existsSync(cwd)) return false;
-  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree"], { allowFail: true });
-  return r.code === 0 && r.stdout.trim() === "true";
+  return (await repoPrefix(cwd)) !== null;
 }
 
 function slugify(s: string) {
@@ -110,15 +116,17 @@ const STATUS_CODES: Record<string, GitFileStatus> = {
   U: "conflicted",
 };
 
-/** Full status: branch, ahead/behind, changed files with +/-. */
+/** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
-  if (!(await isGitRepo(cwd))) return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
+  const prefix = await repoPrefix(cwd);
+  if (prefix === null) return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const [status, unstaged, staged] = await Promise.all([
     git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
     git(cwd, ["diff", "--numstat", "-z"], { allowFail: true }),
     git(cwd, ["diff", "--cached", "--numstat", "-z"], { allowFail: true }),
   ]);
   const result = parseStatusV2(status.stdout);
+  result.files = result.files.filter((f) => f.path.startsWith(prefix));
   const counts = new Map<string, { a: number; d: number }>();
   for (const out of [unstaged.stdout, staged.stdout]) {
     for (const [path, a, d] of parseNumstatZ(out)) {
@@ -132,7 +140,7 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
       f.additions = c.a;
       f.deletions = c.d;
     } else if (f.status === "untracked") {
-      f.additions = countLines(join(cwd, f.path));
+      f.additions = countLines(join(cwd, f.path.slice(prefix.length)));
     }
   }
   return { ...result, at: Date.now() };
@@ -211,18 +219,19 @@ function countLines(path: string): number {
 
 const MAX_DIFF = 400_000;
 
-/** Diff of a file against HEAD (index + working tree), including untracked files. */
+/** Diff of a file (as `gitStatus` names it) against HEAD (index + working tree), including untracked files. */
 export async function gitDiff(cwd: string, path: string): Promise<GitDiff> {
-  if (path.includes("\0") || path.split(/[\\/]/).includes("..")) throw new GitError("Invalid path");
-  const hasHead = (await git(cwd, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
-  const tracked = (await git(cwd, ["ls-files", "--error-unmatch", "--", path], { allowFail: true })).code === 0;
+  const top = await topLevel(cwd);
+  const rel = await ownPath(cwd, top, path);
+  const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
+  const tracked = (await git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true })).code === 0;
   let diff: string;
-  if (!tracked && existsSync(join(cwd, path))) {
+  if (!tracked && existsSync(join(top, rel))) {
     // Untracked file: diff against an empty file (code 1 = differences found).
-    diff = (await git(cwd, ["diff", "--no-index", "--no-color", "--", nullDevice(), path], { allowFail: true })).stdout;
+    diff = (await git(top, ["diff", "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true })).stdout;
   } else {
-    const args = hasHead ? ["diff", "--no-color", "HEAD", "--", path] : ["diff", "--no-color", "--cached", "--", path];
-    diff = (await git(cwd, args, { allowFail: true })).stdout;
+    const args = hasHead ? ["diff", "--no-color", "HEAD", "--", rel] : ["diff", "--no-color", "--cached", "--", rel];
+    diff = (await git(top, [LITERAL, ...args], { allowFail: true })).stdout;
   }
   const binary = /^Binary files .* differ$/m.test(diff) || /^GIT binary patch$/m.test(diff);
   if (diff.length > MAX_DIFF) diff = diff.slice(0, MAX_DIFF) + "\n... (diff truncated)";
