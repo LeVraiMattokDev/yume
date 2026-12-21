@@ -959,7 +959,7 @@ export async function settleThread(threadId: string, removeWorktree: boolean) {
 }
 
 export async function reopenThread(threadId: string) {
-  const thread = await rpc().call("threads.update", { threadId, archived: false });
+  const thread = await rpc().call("threads.update", { threadId, archived: false }, 150_000);
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 

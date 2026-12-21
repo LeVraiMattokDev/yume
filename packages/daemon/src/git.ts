@@ -115,6 +115,14 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
   await git(repo, ["worktree", "prune"], { allowFail: true });
 }
 
+/** Checks a removed worktree out again, on its branch and in its folder. Does nothing when it is still there, or when its branch is gone. */
+export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<void> {
+  if (existsSync(worktree.path) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return;
+  // Its folder may have been deleted by hand: git still knows it, and would refuse.
+  await git(repo, ["worktree", "prune"]);
+  await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 });
+}
+
 /** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */
 export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
   await removeWorktree(repo, worktree);

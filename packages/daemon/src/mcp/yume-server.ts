@@ -583,9 +583,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     { description: "Reopens a settled thread.", inputSchema: z.object({ threadId: z.string() }) },
     async ({ threadId }) => {
       requireThread(threadId);
-      const thread = store.updateThread(threadId, { archivedAt: null });
-      bus.publish({ type: "thread.updated", thread });
-      return text(threadSummary(thread));
+      return text(threadSummary(await threads.reopen(threadId)));
     },
   );
 

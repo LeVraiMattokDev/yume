@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExecutionMode, Message, Project, RpcResult, Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { createWorktree, discardWorktree, git, removeWorktree, type StartPoint } from "./git.ts";
+import { createWorktree, discardWorktree, git, removeWorktree, restoreWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -166,6 +166,24 @@ export class ThreadService {
     const updated = store.updateThread(threadId, patch);
     bus.publish({ type: "thread.updated", thread: updated });
     return updated;
+  }
+
+  /** Reopens a settled thread, in its worktree: one removed meanwhile comes back from its branch, so the thread never moves to the project folder. */
+  async reopen(threadId: string): Promise<Thread> {
+    const { store, turns, bus } = this.deps;
+    const thread = store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    return turns.gate.run(thread.projectId, async () => {
+      const { worktree } = thread;
+      if (worktree) {
+        await restoreWorktree(store.getProject(thread.projectId)!.path, worktree).catch((err: Error) => {
+          throw new RpcError("conflict", err.message);
+        });
+      }
+      const updated = store.updateThread(threadId, { archivedAt: null, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
+      bus.publish({ type: "thread.updated", thread: updated });
+      return updated;
+    });
   }
 
   /**

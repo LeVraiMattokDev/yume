@@ -138,7 +138,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         workspace: p.workspace,
         parentThreadId: p.parentThreadId,
       }),
-    "threads.update": (p) => {
+    "threads.update": async (p) => {
       const existing = requireThread(p.threadId);
       const providerChanged = p.providerId !== undefined && p.providerId !== existing.providerId;
       if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Turn in progress");
@@ -147,13 +147,14 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         if (p.archived !== undefined) requireOwnThread(p.threadId);
         if (p.providerId !== undefined) bakus.assertDrives(p.providerId);
       }
+      if (p.archived === false) await threads.reopen(p.threadId);
       const thread = store.updateThread(p.threadId, {
         ...(p.title !== undefined ? { title: p.title } : {}),
         ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
         ...(p.model !== undefined ? { model: p.model } : {}),
         ...(p.mode !== undefined ? { mode: p.mode } : {}),
         ...(p.effort !== undefined ? { effort: p.effort } : {}),
-        ...(p.archived !== undefined ? { archivedAt: p.archived ? Date.now() : null } : {}),
+        ...(p.archived ? { archivedAt: Date.now() } : {}),
         // Switching agent resumes that agent's own session in this thread, or starts a new one.
         ...(providerChanged ? { providerSessionId: sessionFor(existing, p.providerId!) } : {}),
       });

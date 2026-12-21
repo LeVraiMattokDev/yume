@@ -384,6 +384,11 @@ describe("daemon WebSocket", () => {
     expect(visible.find((t) => t.id === thread.id)).toBeUndefined();
     const all = await c.call<{ id: string }[]>("threads.list", { projectId: project.id, includeArchived: true });
     expect(all.find((t) => t.id === thread.id)).toBeDefined();
+
+    // Reopened, it gets its worktree back instead of the project folder.
+    const reopened = await c.call<{ archivedAt: number | null; cwd: string }>("threads.update", { threadId: thread.id, archived: false });
+    expect(reopened).toMatchObject({ archivedAt: null, cwd: thread.worktree.path });
+    expect((await c.call<{ branch: string }>("git.status", { threadId: thread.id })).branch).toBe(thread.worktree.branch);
     c.ws.close();
   });
 
