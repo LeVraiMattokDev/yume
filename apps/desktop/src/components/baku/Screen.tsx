@@ -21,11 +21,13 @@ export function Screen({ baku }: { baku: Baku }) {
   const held = state?.holder === "user";
   // The mouse and the address bar are the Baku's while it works.
   const free = held || thread?.status !== "running";
+  // A real window has the shape the user gives it.
+  const [ratio, setRatio] = useState(1.6);
 
   return (
     <div className="relative h-full overflow-hidden [container-type:size]">
       <DreamLand coat={baku.look.coat} />
-      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: "min(100cqw - 2rem, (100cqh - 11.5rem) * 1.6)" }}>
+      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: `min(100cqw - 2rem, (100cqh - 11.5rem) * ${ratio})` }}>
         {!browser && <NoBrowser />}
         <div className="flex items-end gap-3 px-2">
           <BakuFace look={baku.look} mood={mood} size={76} className="-mb-3 drop-shadow-[0_0_10px_rgb(0_0_0/0.18)]" />
@@ -34,7 +36,7 @@ export function Screen({ baku }: { baku: Baku }) {
         <div className={cx("relative overflow-hidden rounded-control bg-cloud shadow-[var(--shadow-ink-lg)] transition-shadow", held && "ring-3 ring-glow")}>
           {state && state.tabs.length > 1 && <Tabs baku={baku} tabs={state.tabs} active={state.activeTab} disabled={!free} />}
           <AddressBar baku={baku} state={state} disabled={!free || !browser} />
-          <Page baku={baku} state={state} held={held} free={free} />
+          <Page baku={baku} state={state} held={held} free={free} ratio={ratio} onRatio={setRatio} />
         </div>
       </div>
     </div>
@@ -205,7 +207,9 @@ function NavButton({ label, disabled, onClick, children }: { label: string; disa
   );
 }
 
-function Page({ baku, state, held, free }: { baku: Baku; state: BakuState | undefined; held: boolean; free: boolean }) {
+type PageProps = { baku: Baku; state: BakuState | undefined; held: boolean; free: boolean; ratio: number; onRatio: (ratio: number) => void };
+
+function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
   const t = useT();
   const picture = useRef<HTMLImageElement>(null);
   const live = useRef(false);
@@ -248,7 +252,7 @@ function Page({ baku, state, held, free }: { baku: Baku; state: BakuState | unde
   }, [shot, browser]);
 
   return (
-    <div className="relative aspect-[16/10] overflow-hidden">
+    <div className="relative overflow-hidden" style={{ aspectRatio: ratio }}>
       {!seen && (
         <div className="absolute -inset-px">
           <DreamScene coat={baku.look.coat} />
@@ -259,6 +263,7 @@ function Page({ baku, state, held, free }: { baku: Baku; state: BakuState | unde
         alt={t.baku.screen.live(baku.name)}
         draggable={false}
         hidden={!seen}
+        onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => onRatio(naturalWidth / naturalHeight)}
         className={cx("size-full transition-[filter] duration-300 select-none", browser !== "on" && "brightness-[0.45] saturate-50")}
       />
       {blank && <p className="absolute inset-0 grid place-items-center bg-cloud-warm text-sm text-ink-mute">{t.baku.screen.emptyTab}</p>}

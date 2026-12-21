@@ -69,7 +69,7 @@ const TICK_MS = 15_000;
 const IDLE_MS = 5 * 60_000;
 /** Beyond this many open browsers, the one idle for longest closes first. */
 const MAX_OPEN = 6;
-const SHOT_SCALE = 0.5;
+const SHOT_QUALITY = 45;
 const SAID_LENGTH = 400;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -317,7 +317,7 @@ export class BakuService {
     const live = this.liveOf(bakuId);
     const { browser } = live;
     if (!browser || browser.dialog || browser.url === "about:blank") return;
-    const picture = await browser.screenshot({ quality: 60, scale: SHOT_SCALE });
+    const picture = await browser.screenshot(SHOT_QUALITY);
     if (live.browser !== browser) return;
     writeFileSync(this.shotFile(bakuId), Buffer.from(picture, "base64"));
     live.shotAt = Date.now();

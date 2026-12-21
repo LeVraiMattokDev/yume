@@ -335,14 +335,9 @@ export class BakuBrowser {
     return false;
   }
 
-  async screenshot({ quality = 65, scale }: { quality?: number; scale?: number } = {}): Promise<string> {
-    const tab = this.current();
-    const { width, height } = await this.viewOf(tab);
-    const { data } = await this.chrome.send(
-      "Page.captureScreenshot",
-      { format: "jpeg", quality, ...(scale ? { clip: { x: 0, y: 0, width, height, scale } } : {}) },
-      tab.sessionId,
-    );
+  /** Always the whole screen, as it is: cropping or scaling it here would shake the picture of those who watch. */
+  async screenshot(quality = 65): Promise<string> {
+    const { data } = await this.chrome.send("Page.captureScreenshot", { format: "jpeg", quality }, this.current().sessionId);
     return data as string;
   }
 
@@ -607,6 +602,8 @@ export class BakuBrowser {
         this.notices.push("The page opened a file picker: use upload to give it files.");
         return;
       case "Page.screencastFrame":
+        // The user points on this picture: in a real window, its size changes with it.
+        if (this.opts.windowed) tab.view = { width: params.metadata.deviceWidth, height: params.metadata.deviceHeight };
         if (sessionId === this.casting) this.opts.hooks.frame(params.data);
         // The next frame only comes once this one is acknowledged: this sets the pace.
         setTimeout(() => void this.chrome.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => {}), FRAME_MS);
