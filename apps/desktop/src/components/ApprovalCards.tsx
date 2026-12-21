@@ -22,7 +22,7 @@ const threadInFront = (s: AppState) => (s.screen || s.mcpOpen || !s.threads.some
 /**
  * Approval requests of the threads out of sight, in the bottom right corner. Over a thread they sit
  * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools.
- * Anywhere else, in the corner of the window, above the panels and under the composer of the home screen.
+ * Anywhere else, in the corner of the window: above the panels, and under the menus of the home screen's composer.
  */
 export function ApprovalCards({ place }: { place: "thread" | "window" }) {
   const inFront = useApp(threadInFront);
@@ -36,6 +36,7 @@ export function ApprovalCards({ place }: { place: "thread" | "window" }) {
 function Stack({ waiting, place }: { waiting: PendingApproval[]; place: "thread" | "window" }) {
   const t = useT();
   const later = useApp((s) => s.laterApprovals);
+  const overPanel = useApp((s) => Boolean(s.screen || s.mcpOpen));
   const [all, setAll] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -67,7 +68,7 @@ function Stack({ waiting, place }: { waiting: PendingApproval[]; place: "thread"
   );
 
   return (
-    <div ref={area} className={cx("pointer-events-none inset-0", place === "thread" ? "absolute z-10" : "fixed z-[45]")}>
+    <div ref={area} className={cx("pointer-events-none inset-0", place === "thread" ? "absolute" : "fixed", overPanel ? "z-[45]" : "z-10")}>
       <div
         ref={list}
         role="region"
@@ -198,7 +199,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
         <p className="mt-2 font-mono text-xs break-words text-ink-soft">{approval.title}</p>
       )}
       {/* The mouse leaves the focus where it was: in the middle of a message, typing goes on. */}
-      <div className="mt-2.5 flex items-center gap-1.5" onMouseDown={(e) => e.preventDefault()}>
+      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5" onMouseDown={(e) => e.preventDefault()}>
         <button type="button" onClick={onSettled(open)} className="mr-auto rounded-chip px-2.5 py-1 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
           {t.approvals.open}
         </button>
