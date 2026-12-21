@@ -267,6 +267,42 @@ describe("Usage per model", () => {
   });
 });
 
+describe("Loading", () => {
+  const thread = { id: "thr_1", projectId: "prj_1", title: "Latest", status: "idle", archivedAt: null, updatedAt: 1 };
+
+  it("opens the latest thread without waiting for the agents to be detected", async () => {
+    daemon.answers["threads.list"] = () => [thread];
+    daemon.answers["providers.list"] = () => new Promise(() => {});
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe("thr_1"));
+  });
+
+  it("leaves the new thread screen alone on a reconnection", async () => {
+    daemon.answers["threads.list"] = () => [thread];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe("thr_1"));
+    store.startNewThread();
+    const lists = vi.fn(() => [thread]);
+    daemon.answers["threads.list"] = lists;
+    daemon.open!();
+    await vi.waitFor(() => expect(lists).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.getState().activeThreadId).toBeNull();
+  });
+
+  it("closes a thread deleted while the connection was lost", async () => {
+    daemon.answers["threads.list"] = () => [thread];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe("thr_1"));
+    daemon.answers["threads.list"] = () => [];
+    daemon.open!();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBeNull());
+  });
+});
+
 describe("Opening a running thread", () => {
   it("keeps what is streamed between two answers of the daemon", async () => {
     const thread = { id: "thr_1", projectId: "prj_1", title: "Long reply", status: "running", archivedAt: null, updatedAt: 1 } as Thread;

@@ -352,8 +352,12 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
     if (client === next) onEvent(e);
   });
   // Added while the hello frame is handled: it runs right after, then on every reconnection.
+  let first = switching || state.boot !== "ready";
   next.onOpen(() => {
-    if (client === next) void loadAll();
+    if (client !== next) return;
+    // Lost on the way: the next connection loads again.
+    loadAll(first).catch(() => {});
+    first = false;
   });
   const connection = next.status;
   set({
@@ -411,36 +415,47 @@ export function forgetConnection() {
 /** The user picked an agent or a mode for the next thread: settings no longer override it. */
 let draftTouched = false;
 
-async function loadAll() {
+/**
+ * Reads everything on each connection. The first one opens the latest thread; the next ones leave
+ * the view where it is. Each answer goes in as it comes: the threads do not wait for the agents to
+ * be detected, and an event is never overwritten by an older list.
+ */
+async function loadAll(first: boolean) {
   const c = rpc();
   // Apart from the rest, to be in place before the first change the daemon announces.
   void c.call("approvals.list", {}).then((approvals) => client === c && set({ approvals }), () => {});
-  const [providers, projects, threads, mcpServers, settings] = await Promise.all([
-    c.call("providers.list", {}),
-    c.call("projects.list", {}),
-    c.call("threads.list", { includeArchived: true }),
-    c.call("mcp.list", {}),
-    // An older daemon has no settings: the app still loads, with the default ones.
-    c.call("settings.get", {}).catch(() => null),
-  ]);
-  const s = state;
-  const usable = (id: string) => providers.some((p) => p.id === id && p.availability.state === "ready" && p.enabled !== false);
-  const draft =
-    draftTouched && usable(s.draft.providerId)
-      ? s.draft
-      : {
-          ...s.draft,
-          ...pickDefault(providers, settings),
-          mode: draftTouched ? s.draft.mode : settings?.defaultMode ?? s.draft.mode,
-          effort: draftTouched ? s.draft.effort : settings?.defaultEffort ?? null,
-        };
-  const known = (id: string | null) => id === NO_PROJECT || projects.some((p) => p.id === id);
-  const activeProjectId = s.activeProjectId && known(s.activeProjectId) ? s.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
-  set({ providers, projects, threads, mcpServers, settings, draft, activeProjectId });
-  announceReleases(projects.length > 0 || threads.length > 0);
   subscribed.clear();
-  const active = state.activeThreadId ?? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt)?.id ?? null;
-  if (active) await selectThread(active);
+  const work = Promise.all([
+    c.call("projects.list", {}).then((projects) => set({ projects })),
+    c.call("threads.list", { includeArchived: true }).then((threads) => set({ threads })),
+  ]).then(() => openAfterLoad(first));
+  const agents = Promise.all([
+    c.call("providers.list", {}).then((providers) => set({ providers })),
+    // An older daemon has no settings: the app still loads, with the default ones.
+    c.call("settings.get", {}).then((settings) => set({ settings }), () => {}),
+  ]).then(() => set((s) => ({ draft: loadedDraft(s) })));
+  await Promise.all([work, agents, c.call("mcp.list", {}).then((mcpServers) => set({ mcpServers }))]);
+}
+
+function openAfterLoad(first: boolean): Promise<void> | undefined {
+  const { projects, threads } = state;
+  announceReleases(projects.length > 0 || threads.length > 0);
+  const known = (id: string) => id === NO_PROJECT || projects.some((p) => p.id === id);
+  const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
+  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt) : undefined);
+  set({ activeProjectId, activeThreadId: open?.id ?? null });
+  return open && selectThread(open.id);
+}
+
+/** What the user picked for the next thread, else the defaults of the settings. */
+function loadedDraft({ draft, providers, settings }: AppState): Draft {
+  if (draftTouched && providers.some((p) => p.id === draft.providerId && p.availability.state === "ready" && p.enabled !== false)) return draft;
+  return {
+    ...draft,
+    ...pickDefault(providers, settings),
+    mode: draftTouched ? draft.mode : settings?.defaultMode ?? draft.mode,
+    effort: draftTouched ? draft.effort : settings?.defaultEffort ?? null,
+  };
 }
 
 /** Agent of a new thread: the default one of the settings, else the first ready and enabled agent. */
