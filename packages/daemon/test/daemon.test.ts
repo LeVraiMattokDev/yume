@@ -465,6 +465,25 @@ describe("v0.2: threads without a project, settings, usage", () => {
     c.ws.close();
   });
 
+  it("keeps the saved prompts and shares them with the other clients", async () => {
+    const c = connect();
+    const other = connect();
+    await Promise.all([c.ready, other.ready]);
+    expect(await c.call("settings.get")).toMatchObject({ prompts: [] });
+    const prompts = [{ id: "p1", name: "Revue de code", text: "Relis la branche.\n\nLes bugs d'abord." }];
+    expect(await c.call("settings.update", { prompts })).toMatchObject({ prompts });
+    await waitFor(() => other.events.some((e) => e.type === "settings.updated" && e.settings.prompts.length === 1), 5000);
+    // Another setting leaves them alone.
+    expect(await other.call("settings.update", { shareContext: true })).toMatchObject({ prompts });
+
+    expect(await c.call("settings.update", { prompts: [{ ...prompts[0], name: "  Revue  " }] })).toMatchObject({ prompts: [{ name: "Revue" }] });
+    await expect(c.call("settings.update", { prompts: [{ ...prompts[0], name: "  " }] })).rejects.toThrow();
+    await expect(c.call("settings.update", { prompts: [{ ...prompts[0], text: "" }] })).rejects.toThrow();
+    await c.call("settings.update", { prompts: [] });
+    other.ws.close();
+    c.ws.close();
+  });
+
   it("hides disabled providers from the pickers and counts local usage per provider", async () => {
     const c = connect();
     await c.ready;

@@ -15,6 +15,7 @@ const DEFAULTS: Settings = {
   autoCompact: true,
   favoriteModels: [],
   bakus: false,
+  prompts: [],
 };
 
 /**
@@ -60,6 +61,7 @@ export class SettingsService {
     if (patch.autoCompact !== undefined) next.autoCompact = patch.autoCompact;
     if (patch.favoriteModels !== undefined) next.favoriteModels = patch.favoriteModels;
     if (patch.bakus !== undefined) next.bakus = patch.bakus;
+    if (patch.prompts !== undefined) next.prompts = patch.prompts;
     this.store.setSetting("settings", next);
     this.onChange?.(next);
     return next;

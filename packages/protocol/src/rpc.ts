@@ -40,6 +40,10 @@ const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
 /** Longest text to search for. */
 export const SEARCH_MAX = 200;
 
+/** Longest name and text of a saved prompt. */
+export const PROMPT_NAME_MAX = 60;
+export const PROMPT_TEXT_MAX = 50_000;
+
 /** Attachment sent with a message (10 MB max per file). */
 export const SEND_DELIVERIES = ["auto", "now", "queue", "steer"] as const;
 export type SendDelivery = (typeof SEND_DELIVERIES)[number];
@@ -228,6 +232,7 @@ export const rpcParamSchemas = {
     autoCompact: z.boolean().optional(),
     favoriteModels: z.array(z.object({ providerId: z.string().min(1).max(64), model: z.string().max(200) })).max(100).optional(),
     bakus: z.boolean().optional(),
+    prompts: z.array(z.object({ id, name: z.string().trim().min(1).max(PROMPT_NAME_MAX), text: z.string().min(1).max(PROMPT_TEXT_MAX) })).max(100).optional(),
   }),
   /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
   "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),

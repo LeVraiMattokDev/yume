@@ -339,6 +339,15 @@ export interface Settings {
   favoriteModels: FavoriteModel[];
   /** Beta: bots with their own browser. Off: hidden, and their routines wait. */
   bakus: boolean;
+  /** Prompts to reuse, offered by "/" in the composer, in order. */
+  prompts: SavedPrompt[];
+}
+
+export interface SavedPrompt {
+  id: string;
+  /** What is typed after "/" to find it. */
+  name: string;
+  text: string;
 }
 
 export interface FavoriteModel {
