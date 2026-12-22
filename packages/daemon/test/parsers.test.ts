@@ -197,6 +197,7 @@ describe("classifyTool", () => {
     expect(classifyTool("ToolSearch", { query: "select:mcp__yume__chat_ui_guide" })).toEqual({ title: "Find tools", category: "other" });
     expect(classifyTool("NotebookEdit", { notebook_path: "a.ipynb" })).toMatchObject({ category: "edit", title: "Edit · a.ipynb" });
     expect(classifyTool("TaskUpdate", { taskId: "1", status: "completed" })).toEqual({ title: "Plan", category: "plan" });
+    expect(classifyTool("TaskList", {})).toEqual({ title: "Plan", category: "read" });
     expect(classifyTool("Unknown", {})).toEqual({ title: "Unknown", category: "other" });
   });
 

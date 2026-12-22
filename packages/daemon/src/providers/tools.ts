@@ -114,9 +114,10 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "write_todos":
     case "taskcreate":
     case "taskupdate":
+      return { title: "Plan", category: "plan" };
     case "tasklist":
     case "taskget":
-      return { title: "Plan", category: "plan" };
+      return { title: "Plan", category: "read" };
     case "task":
     case "agent":
       return { title: `Subagent · ${short(str(i, "description", "prompt"))}`, category: "agent" };

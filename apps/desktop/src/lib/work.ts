@@ -14,7 +14,8 @@ export interface Step {
   answer?: ApprovalPart["status"];
 }
 
-export type Group = { kind: "work"; start: number; steps: Step[] } | { kind: "single"; index: number; part: MessagePart };
+/** `start`: where the block begins, the same while it grows. `about`: the call an open question is about. */
+export type Group = { kind: "work"; start: number; steps: Step[] } | { kind: "single"; index: number; part: MessagePart; about?: ToolPart };
 
 /** First of these fields the input of a call has as text. */
 export function inputText(input: unknown, ...keys: string[]): string | undefined {
@@ -28,18 +29,20 @@ export function inputText(input: unknown, ...keys: string[]): string | undefined
 
 export const commandOf = (input: unknown) => inputText(input, "command", "CommandLine", "cmd");
 
-/** Agents do not always title a call and the question about it the same way, so what they carry counts too. */
+/** Titles are cut, and agents do not always give a call and the question about it the same one: the whole commands decide when both have one. */
 function isAbout(asked: ApprovalPart, tool: ToolPart): boolean {
-  if (asked.title === tool.title || inputText(asked.input, "itemId") === tool.toolId) return true;
-  const command = commandOf(asked.input);
-  return command !== undefined && command === commandOf(tool.input);
+  const [wanted, ran] = [commandOf(asked.input), commandOf(tool.input)];
+  return wanted && ran ? wanted === ran : asked.title === tool.title;
 }
 
-/** The question asked about each call, by the index of the call: the closest one that is not taken yet. */
+/** The question asked about each call, by the index of the call: the one it names, else the closest one that is not taken yet. */
 function questions(parts: MessagePart[]): Map<number, ApprovalPart> {
   const found = new Map<number, ApprovalPart>();
   parts.forEach((asked, at) => {
     if (asked.kind !== "approval") return;
+    const id = inputText(asked.input, "itemId");
+    const named = parts.findIndex((part) => part.kind === "tool" && part.toolId === id);
+    if (named >= 0) return void found.set(named, asked);
     let best = -1;
     parts.forEach((part, i) => {
       if (part.kind !== "tool" || found.has(i) || !isAbout(asked, part)) return;
@@ -58,24 +61,31 @@ function questions(parts: MessagePart[]): Map<number, ApprovalPart> {
 export function groupParts(parts: MessagePart[], streaming: boolean): Group[] {
   const groups: Group[] = [];
   const asked = questions(parts);
-  const matched = new Set(asked.values());
-  const work = (index: number, step: Step) => {
+  const callOf = new Map([...asked].map(([index, question]) => [question, parts[index] as ToolPart]));
+  let start = 0;
+  const work = (step: Step) => {
     const last = groups.at(-1);
     if (last?.kind === "work") last.steps.push(step);
-    else groups.push({ kind: "work", start: index, steps: [step] });
+    else groups.push({ kind: "work", start, steps: [step] });
+  };
+  const single = (index: number, part: MessagePart, about?: ToolPart) => {
+    groups.push({ kind: "single", index, part, about });
+    start = index + 1;
   };
   parts.forEach((part, index) => {
     if (isArtifactWrite(part) && part.status !== "error") {
-      if (part.status === "running" && streaming) groups.push({ kind: "single", index, part });
+      if (part.status === "running" && streaming) single(index, part);
     } else if (part.kind === "tool") {
       const answer = asked.get(index)?.status;
-      // While the user is asked, the card says it all.
-      if (answer !== "pending") work(index, { part, answer });
+      // While the user is asked, the card shows it.
+      if (answer !== "pending") work({ part, answer });
     } else if (part.kind === "reasoning") {
-      if (part.text.trim()) work(index, { part });
-    } else if (part.kind === "approval" && part.status !== "pending" && !askOf(part)) {
-      if (!matched.has(part)) work(index, { part, answer: part.status });
-    } else if (part.kind !== "text" || part.text.trim()) groups.push({ kind: "single", index, part });
+      if (part.text.trim()) work({ part });
+    } else if (part.kind === "approval") {
+      const about = callOf.get(part);
+      if (part.status === "pending" || askOf(part)) single(index, part, about);
+      else if (!about) work({ part, answer: part.status });
+    } else if (part.kind !== "text" || part.text.trim()) single(index, part);
   });
   return groups;
 }
@@ -105,13 +115,15 @@ function deedOf({ title, category }: ToolPart): Deed {
   }
 }
 
-/** The files of a call, each counted once however many times the agent comes back to it. Codex edits several at a time. */
-function targetsOf({ title, input }: ToolPart): string[] {
-  const { changes } = (input ?? {}) as { changes?: { path: string }[] };
-  return Array.isArray(changes) && changes.length ? changes.map((c) => c.path) : [title.split(" · ").slice(1).join(" · ")];
-}
-
 const ON_FILES: ReadonlySet<Deed> = new Set(["read", "listed", "edited", "deleted"]);
+
+/** What a call did, and to what: a file counts once however many times the agent comes back to it. Codex changes several at a time. */
+function deedsOf(tool: ToolPart): [Deed, target: string][] {
+  const { changes } = (tool.input ?? {}) as { changes?: { path: string; kind?: string }[] };
+  if (tool.category === "edit" && Array.isArray(changes) && changes.length) return changes.map((c) => [c.kind === "delete" ? "deleted" : "edited", c.path]);
+  const deed = deedOf(tool);
+  return [[deed, ON_FILES.has(deed) ? tool.title.split(" · ").slice(1).join(" · ") : tool.toolId]];
+}
 
 export interface WorkSummary {
   /** In the order the agent first did them. */
@@ -126,18 +138,16 @@ export function summarize(steps: Step[]): WorkSummary {
   const summary: WorkSummary = { deeds: [], additions: 0, deletions: 0, failed: 0 };
   for (const { part, answer } of steps) {
     if (part.kind !== "tool") continue;
-    const deed = deedOf(part);
     if (part.status === "error") summary.failed++;
-    // A command that fails did run, unless the user refused it. A file that could not be read was not.
-    if (part.status === "error" && (deed !== "ran" || answer === "denied" || answer === "expired")) continue;
+    if (answer === "denied" || answer === "expired") continue;
+    // A command that fails did run. A file that could not be read was not.
+    if (part.status === "error" && deedOf(part) !== "ran") continue;
     if (part.diff) {
       const { additions, deletions } = diffStats(part.diff);
       summary.additions += additions;
       summary.deletions += deletions;
     }
-    const targets = seen.get(deed) ?? new Set();
-    seen.set(deed, targets);
-    for (const target of ON_FILES.has(deed) ? targetsOf(part) : [part.toolId]) targets.add(target);
+    for (const [deed, target] of deedsOf(part)) seen.set(deed, (seen.get(deed) ?? new Set()).add(target));
   }
   summary.deeds = [...seen].map(([deed, targets]) => [deed, targets.size]);
   return summary;

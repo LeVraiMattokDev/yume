@@ -240,7 +240,8 @@ export class CodexItemMapper {
         this.patches.set(id, changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])));
         const paths = changes.map((c) => shortPath(c.path, this.cwd));
         const diff = changes.map((c) => fileDiff(c.path, this.cwd, c.kind?.type, c.diff ?? "")).join("\n") || undefined;
-        this.tool(id, "file_change", `Edit · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
+        const verb = changes.length && changes.every((c) => c.kind?.type === "delete") ? "Delete" : "Edit";
+        this.tool(id, "file_change", `${verb} · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
         if (completed) this.end(id, { output: changes.map((c, i) => `${c.kind?.type ?? "update"} ${paths[i]}`).join("\n"), isError: item.status === "failed" || item.status === "declined", diff });
         return;
       }

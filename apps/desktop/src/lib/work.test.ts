@@ -40,8 +40,25 @@ describe("groupParts", () => {
     expect(shape([run("npm test"), asked("Run · npm test", "allowed"), run("npm test"), asked("Run · npm test", "denied")])).toEqual([["Run · npm test (allowed)", "Run · npm test (denied)"]]);
   });
 
-  it("leaves the open question alone, without the call it is about", () => {
-    expect(shape([run("ls"), run("npm test", { status: "running" }), asked("Run · npm test", "pending")], true)).toEqual([["Run · ls"], "approval"]);
+  it("trusts the id and the whole command over a title", () => {
+    const edits = ["a", "b"].map((toolId) => tool("Edit · a.ts", "edit", { toolId }));
+    expect(shape([...edits, asked("Edit · a.ts", "denied", { itemId: "a" })])).toEqual([["Edit · a.ts (denied)", "Edit · a.ts"]]);
+    const cut = (command: string) => ({ title: "Run · npm run build…", input: { command } });
+    const parts = [run("", cut("npm run build:app")), run("", cut("npm run build:docs")), asked("Run · npm run build…", "denied", { command: "npm run build:app" })];
+    expect(shape(parts)).toEqual([["Run · npm run build… (denied)", "Run · npm run build…"]]);
+  });
+
+  it("leaves the open question alone, with the call it is about", () => {
+    const call = tool("Edit · a.ts", "edit", { toolId: "item_1", status: "running", diff: "@@ -1 +1 @@\n-old\n+new\n" });
+    const groups = groupParts([run("ls"), call, asked("Edit · a.ts", "pending", { itemId: "item_1" })], true);
+    expect(groups.map((g) => g.kind)).toEqual(["work", "single"]);
+    expect(groups[1]).toMatchObject({ part: { kind: "approval" }, about: call });
+  });
+
+  it("starts a block at the same place before and after the answer", () => {
+    const starts = (status: ApprovalPart["status"]) =>
+      groupParts([text("Hi."), run("ls", { toolId: "x" }), run("pwd"), asked("Run · ls", status, { itemId: "x" })], true).flatMap((g) => (g.kind === "work" ? [g.start] : []));
+    expect([starts("pending"), starts("allowed")]).toEqual([[1], [1]]);
   });
 
   it("keeps an answer whose call never came", () => {
@@ -75,9 +92,9 @@ describe("summarize and workSentence", () => {
 
   it("counts each file of a call, and the lines of every change", () => {
     const diff = "--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,2 @@\n-old\n+new\n+newer\n";
-    const both = tool("Edit · a.ts, b.ts", "edit", { input: { changes: [{ path: "a.ts" }, { path: "b.ts" }] }, diff });
+    const both = tool("Edit · a.ts, b.ts", "edit", { input: { changes: [{ path: "a.ts" }, { path: "b.ts", kind: "update" }, { path: "gone.ts", kind: "delete" }] }, diff });
     const summary = summarize(steps(both, tool("Write · b, or not.md", "edit", { diff }), tool("Delete · c.ts", "edit")));
-    expect(summary).toEqual({ deeds: [["edited", 3], ["deleted", 1]], additions: 4, deletions: 2, failed: 0 });
+    expect(summary).toEqual({ deeds: [["edited", 3], ["deleted", 2]], additions: 4, deletions: 2, failed: 0 });
   });
 
   it("tells a command from what Codex says it does, and a guide from a file", () => {
@@ -90,6 +107,7 @@ describe("summarize and workSentence", () => {
     expect(said(failed)).toBe("Ran 1 command");
     expect(summarize(failed).failed).toBe(3);
     expect(said(steps(tool("Read · a", "read", { status: "error" }), tool("Read · b", "read", { status: "error" })))).toBe("2 steps");
+    expect(summarize(steps({ part: tool("Edit · a.ts", "edit", { diff: "@@ -1 +1 @@\n-a\n+b\n" }), answer: "denied" }))).toEqual({ deeds: [], additions: 0, deletions: 0, failed: 0 });
   });
 
   it("names thinking alone", () => {

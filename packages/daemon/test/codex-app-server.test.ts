@@ -36,6 +36,14 @@ describe("Codex app-server: mapping notifications", () => {
     expect(m.usage).toEqual({ inputTokens: 24, outputTokens: 5 });
   });
 
+  it("names a change that only deletes files", () => {
+    const m = new CodexItemMapper("/home/dev/demo", () => {});
+    const change = (path: string, type: string) => ({ path: `/home/dev/demo/${path}`, kind: { type }, diff: "old\n" });
+    m.notification("item/started", { item: { type: "fileChange", id: "p1", changes: [change("a.ts", "delete"), change("b.ts", "delete")] } });
+    m.notification("item/started", { item: { type: "fileChange", id: "p2", changes: [change("a.ts", "delete"), change("b.ts", "update")] } });
+    expect(["p1", "p2"].map((id) => m.titleOf(id))).toEqual(["Delete · a.ts, b.ts", "Edit · a.ts, b.ts"]);
+  });
+
   it("policies, MCP servers and commands", () => {
     expect(CODEX_POLICY["approval-required"]).toEqual({ approvalPolicy: "untrusted", sandbox: "read-only" });
     expect(CODEX_POLICY["auto-accept-edits"]).toEqual({ approvalPolicy: "untrusted", sandbox: "workspace-write" });

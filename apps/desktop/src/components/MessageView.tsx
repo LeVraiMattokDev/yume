@@ -9,7 +9,7 @@ import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { useApproval } from "../lib/use-approval.ts";
-import { groupParts, type ApprovalPart } from "../lib/work.ts";
+import { groupParts, type ApprovalPart, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
 import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
@@ -248,11 +248,11 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
 }
 
 /** The agent waits for an answer before it acts. Once answered, the question is a word on the step it was about. */
-function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; part: ApprovalPart; threadId: string; cwd?: string }) {
+function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: boolean; part: ApprovalPart; about?: ToolPart; threadId: string; cwd?: string }) {
   const t = useT();
   const { card, busy, decide } = useApproval(threadId, part.requestId, true);
   const title = relativeTo(toolTitle(part.title, t), cwd);
-  const details = askedDetails(part, cwd);
+  const details = askedDetails(part, cwd, about);
   return (
     <div
       ref={card}
@@ -401,7 +401,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { e
           case "approval": {
             const ask = askOf(part);
             const props = { part, threadId: message.threadId, entering: i >= initialParts };
-            return ask ? <AskCard key={part.requestId} ask={ask} {...props} /> : <ApprovalCard key={part.requestId} cwd={cwd} {...props} />;
+            return ask ? <AskCard key={part.requestId} ask={ask} {...props} /> : <ApprovalCard key={part.requestId} cwd={cwd} about={group.about} {...props} />;
           }
           case "context":
             return <ContextNotice entering={i >= initialParts} key={i} part={part} />;

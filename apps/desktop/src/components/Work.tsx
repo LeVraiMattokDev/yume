@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { useMemo, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { cx } from "@yume/ui";
 import type { ToolCategory } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -58,14 +58,14 @@ function Change({ diff }: { diff: string }) {
   );
 }
 
-/** What the agent asks to do: the whole command, the change or the text to write. Null when its title says it all. */
-export function askedDetails({ input }: ApprovalPart, cwd?: string): ReactNode {
+/** What the agent asks to do: the whole command, the change or the text to write, from the question or from the call it is about. Null when its title says it all. */
+export function askedDetails({ input }: ApprovalPart, cwd?: string, about?: ToolPart): ReactNode {
   const command = commandOf(input);
   if (command) return <Terminal command={command} />;
   const diff = inputText(input, "diff");
   if (diff) return <Change diff={diff} />;
   const content = inputText(input, "content", "new_string");
-  if (!content) return null;
+  if (!content) return about ? toolDetails(about) : null;
   const file = inputText(input, "file_path", "path", "notebook_path");
   return (
     <pre className={cx(PAPER, "max-h-60")}>
@@ -129,9 +129,12 @@ function Line({ label, open, onToggle, children }: { label: ReactNode; open: boo
   );
 }
 
-/** A call or an answered question: what it is, what it is about, and its output behind a click. */
-function StepRow({ step: { part, answer }, cwd, open, onToggle, inside }: { step: Step; cwd?: string; open: boolean; onToggle: () => void; inside: boolean }) {
+const hasFailed = ({ part }: Step) => part.kind === "tool" && part.status === "error";
+
+/** A call or an answered question: what it is, and what it is about. `icon`: in a list, where it tells the steps apart. */
+function StepLabel({ step, cwd, icon = false }: { step: Step; cwd?: string; icon?: boolean }) {
   const t = useT();
+  const { part, answer } = step;
   const tool = part.kind === "tool" ? part : null;
   const stats = useMemo(() => (tool?.diff ? diffStats(tool.diff) : null), [tool?.diff]);
   if (part.kind === "reasoning") return null;
@@ -140,46 +143,33 @@ function StepRow({ step: { part, answer }, cwd, open, onToggle, inside }: { step
   const target = relativeTo(rest.join(" · "), cwd);
   // Claude Code says in a few words what a command is for.
   const purpose = tool && shellCommand(tool) ? inputText(tool.input, "description") : undefined;
-  const failed = tool?.status === "error";
+  const failed = hasFailed(step);
   const Icon = failed ? IconAlert : tool ? CATEGORY_ICON[tool.category ?? "other"] : IconShield;
   const refused = answer === "denied" || answer === "expired";
   return (
-    <Line
-      open={open}
-      onToggle={onToggle}
-      label={
-        <>
-          {(inside || failed) && <Icon width={15} height={15} className={cx("shrink-0", failed && "text-ember-ink")} />}
-          {purpose ? (
-            <span className="min-w-0 truncate" title={target}>
-              {purpose}
-            </span>
-          ) : (
-            <span className="shrink-0">{t.message.verbs[verb!] ?? verb}</span>
-          )}
-          {target && !purpose && <span className="min-w-0 truncate font-mono text-[0.8125rem] text-ink-soft">{target}</span>}
-          {stats && <Lines {...stats} />}
-          {answer && answer !== "pending" && <span className={cx("shrink-0 text-2xs", refused && "font-medium text-ember-ink")}>{t.message[answer]}</span>}
-        </>
-      }
-    >
-      {tool ? toolDetails(tool) : askedDetails(part as ApprovalPart, cwd)}
-    </Line>
+    <>
+      {(icon || failed) && <Icon width={15} height={15} className={cx("shrink-0", failed && "text-ember-ink")} />}
+      {failed && !refused && <span className="sr-only">{t.message.stepsFailed(1)}</span>}
+      {purpose ? (
+        <span className="min-w-0 truncate" title={target}>
+          {purpose}
+        </span>
+      ) : (
+        <span className="shrink-0">{t.message.verbs[verb!] ?? verb}</span>
+      )}
+      {target && !purpose && <span className="min-w-0 truncate font-mono text-[0.8125rem] text-ink-soft">{target}</span>}
+      {stats && <Lines {...stats} />}
+      {answer && answer !== "pending" && <span className={cx("shrink-0 text-2xs", refused && "font-medium text-ember-ink")}>{t.message[answer]}</span>}
+    </>
   );
 }
 
-/** A step in an open block. A failed call opens by itself: its output says what went wrong. */
-function InnerStep({ step, cwd }: { step: Step; cwd?: string }) {
-  const failed = step.part.kind === "tool" && step.part.status === "error";
-  const [open, setOpen] = useState(failed);
-  useEffect(() => {
-    if (failed) setOpen(true);
-  }, [failed]);
-  if (step.part.kind === "reasoning") return <Thought text={step.part.text} />;
-  return <StepRow step={step} cwd={cwd} inside open={open} onToggle={() => setOpen((v) => !v)} />;
+function stepDetails({ part }: Step, cwd?: string): ReactNode {
+  if (part.kind === "tool") return toolDetails(part);
+  return part.kind === "approval" ? askedDetails(part, cwd) : null;
 }
 
-const Thought = ({ text }: { text: string }) => <p className="text-sm whitespace-pre-wrap text-ink-mute [overflow-wrap:anywhere]">{text}</p>;
+const stepKey = ({ part }: Step, index: number) => (part.kind === "tool" ? part.toolId : part.kind === "approval" ? part.requestId : `thought-${index}`);
 
 /**
  * What the agent did between two pieces of text, in one line: the step it is on while it works,
@@ -188,9 +178,23 @@ const Thought = ({ text }: { text: string }) => <p className="text-sm whitespace
 export function Work({ steps, cwd, live }: { steps: Step[]; cwd?: string; live: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const toggle = () => setOpen((v) => !v);
+  // Steps the reader opened or closed. A failed call opens by itself: its output says what went wrong.
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  const choose = (key: string, shown: boolean) => setChosen((all) => ({ ...all, [key]: shown }));
   const summary = useMemo(() => summarize(steps), [steps]);
-  if (steps.length === 1 && steps[0]!.part.kind !== "reasoning") return <StepRow step={steps[0]!} cwd={cwd} inside={false} open={open} onToggle={toggle} />;
+  const [first] = steps;
+  if (steps.length === 1 && first!.part.kind !== "reasoning") {
+    // Once other steps come, this one stays as the reader left it.
+    const toggle = () => {
+      setOpen(!open);
+      choose(stepKey(first!, 0), !open);
+    };
+    return (
+      <Line open={open} onToggle={toggle} label={<StepLabel step={first!} cwd={cwd} />}>
+        {stepDetails(first!, cwd)}
+      </Line>
+    );
+  }
 
   const last = steps.at(-1)!.part;
   const calls = steps.filter(({ part }) => part.kind !== "reasoning").length;
@@ -198,7 +202,7 @@ export function Work({ steps, cwd, live }: { steps: Step[]; cwd?: string; live: 
   return (
     <Line
       open={open}
-      onToggle={toggle}
+      onToggle={() => setOpen(!open)}
       label={
         <>
           <span key={now || "done"} className={cx("min-w-0 truncate", live && "yume-tool-in")}>
@@ -211,9 +215,21 @@ export function Work({ steps, cwd, live }: { steps: Step[]; cwd?: string; live: 
       }
     >
       <div className="space-y-1 border-l border-cloud-shade pl-3.5">
-        {steps.map((step, i) => (
-          <InnerStep key={i} step={step} cwd={cwd} />
-        ))}
+        {steps.map((step, i) => {
+          const key = stepKey(step, i);
+          if (step.part.kind === "reasoning")
+            return (
+              <p key={key} className="text-sm whitespace-pre-wrap text-ink-mute [overflow-wrap:anywhere]">
+                {step.part.text}
+              </p>
+            );
+          const shown = chosen[key] ?? hasFailed(step);
+          return (
+            <Line key={key} open={shown} onToggle={() => choose(key, !shown)} label={<StepLabel step={step} cwd={cwd} icon />}>
+              {stepDetails(step, cwd)}
+            </Line>
+          );
+        })}
       </div>
     </Line>
   );
