@@ -502,10 +502,7 @@ function onEvent(e: DaemonEvent) {
   // A turn ended or an approval waits while Yume is in the background: a desktop notification.
   const attention = attentionFor(e, state.threads);
   if (attention) {
-    notifyAttention(attention, getT().notify[attention.kind], (id) => {
-      set({ screen: null, screenSection: null, mcpOpen: false });
-      void selectThread(id);
-    });
+    notifyAttention(attention, getT().notify[attention.kind], showThread);
   }
   switch (e.type) {
     case "project.updated":
@@ -628,6 +625,12 @@ export async function selectThread(threadId: string) {
   // The open thread is always visible in the sidebar.
   if (listed) toggleProject(expandKey(thread.projectId), true);
   await loadThread(threadId);
+}
+
+/** Opens a thread in front of whatever covers it: the user comes from a notification. */
+export function showThread(threadId: string) {
+  set({ screen: null, screenSection: null, mcpOpen: false });
+  void selectThread(threadId);
 }
 
 /** Opens a comparison in place of a thread, and follows all its contenders. */

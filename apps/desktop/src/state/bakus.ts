@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Baku, BakuState, DaemonEvent } from "@yume/protocol";
 import { plainText, type TemplateId } from "../lib/baku.ts";
 import { notifyAttention } from "../lib/notify.ts";
-import { call, getState, onDaemonEvent, openDen, selectThread, startNewThread, useApp } from "./store.ts";
+import { call, getState, onDaemonEvent, openDen, selectThread, showThread, startNewThread, useApp } from "./store.ts";
 
 /** What the app knows of the Bakus, apart from their conversations: those are threads like the others. */
 export interface BakuData {
@@ -112,7 +112,7 @@ function announce({ bakuId, said }: BakuState) {
   if (!baku || !said) return;
   if (inRoom(baku) && document.hasFocus()) return;
   const attention = { threadId: baku.threadId, title: baku.name, kind: "done", key: `said:${bakuId}:${said.at}` } as const;
-  notifyAttention(attention, plainText(said.text), (id) => void selectThread(id));
+  notifyAttention(attention, plainText(said.text), showThread);
 }
 
 /** Remembers that what the Baku said was read. */
