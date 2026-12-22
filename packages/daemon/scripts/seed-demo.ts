@@ -171,7 +171,8 @@ await baku("Tsuki", "plum", "none", "");
       null,
     ),
   );
-  // Three months of uneven work: quiet weekends, days off, a busier last month. A turn of Claude Code
+  // Three months of uneven work: quiet weekends, days off, a busier last month. Yesterday and
+  // today are always worked, or the last 24 hours would be empty on some dates. A turn of Claude Code
   // carries the cost it reports, the others are priced by the daemon.
   const log = db.prepare(
     "INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turn_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -196,7 +197,7 @@ await baku("Tsuki", "plum", "none", "");
   db.transaction(() => {
     for (let day = 92; day >= 0; day--) {
       const weekday = new Date(midnight - day * 24 * h).getDay();
-      const off = random() < 0.08 || (day > 40 && day < 46);
+      const off = (random() < 0.08 && day > 1) || (day > 40 && day < 46);
       const pace = off ? 0 : (weekday === 0 || weekday === 6 ? 0.2 : 1) * (0.35 + random() * 0.9) * (day < 30 ? 1.4 : 1);
       for (const [provider, model, turns, since, input, output, read, write, cost] of models) {
         if (day > since) continue;
