@@ -50,8 +50,11 @@ export function ArtifactsTool({ thread }: { thread: Thread }) {
   const [view, setView] = useState<View>("preview");
   const [width, setWidth] = useState<PageWidth>("fit");
   const own = useMemo(() => all?.filter((a) => a.threadId === thread.id), [all, thread.id]);
+  const artifact = own?.find((a) => a.id === shown?.artifactId) ?? own?.[0];
+  const empty = !artifact;
+  // Left with nothing to cover the window with: the thread changed, or its last artifact was deleted.
+  useEffect(() => () => setFull(false), [empty]);
   if (!own) return null;
-  const artifact = own.find((a) => a.id === shown?.artifactId) ?? own[0];
   if (!artifact) return <Empty others={all!.length > 0} />;
   const version = (shown?.artifactId === artifact.id && shown.version) || artifact.version;
   return (
@@ -130,7 +133,6 @@ function Viewer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [full]);
-  useEffect(() => () => setFull(false), []);
 
   const menu = (): MenuEntry[] => [
     ...(archived ? [] : [{ id: "rename", label: t.common.rename, icon: <IconPencil width={16} height={16} />, onSelect: () => setRenaming(true) }]),
@@ -181,7 +183,7 @@ function Viewer({
       aria-label={artifact.title}
       className={cx("@container/artifact flex flex-col bg-cloud", full ? "yume-tool-in fixed inset-0" : "h-full")}
     >
-      <div className="px-3 py-2.5 @min-[44rem]/artifact:flex @min-[44rem]/artifact:gap-6">
+      <div className={cx("px-3 py-2.5", previewed ? "@min-[44rem]/artifact:flex @min-[44rem]/artifact:gap-6" : "flex")}>
         <div className="flex min-w-0 flex-1 items-center gap-1">
           {renaming ? <Rename artifact={artifact} onDone={() => setRenaming(false)} /> : <Title artifact={artifact} own={own} />}
           <Versions artifact={artifact} version={version} />
@@ -190,9 +192,9 @@ function Viewer({
             <IconMore width={17} height={17} />
           </ToolButton>
         </div>
-        <div className="flex min-w-0 items-center gap-1 pt-1 @max-[20rem]/artifact:gap-0.5 @min-[44rem]/artifact:pt-0">
+        <div className={cx("flex min-w-0 items-center gap-1 @max-[20rem]/artifact:gap-0.5", previewed && "pt-1 @min-[44rem]/artifact:pt-0")}>
           {previewed && <Segmented<View> label={t.artifacts.view} value={view} onChange={onView} options={views} />}
-          <span className="flex-1" />
+          {previewed && <span className="flex-1" />}
           {kind === "html" && !showsCode && <Segmented<PageWidth> label={t.artifacts.width} value={width} onChange={onWidth} options={widths} />}
           {framed && !showsCode && (
             <ToolButton label={t.artifacts.reload} onClick={() => setReloads((n) => n + 1)}>
@@ -475,7 +477,7 @@ function Page({
           <IconAlert width={16} height={16} className="mr-1.5 shrink-0 text-ember-ink" />
           <span className="min-w-0 flex-1">
             <span className="block text-ink">{t.artifacts.failed}</span>
-            <span className="block truncate font-mono text-2xs text-ink-mute" title={failure}>
+            <span className="line-clamp-2 font-mono text-2xs [overflow-wrap:anywhere] text-ink-mute" title={failure}>
               {failure}
             </span>
           </span>

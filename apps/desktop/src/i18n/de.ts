@@ -547,7 +547,7 @@ export const de: Messages = {
     versionOf: (n, last) => `Version ${n} von ${last}`,
     first: "Erste Version",
     seeLatest: "Neueste ansehen",
-    restore: "Diese Version wiederherstellen",
+    restore: "Wiederherstellen",
     width: "Seitenbreite",
     widths: { fit: "Breite des Bereichs", desktop: "Computer", tablet: "Tablet", phone: "Telefon" },
     reload: "Neu laden",

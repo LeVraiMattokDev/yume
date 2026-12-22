@@ -796,7 +796,11 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
           case "artifact":
             return <ArtifactCard key={part.artifactId} part={part} threadId={message.threadId} entering={i >= initialParts} />;
           case "tool":
-            return <MakingArtifact key={part.toolId} part={part} />;
+            return (
+              <MakingArtifact key={part.toolId} part={part}>
+                <Elapsed since={message.createdAt} />
+              </MakingArtifact>
+            );
           case "compaction":
             return <CompactionNotice entering={i >= initialParts} key={i} part={part} />;
           default:

@@ -55,7 +55,7 @@ export function useArtifactSync() {
   }, [inFront]);
 }
 
-async function loadArtifacts() {
+export async function loadArtifacts() {
   // An older service has none.
   set({ artifacts: await call("artifacts.list", {}).catch(() => []) });
 }

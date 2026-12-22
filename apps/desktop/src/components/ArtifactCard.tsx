@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type RefObject, type SVGProps } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject, type SVGProps } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { ArtifactKind, MessagePart } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -57,7 +57,7 @@ export function ArtifactCard({ part, threadId, entering }: { part: ArtifactPart;
 }
 
 /** The agent writes one: its card comes here. */
-export function MakingArtifact({ part }: { part: ToolPart }) {
+export function MakingArtifact({ part, children }: { part: ToolPart; children: ReactNode }) {
   const t = useT();
   const { id, title } = part.input as { id?: string; title?: string };
   const known = useArtifacts((d) => d.artifacts?.find((a) => a.id === id)?.title);
@@ -67,6 +67,7 @@ export function MakingArtifact({ part }: { part: ToolPart }) {
         <StreamingMark label={t.common.running} className="scale-75" />
       </span>
       <span className="min-w-0 truncate text-sm text-ink-soft">{known ? t.artifacts.changing(known) : title ? t.artifacts.makingOne(title) : t.artifacts.making}</span>
+      <span className="ml-auto text-sm">{children}</span>
     </div>
   );
 }
