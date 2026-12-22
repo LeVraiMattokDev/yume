@@ -191,6 +191,25 @@ describe("Requests waiting for an answer", () => {
     await store.respondApproval("thr_1", "r1", "allow");
     expect(store.getState().approvals.map((a) => a.requestId)).toEqual(["r2"]);
   });
+
+  it("asks again and again a daemon too old to announce them", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", title: "Old", status: "running", archivedAt: null, updatedAt: 1 }];
+      const { store, connect } = await startFresh();
+      await connect();
+      expect(store.getState().approvals).toEqual([]);
+      daemon.approvals = [ask("thr_1", "r1", 1)];
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(store.getState().approvals.map((a) => a.requestId)).toEqual(["r1"]);
+      // Answered from another window.
+      daemon.approvals = [];
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(store.getState().approvals).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Usage per model", () => {

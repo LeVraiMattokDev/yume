@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
-import { browserStorage, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
+import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import type { Contender } from "../lib/compare.ts";
 import { prunePins, toggleId } from "../lib/sidebar.ts";
@@ -433,6 +433,24 @@ export function openConnect(open = true) {
 /** The user picked an agent or a mode for the next thread: settings no longer override it. */
 let draftTouched = false;
 
+/** Before 0.5 a daemon cannot compare agents, nor tell which requests wait. */
+export const isOldDaemon = (s: AppState) => s.daemon !== null && compareVersions(s.daemon.version, "0.5.0") < 0;
+
+const APPROVALS_MS = 3000;
+let approvalsTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Asks an old daemon for the requests that wait, as long as an agent may have one. */
+async function readApprovals(c: DaemonClient) {
+  if (client !== c || (!state.approvals.length && !state.threads.some((t) => t.status === "running"))) return;
+  const now = await c.call("approvals.list", {}).catch(() => null);
+  if (!now || client !== c) return;
+  const before = state.approvals;
+  const idsOf = (list: PendingApproval[], threadId: string) => list.flatMap((a) => (a.threadId === threadId ? [a.requestId] : [])).join();
+  for (const threadId of new Set([...before, ...now].map((a) => a.threadId))) {
+    if (idsOf(before, threadId) !== idsOf(now, threadId)) onEvent({ type: "thread.approvals", threadId, approvals: now.filter((a) => a.threadId === threadId) });
+  }
+}
+
 /**
  * Reads everything on each connection. The first one opens the latest thread; the next ones leave
  * the view where it is. Each answer goes in as it comes: the threads do not wait for the agents to
@@ -442,6 +460,8 @@ async function loadAll(first: boolean) {
   const c = rpc();
   // Apart from the rest, to be in place before the first change the daemon announces.
   void c.call("approvals.list", {}).then((approvals) => client === c && set({ approvals }), () => {});
+  clearInterval(approvalsTimer);
+  if (isOldDaemon(state)) approvalsTimer = setInterval(() => void readApprovals(c), APPROVALS_MS);
   subscribed.clear();
   const work = Promise.all([
     c.call("projects.list", {}).then((projects) => set({ projects })),

@@ -3,7 +3,7 @@ import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
 import { sendToLineup, setLineup, startLineup } from "../state/compare.ts";
-import { NO_PROJECT, attempt, checkProjectGit, isNoProject, selectProject, setMode, setWorkspace, useApp, type Draft } from "../state/store.ts";
+import { NO_PROJECT, attempt, checkProjectGit, isNoProject, isOldDaemon, selectProject, setMode, setWorkspace, useApp, type Draft } from "../state/store.ts";
 import { CompareSetup } from "./CompareSetup.tsx";
 import { Composer } from "./Composer.tsx";
 import { IconBranch, IconCheck, IconChevron, IconCompare, IconFolder, IconHome, IconPlus } from "./icons.tsx";
@@ -86,6 +86,7 @@ type Place = Draft["workspace"] | "compare";
 /** Where the new thread works in its project: the folder itself, an isolated git worktree, or several of them with an agent each. */
 function WorkspaceToggle({ value, onChange, gitless }: { value: Place; onChange: (v: Place) => void; gitless: boolean }) {
   const t = useT();
+  const old = useApp(isOldDaemon);
   return (
     <Segmented
       label={t.composer.workspace}
@@ -94,7 +95,7 @@ function WorkspaceToggle({ value, onChange, gitless }: { value: Place; onChange:
       options={[
         { id: "root", label: t.common.local, title: t.composer.projectFolder, icon: <IconFolder /> },
         { id: "worktree", label: t.common.worktree, title: gitless ? t.composer.needsGit : t.composer.isolatedBranch, icon: <IconBranch />, disabled: gitless },
-        { id: "compare", label: t.compare.name, title: gitless ? t.composer.needsGit : t.compare.lineup, icon: <IconCompare />, disabled: gitless },
+        ...(old ? [] : [{ id: "compare" as const, label: t.compare.name, title: gitless ? t.composer.needsGit : t.compare.lineup, icon: <IconCompare />, disabled: gitless }]),
       ]}
       onChange={onChange}
     />

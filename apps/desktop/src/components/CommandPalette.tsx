@@ -17,6 +17,7 @@ import {
   NO_PROJECT,
   expandKey,
   isNoProject,
+  isOldDaemon,
   openDen,
   openMcp,
   openMessage,
@@ -97,7 +98,7 @@ function Panel({ closing }: { closing: boolean }) {
   const projects = useApp((s) => s.projects);
   const comparisons = useApp((s) => s.comparisons);
   // Agents are compared in a project: the current one, else the first.
-  const compareIn = useApp((s) => (isNoProject(s) ? s.projects.find((p) => !p.scratch)?.id : s.activeProjectId));
+  const compareIn = useApp((s) => (isOldDaemon(s) ? null : isNoProject(s) ? s.projects.find((p) => !p.scratch)?.id : s.activeProjectId));
   const showArchived = useApp((s) => s.showArchived);
   const bakus = useBakus((d) => d.bakus);
   const compactable = useApp((s) => {
@@ -202,7 +203,7 @@ function Panel({ closing }: { closing: boolean }) {
     }
     const messages = hits.flatMap<Item>((hit) => {
       const thread = threads.find((x) => x.id === hit.threadId);
-      if (!thread) return [];
+      if (!thread || (thread.bakuId && !bakus)) return [];
       const hint = thread.bakuId ? t.baku.title : nameOf.get(thread.projectId);
       return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
     });
