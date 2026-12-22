@@ -867,7 +867,7 @@ export const de: Messages = {
       notAPage: "Das ist keine Webadresse.",
       next: (when) => `Nächste: ${when}`,
       last: (when, outcome) => `Letzte: ${when}, ${outcome}`,
-      outcome: { ran: "erledigt", unchanged: "nichts geändert", busy: "übersprungen, beschäftigt", missed: "verpasst, Yume war zu" },
+      outcome: { ran: "gestartet", unchanged: "nichts geändert", busy: "übersprungen, beschäftigt", missed: "verpasst, Yume war zu" },
       clock: "Es gilt die Uhr des Computers, auf dem Yume läuft.",
     },
     memory: {

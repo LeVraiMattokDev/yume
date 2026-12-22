@@ -829,7 +829,7 @@ export const en = {
       notAPage: "This is not a web address.",
       next: (when: string) => `Next: ${when}`,
       last: (when: string, outcome: string) => `Last: ${when}, ${outcome}`,
-      outcome: { ran: "done", unchanged: "no change", busy: "skipped, busy", missed: "missed, Yume was closed" },
+      outcome: { ran: "started", unchanged: "no change", busy: "skipped, busy", missed: "missed, Yume was closed" },
       clock: "Times are those of the computer that runs Yume.",
     },
     memory: {

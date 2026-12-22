@@ -869,7 +869,7 @@ export const es: Messages = {
       notAPage: "Eso no es una dirección web.",
       next: (when) => `Próxima: ${when}`,
       last: (when, outcome) => `Última: ${when}, ${outcome}`,
-      outcome: { ran: "hecha", unchanged: "sin cambios", busy: "saltada, ocupado", missed: "perdida, Yume estaba cerrado" },
+      outcome: { ran: "iniciada", unchanged: "sin cambios", busy: "saltada, ocupado", missed: "perdida, Yume estaba cerrado" },
       clock: "Las horas son las del ordenador que ejecuta Yume.",
     },
     memory: {
