@@ -2,14 +2,15 @@
  * Fills a running daemon with demo data ("Dream" provider, no quota). The daemon must run with `--mock`.
  *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
  * Creates: a thread isolated in a worktree (with changes), a comparison, root threads,
- * a pending approval, sub-agents (done, failed, working), a settled thread, MCP servers and Bakus.
+ * a pending approval, sub-agents (done, failed, working), archived threads, an interface in the chat,
+ * a designed artifact, MCP servers and Bakus.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
 import WebSocket from "ws";
-import { type Baku, type BakuCoat, type BakuMark, PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
+import { type Baku, type BakuCoat, type BakuMark, type DesignKind, PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
 
 const dataDir = process.env.YUME_DATA_DIR ?? join(homedir(), ".yume");
 const { url, token } = JSON.parse(readFileSync(join(dataDir, "daemon.json"), "utf8")) as { url: string; token: string };
@@ -40,9 +41,9 @@ function call<T>(method: string, params: unknown = {}): Promise<T> {
   });
 }
 
-async function turn(threadId: string, text: string, wait = true) {
+async function turn(threadId: string, text: string, { wait = true, design }: { wait?: boolean; design?: DesignKind } = {}) {
   await call("threads.subscribe", { threadId });
-  const { turnId } = await call<{ turnId: string }>("threads.send", { threadId, text });
+  const { turnId } = await call<{ turnId: string }>("threads.send", { threadId, text, design });
   while (wait && !doneTurns.has(turnId)) await new Promise((r) => setTimeout(r, 100));
 }
 
@@ -75,14 +76,24 @@ await turn(child.id, "Check the dusk theme contrast");
 const failed = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", parentThreadId: root.id, title: "Icon stroke audit" });
 await turn(failed.id, "Audit the icon stroke widths");
 const working = await thread({ projectId: yume.id, providerId: "mock", model: "moon", mode: "approval-required", parentThreadId: root.id, title: "Night tokens" });
-await turn(working.id, "Write the night color tokens", false);
+await turn(working.id, "Write the night color tokens", { wait: false });
 
 const reconnect = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "WebSocket reconnect after sleep" });
 await turn(reconnect.id, "Reconnect the WebSocket after the machine sleeps");
 
-const old = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "Old picker mockup" });
-await turn(old.id, "Rework the model picker mockup");
-await call("threads.settle", { threadId: old.id });
+for (const [title, text] of [
+  ["Old picker mockup", "Rework the model picker mockup"],
+  ["First sky painting", "Paint the sky behind the sidebar"],
+] as const) {
+  const old = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title });
+  await turn(old.id, text);
+  await call("threads.settle", { threadId: old.id });
+}
+
+const loan = await thread({ providerId: "mock", model: "moon", title: "What the house would cost" });
+await turn(loan.id, "What would a loan for the house cost me each month?");
+const poster = await thread({ providerId: "mock", model: "moon", title: "Lantern night poster" });
+await turn(poster.id, "A poster for the lantern night", { design: "poster" });
 
 // MCP servers: a local stdio server, Yume itself over HTTP, and a disabled server.
 const inProject = join(projectRoot, "packages/daemon/scripts/demo-mcp-server.ts");
@@ -100,7 +111,7 @@ await call("mcp.connect", { serverId: loop.id });
 
 // Last: a thread in approval mode, stopped on its approval card (turn in progress).
 const ask = await thread({ projectId: yume.id, providerId: "mock", model: "moon", mode: "approval-required", title: "Emit git.changed after edits" });
-await turn(ask.id, "Emit git.changed after every file edit", false);
+await turn(ask.id, "Emit git.changed after every file edit", { wait: false });
 
 // A thread without a project (runs in the home folder).
 const loose = await thread({ providerId: "mock", model: "cloud", title: "Rename vacation photos" });

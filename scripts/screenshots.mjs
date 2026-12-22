@@ -21,7 +21,8 @@ mkdirSync(out, { recursive: true });
 const sitePort = Number(process.env.YUME_DEMO_SITE_PORT ?? 5173);
 const site = await serveDemoSite(sitePort);
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
+// The density is also set for the whole browser: sandboxed frames run in processes that ignore the one of the page.
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox", "--force-device-scale-factor=2"] });
 
 /** `seen`: last version this browser ran; older than the app shows the "What's new" popup. */
 async function open(theme = "day", seen = "999.0.0") {
@@ -419,6 +420,42 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await strip.getByRole("button", { name: "Bakus", exact: true }).click();
   await page.getByRole("heading", { name: "Bakus" }).waitFor();
   await shot(page, "32-bakus", { settle: 1500 });
+  await page.context().close();
+}
+
+// Made by agents: an interface in the chat, a designed artifact
+{
+  const page = await open();
+  await thread(page, "What the house would cost");
+  await page.locator("main iframe").evaluate((frame) => frame.scrollIntoView({ block: "center" }));
+  await fold(page);
+  await shot(page, "38-chat-ui", { settle: 1500 });
+
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.getByRole("button", { name: "Ask for a design" }).click();
+  await page.getByRole("listbox", { name: "Ask for a design" }).waitFor();
+  await shot(page, "39-design");
+  await page.keyboard.press("Escape");
+
+  await thread(page, "Lantern night poster");
+  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "Reload" }).waitFor();
+  await fold(page);
+  // Its fonts come from the network.
+  await shot(page, "40-artifact", { settle: 4000 });
+  await page.context().close();
+}
+
+// The archive open at the bottom of the sidebar, and a Baku asked from a thread
+{
+  const page = await open();
+  await page.getByRole("button", { name: /^Archived/ }).click();
+  await page.getByText("First sky painting").waitFor();
+  await page.keyboard.press("Control+n");
+  await page.getByRole("textbox", { name: "Message" }).fill("@Momo find me a paper lantern for the hall");
+  await fold(page);
+  await shot(page, "41-archive", { settle: 900 });
   await page.context().close();
 }
 
