@@ -28,6 +28,7 @@ async function open(theme = "day", seen = "999.0.0") {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
   await context.addInitScript(
     ([t, v]) => {
+      if (window !== top) return;
       localStorage.setItem("yume.theme", JSON.stringify(t));
       localStorage.setItem("yume.panels", JSON.stringify({ tools: false, terminal: false }));
       if (!localStorage.getItem("yume.seenVersion")) localStorage.setItem("yume.seenVersion", v);
@@ -124,7 +125,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await thread(page, "WebSocket reconnect");
   await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
-  await page.getByRole("option", { name: /Opus/ }).waitFor();
+  await page.getByRole("option", { name: /Opus/ }).first().waitFor();
   await shot(page, "05-agent-picker");
   await page.context().close();
 }
@@ -262,7 +263,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.getByText("What are we building?").waitFor();
   await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
-  await page.getByRole("option", { name: /Opus/ }).waitFor();
+  await page.getByRole("option", { name: /Opus/ }).first().waitFor();
   await shot(page, "20-models");
   await page.context().close();
 }
@@ -377,7 +378,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.getByText("What are we building?").waitFor();
   await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
-  await page.getByRole("option", { name: /Opus/ }).click();
+  await page.getByRole("option", { name: /Opus/ }).first().click();
   await page.getByRole("textbox", { name: "Message" }).fill("Find why the reconnect test is flaky");
   const effort = page.locator("main button[title^='Reasoning effort']");
   await effort.click();
