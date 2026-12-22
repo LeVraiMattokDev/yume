@@ -1,7 +1,7 @@
-import type { FrameKind, FromFrame, ToFrame } from "@yume/protocol";
+import { readFrameMessage, type FrameKind, type FromFrame, type ToFrame } from "@yume/protocol";
 import { useEffect, useRef } from "react";
 import { uiFonts } from "../lib/chat-ui.ts";
-import { frameUrl, readFrameMessage, themeTokens } from "../lib/frame.ts";
+import { frameUrl, themeTokens } from "../lib/frame.ts";
 import { themeInfo } from "../lib/themes.ts";
 import { useApp } from "../state/store.ts";
 

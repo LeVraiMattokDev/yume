@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ArtifactKind, FromFrame, ToFrame } from "@yume/protocol";
+import { readFrameMessage, type ArtifactKind, type FromFrame, type ToFrame } from "@yume/protocol";
 import { Chrome, findBrowser, type CdpEvent } from "../baku/chrome.ts";
 
 export const SCREENS = {
@@ -28,6 +28,8 @@ export interface Subject {
 }
 
 const MAX_PICTURES = 4;
+/** A script that fails on every frame repeats itself: the first ones tell enough. */
+const MAX_PROBLEMS = 12;
 /** Fonts and libraries that never arrive do not hold the picture for longer than this. */
 const LOAD_MS = 6_000;
 /** What moves when a page opens has settled by then. */
@@ -44,6 +46,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export class Looker {
   private browser: Promise<Eye> | null = null;
+  private closed = false;
   private queue: Promise<unknown> = Promise.resolve();
   private idle: NodeJS.Timeout | undefined;
 
@@ -53,7 +56,14 @@ export class Looker {
     return looks;
   }
 
+  /** For good, with the daemon: looks still waiting are refused, and none opens a browser again. */
   async stop(): Promise<void> {
+    this.closed = true;
+    await this.closeBrowser();
+    await this.queue;
+  }
+
+  private async closeBrowser(): Promise<void> {
     clearTimeout(this.idle);
     const browser = this.browser;
     this.browser = null;
@@ -61,6 +71,7 @@ export class Looker {
   }
 
   private async take(frame: string, subject: Subject, screens: ScreenName[]): Promise<Look[]> {
+    if (this.closed) throw new Error("Yume is closing");
     clearTimeout(this.idle);
     let limit: NodeJS.Timeout | undefined;
     const tooLong = new Promise<never>((_, reject) => {
@@ -70,11 +81,11 @@ export class Looker {
       return await Promise.race([this.takeAll(frame, subject, screens), tooLong]);
     } catch (err) {
       // Whatever went wrong, the next look starts from a new browser.
-      await this.stop();
+      await this.closeBrowser();
       throw err;
     } finally {
       clearTimeout(limit);
-      if (this.browser) this.idle = setTimeout(() => void this.stop(), IDLE_MS).unref();
+      if (this.browser) this.idle = setTimeout(() => void this.closeBrowser(), IDLE_MS).unref();
     }
   }
 
@@ -210,18 +221,31 @@ class Eye {
         return;
       }
       case "Runtime.bindingCalled": {
-        const message = JSON.parse(params.payload) as FromFrame;
-        if (message.type === "ready") tab.ready = true;
-        else if (message.type === "error") tab.problems.add(`Script error: ${message.message}`);
+        const message = heard(params.payload);
+        if (message?.type === "ready") tab.ready = true;
+        else if (message?.type === "error") note(tab, `Script error: ${message.message}`);
         return;
       }
       case "Log.entryAdded": {
         const { level, text, url } = params.entry;
         const refused = /'(https?:\/\/[^']+)'.*Content Security Policy/s.exec(text)?.[1];
-        if (refused) tab.problems.add(`Blocked by the frame: ${refused}`);
-        else if (level === "error") tab.problems.add(url ? `${text} (${url})` : text);
+        if (refused) note(tab, `Blocked by the frame: ${refused}`);
+        else if (level === "error") note(tab, url ? `${text} (${url})` : text);
       }
     }
+  }
+}
+
+function note({ problems }: Tab, problem: string) {
+  if (problems.size < MAX_PROBLEMS) problems.add(problem);
+}
+
+/** What the page told through the binding, which its own scripts can call with anything. */
+export function heard(payload: unknown): FromFrame | null {
+  try {
+    return readFrameMessage(JSON.parse(String(payload)));
+  } catch {
+    return null;
   }
 }
 

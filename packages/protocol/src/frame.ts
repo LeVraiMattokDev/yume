@@ -25,3 +25,15 @@ export type FromFrame =
   | { type: "open"; url: string }
   /** Escape, pressed in the page, which had no use for it: the focus is the app's again. */
   | { type: "escape" };
+
+/** What a page says, or null: agents write its code, so nothing about it is certain. */
+export function readFrameMessage(data: unknown): FromFrame | null {
+  if (typeof data !== "object" || data === null) return null;
+  const { type, height, message, text, url } = data as Record<string, unknown>;
+  if (type === "ready" || type === "escape") return { type };
+  if (type === "size" && typeof height === "number" && height >= 0) return { type, height };
+  if (type === "error" && typeof message === "string") return { type, message: message.slice(0, 500) };
+  if (type === "send" && typeof text === "string" && text.trim()) return { type, text: text.trim().slice(0, 4000) };
+  if (type === "open" && typeof url === "string" && /^https?:\/\//i.test(url)) return { type, url };
+  return null;
+}

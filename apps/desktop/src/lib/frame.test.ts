@@ -1,5 +1,6 @@
+import { readFrameMessage } from "@yume/protocol";
 import { describe, expect, it } from "vitest";
-import { frameUrl, readFrameMessage } from "./frame.ts";
+import { frameUrl } from "./frame.ts";
 
 describe("frameUrl", () => {
   it("sits next to the daemon's WebSocket", () => {
