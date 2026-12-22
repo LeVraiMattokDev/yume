@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
-import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
+import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { ArtifactService } from "../src/artifacts.ts";
 import { Looker } from "../src/design/look.ts";
@@ -883,7 +883,7 @@ describe("a failed turn", () => {
     c.ws.close();
   }, 20_000);
 
-  it("drops the messages sent while their thread is being settled", async () => {
+  it("keeps the messages that wait when their thread is settled, and gives them back with it", async () => {
     registry.register(slowStop);
     const c = connect();
     await c.ready;
@@ -891,11 +891,20 @@ describe("a failed turn", () => {
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
     await c.call("threads.send", { threadId: thread.id, text: "First" });
     const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
-    await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer" });
+    await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer", attachments: [{ name: "plan.txt", mime: "text/plain", dataBase64: "UGxhbg==" }] });
     expect((await settling).archivedAt).toBeTruthy();
+    const asked = async () =>
+      (await c.call<Message[]>("threads.messages", { threadId: thread.id })).flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.kind === "text" ? p.text : [])) : []));
+    const [waiting, ...others] = await c.call<QueuedMessage[]>("threads.queue", { threadId: thread.id });
+    expect(waiting).toMatchObject({ text: "Wait", attachments: [{ name: "plan.txt" }] });
+    expect(others).toEqual([]);
+    expect(await asked()).toEqual(["First"]);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId: waiting!.id })).rejects.toThrow(/settled/);
+
+    await c.call("threads.update", { threadId: thread.id, archived: false });
+    await c.call("threads.promote", { threadId: thread.id, queueId: waiting!.id });
+    expect(await asked()).toEqual(["First", "Wait"]);
     expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
-    const messages = await c.call<{ role: string; parts: { text?: string }[] }[]>("threads.messages", { threadId: thread.id });
-    expect(messages.filter((m) => m.role === "user").map((m) => m.parts[0]?.text)).toEqual(["First"]);
     c.ws.close();
   }, 20_000);
 

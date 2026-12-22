@@ -100,7 +100,7 @@ Every client knows what waits in every thread without polling: it reads `approva
 
 ## Queue and steer (`src/turns.ts`)
 
-A message sent during a turn goes into the thread's queue (`auto` or `queue`). The queue drains when the turn completes, not after an interrupt or an error. `steer` puts the message at the head of the queue and interrupts the turn, which ends with `_Steered to a new message._` before the message is sent. A plain interrupt ends the turn with `_Interrupted._`. `threads.promote` does the same as `steer` for a message already in the queue, attachments included. The queue lives in memory and does not survive a daemon restart.
+A message sent during a turn goes into the thread's queue (`auto` or `queue`). The queue drains when the turn completes, not after an interrupt or an error. `steer` puts the message at the head of the queue and interrupts the turn, which ends with `_Steered to a new message._` before the message is sent. A plain interrupt ends the turn with `_Interrupted._`. `threads.promote` does the same as `steer` for a message already in the queue, attachments included. The queue lives in memory and does not survive a daemon restart. Archiving a thread stops its turn and keeps its queue, which is there again when the thread is reopened.
 
 ## Context and compaction
 

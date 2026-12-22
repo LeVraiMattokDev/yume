@@ -140,20 +140,17 @@ export class ThreadService {
     return project;
   }
 
-  /** Settle: stops the turn and the terminal, archives the thread, removes the worktree if asked (the branch stays). */
+  /** Settle: stops the turn and the terminal, archives the thread with its queue, removes the worktree if asked (the branch stays). */
   async settle(threadId: string, removeWorktreeDir: boolean): Promise<Thread> {
     const thread = this.deps.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
-    return this.deps.turns.gate.run(thread.projectId, () => this.settleIn(thread, removeWorktreeDir));
+    const { turns } = this.deps;
+    return turns.gate.run(thread.projectId, () => turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir)));
   }
 
   private async settleIn(thread: Thread, removeWorktreeDir: boolean): Promise<Thread> {
-    const { store, turns, terminals, bus } = this.deps;
+    const { store, terminals, bus } = this.deps;
     const threadId = thread.id;
-    turns.interrupt(threadId);
-    await turns.waitForIdle(threadId);
-    // Once the turn is over: another window may have sent a message meanwhile.
-    turns.clearQueue(threadId);
     terminals.closeThread(threadId);
     // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
     await this.forgetCheckpoints(thread);

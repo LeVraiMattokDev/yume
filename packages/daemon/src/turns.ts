@@ -136,6 +136,8 @@ export class TurnRunner {
   private readonly queues = new Map<string, QueueEntry[]>();
   /** Threads whose next queued message is about to be sent (between two turns). */
   private readonly draining = new Set<string>();
+  /** Threads being archived: no turn starts on them any more. */
+  private readonly stopping = new Set<string>();
   /** Threads where a background compaction did not help: only the user asks again. */
   private readonly keepAsIs = new Set<string>();
   baku: BakuHooks | null = null;
@@ -189,6 +191,21 @@ export class TurnRunner {
   /** Waits for the thread's current turn to end (resolves immediately if there is none). */
   waitForIdle(threadId: string): Promise<void> {
     return this.running.get(threadId)?.done ?? Promise.resolve();
+  }
+
+  /**
+   * Stops the thread's turn, then archives it with `work`: nothing starts in between. The messages that
+   * wait in the queue stay there, for the day the thread is reopened.
+   */
+  async stopFor<T>(threadId: string, work: () => Promise<T>): Promise<T> {
+    this.stopping.add(threadId);
+    try {
+      this.interrupt(threadId);
+      await this.waitForIdle(threadId);
+      return await work();
+    } finally {
+      this.stopping.delete(threadId);
+    }
   }
 
   /** The thread's messages, with the reply being written as it is now: the database lags behind the stream. */
@@ -327,7 +344,7 @@ export class TurnRunner {
     return true;
   }
 
-  /** Clears the queue (thread settled or deleted). */
+  /** Clears the queue (thread or project deleted). */
   clearQueue(threadId: string) {
     if (!this.queues.delete(threadId)) return;
     this.publishQueue(threadId);
@@ -336,7 +353,7 @@ export class TurnRunner {
   /** Sends the next queued message if the thread is idle. One that cannot go out stays in the queue. */
   private drain(threadId: string) {
     this.draining.delete(threadId);
-    if (this.running.has(threadId)) return;
+    if (this.running.has(threadId) || this.stopping.has(threadId)) return;
     const next = this.queues.get(threadId)?.[0];
     if (!next) return;
     this.send(threadId, next.text, next.inputs, next);
@@ -435,7 +452,7 @@ export class TurnRunner {
     if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${thread.providerId}`);
     const cwd = thread.cwd || project.path;
     if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
-    if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
+    if (thread.archivedAt || this.stopping.has(threadId)) throw new RpcError("conflict", "This thread is settled");
 
     const stored = this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
@@ -730,7 +747,7 @@ export class TurnRunner {
 
   /** Between two turns: compacts a nearly full context now, so the agent never has to stop for it mid-turn. */
   private compactIfFull(threadId: string) {
-    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId) || this.running.has(threadId)) return;
+    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId) || this.running.has(threadId) || this.stopping.has(threadId)) return;
     const thread = this.store.getThread(threadId);
     if (!thread || thread.archivedAt || !this.isNearlyFull(thread)) return;
     if (!this.providers.get(thread.providerId)?.descriptor.capabilities.compact) return;
