@@ -230,6 +230,12 @@ export const en = {
     contextOff: "Started without context",
     contextOffHint: "Sharing is off in Settings",
   },
+  chatUi: {
+    title: "Interface drawn by the agent",
+    code: "Code of this interface",
+    failed: "Part of this interface does not work.",
+    showCode: "See its code",
+  },
   models: {
     manage: "Manage agents",
     default: "Default",

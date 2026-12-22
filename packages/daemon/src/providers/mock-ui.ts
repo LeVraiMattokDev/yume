@@ -31,8 +31,7 @@ const MORTGAGE = `At 3.4% over 20 years, a loan of 240,000 € costs a little un
 <label>Amount <input type="range" id="amount" min="50000" max="500000" step="5000" value="240000"> <output></output> €</label>
 <label>Years <input type="range" id="years" min="5" max="30" value="20"> <output></output></label>
 <label>Rate <input type="range" id="rate" min="0.5" max="6" step="0.1" value="3.4"> <output></output> %</label>
-<h3>Left to pay</h3>
-<y-chart id="left" type="line" unit="€"></y-chart>
+<y-chart id="left" type="line" label="Left to pay" unit="€"></y-chart>
 <button id="ask">Check these numbers with me</button>
 <script>
   const get = (id) => document.getElementById(id);

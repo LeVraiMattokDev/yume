@@ -135,8 +135,10 @@ function runPage() {
     tell({ type: "size", height });
   };
 
-  /** Shows the value of a slider in the empty `output` next to it. */
+  /** Fills the track of a slider up to its value, and writes it in the empty `output` next to it. */
   const showValue = (input: HTMLInputElement) => {
+    const [min, max] = [Number(input.min || 0), Number(input.max || 100)];
+    input.style.setProperty("--filled", `${((input.valueAsNumber - min) / (max - min)) * 100}%`);
     const output = input.closest("label")?.querySelector("output") ?? (input.id ? document.querySelector<HTMLOutputElement>(`output[for="${CSS.escape(input.id)}"]`) : null);
     if (!output || (output.textContent && !("follows" in output.dataset))) return;
     output.dataset.follows = "";
@@ -266,6 +268,8 @@ function runPage() {
   addEventListener("unhandledrejection", (e) => failed(String(e.reason?.message ?? e.reason)));
 
   Object.assign(window, { yume: { send: (text: unknown) => tell({ type: "send", text: String(text) }), open: (url: unknown) => tell({ type: "open", url: String(url) }) } });
+  // The parser leaves there the line breaks that end the document.
+  document.body.replaceChildren();
   new ResizeObserver(measure).observe(document.body);
   tell({ type: "ready" });
 }

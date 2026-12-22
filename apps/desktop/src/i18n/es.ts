@@ -268,6 +268,12 @@ export const es: Messages = {
     contextOff: "Iniciado sin contexto",
     contextOffHint: "Compartir está desactivado en Ajustes",
   },
+  chatUi: {
+    title: "Interfaz dibujada por el agente",
+    code: "Código de esta interfaz",
+    failed: "Una parte de esta interfaz no funciona.",
+    showCode: "Ver su código",
+  },
   models: {
     manage: "Gestionar agentes",
     default: "Predeterminado",

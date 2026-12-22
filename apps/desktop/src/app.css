@@ -149,7 +149,7 @@ body {
 }
 
 /* Streaming caret: a touch of glow at the end of the text */
-.yume-caret-last > :last-child:not(ul, ol, pre)::after,
+.yume-caret-last > :last-child:not(ul, ol, pre, [data-chat-ui])::after,
 .yume-caret-last > :is(ul, ol):last-child > li:last-child::after {
   content: "";
   display: inline-block;
@@ -165,6 +165,40 @@ body {
   50% {
     opacity: 0.25;
   }
+}
+
+/* Interface drawn in a reply (ChatUi). Its height follows what the agent writes. */
+.yume-ui-grow {
+  transition: height 200ms var(--ease-drift);
+}
+@media (prefers-reduced-motion: reduce) {
+  .yume-ui-grow {
+    transition: none;
+  }
+}
+/* Its words, for the search of the thread: it runs in a frame, out of reach. Tiny, so that a match is always in the block. */
+.yume-ui-words {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  margin: 0;
+  color: transparent;
+  font-size: 1px;
+  line-height: 1px;
+  pointer-events: none;
+  user-select: none;
+}
+.yume-ui-words::highlight(yume-find),
+.yume-ui-words::highlight(yume-jump),
+.yume-ui-words::highlight(yume-find-current) {
+  background: transparent;
+  color: transparent;
+}
+[data-chat-ui][data-found] {
+  border-radius: var(--radius-chip);
+  outline: 2px solid var(--color-glow);
+  outline-offset: 6px;
 }
 
 /* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */

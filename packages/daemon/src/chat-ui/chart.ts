@@ -23,7 +23,7 @@ export function defineChart() {
   const TOP = 22;
   const BOTTOM = 26;
   /** Average width of a character at 12px, enough to know what fits. */
-  const CHAR = 6.4;
+  const CHAR = 7;
 
   const STYLE = `
     :host { display: block; position: relative; font-size: 12px; line-height: 1.4; color: var(--ink-mute); }
@@ -36,6 +36,7 @@ export function defineChart() {
     .base, .cross { stroke: var(--cloud-shade); }
     .mark { transition: opacity 120ms; }
     .marks:hover .mark:not(:hover) { opacity: 0.55; }
+    p { margin: 0 0 6px; font-size: 13px; }
     ul { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 0 6px; padding: 0; list-style: none; color: var(--ink-soft); }
     li, .tip div { display: flex; align-items: center; gap: 6px; }
     i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
@@ -69,7 +70,8 @@ export function defineChart() {
         }))
         .filter((s) => s.values.length);
       const count = Math.max(0, ...series.map((s) => s.values.length));
-      if (!width || !count) return void (this.view.innerHTML = `<style>${STYLE}</style>`);
+      // A script may bring the values later: their place is kept.
+      if (!width || !count) return void (this.view.innerHTML = `<style>${STYLE}</style><svg height="${HEIGHT}"></svg>`);
 
       const names = listOf(this.getAttribute("labels") ?? "");
       const labels = Array.from({ length: count }, (_, i) => names[i] ?? "");
@@ -83,8 +85,8 @@ export function defineChart() {
       // Bars are read by their length: they start at zero. A line may start closer to what it shows.
       const ticks = niceTicks(line && lowest > highest / 2 ? lowest : Math.min(0, lowest), Math.max(line ? lowest : 0, highest));
       const low = ticks[0]!;
-      const high = ticks.at(-1)!;
-      const short = (n: number) => (high >= 10_000 ? n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 1 }) : n.toLocaleString());
+      let high = ticks.at(-1)!;
+      const short = (n: number) => (highest >= 10_000 ? n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 1 }) : n.toLocaleString());
 
       const longest = Math.max(...labels.map((l) => l.length)) * CHAR;
       const across = !line && longest + 6 > (width - 40) / count;
@@ -112,6 +114,7 @@ export function defineChart() {
         });
       } else {
         const written = !line && series.length === 1 && Math.max(...all.map((n) => full(n).length)) * CHAR < (width - 8) / count;
+        if (written) high = Math.max(highest, 0);
         const left = written ? 0 : Math.max(...ticks.map((n) => short(n).length)) * CHAR + 12;
         const y = (n: number) => TOP + (1 - (n - low) / (high - low)) * (HEIGHT - TOP - BOTTOM);
         const step = (width - left) / count;
@@ -121,7 +124,7 @@ export function defineChart() {
           for (const n of ticks) marks += `<line class="grid" x1="${left}" x2="${width}" y1="${y(n)}" y2="${y(n)}"/><text x="${left - 10}" y="${y(n) + 4}" text-anchor="end">${escape(short(n))}</text>`;
           if (unit) marks += `<text x="0" y="10">${escape(unit)}</text>`;
         }
-        const every = Math.ceil((longest + 10) / step);
+        const every = Math.ceil((longest + 14) / step);
         labels.forEach((label, i) => {
           if (i % every === 0) marks += `<text x="${middle(i)}" y="${HEIGHT - 6}" text-anchor="middle">${escape(label)}</text>`;
         });
@@ -155,9 +158,10 @@ export function defineChart() {
       }
 
       const key = (s: (typeof series)[number]) => `<i style="background:${s.color}"></i>`;
+      const title = this.getAttribute("label") ?? "";
       const legend = series.length > 1 ? `<ul>${series.map((s) => `<li>${key(s)}${escape(s.name)}</li>`).join("")}</ul>` : "";
-      const said = series.map((s) => `${s.name ? `${s.name}: ` : ""}${labels.map((l, i) => `${l} ${full(s.values[i] ?? NaN)}`.trim()).join(", ")}`).join(". ");
-      this.view.innerHTML = `<style>${STYLE}</style>${legend}<svg role="img" aria-label="${escape(said)}" viewBox="0 0 ${width} ${height}" height="${height}"><g class="marks">${marks}</g></svg><div class="tip" hidden></div>`;
+      const said = `${title && series.length > 1 ? `${title}. ` : ""}${series.map((s) => `${s.name ? `${s.name}: ` : ""}${labels.map((l, i) => `${l} ${full(s.values[i] ?? NaN)}`.trim()).join(", ")}`).join(". ")}`;
+      this.view.innerHTML = `<style>${STYLE}</style>${title && `<p>${escape(title)}</p>`}${legend}<svg role="img" aria-label="${escape(said)}" viewBox="0 0 ${width} ${height}" height="${height}"><g class="marks">${marks}</g></svg><div class="tip" hidden></div>`;
       // Every value of a row of bars is already written next to it.
       if (across) return;
 

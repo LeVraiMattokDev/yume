@@ -1,7 +1,7 @@
-/** Drawn in the color of the text around it. */
-const mask = (path: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`)}")`;
-const CHECK = mask("M3.5 8.5l3 3 6-7");
-const CHEVRON = mask("M4.5 6.5L8 10l3.5-3.5");
+const icon = (path: string, color = "#000") => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`)}")`;
+const CHECK = icon("M3.5 8.5l3 3 6-7");
+const CHECK_WHITE = icon("M4 8.3l2.7 2.7L12 5.5", "#fff");
+const CHEVRON = icon("M4.5 6.5L8 10l3.5-3.5");
 
 /**
  * How plain HTML looks in a reply: like the rest of Yume, with no class at all. Everything sits in a
@@ -54,7 +54,8 @@ export const KIT_STYLE = `
   :focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
 
   /* One rhythm for whatever stands under something else. */
-  :where(body, section, form, fieldset, details, li, blockquote, figure, div:not([class]), .card, .note) > :where(:not(:first-child, button, input, select, a, small, strong, span, code, output, legend, br, script, style)) { margin-top: 0.75rem; }
+  :where(body, section, form, fieldset, details, li, blockquote, figure, div:not([class]), .card, .note) > :where(:not(:first-child, button, input, select, a, small, strong, span, code, output, legend, br, script, style)) { margin-top: 0.875rem; }
+  :where(:not(button, input, select, a, small, strong, span, code, output, legend, br)) + :where(button, .primary) { margin-top: 0.875rem; }
   :where(h1, h2, h3, h4) { font-size: 1em; font-weight: 600; line-height: 1.35; text-wrap: balance; }
   :where(h1, h2) { font-size: 1.1875rem; }
   :where(:not(:first-child)) + :where(h1, h2, h3, h4) { margin-top: 1.25rem; }
@@ -83,14 +84,15 @@ export const KIT_STYLE = `
   :where(table) { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   :where(caption) { padding-bottom: 0.4rem; color: var(--ink-mute); font-size: 13px; text-align: left; }
   :where(th, td) { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--cloud-line); text-align: left; }
-  :where(th, td):first-child { padding-left: 0.25rem; }
-  :where(th, td):last-child { padding-right: 0.25rem; }
+  :where(th, td):first-child { padding-left: 0; }
+  :where(th, td):last-child { padding-right: 0; }
   :where(th) { font-weight: 600; }
   :where(thead th) { border-color: var(--cloud-shade); color: var(--ink-mute); font-size: 13px; font-weight: 500; white-space: nowrap; }
   :where(tbody tr:last-child) > :where(th, td) { border-bottom: 0; }
   :where(tfoot) > tr > * { border: 0; border-top: 1px solid var(--cloud-shade); font-weight: 600; }
   .num { text-align: right; }
-  .sort { display: inline-flex; align-items: center; gap: 0.15rem; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: inherit; font: inherit; }
+  .sort { display: inline-flex; align-items: center; vertical-align: top; gap: 0.15rem; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: inherit; font: inherit; }
+  .num .sort { flex-direction: row-reverse; }
   .sort:hover { background: none; color: var(--ink); }
   .sort::after { content: ""; width: 14px; height: 14px; background: currentColor; mask: ${CHEVRON} center / contain no-repeat; opacity: 0; transition: opacity 120ms, transform 160ms; }
   .sort:hover::after { opacity: 0.5; }
@@ -114,7 +116,7 @@ export const KIT_STYLE = `
   :where(button, input, select, textarea):disabled { opacity: 0.55; }
 
   /* Fields: a label holds its field */
-  :where(label) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; font-size: 14px; }
+  :where(label) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem; font-size: 14px; }
   :where(label:has(> input:not([type=checkbox], [type=radio], [type=range], [type=color]), > select, > textarea)) { color: var(--ink-soft); }
   :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=submit], [type=button], [type=reset], [type=file]), select, textarea) {
     min-width: 0; max-width: 100%; padding: 0.4rem 0.7rem; border: 0; border-radius: 8px;
@@ -123,16 +125,25 @@ export const KIT_STYLE = `
   :where(label > input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), label > select, label > textarea) { flex: 1 0 100%; }
   :where(textarea) { min-height: 4.5rem; field-sizing: content; resize: vertical; }
   ::placeholder { color: var(--ink-mute); opacity: 1; }
-  :where(input[type=checkbox], input[type=radio]) { flex: none; width: 1rem; height: 1rem; }
+  :where(input[type=checkbox], input[type=radio]) { appearance: none; flex: none; width: 1.0625rem; height: 1.0625rem; border-radius: 5px; background: var(--cloud-warm); box-shadow: inset 0 0 0 1.5px var(--cloud-shade); vertical-align: -0.2em; cursor: pointer; transition: background-color 120ms; }
+  :where(input[type=radio]) { border-radius: 50%; }
+  :where(input[type=checkbox], input[type=radio]):hover { box-shadow: inset 0 0 0 1.5px var(--ink-mute); }
+  :where(input[type=checkbox]:not([role=switch])):checked { background: var(--sky) ${CHECK_WHITE} center / 100% no-repeat; box-shadow: none; }
+  :where(input[type=radio]):checked { background: #fff; box-shadow: inset 0 0 0 5px var(--sky); }
   :where(li > label:has(> input:checked)) { color: var(--ink-mute); text-decoration: line-through; text-decoration-color: var(--cloud-shade); }
-  :where(input[type=checkbox][role=switch]) { appearance: none; position: relative; width: 2rem; height: 1.2rem; border-radius: 1rem; background: var(--cloud-shade); transition: background-color 160ms; cursor: pointer; }
+  :where(input[type=checkbox][role=switch]) { position: relative; width: 2rem; height: 1.2rem; border-radius: 1rem; background: var(--cloud-shade); box-shadow: none; }
   :where(input[type=checkbox][role=switch])::before { content: ""; position: absolute; top: 3px; left: 3px; width: calc(1.2rem - 6px); height: calc(1.2rem - 6px); border-radius: 50%; background: #fff; transition: transform 160ms; }
-  :where(input[type=checkbox][role=switch]):checked { background: var(--series); }
+  :where(input[type=checkbox][role=switch]):checked { background: var(--sky); }
   :where(input[type=checkbox][role=switch]):checked::before { transform: translateX(0.8rem); }
-  :where(input[type=range]) { width: 100%; min-width: 0; height: 1.25rem; cursor: pointer; }
+  :where(input[type=range]) { appearance: none; width: 100%; min-width: 0; height: 1.25rem; border-radius: 1rem; background: linear-gradient(to right, var(--series) var(--filled, 50%), var(--cloud-shade) 0) center / 100% 4px no-repeat; cursor: pointer; }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border: 3px solid var(--cloud); border-radius: 50%; background: var(--series); }
+  input[type=range]:focus-visible { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--glow); }
+  input[type=range]:focus-visible::-moz-range-thumb { outline: 2px solid var(--glow); }
+  input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 3px solid var(--cloud); border-radius: 50%; background: var(--series); }
   :where(label > input[type=range]) { order: 1; }
   :where(output) { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-  :where(label:has(> input[type=range]) > output) { margin-left: auto; margin-right: -0.2rem; }
+  :where(label:has(> input[type=range]) > output) { margin-left: auto; }
   :where(fieldset) { min-width: 0; padding: 0; border: 0; }
   :where(legend) { margin-bottom: 0.5rem; padding: 0; font-size: 14px; font-weight: 600; }
   :where(fieldset > label) + label { margin-top: 0.4rem; }
@@ -170,7 +181,7 @@ export const KIT_STYLE = `
   .note.warn { background: color-mix(in srgb, var(--warn) 20%, transparent); }
   .note.bad { background: color-mix(in srgb, var(--bad) 9%, transparent); }
   .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0.5rem; }
-  .choices > * { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0.1rem; padding: 0.65rem 0.9rem; border-radius: 12px; text-align: left; }
+  .choices > * { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0.1rem; padding: 0.65rem 2rem 0.65rem 0.9rem; border-radius: 12px; text-align: left; }
   .choices small { font-weight: 400; }
   .timeline { padding: 0; list-style: none; }
   .timeline > li { position: relative; margin: 0; padding: 0 0 1rem 1.4rem; }
@@ -186,8 +197,8 @@ export const KIT_STYLE = `
   [data-answered] [aria-disabled] { opacity: 0.55; cursor: default; }
   :is(button, [role=button])[data-sent], form[data-sent] button:not([type=button], [type=reset]) { opacity: 1; background: color-mix(in srgb, var(--good) 11%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--good) 45%, transparent); color: var(--ink); }
   :is(button, [role=button])[data-sent]::before, form[data-sent] button:not([type=button], [type=reset])::before { content: ""; flex: none; width: 15px; height: 15px; background: var(--good-ink); mask: ${CHECK} center / contain no-repeat; animation: appear 200ms; }
-  .choices > [data-sent] { position: relative; padding-right: 2.2rem; }
-  .choices > [data-sent]::before { position: absolute; top: 0.85rem; right: 0.8rem; }
+  .choices > [data-sent] { position: relative; }
+  .choices > [data-sent]::before { position: absolute; top: 0.85rem; right: 0.7rem; }
 
   /* What arrives while the agent writes */
   [data-live] :is(body > *, li, tr, details, section > *, .grid > *, .stack > *, .choices > *) { animation: appear 240ms; }

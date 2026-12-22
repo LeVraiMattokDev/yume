@@ -339,6 +339,10 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
       if (current) highlights.set(HIGHLIGHT_CURRENT, new Highlight(current));
       else highlights.delete(HIGHLIGHT_CURRENT);
     }
+    // The words of an interface are out of reach in its frame: the whole block is outlined.
+    const block = current?.startContainer.parentElement?.closest(".yume-ui-words")?.parentElement;
+    block?.toggleAttribute("data-found", true);
+    return () => void block?.toggleAttribute("data-found", false);
   }, [ranges, current]);
   useEffect(
     () => () => {

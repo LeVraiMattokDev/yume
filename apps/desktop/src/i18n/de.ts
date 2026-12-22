@@ -268,6 +268,12 @@ export const de: Messages = {
     contextOff: "Ohne Kontext gestartet",
     contextOffHint: "Teilen ist in den Einstellungen aus",
   },
+  chatUi: {
+    title: "Vom Agenten gezeichnete Oberfläche",
+    code: "Code dieser Oberfläche",
+    failed: "Ein Teil dieser Oberfläche funktioniert nicht.",
+    showCode: "Code ansehen",
+  },
   models: {
     manage: "Agenten verwalten",
     default: "Standard",
