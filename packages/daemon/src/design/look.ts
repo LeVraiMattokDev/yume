@@ -91,8 +91,8 @@ export class Looker {
 interface Tab {
   sessionId: string;
   frameId: string;
-  /** Where the scripts of the artifact run: a frame without an origin has a process of its own. */
-  page: { sessionId: string; contextId: number } | null;
+  /** Where the scripts of the artifact run. A frame without an origin moves to a process of its own once it loads. */
+  page: { sessionId: string; contextId: number; frameId: string } | null;
   ready: boolean;
   problems: Set<string>;
 }
@@ -147,7 +147,7 @@ class Eye {
         this.chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: LISTEN }, sessionId),
       ]);
       await this.chrome.send("Page.navigate", { url: frame }, sessionId);
-      await until("the frame", () => tab.ready && tab.page !== null);
+      await until("the frame", async () => tab.ready && (await this.inPage(tab)));
 
       // Alone in its tab, the frame is its own parent: what it is sent goes to the page.
       const message: ToFrame = { type: "render", content: kind === "svg" ? sheet(content) : content, done: true };
@@ -181,6 +181,11 @@ class Eye {
     return result.value as T;
   }
 
+  /** "ready" can come before the context it is about: the one known may still be the blank page the frame starts on. */
+  private async inPage(tab: Tab): Promise<boolean> {
+    return tab.page !== null && (await this.run<boolean>(tab, `"yume" in window`).catch(() => false));
+  }
+
   private async watch(sessionId: string) {
     await Promise.all([
       this.chrome.send("Runtime.enable", {}, sessionId),
@@ -198,8 +203,10 @@ class Eye {
         return;
       case "Runtime.executionContextCreated": {
         const { id, auxData } = params.context;
-        // Until it is ready: an artifact may have frames of its own.
-        if (!tab.ready && auxData?.isDefault && auxData.frameId !== tab.frameId) tab.page = { sessionId, contextId: id };
+        if (!auxData?.isDefault || auxData.frameId === tab.frameId) return;
+        // An artifact may have frames of its own: the first one seen is the artifact's.
+        if (tab.page && tab.page.frameId !== auxData.frameId) return;
+        tab.page = { sessionId, contextId: id, frameId: auxData.frameId };
         return;
       }
       case "Runtime.bindingCalled": {
@@ -230,9 +237,9 @@ const SIZE = `(({ scrollWidth, scrollHeight }) => ({ width: scrollWidth, height:
 const sheet = (svg: string) =>
   `<!doctype html><style>body { display: grid; place-items: center; min-height: 100vh; margin: 0 } svg { max-width: 100%; max-height: 100vh }</style>${svg}`;
 
-async function until(what: string, condition: () => boolean) {
+async function until(what: string, condition: () => Promise<boolean>) {
   const deadline = Date.now() + LOAD_MS;
-  while (!condition()) {
+  while (!(await condition())) {
     if (Date.now() > deadline) throw new Error(`The browser did not open ${what}`);
     await wait(20);
   }
