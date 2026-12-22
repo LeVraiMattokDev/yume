@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { respondApproval, showNotice } from "../state/store.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "./shortcuts.ts";
 
+/** Whether the user sees the end of a card, where its buttons are: a column of Compare or an older message may be out of view. */
+function inView(card: Element): boolean {
+  const { left, right, bottom } = card.getBoundingClientRect();
+  return card.contains(document.elementFromPoint((left + right) / 2, bottom - 4));
+}
+
 const emptyComposer = (el: Element | null) => el instanceof HTMLTextAreaElement && el.hasAttribute("data-composer") && el.value === "";
 
 /** The card that Y and N answer: the one with the focus, else the first, unless several agents ask side by side. */
@@ -15,7 +21,7 @@ function cardInTurn(): Element | null {
 /** Whether a key press may answer the approval card on screen (Y / N). */
 function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return false;
-  if (cardInTurn() !== card || document.querySelector('[role="dialog"]')) return false;
+  if (cardInTurn() !== card || !inView(card) || document.querySelector('[role="dialog"]')) return false;
   const target = e.target instanceof HTMLElement ? e.target : null;
   // The message box counts while it is empty. In any other field, letters are the user's.
   return !target || target === document.body || card.contains(target) || emptyComposer(target);
@@ -46,12 +52,15 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
   const decideRef = useRef(decide);
   decideRef.current = decide;
 
-  // A new card takes the focus, unless the user is in a field or reading another card.
+  // A new card takes the focus once it is scrolled to, unless the user is in a field or reading another card.
   useEffect(() => {
     if (!pending) return;
-    const active = document.activeElement;
-    if (active && ((isTypingTarget(active) && !emptyComposer(active)) || active.closest("[data-approval-pending]"))) return;
-    card.current?.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && ((isTypingTarget(active) && !emptyComposer(active)) || active.closest("[data-approval-pending]"))) return;
+      if (card.current && inView(card.current)) card.current.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [pending]);
 
   useEffect(() => {
