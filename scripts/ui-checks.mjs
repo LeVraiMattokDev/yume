@@ -15,6 +15,8 @@
  *    inside, Escape closes and gives the focus back to the trigger, choosing gives it back too,
  *    and a click elsewhere keeps the focus where the user clicked. The connection card (no list)
  *    takes the focus itself, keeps Tab inside and gives the focus back on Escape.
+ * 3. Usage screen, from the smallest window (900 px) up: nothing sticks out, whatever the period and
+ *    the view, and the arrow keys read the chart slice by slice.
  */
 import { chromium } from "playwright-core";
 
@@ -22,6 +24,7 @@ const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
 const locales = (process.env.YUME_CHECK_LOCALES ?? "en,fr,de,es").split(",");
 const WIDTHS = [320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
 const AGENT_NAMES = ["Claude Code", "Cursor Agent", "Dream (demo)"];
+const USAGE = { en: "Usage", fr: "Utilisation", de: "Nutzung", es: "Uso" };
 const RUNNING_THREAD = /^Emit git\.changed/;
 const COMPOSER = 'div:has(> [data-composer])';
 
@@ -249,6 +252,35 @@ async function panelChecks(page, locale, name, trigger) {
   check(f.open === 0 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
 }
 
+async function usageChecks(page, locale) {
+  await page.getByRole("button", { name: USAGE[locale], exact: true }).click();
+  const screen = page.getByRole("dialog", { name: USAGE[locale] });
+  const chart = screen.getByRole("slider").first();
+  await chart.waitFor();
+  // The view comes last: on Limits, the period goes away.
+  const groups = screen.locator("header").getByRole("radiogroup");
+  for (const width of [900, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const group of [groups.first(), groups.last()]) {
+      const choices = group.getByRole("radio");
+      for (let i = 0; i < (await choices.count()); i++) {
+        await choices.nth(i).click();
+        await page.waitForTimeout(200);
+        const wide = await screen.evaluate((el) => [el, ...el.querySelectorAll("header, .yume-scroll")].some((e) => e.scrollWidth > e.clientWidth + 1));
+        check(!wide, `${locale} usage, ${width} px: too wide on "${await choices.nth(i).innerText()}"`);
+      }
+      await choices.first().click();
+    }
+  }
+  await chart.focus();
+  const last = await chart.getAttribute("aria-valuetext");
+  await page.keyboard.press("ArrowLeft");
+  const before = await chart.getAttribute("aria-valuetext");
+  check(before && before !== last, `${locale} usage: the arrow keys do not move along the chart`);
+  await page.keyboard.press("Escape");
+  await screen.waitFor({ state: "detached" });
+}
+
 for (const locale of locales) {
   const { context, page } = await open(locale);
   const composer = page.locator(COMPOSER);
@@ -277,6 +309,7 @@ for (const locale of locales) {
   await actionChecks(page, locale);
   await pickerChecks(page, locale, "effort (turn)", triggers.nth(1));
   await pickerChecks(page, locale, "mode (turn)", triggers.nth(2));
+  await usageChecks(page, locale);
   await context.close();
 }
 
