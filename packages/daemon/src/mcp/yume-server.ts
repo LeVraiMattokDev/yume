@@ -658,6 +658,8 @@ function approvalTitle(tool: string, input: Record<string, unknown>) {
 export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessage, res: ServerResponse) {
   const header = req.headers[THREAD_HEADER];
   const caller = typeof header === "string" ? deps.store.getThread(header) : undefined;
+  // The agent of a thread that was deleted: nothing here is for it any more.
+  if (header !== undefined && !caller) return void res.writeHead(403).end();
   let server: McpServer;
   if (caller?.bakuId) {
     // Its agent drives its own browser, never the user's threads.

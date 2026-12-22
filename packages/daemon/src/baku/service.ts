@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import { join } from "node:path";
+import { nanoid } from "nanoid";
 import { NOTHING_NEW, type Baku, type BakuAllowed, type BakuInput, type BakuList, type BakuLook, type BakuNote, type BakuRoutine, type BakuState, type BakuTrust, type Message, type RoutineTrigger, type Thread } from "@yume/protocol";
 import { addressAllowed } from "../browser.ts";
 import { RpcError } from "../errors.ts";
@@ -51,6 +52,8 @@ export interface RoutineInput {
 interface Live {
   browser: BakuBrowser | null;
   opening: Promise<BakuBrowser> | null;
+  /** Its profile is being deleted: the next browser waits for a new one. */
+  erasing: Promise<void> | null;
   /** Ordinary window the user signs in with, from the moment they ask for it. */
   window: OrdinaryWindow | null;
   holder: "baku" | "user";
@@ -69,6 +72,7 @@ const IDLE_MS = 5 * 60_000;
 /** Beyond this many open browsers, the one idle for longest closes first. */
 const MAX_OPEN = 6;
 const SHOT_QUALITY = 45;
+const ERASE_TRIES = 25;
 const SAID_LENGTH = 400;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -126,6 +130,8 @@ export class BakuService {
   }
 
   start() {
+    // Left behind if Yume was closed in the middle of a deletion.
+    void rm(this.trash, { recursive: true, force: true }).catch(() => {});
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     void this.tick();
   }
@@ -212,14 +218,17 @@ export class BakuService {
     const thread = store.getThread(baku.threadId)!;
     await this.stopTurn(baku);
     await this.closeEverything(bakuId);
+    // A message may have come in while the browser closed.
+    await this.stopTurn(baku);
     store.deleteThread(baku.threadId);
     // Whatever opened it again meanwhile: from here on, nothing can.
     await this.closeEverything(bakuId);
     this.live.delete(bakuId);
     bus.publish({ type: "thread.deleted", threadId: baku.threadId, projectId: thread.projectId });
     bus.publish({ type: "baku.deleted", bakuId });
-    await this.erase(this.dir(bakuId));
-    await this.erase(this.attachmentsDir(baku));
+    for (const path of [this.dir(bakuId), this.attachmentsDir(baku)]) {
+      await this.erase(path).catch((err: unknown) => console.error(`[baku] could not delete ${path}`, err));
+    }
   }
 
   /** Empties the conversation; the agent starts a new session and gets its brief again. */
@@ -270,9 +279,26 @@ export class BakuService {
     return join(this.deps.dataDir, "attachments", threadId);
   }
 
-  /** The browser may still hold a file for an instant after it closed (Windows). */
+  private get trash() {
+    return join(this.deps.dataDir, "bakus", ".trash");
+  }
+
+  /** Moves a file or a folder away in one go, so that nothing opens it half deleted, then deletes it. */
   private async erase(path: string) {
-    await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((err: unknown) => console.error(`[baku] could not delete ${path}`, err));
+    if (!existsSync(path)) return;
+    const gone = join(this.trash, nanoid(10));
+    mkdirSync(this.trash, { recursive: true });
+    for (let left = ERASE_TRIES; ; left--) {
+      try {
+        renameSync(path, gone);
+        break;
+      } catch (err) {
+        // The browser may still hold a file for an instant after it closed (Windows).
+        if (!left) throw err;
+        await wait(200);
+      }
+    }
+    await rm(gone, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
   }
 
   /* State */
@@ -280,7 +306,7 @@ export class BakuService {
   private liveOf(bakuId: string): Live {
     let live = this.live.get(bakuId);
     if (!live) {
-      live = { browser: null, opening: null, window: null, holder: "baku", watchers: 0, usedAt: 0, shotAt: null, said: undefined, queue: Promise.resolve() };
+      live = { browser: null, opening: null, erasing: null, window: null, holder: "baku", watchers: 0, usedAt: 0, shotAt: null, said: undefined, queue: Promise.resolve() };
       this.live.set(bakuId, live);
     }
     return live;
@@ -350,6 +376,7 @@ export class BakuService {
     const baku = this.require(bakuId);
     const app = findBrowser();
     if (!app) throw new BrowserError("No browser on this machine: install Google Chrome, Microsoft Edge or Chromium.");
+    await live.erasing?.catch(() => {});
     await this.makeRoom();
     const downloads = join(this.filesDir(bakuId), "downloads");
     mkdirSync(downloads, { recursive: true });
@@ -583,12 +610,19 @@ export class BakuService {
 
   async forgetSites(bakuId: string) {
     const baku = this.require(bakuId);
+    const live = this.liveOf(bakuId);
     await this.stopTurn(baku);
     await this.closeEverything(bakuId);
-    await this.erase(this.profileDir(bakuId));
-    await this.erase(this.shotFile(bakuId));
+    live.erasing = this.erase(this.profileDir(bakuId)).then(() => this.erase(this.shotFile(bakuId)));
+    try {
+      await live.erasing;
+    } catch {
+      throw new RpcError("conflict", "Its browser still holds these files. Try again in a moment.");
+    } finally {
+      live.erasing = null;
+    }
     for (const scope of this.allowed(bakuId)) this.disallow(bakuId, scope);
-    this.liveOf(bakuId).shotAt = null;
+    live.shotAt = null;
     this.deps.data.setLastUrl(bakuId, null);
     this.publishState(bakuId);
   }

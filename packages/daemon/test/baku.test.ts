@@ -3,7 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Baku, DaemonEvent, MessagePart } from "@yume/protocol";
 import { findBrowser } from "../src/baku/chrome.ts";
 import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
@@ -479,6 +479,20 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     await expect(client.call("bakus.notes", { bakuId: baku.id })).rejects.toThrow("Baku not found");
   });
 
+  it("does not outlive its deletion with a message that came in meanwhile", async () => {
+    const { id, threadId } = await newBaku("Yuki");
+    const close = daemon.bakus["closeEverything"].bind(daemon.bakus);
+    vi.spyOn(daemon.bakus as unknown as { closeEverything: typeof close }, "closeEverything").mockImplementationOnce(async (bakuId) => {
+      await close(bakuId);
+      daemon.turns.submit(threadId, step("wait", { seconds: 5 }));
+    });
+    await client.call("bakus.delete", { bakuId: id });
+    expect(daemon.turns.isRunning(threadId)).toBe(false);
+    // Nor does its agent become an assistant that drives the user's threads.
+    const late = await fetch(`http://127.0.0.1:${daemon.port}/mcp`, { method: "POST", headers: { Authorization: `Bearer ${"t".repeat(43)}`, [THREAD_HEADER]: threadId } });
+    expect(late.status).toBe(403);
+  });
+
   it("forgets the sites it was signed in to", async () => {
     const baku = await newBaku("Kiri");
     await play(baku, step("open", { url: url("/") }));
@@ -487,6 +501,7 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     daemon.turns.allowTool(baku.threadId, "baku:send@example.com");
     await client.call("bakus.forgetSites", { bakuId: baku.id });
     expect(readdirSync(home)).not.toContain("profile");
+    expect(readdirSync(join(daemon.dir, "bakus", ".trash"))).toEqual([]);
     expect(await client.call("bakus.allowed", { bakuId: baku.id })).toEqual([]);
     expect(daemon.bakus.state(baku.id)).toMatchObject({ browser: "off", shotAt: null });
     expect((await client.call("bakus.shot", { bakuId: baku.id })).image).toBeNull();
