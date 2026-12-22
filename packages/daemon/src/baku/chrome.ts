@@ -102,6 +102,8 @@ export class Chrome {
       "--disable-features=Translate,MediaRouter,DialMediaRouteProvider",
       // Three processes and some 65 MB less for each Baku.
       "--disable-component-extensions-with-background-pages",
+      // Writing a report holds back the news of a crash, for more than 40 s on Linux.
+      "--disable-breakpad",
       // Pages keep running behind another window: the Baku works while the user does something else.
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
