@@ -86,6 +86,7 @@ export const de: Messages = {
     readError: "Datei nicht lesbar",
     tooBig: (name) => `${name} ist größer als 10 MB`,
     maxFiles: (n) => `Max. ${n} Dateien`,
+    tooLong: "Zu lang: als Datei anhängen",
     dropFiles: "Dateien ablegen",
     attachments: "Anhänge",
     removeFile: (name) => `${name} entfernen`,

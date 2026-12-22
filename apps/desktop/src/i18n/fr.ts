@@ -86,6 +86,7 @@ export const fr: Messages = {
     readError: "Lecture du fichier impossible",
     tooBig: (name) => `${name} dépasse 10 Mo`,
     maxFiles: (n) => `${n} fichiers max`,
+    tooLong: "Trop long : joignez-le en fichier",
     dropFiles: "Déposer les fichiers",
     attachments: "Pièces jointes",
     removeFile: (name) => `Retirer ${name}`,

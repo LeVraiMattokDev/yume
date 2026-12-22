@@ -86,6 +86,7 @@ export const es: Messages = {
     readError: "No se pudo leer el archivo",
     tooBig: (name) => `${name} supera 10 MB`,
     maxFiles: (n) => `${n} archivos máx.`,
+    tooLong: "Demasiado largo: adjúntalo como archivo",
     dropFiles: "Suelta los archivos",
     attachments: "Adjuntos",
     removeFile: (name) => `Quitar ${name}`,

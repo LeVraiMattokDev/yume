@@ -28,6 +28,9 @@ import type { DaemonEvent } from "./events.ts";
 
 export const PROTOCOL_VERSION = 1;
 
+/** Longest message an agent is sent, in characters. */
+export const MAX_MESSAGE = 200_000;
+
 /* ------------------------------------------------------------------ */
 /* Parameter schemas (validated by the daemon)                        */
 /* ------------------------------------------------------------------ */
@@ -155,7 +158,7 @@ export const rpcParamSchemas = {
   "threads.unsubscribe": z.object({ threadId: id }),
   "threads.send": z.object({
     threadId: id,
-    text: z.string().max(200_000),
+    text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
     /** An earlier message of the thread, whose files go along again. */
     filesOf: id.optional(),
@@ -206,7 +209,7 @@ export const rpcParamSchemas = {
   "compare.start": z.object({
     projectId: id,
     title: z.string().trim().min(1).max(200),
-    text: z.string().max(200_000),
+    text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
     mode: mode.optional(),
     contenders: z.array(z.object({ providerId: z.string().min(1), model: z.string().nullable(), effort })).min(MIN_CONTENDERS).max(MAX_CONTENDERS),

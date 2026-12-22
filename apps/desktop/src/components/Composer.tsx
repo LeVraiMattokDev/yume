@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { cx } from "@yume/ui";
-import type { ExecutionMode, FileEntry, Thread } from "@yume/protocol";
+import { MAX_MESSAGE, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, insertPrompt, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
@@ -419,6 +419,7 @@ export function Composer({
   /** During a turn: "auto" queues the message, "steer" restarts the turn with it. */
   async function submit(delivery: "auto" | "steer" = "auto") {
     if ((!text.trim() && !files.length) || !connected || sending) return;
+    if (text.length > MAX_MESSAGE) return setError(t.composer.tooLong);
     setError(null);
     setHistoryAt(null);
     await sendDraft(key, delivery, target?.send);

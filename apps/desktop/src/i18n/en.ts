@@ -89,6 +89,7 @@ export const en = {
     readError: "Could not read file",
     tooBig: (name: string) => `${name} is over 10 MB`,
     maxFiles: (n: number) => `${n} files max`,
+    tooLong: "Too long: attach it as a file",
     dropFiles: "Drop files",
     attachments: "Attachments",
     removeFile: (name: string) => `Remove ${name}`,
