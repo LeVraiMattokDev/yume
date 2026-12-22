@@ -12,6 +12,8 @@ export const SCREEN = { width: 1280, height: 800 };
 interface Frame {
   letter: string;
   frameId: string;
+  /** Frame around it; absent for the page itself. */
+  parentId?: string;
   sessionId: string;
 }
 
@@ -118,12 +120,15 @@ export class BakuBrowser {
     const chrome = await Chrome.launch({ ...opts, ...SCREEN, onEvent: (e) => browser.onEvent(e) });
     browser.chrome = chrome;
     void chrome.closed.then(() => opts.hooks.closed());
-    await chrome.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: opts.downloads, eventsEnabled: true });
-    await chrome.send("Target.setDiscoverTargets", { discover: true });
-    await chrome.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-    if (!(await until(() => browser.active !== null, 5000))) {
+    try {
+      await chrome.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: opts.downloads, eventsEnabled: true });
+      await chrome.send("Target.setDiscoverTargets", { discover: true });
+      await chrome.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+      if (!(await until(() => browser.active !== null, 5000))) throw new BrowserError("The browser opened without a page");
+    } catch (err) {
+      // Left open, it would keep the profile and refuse the next one.
       await chrome.close();
-      throw new BrowserError("The browser opened without a page");
+      throw err;
     }
     return browser;
   }
@@ -296,10 +301,10 @@ export class BakuBrowser {
         const frameId = String(node.frame.id);
         let letter = "";
         if (frameId !== tab.id) {
-          letter = tab.letters.get(frameId) ?? String.fromCharCode(98 + (tab.letters.size % 25));
+          letter = tab.letters.get(frameId) ?? letterOf(tab.letters.size);
           tab.letters.set(frameId, letter);
         }
-        found.push({ letter, frameId, sessionId });
+        found.push({ letter, frameId, sessionId, parentId: node.frame.parentId });
         for (const child of node.childFrames ?? []) visit(child);
       };
       if (tree) visit(tree.frameTree);
@@ -335,7 +340,9 @@ export class BakuBrowser {
       if (!frame.letter) continue;
       // A frame may go away while it is read.
       const part = await this.run<PageText>(tab, frame, `read("${frame.letter}")`).catch(() => null);
-      if (part?.lines.length) page.lines.push(`--- Frame ${frame.letter} (${hostOf(part.url)}) ---`, ...part.lines);
+      if (!part?.lines.length) continue;
+      page.lines.push(`--- Frame ${frame.letter} (${hostOf(part.url)}) ---`, ...part.lines);
+      Object.assign(page.names, part.names);
     }
     return page;
   }
@@ -347,7 +354,7 @@ export class BakuBrowser {
     this.rename(tab, page.title, page.url);
     const fresh = page.lines.filter((l) => !tab.seen.has(l));
     tab.seen = new Set(page.lines);
-    for (const [, ref, name] of page.lines.join("\n").matchAll(/\[([a-z]?\d+) [a-z ]+ "([^"]*)"/g)) tab.names.set(ref!, name!);
+    for (const [ref, name] of Object.entries(page.names)) tab.names.set(ref, name);
     return { page, fresh };
   }
 
@@ -395,7 +402,7 @@ export class BakuBrowser {
   /* Acting */
 
   private frameOf(tab: Tab, ref: string): Frame {
-    const letter = /^([a-z]?)\d+$/.exec(ref)?.[1];
+    const letter = /^([a-z]*)\d+$/.exec(ref)?.[1];
     const frame = letter === "" ? this.page(tab) : letter && tab.frames.get(letter);
     if (!frame) throw new BrowserError(`There is no [${ref}] on this page. Read it again.`);
     return frame;
@@ -409,7 +416,20 @@ export class BakuBrowser {
     if (!found) throw new BrowserError(`[${ref}] is gone. Read the page again.`);
     const origin = await this.originOf(tab, frame);
     if (!origin) throw new BrowserError(`[${ref}] is not visible.`);
-    return { ...found, x: found.x + origin.x, y: found.y + origin.y };
+    const coveredBy = found.coveredBy ?? (await this.coverOver(tab, frame, found));
+    return { ...found, x: found.x + origin.x, y: found.y + origin.y, coveredBy };
+  }
+
+  /** What sits on top of a point of a frame, in the documents around it. */
+  private async coverOver(tab: Tab, frame: Frame, { x, y }: { x: number; y: number }): Promise<string | null> {
+    const around = [this.page(tab), ...tab.frames.values()].find((f) => f.frameId === frame.parentId);
+    if (!around) return null;
+    const { backendNodeId } = await this.ask(tab, "DOM.getFrameOwner", { frameId: frame.frameId }, around.sessionId);
+    const { executionContextId } = await this.ask(tab, "Page.createIsolatedWorld", { frameId: around.frameId, worldName: "yume" }, around.sessionId);
+    const { object } = await this.ask(tab, "DOM.resolveNode", { backendNodeId, executionContextId }, around.sessionId);
+    const call = { functionDeclaration: `function (x, y) { ${PAGE_SCRIPT}\nreturn __yume.outOf(this, x, y); }`, objectId: object.objectId, arguments: [{ value: x }, { value: y }], returnByValue: true };
+    const { value } = (await this.ask(tab, "Runtime.callFunctionOn", call, around.sessionId)).result;
+    return value.coveredBy ?? this.coverOver(tab, around, value);
   }
 
   /** The element that has the keyboard, when there is one. */
@@ -699,7 +719,7 @@ export class BakuBrowser {
     void this.chrome.send("Page.handleJavaScriptDialog", { accept: true }, tab.sessionId).catch(() => {});
   }
 
-  /** Documents only load from allowed addresses, whatever link or redirect led there. */
+  /** Nothing is asked of an address that is not allowed, whatever page, link or redirect led there. */
   private async screen({ requestId, request }: Json, sessionId: string) {
     const allowed = await this.opts.guard!(request.url).catch(() => false);
     const answer = allowed ? this.chrome.send("Fetch.continueRequest", { requestId }, sessionId) : this.chrome.send("Fetch.failRequest", { requestId, errorReason: "AccessDenied" }, sessionId);
@@ -714,8 +734,9 @@ export class BakuBrowser {
       send("Page.enable");
       send("Page.setInterceptFileChooserDialog", { enabled: true });
       send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-      if (this.opts.guard) send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] });
     }
+    // Also the requests of workers, which go on without their page.
+    if (this.opts.guard) send("Fetch.enable");
     if (target.type === "page") {
       if (!this.opts.windowed) {
         send("Emulation.setDeviceMetricsOverride", { ...SCREEN, deviceScaleFactor: 1, mobile: false });
@@ -775,6 +796,9 @@ export class BakuBrowser {
     }
   }
 }
+
+/** "b" to "z", then "cb", "cc"... */
+const letterOf = (n: number) => [...n.toString(25)].map((digit) => String.fromCharCode(98 + parseInt(digit, 25))).join("");
 
 const CRASHED = "The page crashed. Open it again, or go elsewhere.";
 const waitingFor = (dialog: BakuDialog) => `The page is asking: "${dialog.message}". Answer it with dialog first.`;

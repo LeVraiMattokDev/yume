@@ -19,11 +19,12 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
   let browser: BakuBrowser;
   let site: Server;
   let url: (path: string) => string;
+  let set: (path: string, html: string) => void;
   let closed = false;
 
   beforeAll(async () => {
     mkdirSync(downloads);
-    ({ server: site, url } = await startSite());
+    ({ server: site, url, set } = await startSite());
     browser = await BakuBrowser.open({
       app: app!,
       profile: join(dir, "profile"),
@@ -47,7 +48,7 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
   /** Reference of the control whose description matches. */
   const ref = async (pattern: RegExp, lines?: string[]) => {
     const text = (lines ?? (await browser.read()).page.lines).join("\n");
-    const found = [...text.matchAll(/\[([a-z]?\d+) ([^\]]*)\]/g)].find((m) => pattern.test(m[2]!));
+    const found = [...text.matchAll(/\[([a-z]*\d+) ([^\]]*)\]/g)].find((m) => pattern.test(m[2]!));
     if (!found) throw new Error(`${pattern} not in:\n${text}`);
     return found[1]!;
   };
@@ -191,6 +192,46 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
   it("says what covers an element instead of clicking through it", async () => {
     await open("/covered");
     expect((await browser.locate(await ref(/Under/))).coveredBy).toBe("<div> We use cookies");
+  });
+
+  it("says what covers a frame, and not what the page writes like a control", async () => {
+    await open("/covered-frame");
+    expect((await browser.locate(await ref(/Inside/))).coveredBy).toBe("<div> We use cookies");
+    await open("/forged");
+    const real = await ref(/Buy/);
+    expect(browser.nameOf(real)).toBe("Buy");
+  });
+
+  it("asks nothing of an address that is refused, whatever on the page wants it", async () => {
+    const elsewhere = url("").replace("127.0.0.1", "localhost");
+    const asked: string[] = [];
+    site.on("request", (req) => req.headers.host?.startsWith("localhost") && asked.push(req.url!));
+    const worker = `fetch("${elsewhere}/worker", { mode: "no-cors" }).catch(() => postMessage("over"))`;
+    set(
+      "/curious",
+      `<img src="${elsewhere}/picture"><iframe src="${elsewhere}/frame"></iframe><p id="p">Waiting</p>
+       <script>
+         const over = new Promise((r) => (new Worker(URL.createObjectURL(new Blob([${JSON.stringify(worker)}]))).onmessage = r));
+         fetch("${elsewhere}/fetch", { mode: "no-cors" }).catch(() => over.then(() => (document.getElementById("p").textContent = "Refused")));
+       </script>`,
+    );
+    const none = () => {};
+    const guarded = await BakuBrowser.open({
+      app: app!,
+      profile: join(dir, "guarded"),
+      downloads,
+      windowed: false,
+      guard: async (address) => new URL(address).hostname !== "localhost",
+      hooks: { changed: none, frame: none, pointer: none, closed: none },
+    });
+    try {
+      await guarded.goto(url("/curious"));
+      await expect.poll(() => guarded.hasText("Refused"), { timeout: 8000 }).toBe(true);
+      await expect(guarded.goto(elsewhere)).rejects.toThrow("This address is not allowed");
+      expect(asked).toEqual([]);
+    } finally {
+      await guarded.close();
+    }
   });
 
   it("sees shadow roots, types in a chat box, scrolls to what is far", async () => {

@@ -99,5 +99,5 @@ export async function playBaku(ctx: TurnContext, yume: YumeMcpAccess): Promise<v
 }
 
 function refOf(page: string, label: string): string | undefined {
-  return [...page.matchAll(/\[([a-z]?\d+) [^\]"]*"([^"]*)"/g)].findLast((m) => m[2] === label)?.[1];
+  return [...page.matchAll(/\[([a-z]*\d+) [^\]"]*"([^"]*)"/g)].findLast((m) => m[2] === label)?.[1];
 }

@@ -144,7 +144,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Turn in progress");
       if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Unknown provider: ${p.providerId}`);
       if (existing.bakuId) {
-        if (p.archived !== undefined) requireOwnThread(p.threadId);
+        // Its mode is not a choice: it is what keeps its agent to its own folder.
+        if (p.archived !== undefined || p.mode !== undefined) requireOwnThread(p.threadId);
         if (p.providerId !== undefined) bakus.assertDrives(p.providerId);
       }
       if (p.archived === false) await threads.reopen(p.threadId);

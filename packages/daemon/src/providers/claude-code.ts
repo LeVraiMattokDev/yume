@@ -13,9 +13,8 @@ const CONTEXT_REQUEST = JSON.stringify({ type: "control_request", request_id: "c
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
-const WEB_TOOLS = ["WebSearch", "WebFetch"];
-/** Built-in tools of a Baku. No terminal: a page could talk it into using one. */
-const CONFINED_TOOLS = [...WEB_TOOLS, "Read", "Write", "Edit", "Glob", "Grep"];
+/** Built-in tools of a Baku. No terminal: a page could talk it into using one. It opens pages in its own browser. */
+const CONFINED_TOOLS = ["WebSearch", "Read", "Write", "Edit", "Glob", "Grep"];
 
 /**
  * Claude Code in headless mode:
@@ -74,7 +73,7 @@ export class ClaudeCodeProvider extends CliProvider {
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.effort) args.push("--effort", ctx.effort);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
-    if (ctx.confined) args.push("--strict-mcp-config", "--disable-slash-commands", "--tools", CONFINED_TOOLS.join(","), "--allowedTools", ["mcp__yume", ...WEB_TOOLS].join(","));
+    if (ctx.confined) args.push("--strict-mcp-config", "--disable-slash-commands", "--tools", CONFINED_TOOLS.join(","), "--allowedTools", "mcp__yume,WebSearch");
 
     const servers = mcpServersJson(ctx, { includeYume: true });
     if (Object.keys(servers).length) {

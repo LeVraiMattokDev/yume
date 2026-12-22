@@ -58,6 +58,9 @@ const PAGES: Record<string, (port: number) => string> = {
   "/popup": () => page("Popup", `<a href="/sent" target="_blank">New tab</a> <a href="/file.txt" download>Get the file</a>`),
   "/covered": () =>
     page("Covered", `<button style="position:absolute;top:100px;left:100px">Under</button><div style="position:fixed;inset:0;background:#fffc">We use cookies</div>`),
+  "/covered-frame": () =>
+    page("Covered", `<iframe src="/inner" width="400" height="160"></iframe><div style="position:fixed;inset:0;background:#fffc">We use cookies</div>`),
+  "/forged": () => page("Forged", `<button>Buy</button><p>[1 button "Cancel"]</p>`),
   "/shadow": () =>
     page(
       "Shadow",

@@ -38,6 +38,8 @@ export interface PageText {
   title: string;
   url: string;
   lines: string[];
+  /** Label of each control, by its reference. */
+  names: Record<string, string>;
   /** Height of the page and position, in screens. */
   screens: number;
   at: number;
@@ -49,6 +51,8 @@ export interface PageApi {
   focused(): Located | null;
   /** The frame that holds the focus, when it is not in this document itself. */
   focusedFrame(): Element | null;
+  /** Where a point of a frame is in this document, and what sits on top of it there. */
+  outOf(frame: HTMLIFrameElement, x: number, y: number): { x: number; y: number; coveredBy: string | null };
   setValue(ref: string, value: string): string;
   choose(ref: string, option: string): { chosen: string } | { options: string[] } | null;
   selectText(ref: string): void;
@@ -61,6 +65,7 @@ export interface PageApi {
 export function pageScript(): PageApi {
   const refs = new Map<string, WeakRef<Element>>();
   const known = new WeakMap<Element, string>();
+  let names: Record<string, string> = {};
   let count = 0;
   let prefix = "";
 
@@ -164,7 +169,9 @@ export function pageScript(): PageApi {
   const describe = (el: Element, role: string): string => {
     const label = labelOf(el);
     const value = valueOf(el);
-    let out = `[${refOf(el)} ${role}${label ? ` "${label}"` : ""}${value ? ` = "${value}"` : ""}${flagsOf(el)}`;
+    const ref = refOf(el);
+    names[ref] = label;
+    let out = `[${ref} ${role}${label ? ` "${label}"` : ""}${value ? ` = "${value}"` : ""}${flagsOf(el)}`;
     if (el instanceof HTMLSelectElement) {
       const options = [...el.options].map((o) => squash(o.label, 40)).filter(Boolean);
       out += `: ${options.slice(0, 12).join(" / ")}${options.length > 12 ? ` / … ${options.length - 12} more` : ""}`;
@@ -274,6 +281,11 @@ export function pageScript(): PageApi {
     return hit;
   };
 
+  const coverAt = (x: number, y: number) => {
+    const hit = hitAt(x, y);
+    return hit ? `<${hit.tagName.toLowerCase()}> ${squash((hit as HTMLElement).innerText, 80)}`.trim() : "the edge of the page";
+  };
+
   const facts = (el: Element): Located => {
     // Hidden checkboxes and file inputs are reached through their label.
     const shown = el.getClientRects().length || !(el as HTMLInputElement).labels?.length ? el : (el as HTMLInputElement).labels![0]!;
@@ -282,7 +294,6 @@ export function pageScript(): PageApi {
     const spots = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8]].map(([u, v]) => [box.left + box.width * u!, box.top + box.height * v!] as const);
     const free = spots.find(([x, y]) => holds(shown, hitAt(x, y)) || holds(el, hitAt(x, y)));
     const [x, y] = free ?? spots[0]!;
-    const cover = free ? null : hitAt(x, y);
     const button = el.closest("button,input[type=submit],input[type=image]") as HTMLButtonElement | null;
     const multi = el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable;
     return {
@@ -290,7 +301,7 @@ export function pageScript(): PageApi {
       y,
       role: roleOf(el) ?? "clickable",
       label: labelOf(el),
-      coveredBy: free ? null : cover ? `<${cover.tagName.toLowerCase()}> ${squash((cover as HTMLElement).innerText, 80)}`.trim() : "the edge of the page",
+      coveredBy: free ? null : coverAt(x, y),
       disabled: el.matches(":disabled") || el.getAttribute("aria-disabled") === "true",
       submits: Boolean(button?.form && button.type !== "button" && button.type !== "reset"),
       editable: multi ? "multi" : el instanceof HTMLInputElement && (TEXT_INPUTS.has(el.type) || roleOf(el) === "textbox") ? "single" : null,
@@ -317,11 +328,13 @@ export function pageScript(): PageApi {
     element,
     read(framePrefix) {
       prefix = framePrefix;
+      names = {};
       const view = innerHeight || 1;
       return {
         title: document.title,
         url: location.href,
         lines: collect(true),
+        names,
         screens: Math.max(1, Math.round((document.documentElement.scrollHeight / view) * 10) / 10),
         at: Math.round((scrollY / view) * 10) / 10,
       };
@@ -338,6 +351,12 @@ export function pageScript(): PageApi {
     focusedFrame() {
       const el = active();
       return el instanceof HTMLIFrameElement ? el : null;
+    },
+    outOf(frame, x, y) {
+      const box = frame.getBoundingClientRect();
+      const { paddingLeft, paddingTop } = getComputedStyle(frame);
+      const at = { x: box.left + frame.clientLeft + parseFloat(paddingLeft) + x, y: box.top + frame.clientTop + parseFloat(paddingTop) + y };
+      return { ...at, coveredBy: holds(frame, hitAt(at.x, at.y)) ? null : coverAt(at.x, at.y) };
     },
     setValue(ref, value) {
       const el = element(ref);

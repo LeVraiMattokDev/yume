@@ -47,7 +47,7 @@ function part(lines: string[], from: number, max: number): { body: string; next:
 
 const ref = z
   .string()
-  .regex(/^\[?[a-z]?\d+\]?$/)
+  .regex(/^\[?[a-z]*\d+\]?$/)
   .transform((r) => r.replace(/[[\]]/g, ""))
   .describe('Reference of a control, as read: "12" for [12 button "Send"]');
 
