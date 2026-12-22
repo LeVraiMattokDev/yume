@@ -1,4 +1,5 @@
-import { createTwoFilesPatch } from "diff";
+import { readFileSync } from "node:fs";
+import { OMIT_HEADERS, formatPatch, structuredPatch } from "diff";
 import type { ToolCategory } from "@yume/protocol";
 
 export interface ToolDescription {
@@ -14,17 +15,35 @@ const str = (i: Input, ...keys: string[]) => {
   return undefined;
 };
 
+/** Same, for what may be empty: an edit that only takes text away. */
+const text = (i: Input, ...keys: string[]) => keys.map((k) => i[k]).find((v) => typeof v === "string");
+
 export const short = (s: string | undefined, n = 80) => (s && s.length > n ? s.slice(0, n - 1) + "…" : (s ?? ""));
 
 /** Shortens a path from the start so the file name stays visible. */
 export const shortPath = (s: string | undefined, n = 200) => (s && s.length > n ? "…" + s.slice(s.length - n + 1) : (s ?? ""));
 
-/** Unified diff between two versions of a text (file edit). */
-export function unifiedDiff(path: string, before: string, after: string): string {
-  return createTwoFilesPatch(`a/${path}`, `b/${path}`, before, after, "", "", { context: 3 })
-    .split("\n")
-    .slice(2) // drops the "Index / ===" header added by the lib
-    .join("\n");
+/** Unified diff between two versions of a text, found at `line` of its file. */
+export function unifiedDiff(path: string, before: string, after: string, line = 1): string {
+  const patch = structuredPatch("", "", before, after, "", "", { context: 3 });
+  for (const hunk of patch.hunks) {
+    hunk.oldStart += line - 1;
+    hunk.newStart += line - 1;
+  }
+  // The library would write a Windows path, or an accent, between quotes and escaped.
+  const name = path.replaceAll("\\", "/");
+  return `--- a/${name}\n+++ b/${name}\n${formatPatch(patch, OMIT_HEADERS)}`;
+}
+
+/** Line of a file where an edit takes place, before or after it is made: the agents only give the text they replace. */
+function lineOf(file: string, before: string, after: string): number {
+  try {
+    const content = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+    const at = [before, after].map((part) => (part ? content.indexOf(part) : -1)).find((i) => i >= 0) ?? 0;
+    return content.slice(0, at).split("\n").length;
+  } catch {
+    return 1;
+  }
 }
 
 /**
@@ -59,7 +78,7 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "write_file":
     case "write_to_file":
     case "create_file": {
-      const content = str(i, "content", "CodeContent", "fileText", "contents");
+      const content = text(i, "content", "CodeContent", "fileText", "contents");
       return {
         title: `Write · ${shortPath(file) || "file"}`,
         category: "edit",
@@ -76,13 +95,13 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "search_replace":
     case "delete":
     case "delete_file": {
-      const before = str(i, "old_string", "TargetContent", "old_str");
-      const after = str(i, "new_string", "ReplacementContent", "new_str");
+      const before = text(i, "old_string", "TargetContent", "old_str");
+      const after = text(i, "new_string", "ReplacementContent", "new_str");
       const verb = key.startsWith("delete") ? "Delete" : "Edit";
       return {
         title: `${verb} · ${shortPath(file) || "file"}`,
         category: "edit",
-        diff: file && before !== undefined && after !== undefined ? unifiedDiff(file, before, after) : undefined,
+        diff: file && before !== undefined && after !== undefined ? unifiedDiff(file, before, after, lineOf(file, before, after)) : undefined,
       };
     }
     case "bash":

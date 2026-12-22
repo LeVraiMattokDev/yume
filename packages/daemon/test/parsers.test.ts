@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseNumstatZ, parseStatusV2 } from "../src/git.ts";
 import { AgyStreamParser, parseAgyModels } from "../src/providers/antigravity.ts";
@@ -207,6 +209,18 @@ describe("classifyTool", () => {
     expect(d.diff).toContain("-let a = 1;");
     expect(d.diff).toContain("+const a = 1;");
     expect(classifyTool("write_file", { path: "n.md", content: "# n\n" }).diff).toContain("+# n");
+    expect(classifyTool("Edit", { file_path: "C:\\toy\\été.ts", old_string: "a\n", new_string: "" }).diff).toBe("--- a/C:/toy/été.ts\n+++ b/C:/toy/été.ts\n@@ -1,1 +0,0 @@\n-a\n");
+  });
+
+  it("numbers the lines of an edit as in its file, before and after it is made", () => {
+    const dir = mkdtempSync(join(tmpdir(), "yume-edit-"));
+    const file = join(dir, "a.ts");
+    const edit = { file_path: file, old_string: "let b = 2;", new_string: "const b = 2;\nconst c = 3;" };
+    for (const content of ["let a = 1;\r\n\r\nlet b = 2;\r\n", "let a = 1;\n\nconst b = 2;\nconst c = 3;\n"]) {
+      writeFileSync(file, content);
+      expect(classifyTool("Edit", edit).diff).toContain("@@ -3,1 +3,2 @@");
+    }
+    rmSync(dir, { recursive: true });
   });
 });
 
