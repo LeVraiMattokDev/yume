@@ -23,6 +23,7 @@ export type ShortcutId =
   | "changes"
   | "terminal"
   | "find"
+  | "archive"
   | "rename";
 
 export interface Shortcut {
@@ -44,6 +45,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "stop", group: "threads", keys: ["Esc"] },
   { id: "find", group: "threads", keys: ["Mod+F"] },
   { id: "rename", group: "threads", keys: ["F2"] },
+  { id: "archive", group: "threads", keys: ["Mod+Shift+A"] },
   { id: "send", group: "composer", keys: ["Enter"] },
   { id: "newline", group: "composer", keys: ["Shift+Enter"] },
   { id: "queue", group: "composer", keys: ["Mod+Enter"] },
@@ -83,28 +85,11 @@ export function escapeStopsAgent(el: FocusLike, body: unknown): boolean {
   return !el.closest?.(".xterm") && !el.closest?.('[role="dialog"]');
 }
 
-interface ThreadLike {
-  id: string;
-  projectId: string;
-  archivedAt?: number | null;
-}
-
-/**
- * Threads that Mod+1..9 and Alt+Up/Down move through: the open ones of the current project
- * (the active thread's, else the selected project), in sidebar order.
- */
-export function threadCycle<T extends ThreadLike>(threads: readonly T[], activeThreadId: string | null, projectId: string | null): T[] {
-  const active = threads.find((t) => t.id === activeThreadId);
-  const project = active?.projectId ?? projectId;
-  if (!project) return [];
-  return threads.filter((t) => t.projectId === project && (!t.archivedAt || t.id === activeThreadId));
-}
-
 /** Thread to open for a step (-1 up, +1 down, wraps around) or a 1 based position (Mod+1..9). */
-export function pickThread<T extends { id: string }>(list: readonly T[], activeThreadId: string | null, move: { step: 1 | -1 } | { index: number }): T | null {
+export function pickThread<T extends { id: string }>(list: readonly T[], current: string | null, move: { step: 1 | -1 } | { index: number }): T | null {
   if (list.length === 0) return null;
   if ("index" in move) return list[move.index - 1] ?? null;
-  const i = list.findIndex((t) => t.id === activeThreadId);
+  const i = list.findIndex((t) => t.id === current);
   if (i < 0) return move.step > 0 ? list[0]! : list[list.length - 1]!;
   return list[(i + move.step + list.length) % list.length]!;
 }

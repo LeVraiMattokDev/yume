@@ -15,12 +15,12 @@ import { isTauri } from "../lib/connection.ts";
 import { makeBaku, openBaku, useBakus } from "../state/bakus.ts";
 import {
   NO_PROJECT,
-  expandKey,
   isNoProject,
   isOldDaemon,
   openDen,
   openMcp,
   openMessage,
+  openProjectPicker,
   openScreen,
   selectComparison,
   selectThread,
@@ -28,9 +28,9 @@ import {
   startNewThread,
   startScratchThread,
   toggleArchived,
-  toggleProject,
   useApp,
 } from "../state/store.ts";
+import { archiveOnScreen } from "../state/archive.ts";
 import { startLineup } from "../state/compare.ts";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
@@ -105,6 +105,7 @@ function Panel({ closing }: { closing: boolean }) {
     const thread = s.screen ? undefined : s.threads.find((x) => x.id === s.activeThreadId);
     return thread?.status === "idle" && canCompact(thread, s.providers);
   });
+  const archivable = useApp((s) => Boolean(s.activeComparisonId ?? s.threads.find((x) => x.id === s.activeThreadId && !x.archivedAt && !x.bakuId)));
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -120,10 +121,13 @@ function Panel({ closing }: { closing: boolean }) {
 
   const { hits, slow } = useMessageSearch(query);
   const items = useMemo<Item[]>(() => {
-    const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.sidebar.chats : p.name]));
+    const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name]));
     const actions: Item[] = [
       { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
       ...(compareIn ? [{ id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(compareIn), startLineup()) }] : []),
+      ...(archivable ? [{ id: "a:archive", label: t.archive.this, hint: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
+      { id: "a:add-project", label: t.sidebar.addProject, keywords: "folder", icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("add") },
+      { id: "a:projects", label: t.projects.manage, keywords: `${t.common.rename} ${t.sidebar.removeProject}`, icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("list") },
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
       ...(compactable
@@ -185,7 +189,7 @@ function Panel({ closing }: { closing: boolean }) {
       return [{ ...shared, id: `c:${comparison.id}`, label: comparison.title, icon: <IconCompare width={16} height={16} />, run: () => void selectComparison(comparison.id) }];
     });
     const projectItems: Item[] = [
-      { id: `p:${NO_PROJECT}`, label: t.sidebar.newThreadIn(t.sidebar.chats), keywords: t.sidebar.chats, icon: <IconHome width={16} height={16} />, run: () => (toggleProject(NO_PROJECT, true), startScratchThread()) },
+      { id: `p:${NO_PROJECT}`, label: t.sidebar.newThreadIn(t.welcome.noProject), icon: <IconHome width={16} height={16} />, run: startScratchThread },
       ...projects
         .filter((p) => !p.scratch)
         .map((p) => ({
@@ -194,7 +198,7 @@ function Panel({ closing }: { closing: boolean }) {
           keywords: p.name,
           hint: t.palette.projects,
           icon: <IconFolder width={16} height={16} />,
-          run: () => (toggleProject(expandKey(p.id), true), startNewThread(p.id)),
+          run: () => startNewThread(p.id),
         })),
     ];
     if (!query.trim()) {
@@ -209,7 +213,7 @@ function Panel({ closing }: { closing: boolean }) {
     });
     const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, bakus, compareIn, compactable, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, bakus, compareIn, compactable, archivable, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 

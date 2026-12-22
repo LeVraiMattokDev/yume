@@ -18,7 +18,7 @@ import { contenderName } from "./ModelPicker.tsx";
 import { Phase } from "./Phase.tsx";
 import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
-import { RenameInput, useRename } from "./Sidebar.tsx";
+import { RenameInput, useRename } from "./SidebarRow.tsx";
 
 /** How a contender is called and drawn wherever the comparison names it. */
 export interface ContenderName {

@@ -122,9 +122,12 @@ export interface AppState {
   search: string;
   /** Pinned threads, newest pin first (remembered on this computer). */
   pinnedThreads: string[];
-  /** Projects open in the sidebar (remembered); NO_PROJECT for the threads without a project. */
-  expandedProjects: string[];
+  /** The archive is open at the bottom of the sidebar. */
   showArchived: boolean;
+  /** What was just archived, while it can be taken back. */
+  justArchived: JustArchived | null;
+  /** Project picker of the home screen: its list, or the form to add one. */
+  projectPicker: "list" | "add" | null;
   theme: Theme;
   /** Daemon settings (Settings panel). */
   settings: Settings | null;
@@ -157,6 +160,13 @@ export interface AppState {
   jump: MessageJump | null;
   /** The Bakus are on screen; one of them has the screen to itself when its thread is the active one. */
   den: boolean;
+}
+
+/** Threads that were archived together, and what was on screen if they were. */
+export interface JustArchived {
+  title: string;
+  threadIds: string[];
+  open: { threadId: string } | { comparisonId: string } | null;
 }
 
 export type MessageJump = Pick<MessageHit, "threadId" | "messageId" | "match">;
@@ -198,8 +208,9 @@ const initial: AppState = {
   mcpTools: {},
   search: "",
   pinnedThreads: readIds("yume.pinned"),
-  expandedProjects: readIds("yume.expanded"),
   showArchived: false,
+  justArchived: null,
+  projectPicker: null,
   theme: readTheme(),
   settings: null,
   usage: null,
@@ -400,6 +411,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           activeComparisonId: null,
           lineup: null,
           worktreesLeft: [],
+          justArchived: null,
           git: {},
           diffPath: {},
           mcpServers: [],
@@ -485,8 +497,8 @@ function openAfterLoad(first: boolean): Promise<void> | undefined {
   const { projects, threads, comparisons } = state;
   announceReleases(projects.length > 0 || threads.length > 0);
   const known = (id: string) => id === NO_PROJECT || projects.some((p) => p.id === id);
+  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => !t.archivedAt && !t.bakuId) : undefined);
   const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
-  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt && !t.bakuId) : undefined);
   // The latest thread is one of several contenders: back to the comparison they belong to.
   const comparison = comparisons.find((c) => c.id === state.activeComparisonId || (!state.activeThreadId && open && c.threadIds.includes(open.id)));
   set({ activeProjectId, activeThreadId: comparison ? null : (open?.id ?? null), activeComparisonId: comparison?.id ?? null });
@@ -646,8 +658,6 @@ export async function selectThread(threadId: string) {
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
   set({ activeThreadId: threadId, activeComparisonId: null, den: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
-  // The open thread is always visible in the sidebar.
-  if (listed) toggleProject(expandKey(thread.projectId), true);
   await loadThread(threadId);
 }
 
@@ -662,7 +672,6 @@ export async function selectComparison(comparisonId: string) {
   const comparison = state.comparisons.find((c) => c.id === comparisonId);
   if (!comparison) return;
   set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, activeProjectId: comparison.projectId });
-  toggleProject(expandKey(comparison.projectId), true);
   await Promise.all(comparison.threadIds.map(loadThread));
 }
 
@@ -708,7 +717,7 @@ export function endJump() {
 }
 
 export function startNewThread(projectId?: string) {
-  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, projectPicker: null, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
 }
 
 /** True when the active target is "no project" (the scratch folder). */
@@ -718,7 +727,7 @@ export function isNoProject(s: AppState = state): boolean {
 
 /** New thread without a project. */
 export function startScratchThread() {
-  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, projectPicker: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
 /** Target project of the next thread (the Welcome picker): stays on the new thread screen. */
@@ -727,20 +736,17 @@ export function selectProject(projectId: string) {
     startScratchThread();
     return;
   }
-  set({ activeProjectId: projectId, activeThreadId: null, activeComparisonId: null, den: false });
+  startNewThread(projectId);
 }
 
-/** Sidebar key of a project: the scratch project is the "Chats" entry. */
-export function expandKey(projectId: string): string {
-  return state.projects.find((p) => p.id === projectId)?.scratch ? NO_PROJECT : projectId;
+/** Shows the project picker of the home screen, to choose, rename or remove one, or right on the form to add one. */
+export function openProjectPicker(show: "list" | "add") {
+  startNewThread();
+  set({ projectPicker: show });
 }
 
-/** Opens or closes a project in the sidebar (several can be open); remembered. */
-export function toggleProject(key: string, open?: boolean) {
-  if (open !== undefined && state.expandedProjects.includes(key) === open) return;
-  const expandedProjects = toggleId(state.expandedProjects, key, open);
-  writeJson("yume.expanded", expandedProjects);
-  set({ expandedProjects });
+export function closeProjectPicker() {
+  set({ projectPicker: null });
 }
 
 /** Pins a thread on top of the sidebar, or unpins it; remembered on this computer. */

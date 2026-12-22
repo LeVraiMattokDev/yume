@@ -80,8 +80,8 @@ export interface ThreadGroup {
 }
 
 /**
- * Sidebar order of a project's threads with each comparison in one piece, at the place of its most
- * recent contender. Threads started by a contender stay with it.
+ * Sidebar order of the threads, each comparison in one piece and each thread with the ones it
+ * started, at the place of the most recent of them.
  */
 export function groupThreads(list: Thread[], comparisons: Comparison[]): ThreadGroup[] {
   const byId = new Map(list.map((t) => [t.id, t]));
@@ -91,14 +91,12 @@ export function groupThreads(list: Thread[], comparisons: Comparison[]): ThreadG
   };
   const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
   const groups = new Map<string, ThreadGroup>();
-  for (const root of list.filter((t) => rootOf(t) === t)) {
+  for (const t of list) {
+    const root = rootOf(t);
     const comparison = comparisonOf.get(root.id);
     const key = comparison?.id ?? root.id;
     if (!groups.has(key)) groups.set(key, { key, comparison, threads: [] });
-  }
-  for (const t of list) {
-    const root = rootOf(t);
-    groups.get(comparisonOf.get(root.id)?.id ?? root.id)!.threads.push(t);
+    groups.get(key)!.threads.push(t);
   }
   for (const { comparison, threads } of groups.values()) {
     if (!comparison) continue;

@@ -67,8 +67,8 @@ describe("groupThreads", () => {
     const list = [thread("sub-a", { parentThreadId: "a" }), thread("sub", { parentThreadId: "plain" }), thread("plain"), thread("b"), thread("a")];
     const groups = groupThreads(list, [comparison("cmp", "a", "b")]);
     expect(groups.map((g) => [g.key, g.threads.map((t) => t.id)])).toEqual([
-      ["plain", ["sub", "plain"]],
       ["cmp", ["a", "b", "sub-a"]],
+      ["plain", ["sub", "plain"]],
     ]);
   });
 });
