@@ -314,6 +314,7 @@ function Fence({ children, from, to }: { children?: ReactNode; from: number; to:
   if (!framed) return source;
   const { id, threadId, messageId } = reply;
   const done = !reply.growing || fenceClosed(reply.text.slice(from, to));
+  if (done && !text.trim()) return null;
   return (
     <ChatUi id={`${id}:${from}`} source={text} done={done} threadId={threadId} messageId={messageId}>
       {source}

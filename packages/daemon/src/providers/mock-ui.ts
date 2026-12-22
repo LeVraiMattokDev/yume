@@ -32,7 +32,7 @@ const MORTGAGE = `At 3.4% over 20 years, a loan of 240,000 € costs a little un
 <label>Years <input type="range" id="years" min="5" max="30" value="20"> <output></output></label>
 <label>Rate <input type="range" id="rate" min="0.5" max="6" step="0.1" value="3.4"> <output></output> %</label>
 <y-chart id="left" type="line" label="Left to pay" unit="€"></y-chart>
-<button id="ask">Check these numbers with me</button>
+<button data-send="Is {monthly} a month over {years} years reasonable for us?">Check these numbers with me</button>
 <script>
   const get = (id) => document.getElementById(id);
   const euros = (n) => Math.round(n).toLocaleString() + " €";
@@ -51,7 +51,6 @@ const MORTGAGE = `At 3.4% over 20 years, a loan of 240,000 € costs a little un
     get("left").setAttribute("values", left);
   }
   document.addEventListener("input", update);
-  get("ask").onclick = () => yume.send(\`Is \${get("monthly").textContent} a month over \${get("years").value} years reasonable for us?\`);
   update();
 </script>
 \`\`\`

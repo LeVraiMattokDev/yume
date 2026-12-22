@@ -45,7 +45,7 @@ If you do need CSS, use the app's colors, they follow its theme: \`var(--ink)\`,
 
 ## Answers from the user
 - \`data-send="Let's take the 07:42 train"\` on a button sends that text as the user's next message. Write it as they would say it, complete enough to be understood alone.
-- On a \`<form>\`, the text takes the values of its fields: \`data-send="Book {train} for {people}"\`, with \`name="train"\` and \`name="people"\`. A button outside a form reads any named field too. Use \`required\`, \`min\` and \`max\`.
+- On a \`<form>\`, the text takes the values of its fields: \`data-send="Book {train} for {people}"\`, with \`name="train"\` and \`name="people"\`. A button outside a form reads any field or \`output\` of the interface, by its \`name\` or \`id\`. Use \`required\`, \`min\` and \`max\`.
 - \`data-open="https://..."\` on a button, or a normal link, opens the browser.
 - From a script: \`yume.send(text)\` and \`yume.open(url)\`, only right after a click or a key of the user.
 

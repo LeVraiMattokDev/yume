@@ -85,6 +85,10 @@ function dress(source: DocumentFragment) {
       th.append(button);
     }
   }
+  // The frame is as tall as its content: heights that follow the window would make both grow without end.
+  const fixed = (css: string) => css.replace(/([\d.]+)[dls]?vh\b/g, (_, n: string) => `${Number(n) * 6}px`);
+  for (const el of source.querySelectorAll("[style*=vh]")) el.setAttribute("style", fixed(el.getAttribute("style")!));
+  for (const style of source.querySelectorAll("style")) style.textContent = fixed(style.textContent);
   for (const el of source.querySelectorAll("[data-send], [data-open]")) {
     if (el.matches("button, a, form, input")) continue;
     el.setAttribute("role", "button");
@@ -129,8 +133,8 @@ function runPage() {
 
   const measure = () => {
     const next = Math.ceil(document.body.getBoundingClientRect().height);
-    // Hidden behind its code: it has no size to give.
-    if (next === height || !root.clientWidth) return;
+    // Empty yet, or hidden behind its code: it has no size to give.
+    if (next === height || !content || !root.clientWidth) return;
     height = next;
     tell({ type: "size", height });
   };

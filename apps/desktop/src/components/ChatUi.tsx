@@ -131,7 +131,7 @@ export function ChatUi({
             {showCode ? (
               <code>{error}</code>
             ) : (
-              <button type="button" onClick={() => setShowCode(true)} className="font-medium text-ink-soft underline underline-offset-3 hover:text-ink">
+              <button type="button" aria-expanded={false} onClick={() => setShowCode(true)} className="font-medium text-ink-soft underline underline-offset-3 hover:text-ink">
                 {t.chatUi.showCode}
               </button>
             )}
@@ -143,7 +143,7 @@ export function ChatUi({
         {done ? (
           <button
             type="button"
-            aria-pressed={showCode}
+            aria-expanded={showCode}
             aria-label={t.chatUi.code}
             title={t.chatUi.code}
             onClick={() => setShowCode(!showCode)}

@@ -147,10 +147,15 @@ export const KIT_STYLE = `
   :where(fieldset) { min-width: 0; padding: 0; border: 0; }
   :where(legend) { margin-bottom: 0.5rem; padding: 0; font-size: 14px; font-weight: 600; }
   :where(fieldset > label) + label { margin-top: 0.4rem; }
-  :where(progress, meter) { width: 100%; height: 0.5rem; }
-  :where(progress) { appearance: none; border: 0; border-radius: 1rem; overflow: hidden; background: var(--cloud-shade); vertical-align: middle; }
+  :where(legend) + * { margin-top: 0; }
+  :where(progress, meter) { appearance: none; display: block; width: 100%; height: 0.5rem; border: 0; border-radius: 1rem; overflow: hidden; background: var(--cloud-shade); }
   progress::-webkit-progress-bar { background: var(--cloud-shade); }
   progress::-webkit-progress-value { border-radius: 1rem; background: var(--series); transition: width 200ms; }
+  meter::-webkit-meter-inner-element { display: block; height: 100%; }
+  meter::-webkit-meter-bar { height: 100%; border: 0; border-radius: 0; background: var(--cloud-shade); }
+  meter::-webkit-meter-optimum-value { background: var(--series); }
+  meter::-webkit-meter-suboptimum-value { background: var(--warn); }
+  meter::-webkit-meter-even-less-good-value { background: var(--bad); }
   progress::-moz-progress-bar { border-radius: 1rem; background: var(--series); }
 
   :where(details) { padding: 0.55rem 0; border-bottom: 1px solid var(--cloud-line); }
@@ -168,6 +173,7 @@ export const KIT_STYLE = `
   :where(.row > label > input:not([type=checkbox], [type=radio], [type=range]), .row > label > select) { flex: 0 1 auto; }
   :where(.row > label:has(> input[type=range])) { flex: 1 1 12rem; }
   .card { min-width: 0; padding: 0.85rem 1rem; border-radius: 14px; background: var(--cloud-warm); box-shadow: 0 0 0 1px var(--cloud-shade); }
+  :where(.card) > :where(:not(:first-child, button)) { margin-top: 0.4rem; }
   .card[role=button], .choices > [role=button] { cursor: pointer; transition: background-color 120ms; }
   .card[role=button]:hover { background: var(--cloud-line); }
   .metric { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
