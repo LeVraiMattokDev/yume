@@ -100,6 +100,8 @@ export class Chrome {
       "--remote-debugging-pipe",
       ...profileArgs(opts.profile),
       "--disable-features=Translate,MediaRouter,DialMediaRouteProvider",
+      // Three processes and some 65 MB less for each Baku.
+      "--disable-component-extensions-with-background-pages",
       // Pages keep running behind another window: the Baku works while the user does something else.
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
