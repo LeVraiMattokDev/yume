@@ -114,7 +114,7 @@ export class MockProvider implements ProviderAdapter {
         const diff = unifiedDiff(target, change.before, change.after);
         allowed =
           ctx.mode !== "approval-required" ||
-          (await ctx.requestApproval({ toolName: "Edit", title: `Edit ${target}`, input: { file_path: target, diff } })) === "allow";
+          (await ctx.requestApproval({ toolName: "Edit", title: `Edit · ${target}`, input: { file_path: target, diff } })) === "allow";
         const editId = `${ctx.turnId}-edit${i}`;
         ctx.emit({ type: "tool.start", toolId: editId, name: "Edit", title: `Edit · ${target}`, category: "edit", input: { file_path: target }, diff });
         await wait(260);

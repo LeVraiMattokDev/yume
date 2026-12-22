@@ -4,7 +4,8 @@ import type { Message } from "@yume/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findBrowser } from "../src/baku/chrome.ts";
 import { EXAMPLE_NAMES, SKILL_NAMES } from "../src/design/library.ts";
-import { DESIGN_INSTRUCTIONS, describeDesignCall } from "../src/mcp/design-tools.ts";
+import { describeReading } from "../src/mcp/describe.ts";
+import { DESIGN_INSTRUCTIONS } from "../src/mcp/design-tools.ts";
 import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
 import { startDaemon, until, type TestDaemon } from "./fixtures/daemon.ts";
 
@@ -72,11 +73,13 @@ describe("design tools", { timeout: 60_000 }, () => {
   });
 
   it("reads well in the thread, whatever the agent calls its tools", () => {
-    const title = (name: string, input: unknown) => describeDesignCall({ toolId: "1", name, title: name, input })?.title;
+    const title = (name: string, input: unknown) => describeReading({ toolId: "1", name, title: name, input })?.title;
     expect(title("mcp__yume__design_skill", {})).toBe("Design guide");
     expect(title("MCP · yume · design_skill", { name: "color" })).toBe("Design guide · color");
     expect(title("yume design_example", { name: "tide" })).toBe("Example · tide");
     expect(title("mcp_yume_look_at_artifact-3", { id: "art_1", width: "phone" })).toBe("Look on a phone");
+    expect(title("mcp__yume__chat_ui_guide", {})).toBe("Interface guide");
+    expect(title("MCP · yume · read_artifact", { id: "art_1" })).toBe("Artifact source");
     expect(title("MCP · notes · design_skill", {})).toBeUndefined();
   });
 

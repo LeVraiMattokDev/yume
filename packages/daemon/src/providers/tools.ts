@@ -68,6 +68,7 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     }
     case "edit":
     case "multiedit":
+    case "notebookedit":
     case "replace":
     case "replace_file_content":
     case "multi_replace_file_content":
@@ -111,10 +112,18 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
     case "todo_list":
     case "update_plan":
     case "write_todos":
+    case "taskcreate":
+    case "taskupdate":
+    case "tasklist":
+    case "taskget":
       return { title: "Plan", category: "plan" };
     case "task":
     case "agent":
       return { title: `Subagent · ${short(str(i, "description", "prompt"))}`, category: "agent" };
+    case "toolsearch":
+      return { title: "Find tools", category: "other" };
+    case "skill":
+      return { title: `Skill · ${short(str(i, "skill", "name"))}`, category: "other" };
     default:
       if (key.startsWith("browser_")) return { title: `Browser · ${name.slice(8).replace(/_/g, " ")}`, category: "web" };
       return { title: name, category: "other" };

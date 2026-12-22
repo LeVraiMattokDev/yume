@@ -209,6 +209,10 @@ export class AcpUpdateMapper {
     }
   }
 
+  titleOf(toolId: string): string | undefined {
+    return this.tools.get(toolId)?.title;
+  }
+
   private tool(u: Json) {
     const toolId = String(u.toolCallId ?? "");
     if (!toolId) return;
@@ -460,7 +464,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     const free = FREE_TOOLS.includes(yumeTool(toolCall) ?? "");
     const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, kind);
     if (auto) return permissionOutcome(auto, options);
-    const title = typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Agent action");
+    const title = mapper.titleOf(String(toolCall.toolCallId ?? "")) ?? (typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Agent action"));
     let cancel!: () => void;
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingPermissions.add(cancel);

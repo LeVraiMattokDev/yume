@@ -150,7 +150,7 @@ describe("ACP: full turn with a fake agent", () => {
 
   it("relays approval, injects MCP servers, sets mode and model, sends images", async () => {
     const { events, approvals, text } = await turn({ mode: "approval-required", decision: "allow", model: "fake-large", image: true });
-    expect(approvals).toEqual([{ toolName: "execute", title: "ls -1", input: { CommandLine: "ls -1" } }]);
+    expect(approvals).toEqual([{ toolName: "execute", title: "Run · ls -1", input: { CommandLine: "ls -1" } }]);
     expect(text).toContain("decision=allow");
     expect(text).toContain("mcp=notes:stdio,yume:http");
     expect(text).toContain("mode=default model=fake-large");
@@ -165,12 +165,12 @@ describe("ACP: full turn with a fake agent", () => {
     expect(free.approvals).toEqual([]);
     expect(free.text).toContain("decision=allow");
     const other = await turn({ mode: "approval-required", decision: "deny", prompt: "Call create_thread" });
-    expect(other.approvals.map((a) => a.title)).toEqual(["MCP Tool yume create_thread"]);
+    expect(other.approvals.map((a) => a.title)).toEqual(["MCP · yume create_thread"]);
   });
 
   it("auto-edit asks for a command", async () => {
     const { approvals, text } = await turn({ mode: "auto-accept-edits", decision: "deny" });
-    expect(approvals.map((a) => a.title)).toEqual(["ls -1"]);
+    expect(approvals.map((a) => a.title)).toEqual(["Run · ls -1"]);
     expect(text).toContain("decision=deny");
   });
 

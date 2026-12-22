@@ -10,6 +10,7 @@ import type { ArtifactService } from "../artifacts.ts";
 import type { Looker } from "../design/look.ts";
 import { gitDiff, gitStatus } from "../git.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
+import { classifyTool } from "../providers/tools.ts";
 import { sessionFor } from "../handoff.ts";
 import type { BakuService } from "../baku/service.ts";
 import { createBakuMcpServer } from "../baku/tools.ts";
@@ -671,7 +672,7 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
       if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
       // The user's own Claude Code settings can still make it ask.
       if (CLAUDE_FREE_TOOLS.includes(tool_name)) return text({ behavior: "allow", updatedInput: input });
-      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: approvalTitle(tool_name, input), input });
+      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: classifyTool(tool_name, input).title, input });
       return text(
         decision === "allow"
           ? { behavior: "allow", updatedInput: input }
@@ -679,11 +680,6 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
       );
     },
   );
-}
-
-function approvalTitle(tool: string, input: Record<string, unknown>) {
-  const target = [input.command, input.file_path, input.path, input.url].find((v) => typeof v === "string") as string | undefined;
-  return target ? `${tool} · ${target.length > 90 ? target.slice(0, 89) + "…" : target}` : tool;
 }
 
 /** Where the browser that looks at artifacts finds their frame: the way the agent, on the same machine, came. */

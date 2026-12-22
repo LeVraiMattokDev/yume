@@ -194,6 +194,9 @@ describe("classifyTool", () => {
     expect(classifyTool("Bash", { command: "pnpm test" })).toMatchObject({ category: "command", title: "Run · pnpm test" });
     expect(classifyTool("mcp__github__create_issue", {})).toMatchObject({ category: "mcp", title: "MCP · github · create_issue" });
     expect(classifyTool("grep_search", { Query: "TODO" })).toMatchObject({ category: "search" });
+    expect(classifyTool("ToolSearch", { query: "select:mcp__yume__chat_ui_guide" })).toEqual({ title: "Find tools", category: "other" });
+    expect(classifyTool("NotebookEdit", { notebook_path: "a.ipynb" })).toMatchObject({ category: "edit", title: "Edit · a.ipynb" });
+    expect(classifyTool("TaskUpdate", { taskId: "1", status: "completed" })).toEqual({ title: "Plan", category: "plan" });
     expect(classifyTool("Unknown", {})).toEqual({ title: "Unknown", category: "other" });
   });
 

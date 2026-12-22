@@ -95,20 +95,3 @@ function describeLook({ screen, height, pictures, problems }: Look): string {
     ...problems.map((problem) => `- ${problem}`),
   ].join("\n");
 }
-
-const CALL = /^(?:mcp[\s_·]+)?(?:yume[\s_.:/·]+)?(design_skill|design_example|look_at_artifact)(?:-\d.*)?$/i;
-
-/** How a call to one of these tools reads in the thread, whatever the agent calls its tools. Null for any other. */
-export function describeDesignCall(call: { toolId: string; name: string; title: string; input?: unknown }) {
-  const tool = [call.name, call.title, call.toolId].flatMap((value) => CALL.exec(value)?.[1] ?? [])[0]?.toLowerCase();
-  if (!tool) return null;
-  const { name, width } = (call.input ?? {}) as { name?: string; width?: string };
-  const detail = name ? ` · ${name}` : "";
-  const title =
-    tool === "design_skill"
-      ? `Design guide${detail}`
-      : tool === "design_example"
-        ? `Example${detail}`
-        : { phone: "Look on a phone", desktop: "Look on a computer" }[width ?? ""] ?? "Look at the design";
-  return { title, category: "read" as const };
-}
