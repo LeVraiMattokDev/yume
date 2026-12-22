@@ -85,7 +85,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
                 {t.common.archived}
               </span>
             )}
-            {projectName && <span className="min-w-0 truncate text-ink-soft">{projectName}</span>}
+            {projectName && <span className="max-w-1/2 shrink-0 truncate text-ink-soft">{projectName}</span>}
             {/* The worktree shows as its branch; the project path reads better than the technical folder, and gives way first. */}
             <span className="shrink-[99] truncate" title={thread.cwd}>
               {displayPath(thread.worktree ? (project?.path ?? thread.cwd) : thread.cwd, homeDir)}
