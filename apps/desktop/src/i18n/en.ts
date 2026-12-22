@@ -937,6 +937,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.5.0": {
+        added: ["Compare: up to four agents on the same task, side by side, and you keep the best result", "Bakus: bots with their own browser, to turn on in Settings, under Beta features", "Answer the requests of any thread from wherever you are", "Search looks inside messages too", "Saved prompts, one / away in the composer"],
+        fixed: ["Auto-edit asks before it runs a command", "Large attachments and commits of hundreds of files go through", "Projects inside a larger repository show their changes", "A reply cut by a restart no longer stays in progress", "The terminal comes back after a lost connection"],
+      },
       "0.4.3": {
         added: ["A ring in the composer shows how full the agent's context is", "Claude Code and Codex compact their context in the background, between two replies", "Pin your favorite models at the top of the picker", "New Claude models appear without updating Yume", "Usage shows if you are ahead of or behind your quota"],
         fixed: ["Tokens and cost of resumed Claude threads are no longer counted several times", "Badges and buttons are readable in the Dusk theme"],

@@ -975,6 +975,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.5.0": {
+        added: ["Vergleichen: bis zu vier Agenten an derselben Aufgabe, nebeneinander, und du behältst das beste Ergebnis", "Bakus: Bots mit eigenem Browser, in den Einstellungen unter Beta-Funktionen", "Anfragen aller Threads lassen sich von überall beantworten", "Die Suche schaut auch in die Nachrichten", "Gespeicherte Prompts, im Eingabefeld mit / zur Hand"],
+        fixed: ["Auto-Edit fragt, bevor ein Befehl läuft", "Große Anhänge und Commits mit Hunderten von Dateien kommen durch", "Projekte in einem größeren Repository zeigen ihre Änderungen", "Eine durch einen Neustart abgebrochene Antwort bleibt nicht mehr in Arbeit", "Das Terminal kommt nach einer verlorenen Verbindung zurück"],
+      },
       "0.4.3": {
         added: ["Ein Ring im Eingabefeld zeigt, wie voll der Kontext des Agenten ist", "Claude Code und Codex komprimieren ihren Kontext im Hintergrund, zwischen zwei Antworten", "Lieblingsmodelle lassen sich oben in der Auswahl anheften", "Neue Claude-Modelle erscheinen ohne Update von Yume", "Die Nutzung zeigt, ob du deinem Kontingent voraus bist oder hinterherhinkst"],
         fixed: ["Tokens und Kosten fortgesetzter Claude-Threads werden nicht mehr mehrfach gezählt", "Badges und Tasten sind im Thema Dämmerung gut lesbar"],
