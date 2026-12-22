@@ -19,12 +19,12 @@ export function withoutHalfFence(text: string): string {
   return text.replace(/(^|\n)[ \t>]*(`{1,2}|`{3,}(ui?)?)$/, "$1");
 }
 
-/** What the user sent with the interfaces of a reply. Their page is given nothing else of the conversation. */
-export function answersTo(messageId: string, messages: Message[], queue: QueuedMessage[] = []): string[] {
-  const sent = messages.filter((m) => m.parts.some((p) => p.kind === "answer" && p.to === messageId));
+/** What the user sent with an interface. Its page is given nothing else of the conversation. */
+export function answersTo(id: string, messages: Message[], queue: QueuedMessage[] = []): string[] {
+  const sent = messages.filter((m) => m.parts.some((p) => p.kind === "answer" && p.to === id));
   return [
     ...sent.flatMap((m) => m.parts.flatMap((p) => (p.kind === "text" ? p.text.trim() : []))),
-    ...queue.flatMap((q) => (q.answerTo === messageId ? q.text.trim() : [])),
+    ...queue.flatMap((q) => (q.answerTo === id ? q.text.trim() : [])),
   ];
 }
 

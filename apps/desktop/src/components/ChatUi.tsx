@@ -40,16 +40,14 @@ export function ChatUi({
   source,
   done,
   threadId,
-  messageId,
   children,
 }: {
-  /** Names the block across renders: its message and its place in it. */
+  /** Names the block for good, in what it sends too: its message and its place in it. */
   id: string;
   source: string;
   /** False while the agent still writes the block. */
   done: boolean;
   threadId: string;
-  messageId: string;
   children: ReactNode;
 }) {
   const t = useT();
@@ -61,7 +59,7 @@ export function ChatUi({
   const [error, setError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
   const sending = useRef(false);
-  const answers = useApp((s) => JSON.stringify(answersTo(messageId, s.messages[threadId] ?? [], s.queues[threadId])));
+  const answers = useApp((s) => JSON.stringify(answersTo(id, s.messages[threadId] ?? [], s.queues[threadId])));
   const sent = useMemo(() => JSON.parse(answers) as string[], [answers]);
   const words = useMemo(() => (done && !showCode ? uiText(source) : ""), [done, showCode, source]);
 
@@ -93,7 +91,7 @@ export function ChatUi({
         if (sending.current) return;
         sending.current = true;
         return attempt(
-          send(threadId, { text: message.text, files: [], answerTo: messageId })
+          send(threadId, { text: message.text, files: [], answerTo: id })
             .then(() => window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT)))
             .finally(() => (sending.current = false)),
         );

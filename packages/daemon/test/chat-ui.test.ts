@@ -101,18 +101,18 @@ describe("what agents are told", () => {
     await outside.close();
   });
 
-  it("comes with a message sent from an interface, which keeps the reply it belongs to", async () => {
+  it("comes with a message sent from an interface, which keeps the name of that interface", async () => {
     const app = await daemon.connect();
     const { id: threadId } = await app.call("threads.create", { providerId: "mock" });
     const runTurn = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
     const messages = () => app.call("threads.messages", { threadId }) as Promise<Message[]>;
     await app.call("threads.send", { threadId, text: "Which train?" });
     await daemon.turns.waitForIdle(threadId);
-    const reply = (await messages()).at(-1)!;
-    await app.call("threads.send", { threadId, text: "The 07:42", answerTo: reply.id });
+    const answerTo = `${(await messages()).at(-1)!.id}:0:0`;
+    await app.call("threads.send", { threadId, text: "The 07:42", answerTo });
     await daemon.turns.waitForIdle(threadId);
     expect(runTurn.mock.calls.map(([turn]) => turn.prompt)).toEqual(["Which train?", "The 07:42\n\n(Sent with the interface you drew.)"]);
-    expect((await messages()).at(-2)!.parts).toEqual([{ kind: "answer", to: reply.id }, { kind: "text", text: "The 07:42" }]);
+    expect((await messages()).at(-2)!.parts).toEqual([{ kind: "answer", to: answerTo }, { kind: "text", text: "The 07:42" }]);
     runTurn.mockRestore();
   });
 });

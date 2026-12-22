@@ -861,7 +861,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
 /**
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
- * `answerTo`: the reply whose interface it was sent with.
+ * `answerTo`: the interface it was sent with.
  */
 export async function send(threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
   return rpc().call(

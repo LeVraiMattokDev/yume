@@ -37,20 +37,20 @@ describe("answersTo", () => {
     ({ id, role, parts: [...(to ? [{ kind: "answer", to }] : []), { kind: "text", text }] }) as Message;
   const messages = [
     say("1", "user", "Hi"),
-    say("2", "assistant", "```ui\n1\n```"),
-    say("3", "user", "Yes ", "2"),
-    say("4", "assistant", "```ui\n2\n```"),
+    say("2", "assistant", "```ui\n1\n```\n```ui\n2\n```"),
+    say("3", "user", "Yes ", "2:0:0"),
+    say("4", "assistant", "Done"),
     say("5", "user", "And something else"),
-    say("6", "user", "No", "4"),
+    say("6", "user", "No", "2:0:12"),
   ];
 
   it("takes what was sent with the interface, not what the user wrote since", () => {
-    expect(answersTo("2", messages)).toEqual(["Yes"]);
-    expect(answersTo("4", messages)).toEqual(["No"]);
+    expect(answersTo("2:0:0", messages)).toEqual(["Yes"]);
+    expect(answersTo("2:0:12", messages)).toEqual(["No"]);
   });
 
   it("takes what still waits to be sent with it", () => {
-    const queue = [{ text: "Later", answerTo: "2" }, { text: "Something else" }] as QueuedMessage[];
-    expect(answersTo("2", messages, queue)).toEqual(["Yes", "Later"]);
+    const queue = [{ text: "Later", answerTo: "2:0:0" }, { text: "Something else" }] as QueuedMessage[];
+    expect(answersTo("2:0:0", messages, queue)).toEqual(["Yes", "Later"]);
   });
 });

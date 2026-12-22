@@ -121,8 +121,8 @@ export type MessagePart =
   | { kind: "origin"; by: "routine" | "baku"; name: string }
   /** The user asked for a design with this message. */
   | { kind: "design"; of: DesignKind }
-  /** The user sent this message with the interface drawn in an earlier reply. */
-  | { kind: "answer"; to: Id }
+  /** The user sent this message with an interface drawn in a reply. `to` names it: "<message>:<part>:<place in its text>". */
+  | { kind: "answer"; to: string }
   | { kind: "reasoning"; text: string }
   | {
       kind: "tool";
@@ -185,8 +185,8 @@ export interface QueuedMessage {
   text: string;
   attachments: { name: string; mime: string; size: number }[];
   design?: DesignKind;
-  /** The reply whose interface it was sent with. */
-  answerTo?: Id;
+  /** The interface it was sent with, as in the `answer` part. */
+  answerTo?: string;
   createdAt: number;
 }
 

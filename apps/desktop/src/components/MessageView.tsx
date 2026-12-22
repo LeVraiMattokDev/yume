@@ -316,7 +316,6 @@ interface Reply {
   growing: boolean;
   id: string;
   threadId: string;
-  messageId: string;
 }
 const ReplyContext = createContext<Reply | null>(null);
 
@@ -330,11 +329,11 @@ function Fence({ children, from, to }: { children?: ReactNode; from: number; to:
   if (language !== "ui") return <CodeBlock language={language} text={text} />;
   const source = <CodeBlock language="html" text={text} />;
   if (!framed || !reply) return source;
-  const { id, threadId, messageId } = reply;
+  const { id, threadId } = reply;
   const done = !reply.growing || fenceClosed(reply.text.slice(from, to));
   if (done && !text.trim()) return null;
   return (
-    <ChatUi id={`${id}:${from}`} source={text} done={done} threadId={threadId} messageId={messageId}>
+    <ChatUi id={`${id}:${from}`} source={text} done={done} threadId={threadId}>
       {source}
     </ChatUi>
   );
@@ -397,7 +396,7 @@ export const Markdown = memo(function Markdown({ text, caret = false }: { text: 
 /** Text of a reply, with the interfaces the agent draws in it. `part`: which part of the message it is. */
 function ReplyText({ text: written, caret = false, threadId, messageId, part }: { text: string; caret?: boolean; threadId: string; messageId: string; part: number }) {
   const text = caret ? withoutHalfFence(written) : written;
-  const reply = useMemo(() => ({ text, growing: caret, id: `${messageId}:${part}`, threadId, messageId }), [text, caret, threadId, messageId, part]);
+  const reply = useMemo(() => ({ text, growing: caret, id: `${messageId}:${part}`, threadId }), [text, caret, threadId, messageId, part]);
   return (
     <ReplyContext value={reply}>
       <Markdown text={text} caret={caret} />

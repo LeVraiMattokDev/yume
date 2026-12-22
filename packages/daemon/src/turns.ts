@@ -83,7 +83,7 @@ export type MessageOrigin = Pick<Extract<MessagePart, { kind: "origin" }>, "by" 
 export interface MessageExtras {
   origin?: MessageOrigin;
   design?: DesignKind;
-  /** The reply whose interface sent it. */
+  /** The interface that sent it. */
   answerTo?: string;
 }
 

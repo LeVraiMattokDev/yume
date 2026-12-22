@@ -166,7 +166,7 @@ export const rpcParamSchemas = {
     attachments: z.array(attachmentInput).max(10).optional(),
     /** What the message asks to be designed: the agent is told to follow Yume's design guide. */
     design: z.enum(DESIGN_KINDS).optional(),
-    /** The reply whose interface the message was sent with. */
+    /** The interface the message was sent with, as in its `answer` part. */
     answerTo: id.optional(),
     /** An earlier message of the thread, whose files go along again. */
     filesOf: id.optional(),
