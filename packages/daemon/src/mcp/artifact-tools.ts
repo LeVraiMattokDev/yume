@@ -3,6 +3,7 @@ import { ARTIFACT_KINDS, ARTIFACT_MAX, ARTIFACT_TEMPLATES, ARTIFACT_TITLE_MAX, A
 import { z } from "zod";
 import type { ArtifactService } from "../artifacts.ts";
 import { reviewDesign } from "../design/review.ts";
+import type { Store } from "../store.ts";
 
 const PAGE_RULES =
   "html is one whole document, with its CSS and JavaScript inside. It runs in a sandbox: scripts and styles may come from https://cdnjs.cloudflare.com and fonts from " +
@@ -31,8 +32,14 @@ function designRemarks({ kind }: Artifact, content: string): string[] {
 }
 
 /** The artifact tools of the agent that works in `threadId`. */
-export function registerArtifactTools(server: McpServer, { artifacts }: { artifacts: ArtifactService }, threadId: string) {
+export function registerArtifactTools(server: McpServer, { artifacts, store }: { artifacts: ArtifactService; store: Store }, threadId: string) {
   const own = (id: string) => ownArtifact(artifacts, threadId, id);
+
+  /** Whether a thread was started from this one, or from one of its sub-threads. */
+  const isBelow = (id: string): boolean => {
+    const parent = store.getThread(id)?.parentThreadId;
+    return parent ? parent === threadId || isBelow(parent) : false;
+  };
 
   /** What the agent is told once a version is saved. */
   const saved = (artifact: Artifact, content: string) => {
@@ -101,13 +108,12 @@ export function registerArtifactTools(server: McpServer, { artifacts }: { artifa
   server.registerTool(
     "read_artifact",
     {
-      description: "Reads an artifact as it is now, or one of its older versions.",
+      description: "Reads an artifact of this conversation or of its sub-threads, as it is now or in one of its older versions.",
       inputSchema: z.object({ id: z.string(), version: z.number().int().min(1).optional() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ id, version }) => {
-      // A sub-thread's artifact can be read, not changed.
-      const artifact = artifacts.list().find((a) => a.id === id) ?? own(id);
+      const artifact = artifacts.list().find((a) => a.id === id && isBelow(a.threadId)) ?? own(id);
       const read = artifacts.read(id, version);
       return text(`${describe(artifact)}${read.version === artifact.version ? "" : `. Older version ${read.version}`}:`, read.content);
     },

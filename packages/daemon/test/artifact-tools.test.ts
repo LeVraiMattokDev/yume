@@ -106,7 +106,21 @@ describe("artifact tools", () => {
     const id = /art_[\w-]+/.exec(made.text)![0];
     expect(await other.call("update_artifact", { id, content: "<h1>Mine</h1>" })).toEqual({ isError: true, text: `No artifact ${id} in this conversation.\nIt has none yet.` });
     expect((await mine.call("update_artifact", { id: "art_lost", content: "x" })).text).toContain(`- ${id}: "Menu" (html), version 1`);
-    expect((await other.call("read_artifact", { id })).text).toContain("<h1>Menu</h1>");
+    expect(await other.call("read_artifact", { id })).toMatchObject({ isError: true });
+  });
+
+  it("reads the artifacts of its sub-threads without changing them", async () => {
+    const parentId = await newThread();
+    const start = async (parentThreadId: string) => (await ui.call("threads.create", { projectId, providerId: "mock", parentThreadId })).id;
+    const childId = await start(parentId);
+    const [parent, child, grandchild] = await Promise.all([agentOf(parentId), agentOf(childId), agentOf(await start(childId))]);
+    const made = await grandchild.call("create_artifact", { title: "Menu", kind: "html", content: "<h1>Menu</h1>" });
+    const id = /art_[\w-]+/.exec(made.text)![0];
+    for (const reader of [parent, child]) expect((await reader.call("read_artifact", { id })).text).toContain("<h1>Menu</h1>");
+    expect(await parent.call("update_artifact", { id, content: "<h1>Mine</h1>" })).toMatchObject({ isError: true });
+
+    const own = await parent.call("create_artifact", { title: "Plan", kind: "markdown", content: "# Plan" });
+    expect(await child.call("read_artifact", { id: /art_[\w-]+/.exec(own.text)![0] })).toMatchObject({ isError: true });
   });
 
   it("refuses what would not be a version", async () => {
