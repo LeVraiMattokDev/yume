@@ -38,7 +38,23 @@ async function open(theme = "day", seen = "999.0.0") {
   await page.goto(url);
   await page.getByRole("navigation", { name: "Projects and threads" }).waitFor();
   await skyPainted(page);
+  // From home, where the request of the thread it opened on shows in the corner as well.
+  await page.keyboard.press("Control+n");
+  await page.getByRole("region", { name: "Requests waiting for your answer" }).waitFor();
+  await fold(page);
   return page;
+}
+
+/** The requests of the demo threads would cover a corner of every picture: folded to a line. */
+async function fold(page) {
+  const later = page.getByRole("button", { name: "Later", exact: true });
+  // They come one after the other.
+  for (let quiet = 0; quiet < 4; quiet++) {
+    await page.waitForTimeout(150);
+    if (!(await later.count())) continue;
+    await later.first().click();
+    quiet = -1;
+  }
 }
 
 /** The theme's painting is decoded and has finished fading in over its color. */
@@ -56,7 +72,6 @@ async function shot(page, name, opts = {}) {
 }
 
 const thread = (page, title) => page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${title}`) }).first().click();
-const toolbar = (page, label) => page.getByRole("button", { name: label, exact: true }).click();
 
 // 1. New thread home (project / worktree choice)
 {
@@ -74,14 +89,14 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
 {
   const page = await open();
   await thread(page, "xterm.js terminal panel");
-  await toolbar(page, "Git changes");
-  await page.getByRole("list", { name: "Changed files" }).getByRole("button", { name: /format\.ts/ }).click();
+  await page.keyboard.press("Control+Shift+G");
+  await page.getByRole("list", { name: "Changed files" }).getByRole("button", { name: /terminal-theme\.ts/ }).click();
   await page.locator("table").last().waitFor();
   await shot(page, "02-thread-git", { settle: 900 });
 
   // 3. Built-in terminal in the worktree
-  await toolbar(page, "Git changes");
-  await toolbar(page, "Terminal");
+  await page.keyboard.press("Control+Shift+G");
+  await page.keyboard.press("Control+Backquote");
   await page.locator(".xterm").waitFor();
   await page.waitForTimeout(900);
   await page.keyboard.type("git status --short\r");
@@ -141,7 +156,7 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
 {
   const page = await open("dusk");
   await thread(page, "xterm.js terminal panel");
-  await toolbar(page, "Git changes");
+  await page.keyboard.press("Control+Shift+G");
   await page.locator("table").last().waitFor();
   await shot(page, "08-dusk", { settle: 900 });
   await page.context().close();
@@ -170,7 +185,7 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
 {
   const page = await open("mist");
   await thread(page, "xterm.js terminal panel");
-  await toolbar(page, "Git changes");
+  await page.keyboard.press("Control+Shift+G");
   await page.locator("table").last().waitFor();
   await shot(page, "14-mist", { settle: 900 });
   await page.context().close();
@@ -204,6 +219,7 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await thread(page, "Design system night mode");
   await page.getByRole("button", { name: "MCP servers" }).click();
   await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
+  await page.getByRole("button", { name: "Remote access" }).click();
   await page.getByRole("radio", { name: "Tailscale" }).click();
   await page.getByRole("region", { name: "Remote access" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   await shot(page, "16-mcp-remote");
@@ -230,10 +246,11 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
 // 19. No project: a new thread runs in the home folder
 {
   const page = await open();
-  await page.getByRole("navigation").getByRole("button", { name: "No project" }).click();
-  await page.getByText("Rename vacation photos").waitFor();
-  await page.getByRole("button", { name: "Where" }).click();
-  await page.getByRole("listbox", { name: "Where" }).waitFor();
+  await page.keyboard.press("Control+n");
+  await page.getByRole("button", { name: /^Project: / }).click();
+  await page.getByRole("option", { name: /^Chats/ }).click();
+  await page.getByRole("button", { name: "Project: Chats" }).click();
+  await page.getByRole("listbox", { name: "Project" }).waitFor();
   await shot(page, "19-no-project");
   await page.context().close();
 }
@@ -324,8 +341,8 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.getByRole("button", { name: "yume-local" }).click();
-  await page.getByRole("dialog", { name: "Connection" }).waitFor();
+  await page.getByRole("button", { name: "This computer" }).click();
+  await page.getByText("yume-local").waitFor();
   await shot(page, "23-daemon-status");
   await page.context().close();
 }
@@ -389,11 +406,13 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   // 34. A careful Baku asks before it sends
   await ask("Yuzu", "Ask the lantern shop if they ship to France");
   await page.getByRole("button", { name: /^Go ahead/ }).waitFor();
+  await fold(page);
   await shot(page, "34-baku-asks", { settle: 1200 });
 
   // 33. A Baku's room: its conversation and its live screen
   await ask("Momo", "Find me a lantern for the terrace, under 50 €");
   await page.getByText("Shall I look for a second one?").waitFor();
+  await fold(page);
   await shot(page, "33-baku-room", { settle: 1200 });
 
   // 32. All of them at a glance
@@ -403,13 +422,32 @@ const toolbar = (page, label) => page.getByRole("button", { name: label, exact: 
   await page.context().close();
 }
 
+// Compare: the same task given to several agents
+{
+  const page = await open();
+  await page.getByRole("navigation").getByRole("button", { name: "New thread in yume" }).click();
+  await page.getByRole("radio", { name: "Compare" }).click();
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  await page.getByRole("textbox", { name: "Message" }).fill("Show durations the way people say them: 3 min 20 s");
+  await shot(page, "35-compare-setup");
+
+  await thread(page, "Readable durations");
+  await page.getByRole("button", { name: "Keep this one" }).first().waitFor();
+  await shot(page, "36-compare", { settle: 900 });
+
+  await page.getByRole("radio", { name: /^Files/ }).click();
+  await page.locator("table").last().waitFor();
+  await shot(page, "37-compare-files", { settle: 900 });
+  await page.context().close();
+}
+
 // 9. Connect screen (daemon not found)
 {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
   const page = await context.newPage();
   await page.route("**/__yume/daemon.json", (r) => r.fulfill({ status: 404, body: "{}" }));
   await page.goto(url);
-  await page.getByText("Daemon offline").waitFor();
+  await page.getByText("Yume service offline").waitFor();
   await skyPainted(page);
   await shot(page, "09-connect");
   await context.close();

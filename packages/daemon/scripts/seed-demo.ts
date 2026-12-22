@@ -1,10 +1,10 @@
 /**
  * Fills a running daemon with demo data ("Dream" provider, no quota). The daemon must run with `--mock`.
  *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
- * Creates: a thread isolated in a worktree (with changes), root threads,
+ * Creates: a thread isolated in a worktree (with changes), a comparison, root threads,
  * a pending approval, sub-agents (done, failed, working), a settled thread, MCP servers and Bakus.
  */
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
@@ -55,12 +55,15 @@ await call("projects.create", { name: "portfolio", path: secondProject });
 // A thread isolated in its worktree, with real changes to review in the Git panel.
 const iso = await thread({ projectId: yume.id, providerId: "mock", model: "moon", workspace: "worktree", title: "xterm.js terminal panel" });
 await turn(iso.id, "Set up the thread's xterm.js terminal panel");
-const wt = iso.cwd;
-const css = join(wt, "apps/desktop/src/app.css");
-appendFileSync(css, "\n/* Terminal: inner padding over the night sky */\n.yume-term {\n  padding-inline: 0.75rem;\n}\n");
-const fmt = join(wt, "apps/desktop/src/lib/format.ts");
-writeFileSync(fmt, readFileSync(fmt, "utf8").replace("if (abs < 45) return getT().time.now;", "if (abs < 30) return getT().time.now;\n  if (abs < 45) return getT().time.seconds;"));
-writeFileSync(join(wt, "apps/desktop/src/lib/terminal-theme.ts"), "/** Built-in terminal palette. */\nexport const NIGHT = \"#10285c\";\nexport const GLOW = \"#f5c25a\";\n");
+
+// The same task given to three agents, side by side.
+await call("compare.start", {
+  projectId: yume.id,
+  title: "Readable durations",
+  text: "Show durations the way people say them: 3 min 20 s",
+  mode: "auto-accept-edits",
+  contenders: ["moon", "star", "cloud"].map((model) => ({ providerId: "mock", model, effort: null })),
+});
 
 const root = await thread({ projectId: yume.id, providerId: "mock", model: "moon", title: "Design system night mode" });
 await turn(root.id, "Add a night mode to the design system");

@@ -63,6 +63,24 @@ export function formatDuration(ms: number, locale = "en"): string {
 }
 `;
 
+const TERMINAL_THEME = `import type { ITheme } from "@xterm/xterm";
+
+/** The terminal sits under the same sky as the rest of the app. */
+export const NIGHT: ITheme = {
+  background: "#10285c",
+  foreground: "#dbe6ff",
+  cursor: "#f5c25a",
+  selectionBackground: "#2f5fb355",
+};
+`;
+
+const TERMINAL_CSS = `
+/* Terminal: inner padding over the night sky */
+.yume-term {
+  padding-inline: 0.75rem;
+}
+`;
+
 /** Null outside a worktree: the demo never writes in the project folder. */
 export function demoWork(ctx: TurnContext): DemoWork | null {
   if (!statSync(join(ctx.cwd, ".git"), { throwIfNoEntry: false })?.isFile()) return null;
@@ -79,6 +97,21 @@ export function demoWork(ctx: TurnContext): DemoWork | null {
       edits: [append("NOTES.md", `- ${line}\n`)],
       reply: `Noted in \`NOTES.md\`: "${line}".`,
       usage: { inputTokens: 4_120, outputTokens: 210, costUsd: 0.02 },
+    };
+  }
+  if (/xterm/i.test(ctx.prompt)) {
+    return {
+      edits: [write("apps/desktop/src/lib/terminal-theme.ts", TERMINAL_THEME), append("apps/desktop/src/app.css", TERMINAL_CSS)],
+      reply: [
+        "The terminal has its own night palette, in `terminal-theme.ts`:",
+        "",
+        "- the background is the **ink blue** of the code blocks",
+        "- the cursor takes the warm yellow of the moon",
+        "- a little padding keeps the prompt off the edge",
+        "",
+        "Next, I would open it in the thread's folder. Shall I go on?",
+      ].join("\n"),
+      usage: { inputTokens: 9_720, outputTokens: 640, costUsd: 0.04 },
     };
   }
   if (ctx.model === "cloud") {
