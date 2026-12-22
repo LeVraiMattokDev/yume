@@ -3,7 +3,7 @@ import { cx } from "@yume/ui";
 import type { ModelUsage, UsageReport } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { formatShare, formatSlice, formatTokens, formatUsd } from "../../lib/format.ts";
-import { addAmounts, agentColor, amountIn, sliceAmounts, totalTokens, type Amount, type Metric, type UsageSummary } from "../../lib/usage.ts";
+import { addAmounts, agentColor, amountIn, flexShare, sliceAmounts, totalTokens, type Amount, type Metric, type UsageSummary } from "../../lib/usage.ts";
 import { IconArrowDown, IconChevron } from "../icons.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { AgentMark } from "./AgentMark.tsx";
@@ -42,7 +42,7 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
       <button
         type="button"
         onClick={() => setSort({ column: id, up: column === id ? !up : id === "name" })}
-        className={cx("inline-flex items-center gap-1 rounded-icon hover:text-ink", id !== "name" && "flex-row-reverse", column === id && "text-ink-soft")}
+        className={cx("inline-flex items-center gap-1 rounded-icon align-top hover:text-ink", id !== "name" && "flex-row-reverse", column === id && "text-ink-soft")}
       >
         {label}
         <IconArrowDown width={12} height={12} className={cx("transition-transform", column !== id && "invisible", up && "rotate-180")} />
@@ -96,7 +96,7 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
                     ) : (
                       <span className="block truncate font-medium text-ink">{row.label}</span>
                     )}
-                    <Bar parts={row.bar} width={widest ? value / widest : 0} />
+                    <Bar parts={row.bar} value={value} widest={widest} />
                   </td>
                   <td className="py-2.5 text-right align-top font-medium text-ink">
                     {row.costUsd === null && row.tokens > 0 ? <span className="text-xs font-normal text-ink-mute">{t.usage.noPrice}</span> : formatUsd(row.costUsd ?? 0)}
@@ -107,7 +107,7 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
                 {open && row.model && (
                   <tr className="border-b border-cloud-line/70">
                     <td />
-                    <td colSpan={4} className="pt-2 pb-7">
+                    <td colSpan={4} className="pt-4 pb-8">
                       <ModelDetail model={row.model} report={report} metric={metric} agent={agentName(row.model.providerId)} />
                     </td>
                   </tr>
@@ -154,12 +154,14 @@ function ModelName({ row, open, agent, onToggle }: { row: Row; open: boolean; ag
   );
 }
 
-function Bar({ parts, width }: { parts: Row["bar"]; width: number }) {
+function Bar({ parts, value, widest }: { parts: Row["bar"]; value: number; widest: number }) {
   return (
     <div aria-hidden className="mt-2 h-1 max-w-md">
-      <div className="flex h-full min-w-1 gap-px overflow-hidden rounded-full" style={{ width: `${width * 100}%` }}>
-        {parts.map((p, i) => p.value > 0 && <span key={i} className="basis-0" style={{ flexGrow: p.value, background: p.color }} />)}
-      </div>
+      {value > 0 && (
+        <div className="flex h-full min-w-1 gap-px overflow-hidden rounded-full" style={{ width: `${(value / widest) * 100}%` }}>
+          {parts.map((p, i) => p.value > 0 && <span key={i} className="basis-0" style={{ flexGrow: flexShare(p.value, value), background: p.color }} />)}
+        </div>
+      )}
     </div>
   );
 }

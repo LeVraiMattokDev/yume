@@ -80,7 +80,7 @@ export function UsageScreen() {
       actions={
         <>
           <div className="order-last flex basis-full flex-wrap items-center gap-x-3 gap-y-2 lg:order-none lg:basis-auto">
-            <div className="mr-auto min-w-0">
+            <div className="mr-auto -ml-2.5 min-w-0 lg:ml-0">
               <AgentFilter agents={agents} hidden={hidden} onChange={setHidden} />
             </div>
             {/* Limits are always current: no period. It sits before the views, which stay in place. */}

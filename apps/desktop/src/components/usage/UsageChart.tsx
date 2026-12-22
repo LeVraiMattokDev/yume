@@ -1,9 +1,9 @@
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Fragment, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cx } from "@yume/ui";
 import type { UsageReport } from "@yume/protocol";
 import { useT, type Messages } from "../../i18n/index.ts";
 import { formatCount, formatSlice, formatTokens, formatUsd, formatUsdTick } from "../../lib/format.ts";
-import { addAmounts, amountIn, axisTicks, labelledSlices, type Amount, type Metric } from "../../lib/usage.ts";
+import { addAmounts, amountIn, axisTicks, flexShare, labelledSlices, type Amount, type Metric } from "../../lib/usage.ts";
 
 export interface Series {
   id: string;
@@ -35,8 +35,10 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
   const top = ticks.at(-1)!;
   const title = t.usage.per[metric][unit];
 
-  const readout = (i: number) =>
-    [formatSlice(starts[i]!, unit, "full"), ...(series.length > 1 ? series.map((s) => `${s.name} ${exact(metric, s.slices[i]!, t)}`) : []), `${t.usage.total} ${exact(metric, totals[i]!, t)}`].join(", ");
+  const readout = (i: number) => {
+    const spent = series.length > 1 ? series.filter((s) => s.slices[i]!.tokens > 0) : [];
+    return [formatSlice(starts[i]!, unit, "full"), ...spent.map((s) => `${s.name} ${exact(metric, s.slices[i]!, t)}`), `${t.usage.total} ${exact(metric, totals[i]!, t)}`].join(", ");
+  };
 
   const point = (e: PointerEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -88,7 +90,7 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
                 >
                   {series.map((s) => {
                     const value = amountIn(metric, s.slices[i]!);
-                    return value > 0 && <span key={s.id} className="min-h-px basis-0" style={{ flexGrow: value, background: s.color }} />;
+                    return value > 0 && <span key={s.id} className="min-h-px basis-0" style={{ flexGrow: flexShare(value, heights[i]!), background: s.color }} />;
                   })}
                 </div>
               )}
@@ -102,19 +104,20 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
             style={active < count / 2 ? { left: `calc(${((active + 1) / count) * 100}% + 8px)` } : { left: `calc(${(active / count) * 100}% - 8px)`, translate: "-100%" }}
           >
             <div className="text-xs font-medium text-ink-soft">{formatSlice(starts[active]!, unit, "full")}</div>
-            <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-sm">
-              {series.length > 1 &&
-                series.map((s) => (
-                  <div key={s.id} className="contents">
+            {series.length > 1 && (
+              <div className="mt-2 mb-2.5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-cloud-line pb-2.5 text-sm">
+                {series.map((s) => (
+                  <Fragment key={s.id}>
                     <span className="h-3 w-1 rounded-full" style={{ background: s.color }} />
                     <span className="truncate text-ink-soft">{s.name}</span>
                     <span className={cx("pl-4 text-right tabular-nums", s.slices[active]!.tokens ? "font-medium text-ink" : "text-ink-mute")}>{exact(metric, s.slices[active]!, t)}</span>
-                  </div>
+                  </Fragment>
                 ))}
-              <div className={cx("contents", series.length > 1 && "[&>*]:mt-1 [&>*]:border-t [&>*]:border-cloud-line [&>*]:pt-1.5")}>
-                <span className="col-span-2 text-ink-soft">{t.usage.total}</span>
-                <span className="pl-4 text-right font-semibold text-ink tabular-nums">{exact(metric, totals[active]!, t)}</span>
               </div>
+            )}
+            <div className="mt-1 flex justify-between gap-6 text-sm">
+              <span className="text-ink-soft">{t.usage.total}</span>
+              <span className="font-semibold text-ink tabular-nums">{exact(metric, totals[active]!, t)}</span>
             </div>
           </div>
         )}

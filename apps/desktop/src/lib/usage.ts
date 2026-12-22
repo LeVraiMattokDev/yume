@@ -50,6 +50,9 @@ export interface Amount {
 
 export const amountIn = (metric: Metric, a: Amount) => (metric === "tokens" ? a.tokens : (a.costUsd ?? 0));
 
+/** Flex share of a part. In hundredths: amounts under a dollar would leave a bar partly empty (flex-grow under 1). */
+export const flexShare = (part: number, whole: number) => (part / whole) * 100;
+
 const NOTHING: Amount = { tokens: 0, costUsd: null };
 
 export function addAmounts(amounts: Amount[]): Amount {

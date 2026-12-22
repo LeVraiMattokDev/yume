@@ -691,7 +691,7 @@ export const de: Messages = {
     totals: {
       title: "Summen",
       processed: "Verarbeitete Tokens",
-      cached: "Eingabe aus dem Cache",
+      cached: "Aus dem Cache",
       fresh: "Neue Eingabe",
       written: (tokens) => `${tokens} in den Cache geschrieben`,
       output: "Ausgabe",

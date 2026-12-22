@@ -41,7 +41,7 @@ function Headline({ summary, metric, pricesAsOf }: { summary: UsageSummary; metr
   const names = [...new Set(unpriced.map((m) => m.label || t.usage.unknownModel))];
   return (
     <>
-      <p className={cx("font-display leading-none font-semibold tracking-tight text-ink tabular-nums", figure.length > 9 ? "text-3xl" : "text-[2.75rem]")}>{figure}</p>
+      <p className={cx("flex h-11 items-end font-display leading-none font-semibold tracking-tight text-ink tabular-nums", figure.length > 9 ? "text-3xl" : "text-[2.75rem]")}>{figure}</p>
       <p className="mt-3 text-sm font-medium text-ink-soft tabular-nums">{t.usage.turns(formatCount(summary.turns), summary.turns)}</p>
       <p className="mt-1 text-xs text-ink-mute [text-wrap:pretty]">
         {metric === "tokens" ? t.usage.allTokens : source ? t.usage.sources[source](date) : t.usage.noPrice}

@@ -1,11 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { formatClock, formatDuration, formatTokens, shortAge } from "./format.ts";
+import { formatClock, formatDuration, formatShare, formatSlice, formatTokens, formatUsdTick, shortAge } from "./format.ts";
 
 describe("formatTokens", () => {
   it("shortens, with the reader's decimal mark", () => {
     expect([950, 3_800, 128_400, 1_000_000].map((n) => formatTokens(n, "en"))).toEqual(["950", "3.8k", "128k", "1.0M"]);
     expect(formatTokens(3_800, "fr")).toBe("3,8k");
     expect(formatTokens(undefined)).toBeNull();
+  });
+
+  it("names billions in the reader's words", () => {
+    expect(["en", "de"].map((l) => formatTokens(1_250_000_000, l as "en" | "de"))).toEqual(["1.3B", "1,3\u00a0Mrd."]);
+  });
+});
+
+describe("usage figures", () => {
+  it("writes shares and graduations with the digits they need", () => {
+    expect([0, 0.004, 0.126, 1].map((n) => formatShare(n, "en"))).toEqual(["0%", "< 1%", "13%", "100%"]);
+    expect([formatUsdTick(0.5, 0.5, "en"), formatUsdTick(15, 5, "en"), formatUsdTick(150_000, 50_000, "en")]).toEqual(["$0.50", "$15", "$150K"]);
+  });
+
+  it("names a slice by its unit", () => {
+    const at = new Date(2025, 11, 1).getTime();
+    expect(formatSlice(at, "day", "short", "en")).toBe("Dec 1");
+    expect(formatSlice(at, "day", "full", "en")).toBe("Monday, December 1, 2025");
+    expect(formatSlice(at, "week", "full", "en")).toBe("Week of December 1, 2025");
+    expect(formatSlice(at, "month", "full", "en")).toBe("December 2025");
   });
 });
 
