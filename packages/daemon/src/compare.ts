@@ -1,7 +1,6 @@
 import type { Comparison, ContenderChanges, DesignKind, ExecutionMode, GitDiff, Project, Thread, ThreadWorktree, WorktreeLeft } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
 import {
-  GitError,
   changesSince,
   checkMergeTarget,
   discardWorktree,
@@ -137,10 +136,7 @@ export class CompareService {
     });
   }
 
-  /**
-   * Settles contenders. Removing a worktree drops what is not committed, so that goes to the branch
-   * first; when it cannot be committed, the worktree stays and the answer says why.
-   */
+  /** Settles contenders. A worktree whose pending changes cannot go to its branch stays, and the answer says why. */
   async settle(comparisonId: string, threadIds: string[], removeWorktrees: boolean): Promise<WorktreeLeft[]> {
     const { threads } = this.deps;
     const { comparison } = this.require(comparisonId);
@@ -148,14 +144,10 @@ export class CompareService {
     for (const { id, worktree } of threadIds.map((t) => this.contender(comparison, t))) {
       await threads.settle(id, false);
       if (!removeWorktrees || !(await hasWorktree(worktree))) continue;
-      try {
-        if ((await gitStatus(worktree.path)).files.length) await gitCommit(worktree.path, comparison.title);
-      } catch (err) {
-        if (!(err instanceof GitError)) throw err;
+      await threads.settle(id, true).catch((err: unknown) => {
+        if (!(err instanceof RpcError) || err.code !== "conflict") throw err;
         left.push({ threadId: id, reason: err.message });
-        continue;
-      }
-      await threads.settle(id, true);
+      });
     }
     return left;
   }

@@ -88,6 +88,16 @@ describe("deleting a thread", () => {
     expect(branches(repo)).toEqual(["main"]);
   });
 
+  it("does not archive a thread whose changes cannot go to its branch", async () => {
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    run(path, "switch", "--quiet", "--detach");
+    commit(path, "done.txt");
+    await expect(client.call("threads.settle", { threadId: thread.id, removeWorktree: true })).rejects.toThrow(/not on a branch/);
+    expect(daemon.store.getThread(thread.id)!.archivedAt).toBeNull();
+    expect(existsSync(join(path, "done.txt"))).toBe(true);
+  });
+
   it("leaves a branch that moved on since the thread was archived", async () => {
     const thread = await newThread("worktree");
     const { branch } = thread.worktree!;

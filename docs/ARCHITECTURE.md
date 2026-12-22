@@ -117,7 +117,7 @@ A message sent during a turn goes into the thread's queue (`auto` or `queue`). T
 ## Worktrees and Git (`src/git.ts`)
 
 - Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree.
-- Closing (`threads.settle`): stops the turn and the terminal, archives the thread and, if asked, removes the worktree directory (the branch is kept).
+- Closing (`threads.settle`): stops the turn and the terminal, archives the thread and, if asked, removes the worktree directory. The branch is kept, and gets what was not committed; when that fails, the thread is not archived and the answer says why.
 - Deleting (`threads.delete`): the worktree, its branch (merged or not), the checkpoints and the attachments go too. The folders first move to `<data>/.trash`, all of them or none (`src/trash.ts`). If a program still uses one, nothing is deleted and the answer says which folder to free. Only once the row is gone are they emptied, in the background; if Yume closes in between, the next start puts back what belongs to a thread that is still there and empties the rest. Nothing outside the data folder, or behind a link, is ever moved. The branch goes when it is surely the thread's: checked out in its worktree, still on the commit where archiving left it (`worktree.head`), or held by another branch. Otherwise it stays, as does another branch checked out in the worktree, or the thread's own if the project folder is on it.
 - A thread's `updatedAt` is the date of its last activity, which orders the sidebar: renaming, archiving, reopening or changing its settings leaves it alone.
 - Reopening (`threads.update` with `archived: false`, `reopen_thread` over MCP): a worktree removed meanwhile is checked out again from its branch, so the thread never moves to the project folder. Whatever was left in its folder is set aside first, as `<folder>-old-<time>`, and remembered (`worktree.aside`) so that it goes with the thread.
@@ -132,7 +132,7 @@ The same task given to 2 to 4 agents, then one of them kept. A contender is a no
 - `compare.start` reads the commit once, creates the worktrees one after the other from it, then sends the message to all. If one cannot be created, those already made are dropped with their branches.
 - `compare.changes` and `compare.diff` read each contender against the starting commit, committed or not. Once its worktree is removed, they read its branch.
 - `compare.keep` goes through the same merge as the Changes tool. The project folder is checked first (right branch, nothing uncommitted), then the contender's pending changes are committed, then its branch is merged. A conflict aborts the merge.
-- `compare.settle` archives contenders. When their worktrees go too, what is not committed is first committed on their branch; if that fails the worktree stays, and the answer says why.
+- `compare.settle` archives contenders. A contender whose pending changes cannot be committed is archived all the same, but its worktree stays and the answer says why.
 
 In the app, `CompareView` shows a column per contender (`CompareColumn`), or the files they touched (`CompareFiles`) with the diff of each. The composer takes a `target` in place of the open thread, on the home screen and under the columns. A contender is drawn as a phase of the moon (`Phase`), by its place in the comparison.
 

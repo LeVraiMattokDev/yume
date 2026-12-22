@@ -589,7 +589,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "settle_thread",
     {
       description:
-        "Settles a thread: stops the turn and the terminal, archives the thread. Queued messages wait until it is reopened. removeWorktree also deletes the worktree folder (the branch stays).",
+        "Settles a thread: stops the turn and the terminal, archives the thread. Queued messages wait until it is reopened. removeWorktree also deletes the worktree folder: its pending changes are committed first, and the branch stays.",
       inputSchema: z.object({ threadId: z.string(), removeWorktree: z.boolean().default(false) }),
     },
     async ({ threadId, removeWorktree }) => {

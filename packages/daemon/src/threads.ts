@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExecutionMode, Message, Project, RpcResult, Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, removeWorktree, restoreWorktree, type StartPoint } from "./git.ts";
+import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -167,7 +167,10 @@ export class ThreadService {
     return project;
   }
 
-  /** Settle: stops the turn and the terminal, archives the thread with its queue, removes the worktree if asked (the branch stays). */
+  /**
+   * Settle: stops the turn and the terminal, archives the thread with its queue. If asked, removes the worktree: its
+   * pending changes go to the branch, which stays. When they cannot be committed, nothing is archived and the answer says why.
+   */
   async settle(threadId: string, removeWorktreeDir: boolean): Promise<Thread> {
     return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir)));
   }
@@ -175,6 +178,11 @@ export class ThreadService {
   private async settleIn(thread: Thread, removeWorktreeDir: boolean): Promise<Thread> {
     const { store, terminals, bus } = this.deps;
     const threadId = thread.id;
+    if (removeWorktreeDir && thread.worktree) {
+      await saveWorktree(thread.worktree, thread.title).catch((err: Error) => {
+        throw new RpcError("conflict", err.message);
+      });
+    }
     terminals.closeThread(threadId);
     // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
     await this.forgetCheckpoints(thread);

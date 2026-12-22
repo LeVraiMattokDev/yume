@@ -403,6 +403,9 @@ describe("daemon WebSocket", () => {
     const settled = await c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: true });
     expect(settled.archivedAt).toBeTypeOf("number");
     expect(existsSync(thread.worktree.path)).toBe(false);
+    // What was not committed is on the branch.
+    const saved = execFileSync("git", ["show", "--name-only", "--format=", thread.worktree.branch], { cwd: repo, encoding: "utf8" });
+    expect(saved.trim().split("\n")).toEqual(["a.txt", "new.md"]);
     const visible = await c.call<{ id: string }[]>("threads.list", { projectId: project.id });
     expect(visible.find((t) => t.id === thread.id)).toBeUndefined();
     const all = await c.call<{ id: string }[]>("threads.list", { projectId: project.id, includeArchived: true });

@@ -112,7 +112,15 @@ export async function createWorktree(opts: {
   return { path, branch, baseRef: from.ref };
 }
 
-/** Removes a thread's worktree, and tells where that leaves its branch, which is kept: work is never lost. */
+/** Commits what is pending in a worktree to the branch it is on, so that removing it loses nothing. */
+export async function saveWorktree(worktree: ThreadWorktree, message: string) {
+  if (!(await hasWorktree(worktree))) return;
+  const { branch, files } = await gitStatus(worktree.path);
+  if (!branch) throw new GitError("Its worktree is not on a branch: switch it to one first, so that no commit is lost.");
+  if (files.length) await gitCommit(worktree.path, message);
+}
+
+/** Removes a thread's worktree, and tells where that leaves its branch, which is kept. */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   const head = await ownHead(repo, worktree);
