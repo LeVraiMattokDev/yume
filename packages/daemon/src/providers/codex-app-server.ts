@@ -27,9 +27,10 @@ const INTERRUPT_TIMEOUT_MS = 5000;
 /**
  * Approval policy and sandbox per execution mode. With `on-request` the model decides when to ask,
  * so Auto-edit takes `untrusted` too and Yume accepts the edits itself (see `editsStayIn`).
+ * An allowed command still runs in the sandbox: with `read-only`, Ask would let the user allow writes that then fail.
  */
 export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandbox: string }> = {
-  "approval-required": { approvalPolicy: "untrusted", sandbox: "read-only" },
+  "approval-required": { approvalPolicy: "untrusted", sandbox: "workspace-write" },
   "auto-accept-edits": { approvalPolicy: "untrusted", sandbox: "workspace-write" },
   "full-access": { approvalPolicy: "never", sandbox: "danger-full-access" },
 };

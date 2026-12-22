@@ -45,7 +45,7 @@ describe("Codex app-server: mapping notifications", () => {
   });
 
   it("policies, MCP servers and commands", () => {
-    expect(CODEX_POLICY["approval-required"]).toEqual({ approvalPolicy: "untrusted", sandbox: "read-only" });
+    expect(CODEX_POLICY["approval-required"]).toEqual({ approvalPolicy: "untrusted", sandbox: "workspace-write" });
     expect(CODEX_POLICY["auto-accept-edits"]).toEqual({ approvalPolicy: "untrusted", sandbox: "workspace-write" });
     expect(CODEX_POLICY["full-access"]).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
     expect(plainCommand("/bin/bash -lc 'ls -1'")).toBe("ls -1");
@@ -110,7 +110,7 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(approvals.map((a) => [a.toolName, a.toolId])).toEqual([["shell", "exec-1"], ["file_change", "patch-1"]]);
     expect(approvals[0]?.title).toBe("Run · ls -1");
     expect(approvals[1]?.title).toBe("Edit · notes.md");
-    expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=read-only model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false effort=-");
+    expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=workspace-write model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false effort=-");
     expect(events.find((e) => e.type === "session")).toMatchObject({ sessionId: "thr-new" });
     expect(events.find((e) => e.type === "usage")).toMatchObject({ usage: { inputTokens: 270, outputTokens: 12 } });
     expect(events.find((e) => e.type === "tool.end" && e.toolId === "codex-plan")).toMatchObject({ output: "› List\n· Write" });
