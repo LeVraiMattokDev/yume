@@ -892,19 +892,20 @@ describe("a failed turn", () => {
     await c.call("threads.send", { threadId: thread.id, text: "First" });
     const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
     await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer", attachments: [{ name: "plan.txt", mime: "text/plain", dataBase64: "UGxhbg==" }] });
+    await c.call("threads.send", { threadId: thread.id, text: "Then test", delivery: "queue" });
     expect((await settling).archivedAt).toBeTruthy();
     const asked = async () =>
       (await c.call<Message[]>("threads.messages", { threadId: thread.id })).flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.kind === "text" ? p.text : [])) : []));
-    const [waiting, ...others] = await c.call<QueuedMessage[]>("threads.queue", { threadId: thread.id });
-    expect(waiting).toMatchObject({ text: "Wait", attachments: [{ name: "plan.txt" }] });
-    expect(others).toEqual([]);
+    const queue = await c.call<QueuedMessage[]>("threads.queue", { threadId: thread.id });
+    expect(queue).toMatchObject([{ text: "Wait", attachments: [{ name: "plan.txt" }] }, { text: "Then test" }]);
     expect(await asked()).toEqual(["First"]);
-    await expect(c.call("threads.promote", { threadId: thread.id, queueId: waiting!.id })).rejects.toThrow(/settled/);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId: queue[1]!.id })).rejects.toThrow(/settled/);
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual(queue);
 
     await c.call("threads.update", { threadId: thread.id, archived: false });
-    await c.call("threads.promote", { threadId: thread.id, queueId: waiting!.id });
+    await c.call("threads.promote", { threadId: thread.id, queueId: queue[0]!.id });
     expect(await asked()).toEqual(["First", "Wait"]);
-    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([queue[1]]);
     c.ws.close();
   }, 20_000);
 

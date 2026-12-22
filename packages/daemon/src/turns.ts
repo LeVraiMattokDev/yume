@@ -331,9 +331,11 @@ export class TurnRunner {
    * (or goes out immediately if the thread is idle). Attachments are kept.
    */
   promote(threadId: string, queueId: string): boolean {
+    const thread = this.store.getThread(threadId);
     const queue = this.queues.get(threadId);
     const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
-    if (!queue || index < 0) return false;
+    if (!thread || !queue || index < 0) return false;
+    this.assertTakesTurns(thread);
     const [entry] = queue.splice(index, 1);
     queue.unshift(entry!);
     this.publishQueue(threadId);
@@ -343,6 +345,10 @@ export class TurnRunner {
       turn.ctrl.abort();
     } else if (!this.draining.has(threadId)) this.drain(threadId);
     return true;
+  }
+
+  private assertTakesTurns({ id, archivedAt }: Thread) {
+    if (archivedAt || this.stopping.has(id)) throw new RpcError("conflict", "This thread is settled");
   }
 
   /** Clears the queue (thread or project deleted). */
@@ -453,7 +459,7 @@ export class TurnRunner {
     if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${thread.providerId}`);
     const cwd = thread.cwd || project.path;
     if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
-    if (thread.archivedAt || this.stopping.has(threadId)) throw new RpcError("conflict", "This thread is settled");
+    this.assertTakesTurns(thread);
 
     const stored = this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
@@ -680,7 +686,7 @@ export class TurnRunner {
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     if (this.running.has(threadId)) throw new RpcError("conflict", "A turn is already running on this thread");
-    if (thread.archivedAt || this.stopping.has(threadId)) throw new RpcError("conflict", "This thread is settled");
+    this.assertTakesTurns(thread);
     const adapter = this.providers.get(thread.providerId);
     if (!adapter?.descriptor.capabilities.compact) throw new RpcError("bad_request", `${adapter?.descriptor.label ?? thread.providerId} cannot compact on request`);
     if (!thread.providerSessionId) return "nothing";
