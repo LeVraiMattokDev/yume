@@ -210,6 +210,7 @@ describe("classifyTool", () => {
     expect(d.diff).toContain("+const a = 1;");
     expect(classifyTool("write_file", { path: "n.md", content: "# n\n" }).diff).toContain("+# n");
     expect(classifyTool("Edit", { file_path: "C:\\toy\\été.ts", old_string: "a\n", new_string: "" }).diff).toBe("--- a/C:/toy/été.ts\n+++ b/C:/toy/été.ts\n@@ -1,1 +0,0 @@\n-a\n");
+    expect(classifyTool("Edit", { file_path: "a.ts", old_string: "foo", new_string: "bar\n" }).diff).toBe("--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,1 @@\n-foo\n+bar\n");
   });
 
   it("numbers the lines of an edit as in its file, before and after it is made", () => {
