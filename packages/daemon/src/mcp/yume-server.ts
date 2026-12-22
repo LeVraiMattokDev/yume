@@ -637,6 +637,8 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
     },
     async ({ tool_name, input }) => {
       if (!callerThreadId) return text({ behavior: "deny", message: "Approval requested outside a Yume thread." });
+      // A Baku's own questions come from its tools: its agent does not get to write them.
+      if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
       const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: approvalTitle(tool_name, input), input });
       return text(
         decision === "allow"
