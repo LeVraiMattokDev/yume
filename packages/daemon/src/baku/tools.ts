@@ -64,6 +64,10 @@ const ACT: Record<Consequence, string> = { buy: "Buy", send: "Send", publish: "P
 export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thread): McpServer {
   const { bakus, turns } = deps;
   const server = new McpServer({ name: "yume", version: deps.version }, { instructions: `The browser, memory and routines of ${baku.name}.` });
+  // Each request gets its own server: what a stopped turn asked for never goes on in the next one.
+  const turn = turns.current(baku.threadId);
+  const turnId = turn?.turnId;
+  const act = <T>(work: (browser: BakuBrowser) => Promise<T>, restore = true) => bakus.act(baku.id, turnId, work, restore);
 
   /** Registers a tool; what it refuses is an answer for the Baku, not a failure of the server. */
   const tool = <S extends z.ZodObject>(name: string, description: string, inputSchema: S, run: (args: z.output<S>) => Promise<{ content: Content[] }>) => {
@@ -76,27 +80,32 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     }) as never);
   };
 
+  /** What another Baku asks for is not what the user asked for, whatever they let this one do. */
+  const forAnother = turn?.origin?.by === "baku";
+
   /** Asks the user, with a card in the conversation. `scope`: what "always allow" covers; absent, each time is asked again. */
-  const askUser = async (title: string, input: Record<string, unknown>, scope?: string) =>
-    (await turns.requestApproval(baku.threadId, { toolName: `baku:${scope ?? nanoid(8)}`, title, input, expiresInMs: ANSWER_MS })) === "allow";
+  const askUser = async (title: string, input: Record<string, unknown>, scope?: string) => {
+    if (!turns.goesOn(baku.threadId, turnId)) throw new BrowserError("Stopped");
+    const toolName = `baku:${scope && !forAnother ? scope : nanoid(8)}`;
+    return (await turns.requestApproval(baku.threadId, { toolName, title, input, expiresInMs: ANSWER_MS })) === "allow";
+  };
 
   const site = (browser: BakuBrowser) => hostOf(browser.url);
 
-  /** What another Baku asks for is not what the user asked for, whatever they let this one do. */
-  const trust = () => (turns.current(baku.threadId)?.origin?.by === "baku" ? "careful" : baku.trust);
+  const trust = forAnother ? "careful" : baku.trust;
 
   /**
    * Asks before an action with consequences. Money is asked every time. The user may take a while, use
    * the browser meanwhile, and the page may move on: `target` must still be what they said yes to.
    */
   const allowed = async (browser: BakuBrowser, what: Consequence | null, label: string, target: () => Promise<string> | string) => {
-    if (!mustAsk(trust(), what)) return;
+    if (!mustAsk(trust, what)) return;
     const before = await target();
     const where = site(browser);
     const ok = await askUser(`${ACT[what!]} · ${label || where}`, { kind: what, site: where, page: browser.url }, what === "buy" ? undefined : `${what}@${where}`);
     if (!ok) throw new BrowserError("The user did not allow this. Do not try it another way: go on without it, or say what is left to do.");
     // They may have taken the mouse to have a look before answering.
-    await bakus.waitForHands(baku.id);
+    await bakus.waitForHands(baku.id, turnId);
     if ((await target()) !== before) throw new BrowserError("The page changed while the user was answering. Read it again.");
   };
 
@@ -145,25 +154,21 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   tool("open", "Opens an address in the browser and reads the page.", z.object({ url: z.string().min(1).max(4096), newTab: z.boolean().default(false) }), async ({ url, newTab }) => {
     const address = withScheme(url.trim());
     if (!address) throw new BrowserError("Only http and https addresses.");
-    return bakus.act(
-      baku.id,
-      async (b) => {
-        await (newTab ? b.newTab(address) : b.goto(address));
-        return text(await wholePage(b, 0, PART));
-      },
-      false,
-    );
+    return act(async (b) => {
+      await (newTab ? b.newTab(address) : b.goto(address));
+      return text(await wholePage(b, 0, PART));
+    }, false);
   });
 
   tool(
     "read",
     "Reads the current page as text, with its controls and their references.",
     z.object({ from: z.number().int().min(0).default(0).describe("Line to start at, to go on with a long page") }),
-    async ({ from }) => bakus.act(baku.id, async (b) => text(await wholePage(b, from, PART))),
+    async ({ from }) => act(async (b) => text(await wholePage(b, from, PART))),
   );
 
   tool("click", "Clicks a control.", z.object({ ref, consequence, double: z.boolean().default(false) }), async ({ ref: target, consequence: declared, double }) =>
-    bakus.act(baku.id, async (b) => {
+    act(async (b) => {
       let el = await reach(b, target);
       await allowed(b, consequenceOf(el, declared), el.label, async () => {
         el = await reach(b, target);
@@ -180,7 +185,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     "Replaces the text of a field. With enter, presses Enter after it.",
     z.object({ ref, text: z.string().max(50_000), enter: z.boolean().default(false), consequence }),
     async ({ ref: target, text: value, enter, consequence: declared }) =>
-      bakus.act(baku.id, async (b) => {
+      act(async (b) => {
         const el = await reach(b, target);
         if (el.type === "password") throw new BrowserError("Passwords are the user's to type: call hand_over.");
         const before = b.url;
@@ -194,7 +199,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   );
 
   tool("select", "Chooses an option of a list by its text.", z.object({ ref, option: z.string().min(1).max(500) }), async ({ ref: target, option }) =>
-    bakus.act(baku.id, async (b) => {
+    act(async (b) => {
       const el = await b.locate(target);
       const before = b.url;
       const picked = await b.choose(target, option);
@@ -206,7 +211,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   );
 
   tool("press", 'Presses a key or a shortcut in the field that has the focus: "Enter", "Escape", "ArrowDown", "ctrl+a".', z.object({ keys: z.string().min(1).max(40), consequence }), async ({ keys, consequence: declared }) =>
-    bakus.act(baku.id, async (b) => {
+    act(async (b) => {
       const stroke = parseKeys(keys);
       if (!stroke) throw new BrowserError(`Unknown key: ${keys}`);
       const el = await b.focused();
@@ -226,7 +231,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     "Scrolls the page, for content that only loads when it comes into view. No need to scroll to read or click.",
     z.object({ screens: z.number().min(-20).max(20).default(1).describe("Down when positive") }),
     async ({ screens }) =>
-      bakus.act(baku.id, async (b) => {
+      act(async (b) => {
         const before = b.url;
         await b.scroll(screens);
         return outcome(b, before, `Scrolled ${screens < 0 ? "up" : "down"}`);
@@ -234,7 +239,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   );
 
   tool("hover", "Moves the mouse over a control, to open a menu or a tooltip.", z.object({ ref }), async ({ ref: target }) =>
-    bakus.act(baku.id, async (b) => {
+    act(async (b) => {
       const el = await reach(b, target);
       const before = b.url;
       await b.hover(el);
@@ -243,7 +248,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   );
 
   tool("go", "Goes back, forward, or loads the page again.", z.object({ where: z.enum(["back", "forward", "reload"]) }), async ({ where }) =>
-    bakus.act(baku.id, async (b) => {
+    act(async (b) => {
       await b.move(where);
       return text(await wholePage(b, 0, ARRIVAL));
     }),
@@ -254,20 +259,20 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     "Waits for a text to appear on the page, or simply for some time.",
     z.object({ text: z.string().max(500).optional(), seconds: z.number().min(1).max(MAX_WAIT_S).default(15) }),
     async ({ text: wanted, seconds }) =>
-      bakus.act(baku.id, async (b) => {
+      act(async (b) => {
         const before = b.url;
         const deadline = Date.now() + seconds * 1000;
         while (Date.now() < deadline) {
           if (wanted && (await b.hasText(wanted))) return outcome(b, before, `"${wanted}" is there`);
           await new Promise((r) => setTimeout(r, 400));
-          if (!turns.isRunning(baku.threadId)) throw new BrowserError("Stopped");
+          if (!turns.goesOn(baku.threadId, turnId)) throw new BrowserError("Stopped");
         }
         return outcome(b, before, wanted ? `"${wanted}" did not appear in ${seconds} s` : `Waited ${seconds} s`);
       }),
   );
 
   tool("screenshot", "Takes a picture of the visible part of the page. Costs more than read: for layouts, pictures, charts.", z.object({}), async () =>
-    bakus.act(baku.id, async (b) => ({ content: [{ type: "image", data: await b.screenshot(), mimeType: "image/jpeg" }] })),
+    act(async (b) => ({ content: [{ type: "image", data: await b.screenshot(), mimeType: "image/jpeg" }] })),
   );
 
   tool(
@@ -275,7 +280,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     "Lists the open tabs, shows one or closes one.",
     z.object({ action: z.enum(["list", "show", "close"]).default("list"), tab: z.number().int().min(1).optional().describe("Number of the tab in the list") }),
     async ({ action, tab }) =>
-      bakus.act(baku.id, async (b) => {
+      act(async (b) => {
         const target = tab ? b.list()[tab - 1] : undefined;
         if (action !== "list") {
           if (!target) throw new BrowserError("Give the number of a tab in the list.");
@@ -286,7 +291,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   );
 
   tool("dialog", "Answers the question a page asks in a box of the browser (confirm, prompt).", z.object({ accept: z.boolean(), text: z.string().max(2000).optional(), consequence }), async ({ accept, text: answer, consequence: declared }) =>
-    bakus.act(baku.id, async (b) => {
+    act(async (b) => {
       const question = b.dialog?.message ?? "";
       if (accept) await allowed(b, consequenceOfAnswer(question, declared), question, () => b.dialog?.message ?? "");
       const before = b.url;
@@ -300,13 +305,15 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     "Gives a file to a file picker: the one with this reference, or without one the picker a click just opened.",
     z.object({ ref: ref.optional(), files: z.array(z.string().min(1).max(1024)).min(1).max(10).describe("Files of your working folder, or attached by the user") }),
     async ({ ref: target, files }) =>
-      bakus.act(baku.id, async (b) => {
+      act(async (b) => {
         const paths = files.map((f) => ownFile(f));
         const names = files.map((f) => basename(f)).join(", ");
-        if (trust() === "careful" && !(await askUser(`Upload · ${names}`, { kind: "upload", site: site(b), page: b.url }, `upload@${site(b)}`))) {
-          throw new BrowserError("The user did not allow this upload.");
-        }
         const before = b.url;
+        if (trust === "careful") {
+          if (!(await askUser(`Upload · ${names}`, { kind: "upload", site: site(b), page: before }, `upload@${site(b)}`))) throw new BrowserError("The user did not allow this upload.");
+          await bakus.waitForHands(baku.id, turnId);
+          if (b.url !== before) throw new BrowserError("The page changed while the user was answering. Read it again.");
+        }
         await b.upload(target ?? null, paths);
         return outcome(b, before, `Gave ${names}`);
       }),
@@ -359,11 +366,11 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     z.object({ reason: z.string().min(1).max(300).describe("What to do, in the user's language, in one short sentence") }),
     async ({ reason }) => {
       // The page they need is on the screen before they come.
-      const where = await bakus.act(baku.id, async (b) => ({ site: site(b), page: b.url }));
+      const where = await act(async (b) => ({ site: site(b), page: b.url }));
       const done = await askUser(`Your turn · ${reason}`, { kind: "hand_over", ...where });
       bakus.handBack(baku.id);
       if (!done) return text("The user did not do it. Go on without it, or say what is missing.");
-      return bakus.act(baku.id, async (b) => text(`The user is done.\n\n${await wholePage(b, 0, ARRIVAL)}`));
+      return act(async (b) => text(`The user is done.\n\n${await wholePage(b, 0, ARRIVAL)}`));
     },
   );
 

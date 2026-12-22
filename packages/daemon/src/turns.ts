@@ -154,6 +154,12 @@ export class TurnRunner {
     return this.running.get(threadId);
   }
 
+  /** Whether this very turn goes on: neither over, nor being stopped, nor replaced by another. */
+  goesOn(threadId: string, turnId: string | undefined) {
+    const turn = this.running.get(threadId);
+    return turn !== undefined && turn.turnId === turnId && !turn.ctrl.signal.aborted;
+  }
+
   /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
   isBusy(threadId: string) {
     const turn = this.running.get(threadId);

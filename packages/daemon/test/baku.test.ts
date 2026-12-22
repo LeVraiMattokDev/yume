@@ -182,16 +182,38 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
 
     it("leaves out what waited its turn when it is stopped", async () => {
       await send(baku, step("wait", { seconds: 5 }));
+      const { turnId } = daemon.turns.current(baku.threadId)!;
       const done: string[] = [];
-      const first = daemon.bakus.act(baku.id, async () => {
+      const first = daemon.bakus.act(baku.id, turnId, async () => {
         await new Promise((r) => setTimeout(r, 300));
         done.push("first");
       });
-      const second = daemon.bakus.act(baku.id, async () => done.push("second"));
+      const second = daemon.bakus.act(baku.id, turnId, async () => done.push("second"));
       await client.call("threads.interrupt", { threadId: baku.threadId });
       await expect(second).rejects.toThrow("Stopped");
       await first;
       expect(done).toEqual(["first"]);
+    });
+
+    it("never does in a new turn what the one before it asked for", async () => {
+      await send(baku, step("wait", { seconds: 5 }));
+      const { turnId } = daemon.turns.current(baku.threadId)!;
+      await client.call("bakus.hold", { bakuId: baku.id, holder: "user" });
+      const late = daemon.bakus.act(baku.id, turnId, async () => "clicked");
+      late.catch(() => {});
+      await client.call("threads.send", { threadId: baku.threadId, text: step("wait", { seconds: 1 }), delivery: "steer" });
+      await expect(late).rejects.toThrow("Stopped");
+      await idle(baku);
+    });
+
+    it("is cleared even when a message comes in while it stops", async () => {
+      daemon.turns.submit(baku.threadId, step("wait", { seconds: 5 }));
+      daemon.turns.submit(baku.threadId, "say Steered", [], "steer");
+      const cleared = daemon.bakus.clear(baku.id);
+      daemon.turns.submit(baku.threadId, "say Queued", [], "queue");
+      await cleared;
+      expect(daemon.turns.isBusy(baku.threadId)).toBe(false);
+      expect(await messages(baku)).toEqual([]);
     });
 
     it("refuses the user's clicks while it works, until they take control", async () => {
@@ -390,10 +412,20 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     await idle(umi);
     expect((await tools(umi)).at(-1)!.output).toBe("Mine");
     await idle(sora);
+
+    // Taken out of the queue: the answer to the same question, earlier, is not the answer to this one.
+    await send(sora, step("wait", { seconds: 2 }));
+    await send(umi, step("ask_baku", { name: "Akari", message: "say Mine" }));
+    const queued = await until("the question", () => daemon.turns.queue(sora.threadId)[0]);
+    await client.call("threads.dequeue", { threadId: sora.threadId, queueId: queued.id });
+    await idle(umi);
+    expect((await tools(umi)).at(-1)!.output).toBe("Akari did not answer.");
+    await idle(sora);
   });
 
   it("asks first when another Baku wants something sent, even when it is free to act", async () => {
     const [umi, sora] = [await newBaku("Taki", { trust: "free" }), await newBaku("Mori", { trust: "free" })];
+    daemon.turns.allowTool(sora.threadId, `baku:send@${new URL(url("/")).host}`);
     const order = [step("open", { url: url("/form") }), step("type", { ref: "@Email", text: "a@b.c" }), step("click", { ref: "@Send" })];
     await send(umi, step("ask_baku", { name: "Mori", message: order.join("\n") }));
     await answer(sora, (await asked(sora)).requestId, "deny");

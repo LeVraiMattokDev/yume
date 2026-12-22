@@ -241,6 +241,8 @@ export class BakuService {
       turns.clearQueue(threadId);
       turns.interrupt(threadId);
       await turns.waitForIdle(threadId);
+      // What comes after a turn only starts now.
+      await new Promise((next) => setImmediate(next));
       // A routine or another Baku may have written while it was stopping.
     } while (turns.isBusy(threadId));
   }
@@ -436,10 +438,10 @@ export class BakuService {
    * Runs one action of the Baku in its browser: after the previous ones, and once the user has given
    * the mouse back. `restore`: the action is about the page it was on, not a new address.
    */
-  act<T>(bakuId: string, work: (browser: BakuBrowser) => Promise<T>, restore = true): Promise<T> {
+  act<T>(bakuId: string, turnId: string | undefined, work: (browser: BakuBrowser) => Promise<T>, restore = true): Promise<T> {
     const live = this.liveOf(bakuId);
     const run = async () => {
-      await this.waitForHands(bakuId);
+      await this.waitForHands(bakuId, turnId);
       const browser = await this.open(bakuId, restore);
       live.usedAt = Date.now();
       try {
@@ -454,12 +456,12 @@ export class BakuService {
     return result;
   }
 
-  /** Returns once the Baku has the mouse. Refuses what is left of a turn that was stopped. */
-  async waitForHands(bakuId: string) {
+  /** Returns once the Baku has the mouse. Refuses what is left of a turn that was stopped, even when another one started. */
+  async waitForHands(bakuId: string, turnId: string | undefined) {
     const live = this.liveOf(bakuId);
     const { threadId } = this.require(bakuId);
     for (;;) {
-      if (!this.deps.turns.isRunning(threadId)) throw new BrowserError("Stopped");
+      if (!this.deps.turns.goesOn(threadId, turnId)) throw new BrowserError("Stopped");
       if (live.holder !== "user" && !live.window) return;
       await wait(250);
     }
@@ -754,8 +756,9 @@ export class BakuService {
     const pair = { from: from.id, to: to.id };
     this.asking.push(pair);
     try {
+      const askedAt = Date.now();
       const sent = turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
-      const deadline = Date.now() + timeoutMs;
+      const deadline = askedAt + timeoutMs;
       const over = async (waiting: () => boolean) => {
         while (waiting()) {
           if (!turns.isRunning(from.threadId)) throw new BrowserError("Stopped");
@@ -769,7 +772,7 @@ export class BakuService {
       if (!(await over(() => turns.queue(to.threadId).some((m) => m.id === queued)))) return late;
       const messages = () => this.deps.store.listMessages(to.threadId);
       // Other messages may be answered before and after this one: only its own turn counts.
-      const turnId = "turnId" in sent ? sent.turnId : messages().findLast((m) => m.role === "user" && m.parts.some((p) => p.kind === "text" && p.text === message))?.turnId;
+      const turnId = "turnId" in sent ? sent.turnId : messages().findLast((m) => m.role === "user" && m.createdAt >= askedAt && m.parts.some((p) => p.kind === "text" && p.text === message))?.turnId;
       const silent = `${to.name} did not answer.`;
       // Taken out of the queue before its turn came.
       if (!turnId) return silent;
