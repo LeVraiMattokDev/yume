@@ -12,12 +12,13 @@ describe("frameUrl", () => {
 describe("readFrameMessage", () => {
   it("keeps what a page may say", () => {
     expect(readFrameMessage({ type: "ready", extra: 1 })).toEqual({ type: "ready" });
+    expect(readFrameMessage({ type: "escape" })).toEqual({ type: "escape" });
     expect(readFrameMessage({ type: "size", height: 240 })).toEqual({ type: "size", height: 240 });
     expect(readFrameMessage({ type: "send", text: "  Book the 9:40 train " })).toEqual({ type: "send", text: "Book the 9:40 train" });
   });
 
   it("drops the rest", () => {
-    for (const data of [null, "ready", { type: "size", height: "9" }, { type: "send", text: "  " }, { type: "open", url: "javascript:alert(1)" }, { type: "other" }]) {
+    for (const data of [null, "ready", { type: "size", height: "9" }, { type: "send", text: "  " }, { type: "open", url: "javascript:alert(1)" }, { type: "open", url: "/about" }, { type: "other" }]) {
       expect(readFrameMessage(data)).toBeNull();
     }
   });

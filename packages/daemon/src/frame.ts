@@ -59,6 +59,16 @@ const PAGE = `<!doctype html>
       });
       addEventListener("error", (e) => tell({ type: "error", message: e.message }));
       addEventListener("unhandledrejection", (e) => tell({ type: "error", message: String(e.reason?.message ?? e.reason) }));
+      addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) tell({ type: "escape" });
+      });
+      // Followed here, a link would leave an empty frame.
+      addEventListener("click", (e) => {
+        const href = e.target.closest?.("a[href]")?.getAttribute("href");
+        if (!href || href.startsWith("#") || e.defaultPrevented) return;
+        e.preventDefault();
+        tell({ type: "open", url: href });
+      });
     };
     const render = (content) => {
       document.open();

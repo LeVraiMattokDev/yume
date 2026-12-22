@@ -18,4 +18,6 @@ export type FromFrame =
   | { type: "error"; message: string }
   /** The user answers through the page: `text` goes to the agent. */
   | { type: "send"; text: string }
-  | { type: "open"; url: string };
+  | { type: "open"; url: string }
+  /** Escape, pressed in the page, which had no use for it: the focus is the app's again. */
+  | { type: "escape" };
