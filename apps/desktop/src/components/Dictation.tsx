@@ -106,7 +106,7 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
   const busy = phase.kind === "writing" || phase.kind === "downloading";
   const label = listening ? t.dictation.stop : t.dictation.start;
   return (
-    <div className="relative flex shrink-0 items-center @max-xs/composer:hidden">
+    <div className="relative flex shrink-0 items-center group-data-[tight~=mic]/bar:hidden">
       <button
         type="button"
         onClick={() => void (listening ? finish() : phase.kind === "idle" ? listen() : undefined)}

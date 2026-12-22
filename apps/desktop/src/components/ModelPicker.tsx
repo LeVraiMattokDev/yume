@@ -78,8 +78,7 @@ export function ModelPicker({
   disabled?: boolean;
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
-  /** During a turn (the choice is locked and the thread header names it): the model's name leaves room
-   *  sooner for Steer, Queue and Stop, and the whole chip gives way on a narrow composer. */
+  /** During a turn (the choice is locked and the thread header names it): the whole chip gives way on a narrow composer. */
   compact?: boolean;
   /** Opens the menu each time it changes (the /model command). */
   openRequest?: number;
@@ -194,12 +193,12 @@ export function ModelPicker({
         className={cx(
           "yume-press flex h-8 min-w-0 items-center gap-1.5 rounded-chip pr-1.5 pl-2.5 text-sm whitespace-nowrap transition-colors disabled:opacity-60",
           open ? "bg-cloud-line" : "bg-cloud-line/55 hover:bg-cloud-line",
-          compact && "@max-md/composer:hidden",
+          compact && "group-data-[tight~=agent]/bar:hidden",
         )}
       >
-        {/* The agent's name never wraps; on a narrow composer the model gives way first. */}
+        {/* The agent's name is never cut; on a narrow composer the model gives way first. */}
         <span className="shrink-0 font-medium text-ink">{label.provider}</span>
-        <span className={cx("min-w-0 truncate text-ink-soft", compact ? "@max-2xl/composer:hidden" : "@max-sm/composer:hidden")}>
+        <span className="min-w-0 truncate text-ink-soft group-data-[tight~=model]/bar:hidden">
           {compactModel(label.provider, label.model)}
         </span>
         <IconChevron width={16} height={16} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />

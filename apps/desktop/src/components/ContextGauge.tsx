@@ -105,7 +105,7 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
           />
         </svg>
         {/* During a turn, Steer, Queue and Stop need the room. */}
-        {thread.status !== "running" && <span className="hidden @2xl/composer:inline">{short}</span>}
+        {thread.status !== "running" && <span className="group-data-[tight~=gauge]/bar:hidden">{short}</span>}
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={312} prefer={prefer} align="end" label={t.context.label}>
         <div className="p-4 pb-3">

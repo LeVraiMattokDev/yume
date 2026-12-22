@@ -7,7 +7,8 @@
  * YUME_CHECK_LOCALES (default en,fr,de,es).
  *
  * 1. Composer toolbar: one line from 320 px to 800 px, at rest and during a turn with a message
- *    typed (Queue, Steer and Stop shown), in every language and with the longest agent names.
+ *    typed (Queue, Steer and Stop shown), in every language, with the longest agent names and mode
+ *    label, and with room taken by the microphone (only there in the installed app).
  *    Icon actions keep an accessible name and a tooltip.
  * 2. Pickers from the keyboard (agent, effort, mode, project): Enter opens and moves the focus to the
  *    chosen entry, arrows move within a list (left and right between agents and models), Tab stays
@@ -22,7 +23,7 @@ const locales = (process.env.YUME_CHECK_LOCALES ?? "en,fr,de,es").split(",");
 const WIDTHS = [320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
 const AGENT_NAMES = ["Claude Code", "Cursor Agent", "Dream (demo)"];
 const RUNNING_THREAD = /^Emit git\.changed/;
-const COMPOSER = '[class~="@container/composer"]';
+const COMPOSER = 'div:has(> [data-composer])';
 
 const failures = [];
 let passed = 0;
@@ -57,6 +58,12 @@ async function toolbar(page, width, agent) {
       const prov = chip?.querySelector("span");
       if (prov && name) prov.textContent = name;
       const bar = root.lastElementChild;
+      if (!bar.querySelector("[data-stand-in]")) {
+        const mic = Object.assign(document.createElement("span"), { style: "flex: none; width: 32px; height: 32px" });
+        mic.dataset.standIn = "mic";
+        mic.className = "group-data-[tight~=mic]/bar:hidden";
+        bar.children[1].after(mic);
+      }
       const kids = [...bar.children].filter((e) => e.checkVisibility());
       const mids = kids.map((e) => e.getBoundingClientRect()).map((r) => r.top + r.height / 2);
       const overflow = [...bar.querySelectorAll("button")].some((b) => {
@@ -81,6 +88,13 @@ async function toolbarChecks(page, locale, view) {
     }
   }
   await toolbar(page, 0, null);
+}
+
+/** Full access, the last mode of the list and the longest label in most languages. */
+async function fullAccess(page, trigger) {
+  await trigger.click();
+  await page.getByRole("option").last().click();
+  await closed(page);
 }
 
 /** The three actions of a turn: visible, named, with a tooltip. */
@@ -244,6 +258,7 @@ for (const locale of locales) {
   await page.keyboard.press("Control+n");
   await page.waitForTimeout(400);
   await composer.locator("textarea").fill("Add a search panel to threads");
+  await fullAccess(page, triggers.nth(2));
   await toolbarChecks(page, locale, "home");
   await pickerChecks(page, locale, "agent", triggers.nth(0), { columns: true });
   await pickerChecks(page, locale, "effort", triggers.nth(1));
@@ -257,6 +272,7 @@ for (const locale of locales) {
   await page.waitForTimeout(500);
   await composer.locator("textarea").fill("Also cover the rename case");
   await page.locator(`${COMPOSER} button[title*="(Esc)"]`).waitFor();
+  await fullAccess(page, triggers.nth(2));
   await toolbarChecks(page, locale, "turn");
   await actionChecks(page, locale);
   await pickerChecks(page, locale, "effort (turn)", triggers.nth(1));

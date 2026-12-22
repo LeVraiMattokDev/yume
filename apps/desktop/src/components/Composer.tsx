@@ -47,12 +47,16 @@ import { IconClose, IconFile, IconFolder, IconPaperclip, IconQueue, IconSend, Ic
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NoAgent, noAgentReady } from "./NoAgent.tsx";
+import { Toolbar } from "./Toolbar.tsx";
 
 const MAX_FILES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
+/** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named in the thread header. */
+const FIT_AT_REST = ["gauge", "effort", "mode", "divider", "model", "mic"];
+const FIT_IN_TURN = ["model", "queue", "mode", "divider", "agent", "mic"];
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
@@ -524,7 +528,7 @@ export function Composer({
       {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
-        "@container/composer relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
+        "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
         dragging ? "ring-2 ring-sky" : "ring-cloud-shade/70",
       )}
     >
@@ -653,11 +657,8 @@ export function Composer({
           </button>
         </p>
       )}
-      {/* One line from 320 px up, in every language. During a turn the toolbar is compact: the agent
-          chip (locked, and named in the thread header) gives way below 448 px, Queue is an icon below
-          576 px and the effort label waits for 720 px, next to the context ring. Wrapping stays a last
-          resort. The toolbar sits 12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-3 pb-3">
+      {/* The toolbar sits 12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
+      <Toolbar steps={running ? FIT_IN_TURN : FIT_AT_REST}>
         <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void addFiles(e.target.files), (e.target.value = ""))} />
         <button
           type="button"
@@ -670,7 +671,7 @@ export function Composer({
           <IconPaperclip width={18} height={18} />
         </button>
         <DictationButton onText={insertText} onError={setError} disabled={sending} />
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade @max-xs/composer:hidden" />
+        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade group-data-[tight~=divider]/bar:hidden" />
         {target?.controls}
         <div hidden={!picks} className="flex min-w-0 flex-auto items-center gap-1">
           <ModelPicker
@@ -718,12 +719,12 @@ export function Composer({
               <button
                 type="button"
                 onClick={() => void submit("auto")}
-                className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink @xl/composer:px-2.5"
+                className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
                 aria-label={t.composer.queue}
                 title={`${t.composer.queue}, ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
               >
-                <IconQueue width={16} height={16} className="shrink-0 @xl/composer:hidden" />
-                <span className="hidden @xl/composer:inline">{t.composer.queue}</span>
+                <IconQueue width={16} height={16} className="hidden shrink-0 group-data-[tight~=queue]/bar:block" />
+                <span className="px-0.5 group-data-[tight~=queue]/bar:hidden">{t.composer.queue}</span>
               </button>
               <button
                 type="button"
@@ -758,7 +759,7 @@ export function Composer({
             </span>
           </button>
         </div>
-      </div>
+      </Toolbar>
     </div>
   );
 }
