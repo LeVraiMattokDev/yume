@@ -47,6 +47,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
 
   const { provider, model } = modelLabel(providers, thread, t);
   const name = compactModel(provider, model);
+  const agent = [provider, thread.effort && effortLabel(thread.effort, t)].filter(Boolean).join(", ");
   const state = contenderState(thread, messages);
   const working = state === "working" || state === "waiting";
   const kept = comparison.keptThreadId === thread.id;
@@ -81,9 +82,8 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
             <h2 className="truncate text-base leading-snug font-semibold text-ink" title={model}>
               {name}
             </h2>
-            <p className="truncate text-xs text-ink-mute">
-              {provider}
-              {thread.effort && `, ${effortLabel(thread.effort, t)}`}
+            <p className="truncate text-xs text-ink-mute" title={agent}>
+              {agent}
             </p>
           </div>
           <StateLabel state={state} />
