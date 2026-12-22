@@ -12,6 +12,8 @@ export const rowClass = (active: boolean, archived: boolean) =>
     active ? "bg-white/16 text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]" : cx("hover:bg-white/8 hover:text-white", archived ? "text-white/75" : "text-white/85"),
   );
 
+const ROW_BUTTON = "yume-item grid size-6 shrink-0 place-items-center rounded-icon text-white/80 hover:bg-white/15 hover:text-white data-[menu-open]:bg-white/15";
+
 /** Small square button of a row (24 px), shown on hover or focus in the row's fixed slot. */
 export function RowButton({ label, onClick, children, menu }: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; children: ReactNode; menu?: boolean }) {
   return (
@@ -21,7 +23,7 @@ export function RowButton({ label, onClick, children, menu }: { label: string; o
         onClick={onClick}
         aria-label={label}
         aria-haspopup={menu ? "menu" : undefined}
-        className="yume-item grid size-6 shrink-0 place-items-center rounded-icon text-white/80 hover:bg-white/15 hover:text-white data-[menu-open]:bg-white/15"
+        className={ROW_BUTTON}
       >
         {children}
       </button>
@@ -47,17 +49,19 @@ export function ArchiveButton({ busy, onArchive }: { busy: () => boolean; onArch
     if (step === "arm") setArmed({ id: "archive", at: Date.now() });
     else if (step === "run") onArchive();
   };
-  if (armed) {
-    return (
-      <button type="button" autoFocus onClick={onClick} className="yume-item flex h-6 shrink-0 items-center rounded-icon bg-ember px-2 text-xs font-medium whitespace-nowrap text-white">
-        {t.archive.stop}
-      </button>
-    );
-  }
+  const label = armed ? t.archive.stop : t.sidebar.archive;
   return (
-    <RowButton label={t.sidebar.archive} onClick={onClick}>
-      <IconArchive width={16} height={16} />
-    </RowButton>
+    <Tooltip label={label}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={label}
+        data-armed={armed ? "" : undefined}
+        className={armed ? "yume-item flex h-6 shrink-0 items-center rounded-icon bg-ember px-2 text-xs font-medium whitespace-nowrap text-white" : ROW_BUTTON}
+      >
+        {armed ? t.archive.stop : <IconArchive width={16} height={16} />}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -74,7 +78,8 @@ export function NeedsApproval() {
 /**
  * Right end of a row: the row's info (count, time, state) and its buttons share one grid cell, so the
  * slot keeps the width of the wider one and nothing reflows. The info fades out and the buttons fade
- * in on hover, on keyboard focus and while the row's menu is open.
+ * in on hover, on keyboard focus and while the row's menu is open. The question asked before an agent
+ * is stopped takes the place of the menu button: in some languages it fills a narrow row.
  */
 export function Slot({ info, children }: { info: ReactNode; children: ReactNode }) {
   return (
@@ -82,7 +87,7 @@ export function Slot({ info, children }: { info: ReactNode; children: ReactNode 
       <span className="pointer-events-none flex items-center justify-end pr-1 whitespace-nowrap transition-opacity [grid-area:1/1] group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 group-data-[menu-open]:opacity-0 group-has-[[data-menu-open]]:opacity-0">
         {info}
       </span>
-      <span className="flex opacity-0 transition-opacity [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100">
+      <span className="flex opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100">
         {children}
       </span>
     </span>
