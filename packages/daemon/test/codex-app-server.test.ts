@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { CODEX_POLICY, codexMcpConfig, CodexItemMapper, plainCommand, runCodexAppServerTurn } from "../src/providers/codex-app-server.ts";
-import { editsStayIn } from "../src/providers/edits.ts";
+import { editsStayIn, isAgentFile } from "../src/providers/edits.ts";
 import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
 
 const FAKE = fileURLToPath(new URL("./fixtures/fake-codex-app-server.mjs", import.meta.url));
@@ -130,6 +130,11 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(editsStayIn(dir, ["src/a.ts", "../b.ts"])).toBe(false);
     expect(editsStayIn(dir, [`${dir}-copy/a.ts`])).toBe(false);
     expect(editsStayIn(dir, [])).toBe(false);
+  });
+
+  it("knows the files an agent takes its orders from, whatever Windows calls them", () => {
+    for (const path of ["AGENTS.md", "sub/agents.override.md", "CLAUDE.md", ".codex/config.toml", "AGENTS.md::$DATA", "AGENTS.md."]) expect(isAgentFile(dir, path), path).toBe(true);
+    for (const path of ["notes.md", "agents.txt", "sub/my agents.md"]) expect(isAgentFile(dir, path), path).toBe(false);
   });
 
   it("denial, full access, thread resume and lost thread", async () => {

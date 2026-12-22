@@ -15,5 +15,6 @@ export function editsStayIn(cwd: string, paths: string[]) {
  */
 export function isAgentFile(cwd: string, path: string) {
   const parts = relative(cwd, resolve(cwd, path)).split(/[\\/]/);
-  return parts.some((p) => /^\.(?!\.?$)/.test(p)) || /^(agents|claude|gemini)(\.\w+)?\.md$/i.test(parts.at(-1)!);
+  // On Windows, "AGENTS.md::$DATA" and "AGENTS.md." are other names of the same file.
+  return parts.some((p) => /^\.(?!\.?$)|:/.test(p)) || /^(agents|claude|gemini)(\.\w+)?\.md[. ]*$/i.test(parts.at(-1)!);
 }

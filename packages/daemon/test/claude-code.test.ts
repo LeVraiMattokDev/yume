@@ -10,7 +10,7 @@ describe("Claude Code: execution modes", () => {
   const scratchDir = mkdtempSync(join(tmpdir(), "yume-claude-"));
   afterAll(() => rmSync(scratchDir, { recursive: true, force: true }));
 
-  const permissionArgs = (mode: TurnContext["mode"]) => {
+  const argsFor = (mode: TurnContext["mode"], confined = false) => {
     const claude = new ClaudeCodeProvider("pipe") as unknown as { buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation };
     const { args } = claude.buildInvocation(
       {
@@ -26,14 +26,18 @@ describe("Claude Code: execution modes", () => {
         attachments: [],
         yumeMcp: { url: "http://127.0.0.1:1/mcp", token: "t", approvalTool: "mcp__yume__approval_prompt", headers: {} },
         scratchDir,
+        confined,
         requestApproval: async () => "deny",
         signal: new AbortController().signal,
         emit: () => {},
       },
       false,
     );
-    const from = args.findIndex((a) => a.includes("permission"));
-    return args.slice(from, args.indexOf("--mcp-config"));
+    return args;
+  };
+  const permissionArgs = (mode: TurnContext["mode"]) => {
+    const args = argsFor(mode);
+    return args.slice(args.findIndex((a) => a.includes("permission")), args.indexOf("--mcp-config"));
   };
 
   it("sends requests to Yume's approval tool in every mode that gates something", () => {
@@ -41,5 +45,12 @@ describe("Claude Code: execution modes", () => {
     expect(permissionArgs("approval-required")).toEqual(["--permission-mode", "default", ...tool]);
     expect(permissionArgs("auto-accept-edits")).toEqual(["--permission-mode", "acceptEdits", ...tool]);
     expect(permissionArgs("full-access")).toEqual(["--dangerously-skip-permissions"]);
+  });
+
+  it("gives a Baku no terminal, and keeps the files it takes orders from out of its reach", () => {
+    const args = argsFor("auto-accept-edits", true);
+    const after = (flag: string) => args[args.indexOf(flag) + 1]!.split(",");
+    expect(after("--tools")).not.toContain("Bash");
+    expect(after("--disallowedTools")).toEqual(["Edit(CLAUDE.md)", "Edit(CLAUDE.local.md)", "Edit(AGENTS.md)"]);
   });
 });
