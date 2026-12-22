@@ -187,7 +187,11 @@ function Viewer({
         <div className="flex min-w-0 flex-1 items-center gap-1">
           {renaming ? <Rename artifact={artifact} onDone={() => setRenaming(false)} /> : <Title artifact={artifact} own={own} />}
           <Versions artifact={artifact} version={version} />
-          {content && <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0 text-ink-mute hover:bg-cloud-line hover:text-ink" />}
+          {content ? (
+            <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0 text-ink-mute hover:bg-cloud-line hover:text-ink" />
+          ) : (
+            <span className="size-8 shrink-0" />
+          )}
           <ToolButton label={t.artifacts.actions} onClick={(e) => openMenuFrom(e.currentTarget, t.artifacts.actions, menu())}>
             <IconMore width={17} height={17} />
           </ToolButton>

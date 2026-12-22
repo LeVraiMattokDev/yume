@@ -4,11 +4,15 @@ import type { Artifact, DaemonEvent } from "@yume/protocol";
 const app = vi.hoisted(() => ({
   emit: (_: DaemonEvent) => {},
   saved: [] as Artifact[],
-  state: { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false } },
+  failure: null as Error | null,
+  state: { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false }, connection: { state: "open" } },
 }));
 
 vi.mock("./store.ts", () => ({
-  call: async () => app.saved,
+  call: async () => {
+    if (app.failure) throw app.failure;
+    return app.saved;
+  },
   getState: () => app.state,
   onDaemonEvent: (fn: typeof app.emit) => void (app.emit = fn),
   openScreen: () => {},
@@ -34,12 +38,14 @@ const artifact = (id: string, more: Partial<Artifact> = {}): Artifact => ({
 });
 
 let state: typeof import("./artifacts.ts");
+const ids = () => state.getArtifacts().artifacts?.map((a) => a.id);
 const made = (a: Artifact) => app.emit({ type: "artifact.updated", artifact: a });
 const shown = () => (app.state.panels.tools && app.state.tool === "artifacts" ? state.getArtifacts().shown[app.state.activeThreadId] : undefined);
 
 beforeEach(async () => {
   vi.stubGlobal("window", { innerWidth: 1440 });
-  app.state = { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false } };
+  app.state = { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false }, connection: { state: "open" } };
+  app.failure = null;
   app.saved = [artifact("art_old", { threadId: "thr_2" })];
   vi.resetModules();
   state = await import("./artifacts.ts");
@@ -73,7 +79,6 @@ describe("an artifact just made", () => {
 });
 
 it("keeps the latest change first, and drops those of a deleted thread", () => {
-  const ids = () => state.getArtifacts().artifacts?.map((a) => a.id);
   made(artifact("art_1", { updatedAt: 5 }));
   made(artifact("art_old", { threadId: "thr_2", updatedAt: 9, version: 2 }));
   expect(ids()).toEqual(["art_old", "art_1"]);
@@ -81,6 +86,26 @@ it("keeps the latest change first, and drops those of a deleted thread", () => {
   expect(ids()).toEqual(["art_1"]);
   app.emit({ type: "artifact.deleted", artifactId: "art_1", threadId: "thr_1" });
   expect(ids()).toEqual([]);
+});
+
+describe("a list that cannot be read", () => {
+  it("leaves what is known, and is asked for again", async () => {
+    vi.useFakeTimers();
+    app.failure = new Error("The service did not answer");
+    await state.loadArtifacts();
+    expect(ids()).toEqual(["art_old"]);
+    app.failure = null;
+    app.saved = [artifact("art_new")];
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ids()).toEqual(["art_new"]);
+    vi.useRealTimers();
+  });
+
+  it("is empty when the service is too old to have one", async () => {
+    app.failure = new Error("Unknown method: artifacts.list");
+    await state.loadArtifacts();
+    expect(ids()).toEqual([]);
+  });
 });
 
 it("opens the thread that made it", () => {

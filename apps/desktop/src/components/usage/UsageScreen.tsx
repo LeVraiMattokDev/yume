@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { UsagePeriod } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
+import { unknownMethod } from "../../lib/daemon-client.ts";
 import { PERIODS, type Metric } from "../../lib/usage.ts";
 import { attempt, loadUsage, loadUsageReport, openScreen, readJson, useApp, writeJson } from "../../state/store.ts";
 import { IconRefresh } from "../icons.tsx";
@@ -116,7 +117,7 @@ function Spent({ metric, hidden, agentName, onShowAll }: { metric: Metric; hidde
 
   if (!report && error) {
     // Older than the app: it does not know this report.
-    const old = /unknown method/i.test(error);
+    const old = unknownMethod(error);
     return (
       <Message role="alert" title={old ? t.usage.reportOld : t.usage.reportFailed} text={old ? t.usage.reportOldHint : error}>
         <SoftButton onClick={() => void loadUsageReport()}>

@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Artifact, DaemonEvent } from "@yume/protocol";
+import { unknownMethod } from "../lib/daemon-client.ts";
 import { call, getState, onDaemonEvent, openScreen, openTool, selectThread, useApp } from "./store.ts";
 
 /** Pages, drawings and documents the agents made. Their contents are read when they show. */
@@ -55,9 +56,20 @@ export function useArtifactSync() {
   }, [inFront]);
 }
 
+const RETRY_MS = 3000;
+let retry: ReturnType<typeof setTimeout> | undefined;
+
+/** A list that cannot be read is not an empty one: what is known stays, and it is asked for again. */
 export async function loadArtifacts() {
-  // An older service has none.
-  set({ artifacts: await call("artifacts.list", {}).catch(() => []) });
+  clearTimeout(retry);
+  try {
+    set({ artifacts: await call("artifacts.list", {}) });
+  } catch (err) {
+    // An older service has none.
+    if (unknownMethod(err)) set({ artifacts: [] });
+    // Without a connection, the next one reads it.
+    else if (getState().connection.state === "open") retry = setTimeout(() => void loadArtifacts(), RETRY_MS);
+  }
 }
 
 onDaemonEvent((e: DaemonEvent) => {
@@ -118,7 +130,6 @@ export async function restoreVersion(artifact: Artifact, version: number) {
 }
 
 interface Content {
-  artifactId: string;
   version: number;
   text: string;
 }
@@ -131,32 +142,29 @@ export function readContent(artifactId: string, version: number): Promise<Conten
   const key = `${artifactId}:${version}`;
   const known = contents.get(key);
   if (known) return known;
-  const read = call("artifacts.get", { artifactId, version }, 60_000).then(({ version: v }) => ({ artifactId, version, text: v.content }));
+  const read = call("artifacts.get", { artifactId, version }, 60_000).then(({ version: v }) => ({ version, text: v.content }));
   read.catch(() => contents.delete(key));
   contents.set(key, read);
   if (contents.size > CONTENTS_KEPT) contents.delete(contents.keys().next().value!);
   return read;
 }
 
-/** Content of a version. While another one of the same artifact loads, the last one read stays. */
+/** Content of a version, or why it cannot be read. Both are null while it loads: never those of another version. */
 export function useContent(artifactId: string, version: number): { content: Content | null; error: string | null; retry: () => void } {
   const connected = useApp((s) => s.connection.state === "open");
-  const [content, setContent] = useState<Content | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [read, setRead] = useState<{ key: string; content: Content | null; error: string | null } | null>(null);
   const [attempts, setAttempts] = useState(0);
+  const key = `${artifactId}:${version}`;
   useEffect(() => {
     let live = true;
     readContent(artifactId, version).then(
-      (read) => {
-        if (!live) return;
-        setContent(read);
-        setError(null);
-      },
-      (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
+      (content) => live && setRead({ key, content, error: null }),
+      (err: unknown) => live && setRead({ key, content: null, error: err instanceof Error ? err.message : String(err) }),
     );
     return () => {
       live = false;
     };
-  }, [artifactId, version, connected, attempts]);
-  return { content: content?.artifactId === artifactId ? content : null, error, retry: () => setAttempts((n) => n + 1) };
+  }, [key, connected, attempts]);
+  const { content, error } = read?.key === key ? read : { content: null, error: null };
+  return { content, error, retry: () => setAttempts((n) => n + 1) };
 }
