@@ -105,7 +105,8 @@ function Picture({ artifactId, version, kind }: { artifactId: string; version: n
       kind="artifact"
       content={framedDocument(kind, content.text)}
       title=""
-      className="yume-tool-in pointer-events-none absolute top-0 left-0 size-[calc(100%/0.35)] origin-top-left scale-[0.35] border-0"
+      // Wider than the card by a scrollbar, so the one of a long page stays out of the picture.
+      className="yume-tool-in pointer-events-none absolute top-0 left-0 h-[calc(100%/0.35)] w-[calc(100%/0.35+17px)] origin-top-left scale-[0.35] border-0"
     />
   );
 }
