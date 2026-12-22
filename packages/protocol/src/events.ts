@@ -90,7 +90,7 @@ export function applyMessageEvent(messages: Message[], event: ThreadEvent): Mess
         return { ...m, parts, updatedAt: Date.now() };
       });
     case "message.completed":
-      return messages.map((m) => (m.id === event.messageId ? { ...m, state: event.state } : m));
+      return messages.map((m) => (m.id === event.messageId ? { ...m, state: event.state, updatedAt: Date.now() } : m));
     case "messages.removed": {
       const i = messages.findIndex((m) => m.id === event.fromMessageId);
       return i < 0 ? messages : messages.slice(0, i);

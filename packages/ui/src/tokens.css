@@ -34,7 +34,7 @@
   --color-ember-ink: #b33d2a;
   --color-leaf-ink: #25724c;
 
-  /* Ciel de nuit : blocs de code, terminal, sorties de commandes */
+  /* Night sky: the terminal, what commands print, the file viewer */
   --color-night: #10285c;
   --color-night-deep: #0b1d45;
   --color-night-ink: #e6eefc;
@@ -53,6 +53,9 @@
   --text-xs--line-height: 1.5;
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.55;
+  /* Replies, read at length */
+  --text-md: 0.9375rem;
+  --text-md--line-height: 1.6;
   --text-base: 1rem;
   --text-base--line-height: 1.6;
   --text-lg: 1.1875rem;

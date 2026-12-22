@@ -9,7 +9,7 @@ import { FOCUS_COMPOSER_EVENT } from "../../lib/shortcuts.ts";
 import { closeErrand, hear, openBaku, useBakus, useRecipient } from "../../state/bakus.ts";
 import { draftKeyOf, getState, setComposerDraft, useApp } from "../../state/store.ts";
 import { IconClose } from "../icons.tsx";
-import { Markdown } from "../MessageView.tsx";
+import { Markdown } from "../Markdown.tsx";
 import { Tooltip } from "../Tooltip.tsx";
 import { BakuFigure } from "./BakuFigure.tsx";
 import { useBakuNow } from "./parts.tsx";

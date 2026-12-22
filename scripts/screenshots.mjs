@@ -146,11 +146,11 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await thread(page, "Design system night mode");
   await page.getByRole("textbox", { name: "Message" }).fill("What if the daemon restarts mid-turn?");
   await page.keyboard.press("Enter");
-  await page.waitForSelector(".yume-caret-last", { timeout: 15_000, polling: "raf" });
+  await page.waitForSelector(".yume-caret", { timeout: 15_000, polling: "raf" });
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${out}/07-streaming.png`, animations: "disabled" });
   console.log(`${out}/07-streaming.png`);
-  await page.locator(".yume-caret-last").waitFor({ state: "detached", timeout: 30_000 });
+  await page.locator(".yume-caret").waitFor({ state: "detached", timeout: 30_000 });
   await page.context().close();
 }
 

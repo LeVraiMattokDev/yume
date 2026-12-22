@@ -1,0 +1,220 @@
+import { useEffect, useMemo, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { cx } from "@yume/ui";
+import type { ToolCategory } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
+import { toolTitle } from "../lib/baku.ts";
+import { relativeTo } from "../lib/paths.ts";
+import { commandOf, inputText, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
+import { DiffView, diffStats } from "./DiffView.tsx";
+import {
+  IconAlert,
+  IconChevron,
+  IconFile,
+  IconGlobe,
+  IconPencil,
+  IconPlan,
+  IconPlug,
+  IconSearch,
+  IconShield,
+  IconSparkle,
+  IconTerminal,
+  IconTool,
+} from "./icons.tsx";
+
+const CATEGORY_ICON: Record<ToolCategory, ComponentType<SVGProps<SVGSVGElement>>> = {
+  command: IconTerminal,
+  read: IconFile,
+  edit: IconPencil,
+  search: IconSearch,
+  web: IconGlobe,
+  mcp: IconPlug,
+  agent: IconSparkle,
+  plan: IconPlan,
+  other: IconTool,
+};
+
+const PLAIN = "yume-scroll overflow-auto rounded-icon px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap";
+const PAPER = cx(PLAIN, "bg-cloud-warm text-ink-soft ring-1 ring-cloud-shade");
+
+/** A command and what it answered, on the night sky of the terminal. */
+function Terminal({ command, output }: { command: string; output?: string }) {
+  return (
+    <pre className={cx(PLAIN, "max-h-80 bg-night text-night-ink")}>
+      <span className={cx(output && "text-night-mute")}>
+        <span className="text-glow select-none">$ </span>
+        {command}
+        {output ? "\n" : ""}
+      </span>
+      {output}
+    </pre>
+  );
+}
+
+function Change({ diff }: { diff: string }) {
+  return (
+    <div className="overflow-hidden rounded-icon bg-cloud-warm ring-1 ring-cloud-shade">
+      <DiffView diff={diff} maxHeight={360} />
+    </div>
+  );
+}
+
+/** What the agent asks to do: the whole command, the change or the text to write. Null when its title says it all. */
+export function askedDetails({ input }: ApprovalPart, cwd?: string): ReactNode {
+  const command = commandOf(input);
+  if (command) return <Terminal command={command} />;
+  const diff = inputText(input, "diff");
+  if (diff) return <Change diff={diff} />;
+  const content = inputText(input, "content", "new_string");
+  if (!content) return null;
+  const file = inputText(input, "file_path", "path", "notebook_path");
+  return (
+    <pre className={cx(PAPER, "max-h-60")}>
+      {file && <span className="block text-ink-mute">{relativeTo(file, cwd)}</span>}
+      {content}
+    </pre>
+  );
+}
+
+/** The command of a call to the shell, whatever it was for. */
+const shellCommand = ({ category, input }: ToolPart) => (category === "mcp" ? undefined : commandOf(input));
+
+function toolDetails(tool: ToolPart): ReactNode {
+  const { category, input, output, diff, status } = tool;
+  const command = shellCommand(tool);
+  const asked = category === "mcp" && input != null;
+  if (!command && !output && !diff && !asked) return null;
+  return (
+    <>
+      {command && <Terminal command={command} output={output} />}
+      {diff && <Change diff={diff} />}
+      {asked && <pre className={cx(PAPER, "max-h-48")}>{JSON.stringify(input, null, 2)}</pre>}
+      {output && !command && <pre className={cx(status === "error" ? cx(PLAIN, "bg-ember/8 text-ink") : PAPER, "max-h-64")}>{output}</pre>}
+    </>
+  );
+}
+
+function Lines({ additions, deletions }: { additions: number; deletions: number }) {
+  if (!additions && !deletions) return null;
+  return (
+    <span className="flex shrink-0 gap-1.5 font-mono text-2xs tabular-nums">
+      {additions > 0 && <span className="text-leaf-ink">+{additions}</span>}
+      {deletions > 0 && <span className="text-ember-ink">−{deletions}</span>}
+    </span>
+  );
+}
+
+function Failed({ count }: { count: number }) {
+  const t = useT();
+  if (!count) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1 text-ember-ink">
+      <IconAlert width={13} height={13} />
+      {t.message.stepsFailed(count)}
+    </span>
+  );
+}
+
+/** One quiet line of the conversation; with `children`, a click opens them under it. */
+function Line({ label, open, onToggle, children }: { label: ReactNode; open: boolean; onToggle: () => void; children?: ReactNode }) {
+  const line = "flex max-w-full items-center gap-2 py-0.5 text-left text-sm text-ink-mute";
+  if (!children) return <div className={line}>{label}</div>;
+  return (
+    <div>
+      <button type="button" onClick={onToggle} aria-expanded={open} className={cx(line, "rounded-icon transition-colors hover:text-ink", open && "text-ink-soft")}>
+        {label}
+        <IconChevron width={14} height={14} className={cx("-ml-0.5 shrink-0 transition-transform", !open && "-rotate-90")} />
+      </button>
+      {open && <div className="yume-unfold mt-1.5 mb-1 space-y-2">{children}</div>}
+    </div>
+  );
+}
+
+/** A call or an answered question: what it is, what it is about, and its output behind a click. */
+function StepRow({ step: { part, answer }, cwd, open, onToggle, inside }: { step: Step; cwd?: string; open: boolean; onToggle: () => void; inside: boolean }) {
+  const t = useT();
+  const tool = part.kind === "tool" ? part : null;
+  const stats = useMemo(() => (tool?.diff ? diffStats(tool.diff) : null), [tool?.diff]);
+  if (part.kind === "reasoning") return null;
+
+  const [verb, ...rest] = part.title.split(" · ");
+  const target = relativeTo(rest.join(" · "), cwd);
+  // Claude Code says in a few words what a command is for.
+  const purpose = tool && shellCommand(tool) ? inputText(tool.input, "description") : undefined;
+  const failed = tool?.status === "error";
+  const Icon = failed ? IconAlert : tool ? CATEGORY_ICON[tool.category ?? "other"] : IconShield;
+  const refused = answer === "denied" || answer === "expired";
+  return (
+    <Line
+      open={open}
+      onToggle={onToggle}
+      label={
+        <>
+          {(inside || failed) && <Icon width={15} height={15} className={cx("shrink-0", failed && "text-ember-ink")} />}
+          {purpose ? (
+            <span className="min-w-0 truncate" title={target}>
+              {purpose}
+            </span>
+          ) : (
+            <span className="shrink-0">{t.message.verbs[verb!] ?? verb}</span>
+          )}
+          {target && !purpose && <span className="min-w-0 truncate font-mono text-[0.8125rem] text-ink-soft">{target}</span>}
+          {stats && <Lines {...stats} />}
+          {answer && answer !== "pending" && <span className={cx("shrink-0 text-2xs", refused && "font-medium text-ember-ink")}>{t.message[answer]}</span>}
+        </>
+      }
+    >
+      {tool ? toolDetails(tool) : askedDetails(part as ApprovalPart, cwd)}
+    </Line>
+  );
+}
+
+/** A step in an open block. A failed call opens by itself: its output says what went wrong. */
+function InnerStep({ step, cwd }: { step: Step; cwd?: string }) {
+  const failed = step.part.kind === "tool" && step.part.status === "error";
+  const [open, setOpen] = useState(failed);
+  useEffect(() => {
+    if (failed) setOpen(true);
+  }, [failed]);
+  if (step.part.kind === "reasoning") return <Thought text={step.part.text} />;
+  return <StepRow step={step} cwd={cwd} inside open={open} onToggle={() => setOpen((v) => !v)} />;
+}
+
+const Thought = ({ text }: { text: string }) => <p className="text-sm whitespace-pre-wrap text-ink-mute [overflow-wrap:anywhere]">{text}</p>;
+
+/**
+ * What the agent did between two pieces of text, in one line: the step it is on while it works,
+ * then a sentence that counts what it did. A click shows every step; a single call opens at once.
+ */
+export function Work({ steps, cwd, live }: { steps: Step[]; cwd?: string; live: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const toggle = () => setOpen((v) => !v);
+  const summary = useMemo(() => summarize(steps), [steps]);
+  if (steps.length === 1 && steps[0]!.part.kind !== "reasoning") return <StepRow step={steps[0]!} cwd={cwd} inside={false} open={open} onToggle={toggle} />;
+
+  const last = steps.at(-1)!.part;
+  const calls = steps.filter(({ part }) => part.kind !== "reasoning").length;
+  const now = live && (last.kind === "reasoning" ? t.message.thinking : relativeTo(toolTitle(last.title, t), cwd).replace(" · ", " "));
+  return (
+    <Line
+      open={open}
+      onToggle={toggle}
+      label={
+        <>
+          <span key={now || "done"} className={cx("min-w-0 truncate", live && "yume-tool-in")}>
+            {now || workSentence(steps, summary, t)}
+          </span>
+          {live && calls > 1 && <span className="shrink-0 tabular-nums">{t.message.steps(calls)}</span>}
+          {!live && <Lines additions={summary.additions} deletions={summary.deletions} />}
+          <Failed count={summary.failed} />
+        </>
+      }
+    >
+      <div className="space-y-1 border-l border-cloud-shade pl-3.5">
+        {steps.map((step, i) => (
+          <InnerStep key={i} step={step} cwd={cwd} />
+        ))}
+      </div>
+    </Line>
+  );
+}

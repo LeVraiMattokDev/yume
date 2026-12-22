@@ -57,32 +57,32 @@ body {
   scrollbar-color: rgb(255 255 255 / 0.25) transparent;
 }
 
-/* Assistant text (Markdown) */
+/* Assistant text (Markdown). Sizes follow the text: a narrow column only changes `--text-md`. */
 .yume-prose {
   color: var(--color-ink);
-  font-size: var(--text-base);
-  line-height: 1.7;
+  font-size: var(--text-md);
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 .yume-prose > * + * {
-  margin-top: 0.7em;
+  margin-top: 0.8em;
 }
-.yume-prose h1,
-.yume-prose h2,
-.yume-prose h3 {
+.yume-prose :is(h1, h2, h3, h4, h5, h6) {
   font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.005em;
-  margin-top: 1.3em;
+  line-height: 1.35;
+  letter-spacing: -0.008em;
+}
+.yume-prose > * + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1.5em;
+}
+.yume-prose > :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-top: 0.5em;
 }
 .yume-prose h1 {
-  font-size: var(--text-xl);
+  font-size: 1.3em;
 }
 .yume-prose h2 {
-  font-size: var(--text-lg);
-}
-.yume-prose h3 {
-  font-size: var(--text-base);
+  font-size: 1.15em;
 }
 .yume-prose strong {
   font-weight: 600;
@@ -90,92 +90,124 @@ body {
 .yume-prose a {
   color: var(--color-sky-ink);
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-sky-ink) 35%, transparent);
   text-underline-offset: 3px;
 }
-.yume-prose ul,
-.yume-prose ol {
-  padding-left: 1.3em;
+.yume-prose a:hover {
+  text-decoration-color: currentColor;
+}
+.yume-prose :is(ul, ol) {
+  padding-left: 1.6em;
 }
 .yume-prose ul {
   list-style: disc;
 }
+.yume-prose ul ul {
+  list-style: circle;
+}
 .yume-prose ol {
   list-style: decimal;
 }
-.yume-prose li + li {
-  margin-top: 0.25em;
+.yume-prose li {
+  padding-left: 0.15em;
+}
+.yume-prose :is(li + li, li > :is(ul, ol)) {
+  margin-top: 0.3em;
+}
+.yume-prose :is(li, blockquote) > :is(p, div) + *,
+.yume-prose :is(li, blockquote) > * + :is(p, div) {
+  margin-top: 0.6em;
+}
+.yume-prose li:has(> :is(p, div)) + li {
+  margin-top: 0.7em;
 }
 .yume-prose li::marker {
   color: var(--color-ink-mute);
+  font-variant-numeric: tabular-nums;
+}
+.yume-prose .task-list-item {
+  position: relative;
+  list-style: none;
+}
+.yume-task {
+  position: absolute;
+  top: 0.32em;
+  left: -1.35em;
+  display: grid;
+  place-items: center;
+  width: 1em;
+  height: 1em;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--color-ink-mute);
+}
+.yume-task[aria-checked="true"] {
+  background: var(--color-sky);
+  box-shadow: none;
+  color: white;
 }
 .yume-prose :not(pre) > code {
   font-family: var(--font-mono);
-  font-size: 0.875em;
+  font-size: 0.865em;
   background: var(--color-cloud-line);
-  color: var(--color-ink);
-  border-radius: var(--radius-icon);
-  padding: 0.1em 0.38em;
-}
-/* Code block: a piece of night sky resting on the paper */
-.yume-prose pre {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: 1.65;
-  background: var(--color-night);
-  color: var(--color-night-ink);
-  border-radius: var(--radius-control);
-  padding: 0.9rem 1.1rem;
-  overflow-x: auto;
-  box-shadow: var(--shadow-ink-sm);
+  color: color-mix(in srgb, var(--color-sky-ink) 45%, var(--color-ink));
+  border-radius: 5px;
+  padding: 0.14em 0.36em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  /* As written: two spaces in a row are two. */
+  white-space: break-spaces;
 }
 .yume-prose blockquote {
-  border-left: 3px solid var(--color-cloud-shade);
-  padding-left: 0.9em;
+  border-left: 2px solid var(--color-cloud-shade);
+  padding-left: 1em;
   color: var(--color-ink-soft);
 }
 .yume-prose table {
+  min-width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
+  font-size: 0.925em;
+  line-height: 1.5;
 }
-.yume-prose th,
-.yume-prose td {
-  border: 1px solid var(--color-cloud-line);
-  padding: 0.35em 0.7em;
+.yume-prose :is(th, td) {
+  padding: 0.5em 1.4em 0.5em 0;
+  border-bottom: 1px solid var(--color-cloud-line);
   text-align: left;
+  vertical-align: top;
+  /* A wide table scrolls: its words stay whole. */
+  overflow-wrap: normal;
+}
+.yume-prose th {
+  border-color: var(--color-cloud-shade);
+  font-weight: 600;
+}
+.yume-prose :is(th, td):last-child {
+  padding-right: 0;
+}
+.yume-prose tbody tr:last-child td {
+  border-bottom: 0;
 }
 .yume-prose hr {
   border: 0;
-  border-top: 1px solid var(--color-cloud-line);
+  border-top: 1px solid var(--color-cloud-shade);
+}
+.yume-prose > hr,
+.yume-prose > hr + * {
+  margin-top: 1.5em;
 }
 /* The answer a Baku brings to the composer: a few lines in a bubble, not a page */
 .baku-answer .yume-prose {
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-.baku-answer .yume-prose :is(h1, h2, h3) {
-  font-size: var(--text-base);
-}
-.baku-answer .yume-prose > :first-child {
-  margin-top: 0;
+  --text-md: var(--text-sm);
 }
 
-/* Streaming caret: a touch of glow at the end of the text */
-.yume-caret-last > :last-child:not(ul, ol, pre, [data-chat-ui])::after,
-.yume-caret-last > :is(ul, ol):last-child > li:last-child::after {
-  content: "";
+/* End of a text being written: a touch of glow */
+.yume-caret {
   display: inline-block;
-  width: 0.5em;
+  width: 0.45em;
   height: 1.05em;
-  margin-left: 2px;
+  margin-left: 3px;
   vertical-align: -0.17em;
   border-radius: 2px 3px 2px 3px;
   background: var(--color-glow);
-  animation: yume-caret 1s steps(2, jump-none) infinite;
-}
-@keyframes yume-caret {
-  50% {
-    opacity: 0.25;
-  }
 }
 
 /* Interface drawn in a reply (ChatUi). Its height follows what the agent writes. */
@@ -496,42 +528,49 @@ body {
   font-weight: 600;
 }
 
-/* Diffs on paper: syntax tones mixed from the theme's own inks, changed words a shade deeper */
-.yume-diff .hljs-comment,
-.yume-diff .hljs-quote {
+/* Code on paper (replies, diffs): syntax tones mixed from the theme's own inks */
+.yume-code-paper .hljs-comment,
+.yume-code-paper .hljs-quote {
   color: var(--color-ink-mute);
   font-style: italic;
 }
-.yume-diff .hljs-keyword,
-.yume-diff .hljs-selector-tag,
-.yume-diff .hljs-doctag,
-.yume-diff .hljs-tag,
-.yume-diff .hljs-name {
+.yume-code-paper .hljs-keyword,
+.yume-code-paper .hljs-selector-tag,
+.yume-code-paper .hljs-doctag,
+.yume-code-paper .hljs-tag,
+.yume-code-paper .hljs-name {
   color: color-mix(in srgb, var(--color-sky-ink) 85%, var(--color-ember));
 }
-.yume-diff .hljs-string,
-.yume-diff .hljs-regexp,
-.yume-diff .hljs-char.escape_ {
+.yume-code-paper .hljs-string,
+.yume-code-paper .hljs-regexp,
+.yume-code-paper .hljs-char.escape_ {
   color: color-mix(in srgb, var(--color-leaf) 75%, var(--color-ink));
 }
-.yume-diff .hljs-number,
-.yume-diff .hljs-literal,
-.yume-diff .hljs-symbol {
+.yume-code-paper .hljs-number,
+.yume-code-paper .hljs-literal,
+.yume-code-paper .hljs-symbol {
   color: color-mix(in srgb, var(--color-ember) 80%, var(--color-ink));
 }
-.yume-diff .hljs-title,
-.yume-diff .hljs-section,
-.yume-diff .hljs-type,
-.yume-diff .hljs-built_in {
+.yume-code-paper .hljs-title,
+.yume-code-paper .hljs-section,
+.yume-code-paper .hljs-type,
+.yume-code-paper .hljs-built_in {
   color: color-mix(in srgb, var(--color-sky-ink) 55%, var(--color-ink));
 }
-.yume-diff .hljs-attr,
-.yume-diff .hljs-attribute,
-.yume-diff .hljs-property,
-.yume-diff .hljs-variable,
-.yume-diff .hljs-meta {
+.yume-code-paper .hljs-attr,
+.yume-code-paper .hljs-attribute,
+.yume-code-paper .hljs-property,
+.yume-code-paper .hljs-variable,
+.yume-code-paper .hljs-meta {
   color: color-mix(in srgb, var(--color-sky-ink) 40%, var(--color-ink-soft));
 }
+.yume-code-paper .hljs-addition {
+  color: var(--color-leaf-ink);
+}
+.yume-code-paper .hljs-deletion {
+  color: var(--color-ember-ink);
+}
+/* Changed words of a diff, a shade deeper */
 .yume-diff .yume-word {
   color: inherit;
   border-radius: 3px;
@@ -607,8 +646,6 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .yume-caret-last > :last-child:not(ul, ol, pre)::after,
-  .yume-caret-last > :is(ul, ol):last-child > li:last-child::after,
   .yume-float,
   .yume-float-shadow {
     animation: none !important;

@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { PendingApproval } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
-import { askOf, siteOf } from "../lib/baku.ts";
+import { askOf, siteOf, toolTitle } from "../lib/baku.ts";
 import { clickCounts } from "../lib/context-menu.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { commandOf } from "../lib/work.ts";
 import { useArtifacts } from "../state/artifacts.ts";
 import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
@@ -162,7 +163,8 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
   const [shownAt] = useState(() => performance.now());
   const [busy, setBusy] = useState(false);
   const card = useRef<HTMLDivElement>(null);
-  const command = commandOf(approval);
+  // The whole command: the title cuts a long one.
+  const command = commandOf(approval.input);
   const ask = askOf(approval);
   const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
   // Only the user can do it, on the Baku's screen: nothing to answer from here.
@@ -228,7 +230,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
           <span className="font-medium text-ink">{t.baku.ask[ask.kind]}</span> {[ask.about, siteOf(ask)].filter(Boolean).join(" · ")}
         </p>
       ) : (
-        <p className="mt-2 font-mono text-xs break-words text-ink-soft">{approval.title}</p>
+        <p className="mt-2 font-mono text-xs break-words text-ink-soft">{toolTitle(approval.title, t)}</p>
       )}
       {/* The mouse leaves the focus where it was: in the middle of a message, typing goes on. */}
       <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5" onMouseDown={(e) => e.preventDefault()}>
@@ -258,10 +260,4 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
       </div>
     </div>
   );
-}
-
-/** The whole command of a shell request: its title cuts a long one. */
-function commandOf({ input }: PendingApproval): string | undefined {
-  const { command, CommandLine } = (input ?? {}) as { command?: unknown; CommandLine?: unknown };
-  return [command, CommandLine].find((c) => typeof c === "string");
 }

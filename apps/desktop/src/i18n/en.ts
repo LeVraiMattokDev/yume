@@ -240,6 +240,19 @@ export const en = {
     rewind: "Rewind",
     steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
     stepsFailed: (n: number) => `${n} failed`,
+    /** What the agent did, joined by commas into one line: "Read 2 files, ran 1 command". */
+    did: {
+      read: (n: number) => (n === 1 ? "read 1 file" : `read ${n} files`),
+      listed: (n: number) => (n === 1 ? "listed 1 folder" : `listed ${n} folders`),
+      edited: (n: number) => (n === 1 ? "edited 1 file" : `edited ${n} files`),
+      deleted: (n: number) => (n === 1 ? "deleted 1 file" : `deleted ${n} files`),
+      ran: (n: number) => (n === 1 ? "ran 1 command" : `ran ${n} commands`),
+      searched: (n: number) => (n === 1 ? "searched once" : `searched ${n} times`),
+      web: (n: number) => (n === 1 ? "took 1 step on the web" : `took ${n} steps on the web`),
+      delegated: (n: number) => (n === 1 ? "started 1 sub-agent" : `started ${n} sub-agents`),
+      planned: (_n: number) => "updated the plan",
+      used: (n: number) => (n === 1 ? "used 1 tool" : `used ${n} tools`),
+    },
     contextFrom: (agents: string) => `Context from ${agents}`,
     contextShared: "Context shared",
     contextDetail: (messages: number, tokens: string, omitted: number) =>

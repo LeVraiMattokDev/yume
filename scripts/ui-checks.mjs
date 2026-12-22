@@ -20,6 +20,8 @@
  *    the view, and the arrow keys read the chart slice by slice.
  * 4. Sidebar at its narrowest: one click archives a thread and Undo puts it back where it was, a
  *    thread at work asks first without anything leaving its row, and the archive slides open and shut.
+ * 5. Conversation: the line that sums up the work reads in the language of the app, opens and closes from
+ *    the keyboard, and nothing sticks out of the text, in a thread as in the narrow columns of a comparison.
  */
 import { chromium } from "playwright-core";
 
@@ -28,6 +30,12 @@ const locales = (process.env.YUME_CHECK_LOCALES ?? "en,fr,de,es").split(",");
 const WIDTHS = [256, 288, 320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
 const AGENT_NAMES = ["Claude Code", "Cursor Agent", "Dream (demo)"];
 const USAGE = { en: "Usage", fr: "Utilisation", de: "Nutzung", es: "Uso" };
+const WORK = {
+  en: "Read 1 file, ran 1 command, edited 1 file",
+  fr: "1 fichier lu, 1 commande lancée, 1 fichier modifié",
+  de: "1 Datei gelesen, 1 Befehl ausgeführt, 1 Datei bearbeitet",
+  es: "1 archivo leído, 1 comando ejecutado, 1 archivo editado",
+};
 const RUNNING_THREAD = /^Emit git\.changed/;
 const COMPOSER = 'div:has(> [data-composer])';
 
@@ -333,6 +341,40 @@ async function sidebarChecks(page, locale) {
   check((await archive.boundingBox()).y === closedAt, `${tag}: the archive does not close where it opened`);
 }
 
+/** What is wider than the boxes that scroll the conversations up and down. */
+const wide = (page) =>
+  page.evaluate(() => {
+    const boxes = new Set([...document.querySelectorAll("[data-message]")].map((m) => m.closest(".yume-scroll")));
+    return [...boxes].filter((box) => box.scrollWidth > box.clientWidth).map((box) => `${box.scrollWidth} px in ${box.clientWidth}`);
+  });
+
+async function conversationChecks(page, locale) {
+  const tag = `${locale} conversation`;
+  const threads = page.getByRole("navigation");
+  await threads.getByRole("button", { name: /^Design system/ }).first().click();
+  const line = page.locator("[data-message]").getByRole("button", { name: WORK[locale] }).first();
+  await line.waitFor({ timeout: 5000 }).catch(() => {});
+  check(await line.isVisible(), `${tag}: no line reads "${WORK[locale]}"`);
+  if (!(await line.isVisible())) return;
+  const steps = page.locator("[data-message]").first().locator("xpath=following-sibling::*").getByText("packages/daemon/src/server.ts");
+  await line.focus();
+  await page.keyboard.press("Enter");
+  check(await steps.first().isVisible(), `${tag}: Enter does not open the steps`);
+  for (const width of [900, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(200);
+    const out = await wide(page);
+    check(!out.length, `${tag}: ${out} at ${width} px`);
+  }
+  await page.keyboard.press("Enter");
+  check((await steps.count()) === 0, `${tag}: Enter does not close the steps`);
+
+  await threads.getByRole("button", { name: /^Readable durations/ }).first().click();
+  await page.locator("[data-contender] [data-message]").nth(2).waitFor();
+  const out = await wide(page);
+  check(!out.length, `${tag}: ${out} in a comparison`);
+}
+
 for (const locale of locales) {
   const { context, page } = await open(locale);
   const composer = page.locator(COMPOSER);
@@ -370,6 +412,7 @@ for (const locale of locales) {
   await pickerChecks(page, locale, "effort (turn)", effort);
   await pickerChecks(page, locale, "mode (turn)", mode);
   await usageChecks(page, locale);
+  await conversationChecks(page, locale);
   await sidebarChecks(page, locale);
   await context.close();
 }

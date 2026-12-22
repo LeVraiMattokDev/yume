@@ -11,6 +11,7 @@ import { attempt, call, send, useApp } from "../state/store.ts";
 import { useSize } from "./ApprovalCards.tsx";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
+import { CopyButton } from "./CopyButton.tsx";
 import { Code } from "./FilesTool.tsx";
 import {
   IconAlert,
@@ -32,7 +33,7 @@ import {
   IconTablet,
   IconTrash,
 } from "./icons.tsx";
-import { CopyButton, Markdown } from "./MessageView.tsx";
+import { Markdown } from "./Markdown.tsx";
 import { Popover } from "./Popover.tsx";
 import { SandboxFrame } from "./SandboxFrame.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
@@ -188,7 +189,7 @@ function Viewer({
           {renaming ? <Rename artifact={artifact} onDone={() => setRenaming(false)} /> : <Title artifact={artifact} own={own} />}
           <Versions artifact={artifact} version={version} />
           {content ? (
-            <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0 text-ink-mute hover:bg-cloud-line hover:text-ink" />
+            <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0" />
           ) : (
             <span className="size-8 shrink-0" />
           )}
@@ -230,7 +231,7 @@ function Viewer({
             {showsCode && <Source artifact={artifact} text={content.text} />}
             {!showsCode && kind === "markdown" && (
               <div className="yume-scroll h-full overflow-y-auto px-6 py-5">
-                <div className="mx-auto max-w-[72ch] [&_.yume-prose>:first-child]:mt-0! [&_td]:[overflow-wrap:break-word]">
+                <div className="mx-auto max-w-[72ch]">
                   <Markdown text={content.text} />
                 </div>
               </div>

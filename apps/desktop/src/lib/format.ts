@@ -105,6 +105,12 @@ export function formatDuration(ms?: number, locale = getLocale()): string | null
   return s < 60 ? `${formatFixed(ms / 1000, 1, locale)} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
+/** Time a reply takes, in whole seconds: "42 s", "3 min 5 s". */
+export function formatElapsed(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
 /** Stopwatch for narrow places: "0:07", "12:40", "1:05:09". */
 export function formatClock(ms: number): string {
   const s = Math.floor(ms / 1000);
