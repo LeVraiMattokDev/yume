@@ -40,7 +40,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const local = useApp((s) => s.daemon?.mode === "local");
   const [diff, setDiff] = useState<GitDiff | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -69,7 +68,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
       return;
     }
     let cancelled = false;
-    setLoading(true);
     call("git.diff", { threadId: thread.id, path: current.path })
       .then((d) => {
         if (cancelled) return;
@@ -80,8 +78,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         if (cancelled) return;
         setDiff(null);
         setDiffError(errorText(e));
-      })
-      .finally(() => !cancelled && setLoading(false));
+      });
     return () => {
       cancelled = true;
     };
@@ -293,7 +290,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                 <span className="min-w-0 flex-1 truncate font-mono text-ink" title={current.path}>
                   {current.path}
                 </span>
-                {loading && <span className="text-ink-mute">…</span>}
+                {diff?.path !== current.path && !diffError && <span className="text-ink-mute">…</span>}
                 {local && current.status !== "deleted" && (
                   <IconButton
                     label={t.git.openInEditor}
