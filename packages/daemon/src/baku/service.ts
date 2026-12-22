@@ -655,6 +655,9 @@ export class BakuService {
     try {
       const now = Date.now();
       for (const routine of this.deps.data.dueRoutines(now)) {
+        const { holder, usedAt } = this.liveOf(routine.bakuId);
+        // It would take the mouse out of the user's hands: it waits until they are done, or gone.
+        if (holder === "user" && now - usedAt < IDLE_MS) continue;
         const late = now - routine.nextAt! > LATE_MS;
         const nextAt = nextRun(routine.trigger, now);
         // Rescheduled first: a run that fails or takes long never starts twice.
