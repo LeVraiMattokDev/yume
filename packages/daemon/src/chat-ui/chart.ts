@@ -68,7 +68,7 @@ export function defineChart() {
           values: listOf(el.getAttribute("values") ?? "").map((v) => (v === "" || v === "null" ? NaN : Number(v))),
           color: all.length > 1 ? `var(--series-${i + 1})` : "var(--series)",
         }))
-        .filter((s) => s.values.length);
+        .filter((s) => s.values.some((n) => !Number.isNaN(n)));
       const count = Math.max(0, ...series.map((s) => s.values.length));
       // A script may bring the values later: their place is kept.
       if (!width || !count) return void (this.view.innerHTML = `<style>${STYLE}</style><svg height="${HEIGHT}"></svg>`);

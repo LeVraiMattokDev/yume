@@ -35,7 +35,6 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
   };
   const postTheme = () => post({ type: "theme", dark: themeInfo(latest.current.theme).dark, tokens: themeTokens() });
   const postContent = () => post({ type: "render", content: latest.current.content, done: latest.current.done });
-
   const postSent = () => latest.current.sent && post({ type: "sent", texts: latest.current.sent });
 
   useEffect(postContent, [content, done]);
