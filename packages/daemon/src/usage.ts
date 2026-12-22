@@ -2,17 +2,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelUsage, ProviderInfo, ProviderQuota, ProviderUsage, QuotaGroup, QuotaWindowKind, UsagePeriod, UsageReport } from "@yume/protocol";
-import { estimateCost, modelLabel, officialModel, PRICES_AS_OF } from "./pricing.ts";
+import { cacheSavings, estimateCost, modelLabel, officialModel, priceOf, PRICES_AS_OF } from "./pricing.ts";
 import { claudeQuota } from "./providers/claude-code.ts";
 import { readCodexQuota } from "./providers/codex-app-server.ts";
 import { captureOutput, killTree, LineSplitter, resolveCommand, spawnCommand } from "./providers/process.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
+import { slices } from "./slices.ts";
 import type { Store } from "./store.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const PERIODS: Record<UsagePeriod, number | null> = { "7d": 7 * DAY, "30d": 30 * DAY, all: null };
 /** Demo agent: never counted. */
 const HIDDEN = ["mock"];
 /** Free reads are reused for this long unless the user asks for a refresh. */
@@ -55,16 +55,18 @@ export class UsageService {
   }
 
   /**
-   * Tokens per model over a period, with their API equivalent: the cost the agent reported when
-   * it did (Claude Code), otherwise tokens times the public list price of that day.
+   * Tokens per model over a period, in slices of the reader's time, with their API equivalent: the
+   * cost the agent reported when it did (Claude Code), otherwise tokens times the public list price
+   * of that day.
    */
-  models(period: UsagePeriod, now = Date.now()): UsageReport {
-    const span = PERIODS[period];
-    const since = span === null ? null : now - span;
+  report(period: UsagePeriod, timeZone: string, now = Date.now()): UsageReport {
+    const { unit, starts } = slices(period, timeZone, now, period === "all" ? this.store.firstUsage(HIDDEN) : null);
     const rows = new Map<string, ModelUsage & { priced: boolean; agent: boolean }>();
-    for (const g of this.store.usageByModel(since)) {
-      if (HIDDEN.includes(g.providerId)) continue;
-      const model = this.exactModel(g.providerId, g.model);
+    const names = new Map<string, string | null>();
+    for (const g of this.store.usageBySlice(starts, now + 1, HIDDEN)) {
+      const logged = `${g.providerId}\u0000${g.model ?? ""}`;
+      let model = names.get(logged);
+      if (model === undefined) names.set(logged, (model = this.exactModel(g.providerId, g.model)));
       const key = `${g.providerId}\u0000${model ?? ""}`;
       const row = rows.get(key) ?? {
         providerId: g.providerId,
@@ -78,9 +80,13 @@ export class UsageService {
         costUsd: null,
         source: null,
         complete: true,
+        price: priceOf(model, now),
+        savedUsd: null,
+        points: [],
         priced: false,
         agent: false,
       };
+      rows.set(key, row);
       row.turns += g.turns;
       row.inputTokens += g.inputTokens;
       row.outputTokens += g.outputTokens;
@@ -88,25 +94,20 @@ export class UsageService {
       row.cacheWriteTokens += g.cacheWriteTokens;
       const cost = g.reported ? g.costUsd : estimateCost(model, g, g.day * DAY);
       if (cost === null) row.complete = false;
-      else {
-        row.costUsd = (row.costUsd ?? 0) + cost;
-        if (g.reported) row.agent = true;
-        else row.priced = true;
-      }
-      rows.set(key, row);
+      else if (g.reported) row.agent = true;
+      else row.priced = true;
+      row.costUsd = add(row.costUsd, cost);
+      row.savedUsd = add(row.savedUsd, cacheSavings(model, g, g.day * DAY));
+      // Groups come slice by slice: the same one again is another UTC day, alias or source of cost.
+      let point = row.points.at(-1);
+      if (point?.slice !== g.slice) row.points.push((point = { slice: g.slice, tokens: 0, costUsd: null }));
+      point.tokens += g.inputTokens + g.outputTokens + g.cacheReadTokens + g.cacheWriteTokens;
+      point.costUsd = add(point.costUsd, cost);
     }
-    const models: ModelUsage[] = [...rows.values()]
-      .map(({ priced, agent, ...row }) => ({ ...row, source: agent && priced ? "both" : agent ? "agent" : priced ? "prices" : null }) as ModelUsage)
+    const models = [...rows.values()]
+      .map(({ priced, agent, ...row }): ModelUsage => ({ ...row, source: agent && priced ? "both" : agent ? "agent" : priced ? "prices" : null }))
       .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.outputTokens + b.inputTokens - (a.outputTokens + a.inputTokens));
-    const costs = models.filter((m) => m.costUsd !== null);
-    return {
-      period,
-      since,
-      turns: this.store.turnsSince(since, HIDDEN),
-      costUsd: costs.length ? costs.reduce((sum, m) => sum + m.costUsd!, 0) : null,
-      models,
-      pricesAsOf: PRICES_AS_OF,
-    };
+    return { period, unit, starts, agents: this.store.turnsSince(starts[0]!, HIDDEN), models, pricesAsOf: PRICES_AS_OF };
   }
 
   /** Exact model behind a logged name: aliases ("opus") follow what the CLI last reported. */
@@ -119,7 +120,9 @@ export class UsageService {
   private describe(info: ProviderInfo): ProviderUsage {
     const now = Date.now();
     const kind = REFRESH[info.id] ?? "none";
-    const local = { last5h: this.store.usageSince(info.id, now - 5 * HOUR), last7d: this.store.usageSince(info.id, now - 7 * 24 * HOUR) };
+    // The same 7 calendar days as the report, for a reader in the time zone of this machine.
+    const week = slices("7d", Intl.DateTimeFormat().resolvedOptions().timeZone, now, null).starts[0]!;
+    const local = { last5h: this.store.usageSince(info.id, now - 5 * HOUR), last7d: this.store.usageSince(info.id, week) };
     const base = { providerId: info.id, label: info.label, refresh: kind, local };
     if (info.availability.state !== "ready") return { ...base, status: "missing", quota: null };
     if (kind === "none") return { ...base, status: "unsupported", quota: null };
@@ -151,6 +154,9 @@ export class UsageService {
     return job;
   }
 }
+
+/** A sum that stays unknown until something is known. */
+const add = (sum: number | null, n: number | null) => (n === null ? sum : (sum ?? 0) + n);
 
 const REFRESH: Record<string, ProviderUsage["refresh"]> = {
   codex: "free",

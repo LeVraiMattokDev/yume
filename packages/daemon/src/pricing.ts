@@ -1,3 +1,4 @@
+import type { TokenPrice } from "@yume/protocol";
 import { CLAUDE_ALIASES, prettyModelId } from "./providers/models.ts";
 
 /**
@@ -16,14 +17,7 @@ import { CLAUDE_ALIASES, prettyModelId } from "./providers/models.ts";
  */
 export const PRICES_AS_OF = "2026-12-21";
 
-export interface Price {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-}
-
-export interface ListedPrice extends Price {
+export interface ListedPrice extends TokenPrice {
   /** Official model id. */
   model: string;
 }
@@ -192,7 +186,7 @@ function match(key: string): string | null {
 }
 
 /** List price of a model on a given day (ms epoch), or null when no public price is known. */
-export function priceOf(model: string | null | undefined, at = Date.now()): Price | null {
+export function priceOf(model: string | null | undefined, at = Date.now()): TokenPrice | null {
   const official = officialModel(model);
   if (!official) return null;
   const day = new Date(at).toISOString().slice(0, 10);
@@ -215,6 +209,15 @@ export function estimateCost(model: string | null | undefined, tokens: TokenCoun
     (tokens.inputTokens * p.input + tokens.outputTokens * p.output + tokens.cacheReadTokens * p.cacheRead + tokens.cacheWriteTokens * p.cacheWrite) /
     1_000_000
   );
+}
+
+/**
+ * What the cache spared: the same prompts without it would pay every cached token as input. Writes
+ * cost more than input on some models, which is deducted. Null when the model has no known price.
+ */
+export function cacheSavings(model: string | null | undefined, tokens: TokenCounts, at = Date.now()): number | null {
+  const p = priceOf(model, at);
+  return p && (tokens.cacheReadTokens * (p.input - p.cacheRead) - tokens.cacheWriteTokens * (p.cacheWrite - p.input)) / 1_000_000;
 }
 
 const allTokens = (t: TokenCounts) => t.inputTokens + t.outputTokens + t.cacheReadTokens + t.cacheWriteTokens;

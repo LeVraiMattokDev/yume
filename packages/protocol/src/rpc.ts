@@ -242,7 +242,8 @@ export const rpcParamSchemas = {
   }),
   /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
   "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
-  "usage.models": z.object({ period: z.enum(["7d", "30d", "all"]) }),
+  /** `timeZone`: the reader's IANA zone, days and hours are cut in it. */
+  "usage.report": z.object({ period: z.enum(["24h", "7d", "30d", "90d", "all"]), timeZone: z.string().min(1).max(64) }),
   "mcp.list": z.object({}),
   "mcp.add": z.object({ name: z.string().min(1).max(80), transport: mcpTransport, enabled: z.boolean().default(true) }),
   "mcp.update": z.object({ serverId: id, enabled: z.boolean().optional(), name: z.string().min(1).max(80).optional(), transport: mcpTransport.optional() }),
@@ -397,7 +398,7 @@ export interface RpcResults {
   "settings.get": Settings;
   "settings.update": Settings;
   "usage.list": ProviderUsage[];
-  "usage.models": UsageReport;
+  "usage.report": UsageReport;
   "mcp.list": McpServerInfo[];
   "mcp.add": McpServerInfo;
   "mcp.update": McpServerInfo;

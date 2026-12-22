@@ -456,7 +456,24 @@ export interface PageProbe {
   reason?: string;
 }
 
-export type UsagePeriod = "7d" | "30d" | "all";
+export type UsagePeriod = "24h" | "7d" | "30d" | "90d" | "all";
+
+/** List price in USD per million tokens. */
+export interface TokenPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** What one model spent in one slice of the period. */
+export interface UsagePoint {
+  /** Index in `UsageReport.starts`. */
+  slice: number;
+  /** Input, output, cache reads and cache writes. */
+  tokens: number;
+  costUsd: number | null;
+}
 
 /** Tokens one model spent through Yume over a period, with what they would cost on the public API. */
 export interface ModelUsage {
@@ -475,14 +492,23 @@ export interface ModelUsage {
   source: "agent" | "prices" | "both" | null;
   /** False when some turns of this model could not be priced. */
   complete: boolean;
+  /** Today's list price; null when none is known. */
+  price: TokenPrice | null;
+  /** What the cache saved at list prices, its writes deducted; null when the price is unknown. */
+  savedUsd: number | null;
+  /** Slices with usage only, oldest first. */
+  points: UsagePoint[];
 }
 
 export interface UsageReport {
   period: UsagePeriod;
-  /** Start of the period (ms epoch); null for all time. */
-  since: number | null;
-  turns: number;
-  costUsd: number | null;
+  /** Length of a slice. "all" goes from days to weeks, then months, as the history grows. */
+  unit: "hour" | "day" | "week" | "month";
+  /** Start of every slice (ms epoch) in the reader's time zone, oldest first, empty slices included. */
+  starts: number[];
+  /** Turns per agent: one turn can use several models, so the models do not add up to it. */
+  agents: { providerId: ProviderId; turns: number }[];
+  /** Most expensive first. */
   models: ModelUsage[];
   /** Date of the price list used for estimates ("2026-12-19"). */
   pricesAsOf: string;
