@@ -451,6 +451,22 @@ describe("First send of a new thread", () => {
   });
 });
 
+describe("Comparison", () => {
+  it("makes way for the contender left, once the others are deleted", async () => {
+    const [a, b] = ["thr_1", "thr_2"].map((id) => ({ id, projectId: "prj_1", status: "idle", archivedAt: null }) as Thread);
+    daemon.answers["threads.list"] = () => [a, b];
+    daemon.answers["compare.list"] = () => [{ id: "cmp_1", projectId: "prj_1", title: "Dark mode", threadIds: ["thr_1", "thr_2"], keptThreadId: null }];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().comparisons).toHaveLength(1));
+    await store.selectComparison("cmp_1");
+    // In the order the daemon tells it.
+    daemon.emit!({ type: "compare.deleted", comparisonId: "cmp_1", leftThreadId: "thr_2" });
+    daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });
+    expect(store.getState()).toMatchObject({ comparisons: [], activeComparisonId: null, activeThreadId: "thr_2" });
+  });
+});
+
 describe("Bakus", () => {
   const own = { id: "thr_1", projectId: "prj_1", status: "idle", archivedAt: null } as Thread;
   const room = { id: "thr_b", projectId: "prj_0", status: "idle", archivedAt: null, bakuId: "baku_1" } as Thread;

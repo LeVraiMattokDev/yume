@@ -199,7 +199,7 @@ export class CompareService {
       return;
     }
     store.setSetting(settingKey(projectId), list.filter((c) => c !== comparison));
-    bus.publish({ type: "compare.deleted", comparisonId: comparison.id });
+    bus.publish({ type: "compare.deleted", comparisonId: comparison.id, leftThreadId: threadIds[0]! });
   }
 
   /** A contender could not be created: the ones already made go, with their worktree and branch. */

@@ -91,5 +91,8 @@ export async function reopenContenders(threadIds: string[]) {
 
 /** Deletes every contender's thread; the comparison goes with them. */
 export async function deleteComparison(threadIds: string[]) {
+  const { activeComparisonId, comparisons } = getState();
+  // Left first: otherwise the last contender would open for an instant before it goes too.
+  if (comparisons.find((c) => c.id === activeComparisonId)?.threadIds.includes(threadIds[0]!)) set({ activeComparisonId: null });
   for (const id of threadIds) await deleteThread(id);
 }

@@ -272,7 +272,7 @@ describe("compare", () => {
     expect(saved()).toMatchObject({ threadIds: c.threadIds.slice(1), keptThreadId: null });
     drop(c.threadIds[1]!);
     expect(compare.list()).toEqual([]);
-    expect(events).toContainEqual({ type: "compare.deleted", comparisonId: c.id });
+    expect(events).toContainEqual({ type: "compare.deleted", comparisonId: c.id, leftThreadId: c.threadIds[2] });
     expect(store.getThread(c.threadIds[2]!)).toBeDefined();
   });
 

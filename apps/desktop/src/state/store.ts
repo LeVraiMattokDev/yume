@@ -547,12 +547,12 @@ function onEvent(e: DaemonEvent) {
     case "compare.updated":
       set((s) => ({ comparisons: upsert(s.comparisons, e.comparison) }));
       return;
-    case "compare.deleted":
-      set((s) => ({
-        comparisons: s.comparisons.filter((c) => c.id !== e.comparisonId),
-        activeComparisonId: s.activeComparisonId === e.comparisonId ? null : s.activeComparisonId,
-      }));
+    case "compare.deleted": {
+      const open = state.activeComparisonId === e.comparisonId;
+      set((s) => ({ comparisons: s.comparisons.filter((c) => c.id !== e.comparisonId), ...(open ? { activeComparisonId: null } : {}) }));
+      if (open && state.threads.some((t) => t.id === e.leftThreadId)) void selectThread(e.leftThreadId);
       return;
+    }
     case "thread.queue":
       set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue.length ? e.queue : undefined } }));
       return;

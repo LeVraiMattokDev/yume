@@ -40,7 +40,8 @@ export type GlobalEvent =
   | { type: "settings.updated"; settings: Settings }
   /** A comparison was started, renamed, lost a thread or had its winner kept. */
   | { type: "compare.updated"; comparison: Comparison }
-  | { type: "compare.deleted"; comparisonId: Id }
+  /** `leftThreadId`: the one contender that is not deleted, now a thread like any other. */
+  | { type: "compare.deleted"; comparisonId: Id; leftThreadId: Id }
   /** Model lists or labels changed (a CLI reported a new version): reload `providers.list`. */
   | { type: "providers.changed" }
   | { type: "baku.updated"; baku: Baku }
