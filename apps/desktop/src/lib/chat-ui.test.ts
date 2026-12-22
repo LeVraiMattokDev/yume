@@ -1,6 +1,6 @@
 import type { Message, QueuedMessage } from "@yume/protocol";
 import { describe, expect, it } from "vitest";
-import { answersTo, fenceClosed, withoutHalfFence } from "./chat-ui.ts";
+import { answersTo, fenceClosed } from "./chat-ui.ts";
 
 describe("fenceClosed", () => {
   it("waits for the closing line", () => {
@@ -20,15 +20,6 @@ describe("fenceClosed", () => {
   it("reads a block inside a quote or a list", () => {
     expect(fenceClosed("```ui\n> <hr>\n> ```")).toBe(true);
     expect(fenceClosed("```ui\n   <hr>\n   ```")).toBe(true);
-  });
-});
-
-describe("withoutHalfFence", () => {
-  it("hides a fence until its language is known", () => {
-    for (const end of ["`", "``", "```", "```u", "```ui"]) expect(withoutHalfFence(`Here:\n\n${end}`), end).toBe("Here:\n\n");
-    expect(withoutHalfFence("Here:\n\n```ui\n<p>")).toBe("Here:\n\n```ui\n<p>");
-    expect(withoutHalfFence("```ts")).toBe("```ts");
-    expect(withoutHalfFence("Call `run`")).toBe("Call `run`");
   });
 });
 

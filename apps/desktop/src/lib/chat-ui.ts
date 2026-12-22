@@ -14,11 +14,6 @@ export function fenceClosed(source: string): boolean {
   return end.length >= fence.length && end === fence[0]!.repeat(end.length);
 }
 
-/** A reply being written, without the fence that has only begun: it would flash as text, then as code. */
-export function withoutHalfFence(text: string): string {
-  return text.replace(/(^|\n)[ \t>]*(`{1,2}|`{3,}(ui?)?)$/, "$1");
-}
-
 /** What the user sent with an interface. Its page is given nothing else of the conversation. */
 export function answersTo(id: string, messages: Message[], queue: QueuedMessage[] = []): string[] {
   const sent = messages.filter((m) => m.parts.some((p) => p.kind === "answer" && p.to === id));

@@ -3,10 +3,11 @@ import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } 
 import remarkGfm from "remark-gfm";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
-import { fenceClosed, withoutHalfFence } from "../lib/chat-ui.ts";
+import { fenceClosed } from "../lib/chat-ui.ts";
 import { highlightCode } from "../lib/highlight.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { fileIn } from "../lib/paths.ts";
+import { soFar } from "../lib/streaming.ts";
 import { showFile, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -148,7 +149,7 @@ export const Markdown = memo(function Markdown({ text, caret = false }: { text: 
 
 /** Text of a reply, with the interfaces the agent draws in it. `part`: which part of the message it is. */
 export function ReplyText({ text: written, caret = false, threadId, messageId, part }: { text: string; caret?: boolean; threadId: string; messageId: string; part: number }) {
-  const text = caret ? withoutHalfFence(written) : written;
+  const text = caret ? soFar(written) : written;
   const reply = useMemo(() => ({ text, growing: caret, id: `${messageId}:${part}`, threadId }), [text, caret, threadId, messageId, part]);
   return (
     <ReplyContext value={reply}>
