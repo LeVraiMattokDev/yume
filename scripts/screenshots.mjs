@@ -36,7 +36,7 @@ async function open(theme = "day", seen = "999.0.0") {
   );
   const page = await context.newPage();
   await page.goto(url);
-  await page.getByRole("navigation", { name: "Projects and threads" }).waitFor();
+  await page.getByRole("navigation", { name: "Threads" }).waitFor();
   await skyPainted(page);
   // From home, where the request of the thread it opened on shows in the corner as well.
   await page.keyboard.press("Control+n");
@@ -425,7 +425,8 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 // Compare: the same task given to several agents
 {
   const page = await open();
-  await page.getByRole("navigation").getByRole("button", { name: "New thread in yume" }).click();
+  await page.getByRole("button", { name: /^Project: / }).click();
+  await page.getByRole("option", { name: "yume", exact: true }).click();
   await page.getByRole("radio", { name: "Compare" }).click();
   await page.getByRole("button", { name: "Add an agent" }).click();
   await page.getByRole("textbox", { name: "Message" }).fill("Show durations the way people say them: 3 min 20 s");

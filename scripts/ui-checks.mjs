@@ -15,6 +15,8 @@
  *    inside, Escape closes and gives the focus back to the trigger, choosing gives it back too,
  *    and a click elsewhere keeps the focus where the user clicked. The connection card (no list)
  *    takes the focus itself, keeps Tab inside and gives the focus back on Escape.
+ * 3. Sidebar at its narrowest: one click archives a thread and Undo puts it back where it was, a
+ *    thread at work asks first without anything leaving its row, and the archive slides open and shut.
  */
 import { chromium } from "playwright-core";
 
@@ -249,6 +251,54 @@ async function panelChecks(page, locale, name, trigger) {
   check(f.open === 0 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
 }
 
+const titles = (page) => page.locator("nav [data-scroll-box]").first().locator("[data-row] button:first-child").allTextContents();
+
+async function sidebarChecks(page, locale) {
+  const tag = `${locale} sidebar`;
+  const list = page.locator("nav [data-scroll-box]").first();
+  const archive = page.locator("nav button[aria-expanded]");
+  // Undo sits beside the button that opens the archive, for a few seconds.
+  const undo = archive.locator("xpath=following-sibling::button");
+  const row = (title) => list.locator("[data-row]", { hasText: title });
+  await page.evaluate(() => localStorage.setItem("yume.sidebarWidth", "220"));
+  await page.reload();
+  await row(RUNNING_THREAD).first().waitFor();
+
+  const before = await titles(page);
+  const idle = row("Rename vacation photos");
+  await idle.hover();
+  await idle.getByRole("button").nth(1).click();
+  await undo.waitFor();
+  await page.waitForTimeout(400);
+  check((await idle.count()) === 0, `${tag}: one click does not archive a thread`);
+  await undo.click();
+  await idle.waitFor();
+  await page.waitForTimeout(400);
+  check(JSON.stringify(await titles(page)) === JSON.stringify(before), `${tag}: Undo does not put the thread back in its place`);
+
+  const running = row(RUNNING_THREAD).first();
+  await running.hover();
+  await running.getByRole("button").nth(1).click();
+  await page.waitForTimeout(200);
+  const asks = await running.evaluate((el) => {
+    const question = el.querySelector("[data-armed]")?.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return question ? question.left >= box.left && question.right <= box.right : null;
+  });
+  check(asks !== null, `${tag}: a thread at work is archived without a question`);
+  check(asks !== false, `${tag}: the question leaves the row`);
+
+  const closedAt = (await archive.boundingBox()).y;
+  await archive.click();
+  await page.waitForTimeout(500);
+  const nav = await page.locator("nav").boundingBox();
+  const openAt = (await archive.boundingBox()).y;
+  check(openAt < closedAt && openAt >= nav.y + nav.height * 0.3, `${tag}: the archive opens at ${Math.round(openAt)} px`);
+  await archive.click();
+  await page.waitForTimeout(500);
+  check((await archive.boundingBox()).y === closedAt, `${tag}: the archive does not close where it opened`);
+}
+
 for (const locale of locales) {
   const { context, page } = await open(locale);
   const composer = page.locator(COMPOSER);
@@ -277,6 +327,8 @@ for (const locale of locales) {
   await actionChecks(page, locale);
   await pickerChecks(page, locale, "effort (turn)", triggers.nth(1));
   await pickerChecks(page, locale, "mode (turn)", triggers.nth(2));
+
+  await sidebarChecks(page, locale);
   await context.close();
 }
 
