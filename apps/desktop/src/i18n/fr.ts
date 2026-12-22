@@ -770,7 +770,7 @@ export const fr: Messages = {
     by: { model: "Modèle", hour: "Heure", day: "Jour", week: "Semaine", month: "Mois" },
     cols: { rank: "Rang", share: "Part" },
     kinds: { input: "Entrée", cacheRead: "Lecture du cache", cacheWrite: "Écriture du cache", output: "Sortie" },
-    perMillion: "Par million, aujourd'hui",
+    perMillion: "Par million, ce jour",
     partial: "Certaines requêtes n'ont pas de prix public",
     fromAgent: (agent) => `Indiqué par ${agent}`,
     fromBoth: (agent) => `Indiqué par ${agent} et prix publics`,

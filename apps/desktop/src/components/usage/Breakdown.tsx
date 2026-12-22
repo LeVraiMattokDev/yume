@@ -189,7 +189,7 @@ function ModelDetail({ model: m, report, metric, agent }: { model: ModelUsage; r
               <th scope="col" className="pb-1 text-right font-medium">
                 {t.usage.views.tokens}
               </th>
-              <th scope="col" className="pb-1 text-right font-medium">
+              <th scope="col" className="pb-1 pl-4 text-right font-medium">
                 {t.usage.perMillion}
               </th>
             </tr>
