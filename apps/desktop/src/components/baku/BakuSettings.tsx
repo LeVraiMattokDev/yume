@@ -99,7 +99,7 @@ function Allowed({ baku }: { baku: Baku }) {
       <div className="divide-y divide-cloud-line rounded-bubble bg-cloud-warm px-4 ring-1 ring-cloud-line">
         {allowed.map(({ kind, site }) => (
           <Row key={`${kind}@${site}`} label={t.baku.allowed[kind]} hint={site}>
-            <RemoveButton label={t.baku.allowed.remove} confirm={t.baku.allowed.remove} onRemove={() => attempt(call("bakus.disallow", { bakuId: baku.id, kind, site }).then(setAllowed))} />
+            <RemoveButton label={`${t.baku.allowed.remove}, ${site}`} confirm={t.baku.allowed.remove} onRemove={() => attempt(call("bakus.disallow", { bakuId: baku.id, kind, site }).then(setAllowed))} />
           </Row>
         ))}
       </div>
