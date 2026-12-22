@@ -5,7 +5,6 @@ import { useT } from "../i18n/index.ts";
 import { groupThreads } from "../lib/compare.ts";
 import { relativeTime, shortAge } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
-import { compactModel } from "../lib/models.ts";
 import { splitPinned } from "../lib/sidebar.ts";
 import {
   NO_PROJECT,
@@ -52,7 +51,7 @@ import { CompareRow } from "./CompareRow.tsx";
 import { DaemonStatus } from "./DaemonStatus.tsx";
 import { Moon } from "./Moon.tsx";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
-import { modelLabel } from "./ModelPicker.tsx";
+import { contenderName } from "./ModelPicker.tsx";
 import { Phase } from "./Phase.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
@@ -542,7 +541,7 @@ function ThreadRow({
 }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
-  const agent = modelLabel(providers, thread, t);
+  const name = place === undefined ? thread.title : contenderName(providers, thread, t);
   const rename = useRename((title) => attempt(renameThread(thread.id, title)), thread.title);
   const archived = thread.archivedAt !== null;
   const running = subagents.filter((x) => x.status === "running").length;
@@ -617,7 +616,7 @@ function ThreadRow({
         )}
         <span className="flex min-w-0 flex-1 flex-col items-start">
           <span className="w-full truncate" title={thread.title}>
-            {place === undefined ? thread.title : compactModel(agent.provider, agent.model)}
+            {name}
             {place !== undefined && (apart || thread.effort) && <span className="text-white/75"> {apart ? thread.title : effortLabel(thread.effort!, t)}</span>}
           </span>
           {waiting && <span className="mt-0.5 rounded-full bg-glow px-1.5 py-px text-2xs font-medium text-night-deep">{t.sidebar.needsApproval}</span>}
@@ -650,7 +649,7 @@ function ThreadRow({
         <RowButton label={`${t.common.rename} (F2)`} onClick={rename.start}>
           <IconPencil width={15} height={15} />
         </RowButton>
-        <RowButton label={t.sidebar.actionsFor(thread.title)} menu onClick={(e) => openMenuFrom(e.currentTarget, t.sidebar.threadActions, entries())}>
+        <RowButton label={t.sidebar.actionsFor(place === undefined ? thread.title : `${name}, ${thread.title}`)} menu onClick={(e) => openMenuFrom(e.currentTarget, t.sidebar.threadActions, entries())}>
           <IconMore width={16} height={16} />
         </RowButton>
       </Slot>

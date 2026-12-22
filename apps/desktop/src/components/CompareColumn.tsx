@@ -5,7 +5,6 @@ import { useT } from "../i18n/index.ts";
 import { contenderState, totalsOf, workTime, type ContenderState } from "../lib/compare.ts";
 import { useFollow } from "../lib/follow.ts";
 import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
-import { compactModel } from "../lib/models.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
 import { call, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
@@ -13,7 +12,7 @@ import { DiffView } from "./DiffView.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAlert, IconArchive, IconCheck, IconExternal, IconMessage, IconRefresh, IconStop, IconUnarchive } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
-import { modelLabel } from "./ModelPicker.tsx";
+import { contenderName, modelLabel } from "./ModelPicker.tsx";
 import { Moon } from "./Moon.tsx";
 import { Phase } from "./Phase.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
@@ -47,8 +46,8 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
   };
 
   const { provider, model } = modelLabel(providers, thread, t);
-  const name = compactModel(provider, model);
-  const agent = [provider, thread.effort && effortLabel(thread.effort, t)].filter(Boolean).join(", ");
+  const name = contenderName(providers, thread, t);
+  const agent = [thread.model ? provider : model, thread.effort && effortLabel(thread.effort, t)].filter(Boolean).join(", ");
   const state = contenderState(thread, messages);
   const working = state === "working" || state === "waiting";
   const kept = comparison.keptThreadId === thread.id;
@@ -68,7 +67,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
 
   return (
     <section
-      aria-label={`${provider}, ${name}`}
+      aria-label={`${provider}, ${model}`}
       data-contender={thread.id}
       style={{ animationDelay: `${place * 70}ms`, animationFillMode: "backwards" }}
       className={cx(

@@ -17,6 +17,12 @@ export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Message
   return { provider: p?.label ?? sel.providerId, model: m?.label ?? t.models.default };
 }
 
+/** What tells a contender from the others: its model, or its agent when it runs the default one of that agent. */
+export function contenderName(providers: ProviderInfo[], sel: Selection, t: Messages) {
+  const { provider, model } = modelLabel(providers, sel, t);
+  return sel.model ? compactModel(provider, model) : provider;
+}
+
 function statusText(p: ProviderInfo, t: Messages) {
   if (p.availability.state === "ready") {
     // "codex-cli 0.179.0", "2.1.353 (Claude Code)": keep the version number.

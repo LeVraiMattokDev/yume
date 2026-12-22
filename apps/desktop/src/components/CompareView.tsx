@@ -3,7 +3,6 @@ import { cx } from "@yume/ui";
 import type { Comparison, ContenderChanges, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { contendersOf, contenderState, touchedFiles } from "../lib/compare.ts";
-import { compactModel } from "../lib/models.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { archiveContenders, renameComparison, sendToAll, stopComparison } from "../state/compare.ts";
 import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
@@ -15,7 +14,7 @@ import { Composer } from "./Composer.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
 import { IconBranch, IconChevron, IconClose, IconMore, IconPencil } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
-import { modelLabel } from "./ModelPicker.tsx";
+import { contenderName } from "./ModelPicker.tsx";
 import { Phase } from "./Phase.tsx";
 import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -41,10 +40,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [askArchive, setAskArchive] = useState(false);
 
-  const contenders = threads.map((x, place) => {
-    const { provider, model } = modelLabel(providers, x, t);
-    return { id: x.id, name: compactModel(provider, model), place };
-  });
+  const contenders = threads.map((x, place) => ({ id: x.id, name: contenderName(providers, x, t), place }));
   const file = view === "files" ? (files.find((f) => f.path === picked) ?? files[0]) : undefined;
   const open = threads.filter((x) => !x.archivedAt);
   const running = open.some((x) => x.status === "running");
