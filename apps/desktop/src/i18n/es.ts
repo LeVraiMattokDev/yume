@@ -407,6 +407,7 @@ export const es: Messages = {
     thisComputer: "Este equipo",
     otherComputer: "Otro equipo",
     title: "Conectar a otro equipo",
+    localHint: "Usa los agentes instalados aquí",
     launchFailed: "Yume no pudo iniciar su servicio en segundo plano",
     copyError: "Copiar error",
     startWith: "Inícialo con",

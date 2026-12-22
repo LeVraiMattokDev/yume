@@ -406,6 +406,7 @@ export const fr: Messages = {
     thisComputer: "Cet ordinateur",
     otherComputer: "Autre ordinateur",
     title: "Se connecter à un autre ordinateur",
+    localHint: "Fait tourner les agents installés ici",
     launchFailed: "Yume n'a pas pu démarrer son service",
     copyError: "Copier l'erreur",
     startWith: "Démarrez-le avec",

@@ -370,6 +370,7 @@ export const en = {
     thisComputer: "This computer",
     otherComputer: "Another computer",
     title: "Connect to another computer",
+    localHint: "Runs the agents installed here",
     launchFailed: "Yume could not start its background service",
     copyError: "Copy error",
     startWith: "Start it with",
