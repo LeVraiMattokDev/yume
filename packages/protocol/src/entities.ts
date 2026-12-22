@@ -1,3 +1,5 @@
+import type { ArtifactKind } from "./artifacts.ts";
+
 /**
  * Entities persisted by the daemon and exposed to the UI.
  * Dates are timestamps in milliseconds (epoch).
@@ -159,6 +161,8 @@ export type MessagePart =
       beforeTokens?: number;
       afterTokens?: number;
     }
+  /** An artifact the agent made or changed at this point of its reply, as it was then. */
+  | { kind: "artifact"; artifactId: Id; version: number; title: string; artifactKind: ArtifactKind }
   | {
       kind: "approval";
       requestId: string;
@@ -546,6 +550,8 @@ export interface DaemonInfo {
   port: number;
   /** Public URL of the MCP server behind a tunnel or reverse proxy (`--public-url`), otherwise null. */
   publicMcpUrl: string | null;
+  /** Serves the frame that runs what agents write (`/frame/...`). Absent on older daemons. */
+  frame?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

@@ -5,6 +5,7 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { McpServer } from "@modelcontextprotocol/server";
 import { EXECUTION_MODES, SEND_DELIVERIES, type Message, type MessagePart, type Thread } from "@yume/protocol";
 import { z } from "zod";
+import type { ArtifactService } from "../artifacts.ts";
 import { gitDiff, gitStatus } from "../git.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import { sessionFor } from "../handoff.ts";
@@ -22,6 +23,7 @@ export interface YumeMcpDeps {
   threads: ThreadService;
   bus: EventBus;
   bakus: BakuService;
+  artifacts: ArtifactService;
   dataDir: string;
   version: string;
 }
@@ -89,6 +91,8 @@ function partView(p: MessagePart, withDiffs: boolean) {
       };
     case "attachment":
       return { kind: "attachment", name: p.name, mime: p.mime, size: p.size, path: p.path };
+    case "artifact":
+      return { kind: "artifact", artifactId: p.artifactId, version: p.version, title: p.title };
     case "approval":
       return { kind: "approval", requestId: p.requestId, toolName: p.toolName, title: p.title, status: p.status };
   }

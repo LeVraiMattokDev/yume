@@ -141,6 +141,8 @@ function renderPart(p: MessagePart): string {
       return p.by === "routine" ? `(Routine "${p.name}")` : `(From ${p.name}, another Baku)`;
     case "attachment":
       return `- Attached: ${p.name} (${p.path})`;
+    case "artifact":
+      return `- Artifact "${p.title}" (id ${p.artifactId}, version ${p.version})`;
     case "approval":
       return `- ${p.status === "allowed" ? "Allowed" : p.status === "denied" ? "Denied" : "Not answered"}: ${p.title}`;
     default:

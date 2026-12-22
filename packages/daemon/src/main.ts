@@ -1,5 +1,6 @@
 #!/usr/bin/env -S npx tsx
 import type { DaemonInfo } from "@yume/protocol";
+import { ArtifactService } from "./artifacts.ts";
 import { BakuService } from "./baku/service.ts";
 import { BakuStore } from "./baku/store.ts";
 import { describeBakuTool } from "./baku/tools.ts";
@@ -65,6 +66,7 @@ async function main() {
   const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, VERSION);
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: config.dataDir, remote: config.mode === "remote" });
+  const artifacts = new ArtifactService({ db, turns, bus });
   turns.baku = {
     brief: (thread) => bakus.brief(thread),
     describeTool: (thread, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(thread.bakuId!, ref)),
@@ -81,13 +83,14 @@ async function main() {
     mcpUrl,
     port: config.port,
     publicMcpUrl: config.publicUrl ? `${config.publicUrl}/mcp` : null,
+    frame: true,
   };
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN) {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus });
+  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
   priceFeed?.start();

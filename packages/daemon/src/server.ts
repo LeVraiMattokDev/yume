@@ -14,6 +14,7 @@ import {
   type ServerFrame,
   type Thread,
 } from "@yume/protocol";
+import type { ArtifactService } from "./artifacts.ts";
 import type { CompareService } from "./compare.ts";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
@@ -26,6 +27,7 @@ import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
+import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
 import { searchMessages } from "./search.ts";
 import type { UsageService } from "./usage.ts";
@@ -46,6 +48,7 @@ export interface ServerDeps {
   settings: SettingsService;
   usage: UsageService;
   bakus: BakuService;
+  artifacts: ArtifactService;
 }
 
 type Handlers = {
@@ -67,7 +70,7 @@ const AUTH_TIMEOUT_MS = 5000;
 const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -304,6 +307,15 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "mcp.connect": (p) => mcp.connect(p.serverId),
     "mcp.tools": (p) => mcp.tools(p.serverId),
     "mcp.callTool": (p) => mcp.callTool(p.serverId, p.name, p.arguments),
+    "artifacts.list": (p) => artifacts.list(p.threadId),
+    "artifacts.get": (p) => ({ artifact: artifacts.get(p.artifactId), version: artifacts.read(p.artifactId, p.version) }),
+    "artifacts.versions": (p) => artifacts.versions(p.artifactId),
+    "artifacts.rename": (p) => artifacts.rename(p.artifactId, p.title),
+    "artifacts.restore": (p) => artifacts.restore(p.artifactId, p.version),
+    "artifacts.delete": (p) => {
+      artifacts.delete(p.artifactId);
+      return { ok: true };
+    },
     "bakus.list": () => bakus.list(),
     "bakus.create": (p) => bakus.create(p),
     "bakus.update": ({ bakuId, ...patch }) => bakus.update(bakuId, patch),
@@ -377,6 +389,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       res.end(JSON.stringify({ name: "yume-daemon", version: info.version, protocol: PROTOCOL_VERSION }));
       return;
     }
+    if (serveFrame(path, res)) return;
     if (path === "/mcp") {
       // Yume's MCP server: same token as the WebSocket, as a Bearer. No access from third-party web pages.
       const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
@@ -388,7 +401,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         res.writeHead(403).end();
         return;
       }
-      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
+      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, artifacts, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
         console.error("[mcp] /mcp request", err);
         if (!res.headersSent) res.writeHead(500).end();
       });

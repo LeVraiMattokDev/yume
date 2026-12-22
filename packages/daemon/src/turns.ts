@@ -230,6 +230,14 @@ export class TurnRunner {
     });
   }
 
+  /** Card of an artifact in the reply being written: one per artifact, showing its last version. */
+  showArtifact(threadId: string, part: Extract<MessagePart, { kind: "artifact" }>) {
+    const assembler = this.running.get(threadId)?.assembler;
+    if (!assembler) return;
+    assembler.put(part, (p) => p.kind === "artifact" && p.artifactId === part.artifactId);
+    this.store.saveMessage(assembler.message);
+  }
+
   private publishApprovals(threadId: string) {
     this.bus.publish({ type: "thread.approvals", threadId, approvals: this.listApprovals(threadId) });
   }
@@ -969,12 +977,15 @@ export class MessageAssembler {
 
   /** Adds (or replaces) an approval card in the message. */
   upsertApproval(part: Extract<MessagePart, { kind: "approval" }>) {
+    this.put(part, (p) => p.kind === "approval" && p.requestId === part.requestId);
+  }
+
+  /** Replaces the part `same` finds, else adds this one at the end. */
+  put(part: MessagePart, same: (p: MessagePart) => boolean) {
     const parts = this.message.parts;
-    let index = parts.findIndex((p) => p.kind === "approval" && p.requestId === part.requestId);
-    if (index === -1) {
-      parts.push(part);
-      index = parts.length - 1;
-    } else parts[index] = part;
+    const found = parts.findIndex(same);
+    const index = found < 0 ? parts.length : found;
+    parts[index] = part;
     this.publish({ type: "message.part", threadId: this.message.threadId, messageId: this.message.id, partIndex: index, part });
   }
 

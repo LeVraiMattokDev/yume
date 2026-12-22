@@ -8,6 +8,7 @@ import WebSocket from "ws";
 import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { ArtifactService } from "../src/artifacts.ts";
 import { BakuService } from "../src/baku/service.ts";
 import { BakuStore } from "../src/baku/store.ts";
 import { CompareService } from "../src/compare.ts";
@@ -71,6 +72,7 @@ beforeAll(async () => {
   const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, "test");
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: dir, remote: false });
+  const artifacts = new ArtifactService({ db, turns, bus });
   const info = {
     name: "yume-daemon" as const,
     version: "test",
@@ -83,7 +85,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus });
+  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;

@@ -1,5 +1,5 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { AgentSession, BakuLook, BakuTrust, ExecutionMode, McpTransportConfig, MessagePart, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
+import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, ExecutionMode, McpTransportConfig, MessagePart, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
@@ -125,6 +125,38 @@ export const bakuRoutines = sqliteTable("baku_routines", {
   seen: text("seen"),
   createdAt: integer("created_at").notNull(),
 });
+
+export const artifacts = sqliteTable(
+  "artifacts",
+  {
+    id: text("id").primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    kind: text("kind").$type<ArtifactKind>().notNull(),
+    language: text("language"),
+    template: text("template").$type<ArtifactTemplate>(),
+    version: integer("version").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("artifacts_thread_idx").on(t.threadId, t.updatedAt)],
+);
+
+export const artifactVersions = sqliteTable(
+  "artifact_versions",
+  {
+    artifactId: text("artifact_id")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    content: text("content").notNull(),
+    note: text("note"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.artifactId, t.version] })],
+);
 
 /** One row per finished turn: tokens spent through Yume, per provider. */
 export const usageLog = sqliteTable(

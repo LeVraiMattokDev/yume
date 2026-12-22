@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { PROTOCOL_VERSION, type DaemonEvent, type RpcMethod, type RpcParams, type RpcResults, type ServerFrame } from "@yume/protocol";
+import { ArtifactService } from "../../src/artifacts.ts";
 import { BakuService } from "../../src/baku/service.ts";
 import { BakuStore } from "../../src/baku/store.ts";
 import { describeBakuTool } from "../../src/baku/tools.ts";
@@ -62,6 +63,7 @@ export async function startDaemon() {
     settings,
     usage: new UsageService(store, settings, providers, {}),
     bakus,
+    artifacts: new ArtifactService({ db, turns, bus }),
   });
   port = (server.address() as AddressInfo).port;
 

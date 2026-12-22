@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ARTIFACT_TITLE_MAX, type Artifact, type ArtifactVersion, type ArtifactVersionInfo } from "./artifacts.ts";
 import { BAKU_COATS, BAKU_MARKS, ROUTINE_MIN_MINUTES } from "./baku.ts";
 import type { Baku, BakuAllowed, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import { MAX_CONTENDERS, MIN_CONTENDERS, type Comparison, type ContenderChanges, type WorktreeLeft } from "./compare.ts";
@@ -249,6 +250,15 @@ export const rpcParamSchemas = {
   "mcp.connect": z.object({ serverId: id }),
   "mcp.tools": z.object({ serverId: id.optional() }),
   "mcp.callTool": z.object({ serverId: id, name: z.string().min(1), arguments: z.record(z.string(), z.unknown()).optional() }),
+  /** Of one thread, or all of them; the last changed first. */
+  "artifacts.list": z.object({ threadId: id.optional() }),
+  /** One version with its content, the latest by default. */
+  "artifacts.get": z.object({ artifactId: id, version: z.number().int().min(1).optional() }),
+  "artifacts.versions": z.object({ artifactId: id }),
+  "artifacts.rename": z.object({ artifactId: id, title: z.string().trim().min(1).max(ARTIFACT_TITLE_MAX) }),
+  /** Makes an older version the latest again, as a new one. */
+  "artifacts.restore": z.object({ artifactId: id, version: z.number().int().min(1) }),
+  "artifacts.delete": z.object({ artifactId: id }),
   "bakus.list": z.object({}),
   "bakus.create": z.object({
     name: z.string().trim().min(1).max(40),
@@ -395,6 +405,12 @@ export interface RpcResults {
   "mcp.connect": McpServerInfo;
   "mcp.tools": McpToolInfo[];
   "mcp.callTool": { content: unknown; isError: boolean };
+  "artifacts.list": Artifact[];
+  "artifacts.get": { artifact: Artifact; version: ArtifactVersion };
+  "artifacts.versions": ArtifactVersionInfo[];
+  "artifacts.rename": Artifact;
+  "artifacts.restore": Artifact;
+  "artifacts.delete": { ok: true };
   "bakus.list": BakuList;
   "bakus.create": Baku;
   "bakus.update": Baku;
