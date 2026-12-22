@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
 import { childEnv, resolveCommand, spawnCommand } from "./providers/process.ts";
@@ -54,6 +54,9 @@ async function repoPrefix(cwd: string): Promise<string | null> {
 export async function isGitRepo(cwd: string): Promise<boolean> {
   return (await repoPrefix(cwd)) !== null;
 }
+
+/** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
+export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
 
 function slugify(s: string) {
   return (
@@ -113,11 +116,13 @@ export async function createWorktree(opts: {
 export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
   await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
   await git(repo, ["worktree", "prune"], { allowFail: true });
+  // Git gives up on a file still in use, and leaves the rest of the folder behind.
+  if (!(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 
 /** Checks a removed worktree out again, on its branch and in its folder. Does nothing when it is still there, or when its branch is gone. */
 export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<void> {
-  if (existsSync(worktree.path) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return;
+  if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return;
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
   await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 });

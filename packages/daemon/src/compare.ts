@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import type { Comparison, ContenderChanges, ExecutionMode, GitDiff, Project, Thread, ThreadWorktree, WorktreeLeft } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
 import {
@@ -11,6 +10,7 @@ import {
   gitDiffBetween,
   gitMerge,
   gitStatus,
+  hasWorktree,
   isBranch,
   startPoint,
 } from "./git.ts";
@@ -101,7 +101,7 @@ export class CompareService {
     const { comparison, project } = this.require(comparisonId);
     return Promise.all(
       this.contenders(comparison).map(async ({ id, worktree }): Promise<ContenderChanges> => {
-        if (existsSync(worktree.path)) {
+        if (await hasWorktree(worktree)) {
           const [files, status] = await Promise.all([changesSince(worktree.path, comparison.baseCommit), gitStatus(worktree.path)]);
           return { threadId: id, files, uncommitted: status.files.length };
         }
@@ -114,7 +114,7 @@ export class CompareService {
   async diff(comparisonId: string, threadId: string, path: string): Promise<GitDiff> {
     const { comparison, project } = this.require(comparisonId);
     const { worktree } = this.contender(comparison, threadId);
-    return existsSync(worktree.path)
+    return (await hasWorktree(worktree))
       ? gitDiff(worktree.path, path, comparison.baseCommit)
       : gitDiffBetween(project.path, path, comparison.baseCommit, worktree.branch);
   }
@@ -145,7 +145,7 @@ export class CompareService {
     const left: WorktreeLeft[] = [];
     for (const { id, worktree } of threadIds.map((t) => this.contender(comparison, t))) {
       await threads.settle(id, false);
-      if (!removeWorktrees || !existsSync(worktree.path)) continue;
+      if (!removeWorktrees || !(await hasWorktree(worktree))) continue;
       try {
         if ((await gitStatus(worktree.path)).files.length) await gitCommit(worktree.path, comparison.title);
       } catch (err) {

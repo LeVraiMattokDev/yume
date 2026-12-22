@@ -224,7 +224,8 @@ describe("compare", () => {
         expect(branches()).toContain(thread(id).worktree.branch);
       }
       expect(run(repo, "show", `${thread(loser).worktree.branch}:b.txt`)).toBe("loser");
-      // Still comparable, from the branch.
+      // Still comparable, from the branch, even when a file in use kept the folder there.
+      mkdirSync(join(thread(loser).worktree.path, "node_modules"), { recursive: true });
       expect((await compare.changes(c.id))[1]).toMatchObject({ uncommitted: 0, files: [{ path: "b.txt", status: "added", additions: 1 }] });
       expect((await compare.diff(c.id, loser, "b.txt")).diff).toContain("+loser");
       run(repo, "branch", "-D", thread(loser).worktree.branch);
