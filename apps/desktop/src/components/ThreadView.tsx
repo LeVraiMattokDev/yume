@@ -149,7 +149,7 @@ function HeaderMeta({ threadId, provider, model, usage }: { threadId: string; pr
 
   const last = [formatTokens(usage?.outputTokens) && t.thread.tokens(formatTokens(usage?.outputTokens)!), formatDuration(usage?.durationMs)].filter(Boolean).join(", ");
   const total = totals && totals.turns > 0 ? totals : null;
-  const meta = last || (total ? t.thread.tokens(formatTokens(total.outputTokens)!) : "");
+  const meta = last || (total?.outputTokens ? t.thread.tokens(formatTokens(total.outputTokens)!) : "");
   const tip = total && (
     <span className="block text-left">
       <span className="block font-medium">{t.thread.totalTitle(total.turns)}</span>
