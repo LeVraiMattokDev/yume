@@ -86,6 +86,7 @@ export const en = {
   },
   composer: {
     askAnything: "Ask anything. @ for files, / for commands",
+    askAnythingBakus: "Ask anything. @ for files or a Baku, / for commands",
     readError: "Could not read file",
     tooBig: (name: string) => `${name} is over 10 MB`,
     maxFiles: (n: number) => `${n} files max`,
@@ -670,11 +671,26 @@ export const en = {
     nextRun: "Next routine",
     actionsFor: (name: string) => `Actions for ${name}`,
     noBrowser: "Bakus need Chrome, Edge, Chromium or Brave on the computer that runs Yume.",
-    pill: {
-      open: "Your Bakus",
-      working: "At work",
+    strip: {
+      open: "All your Bakus",
+      first: "Make your first Baku",
+      more: (n: number) => `${n} more`,
       asking: (n: number) => (n === 1 ? "1 needs you" : `${n} need you`),
       news: (n: number) => (n === 1 ? "News from 1" : `News from ${n}`),
+    },
+    perch: {
+      ask: (name: string) => `Ask ${name}`,
+      to: (name: string) => `To ${name}`,
+      send: (name: string) => `Send to ${name}`,
+      goes: "Gets this message, and answers here",
+      goesLater: "Busy: reads this message next",
+      back: "Write to the agent instead",
+      queued: "Reads your message next",
+      use: "Use in my message",
+      room: "Open the room",
+      stopped: "Stopped before it answered",
+      failed: "Could not finish",
+      answered: (name: string) => `${name} answered`,
     },
     status: {
       awake: "Ready",

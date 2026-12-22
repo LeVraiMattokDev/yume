@@ -45,7 +45,7 @@ import {
   IconTrash,
   IconUnarchive,
 } from "./icons.tsx";
-import { BakuPill } from "./baku/BakuPill.tsx";
+import { BakuStrip } from "./baku/BakuStrip.tsx";
 import { CommandPalette, openPalette } from "./CommandPalette.tsx";
 import { CompareRow } from "./CompareRow.tsx";
 import { DaemonStatus } from "./DaemonStatus.tsx";
@@ -115,7 +115,6 @@ export function Sidebar() {
   const mcpCount = useApp((s) => mcpSummary(s.mcpServers).enabled);
   const mcpFailing = useApp((s) => mcpSummary(s.mcpServers).failing);
   const waiting = useWaitingApprovals();
-  const withBakus = useApp((s) => Boolean(s.settings?.bakus));
   const [adding, setAdding] = useState(false);
   const nav = useRef<HTMLElement>(null);
   const t = useT();
@@ -143,14 +142,12 @@ export function Sidebar() {
 
   return (
     <aside className="flex h-full min-h-0 flex-col text-white">
-      <header className="@container/brand flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5">
+      <header className="flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5">
         <Moon size={30} />
         <span className="font-display text-xl font-medium">Yume</span>
-        {/* Gives way to the pill in a narrow sidebar. */}
-        <span className={cx("text-sm text-white/70", withBakus && "hidden @[15rem]/brand:inline")} lang="ja" aria-hidden="true">
+        <span className="text-sm text-white/70" lang="ja" aria-hidden="true">
           夢
         </span>
-        <BakuPill />
       </header>
 
       <div className="space-y-2 px-3">
@@ -174,6 +171,8 @@ export function Sidebar() {
           <kbd className="font-sans text-2xs text-white/70">{kbd("Mod+K")}</kbd>
         </button>
       </div>
+
+      <BakuStrip />
 
       <nav ref={nav} className="yume-scroll-sky mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label={t.sidebar.nav}>
         {pinned.length > 0 && (

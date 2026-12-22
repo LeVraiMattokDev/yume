@@ -83,6 +83,7 @@ export const de: Messages = {
   },
   composer: {
     askAnything: "Frag etwas. @ für Dateien, / für Befehle",
+    askAnythingBakus: "Frag etwas. @ für Dateien oder einen Baku, / für Befehle",
     readError: "Datei nicht lesbar",
     tooBig: (name) => `${name} ist größer als 10 MB`,
     maxFiles: (n) => `Max. ${n} Dateien`,
@@ -707,11 +708,26 @@ export const de: Messages = {
     nextRun: "Nächste Routine",
     actionsFor: (name) => `Aktionen für ${name}`,
     noBrowser: "Bakus brauchen Chrome, Edge, Chromium oder Brave auf dem Computer, auf dem Yume läuft.",
-    pill: {
-      open: "Deine Bakus",
-      working: "Bei der Arbeit",
+    strip: {
+      open: "Alle deine Bakus",
+      first: "Erstelle deinen ersten Baku",
+      more: (n) => `${n} weitere`,
       asking: (n) => (n === 1 ? "1 braucht dich" : `${n} brauchen dich`),
       news: (n) => (n === 1 ? "Neues von 1" : `Neues von ${n}`),
+    },
+    perch: {
+      ask: (name) => `${name} fragen`,
+      to: (name) => `An ${name}`,
+      send: (name) => `An ${name} senden`,
+      goes: "Bekommt diese Nachricht und antwortet hier",
+      goesLater: "Beschäftigt: liest diese Nachricht danach",
+      back: "Doch an den Agenten schreiben",
+      queued: "Liest deine Nachricht als Nächstes",
+      use: "In meine Nachricht übernehmen",
+      room: "Zu seinem Chat",
+      stopped: "Vor der Antwort gestoppt",
+      failed: "Konnte nicht fertig werden",
+      answered: (name) => `${name} hat geantwortet`,
     },
     status: {
       awake: "Bereit",

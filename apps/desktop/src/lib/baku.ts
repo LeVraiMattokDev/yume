@@ -159,5 +159,15 @@ export function moment(at: number, locale: string, now = Date.now()): string {
   return `${new Date(at).toLocaleDateString(locale, date)} ${time}`;
 }
 
+/**
+ * Those that fit a row of `slots`, whose last ones go to "+" and, when some are left out, to "+3".
+ * The one at `open` is always there: it takes the last place.
+ */
+export function slotsOf<T>(bakus: readonly T[], slots: number, open: number): T[] {
+  if (bakus.length < slots) return [...bakus];
+  const places = Math.max(0, slots - 2);
+  return open >= places && places > 0 ? [...bakus.slice(0, places - 1), bakus[open]!] : bakus.slice(0, places);
+}
+
 /** Bakus in the order they were made. */
 export const inOrder = (bakus: readonly Baku[]) => [...bakus].sort((a, b) => a.createdAt - b.createdAt);
