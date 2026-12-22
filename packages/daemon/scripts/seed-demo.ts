@@ -2,14 +2,15 @@
  * Fills a running daemon with demo data ("Dream" provider, no quota). The daemon must run with `--mock`.
  *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
  * Creates: a thread isolated in a worktree (with changes), a comparison, root threads,
- * a pending approval, sub-agents (done, failed, working), a settled thread, MCP servers and Bakus.
+ * a pending approval, sub-agents (done, failed, working), archived threads, an interface in the chat,
+ * a designed artifact, MCP servers and Bakus.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
 import WebSocket from "ws";
-import { type Baku, type BakuCoat, type BakuMark, PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
+import { type Baku, type BakuCoat, type BakuMark, type DesignKind, PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
 
 const dataDir = process.env.YUME_DATA_DIR ?? join(homedir(), ".yume");
 const { url, token } = JSON.parse(readFileSync(join(dataDir, "daemon.json"), "utf8")) as { url: string; token: string };
@@ -40,9 +41,9 @@ function call<T>(method: string, params: unknown = {}): Promise<T> {
   });
 }
 
-async function turn(threadId: string, text: string, wait = true) {
+async function turn(threadId: string, text: string, { wait = true, design }: { wait?: boolean; design?: DesignKind } = {}) {
   await call("threads.subscribe", { threadId });
-  const { turnId } = await call<{ turnId: string }>("threads.send", { threadId, text });
+  const { turnId } = await call<{ turnId: string }>("threads.send", { threadId, text, design });
   while (wait && !doneTurns.has(turnId)) await new Promise((r) => setTimeout(r, 100));
 }
 
@@ -75,14 +76,24 @@ await turn(child.id, "Check the dusk theme contrast");
 const failed = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", parentThreadId: root.id, title: "Icon stroke audit" });
 await turn(failed.id, "Audit the icon stroke widths");
 const working = await thread({ projectId: yume.id, providerId: "mock", model: "moon", mode: "approval-required", parentThreadId: root.id, title: "Night tokens" });
-await turn(working.id, "Write the night color tokens", false);
+await turn(working.id, "Write the night color tokens", { wait: false });
 
 const reconnect = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "WebSocket reconnect after sleep" });
 await turn(reconnect.id, "Reconnect the WebSocket after the machine sleeps");
 
-const old = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "Old picker mockup" });
-await turn(old.id, "Rework the model picker mockup");
-await call("threads.settle", { threadId: old.id });
+for (const [title, text] of [
+  ["Old picker mockup", "Rework the model picker mockup"],
+  ["First sky painting", "Paint the sky behind the sidebar"],
+] as const) {
+  const old = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title });
+  await turn(old.id, text);
+  await call("threads.settle", { threadId: old.id });
+}
+
+const loan = await thread({ providerId: "mock", model: "moon", title: "What the house would cost" });
+await turn(loan.id, "What would a loan for the house cost me each month?");
+const poster = await thread({ providerId: "mock", model: "moon", title: "Lantern night poster" });
+await turn(poster.id, "A poster for the lantern night", { design: "poster" });
 
 // MCP servers: a local stdio server, Yume itself over HTTP, and a disabled server.
 const inProject = join(projectRoot, "packages/daemon/scripts/demo-mcp-server.ts");
@@ -100,7 +111,7 @@ await call("mcp.connect", { serverId: loop.id });
 
 // Last: a thread in approval mode, stopped on its approval card (turn in progress).
 const ask = await thread({ projectId: yume.id, providerId: "mock", model: "moon", mode: "approval-required", title: "Emit git.changed after edits" });
-await turn(ask.id, "Emit git.changed after every file edit", false);
+await turn(ask.id, "Emit git.changed after every file edit", { wait: false });
 
 // A thread without a project (runs in the home folder).
 const loose = await thread({ providerId: "mock", model: "cloud", title: "Rename vacation photos" });
@@ -160,26 +171,52 @@ await baku("Tsuki", "plum", "none", "");
       null,
     ),
   );
+  // Three months of uneven work: quiet weekends, days off, a busier last month. Yesterday and
+  // today are always worked, or the last 24 hours would be empty on some dates. A turn of Claude Code
+  // carries the cost it reports, the others are priced by the daemon.
   const log = db.prepare(
-    "INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turn_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+    "INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turn_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
-  // provider, model, turns, then per turn: input, output, cache read, cache write.
-  const turns: [string, string, number, number, number, number, number][] = [
-    ["claude-code", "claude-opus-5-5", 14, 2_100, 6_800, 210_000, 14_000],
-    ["claude-code", "claude-haiku-5-5", 9, 900, 420, 18_000, 0],
-    ["claude-code", "claude-sonnet-5-5", 3, 1_600, 4_100, 96_000, 9_000],
-    ["codex", "gpt-6.3-astra", 6, 22_000, 3_900, 61_000, 0],
-    ["gemini", "gemini-4-neon", 3, 31_000, 2_600, 12_000, 0],
-    ["antigravity", "gemini-4-hydrogen", 2, 14_017, 525, 9_303, 0],
-    ["antigravity", "gemini-pro-orchestrator", 1, 8_200, 640, 0, 0],
+  // The same figures at every run.
+  let state = 7;
+  const random = () => (state = (state * 48_271) % 2_147_483_647) / 2_147_483_647;
+  // provider, model, turns on a full day, first day (days ago), then per turn: input, output, cache read, cache write, reported cost.
+  const models: [string, string, number, number, number, number, number, number, number | null][] = [
+    ["claude-code", "claude-opus-5-6", 9, 34, 2_100, 6_800, 410_000, 24_000, 0.35],
+    ["claude-code", "claude-opus-5-5", 7, 92, 2_400, 6_100, 380_000, 26_000, 0.34],
+    ["claude-code", "claude-haiku-5-5", 5, 92, 900, 420, 48_000, 3_000, 0.001],
+    ["codex", "gpt-6.3-astra", 4, 60, 22_000, 4_900, 161_000, 9_000, null],
+    ["codex", "gpt-6.2-sol", 6, 88, 18_000, 4_100, 120_000, 8_000, null],
+    ["gemini", "gemini-4-neon", 3, 71, 41_000, 3_600, 62_000, 0, null],
+    ["cursor", "claude-sonnet-5-5", 2, 45, 9_000, 3_100, 88_000, 6_000, null],
+    ["antigravity", "gemini-4-hydrogen", 3, 52, 24_017, 2_525, 49_303, 0, null],
+    ["antigravity", "gemini-pro-orchestrator", 1, 20, 8_200, 1_640, 0, 0, null],
   ];
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
   let turn = 0;
-  for (const [provider, model, n, input, output, read, write] of turns) {
-    for (let i = 0; i < n; i++) {
-      const f = 1 + ((i * 7) % 5) / 10;
-      log.run(provider, model, Math.round(input * f), Math.round(output * f), Math.round(read * f), Math.round(write * f), `demo-turn-${turn++}`, now - i * 9 * h);
+  db.transaction(() => {
+    for (let day = 92; day >= 0; day--) {
+      const weekday = new Date(midnight - day * 24 * h).getDay();
+      const off = (random() < 0.08 && day > 1) || (day > 40 && day < 46);
+      const pace = off ? 0 : (weekday === 0 || weekday === 6 ? 0.2 : 1) * (0.35 + random() * 0.9) * (day < 30 ? 1.4 : 1);
+      for (const [provider, model, turns, since, input, output, read, write, cost] of models) {
+        if (day > since) continue;
+        for (let i = Math.round(turns * pace * random() * 1.6); i > 0; i--) {
+          const at = midnight - day * 24 * h + (8 + random() * 13) * h;
+          const size = 0.3 + random() * 1.9;
+          if (at > now) continue;
+          log.run(
+            provider,
+            model,
+            ...[input, output, read, write].map((n) => Math.round(n * size)),
+            cost && cost * size,
+            `demo-turn-${turn++}`,
+            Math.round(at),
+          );
+        }
+      }
     }
-  }
+  })();
   db.close();
 }
 

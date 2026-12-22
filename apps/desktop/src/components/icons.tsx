@@ -183,6 +183,14 @@ export const IconPencil = (p: P) => (
   </Icon>
 );
 
+/** A loaded brush, for what the agent is asked to design. */
+export const IconBrush = (p: P) => (
+  <Icon {...p}>
+    <path d="m9.6 10.4 6.15-6.15" />
+    <path d="M9.3 10.7c-2.2-1-4.3.1-4.6 2.4-.15 1.1-.6 1.9-1.45 2.4 2.7 1 6.6.6 7.35-2.2.3-1.1-.2-2.1-1.3-2.6Z" fill="currentColor" fillOpacity=".18" />
+  </Icon>
+);
+
 export const IconTrash = (p: P) => (
   <Icon {...p}>
     <path d="M4.25 6h11.5" />
@@ -330,6 +338,12 @@ export const IconFile = (p: P) => (
   <Icon {...p}>
     <path d="M5.75 3.5h4.9c.45 0 .9.2 1.2.5l2.65 2.65c.3.3.5.75.5 1.2v6.4a2.25 2.25 0 0 1-2.25 2.25h-7a2.25 2.25 0 0 1-2.25-2.25V5.75A2.25 2.25 0 0 1 5.75 3.5Z" />
     <path d="M11 3.75V6.5c0 .55.45 1 1 1h2.75" />
+  </Icon>
+);
+
+export const IconCode = (p: P) => (
+  <Icon {...p}>
+    <path d="M7.25 6.25 3.5 10l3.75 3.75M12.75 6.25 16.5 10l-3.75 3.75" />
   </Icon>
 );
 
@@ -517,5 +531,65 @@ export const IconDice = (p: P) => (
 export const IconPlay = (p: P) => (
   <Icon {...p}>
     <path d="M7 5.35v9.3c0 .8.85 1.25 1.5.85l7.25-4.65a1 1 0 0 0 0-1.7L8.5 4.5C7.85 4.1 7 4.55 7 5.35z" />
+  </Icon>
+);
+
+/** Artifacts: two shapes cut out of paper, one on the other. */
+export const IconArtifact = (p: P) => (
+  <Icon {...p}>
+    <path d="M7.75 12.75H5.5a2 2 0 0 1-2-2V5.5a2 2 0 0 1 2-2h5.25a2 2 0 0 1 2 2v2.25" />
+    <circle cx="12.5" cy="12.5" r="4" />
+  </Icon>
+);
+
+/** A web page: a window with its bar. */
+export const IconPage = (p: P) => (
+  <Icon {...p}>
+    <rect x="3.25" y="4" width="13.5" height="12" rx="2.6" />
+    <path d="M3.5 7.75h13" />
+    <circle cx="5.9" cy="5.9" r="0.8" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** A drawing: a hill under the moon. */
+export const IconDrawing = (p: P) => (
+  <Icon {...p}>
+    <rect x="3.75" y="3.75" width="12.5" height="12.5" rx="2.6" />
+    <path d="m4 13.25 2.6-2.5c.7-.65 1.75-.65 2.4.05l1.4 1.5 1-.9c.7-.65 1.75-.6 2.4.1l2.2 2.25" />
+    <circle cx="12.6" cy="7.4" r="1.15" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** The width there is, from edge to edge. */
+export const IconFit = (p: P) => (
+  <Icon {...p}>
+    <path d="M3.75 4.75v10.5M16.25 4.75v10.5M6.75 10h6.5" />
+    <path d="M8.5 8 6.5 10l2 2M11.5 8l2 2-2 2" />
+  </Icon>
+);
+
+export const IconTablet = (p: P) => (
+  <Icon {...p}>
+    <rect x="4.5" y="3.25" width="11" height="13.5" rx="2.4" />
+    <circle cx="10" cy="14.1" r="0.85" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const IconPhone = (p: P) => (
+  <Icon {...p}>
+    <rect x="6" y="3.25" width="8" height="13.5" rx="2.2" />
+    <circle cx="10" cy="14.1" r="0.85" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const IconExpand = (p: P) => (
+  <Icon {...p}>
+    <path d="M4 7.75V6a2 2 0 0 1 2-2h1.75M12.25 4H14a2 2 0 0 1 2 2v1.75M16 12.25V14a2 2 0 0 1-2 2h-1.75M7.75 16H6a2 2 0 0 1-2-2v-1.75" />
+  </Icon>
+);
+
+export const IconShrink = (p: P) => (
+  <Icon {...p}>
+    <path d="M7.75 4v1.75a2 2 0 0 1-2 2H4M12.25 4v1.75a2 2 0 0 0 2 2H16M16 12.25h-1.75a2 2 0 0 0-2 2V16M7.75 16v-1.75a2 2 0 0 0-2-2H4" />
   </Icon>
 );

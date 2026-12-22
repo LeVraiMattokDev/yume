@@ -14,6 +14,8 @@ import {
   type ServerFrame,
   type Thread,
 } from "@yume/protocol";
+import type { ArtifactService } from "./artifacts.ts";
+import type { Looker } from "./design/look.ts";
 import type { CompareService } from "./compare.ts";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
@@ -26,6 +28,7 @@ import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
+import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
 import { searchMessages } from "./search.ts";
 import type { UsageService } from "./usage.ts";
@@ -46,6 +49,8 @@ export interface ServerDeps {
   settings: SettingsService;
   usage: UsageService;
   bakus: BakuService;
+  artifacts: ArtifactService;
+  looker: Looker;
 }
 
 type Handlers = {
@@ -67,7 +72,7 @@ const AUTH_TIMEOUT_MS = 5000;
 const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -158,23 +163,16 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         ...(p.archived ? { archivedAt: Date.now() } : {}),
         // Switching agent resumes that agent's own session in this thread, or starts a new one.
         ...(providerChanged ? { providerSessionId: sessionFor(existing, p.providerId!) } : {}),
+        // Its settings are not activity: the thread keeps its place among the latest ones.
+        updatedAt: existing.updatedAt,
       });
       bus.publish({ type: "thread.updated", thread });
       return thread;
     },
     "threads.settle": (p) => threads.settle(requireOwnThread(p.threadId).id, p.removeWorktree),
-    "threads.delete": (p) => {
-      const thread = requireOwnThread(p.threadId);
-      return turns.gate.run(thread.projectId, async () => {
-        turns.interrupt(p.threadId);
-        await turns.waitForIdle(p.threadId);
-        turns.clearQueue(p.threadId);
-        terminals.closeThread(p.threadId);
-        await threads.forgetCheckpoints(thread);
-        store.deleteThread(p.threadId);
-        bus.publish({ type: "thread.deleted", threadId: p.threadId, projectId: thread.projectId });
-        return { ok: true };
-      });
+    "threads.delete": async (p) => {
+      await threads.delete(requireOwnThread(p.threadId).id);
+      return { ok: true };
     },
     "threads.messages": (p) => turns.messages(p.threadId),
     "threads.search": (p, s) => {
@@ -193,7 +191,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     },
     "threads.send": (p) => {
       const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
-      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now");
+      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo });
       const { bakuId } = requireThread(p.threadId);
       // Also for a message that waits its turn: the Baku may be waiting for its mouse.
       if (bakuId) bakus.handBack(bakuId);
@@ -293,7 +291,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return next;
     },
     "usage.list": (p) => usage.list(p),
-    "usage.models": (p) => usage.models(p.period),
+    "usage.report": (p) => usage.report(p.period, p.timeZone),
+    "usage.models": (p) => usage.totals(p.period),
     "mcp.list": () => mcp.list(),
     "mcp.add": (p) => mcp.add({ name: p.name, transport: p.transport, enabled: p.enabled }),
     "mcp.update": (p) => mcp.update(p.serverId, { enabled: p.enabled, name: p.name, transport: p.transport }),
@@ -304,6 +303,15 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "mcp.connect": (p) => mcp.connect(p.serverId),
     "mcp.tools": (p) => mcp.tools(p.serverId),
     "mcp.callTool": (p) => mcp.callTool(p.serverId, p.name, p.arguments),
+    "artifacts.list": (p) => artifacts.list(p.threadId),
+    "artifacts.get": (p) => ({ artifact: artifacts.get(p.artifactId), version: artifacts.read(p.artifactId, p.version) }),
+    "artifacts.versions": (p) => artifacts.versions(p.artifactId),
+    "artifacts.rename": (p) => artifacts.rename(p.artifactId, p.title),
+    "artifacts.restore": (p) => artifacts.restore(p.artifactId, p.version),
+    "artifacts.delete": (p) => {
+      artifacts.delete(p.artifactId);
+      return { ok: true };
+    },
     "bakus.list": () => bakus.list(),
     "bakus.create": (p) => bakus.create(p),
     "bakus.update": ({ bakuId, ...patch }) => bakus.update(bakuId, patch),
@@ -377,6 +385,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       res.end(JSON.stringify({ name: "yume-daemon", version: info.version, protocol: PROTOCOL_VERSION }));
       return;
     }
+    if (serveFrame(path, res)) return;
     if (path === "/mcp") {
       // Yume's MCP server: same token as the WebSocket, as a Bearer. No access from third-party web pages.
       const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
@@ -388,7 +397,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         res.writeHead(403).end();
         return;
       }
-      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
+      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, artifacts, looker, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
         console.error("[mcp] /mcp request", err);
         if (!res.headersSent) res.writeHead(500).end();
       });

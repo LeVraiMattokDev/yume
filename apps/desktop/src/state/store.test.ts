@@ -8,7 +8,7 @@ const daemon = vi.hoisted(() => ({
   open: null as null | (() => void),
   emit: null as null | ((e: DaemonEvent) => void),
   approvals: [] as PendingApproval[],
-  usageModels: null as null | (() => Promise<unknown>),
+  usageAnswer: null as null | (() => Promise<unknown>),
   answers: {} as Record<string, Answer>,
 }));
 
@@ -47,7 +47,7 @@ vi.mock("../lib/daemon-client.ts", () => ({
       if (method === "projects.list") return [{ id: "prj_1", name: "Yume", path: "/p", scratch: false, createdAt: 0, updatedAt: 0 }];
       if (method === "settings.get") return null;
       if (method === "approvals.list") return daemon.approvals;
-      if (method === "usage.models" && daemon.usageModels) return daemon.usageModels();
+      if (method === "usage.report" && daemon.usageAnswer) return daemon.usageAnswer();
       return [];
     }
   },
@@ -73,7 +73,7 @@ async function startFresh(saved: Record<string, unknown> = {}) {
 beforeEach(() => {
   daemon.open = null;
   daemon.approvals = [];
-  daemon.usageModels = null;
+  daemon.usageAnswer = null;
   daemon.answers = {};
 });
 
@@ -212,25 +212,25 @@ describe("Requests waiting for an answer", () => {
   });
 });
 
-describe("Usage per model", () => {
-  const report = (period: string, turns = 1) => ({ period, since: null, turns, costUsd: null, models: [], pricesAsOf: "2026-12-19" });
-  /** usage.models answers when the test says so, in any order. */
+describe("Usage report", () => {
+  const report = (period: string, turns = 1) => ({ period, unit: "day", starts: [0], agents: [{ providerId: "codex", turns }], models: [], pricesAsOf: "2026-12-19" });
+  /** usage.report answers when the test says so, in any order. */
   const slowDaemon = () => {
     const answers: ((r: unknown) => void)[] = [];
-    daemon.usageModels = () => new Promise((r) => answers.push(r));
+    daemon.usageAnswer = () => new Promise((r) => answers.push(r));
     return answers;
   };
 
   it("tells a failed report from one still loading, and retries", async () => {
     const { store, connect } = await startFresh();
     await connect();
-    // A daemon older than 0.2.3 does not know the method.
-    daemon.usageModels = () => Promise.reject(new Error("Unknown method: usage.models"));
+    // An older daemon does not know the method.
+    daemon.usageAnswer = () => Promise.reject(new Error("Unknown method: usage.report"));
     await store.loadUsageReport("30d");
-    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Unknown method: usage.models" });
+    expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Unknown method: usage.report" });
 
     let answer!: (r: unknown) => void;
-    daemon.usageModels = () => new Promise((r) => (answer = r));
+    daemon.usageAnswer = () => new Promise((r) => (answer = r));
     const retry = store.loadUsageReport();
     // While retrying: loading again, the old error is gone.
     expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: null });
@@ -242,9 +242,9 @@ describe("Usage per model", () => {
   it("keeps the report of the same period when a refresh fails", async () => {
     const { store, connect } = await startFresh();
     await connect();
-    daemon.usageModels = async () => report("7d");
+    daemon.usageAnswer = async () => report("7d");
     await store.loadUsageReport("7d");
-    daemon.usageModels = () => Promise.reject(new Error("Connection lost"));
+    daemon.usageAnswer = () => Promise.reject(new Error("Connection lost"));
     await store.loadUsageReport("7d");
     expect(store.getState()).toMatchObject({ usageReport: { period: "7d" }, usageReportError: "Connection lost" });
     // Another period: the 7 day report would be wrong there.
@@ -252,17 +252,17 @@ describe("Usage per model", () => {
     expect(store.getState()).toMatchObject({ usageReport: null, usageReportError: "Connection lost" });
   });
 
-  it("never shows the figures of the previous period under the new one", async () => {
+  it("keeps the previous report, with its own period, until the new one answers", async () => {
     const { store, connect } = await startFresh();
     await connect();
-    daemon.usageModels = async () => report("7d");
+    daemon.usageAnswer = async () => report("7d");
     await store.loadUsageReport("7d");
     expect(store.getState().usageReport).toMatchObject({ period: "7d" });
 
     const answers = slowDaemon();
     const month = store.loadUsageReport("30d");
-    // While 30 days load: no 7 day figures under the 30 day tab.
-    expect(store.getState()).toMatchObject({ usagePeriod: "30d", usageReport: null });
+    // The screen fades it: its period is not the selected one.
+    expect(store.getState()).toMatchObject({ usagePeriod: "30d", usageReport: { period: "7d" } });
     // A quick change to all time, which answers first; the late 30 day answer is dropped.
     const all = store.loadUsageReport("all");
     answers[1]!(report("all"));
@@ -282,7 +282,7 @@ describe("Usage per model", () => {
     await second;
     answers[0]!(report("7d", 1));
     await first;
-    expect(store.getState().usageReport).toMatchObject({ period: "7d", turns: 2 });
+    expect(store.getState().usageReport).toMatchObject({ period: "7d", agents: [{ turns: 2 }] });
   });
 });
 
@@ -413,6 +413,23 @@ describe("First send of a new thread", () => {
     expect(store.getState().drafts.thr_new!.text).toBe("Fix the build\n\nThen the tests");
   });
 
+  it("sends what is to be designed once, and gives it back with a refused message", async () => {
+    const { store, create } = await typed();
+    const sends: unknown[] = [];
+    daemon.answers["threads.send"] = ({ design }) => void sends.push(design);
+    store.setComposerDraft(store.NEW_DRAFT, { design: "poster" });
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    await create();
+    await sent;
+    expect(sends).toEqual(["poster"]);
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+
+    daemon.answers["threads.send"] = () => Promise.reject(new Error("Busy"));
+    store.setComposerDraft("thr_new", { text: "Larger", design: "page" });
+    await store.sendDraft("thr_new");
+    expect(store.getState().drafts.thr_new).toMatchObject({ text: "Larger", design: "page" });
+  });
+
   it("keeps a file that comes in while the message leaves", async () => {
     const { store, create } = await typed();
     const file = (name: string) => ({ name, mime: "text/plain", dataBase64: "", size: 0 });
@@ -422,6 +439,15 @@ describe("First send of a new thread", () => {
     await create();
     await sent;
     expect(store.getState().drafts[store.NEW_DRAFT]).toMatchObject({ text: "", files: [{ name: "late.txt" }] });
+  });
+
+  it("keeps what is quoted under the text while the message leaves", async () => {
+    const { store, create } = await typed();
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    store.setComposerDraft(store.NEW_DRAFT, { text: "Fix the build\n\nMomo:\n> 49 €\n\n" });
+    await create();
+    await sent;
+    expect(store.getState().drafts[store.NEW_DRAFT]!.text).toBe("Momo:\n> 49 €\n\n");
   });
 
   it("waits for the agents, then goes to the one of the settings", async () => {
@@ -503,5 +529,78 @@ describe("Bakus", () => {
     await store.setSelection({ providerId: "codex", model: "gpt" });
     await store.setEffort("low");
     expect(store.getState().draft).toMatchObject({ providerId: before.providerId, model: before.model, effort: before.effort });
+  });
+});
+
+describe("Sidebar", () => {
+  const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "prj_1", title: id, status: "idle", archivedAt: null, parentThreadId: null, bakuId: null, updatedAt: 1, ...more }) as Thread;
+
+  /** A daemon that archives and reopens like the real one, which tells it in its answer. */
+  async function withThreads(...threads: Thread[]) {
+    daemon.answers["threads.list"] = () => threads;
+    const settled: unknown[] = [];
+    daemon.answers["threads.settle"] = (p) => {
+      settled.push(p.threadId);
+      return { ...threads.find((t) => t.id === p.threadId)!, archivedAt: 5 };
+    };
+    daemon.answers["threads.update"] = (p) => threads.find((t) => t.id === p.threadId);
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe(threads[0]!.id));
+    const archive = await import("./archive.ts");
+    const archived = () => store.getState().threads.flatMap((t) => (t.archivedAt ? [t.id] : []));
+    return { store, archive, settled, archived };
+  }
+
+  it("opens the latest thread at startup, whatever its project, and keeps that project for the next one", async () => {
+    const { store } = await withThreads(thread("thr_far", { projectId: "prj_2" }), thread("thr_1"));
+    store.startNewThread();
+    expect(store.getState()).toMatchObject({ activeThreadId: null, activeProjectId: "prj_2" });
+  });
+
+  it("archives a thread with the ones it started, and puts it all back", async () => {
+    const { store, archive, settled, archived } = await withThreads(thread("root"), thread("sub", { parentThreadId: "root" }), thread("other"));
+    await archive.archiveThread(store.getState().threads[0]!);
+    expect(settled).toEqual(["sub", "root"]);
+    expect(archived()).toEqual(["root", "sub"]);
+    // Its place is empty: the new thread screen, still in its project.
+    expect(store.getState()).toMatchObject({ activeThreadId: null, activeProjectId: "prj_1", justArchived: { title: "root" } });
+    await archive.undoArchive();
+    expect(archived()).toEqual([]);
+    expect(store.getState()).toMatchObject({ activeThreadId: "root", justArchived: null });
+  });
+
+  it("goes back to the thread that started the archived one, and leaves another screen alone", async () => {
+    const { store, archive } = await withThreads(thread("sub", { parentThreadId: "root" }), thread("root"), thread("other"));
+    await archive.archiveThread(store.getState().threads[0]!);
+    expect(store.getState().activeThreadId).toBe("root");
+    await archive.archiveThread(store.getState().threads.find((t) => t.id === "other")!);
+    await archive.undoArchive();
+    expect(store.getState().activeThreadId).toBe("root");
+  });
+
+  it("stops an agent at work only when asked twice from the keyboard", async () => {
+    const { store, archive, settled } = await withThreads(thread("root", { status: "running" }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      archive.archiveOnScreen();
+      expect(store.getState().notice?.text).toContain("again");
+      archive.archiveOnScreen();
+      expect(settled).toEqual([]);
+      vi.advanceTimersByTime(1000);
+      archive.archiveOnScreen();
+      await vi.waitFor(() => expect(settled).toEqual(["root"]));
+      expect(store.getState().notice).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the project picker with the thread it was opened for", async () => {
+    const { store } = await withThreads(thread("root"));
+    store.openProjectPicker("add");
+    expect(store.getState()).toMatchObject({ activeThreadId: null, projectPicker: "add" });
+    store.selectProject("prj_1");
+    expect(store.getState().projectPicker).toBeNull();
   });
 });

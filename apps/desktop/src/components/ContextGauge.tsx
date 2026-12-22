@@ -87,7 +87,7 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
         aria-label={title}
         title={title}
         className={cx(
-          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-1.5 text-xs tabular-nums transition-colors hover:bg-cloud-line hover:text-ink",
+          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-1.5 text-xs tabular-nums transition-colors group-data-[tight~=ring]/bar:hidden hover:bg-cloud-line hover:text-ink",
           open ? "bg-cloud-line text-ink" : "text-ink-mute",
         )}
       >
@@ -105,7 +105,7 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
           />
         </svg>
         {/* During a turn, Steer, Queue and Stop need the room. */}
-        {thread.status !== "running" && <span className="hidden @2xl/composer:inline">{short}</span>}
+        {thread.status !== "running" && <span className="group-data-[tight~=gauge]/bar:hidden">{short}</span>}
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={312} prefer={prefer} align="end" label={t.context.label}>
         <div className="p-4 pb-3">

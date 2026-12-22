@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { CODEX_POLICY, codexMcpConfig, CodexItemMapper, plainCommand, runCodexAppServerTurn } from "../src/providers/codex-app-server.ts";
+import { FREE_TOOLS } from "../src/mcp/free-tools.ts";
 import { editsStayIn, isAgentFile } from "../src/providers/edits.ts";
 import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
 
@@ -35,8 +36,16 @@ describe("Codex app-server: mapping notifications", () => {
     expect(m.usage).toEqual({ inputTokens: 24, outputTokens: 5 });
   });
 
+  it("names a change that only deletes files", () => {
+    const m = new CodexItemMapper("/home/dev/demo", () => {});
+    const change = (path: string, type: string) => ({ path: `/home/dev/demo/${path}`, kind: { type }, diff: "old\n" });
+    m.notification("item/started", { item: { type: "fileChange", id: "p1", changes: [change("a.ts", "delete"), change("b.ts", "delete")] } });
+    m.notification("item/started", { item: { type: "fileChange", id: "p2", changes: [change("a.ts", "delete"), change("b.ts", "update")] } });
+    expect(["p1", "p2"].map((id) => m.titleOf(id))).toEqual(["Delete · a.ts, b.ts", "Edit · a.ts, b.ts"]);
+  });
+
   it("policies, MCP servers and commands", () => {
-    expect(CODEX_POLICY["approval-required"]).toEqual({ approvalPolicy: "untrusted", sandbox: "read-only" });
+    expect(CODEX_POLICY["approval-required"]).toEqual({ approvalPolicy: "untrusted", sandbox: "workspace-write" });
     expect(CODEX_POLICY["auto-accept-edits"]).toEqual({ approvalPolicy: "untrusted", sandbox: "workspace-write" });
     expect(CODEX_POLICY["full-access"]).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
     expect(plainCommand("/bin/bash -lc 'ls -1'")).toBe("ls -1");
@@ -53,7 +62,7 @@ describe("Codex app-server: mapping notifications", () => {
       }),
     ).toEqual({
       "mcp_servers.personal_notes": { command: "node", args: ["s.js"] },
-      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700 },
+      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700, tools: Object.fromEntries(FREE_TOOLS.map((name) => [name, { approval_mode: "approve" }])) },
     });
   });
 });
@@ -98,10 +107,10 @@ describe("Codex app-server: full turn with a fake server", () => {
 
   it("asks consent for the command and the edit, injects MCP, model and images", async () => {
     const { events, approvals, text } = await turn({ mode: "approval-required", decision: "allow" });
-    expect(approvals.map((a) => a.toolName)).toEqual(["shell", "file_change"]);
+    expect(approvals.map((a) => [a.toolName, a.toolId])).toEqual([["shell", "exec-1"], ["file_change", "patch-1"]]);
     expect(approvals[0]?.title).toBe("Run · ls -1");
     expect(approvals[1]?.title).toBe("Edit · notes.md");
-    expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=read-only model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false effort=-");
+    expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=workspace-write model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false effort=-");
     expect(events.find((e) => e.type === "session")).toMatchObject({ sessionId: "thr-new" });
     expect(events.find((e) => e.type === "usage")).toMatchObject({ usage: { inputTokens: 270, outputTokens: 12 } });
     expect(events.find((e) => e.type === "tool.end" && e.toolId === "codex-plan")).toMatchObject({ output: "› List\n· Write" });

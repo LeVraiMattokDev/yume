@@ -1,3 +1,4 @@
+import type { Artifact } from "./artifacts.ts";
 import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import type { Comparison } from "./compare.ts";
 import type { Id, Message, MessagePart, PendingApproval, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
@@ -44,6 +45,9 @@ export type GlobalEvent =
   | { type: "compare.deleted"; comparisonId: Id; leftThreadId: Id }
   /** Model lists or labels changed (a CLI reported a new version): reload `providers.list`. */
   | { type: "providers.changed" }
+  /** Made, renamed, or given a new version. */
+  | { type: "artifact.updated"; artifact: Artifact }
+  | { type: "artifact.deleted"; artifactId: Id; threadId: Id }
   | { type: "baku.updated"; baku: Baku }
   | { type: "baku.deleted"; bakuId: Id }
   | { type: "baku.state"; state: BakuState }
@@ -86,7 +90,7 @@ export function applyMessageEvent(messages: Message[], event: ThreadEvent): Mess
         return { ...m, parts, updatedAt: Date.now() };
       });
     case "message.completed":
-      return messages.map((m) => (m.id === event.messageId ? { ...m, state: event.state } : m));
+      return messages.map((m) => (m.id === event.messageId ? { ...m, state: event.state, updatedAt: Date.now() } : m));
     case "messages.removed": {
       const i = messages.findIndex((m) => m.id === event.fromMessageId);
       return i < 0 ? messages : messages.slice(0, i);

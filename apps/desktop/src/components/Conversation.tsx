@@ -7,10 +7,12 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
 import { attempt, getState, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
+import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import type { MenuEntry } from "./ContextMenu.tsx";
@@ -44,21 +46,9 @@ export function conversationMenu(thread: Thread, agent: string, t: Messages): Me
       label: t.thread.exportMarkdown,
       icon: <IconDownload width={16} height={16} />,
       disabled: !messages.length,
-      onSelect: () => download(exportFileName(thread.title), markdown()),
+      onSelect: () => download(exportFileName(thread.title), markdown(), "text/markdown"),
     },
   ];
-}
-
-/** Saves a text file through the browser's download. */
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** The messages of a thread and the composer under them. */
@@ -141,7 +131,7 @@ export function Conversation({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
-          <div ref={content} className="mx-auto max-w-[760px] space-y-7 px-7 pt-8 pb-[max(2.5rem,var(--approval-cards,0px))]">
+          <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))]">
             {loadError && !loaded ? (
               <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
                 <IconAlert className="shrink-0 text-ember-ink" />
@@ -182,6 +172,7 @@ export function Conversation({
           <>
             {compacting && <CompactionStrip provider={label.provider} />}
             <QueueStrip threadId={thread.id} />
+            <Perch />
             <Composer
               selection={selection}
               mode={thread.mode}
@@ -339,6 +330,10 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
       if (current) highlights.set(HIGHLIGHT_CURRENT, new Highlight(current));
       else highlights.delete(HIGHLIGHT_CURRENT);
     }
+    // The words of an interface are out of reach in its frame: the whole block is outlined.
+    const block = current?.startContainer.parentElement?.closest(".yume-ui-words")?.parentElement;
+    block?.toggleAttribute("data-found", true);
+    return () => void block?.toggleAttribute("data-found", false);
   }, [ranges, current]);
   useEffect(
     () => () => {
@@ -456,12 +451,14 @@ function MessageList({ messages, thread, providerLabel, editable }: {
     return null;
   }
 
+  const lastReply = messages.findLast((m) => m.role === "assistant");
   return (removed.length ? messages.concat(removed) : messages).map((m, i) => (
     <MessageView
       key={m.id}
       message={m}
       entering={!history.has(m.id)}
       removed={i >= messages.length}
+      latest={m === lastReply}
       providerLabel={providerLabel}
       cwd={thread.cwd}
       rewindAfter={m.role === "user" && editable && i < messages.length ? following[i] : undefined}

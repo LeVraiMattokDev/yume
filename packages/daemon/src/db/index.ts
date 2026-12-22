@@ -153,6 +153,29 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX baku_routines_idx ON baku_routines(baku_id, created_at);
   `,
+  // v8: artifacts, with every version kept. They go with their thread.
+  `
+  CREATE TABLE artifacts (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    language TEXT,
+    template TEXT,
+    version INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX artifacts_thread_idx ON artifacts(thread_id, updated_at);
+  CREATE TABLE artifact_versions (
+    artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    note TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (artifact_id, version)
+  );
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

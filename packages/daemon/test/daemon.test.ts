@@ -6,8 +6,10 @@ import { basename, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
-import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
+import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { ArtifactService } from "../src/artifacts.ts";
+import { Looker } from "../src/design/look.ts";
 import { BakuService } from "../src/baku/service.ts";
 import { BakuStore } from "../src/baku/store.ts";
 import { CompareService } from "../src/compare.ts";
@@ -71,6 +73,7 @@ beforeAll(async () => {
   const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, "test");
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: dir, remote: false });
+  const artifacts = new ArtifactService({ db, turns, bus });
   const info = {
     name: "yume-daemon" as const,
     version: "test",
@@ -83,7 +86,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus });
+  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker: new Looker() });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;
@@ -400,6 +403,9 @@ describe("daemon WebSocket", () => {
     const settled = await c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: true });
     expect(settled.archivedAt).toBeTypeOf("number");
     expect(existsSync(thread.worktree.path)).toBe(false);
+    // What was not committed is on the branch.
+    const saved = execFileSync("git", ["show", "--name-only", "--format=", thread.worktree.branch], { cwd: repo, encoding: "utf8" });
+    expect(saved.trim().split("\n")).toEqual(["a.txt", "new.md"]);
     const visible = await c.call<{ id: string }[]>("threads.list", { projectId: project.id });
     expect(visible.find((t) => t.id === thread.id)).toBeUndefined();
     const all = await c.call<{ id: string }[]>("threads.list", { projectId: project.id, includeArchived: true });
@@ -409,6 +415,18 @@ describe("daemon WebSocket", () => {
     const reopened = await c.call<{ archivedAt: number | null; cwd: string }>("threads.update", { threadId: thread.id, archived: false });
     expect(reopened).toMatchObject({ archivedAt: null, cwd: thread.worktree.path });
     expect((await c.call<{ branch: string }>("git.status", { threadId: thread.id })).branch).toBe(thread.worktree.branch);
+    c.ws.close();
+  });
+
+  it("keeps the date of a thread's last activity when it is renamed, archived or reopened", async () => {
+    const c = connect();
+    await c.ready;
+    const thread = await c.call<{ id: string; updatedAt: number }>("threads.create", { providerId: "mock" });
+    await new Promise((r) => setTimeout(r, 20));
+    const { id: threadId, updatedAt } = thread;
+    expect(await c.call("threads.update", { threadId, title: "Renamed" })).toMatchObject({ title: "Renamed", updatedAt });
+    expect(await c.call("threads.settle", { threadId, removeWorktree: false })).toMatchObject({ archivedAt: expect.any(Number), updatedAt });
+    expect(await c.call("threads.update", { threadId, archived: false })).toMatchObject({ archivedAt: null, updatedAt });
     c.ws.close();
   });
 
@@ -868,7 +886,7 @@ describe("a failed turn", () => {
     c.ws.close();
   }, 20_000);
 
-  it("drops the messages sent while their thread is being settled", async () => {
+  it("keeps the messages that wait when their thread is settled, and gives them back with it", async () => {
     registry.register(slowStop);
     const c = connect();
     await c.ready;
@@ -876,29 +894,44 @@ describe("a failed turn", () => {
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
     await c.call("threads.send", { threadId: thread.id, text: "First" });
     const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
-    await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer" });
+    await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer", attachments: [{ name: "plan.txt", mime: "text/plain", dataBase64: "UGxhbg==" }] });
+    await c.call("threads.send", { threadId: thread.id, text: "Then test", delivery: "queue" });
     expect((await settling).archivedAt).toBeTruthy();
-    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
-    const messages = await c.call<{ role: string; parts: { text?: string }[] }[]>("threads.messages", { threadId: thread.id });
-    expect(messages.filter((m) => m.role === "user").map((m) => m.parts[0]?.text)).toEqual(["First"]);
+    const asked = async () =>
+      (await c.call<Message[]>("threads.messages", { threadId: thread.id })).flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.kind === "text" ? p.text : [])) : []));
+    const queue = await c.call<QueuedMessage[]>("threads.queue", { threadId: thread.id });
+    expect(queue).toMatchObject([{ text: "Wait", attachments: [{ name: "plan.txt" }] }, { text: "Then test" }]);
+    expect(await asked()).toEqual(["First"]);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId: queue[1]!.id })).rejects.toThrow(/settled/);
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual(queue);
+
+    await c.call("threads.update", { threadId: thread.id, archived: false });
+    await c.call("threads.promote", { threadId: thread.id, queueId: queue[0]!.id });
+    expect(await asked()).toEqual(["First", "Wait"]);
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([queue[1]]);
     c.ws.close();
   }, 20_000);
 
-  it("keeps a queued message that cannot go out", async () => {
+  it("keeps a queued message that cannot go out, and starts the turn it announced", async () => {
     const c = connect();
     await c.ready;
     const folder = mkdtempSync(join(dir, "gone-"));
     const project = await c.call<{ id: string }>("projects.create", { name: "Gone", path: folder });
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "full-access" });
     await c.call("threads.send", { threadId: thread.id, text: "First" });
-    const { queueId } = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Second", delivery: "queue" });
+    const { queueId, turnId } = await c.call<{ queueId: string; turnId: string }>("threads.send", { threadId: thread.id, text: "Second", delivery: "queue" });
+    const third = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Third", delivery: "queue" });
     await c.call("threads.subscribe", { threadId: thread.id });
     rmSync(folder, { recursive: true });
     await waitFor(() => c.events.some((e) => e.type === "turn.completed"), 10_000);
-    await expect(c.call("threads.promote", { threadId: thread.id, queueId })).rejects.toThrow(/Working folder not found/);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId: third.queueId })).rejects.toThrow(/Working folder not found/);
+    expect((await c.call<{ id: string }[]>("threads.queue", { threadId: thread.id })).map((m) => m.id)).toEqual([queueId, third.queueId]);
+    await c.call("threads.dequeue", { threadId: thread.id, queueId: third.queueId });
     mkdirSync(folder);
     await c.call("threads.promote", { threadId: thread.id, queueId });
     expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    const second = (await c.call<Message[]>("threads.messages", { threadId: thread.id })).findLast((m) => m.role === "user");
+    expect(second).toMatchObject({ turnId, parts: [{ kind: "text", text: "Second" }] });
     c.ws.close();
   }, 20_000);
 });

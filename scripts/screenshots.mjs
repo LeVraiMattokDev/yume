@@ -21,13 +21,15 @@ mkdirSync(out, { recursive: true });
 const sitePort = Number(process.env.YUME_DEMO_SITE_PORT ?? 5173);
 const site = await serveDemoSite(sitePort);
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
+// The density is also set for the whole browser: sandboxed frames run in processes that ignore the one of the page.
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox", "--force-device-scale-factor=2"] });
 
 /** `seen`: last version this browser ran; older than the app shows the "What's new" popup. */
 async function open(theme = "day", seen = "999.0.0") {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
   await context.addInitScript(
     ([t, v]) => {
+      if (window !== top) return;
       localStorage.setItem("yume.theme", JSON.stringify(t));
       localStorage.setItem("yume.panels", JSON.stringify({ tools: false, terminal: false }));
       if (!localStorage.getItem("yume.seenVersion")) localStorage.setItem("yume.seenVersion", v);
@@ -36,7 +38,7 @@ async function open(theme = "day", seen = "999.0.0") {
   );
   const page = await context.newPage();
   await page.goto(url);
-  await page.getByRole("navigation", { name: "Projects and threads" }).waitFor();
+  await page.getByRole("navigation", { name: "Threads" }).waitFor();
   await skyPainted(page);
   // From home, where the request of the thread it opened on shows in the corner as well.
   await page.keyboard.press("Control+n");
@@ -122,9 +124,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 {
   const page = await open();
   await thread(page, "WebSocket reconnect");
-  await page.locator("main button[aria-haspopup=dialog]").first().click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
-  await page.getByRole("option", { name: /Opus/ }).waitFor();
+  await page.getByRole("option", { name: /Opus/ }).first().waitFor();
   await shot(page, "05-agent-picker");
   await page.context().close();
 }
@@ -144,11 +146,11 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await thread(page, "Design system night mode");
   await page.getByRole("textbox", { name: "Message" }).fill("What if the daemon restarts mid-turn?");
   await page.keyboard.press("Enter");
-  await page.waitForSelector(".yume-caret-last", { timeout: 15_000, polling: "raf" });
+  await page.waitForSelector(".yume-caret", { timeout: 15_000, polling: "raf" });
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${out}/07-streaming.png`, animations: "disabled" });
   console.log(`${out}/07-streaming.png`);
-  await page.locator(".yume-caret-last").waitFor({ state: "detached", timeout: 30_000 });
+  await page.locator(".yume-caret").waitFor({ state: "detached", timeout: 30_000 });
   await page.context().close();
 }
 
@@ -260,9 +262,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
-  await page.getByRole("option", { name: /Opus/ }).waitFor();
+  await page.getByRole("option", { name: /Opus/ }).first().waitFor();
   await shot(page, "20-models");
   await page.context().close();
 }
@@ -274,9 +276,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.getByText("What are we building?").waitFor();
   await page.getByRole("button", { name: "Usage", exact: true }).click();
   const usage = page.getByRole("dialog", { name: "Usage" });
-  await usage.getByRole("table", { name: "Models" }).waitFor();
+  await usage.getByRole("slider", { name: "Cost per day" }).waitFor();
 
-  // 27. Tokens per model with the estimated API cost (the Models tab opens first)
+  // 27. What each agent cost over a month (the Cost view opens first)
   await shot(page, "27-usage-models", { settle: 800 });
 
   await usage.getByRole("radio", { name: "Limits" }).click();
@@ -352,7 +354,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByText("Manage agents").click();
   await page.getByRole("dialog", { name: "Settings" }).waitFor();
   await shot(page, "24-manage-agents", { settle: 700 });
@@ -375,9 +377,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
-  await page.getByRole("option", { name: /Opus/ }).click();
+  await page.getByRole("option", { name: /Opus/ }).first().click();
   await page.getByRole("textbox", { name: "Message" }).fill("Find why the reconnect test is flaky");
   const effort = page.locator("main button[title^='Reasoning effort']");
   await effort.click();
@@ -391,10 +393,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 // Bakus at work on the demo shop
 {
   const page = await open();
-  const pill = page.getByRole("button", { name: /^Bakus/ });
+  const strip = page.locator("aside").getByRole("region", { name: "Bakus" });
   const ask = async (name, text) => {
-    await pill.click();
-    await page.getByRole("button", { name: new RegExp(`^${name}, `) }).last().click();
+    await strip.getByRole("button", { name: new RegExp(`^${name}, `) }).click();
     await page.getByRole("textbox", { name: "Message" }).fill(text);
     await page.keyboard.press("Enter");
   };
@@ -416,16 +417,53 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await shot(page, "33-baku-room", { settle: 1200 });
 
   // 32. All of them at a glance
-  await pill.click();
+  await strip.getByRole("button", { name: "Bakus", exact: true }).click();
   await page.getByRole("heading", { name: "Bakus" }).waitFor();
   await shot(page, "32-bakus", { settle: 1500 });
+  await page.context().close();
+}
+
+// Made by agents: an interface in the chat, a designed artifact
+{
+  const page = await open();
+  await thread(page, "What the house would cost");
+  await page.locator("main iframe").evaluate((frame) => frame.scrollIntoView({ block: "center" }));
+  await fold(page);
+  await shot(page, "38-chat-ui", { settle: 1500 });
+
+  await page.keyboard.press("Control+n");
+  await page.getByText("What are we building?").waitFor();
+  await page.getByRole("button", { name: "Ask for a design" }).click();
+  await page.getByRole("listbox", { name: "Ask for a design" }).waitFor();
+  await shot(page, "39-design");
+  await page.keyboard.press("Escape");
+
+  await thread(page, "Lantern night poster");
+  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "Reload" }).waitFor();
+  await fold(page);
+  // Its fonts come from the network.
+  await shot(page, "40-artifact", { settle: 4000 });
+  await page.context().close();
+}
+
+// The archive open at the bottom of the sidebar, and a Baku asked from a thread
+{
+  const page = await open();
+  await page.getByRole("button", { name: /^Archived/ }).click();
+  await page.getByText("First sky painting").waitFor();
+  await page.keyboard.press("Control+n");
+  await page.getByRole("textbox", { name: "Message" }).fill("@Momo find me a paper lantern for the hall");
+  await fold(page);
+  await shot(page, "41-archive", { settle: 900 });
   await page.context().close();
 }
 
 // Compare: the same task given to several agents
 {
   const page = await open();
-  await page.getByRole("navigation").getByRole("button", { name: "New thread in yume" }).click();
+  await page.getByRole("button", { name: /^Project: / }).click();
+  await page.getByRole("option", { name: "yume", exact: true }).click();
   await page.getByRole("radio", { name: "Compare" }).click();
   await page.getByRole("button", { name: "Add an agent" }).click();
   await page.getByRole("textbox", { name: "Message" }).fill("Show durations the way people say them: 3 min 20 s");

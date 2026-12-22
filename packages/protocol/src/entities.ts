@@ -1,3 +1,5 @@
+import type { ArtifactKind, DesignKind } from "./artifacts.ts";
+
 /**
  * Entities persisted by the daemon and exposed to the UI.
  * Dates are timestamps in milliseconds (epoch).
@@ -38,6 +40,10 @@ export interface ThreadWorktree {
   branch: string;
   /** Base ref (branch or commit) at creation time. */
   baseRef: string;
+  /** Commit its branch was on when the worktree was removed. */
+  head?: string;
+  /** Folders moved out of its way when it came back: files in use had kept them there. */
+  aside?: string[];
 }
 
 export interface Thread {
@@ -117,6 +123,10 @@ export type MessagePart =
   | { kind: "text"; text: string }
   /** A message to a Baku that the user did not type: one of its routines, or another Baku. */
   | { kind: "origin"; by: "routine" | "baku"; name: string }
+  /** The user asked for a design with this message. */
+  | { kind: "design"; of: DesignKind }
+  /** The user sent this message with an interface drawn in a reply. `to` names it: "<message>:<part>:<place in its text>". */
+  | { kind: "answer"; to: string }
   | { kind: "reasoning"; text: string }
   | {
       kind: "tool";
@@ -159,10 +169,14 @@ export type MessagePart =
       beforeTokens?: number;
       afterTokens?: number;
     }
+  /** An artifact the agent made or changed at this point of its reply, as it was then. */
+  | { kind: "artifact"; artifactId: Id; version: number; title: string; artifactKind: ArtifactKind }
   | {
       kind: "approval";
       requestId: string;
       toolName: string;
+      /** The call it is about, when the agent tells. */
+      toolId?: string;
       title: string;
       input?: unknown;
       status: "pending" | "allowed" | "denied" | "expired";
@@ -172,8 +186,13 @@ export type MessagePart =
 export interface QueuedMessage {
   id: Id;
   threadId: Id;
+  /** The turn it will start. */
+  turnId: Id;
   text: string;
   attachments: { name: string; mime: string; size: number }[];
+  design?: DesignKind;
+  /** The interface it was sent with, as in the `answer` part. */
+  answerTo?: string;
   createdAt: number;
 }
 
@@ -452,7 +471,24 @@ export interface PageProbe {
   reason?: string;
 }
 
-export type UsagePeriod = "7d" | "30d" | "all";
+export type UsagePeriod = "24h" | "7d" | "30d" | "90d" | "all";
+
+/** List price in USD per million tokens. */
+export interface TokenPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** What one model spent in one slice of the period. */
+export interface UsagePoint {
+  /** Index in `UsageReport.starts`. */
+  slice: number;
+  /** Input, output, cache reads and cache writes. */
+  tokens: number;
+  costUsd: number | null;
+}
 
 /** Tokens one model spent through Yume over a period, with what they would cost on the public API. */
 export interface ModelUsage {
@@ -471,17 +507,35 @@ export interface ModelUsage {
   source: "agent" | "prices" | "both" | null;
   /** False when some turns of this model could not be priced. */
   complete: boolean;
+  /** Today's list price; null when none is known. */
+  price: TokenPrice | null;
+  /** What the cache saved at list prices, its writes deducted; null when the price is unknown. */
+  savedUsd: number | null;
+  /** Slices with usage only, oldest first. */
+  points: UsagePoint[];
 }
 
 export interface UsageReport {
+  period: UsagePeriod;
+  /** Length of a slice. "all" goes from days to weeks, then months, as the history grows. */
+  unit: "hour" | "day" | "week" | "month";
+  /** Start of every slice (ms epoch) in the reader's time zone, oldest first, empty slices included. */
+  starts: number[];
+  /** Turns per agent: one turn can use several models, so the models do not add up to it. */
+  agents: { providerId: ProviderId; turns: number }[];
+  /** Most expensive first. */
+  models: ModelUsage[];
+  /** Date of the price list used for estimates ("2026-12-19"). */
+  pricesAsOf: string;
+}
+
+/** What apps up to 0.5.0 show: the totals of a period, which is not cut in slices. */
+export interface UsageTotals extends Pick<UsageReport, "models" | "pricesAsOf"> {
   period: UsagePeriod;
   /** Start of the period (ms epoch); null for all time. */
   since: number | null;
   turns: number;
   costUsd: number | null;
-  models: ModelUsage[];
-  /** Date of the price list used for estimates ("2026-12-19"). */
-  pricesAsOf: string;
 }
 
 export interface ProviderUsage {
@@ -546,6 +600,8 @@ export interface DaemonInfo {
   port: number;
   /** Public URL of the MCP server behind a tunnel or reverse proxy (`--public-url`), otherwise null. */
   publicMcpUrl: string | null;
+  /** Serves the frame that runs what agents write (`/frame/...`). Absent on older daemons. */
+  frame?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

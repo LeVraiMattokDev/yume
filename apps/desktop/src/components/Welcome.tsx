@@ -1,16 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { cx } from "@yume/ui";
+import type { Project } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
 import { sendToLineup, setLineup, startLineup } from "../state/compare.ts";
-import { NO_PROJECT, attempt, checkProjectGit, isNoProject, isOldDaemon, selectProject, setMode, setWorkspace, useApp, type Draft } from "../state/store.ts";
+import {
+  NO_PROJECT,
+  attempt,
+  checkProjectGit,
+  closeProjectPicker,
+  isNoProject,
+  isOldDaemon,
+  openProjectPicker,
+  removeProject,
+  renameProject,
+  selectProject,
+  setMode,
+  setWorkspace,
+  useApp,
+  type Draft,
+} from "../state/store.ts";
+import { Perch } from "./baku/Perch.tsx";
 import { CompareSetup } from "./CompareSetup.tsx";
 import { Composer } from "./Composer.tsx";
-import { IconBranch, IconCheck, IconChevron, IconCompare, IconFolder, IconHome, IconPlus } from "./icons.tsx";
+import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
+import { IconBranch, IconCheck, IconChevron, IconCompare, IconFolder, IconFolderMinus, IconHome, IconMore, IconPencil, IconPlus } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
-import { Popover } from "./Popover.tsx";
+import { listEntry, Popover } from "./Popover.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { RenameInput, useRename } from "./SidebarRow.tsx";
 
 /**
  * New thread home: lots of sky, where the thread runs (the project, then its folder,
@@ -34,30 +53,36 @@ export function Welcome() {
   }, [isRepo, draft.workspace]);
 
   return (
-    <section className="flex h-full flex-col items-center justify-center px-6 pb-[8vh]">
-      <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-        <TargetPicker />
+    <section className="flex h-full flex-col items-center px-6">
+      {/* What comes and goes up there never moves the composer. */}
+      <div className="flex w-full flex-[47] flex-col items-center justify-end">
+        <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <TargetPicker />
+          {!noProject && (
+            <WorkspaceToggle
+              value={lineup ? "compare" : draft.workspace}
+              onChange={(place) => {
+                if (place === "compare") return startLineup();
+                setLineup(null);
+                setWorkspace(place);
+              }}
+              gitless={isRepo === false}
+            />
+          )}
+        </div>
         {!noProject && (
-          <WorkspaceToggle
-            value={lineup ? "compare" : draft.workspace}
-            onChange={(place) => {
-              if (place === "compare") return startLineup();
-              setLineup(null);
-              setWorkspace(place);
-            }}
-            gitless={isRepo === false}
-          />
+          <p className="mt-2 text-center text-sm text-white/80">
+            {lineup ? t.compare.hint : draft.workspace === "worktree" ? t.composer.worktreeHint : t.composer.localHint}
+            {isRepo === false && <span className="text-white/70">. {t.common.worktree}, {t.compare.name}: {t.composer.needsGit}</span>}
+          </p>
         )}
+        {lineup && <CompareSetup lineup={lineup} />}
+        <div className={cx("w-full max-w-[680px]", lineup ? "mt-3" : "mt-6")}>
+          <Perch resting />
+        </div>
       </div>
-      {!noProject && (
-        <p className="mt-2 text-center text-sm text-white/80">
-          {lineup ? t.compare.hint : draft.workspace === "worktree" ? t.composer.worktreeHint : t.composer.localHint}
-          {isRepo === false && <span className="text-white/70">. {t.common.worktree}, {t.compare.name}: {t.composer.needsGit}</span>}
-        </p>
-      )}
-      {lineup && <CompareSetup lineup={lineup} />}
-      <div className={cx("w-full max-w-[680px]", lineup ? "mt-3" : "mt-6")}>
+      <div className="w-full max-w-[680px] flex-[53]">
         <Composer
           selection={draft}
           mode={draft.mode}
@@ -102,7 +127,7 @@ function WorkspaceToggle({ value, onChange, gitless }: { value: Place; onChange:
   );
 }
 
-/** Where the new thread runs: no project (the default folder) or one of the projects. */
+/** Where the new thread runs: no project (the default folder) or one of the projects, which are renamed and removed here too. */
 function TargetPicker() {
   const t = useT();
   const projects = useApp((s) => s.projects);
@@ -110,49 +135,40 @@ function TargetPicker() {
   const noProject = useApp((s) => isNoProject(s));
   const scratchDir = useApp((s) => s.projects.find((p) => p.scratch)?.path ?? s.settings?.scratchDir ?? null);
   const homeDir = useApp((s) => s.daemon?.homeDir);
-  const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const picker = useApp((s) => s.projectPicker);
+  const open = picker !== null;
+  const adding = picker === "add";
   const anchor = useRef<HTMLButtonElement>(null);
   const addRow = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const real = projects.filter((p) => !p.scratch);
   const current = noProject ? null : real.find((p) => p.id === activeProjectId);
-
-  const choose = (id: string) => {
-    selectProject(id);
-    setOpen(false);
-  };
 
   return (
     <>
       <button
         ref={anchor}
         type="button"
-        onClick={() => {
-          setAdding(false);
-          setOpen((v) => !v);
-        }}
+        onClick={() => (open ? closeProjectPicker() : openProjectPicker("list"))}
         aria-haspopup="dialog"
         aria-expanded={open && !adding}
         aria-label={t.welcome.targetOf(current?.name ?? t.welcome.noProject)}
         title={current?.path ?? scratchDir ?? undefined}
         className={cx(
-          "yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-cloud/95 pr-3 pl-3.5 text-sm whitespace-nowrap shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink",
+          "yume-press flex h-[34px] max-w-[min(20rem,100%)] items-center gap-1.5 rounded-full bg-cloud/95 pr-3 pl-3.5 text-sm whitespace-nowrap shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink",
           open ? "bg-cloud text-ink" : "text-ink-soft",
         )}
       >
         <span className="text-ink-mute">{t.welcome.in}</span>
-        {current ? <IconFolder width={15} height={15} /> : <IconHome width={15} height={15} />}
-        {current?.name ?? t.welcome.noProject}
-        <IconChevron width={15} height={15} className={cx("transition-transform", open && "rotate-180")} />
+        {current ? <IconFolder width={15} height={15} className="shrink-0" /> : <IconHome width={15} height={15} className="shrink-0" />}
+        <span className="truncate">{current?.name ?? t.welcome.noProject}</span>
+        <IconChevron width={15} height={15} className={cx("shrink-0 transition-transform", open && "rotate-180")} />
       </button>
 
       {real.length === 0 && (
         <button
           type="button"
-          onClick={() => {
-            setAdding(true);
-            setOpen(true);
-          }}
+          onClick={() => openProjectPicker("add")}
           aria-haspopup="dialog"
           aria-expanded={open && adding}
           className="yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-sky pr-3.5 pl-3 text-sm font-medium whitespace-nowrap text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
@@ -162,40 +178,92 @@ function TargetPicker() {
         </button>
       )}
 
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={300} prefer="down" align="start" label={t.welcome.target}>
-        <div className="yume-scroll min-h-0 overflow-y-auto p-1.5 text-sm" role="listbox" aria-label={t.welcome.target}>
+      <Popover anchor={anchor} open={open} onClose={closeProjectPicker} width={300} prefer="down" align="start" label={t.welcome.target}>
+        <div ref={list} className="yume-scroll min-h-0 overflow-y-auto p-1.5 text-sm" role="listbox" aria-label={t.welcome.target}>
           <Choice
             icon={<IconHome width={16} height={16} />}
             label={t.welcome.noProject}
             hint={scratchDir ? displayPath(scratchDir, homeDir) : "~"}
             title={scratchDir ?? undefined}
             checked={noProject}
-            onClick={() => choose(NO_PROJECT)}
+            onClick={() => selectProject(NO_PROJECT)}
           />
           {real.length > 0 && <div className="my-1 border-t border-cloud-line" />}
           {real.map((p) => (
-            <Choice key={p.id} icon={<IconFolder width={16} height={16} />} label={p.name} title={p.path} checked={p.id === current?.id} onClick={() => choose(p.id)} />
+            <ProjectChoice
+              key={p.id}
+              project={p}
+              checked={p.id === current?.id}
+              onChoose={() => selectProject(p.id)}
+              // The focus went away with its row: arrows and Tab start from it.
+              onRemoved={() => listEntry(list.current)?.focus()}
+            />
           ))}
           <div className="my-1 border-t border-cloud-line" />
           {adding ? (
             <div className="p-1.5">
               <ProjectForm
-                onDone={() => {
-                  setAdding(false);
-                  setOpen(false);
-                }}
+                onDone={closeProjectPicker}
                 onCancel={() => {
-                  setAdding(false);
+                  openProjectPicker("list");
                   requestAnimationFrame(() => addRow.current?.focus());
                 }}
               />
             </div>
           ) : (
-            <Choice ref={addRow} icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => setAdding(true)} />
+            <Choice ref={addRow} icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => openProjectPicker("add")} />
           )}
         </div>
       </Popover>
     </>
+  );
+}
+
+/** A project of the list. Right click, F2 or "more": what can be done to the project itself. */
+function ProjectChoice({ project, checked, onChoose, onRemoved }: { project: Project; checked: boolean; onChoose: () => void; onRemoved: () => void }) {
+  const t = useT();
+  const rename = useRename((name) => attempt(renameProject(project.id, name)), project.name);
+  const entries = (): MenuEntry[] => [
+    { id: "rename", label: t.common.rename, icon: <IconPencil width={16} height={16} />, onSelect: rename.start },
+    { id: "sep", separator: true },
+    {
+      id: "remove",
+      label: t.sidebar.removeProject,
+      icon: <IconFolderMinus width={16} height={16} />,
+      danger: true,
+      ask: { title: t.sidebar.removeProjectTitle(project.name), note: t.sidebar.removeProjectNote, action: t.sidebar.remove },
+      onSelect: () => attempt(removeProject(project.id).then(onRemoved)),
+    },
+  ];
+  if (rename.editing) return <RenameInput value={project.name} label={t.project.projectName} maxLength={120} onDone={rename.onDone} />;
+  return (
+    <div
+      role="presentation"
+      className="group relative"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openContextMenu(menuPoint(e), t.sidebar.projectActions, entries(), e.currentTarget.querySelector("button"));
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "F2") return;
+        e.preventDefault();
+        rename.start();
+      }}
+    >
+      <Choice ref={rename.button} icon={<IconFolder width={16} height={16} />} label={project.name} title={project.path} checked={checked} onClick={onChoose} className="pr-10" />
+      <button
+        type="button"
+        // The keyboard has the menu key and F2: one stop per project is enough.
+        tabIndex={-1}
+        aria-label={t.sidebar.actionsFor(project.name)}
+        title={t.sidebar.projectActions}
+        aria-haspopup="menu"
+        onClick={(e) => openMenuFrom(e.currentTarget, t.sidebar.projectActions, entries())}
+        className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-icon text-ink-mute opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 hover:bg-cloud-shade hover:text-ink data-[menu-open]:bg-cloud-shade data-[menu-open]:opacity-100"
+      >
+        <IconMore width={16} height={16} />
+      </button>
+    </div>
   );
 }
 
@@ -207,6 +275,7 @@ function Choice({
   title,
   checked,
   onClick,
+  className,
 }: {
   ref?: React.Ref<HTMLButtonElement>;
   icon: React.ReactNode;
@@ -215,6 +284,7 @@ function Choice({
   title?: string;
   checked: boolean;
   onClick: () => void;
+  className?: string;
 }) {
   return (
     <button
@@ -224,7 +294,7 @@ function Choice({
       aria-selected={checked}
       onClick={onClick}
       title={title}
-      className="flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-2 text-left text-ink hover:bg-cloud-line focus-visible:bg-cloud-line"
+      className={cx("flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-2 text-left text-ink hover:bg-cloud-line focus-visible:bg-cloud-line", className)}
     >
       <span className="shrink-0 text-ink-mute">{icon}</span>
       <span className="min-w-0 flex-1 truncate font-medium">{label}</span>

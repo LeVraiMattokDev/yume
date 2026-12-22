@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
+import { PERIODS } from "../lib/usage.ts";
 import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import type { Contender } from "../lib/compare.ts";
@@ -12,6 +13,7 @@ import {
   type Comparison,
   type DaemonEvent,
   type DaemonInfo,
+  type DesignKind,
   type ExecutionMode,
   type GitStatus,
   type McpServerInfo,
@@ -65,6 +67,8 @@ export interface OutgoingAttachment {
 export interface ComposerDraft {
   text: string;
   files: OutgoingAttachment[];
+  /** What the message asks to be designed. */
+  design?: DesignKind;
 }
 
 /** Draft key of the next thread (the home screen), apart from every thread's own. */
@@ -73,7 +77,7 @@ export const NEW_DRAFT = "__new__";
 /** Target of a new thread that has no project yet (it runs in the scratch folder). */
 export const NO_PROJECT = "__no_project__";
 
-export type Screen = "settings" | "usage" | "whatsNew";
+export type Screen = "settings" | "usage" | "whatsNew" | "artifacts";
 
 export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
@@ -106,6 +110,8 @@ export interface AppState {
   lineup: Contender[] | null;
   /** Worktrees the last archived contenders keep, and why. */
   worktreesLeft: WorktreeLeft[];
+  /** File a reply leads to, until the Files tool shows it. */
+  fileToShow: { threadId: string; path: string } | null;
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
@@ -122,9 +128,12 @@ export interface AppState {
   search: string;
   /** Pinned threads, newest pin first (remembered on this computer). */
   pinnedThreads: string[];
-  /** Projects open in the sidebar (remembered); NO_PROJECT for the threads without a project. */
-  expandedProjects: string[];
+  /** The archive is open at the bottom of the sidebar. */
   showArchived: boolean;
+  /** What was just archived, while it can be taken back. */
+  justArchived: JustArchived | null;
+  /** Project picker of the home screen: its list, or the form to add one. */
+  projectPicker: "list" | "add" | null;
   theme: Theme;
   /** Daemon settings (Settings panel). */
   settings: Settings | null;
@@ -132,7 +141,7 @@ export interface AppState {
   usage: ProviderUsage[] | null;
   /** Usage read in progress: "all" or one provider id. */
   usageBusy: string | null;
-  /** Tokens per model over `usagePeriod` (Usage screen), null until loaded. */
+  /** Usage screen, null until loaded. Of the previous period (see `period`) while `usagePeriod` loads. */
   usageReport: UsageReport | null;
   /** Why the report could not be loaded (an older daemon, a lost connection): shown with Retry. */
   usageReportError: string | null;
@@ -159,10 +168,17 @@ export interface AppState {
   den: boolean;
 }
 
+/** Threads that were archived together, and what was on screen if they were. */
+export interface JustArchived {
+  title: string;
+  threadIds: string[];
+  open: { threadId: string } | { comparisonId: string } | null;
+}
+
 export type MessageJump = Pick<MessageHit, "threadId" | "messageId" | "match">;
 
-export type Tool = "files" | "browser" | "git";
-export const TOOLS: Tool[] = ["files", "browser", "git"];
+export type Tool = "files" | "browser" | "git" | "artifacts";
+export const TOOLS: Tool[] = ["files", "browser", "git", "artifacts"];
 
 const initial: AppState = {
   boot: "resolving",
@@ -186,6 +202,7 @@ const initial: AppState = {
   activeComparisonId: null,
   lineup: null,
   worktreesLeft: [],
+  fileToShow: null,
   // Ask until the settings load: a new install starts there (the daemon keeps a saved choice).
   draft: { providerId: "claude-code", model: "opus", mode: "approval-required", effort: null, workspace: "root" },
   daemon: null,
@@ -198,8 +215,9 @@ const initial: AppState = {
   mcpTools: {},
   search: "",
   pinnedThreads: readIds("yume.pinned"),
-  expandedProjects: readIds("yume.expanded"),
   showArchived: false,
+  justArchived: null,
+  projectPicker: null,
   theme: readTheme(),
   settings: null,
   usage: null,
@@ -239,8 +257,8 @@ function readIds(key: string): string[] {
 }
 
 function readPeriod(): UsagePeriod {
-  const period = readJson<unknown>("yume.usagePeriod", "30d");
-  return period === "7d" || period === "all" ? period : "30d";
+  const saved = readJson<unknown>("yume.usagePeriod", "30d");
+  return PERIODS.find((p) => p === saved) ?? "30d";
 }
 
 /** Panels as saved; before 0.2.3 the Git panel had its own flag, it now opens the tools panel. */
@@ -400,6 +418,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           activeComparisonId: null,
           lineup: null,
           worktreesLeft: [],
+          justArchived: null,
           git: {},
           diffPath: {},
           mcpServers: [],
@@ -485,8 +504,8 @@ function openAfterLoad(first: boolean): Promise<void> | undefined {
   const { projects, threads, comparisons } = state;
   announceReleases(projects.length > 0 || threads.length > 0);
   const known = (id: string) => id === NO_PROJECT || projects.some((p) => p.id === id);
+  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => !t.archivedAt && !t.bakuId) : undefined);
   const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
-  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt && !t.bakuId) : undefined);
   // The latest thread is one of several contenders: back to the comparison they belong to.
   const comparison = comparisons.find((c) => c.id === state.activeComparisonId || (!state.activeThreadId && open && c.threadIds.includes(open.id)));
   set({ activeProjectId, activeThreadId: comparison ? null : (open?.id ?? null), activeComparisonId: comparison?.id ?? null });
@@ -646,8 +665,6 @@ export async function selectThread(threadId: string) {
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
   set({ activeThreadId: threadId, activeComparisonId: null, den: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
-  // The open thread is always visible in the sidebar.
-  if (listed) toggleProject(expandKey(thread.projectId), true);
   await loadThread(threadId);
 }
 
@@ -662,7 +679,6 @@ export async function selectComparison(comparisonId: string) {
   const comparison = state.comparisons.find((c) => c.id === comparisonId);
   if (!comparison) return;
   set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, activeProjectId: comparison.projectId });
-  toggleProject(expandKey(comparison.projectId), true);
   await Promise.all(comparison.threadIds.map(loadThread));
 }
 
@@ -708,7 +724,7 @@ export function endJump() {
 }
 
 export function startNewThread(projectId?: string) {
-  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, projectPicker: null, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
 }
 
 /** True when the active target is "no project" (the scratch folder). */
@@ -718,7 +734,7 @@ export function isNoProject(s: AppState = state): boolean {
 
 /** New thread without a project. */
 export function startScratchThread() {
-  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, projectPicker: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
 /** Target project of the next thread (the Welcome picker): stays on the new thread screen. */
@@ -727,20 +743,17 @@ export function selectProject(projectId: string) {
     startScratchThread();
     return;
   }
-  set({ activeProjectId: projectId, activeThreadId: null, activeComparisonId: null, den: false });
+  startNewThread(projectId);
 }
 
-/** Sidebar key of a project: the scratch project is the "Chats" entry. */
-export function expandKey(projectId: string): string {
-  return state.projects.find((p) => p.id === projectId)?.scratch ? NO_PROJECT : projectId;
+/** Shows the project picker of the home screen, to choose, rename or remove one, or right on the form to add one. */
+export function openProjectPicker(show: "list" | "add") {
+  startNewThread();
+  set({ projectPicker: show });
 }
 
-/** Opens or closes a project in the sidebar (several can be open); remembered. */
-export function toggleProject(key: string, open?: boolean) {
-  if (open !== undefined && state.expandedProjects.includes(key) === open) return;
-  const expandedProjects = toggleId(state.expandedProjects, key, open);
-  writeJson("yume.expanded", expandedProjects);
-  set({ expandedProjects });
+export function closeProjectPicker() {
+  set({ projectPicker: null });
 }
 
 /** Pins a thread on top of the sidebar, or unpins it; remembered on this computer. */
@@ -851,11 +864,12 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
 /**
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
+ * `answerTo`: the interface it was sent with.
  */
-export async function send(threadId: string, text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
-  await rpc().call(
+export async function send(threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
+  return rpc().call(
     "threads.send",
-    { threadId, text, delivery, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
+    { threadId, text, design, answerTo, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
 }
@@ -863,11 +877,13 @@ export async function send(threadId: string, text: string, attachments: Outgoing
 /** Sends a message of the user again, with its files. */
 export async function resend(message: Message) {
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
-  await rpc().call("threads.send", { threadId: message.threadId, text, filesOf: message.id, delivery: "auto" }, 120_000);
+  const design = message.parts.find((p) => p.kind === "design")?.of;
+  const answerTo = message.parts.find((p) => p.kind === "answer")?.to;
+  await rpc().call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "auto" }, 120_000);
 }
 
 export type SendPhase = "worktree" | "starting" | "sending";
-export type DraftSender = (text: string, files: OutgoingAttachment[], delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
+export type DraftSender = (message: ComposerDraft, delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 
 /** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
 export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
@@ -875,20 +891,30 @@ export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeCompariso
 export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   set((s) => {
     const next = { text: "", files: [], ...s.drafts[key], ...patch };
-    const empty = !next.text && !next.files.length;
+    const empty = !next.text && !next.files.length && !next.design;
     return { drafts: { ...s.drafts, [key]: empty ? undefined : next } };
   });
 }
 
 /** Puts a message back in a draft, before what was written there meanwhile. */
-export function returnToDraft(key: string, text: string, files: OutgoingAttachment[]) {
+export function returnToDraft(key: string, { text, files, design }: ComposerDraft) {
   const draft = state.drafts[key];
-  setComposerDraft(key, { text: [text, draft?.text.trim()].filter(Boolean).join("\n\n"), files: [...files, ...(draft?.files ?? [])] });
+  setComposerDraft(key, {
+    text: [text, draft?.text.trim()].filter(Boolean).join("\n\n"),
+    files: [...files, ...(draft?.files ?? [])],
+    design: draft?.design ?? design,
+  });
 }
 
-/** Clears a draft that is gone. The field was read-only meanwhile, but files may have come in: they stay. */
-function clearDraft(key: string, sent: OutgoingAttachment[]) {
-  setComposerDraft(key, { text: "", files: (state.drafts[key]?.files ?? []).filter((f) => !sent.includes(f)) });
+/** Clears a draft that is gone. The field was read-only meanwhile, but files or a quote may have come in: they stay. */
+function clearDraft(key: string, sent: ComposerDraft) {
+  const { text, files } = state.drafts[key] ?? { text: "", files: [] };
+  const gone = sent.text.trimEnd();
+  setComposerDraft(key, {
+    text: text.startsWith(gone) ? text.slice(gone.length).trimStart() : text,
+    design: undefined,
+    files: files.filter((f) => !sent.files.includes(f)),
+  });
 }
 
 /**
@@ -897,9 +923,10 @@ function clearDraft(key: string, sent: OutgoingAttachment[]) {
  * `via`: who takes the message in place of the thread on screen.
  */
 export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", via?: DraftSender) {
-  const draft = state.drafts[key];
-  const text = draft?.text.trim() ?? "";
-  const files = draft?.files ?? [];
+  const draft: ComposerDraft = state.drafts[key] ?? { text: "", files: [] };
+  const { files } = draft;
+  const text = draft.text.trim();
+  const message = { ...draft, text };
   if (state.sending[key] || (!text && !files.length)) return;
   const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
@@ -907,17 +934,17 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   try {
     if (via) {
       setPhase("sending");
-      await via(text, files, delivery, setPhase);
+      await via(message, delivery, setPhase);
     } else {
       threadId ??= await createThread(text, setPhase);
       setPhase("sending");
-      await send(threadId, text, files, delivery);
+      await send(threadId, message, delivery);
     }
   } catch (err) {
     const holder = threadId ?? key;
     if (holder !== key) {
-      returnToDraft(holder, draft?.text ?? "", files);
-      clearDraft(key, files);
+      returnToDraft(holder, draft);
+      clearDraft(key, draft);
     }
     set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
     return;
@@ -925,7 +952,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
     setPhase();
   }
   files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-  clearDraft(key, files);
+  clearDraft(key, draft);
 }
 
 /** Whether a project's folder is a git repository, asked once per project (older daemons: unknown). */
@@ -985,7 +1012,7 @@ export async function rewindThread(threadId: string, messageId: string, restoreF
   const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
   set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
   const files = (result.attachments ?? []).map((a) => ({ ...a, previewUrl: a.mime.startsWith("image/") ? `data:${a.mime};base64,${a.dataBase64}` : undefined }));
-  returnToDraft(threadId, result.text, files);
+  returnToDraft(threadId, { text: result.text, files, design: result.design });
   return result;
 }
 
@@ -1005,7 +1032,7 @@ export async function reopenThread(threadId: string) {
 }
 
 export async function deleteThread(threadId: string) {
-  await rpc().call("threads.delete", { threadId });
+  await rpc().call("threads.delete", { threadId }, 60_000);
 }
 
 export async function refreshProviders() {
@@ -1038,6 +1065,12 @@ export function openTool(tool: Tool, toggle = true) {
   writeJson("yume.tool", tool);
   set({ tool });
   togglePanel("tools", true);
+}
+
+/** Shows a file of the thread on screen in the Files tool. */
+export function showFile(threadId: string, path: string) {
+  set({ fileToShow: { threadId, path } });
+  openTool("files", false);
 }
 
 export type { Theme };
@@ -1154,10 +1187,13 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
   return settings;
 }
 
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** Reads the usage; `refresh` asks the CLIs again (free), `providerId` alone checks one (Claude: a tiny request). */
 /** `silent`: a background refresh of the open Usage screen, no spinner and no error thrown. */
 export async function loadUsage(opts: { refresh?: boolean; providerId?: string; silent?: boolean } = {}) {
-  const { silent, ...query } = opts;
+  const { silent, ...asked } = opts;
+  const query = { ...asked, timeZone: timeZone() };
   if (silent) {
     if (state.usageBusy !== null) return;
     try {
@@ -1176,21 +1212,20 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string; 
   }
 }
 
-/** Tokens per model and their API equivalent over a period (remembered). */
 /** Last report request: only its answer is shown, so a quick change of period never shows an older one. */
 let reportRequest = 0;
 
+/** Tokens and their API equivalent over a period (remembered), cut in the days and hours of this device. */
 export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
   const request = ++reportRequest;
   if (period !== state.usagePeriod) {
     writeJson("yume.usagePeriod", period);
-    // The figures of the previous period never show under the new one: loading until it answers.
-    set({ usagePeriod: period, usageReport: state.usageReport?.period === period ? state.usageReport : null });
+    set({ usagePeriod: period });
   }
   // Retrying shows the loading state again, not the last error.
   if (state.usageReportError) set({ usageReportError: null });
   try {
-    const report = await rpc().call("usage.models", { period });
+    const report = await rpc().call("usage.report", { period, timeZone: timeZone() });
     // An answer to an older request (another period, or the same one asked again) is dropped.
     if (request === reportRequest) set({ usageReport: report, usageReportError: null });
   } catch (err) {

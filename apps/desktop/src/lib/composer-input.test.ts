@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@yume/protocol";
-import { insertMention, insertPrompt, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention } from "./composer-input.ts";
+import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, recipientOf, slashQuery, splitMention } from "./composer-input.ts";
 import { promptsOf, stepHistory } from "./prompt-history.ts";
 
 describe("slash commands", () => {
@@ -93,6 +93,30 @@ describe("file mentions", () => {
     expect(insertMention("see @sr", m, 7, "src", true)).toEqual({ text: "see @src/", caret: 9 });
     expect(insertMention("see @src/a now", { start: 4, query: "src/a" }, 10, "src/app.ts", false)).toEqual({ text: "see @src/app.ts now", caret: 16 });
     expect(insertMention("@my", { start: 0, query: "my" }, 3, "my file.md", false).text).toBe('@"my file.md" ');
+  });
+});
+
+describe("a message for a Baku", () => {
+  const bakus = [{ name: "Momo" }, { name: "Momo 2" }, { name: "Zoé" }];
+  const to = (text: string) => {
+    const found = recipientOf(text, bakus);
+    return found && [found.baku.name, found.rest];
+  };
+
+  it("reads the name at the very start, whatever its case and accents", () => {
+    expect(to("@Momo find the opening hours")).toEqual(["Momo", "find the opening hours"]);
+    expect(to("@zoe, look at this\nand that ")).toEqual(["Zoé", "look at this\nand that"]);
+    expect(to("@Momo")).toEqual(["Momo", ""]);
+    expect(to("@momo 2 hello")).toEqual(["Momo 2", "hello"]);
+  });
+
+  it("leaves files and longer words alone", () => {
+    for (const text of ["ask @Momo", "@momo.ts", "@momo/src", "@Momos", "@", "Momo hi"]) expect(to(text)).toBeNull();
+  });
+
+  it("puts the chosen name before what was already typed", () => {
+    expect(insertRecipient("@mo", 3, "Momo")).toEqual({ text: "@Momo ", caret: 6 });
+    expect(insertRecipient("@mo find it", 3, "Momo")).toEqual({ text: "@Momo find it", caret: 6 });
   });
 });
 

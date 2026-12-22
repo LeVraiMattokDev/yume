@@ -162,10 +162,19 @@ export class Chrome {
   }
 
   private dispatch(message: Json) {
-    if (message.id === undefined) return this.onEvent({ method: message.method, params: message.params ?? {}, sessionId: message.sessionId });
+    if (message.id === undefined) return this.tell({ method: message.method, params: message.params ?? {}, sessionId: message.sessionId });
     const call = this.take(message.id);
     if (message.error) call?.reject(new Error(message.error.message));
     else call?.resolve(message.result ?? {});
+  }
+
+  /** Pages have a say in some events: one that is not as expected must not take the daemon down. */
+  private tell(event: CdpEvent) {
+    try {
+      this.onEvent(event);
+    } catch (err) {
+      console.error(`[browser] ${event.method}`, err);
+    }
   }
 
   /** Lets the browser write its cookies to disk, then makes sure it is gone. */

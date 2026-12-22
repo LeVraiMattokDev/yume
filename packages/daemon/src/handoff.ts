@@ -139,8 +139,14 @@ function renderPart(p: MessagePart): string {
       return `- ${p.title}${p.status === "error" ? " (failed)" : p.status === "running" ? " (stopped)" : ""}`;
     case "origin":
       return p.by === "routine" ? `(Routine "${p.name}")` : `(From ${p.name}, another Baku)`;
+    case "design":
+      return "(Asked for a design)";
+    case "answer":
+      return "(Sent with the interface of a reply)";
     case "attachment":
       return `- Attached: ${p.name} (${p.path})`;
+    case "artifact":
+      return `- Artifact "${p.title}" (id ${p.artifactId}, version ${p.version})`;
     case "approval":
       return `- ${p.status === "allowed" ? "Allowed" : p.status === "denied" ? "Denied" : "Not answered"}: ${p.title}`;
     default:

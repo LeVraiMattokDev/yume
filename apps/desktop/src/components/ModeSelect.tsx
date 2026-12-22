@@ -50,8 +50,7 @@ export function ModeSelect({
         )}
       >
         <IconShield width={16} height={16} className="shrink-0" />
-        {/* Shown once the composer is wide enough (its container query), before the effort's label. */}
-        <span className="hidden @lg/composer:inline">{current.label}</span>
+        <span className="group-data-[tight~=mode]/bar:hidden">{current.label}</span>
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={288} prefer={prefer} label={t.modes.label}>
         <p className="px-4 pt-3 pb-1 text-xs font-semibold text-ink-mute">{t.modes.label}</p>

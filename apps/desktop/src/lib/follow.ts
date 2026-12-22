@@ -13,13 +13,16 @@ const AWAY_PX = 80;
 export function useFollow() {
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const lastTop = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
 
-  /** To the bottom, when following; and notes whether something is out of sight below. */
+  /** To the bottom, when following, unless the user is in an interface of a reply: what they open there would leave the view. Notes whether something is out of sight below. */
   const settle = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    if (stick.current) el.scrollTop = el.scrollHeight;
+    const focused = document.activeElement;
+    const inFrame = focused?.tagName === "IFRAME" && el.contains(focused);
+    if (stick.current && !inFrame) el.scrollTop = el.scrollHeight;
     setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < AWAY_PX);
   }, []);
 
@@ -43,6 +46,9 @@ export function useFollow() {
       // Only ever turns following back on: our own scrolling (and "Latest") never stops it.
       const el = e.currentTarget;
       const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+      // Over a frame, the wheel scrolls the box without telling it.
+      if (el.scrollTop < lastTop.current && el.querySelector("iframe:hover")) release();
+      lastTop.current = el.scrollTop;
       if (left <= FOLLOW_PX) stick.current = true;
       setAtBottom(left < AWAY_PX);
     },

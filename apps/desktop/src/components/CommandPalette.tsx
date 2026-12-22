@@ -12,15 +12,16 @@ import { usePresence } from "../lib/presence.ts";
 import { THEMES } from "../lib/themes.ts";
 import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
 import { isTauri } from "../lib/connection.ts";
+import { openArtifacts, showArtifact, useArtifacts } from "../state/artifacts.ts";
 import { makeBaku, openBaku, useBakus } from "../state/bakus.ts";
 import {
   NO_PROJECT,
-  expandKey,
   isNoProject,
   isOldDaemon,
   openDen,
   openMcp,
   openMessage,
+  openProjectPicker,
   openScreen,
   selectComparison,
   selectThread,
@@ -28,13 +29,14 @@ import {
   startNewThread,
   startScratchThread,
   toggleArchived,
-  toggleProject,
   useApp,
 } from "../state/store.ts";
+import { archiveOnScreen } from "../state/archive.ts";
 import { startLineup } from "../state/compare.ts";
+import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
 
 let open = false;
@@ -101,10 +103,12 @@ function Panel({ closing }: { closing: boolean }) {
   const compareIn = useApp((s) => (isOldDaemon(s) ? null : isNoProject(s) ? s.projects.find((p) => !p.scratch)?.id : s.activeProjectId));
   const showArchived = useApp((s) => s.showArchived);
   const bakus = useBakus((d) => d.bakus);
+  const artifacts = useArtifacts((d) => d.artifacts);
   const compactable = useApp((s) => {
     const thread = s.screen ? undefined : s.threads.find((x) => x.id === s.activeThreadId);
     return thread?.status === "idle" && canCompact(thread, s.providers);
   });
+  const archivable = useApp((s) => Boolean(s.activeComparisonId ?? s.threads.find((x) => x.id === s.activeThreadId && !x.archivedAt && !x.bakuId)));
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -120,12 +124,16 @@ function Panel({ closing }: { closing: boolean }) {
 
   const { hits, slow } = useMessageSearch(query);
   const items = useMemo<Item[]>(() => {
-    const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.sidebar.chats : p.name]));
+    const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name]));
     const actions: Item[] = [
       { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
       ...(compareIn ? [{ id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(compareIn), startLineup()) }] : []),
+      ...(archivable ? [{ id: "a:archive", label: t.archive.this, hint: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
+      { id: "a:add-project", label: t.sidebar.addProject, keywords: "folder", icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("add") },
+      { id: "a:projects", label: t.projects.manage, keywords: `${t.common.rename} ${t.sidebar.removeProject}`, icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("list") },
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
+      ...(artifacts?.length ? [{ id: "a:artifacts", label: t.artifacts.all, keywords: "artifacts pages drawings", icon: <IconArtifact width={16} height={16} />, run: openArtifacts }] : []),
       ...(compactable
         ? [{ id: "a:compact", label: t.context.now, keywords: "compact context", icon: <IconCompact width={16} height={16} />, run: () => window.dispatchEvent(new CustomEvent(COMPACT_EVENT)) }]
         : []),
@@ -165,9 +173,9 @@ function Panel({ closing }: { closing: boolean }) {
     ];
     const bakuItems: Item[] = bakus
       ? [
-          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", hint: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={18} className="-mx-px" />, run: openDen },
+          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", hint: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={22} className="-mx-[3px]" />, run: openDen },
           { id: "a:baku", label: t.baku.create, keywords: "bots browser", icon: <IconPlus width={16} height={16} />, run: () => makeBaku() },
-          ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={18} className="-mx-px" />, run: () => openBaku(b) })),
+          ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={22} className="-mx-[3px]" />, run: () => openBaku(b) })),
         ]
       : [];
     // Contenders share the title of their comparison: one entry leads to all of them, at the place of the latest.
@@ -184,8 +192,24 @@ function Panel({ closing }: { closing: boolean }) {
       listed.add(comparison.id);
       return [{ ...shared, id: `c:${comparison.id}`, label: comparison.title, icon: <IconCompare width={16} height={16} />, run: () => void selectComparison(comparison.id) }];
     });
+    const artifactItems = (artifacts ?? []).flatMap((a): Item[] => {
+      const thread = threads.find((x) => x.id === a.threadId);
+      if (!thread) return [];
+      const Icon = ARTIFACT_ICON[a.kind];
+      return [
+        {
+          id: `f:${a.id}`,
+          label: a.title,
+          keywords: t.artifacts.kinds[a.kind],
+          hint: thread.title,
+          dim: Boolean(thread.archivedAt),
+          icon: <Icon width={16} height={16} />,
+          run: () => showArtifact(a.threadId, a.id),
+        },
+      ];
+    });
     const projectItems: Item[] = [
-      { id: `p:${NO_PROJECT}`, label: t.sidebar.newThreadIn(t.sidebar.chats), keywords: t.sidebar.chats, icon: <IconHome width={16} height={16} />, run: () => (toggleProject(NO_PROJECT, true), startScratchThread()) },
+      { id: `p:${NO_PROJECT}`, label: t.sidebar.newThreadIn(t.welcome.noProject), icon: <IconHome width={16} height={16} />, run: startScratchThread },
       ...projects
         .filter((p) => !p.scratch)
         .map((p) => ({
@@ -194,7 +218,7 @@ function Panel({ closing }: { closing: boolean }) {
           keywords: p.name,
           hint: t.palette.projects,
           icon: <IconFolder width={16} height={16} />,
-          run: () => (toggleProject(expandKey(p.id), true), startNewThread(p.id)),
+          run: () => startNewThread(p.id),
         })),
     ];
     if (!query.trim()) {
@@ -207,9 +231,9 @@ function Panel({ closing }: { closing: boolean }) {
       const hint = thread.bakuId ? t.baku.title : nameOf.get(thread.projectId);
       return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
     });
-    const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
+    const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...artifactItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, bakus, compareIn, compactable, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, bakus, artifacts, compareIn, compactable, archivable, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 

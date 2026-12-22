@@ -1,11 +1,13 @@
 #!/usr/bin/env -S npx tsx
 import type { DaemonInfo } from "@yume/protocol";
+import { ArtifactService } from "./artifacts.ts";
 import { BakuService } from "./baku/service.ts";
 import { BakuStore } from "./baku/store.ts";
 import { describeBakuTool } from "./baku/tools.ts";
 import { loadConfig, writeConnectionFile } from "./config.ts";
 import { CompareService } from "./compare.ts";
 import { openDb } from "./db/index.ts";
+import { Looker } from "./design/look.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
@@ -20,7 +22,7 @@ import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 
 async function main() {
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
@@ -65,6 +67,8 @@ async function main() {
   const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, VERSION);
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: config.dataDir, remote: config.mode === "remote" });
+  const artifacts = new ArtifactService({ db, turns, bus });
+  const looker = new Looker();
   turns.baku = {
     brief: (thread) => bakus.brief(thread),
     describeTool: (thread, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(thread.bakuId!, ref)),
@@ -81,13 +85,14 @@ async function main() {
     mcpUrl,
     port: config.port,
     publicMcpUrl: config.publicUrl ? `${config.publicUrl}/mcp` : null,
+    frame: true,
   };
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN) {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus });
+  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
   priceFeed?.start();
@@ -104,7 +109,7 @@ async function main() {
     turns.interruptAll();
     terminals.closeAll();
     // Closed properly, their browsers keep the sites they are signed in to.
-    await bakus.stop();
+    await Promise.all([bakus.stop(), looker.stop()]);
     await mcp.closeAll();
     server.close();
     sqlite.close();

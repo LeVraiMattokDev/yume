@@ -62,6 +62,8 @@ export function openMenuFrom(button: HTMLElement, label: string, entries: MenuEn
   openContextMenu({ x: r.left, y: r.bottom + 6 }, label, entries, button);
 }
 
+export const contextMenuOpen = () => current !== null;
+
 export function closeContextMenu() {
   if (current) emit(null);
 }

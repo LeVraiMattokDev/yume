@@ -2,7 +2,7 @@ import type { BakuState, Thread } from "@yume/protocol";
 import { describe, expect, it } from "vitest";
 import { en } from "../i18n/en.ts";
 import { fr } from "../i18n/fr.ts";
-import { addressOrSearch, askOf, BAKU_NAMES, freeName, interval, moment, moodOf, plainText, statusOf, toolTitle, triggerText } from "./baku.ts";
+import { addressOrSearch, askOf, BAKU_NAMES, freeName, interval, moment, moodOf, plainText, slotsOf, statusOf, toolTitle, triggerText } from "./baku.ts";
 
 const state = (patch: Partial<BakuState> = {}): BakuState => ({ bakuId: "b1", browser: "on", holder: "baku", tabs: [], activeTab: null, dialog: null, shotAt: null, nextRunAt: null, said: null, ...patch });
 const thread = (status: Thread["status"]) => ({ status }) as Thread;
@@ -42,6 +42,16 @@ describe("moodOf and statusOf", () => {
 
 it("plainText keeps the words of a reply", () => {
   expect(plainText("## Prices\n\n- **Moon** lantern: [39 €](https://a.example/x)\n1. `Red` one\n\n```\ncode\n```")).toBe("Prices Moon lantern: 39 € Red one code");
+  expect(plainText("Three finds:\n\n```ui\n<table></table>\n```\n\nI would take the first.")).toBe("Three finds: I would take the first.");
+});
+
+it("slotsOf keeps room for the buttons, and the open one in sight", () => {
+  const five = [1, 2, 3, 4, 5];
+  expect(slotsOf(five, 6, -1)).toEqual(five);
+  expect(slotsOf(five, 5, -1)).toEqual([1, 2, 3]);
+  expect(slotsOf(five, 5, 1)).toEqual([1, 2, 3]);
+  expect(slotsOf(five, 5, 4)).toEqual([1, 2, 5]);
+  expect(slotsOf(five, 0, 0)).toEqual([]);
 });
 
 it("addressOrSearch searches what is not an address", () => {

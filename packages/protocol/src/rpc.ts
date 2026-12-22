@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ARTIFACT_TITLE_MAX, DESIGN_KINDS, type Artifact, type ArtifactVersion, type ArtifactVersionInfo, type DesignKind } from "./artifacts.ts";
 import { BAKU_COATS, BAKU_MARKS, ROUTINE_MIN_MINUTES } from "./baku.ts";
 import type { Baku, BakuAllowed, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import { MAX_CONTENDERS, MIN_CONTENDERS, type Comparison, type ContenderChanges, type WorktreeLeft } from "./compare.ts";
@@ -23,6 +24,7 @@ import type {
   Thread,
   ThreadUsage,
   UsageReport,
+  UsageTotals,
 } from "./entities.ts";
 import type { DaemonEvent } from "./events.ts";
 
@@ -36,6 +38,8 @@ export const MAX_MESSAGE = 200_000;
 /* ------------------------------------------------------------------ */
 
 const id = z.string().min(1).max(128);
+/** The reader's IANA time zone: days and hours are cut in it. */
+const timeZone = z.string().min(1).max(64);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
 /** Reasoning effort level ("high"); null: the agent's own setting. */
 const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
@@ -160,6 +164,10 @@ export const rpcParamSchemas = {
     threadId: id,
     text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
+    /** What the message asks to be designed: the agent is told to follow Yume's design guide. */
+    design: z.enum(DESIGN_KINDS).optional(),
+    /** The interface the message was sent with, as in its `answer` part. */
+    answerTo: id.optional(),
     /** An earlier message of the thread, whose files go along again. */
     filesOf: id.optional(),
     /**
@@ -211,6 +219,7 @@ export const rpcParamSchemas = {
     title: z.string().trim().min(1).max(200),
     text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
+    design: z.enum(DESIGN_KINDS).optional(),
     mode: mode.optional(),
     contenders: z.array(z.object({ providerId: z.string().min(1), model: z.string().nullable(), effort })).min(MIN_CONTENDERS).max(MAX_CONTENDERS),
   }),
@@ -239,8 +248,13 @@ export const rpcParamSchemas = {
     bakus: z.boolean().optional(),
     prompts: z.array(z.object({ id, name: z.string().trim().min(1).max(PROMPT_NAME_MAX), text: z.string().min(1).max(PROMPT_TEXT_MAX) })).max(100).optional(),
   }),
-  /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
-  "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
+  /**
+   * `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check).
+   * `timeZone`: as in `usage.report`, the daemon's by default.
+   */
+  "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional(), timeZone: timeZone.optional() }),
+  "usage.report": z.object({ period: z.enum(["24h", "7d", "30d", "90d", "all"]), timeZone }),
+  /** The report as apps up to 0.5.0 ask for it. */
   "usage.models": z.object({ period: z.enum(["7d", "30d", "all"]) }),
   "mcp.list": z.object({}),
   "mcp.add": z.object({ name: z.string().min(1).max(80), transport: mcpTransport, enabled: z.boolean().default(true) }),
@@ -249,6 +263,15 @@ export const rpcParamSchemas = {
   "mcp.connect": z.object({ serverId: id }),
   "mcp.tools": z.object({ serverId: id.optional() }),
   "mcp.callTool": z.object({ serverId: id, name: z.string().min(1), arguments: z.record(z.string(), z.unknown()).optional() }),
+  /** Of one thread, or all of them; the last changed first. */
+  "artifacts.list": z.object({ threadId: id.optional() }),
+  /** One version with its content, the latest by default. */
+  "artifacts.get": z.object({ artifactId: id, version: z.number().int().min(1).optional() }),
+  "artifacts.versions": z.object({ artifactId: id }),
+  "artifacts.rename": z.object({ artifactId: id, title: z.string().trim().min(1).max(ARTIFACT_TITLE_MAX) }),
+  /** Makes an older version the latest again, as a new one. */
+  "artifacts.restore": z.object({ artifactId: id, version: z.number().int().min(1) }),
+  "artifacts.delete": z.object({ artifactId: id }),
   "bakus.list": z.object({}),
   "bakus.create": z.object({
     name: z.string().trim().min(1).max(40),
@@ -325,7 +348,7 @@ export interface BakuList {
 /** Result of a send: turn started right away, or message queued. */
 export type SendResult =
   | { status: "started"; turnId: string; messageId: string }
-  | { status: "queued"; queueId: string; position: number };
+  | { status: "queued"; queueId: string; turnId: string; position: number };
 
 /** "nothing": too little said so far to be worth a summary. */
 export type CompactOutcome = "done" | "nothing" | "cancelled";
@@ -346,7 +369,7 @@ export interface RpcResults {
   "threads.messages": Message[];
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */
-  "threads.rewind": { text: string; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
+  "threads.rewind": { text: string; design?: DesignKind; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
@@ -387,7 +410,8 @@ export interface RpcResults {
   "settings.get": Settings;
   "settings.update": Settings;
   "usage.list": ProviderUsage[];
-  "usage.models": UsageReport;
+  "usage.report": UsageReport;
+  "usage.models": UsageTotals;
   "mcp.list": McpServerInfo[];
   "mcp.add": McpServerInfo;
   "mcp.update": McpServerInfo;
@@ -395,6 +419,12 @@ export interface RpcResults {
   "mcp.connect": McpServerInfo;
   "mcp.tools": McpToolInfo[];
   "mcp.callTool": { content: unknown; isError: boolean };
+  "artifacts.list": Artifact[];
+  "artifacts.get": { artifact: Artifact; version: ArtifactVersion };
+  "artifacts.versions": ArtifactVersionInfo[];
+  "artifacts.rename": Artifact;
+  "artifacts.restore": Artifact;
+  "artifacts.delete": { ok: true };
   "bakus.list": BakuList;
   "bakus.create": Baku;
   "bakus.update": Baku;

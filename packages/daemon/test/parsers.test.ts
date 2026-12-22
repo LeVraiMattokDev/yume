@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseNumstatZ, parseStatusV2 } from "../src/git.ts";
 import { AgyStreamParser, parseAgyModels } from "../src/providers/antigravity.ts";
@@ -194,6 +196,10 @@ describe("classifyTool", () => {
     expect(classifyTool("Bash", { command: "pnpm test" })).toMatchObject({ category: "command", title: "Run · pnpm test" });
     expect(classifyTool("mcp__github__create_issue", {})).toMatchObject({ category: "mcp", title: "MCP · github · create_issue" });
     expect(classifyTool("grep_search", { Query: "TODO" })).toMatchObject({ category: "search" });
+    expect(classifyTool("ToolSearch", { query: "select:mcp__yume__chat_ui_guide" })).toEqual({ title: "Find tools", category: "other" });
+    expect(classifyTool("NotebookEdit", { notebook_path: "a.ipynb" })).toMatchObject({ category: "edit", title: "Edit · a.ipynb" });
+    expect(classifyTool("TaskUpdate", { taskId: "1", status: "completed" })).toEqual({ title: "Plan", category: "plan" });
+    expect(classifyTool("TaskList", {})).toEqual({ title: "Plan", category: "read" });
     expect(classifyTool("Unknown", {})).toEqual({ title: "Unknown", category: "other" });
   });
 
@@ -203,6 +209,21 @@ describe("classifyTool", () => {
     expect(d.diff).toContain("-let a = 1;");
     expect(d.diff).toContain("+const a = 1;");
     expect(classifyTool("write_file", { path: "n.md", content: "# n\n" }).diff).toContain("+# n");
+    expect(classifyTool("Edit", { file_path: "C:\\toy\\été.ts", old_string: "a\n", new_string: "" }).diff).toBe("--- a/C:/toy/été.ts\n+++ b/C:/toy/été.ts\n@@ -1,1 +0,0 @@\n-a\n");
+    expect(classifyTool("Edit", { file_path: "a.ts", old_string: "foo", new_string: "bar\n" }).diff).toBe("--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,1 @@\n-foo\n+bar\n");
+  });
+
+  it("numbers the lines of an edit as in its file, before and after it is made", () => {
+    const dir = mkdtempSync(join(tmpdir(), "yume-edit-"));
+    const file = join(dir, "a.ts");
+    const edit = { file_path: file, old_string: "let b = 2;", new_string: "const b = 2;\r\nconst c = 3;" };
+    for (const content of ["let a = 1;\r\n\r\nlet b = 2;\r\n", "let a = 1;\n\nconst b = 2;\nconst c = 3;\n"]) {
+      writeFileSync(file, content);
+      expect(classifyTool("Edit", edit).diff).toMatch(/@@ -3,1 \+3,2 @@\n-let b = 2;\n\+const b = 2;\r?\n\+const c = 3;\n$/);
+    }
+    // A relative path is not one of the daemon's folder.
+    expect(classifyTool("Edit", { file_path: "package.json", old_string: '"scripts"', new_string: '"tasks"' }).diff).toContain("@@ -1,1 +1,1 @@");
+    rmSync(dir, { recursive: true });
   });
 });
 

@@ -24,9 +24,8 @@ export function CompareSetup({ lineup }: { lineup: Contender[] }) {
   const change = (place: number, patch: Partial<Contender>) => setLineup(lineup.map((c, i) => (i === place ? { ...c, ...patch } : c)));
 
   return (
-    // The pickers follow the width of a composer: here, the width of the whole lineup.
-    <div className="@container/composer mt-5 w-full max-w-[680px]">
-      <ul aria-label={t.compare.lineup} className="grid gap-2 @lg/composer:grid-cols-2">
+    <div className="@container/lineup mt-5 w-full max-w-[680px]">
+      <ul aria-label={t.compare.lineup} className="grid gap-2 @lg/lineup:grid-cols-2">
         {lineup.map((contender, i) => {
           const name = modelLabel(providers, contender, t);
           return (
@@ -56,7 +55,7 @@ export function CompareSetup({ lineup }: { lineup: Contender[] }) {
           );
         })}
         {lineup.length < MAX_CONTENDERS && (
-          <li className={cx("flex", lineup.length % 2 === 0 && "justify-center @lg/composer:col-span-2")}>
+          <li className={cx("flex", lineup.length % 2 === 0 && "justify-center @lg/lineup:col-span-2")}>
             <button
               ref={add}
               type="button"

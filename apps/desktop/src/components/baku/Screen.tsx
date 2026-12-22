@@ -11,9 +11,10 @@ import { takeMouse, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, call, onDaemonEvent, respondApproval, useApp } from "../../state/store.ts";
 import { IconBack, IconClose, IconExternal, IconForward, IconHand, IconRefresh } from "../icons.tsx";
 import { Tooltip } from "../Tooltip.tsx";
-import { BakuFace, COATS } from "./BakuFace.tsx";
+import { COATS } from "./BakuFace.tsx";
+import { BakuFigure } from "./BakuFigure.tsx";
 import { NoBrowser } from "./Den.tsx";
-import { DreamLand, DreamScene, useBakuNow, useHere } from "./parts.tsx";
+import { DreamSky, useBakuNow, useHere } from "./parts.tsx";
 
 /** Its browser, live, on the night of its dreams: the Baku looks over the window and says what it does. */
 export function Screen({ baku }: { baku: Baku }) {
@@ -27,11 +28,12 @@ export function Screen({ baku }: { baku: Baku }) {
 
   return (
     <div className="relative h-full overflow-hidden [container-type:size]">
-      <DreamLand coat={baku.look.coat} />
-      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: `min(100cqw - 2rem, (100cqh - ${browser ? 11.5 : 17}rem) * ${ratio})` }}>
+      <DreamSky coat={baku.look.coat} />
+      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: `min(100cqw - 2rem, (100cqh - ${browser ? 14.75 : 20.25}rem) * ${ratio})` }}>
         {!browser && <NoBrowser />}
         <div className="flex items-end gap-3 px-2">
-          <BakuFace look={baku.look} mood={mood} size={76} className="-mb-3 drop-shadow-[0_0_10px_rgb(0_0_0/0.18)]" />
+          {/* Sitting on the window, its paws over the edge. */}
+          <BakuFigure look={baku.look} mood={mood} size={124} curious className="z-10 -mb-2 text-white" />
           <Bubble baku={baku} state={state} />
         </div>
         <div className={cx("relative overflow-hidden rounded-control bg-cloud shadow-[var(--shadow-ink-lg)] transition-shadow", held && "ring-3 ring-glow")}>
@@ -261,7 +263,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
     <div className="relative overflow-hidden" style={{ aspectRatio: ratio }}>
       {!seen && (
         <div className="absolute -inset-px">
-          <DreamScene coat={baku.look.coat} />
+          <DreamSky coat={baku.look.coat} />
         </div>
       )}
       <img

@@ -6,23 +6,38 @@
  * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium),
  * YUME_CHECK_LOCALES (default en,fr,de,es).
  *
- * 1. Composer toolbar: one line from 320 px to 800 px, at rest and during a turn with a message
- *    typed (Queue, Steer and Stop shown), in every language and with the longest agent names.
+ * 1. Composer toolbar: one line from 256 px (the smallest window, tools open) to 800 px, at rest and during a turn with a message
+ *    typed (Queue, Steer and Stop shown), in every language, with the longest agent names and mode
+ *    label, and with room taken by the microphone (only there in the installed app). The same for a
+ *    message to a Baku, which names it there.
  *    Icon actions keep an accessible name and a tooltip.
- * 2. Pickers from the keyboard (agent, effort, mode, project): Enter opens and moves the focus to the
+ * 2. Pickers from the keyboard (design, agent, effort, mode, project): Enter opens and moves the focus to the
  *    chosen entry, arrows move within a list (left and right between agents and models), Tab stays
  *    inside, Escape closes and gives the focus back to the trigger, choosing gives it back too,
  *    and a click elsewhere keeps the focus where the user clicked. The connection card (no list)
  *    takes the focus itself, keeps Tab inside and gives the focus back on Escape.
+ * 3. Usage screen, from the smallest window (900 px) up: nothing sticks out, whatever the period and
+ *    the view, and the arrow keys read the chart slice by slice.
+ * 4. Sidebar at its narrowest: one click archives a thread and Undo puts it back where it was, a
+ *    thread at work asks first without anything leaving its row, and the archive slides open and shut.
+ * 5. Conversation: the line that sums up the work reads in the language of the app, opens and closes from
+ *    the keyboard, and nothing sticks out of the text, in a thread as in the narrow columns of a comparison.
  */
 import { chromium } from "playwright-core";
 
 const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
 const locales = (process.env.YUME_CHECK_LOCALES ?? "en,fr,de,es").split(",");
-const WIDTHS = [320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
+const WIDTHS = [256, 288, 320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
 const AGENT_NAMES = ["Claude Code", "Cursor Agent", "Dream (demo)"];
+const USAGE = { en: "Usage", fr: "Utilisation", de: "Nutzung", es: "Uso" };
+const WORK = {
+  en: "Read 1 file, ran 1 command, edited 1 file",
+  fr: "1 fichier lu, 1 commande lancée, 1 fichier modifié",
+  de: "1 Datei gelesen, 1 Befehl ausgeführt, 1 Datei bearbeitet",
+  es: "1 archivo leído, 1 comando ejecutado, 1 archivo editado",
+};
 const RUNNING_THREAD = /^Emit git\.changed/;
-const COMPOSER = '[class~="@container/composer"]';
+const COMPOSER = 'div:has(> [data-composer])';
 
 const failures = [];
 let passed = 0;
@@ -33,6 +48,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 async function open(locale) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
   await context.addInitScript((l) => {
+    if (window !== top) return;
     localStorage.setItem("yume.theme", JSON.stringify("day"));
     localStorage.setItem("yume.locale", l);
     localStorage.setItem("yume.panels", JSON.stringify({ tools: false, terminal: false }));
@@ -53,10 +69,16 @@ async function toolbar(page, width, agent) {
       const root = document.querySelector(sel);
       root.style.width = w ? `${w}px` : "";
       root.style.marginInline = w ? "auto" : "";
-      const chip = root.querySelector('button[aria-haspopup="dialog"]');
+      const [, chip] = root.querySelectorAll('button[aria-haspopup="dialog"]');
       const prov = chip?.querySelector("span");
       if (prov && name) prov.textContent = name;
       const bar = root.lastElementChild;
+      if (!bar.querySelector("[data-stand-in]")) {
+        const mic = Object.assign(document.createElement("span"), { style: "flex: none; width: 32px; height: 32px" });
+        mic.dataset.standIn = "mic";
+        mic.className = "group-data-[tight~=mic]/bar:hidden";
+        bar.children[1].after(mic);
+      }
       const kids = [...bar.children].filter((e) => e.checkVisibility());
       const mids = kids.map((e) => e.getBoundingClientRect()).map((r) => r.top + r.height / 2);
       const overflow = [...bar.querySelectorAll("button")].some((b) => {
@@ -83,9 +105,16 @@ async function toolbarChecks(page, locale, view) {
   await toolbar(page, 0, null);
 }
 
+/** Full access, the last mode of the list and the longest label in most languages. */
+async function fullAccess(page, trigger) {
+  await trigger.click();
+  await page.getByRole("option").last().click();
+  await closed(page);
+}
+
 /** The three actions of a turn: visible, named, with a tooltip. */
 async function actionChecks(page, locale) {
-  for (const w of [320, 800]) {
+  for (const w of [WIDTHS[0], 800]) {
     await toolbar(page, w, null);
     await page.waitForTimeout(60);
     const names = await page.evaluate((sel) => {
@@ -235,19 +264,139 @@ async function panelChecks(page, locale, name, trigger) {
   check(f.open === 0 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
 }
 
+async function usageChecks(page, locale) {
+  await page.getByRole("button", { name: USAGE[locale], exact: true }).click();
+  const screen = page.getByRole("dialog", { name: USAGE[locale] });
+  const chart = screen.getByRole("slider").first();
+  await chart.waitFor();
+  // The view comes last: on Limits, the period goes away.
+  const groups = screen.locator("header").getByRole("radiogroup");
+  for (const width of [900, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const group of [groups.first(), groups.last()]) {
+      const choices = group.getByRole("radio");
+      for (let i = 0; i < (await choices.count()); i++) {
+        await choices.nth(i).click();
+        await page.waitForTimeout(200);
+        const wide = await screen.evaluate((el) => [el, ...el.querySelectorAll("header, .yume-scroll")].some((e) => e.scrollWidth > e.clientWidth + 1));
+        check(!wide, `${locale} usage, ${width} px: too wide on "${await choices.nth(i).innerText()}"`);
+      }
+      await choices.first().click();
+    }
+  }
+  await chart.focus();
+  const last = await chart.getAttribute("aria-valuetext");
+  await page.keyboard.press("ArrowLeft");
+  const before = await chart.getAttribute("aria-valuetext");
+  check(before && before !== last, `${locale} usage: the arrow keys do not move along the chart`);
+  await page.keyboard.press("Escape");
+  await screen.waitFor({ state: "detached" });
+}
+
+const titles = (page) => page.locator("aside nav [data-scroll-box]").first().locator("[data-row] button:first-child").allTextContents();
+
+async function sidebarChecks(page, locale) {
+  const tag = `${locale} sidebar`;
+  const list = page.locator("aside nav [data-scroll-box]").first();
+  const archive = page.locator("aside nav button[aria-expanded]");
+  // Undo sits beside the button that opens the archive, for a few seconds.
+  const undo = archive.locator("xpath=following-sibling::button");
+  const row = (title) => list.locator("[data-row]", { hasText: title });
+  await page.evaluate(() => localStorage.setItem("yume.sidebarWidth", "220"));
+  await page.reload();
+  await row(RUNNING_THREAD).first().waitFor();
+
+  const before = await titles(page);
+  const idle = row("Rename vacation photos");
+  await idle.hover();
+  await idle.getByRole("button").nth(1).click();
+  await undo.waitFor();
+  await page.waitForTimeout(400);
+  check((await idle.count()) === 0, `${tag}: one click does not archive a thread`);
+  await undo.click();
+  await idle.waitFor();
+  await page.waitForTimeout(400);
+  check(JSON.stringify(await titles(page)) === JSON.stringify(before), `${tag}: Undo does not put the thread back in its place`);
+
+  const running = row(RUNNING_THREAD).first();
+  await running.hover();
+  await running.getByRole("button").nth(1).click();
+  await page.waitForTimeout(200);
+  const asks = await running.evaluate((el) => {
+    const question = el.querySelector("[data-armed]")?.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return question ? question.left >= box.left && question.right <= box.right : null;
+  });
+  check(asks !== null, `${tag}: a thread at work is archived without a question`);
+  check(asks !== false, `${tag}: the question leaves the row`);
+
+  const closedAt = (await archive.boundingBox()).y;
+  await archive.click();
+  await page.waitForTimeout(500);
+  const nav = await page.locator("aside nav").boundingBox();
+  const openAt = (await archive.boundingBox()).y;
+  check(openAt < closedAt && openAt >= nav.y + nav.height * 0.3, `${tag}: the archive opens at ${Math.round(openAt)} px`);
+  await archive.click();
+  await page.waitForTimeout(500);
+  check((await archive.boundingBox()).y === closedAt, `${tag}: the archive does not close where it opened`);
+}
+
+/** What is wider than the boxes that scroll the conversations up and down. */
+const wide = (page) =>
+  page.evaluate(() => {
+    const boxes = new Set([...document.querySelectorAll("[data-message]")].map((m) => m.closest(".yume-scroll")));
+    return [...boxes].filter((box) => box.scrollWidth > box.clientWidth).map((box) => `${box.scrollWidth} px in ${box.clientWidth}`);
+  });
+
+async function conversationChecks(page, locale) {
+  const tag = `${locale} conversation`;
+  const threads = page.getByRole("navigation");
+  await threads.getByRole("button", { name: /^Design system/ }).first().click();
+  const line = page.locator("[data-message]").getByRole("button", { name: WORK[locale] }).first();
+  await line.waitFor({ timeout: 5000 }).catch(() => {});
+  check(await line.isVisible(), `${tag}: no line reads "${WORK[locale]}"`);
+  if (!(await line.isVisible())) return;
+  const steps = page.locator("[data-message]").first().locator("xpath=following-sibling::*").getByText("packages/daemon/src/server.ts");
+  await line.focus();
+  await page.keyboard.press("Enter");
+  check(await steps.first().isVisible(), `${tag}: Enter does not open the steps`);
+  for (const width of [900, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(200);
+    const out = await wide(page);
+    check(!out.length, `${tag}: ${out} at ${width} px`);
+  }
+  await page.keyboard.press("Enter");
+  check((await steps.count()) === 0, `${tag}: Enter does not close the steps`);
+
+  await threads.getByRole("button", { name: /^Readable durations/ }).first().click();
+  await page.locator("[data-contender] [data-message]").nth(2).waitFor();
+  const out = await wide(page);
+  check(!out.length, `${tag}: ${out} in a comparison`);
+}
+
 for (const locale of locales) {
   const { context, page } = await open(locale);
   const composer = page.locator(COMPOSER);
-  const triggers = composer.locator('button[aria-haspopup="dialog"]');
+  const [design, agent, effort, mode] = [0, 1, 2, 3].map((n) => composer.locator('button[aria-haspopup="dialog"]').nth(n));
 
   // Home: a new thread, a message typed.
   await page.keyboard.press("Control+n");
   await page.waitForTimeout(400);
   await composer.locator("textarea").fill("Add a search panel to threads");
+  await fullAccess(page, mode);
   await toolbarChecks(page, locale, "home");
-  await pickerChecks(page, locale, "agent", triggers.nth(0), { columns: true });
-  await pickerChecks(page, locale, "effort", triggers.nth(1));
-  await pickerChecks(page, locale, "mode", triggers.nth(2));
+  await composer.locator("textarea").fill("@Momo find me a lantern");
+  check(!(await agent.isVisible()), `${locale} home: a message to a Baku still offers an agent`);
+  await toolbarChecks(page, locale, "to a Baku");
+  await composer.locator("textarea").fill("Add a search panel to threads");
+  await design.click();
+  await page.getByRole("option").first().click();
+  await closed(page);
+  await pickerChecks(page, locale, "design", design);
+  await pickerChecks(page, locale, "agent", agent, { columns: true });
+  await pickerChecks(page, locale, "effort", effort);
+  await pickerChecks(page, locale, "mode", mode);
   // The project picker sits above the composer, outside it.
   await pickerChecks(page, locale, "project", page.locator(`main button[aria-haspopup="dialog"]:not(${COMPOSER} *)`).first(), { choose: false });
   await panelChecks(page, locale, "connection", page.locator('aside footer button[aria-haspopup="dialog"]').first());
@@ -257,10 +406,14 @@ for (const locale of locales) {
   await page.waitForTimeout(500);
   await composer.locator("textarea").fill("Also cover the rename case");
   await page.locator(`${COMPOSER} button[title*="(Esc)"]`).waitFor();
+  await fullAccess(page, mode);
   await toolbarChecks(page, locale, "turn");
   await actionChecks(page, locale);
-  await pickerChecks(page, locale, "effort (turn)", triggers.nth(1));
-  await pickerChecks(page, locale, "mode (turn)", triggers.nth(2));
+  await pickerChecks(page, locale, "effort (turn)", effort);
+  await pickerChecks(page, locale, "mode (turn)", mode);
+  await usageChecks(page, locale);
+  await conversationChecks(page, locale);
+  await sidebarChecks(page, locale);
   await context.close();
 }
 

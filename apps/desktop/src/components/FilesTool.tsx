@@ -6,7 +6,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { type Folder, flatten, inert } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
-import { call, onDaemonEvent, useApp } from "../state/store.ts";
+import { call, onDaemonEvent, set, useApp } from "../state/store.ts";
 import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
@@ -76,6 +76,18 @@ export function FilesTool({ thread }: { thread: Thread }) {
       return next;
     });
   };
+
+  // A link in a reply: its folders open and its content shows.
+  const asked = useApp((s) => (s.fileToShow?.threadId === thread.id ? s.fileToShow.path : null));
+  useEffect(() => {
+    if (!asked) return;
+    const names = asked.split("/").slice(0, -1);
+    const parents = names.map((_, i) => names.slice(0, i + 1).join("/"));
+    setOpen((s) => new Set([...s, ...parents]));
+    for (const path of parents) void load(path, true);
+    setSelected(asked);
+    set({ fileToShow: null });
+  }, [asked, load]);
 
   const rows = useMemo(() => flatten(folders, open), [folders, open]);
   const root = folders.get("");
@@ -280,7 +292,7 @@ function Notice({ children }: { children: React.ReactNode }) {
 }
 
 /** Code on a piece of night sky, with line numbers. */
-function Code({ text, html, truncated }: { text: string; html: string | null; truncated: string | null }) {
+export function Code({ text, html, truncated = null }: { text: string; html: string | null; truncated?: string | null }) {
   const lines = useMemo(() => {
     const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
     return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1).join("\n");

@@ -1,3 +1,6 @@
+import type { Comparison, Thread } from "@yume/protocol";
+import { groupThreads, type ThreadGroup } from "./compare.ts";
+
 /** Adds the id when missing, removes it when present; `on` forces one way. New ids go first. */
 export function toggleId(list: readonly string[], id: string, on?: boolean): string[] {
   const has = list.includes(id);
@@ -6,24 +9,123 @@ export function toggleId(list: readonly string[], id: string, on?: boolean): str
   return want ? [id, ...list] : list.filter((x) => x !== id);
 }
 
-/**
- * Splits threads into the pinned section (in pin order, newest pin first) and the rest (order kept).
- * Pins of threads that no longer exist are ignored; archived threads stay where they are. A
- * contender is in both: its comparison stays whole.
- */
-export function splitPinned<T extends { id: string; archivedAt: number | null }>(
-  threads: readonly T[],
-  pinned: readonly string[],
-  isContender: (id: string) => boolean = () => false,
-): { pinned: T[]; rest: T[] } {
-  const byId = new Map(threads.map((t) => [t.id, t]));
-  const top = pinned.map((id) => byId.get(id)).filter((t): t is T => Boolean(t && !t.archivedAt));
-  const on = new Set(top.map((t) => t.id));
-  return { pinned: top, rest: threads.filter((t) => !on.has(t.id) || isContender(t.id)) };
-}
-
 /** Pins kept only for threads that still exist (the saved list does not grow forever). */
 export function prunePins(pinned: readonly string[], ids: Iterable<string>): string[] {
   const known = new Set(ids);
   return pinned.filter((id) => known.has(id));
+}
+
+/** A thread and the ones it started, at any depth, among `threads`. */
+export function familyOf(threads: Thread[], root: Thread): Thread[] {
+  return [root, ...threads.filter((t) => t.parentThreadId === root.id).flatMap((t) => familyOf(threads, t))];
+}
+
+export interface SidebarGroups {
+  /** Newest pin first. A pinned contender is also in its comparison, which stays whole. */
+  pinned: ThreadGroup[];
+  /** Latest activity first. */
+  recent: ThreadGroup[];
+  /** Last archived first. */
+  archived: ThreadGroup[];
+}
+
+/** Every thread of the sidebar, whatever its project. `threads`: latest activity first. */
+export function sidebarGroups(threads: Thread[], comparisons: Comparison[], pins: readonly string[]): SidebarGroups {
+  const contenders = new Set(comparisons.flatMap((c) => c.threadIds));
+  const open = threads.filter((t) => !t.archivedAt);
+  const unpinned = open.filter((t) => !pins.includes(t.id));
+  const pinned = pins.flatMap((id): ThreadGroup[] => {
+    const thread = open.find((t) => t.id === id);
+    if (!thread) return [];
+    return [{ key: id, threads: contenders.has(id) ? [thread] : familyOf(unpinned, thread) }];
+  });
+  const above = new Set(pinned.flatMap((g) => g.threads.map((t) => t.id)).filter((id) => !contenders.has(id)));
+
+  const archived = threads.filter((t) => t.archivedAt).sort((a, b) => b.archivedAt! - a.archivedAt!);
+  const put = new Set(archived.map((t) => t.id));
+  return {
+    pinned,
+    recent: groupThreads(open.filter((t) => !above.has(t.id)), comparisons),
+    // A comparison moves once all its contenders are archived; until then they are there one by one.
+    archived: groupThreads(archived, comparisons.filter((c) => c.threadIds.every((id) => put.has(id)))),
+  };
+}
+
+/**
+ * The order on screen while the user is about to click: groups keep their place whatever their
+ * activity, and one that comes back (reopened, unpinned) goes after its neighbor.
+ */
+export function holdOrder<T extends { key: string }>(groups: T[], held: readonly string[]): T[] {
+  const place = new Map(held.map((key, i) => [key, i]));
+  const kept = groups.filter((g) => place.has(g.key)).sort((a, b) => place.get(a.key)! - place.get(b.key)!);
+  groups.forEach((g, i) => {
+    if (!place.has(g.key)) kept.splice(i ? kept.indexOf(groups[i - 1]!) + 1 : 0, 0, g);
+  });
+  return kept;
+}
+
+export interface ThreadRowData {
+  key: string;
+  thread: Thread;
+  /** How far under the thread that started it. */
+  depth: number;
+  /** Sub-threads right under it, and how many of them work. */
+  children: number;
+  working: number;
+  /** In a comparison: which contender it is. */
+  place?: number;
+  /** Away from its comparison: the title tells which one it belongs to. */
+  apart: boolean;
+  /** Under the row of its comparison. */
+  nested: boolean;
+}
+
+export interface CompareRowData {
+  key: string;
+  comparison: Comparison;
+  threads: Thread[];
+  unfolded: boolean;
+}
+
+export type SidebarRow = ThreadRowData | CompareRowData;
+
+/** Lines of a list: sub-threads under their parent, contenders under their comparison while it is unfolded. */
+export function rowsOf(groups: ThreadGroup[], comparisons: Comparison[], unfolded: (group: ThreadGroup) => boolean): SidebarRow[] {
+  const placeOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id, place) => [id, place] as const)));
+  return groups.flatMap((group): SidebarRow[] => {
+    const { key, comparison, threads } = group;
+    const rows = treeOf(threads).map(({ thread, depth, children }) => ({
+      key: thread.id,
+      thread,
+      depth,
+      children: children.length,
+      working: children.filter((c) => c.status === "running").length,
+      place: placeOf.get(thread.id),
+      apart: !comparison,
+      nested: Boolean(comparison),
+    }));
+    if (!comparison) return rows;
+    const open = unfolded(group);
+    return [{ key, comparison, threads, unfolded: open }, ...(open ? rows : [])];
+  });
+}
+
+/** Sub-threads in the order they were started, so that a tree stays still while its agents work. */
+function treeOf(list: Thread[]): { thread: Thread; depth: number; children: Thread[] }[] {
+  const ids = new Set(list.map((t) => t.id));
+  const walk = (thread: Thread, depth: number): ReturnType<typeof treeOf> => {
+    const children = list.filter((t) => t.parentThreadId === thread.id).sort((a, b) => a.createdAt - b.createdAt);
+    return [{ thread, depth, children }, ...children.flatMap((c) => walk(c, depth + 1))];
+  };
+  return list.filter((t) => !t.parentThreadId || !ids.has(t.parentThreadId)).flatMap((t) => walk(t, 0));
+}
+
+export interface SwitchTarget {
+  id: string;
+  comparison: boolean;
+}
+
+/** What Mod+1..9 and Alt+Up/Down go through: every row, a comparison counting for one. */
+export function switchTargets(rows: SidebarRow[]): SwitchTarget[] {
+  return rows.flatMap((row): SwitchTarget[] => ("comparison" in row ? [{ id: row.key, comparison: true }] : row.nested ? [] : [{ id: row.key, comparison: false }]));
 }

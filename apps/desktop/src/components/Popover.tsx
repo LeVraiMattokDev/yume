@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { usePresence } from "../lib/presence.ts";
+import { contextMenuOpen } from "./ContextMenu.tsx";
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -32,9 +33,11 @@ function focusEl(el: HTMLElement | null | undefined) {
  * Keyboard: on open the focus moves in (to the chosen entry of the first list, else the panel),
  * arrows move within a list (left and right between lists), Tab stays inside and counts each
  * list as one stop, and on close the focus goes back to the trigger unless the user clicked away.
+ * `fallback` takes the place of a trigger that is hidden, when a command opened the popover.
  */
 export function Popover({
   anchor,
+  fallback,
   open,
   onClose,
   children,
@@ -46,6 +49,7 @@ export function Popover({
   height,
 }: {
   anchor: RefObject<HTMLElement | null>;
+  fallback?: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -61,6 +65,7 @@ export function Popover({
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number; origin: string } | null>(null);
   const { mounted, closing } = usePresence(open);
   const placed = pos !== null;
+  const trigger = () => (anchor.current && !shown(anchor.current) && fallback?.current) || anchor.current;
   // Give the focus back to the trigger on close, unless the user clicked somewhere else.
   const restore = useRef(true);
   const wasOpen = useRef(open);
@@ -68,7 +73,7 @@ export function Popover({
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
-      const a = anchor.current?.getBoundingClientRect();
+      const a = trigger()?.getBoundingClientRect();
       if (!a) return;
       const margin = 12;
       const gap = 8;
@@ -102,22 +107,32 @@ export function Popover({
   useLayoutEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
+      const t = e.target as Element;
+      // The menu of one of its entries stands over it.
+      if (t.closest('[role="menu"]')) return;
       if (!panel.current?.contains(t) && !anchor.current?.contains(t)) {
         restore.current = false;
         onClose();
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !contextMenuOpen()) {
         e.stopPropagation();
         onClose();
-        anchor.current?.focus();
+        trigger()?.focus();
       }
+    };
+    // A click in a page (browser, artifact) never reaches this document: the focus leaves for it.
+    const onBlur = () => {
+      if (document.activeElement?.tagName !== "IFRAME") return;
+      restore.current = false;
+      onClose();
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("blur", onBlur);
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey, true);
     };
@@ -138,7 +153,7 @@ export function Popover({
       const inside = !active || active === document.body || panel.current?.contains(active);
       // Not behind a modal that the chosen action just opened (Manage agents opens Settings).
       const modal = document.querySelector('[aria-modal="true"]');
-      const a = anchor.current;
+      const a = trigger();
       if (inside && a?.isConnected && !(modal && !modal.contains(a))) a.focus({ preventScroll: true });
     }
     wasOpen.current = open;

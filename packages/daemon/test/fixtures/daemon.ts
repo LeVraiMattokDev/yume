@@ -4,12 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { PROTOCOL_VERSION, type DaemonEvent, type RpcMethod, type RpcParams, type RpcResults, type ServerFrame } from "@yume/protocol";
+import { ArtifactService } from "../../src/artifacts.ts";
 import { BakuService } from "../../src/baku/service.ts";
 import { BakuStore } from "../../src/baku/store.ts";
 import { describeBakuTool } from "../../src/baku/tools.ts";
 import { CompareService } from "../../src/compare.ts";
 import { loadConfig } from "../../src/config.ts";
 import { openDb } from "../../src/db/index.ts";
+import { Looker } from "../../src/design/look.ts";
 import { McpManager } from "../../src/mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "../../src/mcp/yume-server.ts";
 import { createRegistry } from "../../src/providers/registry.ts";
@@ -48,6 +50,7 @@ export async function startDaemon() {
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: dir, remote: false });
   turns.baku = { brief: (t) => bakus.brief(t), describeTool: (t, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(t.bakuId!, ref)) };
+  const looker = new Looker();
   const server = await startServer({
     config,
     info: { name: "yume-daemon", version: "test", mode: "local", platform: process.platform, hostname: "test", homeDir: dir, dataDir: dir, mcpUrl: "", port: 0, publicMcpUrl: null },
@@ -62,12 +65,14 @@ export async function startDaemon() {
     settings,
     usage: new UsageService(store, settings, providers, {}),
     bakus,
+    artifacts: new ArtifactService({ db, turns, bus }),
+    looker,
   });
   port = (server.address() as AddressInfo).port;
 
   const stop = async () => {
     turns.interruptAll();
-    await bakus.stop();
+    await Promise.all([bakus.stop(), looker.stop()]);
     server.closeAllConnections();
     server.close();
     sqlite.close();

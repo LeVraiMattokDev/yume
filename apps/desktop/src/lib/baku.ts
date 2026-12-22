@@ -1,6 +1,7 @@
 import type { Baku, BakuLook, BakuState, RoutineTrigger, Thread } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
 import { normalizeUrl } from "./browser-url.ts";
+import { withoutUi } from "./chat-ui.ts";
 
 /**
  * - awake: nothing to do;
@@ -40,9 +41,9 @@ export function freeName(taken: readonly string[], random = Math.random): string
   }
 }
 
-/** Markdown as plain words, for a card or a notification. */
+/** Markdown as plain words, for a card or a notification. An interface drawn in the reply is left out: it only makes sense drawn. */
 export function plainText(markdown: string): string {
-  return markdown
+  return withoutUi(markdown)
     .replace(/```[^\n]*\n?/g, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(?:#{1,6}|[-*+>]|\d+\.)\s+/gm, "")
@@ -157,6 +158,16 @@ export function moment(at: number, locale: string, now = Date.now()): string {
   if (days === 0) return time;
   const date = days > 0 && days < 7 ? { weekday: "short" as const } : { day: "numeric" as const, month: "short" as const };
   return `${new Date(at).toLocaleDateString(locale, date)} ${time}`;
+}
+
+/**
+ * Those that fit a row of `slots`, whose last ones go to "+" and, when some are left out, to "+3".
+ * The one at `open` is always there: it takes the last place.
+ */
+export function slotsOf<T>(bakus: readonly T[], slots: number, open: number): T[] {
+  if (bakus.length < slots) return [...bakus];
+  const places = Math.max(0, slots - 2);
+  return open >= places && places > 0 ? [...bakus.slice(0, places - 1), bakus[open]!] : bakus.slice(0, places);
 }
 
 /** Bakus in the order they were made. */

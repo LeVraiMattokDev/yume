@@ -1,4 +1,7 @@
+import type { UsageReport } from "@yume/protocol";
 import { getLocale, getT } from "../i18n/index.ts";
+
+const HOUR = 3_600_000;
 
 const formatters = new Map<string, Intl.RelativeTimeFormat>();
 function rtfFor(locale: string) {
@@ -36,6 +39,7 @@ export function formatFixed(n: number, digits: number, locale = getLocale()): st
 
 export function formatTokens(n?: number, locale = getLocale()): string | null {
   if (n == null) return null;
+  if (n >= 1_000_000_000) return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
   if (n >= 1_000_000) return `${formatFixed(n / 1_000_000, n >= 10_000_000 ? 0 : 1, locale)}M`;
   return n >= 1000 ? `${formatFixed(n / 1000, n >= 10_000 ? 0 : 1, locale)}k` : String(n);
 }
@@ -48,11 +52,63 @@ export function formatUsd(n: number, locale = getLocale(), currencyDisplay: "sym
   return money(n, n >= 1000 ? 0 : 2);
 }
 
+/** A list price in US dollars, with the decimals it needs: "$8.00", "$0.075". */
+export function formatPrice(n: number, locale = getLocale()): string {
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
+}
+
+/** Graduation of a money axis: only the digits its step needs, shortened when large ("$20K"). */
+export function formatUsdTick(n: number, step: number, locale = getLocale()): string {
+  const digits = step < 1 ? 2 : 0;
+  const size = n >= 10_000 ? { notation: "compact" as const, maximumFractionDigits: 1 } : { minimumFractionDigits: digits, maximumFractionDigits: digits };
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", ...size }).format(n);
+}
+
+/** A share between 0 and 1; "< 1%" for crumbs. */
+export function formatShare(share: number, locale = getLocale()): string {
+  const percent = (n: number) => new Intl.NumberFormat(locale, { style: "percent" }).format(n);
+  return share > 0 && share < 0.01 ? `< ${percent(0.01)}` : percent(share);
+}
+
+/** A whole count with the reader's digit grouping: "1,284,000". */
+export const formatCount = (n: number, locale = getLocale()) => new Intl.NumberFormat(locale).format(n);
+
+/** A slice of the usage chart: `short` along its axis, `full` where it stands alone. */
+export function formatSlice(at: number, unit: UsageReport["unit"], length: "short" | "full", locale = getLocale()): string {
+  const date = new Date(at);
+  const write = (options: Intl.DateTimeFormatOptions, when = date) => when.toLocaleString(locale, options);
+  const full = length === "full";
+  switch (unit) {
+    case "hour": {
+      if (!full) return write({ hour: "numeric", minute: "2-digit" });
+      const options = { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" } as const;
+      const name = write(options);
+      // The hour that comes twice in autumn is told apart by its offset.
+      const twice = [at - HOUR, at + HOUR].some((other) => write(options, new Date(other)) === name);
+      return twice ? write({ ...options, timeZoneName: "short" }) : name;
+    }
+    case "month":
+      return write(full ? { month: "long", year: "numeric" } : { month: "short", year: "2-digit" });
+    case "week":
+    case "day": {
+      if (!full) return write({ day: "numeric", month: "short" });
+      const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+      return unit === "week" ? getT().usage.weekOf(write({ day: "numeric", month: "long", year })) : write({ weekday: "long", day: "numeric", month: "long", year });
+    }
+  }
+}
+
 export function formatDuration(ms?: number, locale = getLocale()): string | null {
   if (ms == null) return null;
   if (ms < 1000) return `${ms} ms`;
   const s = Math.round(ms / 1000);
   return s < 60 ? `${formatFixed(ms / 1000, 1, locale)} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/** Time a reply takes, in whole seconds: "42 s", "3 min 5 s". */
+export function formatElapsed(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
 /** Stopwatch for narrow places: "0:07", "12:40", "1:05:09". */

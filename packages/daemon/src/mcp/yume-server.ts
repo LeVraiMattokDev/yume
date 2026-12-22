@@ -1,19 +1,27 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 import { basename, extname, isAbsolute, resolve } from "node:path";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { McpServer } from "@modelcontextprotocol/server";
 import { EXECUTION_MODES, SEND_DELIVERIES, type Message, type MessagePart, type Thread } from "@yume/protocol";
 import { z } from "zod";
+import type { ArtifactService } from "../artifacts.ts";
+import type { Looker } from "../design/look.ts";
 import { gitDiff, gitStatus } from "../git.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
+import { classifyTool } from "../providers/tools.ts";
 import { sessionFor } from "../handoff.ts";
 import type { BakuService } from "../baku/service.ts";
 import { createBakuMcpServer } from "../baku/tools.ts";
+import { CHAT_UI_DESCRIPTION, CHAT_UI_GUIDE, CHAT_UI_HINT } from "../chat-ui/guide.ts";
 import { checkDir } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { messageText, type ThreadService } from "../threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
+import { registerArtifactTools } from "./artifact-tools.ts";
+import { DESIGN_INSTRUCTIONS, registerDesignTools } from "./design-tools.ts";
+import { CLAUDE_FREE_TOOLS } from "./free-tools.ts";
 
 export interface YumeMcpDeps {
   store: Store;
@@ -22,6 +30,8 @@ export interface YumeMcpDeps {
   threads: ThreadService;
   bus: EventBus;
   bakus: BakuService;
+  artifacts: ArtifactService;
+  looker: Looker;
   dataDir: string;
   version: string;
 }
@@ -29,6 +39,9 @@ export interface YumeMcpDeps {
 /** Header added by Yume when an agent calls the server from a thread (approvals, sub-threads). */
 export const THREAD_HEADER = "x-yume-thread";
 export const APPROVAL_TOOL = "approval_prompt";
+
+const ARTIFACT_INSTRUCTIONS =
+  "Something the user will keep, look at or reuse (a page, a diagram, a document, a script on its own): create_artifact shows it next to the conversation, update_artifact improves it. Project files stay in the project.";
 
 /** Default wait time: below the limit of common tunnels and reverse proxies (about 100 s). */
 const DEFAULT_WAIT_SECONDS = 90;
@@ -70,6 +83,10 @@ function partView(p: MessagePart, withDiffs: boolean) {
       return { kind: "text", text: p.text };
     case "origin":
       return { kind: "origin", by: p.by, name: p.name };
+    case "design":
+      return { kind: "design", of: p.of };
+    case "answer":
+      return { kind: "answer", to: p.to };
     case "context":
       return { kind: "context", agents: p.agents };
     case "compaction":
@@ -89,6 +106,8 @@ function partView(p: MessagePart, withDiffs: boolean) {
       };
     case "attachment":
       return { kind: "attachment", name: p.name, mime: p.mime, size: p.size, path: p.path };
+    case "artifact":
+      return { kind: "artifact", artifactId: p.artifactId, version: p.version, title: p.title };
     case "approval":
       return { kind: "approval", requestId: p.requestId, toolName: p.toolName, title: p.title, status: p.status };
   }
@@ -156,7 +175,7 @@ const decodeCursor = (cursor: string | undefined) => {
  * approvals; settles threads. Agents started by Yume also use it for interactive approvals
  * (Claude Code `--permission-prompt-tool`) and to create sub-threads.
  */
-export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | null): McpServer {
+export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | null, frameUrl: string): McpServer {
   const { store, providers, turns, threads, bus } = deps;
   const server = new McpServer(
     { name: "yume", version: deps.version },
@@ -167,6 +186,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         "A busy thread still accepts send_message: delivery=queue enqueues it, steer interrupts the turn and restarts with the new message.",
         "If wait_for_thread returns pending approvals, answer with respond_approval (or let the user do it in the app).",
         "Waits are bounded (90 s by default): call wait_for_thread again while status is running.",
+        ...(callerThreadId ? [CHAT_UI_HINT, ARTIFACT_INSTRUCTIONS, DESIGN_INSTRUCTIONS] : []),
       ].join("\n"),
     },
   );
@@ -526,6 +546,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         ...(providerId !== undefined && providerId !== existing.providerId ? { providerId, providerSessionId: sessionFor(existing, providerId) } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(mode !== undefined ? { mode: mode as Thread["mode"] } : {}),
+        updatedAt: existing.updatedAt,
       });
       bus.publish({ type: "thread.updated", thread });
       return text(threadSummary(thread));
@@ -568,7 +589,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     "settle_thread",
     {
       description:
-        "Settles a thread: stops the turn and the terminal, clears the queue, archives the thread. removeWorktree also deletes the worktree folder (the branch stays).",
+        "Settles a thread: stops the turn and the terminal, archives the thread. Queued messages wait until it is reopened. removeWorktree also deletes the worktree folder: its pending changes are committed first, and the branch stays.",
       inputSchema: z.object({ threadId: z.string(), removeWorktree: z.boolean().default(false) }),
     },
     async ({ threadId, removeWorktree }) => {
@@ -619,8 +640,18 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
   );
 
+  // Only the replies of a thread are drawn by the app.
+  if (callerThreadId) {
+    registerChatUiGuide(server);
+    registerArtifactTools(server, deps, callerThreadId);
+    registerDesignTools(server, { ...deps, frameUrl }, callerThreadId);
+  }
   registerApprovalTool(server, turns, callerThreadId);
   return server;
+}
+
+function registerChatUiGuide(server: McpServer) {
+  server.registerTool("chat_ui_guide", { description: CHAT_UI_DESCRIPTION, inputSchema: z.object({}) }, async () => text(CHAT_UI_GUIDE));
 }
 
 /** Approval tool in the format Claude Code expects (`--permission-prompt-tool`). */
@@ -635,11 +666,13 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
         tool_use_id: z.string().optional(),
       }),
     },
-    async ({ tool_name, input }) => {
+    async ({ tool_name, input, tool_use_id }) => {
       if (!callerThreadId) return text({ behavior: "deny", message: "Approval requested outside a Yume thread." });
       // A Baku's own questions come from its tools: its agent does not get to write them.
       if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
-      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: approvalTitle(tool_name, input), input });
+      // The user's own Claude Code settings can still make it ask.
+      if (CLAUDE_FREE_TOOLS.includes(tool_name)) return text({ behavior: "allow", updatedInput: input });
+      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input });
       return text(
         decision === "allow"
           ? { behavior: "allow", updatedInput: input }
@@ -649,9 +682,9 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
   );
 }
 
-function approvalTitle(tool: string, input: Record<string, unknown>) {
-  const target = [input.command, input.file_path, input.path, input.url].find((v) => typeof v === "string") as string | undefined;
-  return target ? `${tool} · ${target.length > 90 ? target.slice(0, 89) + "…" : target}` : tool;
+/** Where the browser that looks at artifacts finds their frame: the way the agent, on the same machine, came. */
+function frameUrl({ localAddress = "", localPort }: Socket) {
+  return `http://${localAddress.includes(":") ? `[${localAddress}]` : localAddress}:${localPort}/frame/artifact`;
 }
 
 /** Handles an HTTP request on /mcp (authentication done upstream). */
@@ -664,9 +697,10 @@ export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessa
   if (caller?.bakuId) {
     // Its agent drives its own browser, never the user's threads.
     server = createBakuMcpServer({ bakus: deps.bakus, turns: deps.turns, dataDir: deps.dataDir, version: deps.version }, deps.bakus.require(caller.bakuId), caller);
+    registerChatUiGuide(server);
     // The others ask through Yume's own channels.
     if (caller.providerId === "claude-code") registerApprovalTool(server, deps.turns, caller.id);
-  } else server = createYumeMcpServer(deps, caller?.id ?? null);
+  } else server = createYumeMcpServer(deps, caller?.id ?? null, frameUrl(req.socket));
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: false });
   res.on("close", () => {
     void transport.close();

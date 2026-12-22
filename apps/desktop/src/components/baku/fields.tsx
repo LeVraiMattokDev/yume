@@ -7,7 +7,9 @@ import { getBakus } from "../../state/bakus.ts";
 import { Field, FIELD } from "../Field.tsx";
 import { IconDice } from "../icons.tsx";
 import { onRadioKey, Segmented } from "../Segmented.tsx";
-import { BakuFace, COATS, MarkDot } from "./BakuFace.tsx";
+import { COATS, MarkDot } from "./BakuFace.tsx";
+import { BakuFigure } from "./BakuFigure.tsx";
+import { DreamSky } from "./parts.tsx";
 
 /** What the user decides about a Baku, when making it and later in its settings. */
 export interface BakuTraits {
@@ -38,7 +40,7 @@ export function FieldGroup({ label, children }: { label: string; children: React
 export function Empty({ baku, title, text }: { baku: Baku; title: string; text: string }) {
   return (
     <div className="flex flex-col items-center px-4 py-10 text-center">
-      <BakuFace look={baku.look} mood="asleep" size={72} />
+      <BakuFigure look={baku.look} mood="asleep" size={132} className="text-ink-mute" />
       <p className="mt-3 font-display text-lg font-medium">{title}</p>
       <p className="mt-1 max-w-[42ch] text-sm text-ink-mute">{text}</p>
     </div>
@@ -51,8 +53,9 @@ export function LookFields({ traits, onChange, mood = "awake", autoFocus }: { tr
   const { name, look } = traits;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-      <div className="grid size-36 shrink-0 place-items-center rounded-panel transition-colors" style={{ backgroundColor: `color-mix(in srgb, ${COATS[look.coat].light} 42%, var(--color-cloud))` }}>
-        <BakuFace look={look} mood={mood} size={106} />
+      <div className="relative grid size-36 shrink-0 place-items-center overflow-hidden rounded-panel text-white">
+        <DreamSky coat={look.coat} />
+        <BakuFigure look={look} mood={mood} size={124} curious />
       </div>
       <div className="min-w-[15rem] flex-1 space-y-3">
         <div className="relative">

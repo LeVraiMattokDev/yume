@@ -23,14 +23,17 @@ async function prompt(params) {
   const { sessionId, prompt } = params;
   const text = prompt.filter((b) => b.type === "text").map((b) => b.text).join(" ");
   const images = prompt.filter((b) => b.type === "image").length;
+  const tool = /^Call (\w+)/.exec(text)?.[1];
+  const title = tool ? `MCP Tool yume ${tool}` : "ls -1";
+  const rawInput = tool ? {} : { CommandLine: "ls -1" };
   update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Looking." } });
   update(sessionId, {
     sessionUpdate: "tool_call",
     toolCallId: "call_1",
     kind: "execute",
-    title: "ls -1",
+    title,
     status: "pending",
-    rawInput: { CommandLine: "ls -1" },
+    rawInput,
   });
   const id = String(nextId++);
   const answer = new Promise((resolve) => waiting.set(id, resolve));
@@ -39,7 +42,7 @@ async function prompt(params) {
     method: "session/request_permission",
     params: {
       sessionId,
-      toolCall: { toolCallId: "call_1", kind: "execute", title: "ls -1", rawInput: { CommandLine: "ls -1" } },
+      toolCall: { toolCallId: "call_1", kind: "execute", title, rawInput },
       options: [
         { optionId: "allow", name: "Allow", kind: "allow_once" },
         { optionId: "deny", name: "Deny", kind: "reject_once" },

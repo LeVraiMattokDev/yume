@@ -9,7 +9,8 @@ import { IconAlert, IconClock, IconMore, IconPlus } from "../icons.tsx";
 import { modelLabel } from "../ModelPicker.tsx";
 import { menuPoint, openContextMenu, openMenuFrom } from "../ContextMenu.tsx";
 import { BakuFace } from "./BakuFace.tsx";
-import { DreamScene, StatusText, useBakuNow } from "./parts.tsx";
+import { BakuFigure } from "./BakuFigure.tsx";
+import { DreamSky, StatusText, useBakuNow } from "./parts.tsx";
 import { useBakuMenu } from "./menu.tsx";
 
 /** Every Baku at a glance: what it looks at, what it last said, when it wakes up next. */
@@ -93,7 +94,7 @@ function Card({ baku }: { baku: Baku }) {
         {shot ? (
           <img src={shot} alt="" className={cx("size-full object-cover object-top transition-[filter]", mood === "asleep" && "brightness-75 saturate-50")} />
         ) : (
-          <DreamScene coat={baku.look.coat} />
+          <DreamSky coat={baku.look.coat} />
         )}
         <StatusText mood={mood} className="absolute top-3 right-3 max-w-[calc(100%-1.5rem)] rounded-full bg-cloud/95 px-2.5 py-1 text-2xs font-medium text-ink-soft shadow-[var(--shadow-ink-sm)]">
           {status}
@@ -101,7 +102,7 @@ function Card({ baku }: { baku: Baku }) {
       </div>
       <div className="relative flex flex-1 flex-col px-5 pt-2.5 pb-4">
         <div className="flex items-end gap-3">
-          <BakuFace look={baku.look} mood={mood} size={62} className="-mt-9 -ml-1 drop-shadow-[0_3px_0_rgb(13_31_71/0.14)]" />
+          <BakuFigure look={baku.look} mood={mood} size={100} className="-mt-18 -ml-1.5 text-white" />
           <h2 className="min-w-0 flex-1 truncate pb-1 font-display text-lg font-medium">{baku.name}</h2>
           <button
             type="button"
@@ -136,9 +137,9 @@ function FirstBaku() {
   return (
     <div className="flex flex-col items-center pt-4 text-center text-white">
       <div className="flex items-end" aria-hidden>
-        <BakuFace look={{ coat: "rose", mark: "star" }} size={92} className="yume-float -mr-4 [animation-delay:-2.4s]" />
-        <BakuFace look={{ coat: "indigo", mark: "moon" }} mood="busy" size={136} className="yume-float z-10" />
-        <BakuFace look={{ coat: "moss", mark: "leaf" }} mood="watching" size={92} className="yume-float -ml-4 [animation-delay:-4.6s]" />
+        <BakuFigure look={{ coat: "rose", mark: "star" }} mood="asleep" size={124} className="mr-2" />
+        <BakuFigure look={{ coat: "indigo", mark: "moon" }} curious size={190} className="z-10" />
+        <BakuFigure look={{ coat: "amber", mark: "leaf" }} mood="busy" size={130} />
       </div>
       <h2 className="mt-5 font-display text-2xl font-normal">{t.baku.first.title}</h2>
       <p className="mt-2 max-w-[52ch] text-sm leading-relaxed text-balance text-white/90">{t.baku.first.text}</p>
@@ -158,7 +159,7 @@ function FirstBaku() {
               onClick={() => makeBaku(id)}
               className="yume-press flex size-full items-start gap-3 rounded-bubble bg-cloud/95 p-3.5 text-left text-ink shadow-[var(--shadow-ink-sm)] hover:-translate-y-px hover:bg-cloud"
             >
-              <BakuFace look={look} size={38} />
+              <BakuFace look={look} size={42} />
               <span className="min-w-0">
                 <span className="block text-sm font-medium">{t.baku.templates[id].name}</span>
                 <span className="block text-xs text-ink-mute">{t.baku.templates[id].hint}</span>

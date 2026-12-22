@@ -59,7 +59,7 @@ export const DiffView = memo(function DiffView({ diff, path, className, maxHeigh
   const html = useMemo(() => renderLines(lines, file, highlight), [lines, file, highlight]);
   if (!lines.length) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
   return (
-    <div className={cx("yume-scroll yume-diff overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
+    <div className={cx("yume-scroll yume-diff yume-code-paper overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
       <table className="w-full border-collapse">
         <tbody>
           {lines.map((l, i) => {

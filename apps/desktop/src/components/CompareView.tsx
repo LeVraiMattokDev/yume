@@ -7,6 +7,7 @@ import { prefersReducedMotion } from "../lib/presence.ts";
 import { archiveContenders, renameComparison, sendToAll, stopComparison } from "../state/compare.ts";
 import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
+import { Perch } from "./baku/Perch.tsx";
 import { CompareColumn } from "./CompareColumn.tsx";
 import { CompareFiles } from "./CompareFiles.tsx";
 import { comparisonEntries } from "./CompareRow.tsx";
@@ -18,7 +19,7 @@ import { contenderName } from "./ModelPicker.tsx";
 import { Phase } from "./Phase.tsx";
 import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
-import { RenameInput, useRename } from "./Sidebar.tsx";
+import { RenameInput, useRename } from "./SidebarRow.tsx";
 
 /** How a contender is called and drawn wherever the comparison names it. */
 export interface ContenderName {
@@ -78,6 +79,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
       {askArchive && others.length > 0 && <ArchiveOthers comparison={comparison} others={others} onClose={() => setAskArchive(false)} />}
       {!file && open.length > 0 && (
         <div className="mx-auto w-full max-w-[680px] pt-3">
+          <Perch />
           <Composer
             selection={open[0]!}
             mode={mode}
@@ -85,7 +87,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
             running={running}
             placeholder={recipients.length > 1 ? t.compare.followUp : t.compare.followUpWith(recipients[0]!.name)}
             target={{
-              send: (text, files, delivery) => sendToAll(open.map((x) => x.id), text, files, delivery),
+              send: (message, delivery) => sendToAll(open.map((x) => x.id), message, delivery),
               stop: () => stopComparison(comparison.id),
               controls: <Recipients contenders={recipients} />,
               filesOf: open[0]!.id,

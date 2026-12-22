@@ -1,5 +1,6 @@
 import { isAbsolute, relative } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
+import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { contentToText, truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
@@ -26,9 +27,10 @@ const INTERRUPT_TIMEOUT_MS = 5000;
 /**
  * Approval policy and sandbox per execution mode. With `on-request` the model decides when to ask,
  * so Auto-edit takes `untrusted` too and Yume accepts the edits itself (see `editsStayIn`).
+ * An allowed command still runs in the sandbox: with `read-only`, Ask would let the user allow writes that then fail.
  */
 export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandbox: string }> = {
-  "approval-required": { approvalPolicy: "untrusted", sandbox: "read-only" },
+  "approval-required": { approvalPolicy: "untrusted", sandbox: "workspace-write" },
   "auto-accept-edits": { approvalPolicy: "untrusted", sandbox: "workspace-write" },
   "full-access": { approvalPolicy: "never", sandbox: "danger-full-access" },
 };
@@ -36,9 +38,11 @@ export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandb
 /** Above the longest wait of Yume's tools (an hour); Codex gives up on a call after a minute by default. */
 const YUME_TOOL_TIMEOUT_S = 3700;
 
+const FREE = Object.fromEntries(FREE_TOOLS.map((name) => [name, { approval_mode: "approve" }]));
+
 /** Yume's own server. A Baku's tools ask the user themselves when it matters: no second question from Codex. */
 export function codexYumeServer(yume: YumeMcpAccess, confined = false): Json {
-  return { url: yume.url, http_headers: yume.headers, tool_timeout_sec: YUME_TOOL_TIMEOUT_S, ...(confined ? { default_tools_approval_mode: "approve" } : {}) };
+  return { url: yume.url, http_headers: yume.headers, tool_timeout_sec: YUME_TOOL_TIMEOUT_S, ...(confined ? { default_tools_approval_mode: "approve" } : { tools: FREE }) };
 }
 
 /**
@@ -237,7 +241,8 @@ export class CodexItemMapper {
         this.patches.set(id, changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])));
         const paths = changes.map((c) => shortPath(c.path, this.cwd));
         const diff = changes.map((c) => fileDiff(c.path, this.cwd, c.kind?.type, c.diff ?? "")).join("\n") || undefined;
-        this.tool(id, "file_change", `Edit · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
+        const verb = changes.length && changes.every((c) => c.kind?.type === "delete") ? "Delete" : "Edit";
+        this.tool(id, "file_change", `${verb} · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
         if (completed) this.end(id, { output: changes.map((c, i) => `${c.kind?.type ?? "update"} ${paths[i]}`).join("\n"), isError: item.status === "failed" || item.status === "declined", diff });
         return;
       }
@@ -381,13 +386,13 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     mapper.notification(method, params);
   };
 
-  const ask = async (toolName: string, title: string, input: unknown) => {
+  const ask = async (toolName: string, title: string, input: unknown, toolId?: string) => {
     if (ctx.signal.aborted) return "cancel" as const;
     let cancel!: () => void;
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingApprovals.add(cancel);
     try {
-      const d = await Promise.race([ctx.requestApproval({ toolName, title, input }), cancelled]);
+      const d = await Promise.race([ctx.requestApproval({ toolName, toolId, title, input }), cancelled]);
       return ctx.signal.aborted ? ("cancel" as const) : d;
     } finally {
       pendingApprovals.delete(cancel);
@@ -401,7 +406,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       case "item/commandExecution/requestApproval": {
         const command = plainCommand(String(p.command ?? ""));
         const title = `${p.reason ? `${p.reason}: ` : ""}Run · ${short(command)}`;
-        return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }));
+        return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }, p.itemId));
       }
       case "item/fileChange/requestApproval": {
         const paths = mapper.filesOf(String(p.itemId));
@@ -409,7 +414,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
         // A reason means more than a plain edit: Codex wants to write past its sandbox.
         if (ctx.mode === "auto-accept-edits" && !p.reason && !p.grantRoot && plain) return decision("allow");
         const title = mapper.titleOf(String(p.itemId)) ?? "File changes";
-        return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { itemId: p.itemId, reason: p.reason ?? undefined }));
+        return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { reason: p.reason ?? undefined }, p.itemId));
       }
       case "mcpServer/elicitation/request": {
         // Simple confirmation (e.g. MCP tool call): a form with no required field.

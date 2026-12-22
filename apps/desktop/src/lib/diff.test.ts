@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffPath, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, wordDiff } from "./diff.ts";
+import { diffPath, diffStats, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitFiles, splitHighlightedLines, wordDiff } from "./diff.ts";
 
 const DIFF = `diff --git a/src/app.ts b/src/app.ts
 index 1..2 100644
@@ -35,6 +35,20 @@ describe("parseUnifiedDiff", () => {
   it("reads the path from the headers", () => {
     expect(diffPath(DIFF)).toBe("src/app.ts");
     expect(diffPath("--- a/x.py\n+++ /dev/null\n")).toBe("x.py");
+  });
+});
+
+describe("several files in one diff", () => {
+  const removed = "--- a/README.md\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-# Toy\n--- a list\n";
+  const edited = "--- a/src/words.js\n+++ b/src/words.js\n@@ -4,1 +4,2 @@\n }\n+// more\n";
+
+  it("gives each file its own", () => {
+    expect(splitFiles(removed + edited).map(diffPath)).toEqual(["README.md", "src/words.js"]);
+    expect(splitFiles(edited)).toEqual([edited]);
+  });
+
+  it("does not take the header of a file for lines of the one before", () => {
+    expect(diffStats(removed + edited)).toEqual({ additions: 1, deletions: 2 });
   });
 });
 

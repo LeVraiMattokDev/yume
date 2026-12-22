@@ -254,9 +254,9 @@ function Replies({ thread, messages, provider, failed }: { thread: Thread; messa
       className="yume-scroll min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] [overflow-anchor:none]"
     >
       {/* A step smaller than in a thread: a column is narrow. */}
-      <div className="space-y-4 px-5 py-3 text-sm [--text-base:0.875rem] [--text-lg:0.9375rem] [--text-xl:1rem]">
+      <div className="space-y-4 px-5 py-3 text-sm [--text-md:var(--text-sm)]">
         {messages?.slice(1).map((m, i) => (
-          <MessageView key={m.id} message={m} entering={i + 1 >= before} providerLabel={provider} cwd={thread.cwd} />
+          <MessageView key={m.id} message={m} entering={i + 1 >= before} latest={i + 2 === messages.length} providerLabel={provider} cwd={thread.cwd} />
         ))}
         {(failed || error) && !thread.archivedAt && (
           <div role="alert" className="yume-enter rounded-control bg-ember/8 px-3.5 py-3 text-sm">
@@ -405,7 +405,7 @@ function FollowUp({ label, threadId, running, onClose, onLeave }: { label: strin
     setBusy(true);
     setError(null);
     try {
-      await sendToAll([threadId], text.trim(), [], running ? "steer" : "auto");
+      await sendToAll([threadId], { text: text.trim(), files: [] }, running ? "steer" : "auto");
       forget();
       onClose();
     } catch (err) {

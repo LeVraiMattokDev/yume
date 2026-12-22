@@ -155,3 +155,8 @@ export class DaemonClient {
     this.setStatus({ state: "closed", reason, retryInMs: delay });
   }
 }
+
+/** Whether a call failed because the daemon is older than the app and does not know it. */
+export function unknownMethod(error: unknown): boolean {
+  return /unknown method/i.test(error instanceof Error ? error.message : String(error));
+}

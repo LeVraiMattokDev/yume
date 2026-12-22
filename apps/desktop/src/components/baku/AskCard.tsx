@@ -8,7 +8,7 @@ import { useApproval } from "../../lib/use-approval.ts";
 import { showView, takeMouse, useBakus } from "../../state/bakus.ts";
 import { attempt } from "../../state/store.ts";
 import { IconCheck, IconClock, IconFile, IconHand, IconMessage, IconSend, IconStar, IconTrash } from "../icons.tsx";
-import { BakuFace } from "./BakuFace.tsx";
+import { BakuFigure } from "./BakuFigure.tsx";
 
 type ApprovalPart = Extract<MessagePart, { kind: "approval" }>;
 
@@ -62,7 +62,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
     >
       <div className="flex items-start gap-3 px-4 py-3.5">
         {pending && baku ? (
-          <BakuFace look={baku.look} mood="asking" size={36} />
+          <BakuFigure look={baku.look} mood="asking" size={72} className="-my-1 -ml-1" />
         ) : (
           <span className="grid size-7 shrink-0 place-items-center rounded-chip bg-cloud-line text-ink-soft [&>svg]:size-4">{ICONS[kind]}</span>
         )}

@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { relative } from "node:path";
 import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@yume/protocol";
+import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
 import { acpModels } from "./models.ts";
@@ -208,6 +209,10 @@ export class AcpUpdateMapper {
     }
   }
 
+  titleOf(toolId: string): string | undefined {
+    return this.tools.get(toolId)?.title;
+  }
+
   private tool(u: Json) {
     const toolId = String(u.toolCallId ?? "");
     if (!toolId) return;
@@ -320,7 +325,7 @@ export function autoPermission(mode: ExecutionMode, toolKind: string | undefined
 
 /** The same for a Baku: Yume's tools ask the user themselves when it matters, and its folder is its own. */
 export function bakuPermission(call: Json, cwd: string): "allow" | null {
-  if (isYumeTool(call)) return "allow";
+  if (yumeTool(call)) return "allow";
   if (!autoPermission("auto-accept-edits", typeof call.kind === "string" ? call.kind : undefined)) return null;
   const named = [call.locations, call.content].flatMap((list) => (Array.isArray(list) ? (list as Json[]) : []));
   const paths = named.flatMap(({ path }) => (typeof path === "string" ? path : []));
@@ -328,13 +333,27 @@ export function bakuPermission(call: Json, cwd: string): "allow" | null {
 }
 
 /**
- * Whether the agent asks about one of Yume's own tools. Only what the agent itself writes counts
- * (call id, "MCP Tool <server> <tool>" title), and never a command or a file that merely mentions Yume.
+ * Which of Yume's own tools the agent asks about, null for anything else. Only what the agent itself writes
+ * counts: a "MCP Tool <server> <tool>" title, or a call id made of the tool's name and a number
+ * ("mcp_yume_click-1766400000000", "mcp_yume_click_1766400000000_2"). When the two disagree, or when the call
+ * comes with a command or a file, the user is asked.
  */
-export function isYumeTool(call: Json): boolean {
+export function yumeTool(call: Json): string | null {
   const title = typeof call.title === "string" ? call.title : "";
   const id = typeof call.toolCallId === "string" ? call.toolCallId : "";
-  return /^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+\w+$/i.test(title) || /^(?:mcp_+)?yume_/i.test(id);
+  const titled = /^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+(\w+)$/i.exec(title)?.[1];
+  const numbered = /^(?:mcp_+)?yume_+([a-z_]+?)(?:-\d+(?:-[\da-f]+)?|_\d+_\d+)?$/i.exec(id)?.[1];
+  const other = (!titled && /^MCP Tool\s/i.test(title)) || (!numbered && /^mcp_/i.test(id));
+  if (other || (titled && numbered && titled !== numbered)) return null;
+  return actsOutside(call) ? null : (titled ?? numbered ?? null);
+}
+
+/** Yume's tools take neither: such a call is something else under one of their names. */
+function actsOutside({ rawInput, locations, content }: Json): boolean {
+  const input = typeof rawInput === "object" && rawInput !== null ? rawInput : {};
+  const blocks = Array.isArray(content) ? (content as Json[]) : [];
+  const files = Array.isArray(locations) ? locations : [];
+  return "command" in input || "CommandLine" in input || files.length > 0 || blocks.some((block) => block?.type === "diff");
 }
 
 /** Picks the option matching the decision; always returns the `optionId` given by the agent. */
@@ -442,14 +461,15 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     // The tool in question shows up in the feed before the approval card.
     mapper.apply({ ...toolCall, sessionUpdate: "tool_call_update" });
     const kind = typeof toolCall.kind === "string" ? toolCall.kind : undefined;
-    const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : autoPermission(ctx.mode, kind);
+    const free = FREE_TOOLS.includes(yumeTool(toolCall) ?? "");
+    const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, kind);
     if (auto) return permissionOutcome(auto, options);
-    const title = typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Agent action");
+    const title = mapper.titleOf(String(toolCall.toolCallId ?? "")) ?? (typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Agent action"));
     let cancel!: () => void;
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingPermissions.add(cancel);
     try {
-      const decision = await Promise.race([ctx.requestApproval({ toolName: kind ?? "tool", title, input: toolCall.rawInput }), cancelled]);
+      const decision = await Promise.race([ctx.requestApproval({ toolName: kind ?? "tool", toolId: String(toolCall.toolCallId ?? "") || undefined, title, input: toolCall.rawInput }), cancelled]);
       return permissionOutcome(ctx.signal.aborted ? "cancel" : decision, options);
     } finally {
       pendingPermissions.delete(cancel);

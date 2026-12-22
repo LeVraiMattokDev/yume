@@ -12,14 +12,16 @@ import {
   type ReactNode,
 } from "react";
 import { cx } from "@yume/ui";
-import { MAX_MESSAGE, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
+import { fold, MAX_MESSAGE, type DesignKind, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
-import { insertMention, insertPrompt, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
+import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
   attempt,
   call,
@@ -40,19 +42,25 @@ import {
   type OutgoingAttachment,
   type Selection,
 } from "../state/store.ts";
+import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT, ContextGauge } from "./ContextGauge.tsx";
 import { EffortPicker } from "./EffortPicker.tsx";
+import { DesignPicker, DesignTag } from "./DesignPicker.tsx";
 import { DictationButton } from "./Dictation.tsx";
 import { IconClose, IconFile, IconFolder, IconPaperclip, IconQueue, IconSend, IconSteer, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NoAgent, noAgentReady } from "./NoAgent.tsx";
+import { Toolbar } from "./Toolbar.tsx";
 
 const MAX_FILES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
+/** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named in the thread header. */
+const FIT_AT_REST = ["design", "gauge", "effort", "mode", "divider", "model", "brush", "mic", "ring", "bars"];
+const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "brush", "mic", "ring", "bars"];
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
@@ -88,7 +96,7 @@ export interface ComposerTarget {
   filesOf?: string;
 }
 
-type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
+type CommandId = "new" | "design" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
 
 /** One row of the "/" or "@" menu. */
 interface MenuItem {
@@ -112,7 +120,7 @@ function focusIsBusy() {
  * Floating composer: a cloud resting on the paper (or on the sky on the home screen).
  * Two levels: the message first, then one quiet toolbar. Attach on the left, then what runs the
  * turn (agent and model, effort, mode), and send alone on the right. The toolbar follows the
- * composer's own width (container queries), so it stays on one line from about 320 px up.
+ * composer's own width and stays on one line down to the smallest window.
  *
  * What is typed lives in the store per thread (and apart for the next thread), so switching
  * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the thread's files,
@@ -152,6 +160,7 @@ export function Composer({
   const threadId = useApp((s) => s.activeThreadId);
   const text = useApp((s) => s.drafts[key]?.text ?? "");
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
+  const design = useApp((s) => s.drafts[key]?.design);
   const messages = useApp((s) => (threadId ? s.messages[threadId] : undefined));
   // Undefined on a daemon that does not keep them.
   const prompts = useApp((s) => s.settings?.prompts);
@@ -168,6 +177,7 @@ export function Composer({
   const [openModel, setOpenModel] = useState(0);
   const [openMode, setOpenMode] = useState(0);
   const [openEffort, setOpenEffort] = useState(0);
+  const [openDesign, setOpenDesign] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -177,8 +187,18 @@ export function Composer({
   const compactable = canCompact(thread, providers) && thread?.status === "idle";
   // A Baku has one conversation, and its own way to ask before it acts.
   const baku = Boolean(thread?.bakuId);
+  const bakus = useBakus((d) => (baku ? null : d.bakus));
+  // "@Momo ...": the message is for a Baku, and answered on the edge of the composer (Perch).
+  const recipient = useRecipient(key);
+  const canSend = ((recipient ? recipient.rest : text.trim()).length > 0 || files.length > 0) && connected && !sending;
+  // A daemon that runs no pages of agents has no guide for them either.
+  const designs = useApp((s) => Boolean(s.daemon?.frame)) && !baku && !recipient;
 
   const setText = (value: string) => setComposerDraft(key, { text: value });
+  const setDesign = (kind?: DesignKind) => {
+    setComposerDraft(key, { design: kind });
+    afterPick();
+  };
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
   const focusField = () => ref.current?.focus({ preventScroll: true });
 
@@ -290,6 +310,7 @@ export function Composer({
   const commands = useMemo(() => {
     const all: { id: CommandId; name: string; hint: string }[] = [
       { id: "new", name: "new", hint: t.composer.cmd.new },
+      { id: "design", name: "design", hint: t.design.title },
       { id: "model", name: "model", hint: t.composer.cmd.model },
       { id: "mode", name: "mode", hint: t.composer.cmd.mode },
       { id: "effort", name: "effort", hint: t.composer.cmd.effort },
@@ -297,18 +318,20 @@ export function Composer({
       { id: "prompts", name: "prompts", hint: t.composer.cmd.prompts },
       { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
     ];
-    const offered = { model: picks, effort: picks && Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: picks && !baku };
+    const offered = { design: designs, model: picks, effort: picks && Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: picks && !baku };
     return all.filter((c) => offered[c.id as keyof typeof offered] ?? true);
-  }, [t, efforts?.length, compactable, prompts, baku, picks]);
+  }, [t, efforts?.length, compactable, prompts, baku, picks, designs]);
 
   function runCommand(id: CommandId) {
     setText("");
     if (id === "clear-draft") {
       files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
       setFiles([]);
+      setDesign();
     } else if (id === "new") {
       startNewThread();
     } else if (id === "model") setOpenModel((n) => n + 1);
+    else if (id === "design") setOpenDesign((n) => n + 1);
     else if (id === "mode") setOpenMode((n) => n + 1);
     else if (id === "effort") setOpenEffort((n) => n + 1);
     else if (id === "compact") window.dispatchEvent(new CustomEvent(COMPACT_EVENT));
@@ -321,6 +344,13 @@ export function Composer({
     nextCaret.current = next.caret;
     // A prompt that starts with "/" does not open the menu again.
     setDismissed(prompt);
+    setText(next.text);
+    focusField();
+  }
+
+  function pickBaku(name: string) {
+    const next = insertRecipient(text, caret, name);
+    nextCaret.current = next.caret;
     setText(next.text);
     focusField();
   }
@@ -353,20 +383,35 @@ export function Composer({
       // Nothing local matches: the text goes to the agent as typed (its own commands).
       if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
     } else if (mention) {
-      if (!filesOf) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
+      // Only at the very start, where a name says who the message is for.
+      const called = mention.start === 0 ? inOrder(bakus ?? []).filter((b) => fold(b.name).startsWith(fold(mention.query))) : [];
+      const callable = called.map((b, i) => ({
+        id: `baku:${b.id}`,
+        label: b.name,
+        hint: b.job.split("\n")[0],
+        icon: <BakuFace look={b.look} size={22} className="-mx-[3px]" />,
+        group: i === 0 ? t.baku.title : undefined,
+        run: () => pickBaku(b.name),
+      }));
+      if (!filesOf) menu = { label: t.composer.files, items: callable, note: t.composer.filesLater };
       else {
         const entries = listing?.at === listingKey ? listing.entries : null;
         const items = matchEntries(
           (entries ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
           partial,
-        ).map((e) => ({
+        ).map((e, i) => ({
           id: e.path,
           label: e.kind === "dir" ? `${e.name}/` : e.name,
           hint: dir || undefined,
           icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
+          group: callable.length && i === 0 ? t.composer.files : undefined,
           run: () => pickEntry(e),
         }));
-        menu = { label: t.composer.files, items, note: entries === null ? t.common.loading : items.length ? undefined : t.composer.noMatch };
+        menu = {
+          label: t.composer.files,
+          items: [...callable, ...items],
+          note: entries === null ? t.common.loading : callable.length || items.length ? undefined : t.composer.noMatch,
+        };
       }
     }
   }
@@ -418,11 +463,11 @@ export function Composer({
 
   /** During a turn: "auto" queues the message, "steer" restarts the turn with it. */
   async function submit(delivery: "auto" | "steer" = "auto") {
-    if ((!text.trim() && !files.length) || !connected || sending) return;
+    if (!canSend) return;
     if (text.length > MAX_MESSAGE) return setError(t.composer.tooLong);
     setError(null);
     setHistoryAt(null);
-    await sendDraft(key, delivery, target?.send);
+    await sendDraft(key, delivery, recipient ? askBaku(key, recipient.baku) : target?.send);
     if (shownKey.current === key) focusField();
   }
 
@@ -512,9 +557,9 @@ export function Composer({
 
   if (noAgent) return <NoAgent providers={providers} />;
 
-  const canSend = (text.trim().length > 0 || files.length > 0) && connected && !sending;
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
   const status = phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
+  const sendLabel = recipient ? t.baku.perch.send(recipient.baku.name) : t.composer.send;
   const listId = `composer-menu-${hero ? "home" : "thread"}`;
   const optionId = (i: number) => `${listId}-${i}`;
 
@@ -524,7 +569,7 @@ export function Composer({
       {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
-        "@container/composer relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
+        "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
         dragging ? "ring-2 ring-sky" : "ring-cloud-shade/70",
       )}
     >
@@ -573,6 +618,7 @@ export function Composer({
           {menu.note && <p className="px-4 pt-0.5 pb-3 text-xs text-ink-mute">{menu.note}</p>}
         </div>
       )}
+      {design && !recipient && <DesignTag kind={design} onRemove={() => setDesign()} disabled={sending} />}
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t.composer.attachments}>
           {files.map((f, i) => (
@@ -619,7 +665,7 @@ export function Composer({
         onPaste={onPaste}
         rows={hero ? 2 : 1}
         autoFocus={autoFocus}
-        placeholder={placeholder ?? t.composer.askAnything}
+        placeholder={placeholder ?? (bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
         aria-label={t.composer.message}
         data-composer=""
         aria-autocomplete="list"
@@ -653,11 +699,8 @@ export function Composer({
           </button>
         </p>
       )}
-      {/* One line from 320 px up, in every language. During a turn the toolbar is compact: the agent
-          chip (locked, and named in the thread header) gives way below 448 px, Queue is an icon below
-          576 px and the effort label waits for 720 px, next to the context ring. Wrapping stays a last
-          resort. The toolbar sits 12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-3 pb-3">
+      {/* The toolbar sits 12 px in, so its 8 px chips stay concentric with the 20 px cloud. */}
+      <Toolbar steps={running ? FIT_IN_TURN : FIT_AT_REST}>
         <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void addFiles(e.target.files), (e.target.value = ""))} />
         <button
           type="button"
@@ -669,10 +712,17 @@ export function Composer({
         >
           <IconPaperclip width={18} height={18} />
         </button>
+        {designs && <DesignPicker value={design} onChange={setDesign} disabled={sending} prefer={prefer} openRequest={openDesign} field={ref} />}
         <DictationButton onText={insertText} onError={setError} disabled={sending} />
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade @max-xs/composer:hidden" />
-        {target?.controls}
-        <div hidden={!picks} className="flex min-w-0 flex-auto items-center gap-1">
+        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade group-data-[tight~=divider]/bar:hidden" />
+        {recipient && (
+          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">
+            <BakuFace look={recipient.baku.look} size={24} />
+            <span className="truncate">{t.baku.perch.to(recipient.baku.name)}</span>
+          </span>
+        )}
+        {!recipient && target?.controls}
+        <div hidden={!picks || recipient !== null} className="flex min-w-0 flex-auto items-center gap-1">
           <ModelPicker
             // A Baku works through Yume's tools: no use for an agent that cannot take them.
             providers={thread?.bakuId ? providers.filter((p) => p.capabilities.mcp) : providers}
@@ -712,18 +762,29 @@ export function Composer({
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {thread && <ContextGauge thread={thread} prefer={prefer} />}
-          {running && canSend && (
+          {thread && !recipient && <ContextGauge thread={thread} prefer={prefer} />}
+          {running && canSend && recipient && (
+            <button
+              type="button"
+              onClick={() => void submit()}
+              className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+              aria-label={t.baku.perch.send(recipient.baku.name)}
+              title={`${t.baku.perch.send(recipient.baku.name)} (${kbd("Enter")})`}
+            >
+              <IconSend />
+            </button>
+          )}
+          {running && canSend && !recipient && (
             <>
               <button
                 type="button"
                 onClick={() => void submit("auto")}
-                className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink @xl/composer:px-2.5"
+                className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
                 aria-label={t.composer.queue}
                 title={`${t.composer.queue}, ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
               >
-                <IconQueue width={16} height={16} className="shrink-0 @xl/composer:hidden" />
-                <span className="hidden @xl/composer:inline">{t.composer.queue}</span>
+                <IconQueue width={16} height={16} className="hidden shrink-0 group-data-[tight~=queue]/bar:block" />
+                <span className="px-0.5 group-data-[tight~=queue]/bar:hidden">{t.composer.queue}</span>
               </button>
               <button
                 type="button"
@@ -747,8 +808,8 @@ export function Composer({
               running ? "bg-ink text-cloud shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
               (running || canSend) && "hover:-translate-y-px",
             )}
-            aria-label={running ? t.composer.stop : t.composer.send}
-            title={running ? `${t.composer.stop} (Esc)` : `${t.composer.send} (${kbd("Enter")})`}
+            aria-label={running ? t.composer.stop : sendLabel}
+            title={running ? `${t.composer.stop} (Esc)` : `${sendLabel} (${kbd("Enter")})`}
           >
             <span className="yume-swap grid place-items-center" aria-hidden>
               <span data-hidden={!running || undefined}><IconStop /></span>
@@ -758,7 +819,7 @@ export function Composer({
             </span>
           </button>
         </div>
-      </div>
+      </Toolbar>
     </div>
   );
 }

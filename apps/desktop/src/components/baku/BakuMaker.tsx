@@ -87,7 +87,7 @@ export function BakuMaker({ from }: { from: TemplateId | "blank" }) {
                     template === id ? "bg-sky/10 font-medium text-sky-ink ring-sky/40" : "bg-cloud-warm text-ink-soft ring-cloud-shade hover:bg-cloud-line hover:text-ink",
                   )}
                 >
-                  <BakuFace look={look} size={20} />
+                  <BakuFace look={look} size={24} />
                   {t.baku.templates[id].name}
                 </button>
               </li>

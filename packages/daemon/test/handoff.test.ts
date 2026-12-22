@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Message, MessagePart } from "@yume/protocol";
-import { openDb } from "../src/db/index.ts";
+import { MIGRATIONS, openDb } from "../src/db/index.ts";
 import { buildHandoff, sessionFor } from "../src/handoff.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { withContext, type ProviderAdapter, type TurnContext } from "../src/providers/types.ts";
@@ -259,14 +260,10 @@ describe("migration to one session per agent", () => {
   it("keeps the current session, seen up to the last message", async () => {
     const dir = mkdtempSync(join(tmpdir(), "yume-migrate-"));
     const path = join(dir, "db.sqlite");
-    const { sqlite } = openDb(path);
-    // Back to v5: a thread with a session and two messages, no `sessions` column nor Bakus yet.
-    sqlite.exec(`
-      DROP TABLE baku_routines;
-      DROP TABLE baku_notes;
-      DROP TABLE bakus;
-      ALTER TABLE threads DROP COLUMN baku_id;
-      ALTER TABLE threads DROP COLUMN sessions;
+    // As of v5: a thread with a session and two messages, no `sessions` column yet.
+    const old = new Database(path);
+    for (const sql of MIGRATIONS.slice(0, 5)) old.exec(sql);
+    old.exec(`
       INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'p', '/p', 1, 1);
       INSERT INTO threads (id, project_id, title, provider_id, provider_session_id, created_at, updated_at) VALUES ('t', 'p', 'T', 'codex', 'sid-1', 1, 1);
       INSERT INTO threads (id, project_id, title, provider_id, created_at, updated_at) VALUES ('u', 'p', 'U', 'codex', 1, 1);
@@ -274,7 +271,7 @@ describe("migration to one session per agent", () => {
       INSERT INTO messages (id, thread_id, role, parts, state, created_at, updated_at) VALUES ('m2', 't', 'assistant', '[]', 'complete', 6, 6);
       PRAGMA user_version = 5;
     `);
-    sqlite.close();
+    old.close();
     const migrated = openDb(path);
     const store = new Store(migrated.db);
     expect(store.getThread("t")!.sessions).toEqual({ codex: { sessionId: "sid-1", seenMessageId: "m2" } });

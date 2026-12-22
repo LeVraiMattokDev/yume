@@ -21,13 +21,25 @@ export interface DiffLine {
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
 
+/** Whether a file starts at this line: its first lines look like a deletion and an addition. */
+const startsFile = (lines: string[], i: number) => lines[i]!.startsWith("--- ") && Boolean(lines[i + 1]?.startsWith("+++ ") && lines[i + 2]?.startsWith("@@"));
+
+/** One diff per file, for agents that change several in one call. */
+export function splitFiles(diff: string): string[] {
+  const lines = diff.split("\n");
+  const starts = lines.flatMap((_, i) => (startsFile(lines, i) ? [i] : []));
+  return starts.length < 2 ? [diff] : starts.map((from, i) => lines.slice(from, starts[i + 1]).join("\n"));
+}
+
 /** Splits a unified diff into numbered lines (file headers hidden). */
 export function parseUnifiedDiff(diff: string): DiffLine[] {
   const out: DiffLine[] = [];
   let oldNo = 0;
   let newNo = 0;
   let inHunk = false;
-  for (const raw of diff.split("\n")) {
+  const all = diff.split("\n");
+  for (const [i, raw] of all.entries()) {
+    if (startsFile(all, i)) inHunk = false;
     if (raw.startsWith("@@")) {
       const m = HUNK.exec(raw);
       const hunk: Hunk = {

@@ -2,10 +2,12 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { PendingApproval } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
-import { askOf, siteOf } from "../lib/baku.ts";
+import { askOf, siteOf, toolTitle } from "../lib/baku.ts";
 import { clickCounts } from "../lib/context-menu.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { commandOf } from "../lib/work.ts";
+import { useArtifacts } from "../state/artifacts.ts";
 import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
 import { BakuFace } from "./baku/BakuFace.tsx";
@@ -35,19 +37,20 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
  * Anywhere else, in the corner of the window: above the panels, and under the menus of the home screen's composer.
  */
 export function ApprovalCards({ place }: { place: "thread" | "window" }) {
-  const inFront = useApp(threadInFront);
+  const artifact = useArtifacts((d) => d.full);
+  const inFront = useApp((s) => (artifact ? null : threadInFront(s)));
   const comparison = useApp(comparisonInFront);
+  const panel = useApp((s) => Boolean(s.screen || s.mcpOpen));
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
   if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront || comparison)) return null;
-  return <Stack waiting={waiting} place={place} folded={Boolean(comparison)} />;
+  return <Stack waiting={waiting} place={place} overPanel={panel || artifact} folded={Boolean(comparison)} />;
 }
 
-function Stack({ waiting, place, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; folded: boolean }) {
+function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; overPanel: boolean; folded: boolean }) {
   const t = useT();
   const later = useApp((s) => s.laterApprovals);
-  const overPanel = useApp((s) => Boolean(s.screen || s.mcpOpen));
   const [all, setAll] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -103,7 +106,7 @@ function Stack({ waiting, place, folded }: { waiting: PendingApproval[]; place: 
   );
 }
 
-function useSize(ref: RefObject<HTMLElement | null>) {
+export function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
@@ -160,7 +163,8 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
   const [shownAt] = useState(() => performance.now());
   const [busy, setBusy] = useState(false);
   const card = useRef<HTMLDivElement>(null);
-  const command = commandOf(approval);
+  // The whole command: the title cuts a long one.
+  const command = commandOf(approval.input);
   const ask = askOf(approval);
   const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
   // Only the user can do it, on the Baku's screen: nothing to answer from here.
@@ -196,7 +200,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
     >
       <div className="flex items-center gap-2">
         {baku ? (
-          <BakuFace look={baku.look} mood="asking" size={24} />
+          <BakuFace look={baku.look} mood="asking" size={30} />
         ) : (
           <span className="grid size-6 shrink-0 place-items-center rounded-chip bg-glow/30">
             <IconShield width={14} height={14} />
@@ -226,7 +230,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
           <span className="font-medium text-ink">{t.baku.ask[ask.kind]}</span> {[ask.about, siteOf(ask)].filter(Boolean).join(" · ")}
         </p>
       ) : (
-        <p className="mt-2 font-mono text-xs break-words text-ink-soft">{approval.title}</p>
+        <p className="mt-2 font-mono text-xs break-words text-ink-soft">{toolTitle(approval.title, t)}</p>
       )}
       {/* The mouse leaves the focus where it was: in the middle of a message, typing goes on. */}
       <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5" onMouseDown={(e) => e.preventDefault()}>
@@ -256,10 +260,4 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
       </div>
     </div>
   );
-}
-
-/** The whole command of a shell request: its title cuts a long one. */
-function commandOf({ input }: PendingApproval): string | undefined {
-  const { command, CommandLine } = (input ?? {}) as { command?: unknown; CommandLine?: unknown };
-  return [command, CommandLine].find((c) => typeof c === "string");
 }

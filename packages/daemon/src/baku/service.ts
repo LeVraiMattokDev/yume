@@ -1,8 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { join } from "node:path";
-import { nanoid } from "nanoid";
 import { NOTHING_NEW, type Baku, type BakuAllowed, type BakuInput, type BakuList, type BakuLook, type BakuNote, type BakuRoutine, type BakuState, type BakuTrust, type Message, type RoutineTrigger, type Thread } from "@yume/protocol";
 import { addressAllowed } from "../browser.ts";
 import { RpcError } from "../errors.ts";
@@ -10,6 +8,7 @@ import type { ProviderRegistry } from "../providers/registry.ts";
 import type { SettingsService } from "../settings.ts";
 import { newId, type Store } from "../store.ts";
 import type { ThreadService } from "../threads.ts";
+import { Trash } from "../trash.ts";
 import { INTERRUPTED, STEERED, type EventBus, type TurnRunner } from "../turns.ts";
 import { buildBrief } from "./brief.ts";
 import { BakuBrowser, BrowserError } from "./browser.ts";
@@ -72,7 +71,6 @@ const IDLE_MS = 5 * 60_000;
 /** Beyond this many open browsers, the one idle for longest closes first. */
 const MAX_OPEN = 6;
 const SHOT_QUALITY = 45;
-const ERASE_TRIES = 25;
 const SAID_LENGTH = 400;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -111,7 +109,10 @@ export class BakuService {
   /** Bakus waiting for another one's answer: a circle would wait forever. */
   private asking: { from: string; to: string }[] = [];
 
+  private readonly trash: Trash;
+
   constructor(private readonly deps: BakuDeps) {
+    this.trash = new Trash(deps.dataDir, join("bakus", ".trash"));
     deps.bus.on("event", (e) => {
       if (e.type === "settings.updated" && !e.settings.bakus) void this.sleepAll();
       if (e.type !== "turn.started" && e.type !== "turn.completed" && e.type !== "turn.failed" && e.type !== "messages.removed") return;
@@ -130,8 +131,6 @@ export class BakuService {
   }
 
   start() {
-    // Left behind if Yume was closed in the middle of a deletion.
-    void rm(this.trash, { recursive: true, force: true }).catch(() => {});
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     void this.tick();
   }
@@ -227,7 +226,7 @@ export class BakuService {
     bus.publish({ type: "thread.deleted", threadId: baku.threadId, projectId: thread.projectId });
     bus.publish({ type: "baku.deleted", bakuId });
     for (const path of [this.dir(bakuId), this.attachmentsDir(baku)]) {
-      await this.erase(path).catch((err: unknown) => console.error(`[baku] could not delete ${path}`, err));
+      await this.trash.erase(path).catch((err: unknown) => console.error(`[baku] could not delete ${path}`, err));
     }
   }
 
@@ -241,7 +240,7 @@ export class BakuService {
     store.removeMessages(baku.threadId, messages.map((m) => m.id), [...new Set(messages.flatMap((m) => m.turnId ?? []))]);
     bus.publish({ type: "messages.removed", threadId: baku.threadId, fromMessageId: messages[0]!.id });
     bus.publish({ type: "thread.updated", thread: store.updateThread(baku.threadId, { providerSessionId: null, sessions: null, status: "idle" }) });
-    await this.erase(this.attachmentsDir(baku));
+    await this.trash.erase(this.attachmentsDir(baku));
   }
 
   private async stopTurn({ threadId }: Baku) {
@@ -277,28 +276,6 @@ export class BakuService {
 
   private attachmentsDir({ threadId }: Baku) {
     return join(this.deps.dataDir, "attachments", threadId);
-  }
-
-  private get trash() {
-    return join(this.deps.dataDir, "bakus", ".trash");
-  }
-
-  /** Moves a file or a folder away in one go, so that nothing opens it half deleted, then deletes it. */
-  private async erase(path: string) {
-    if (!existsSync(path)) return;
-    const gone = join(this.trash, nanoid(10));
-    mkdirSync(this.trash, { recursive: true });
-    for (let left = ERASE_TRIES; ; left--) {
-      try {
-        renameSync(path, gone);
-        break;
-      } catch (err) {
-        // The browser may still hold a file for an instant after it closed (Windows).
-        if (!left) throw err;
-        await wait(200);
-      }
-    }
-    await rm(gone, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
   }
 
   /* State */
@@ -613,7 +590,7 @@ export class BakuService {
     const live = this.liveOf(bakuId);
     await this.stopTurn(baku);
     await this.closeEverything(bakuId);
-    live.erasing = this.erase(this.profileDir(bakuId)).then(() => this.erase(this.shotFile(bakuId)));
+    live.erasing = this.trash.erase(this.profileDir(bakuId)).then(() => this.trash.erase(this.shotFile(bakuId)));
     try {
       await live.erasing;
     } catch {
@@ -758,7 +735,7 @@ export class BakuService {
       else if (turns.queue(baku.threadId).length) outcome = "busy";
       else {
         const text = [routine.prompt, routine.trigger.kind === "watch" ? `${routine.trigger.url}\n${news ?? "(no change since last time)"}` : ""].filter(Boolean).join("\n\n");
-        turns.submit(baku.threadId, text, [], "queue", { by: "routine", name: routine.title });
+        turns.submit(baku.threadId, text, [], "queue", { origin: { by: "routine", name: routine.title } });
       }
     } catch (err) {
       outcome = err instanceof Error ? err.message : String(err);
@@ -790,9 +767,7 @@ export class BakuService {
     const pair = { from: from.id, to: to.id };
     this.asking.push(pair);
     try {
-      const askedAt = Date.now();
-      const sent = turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
-      const deadline = askedAt + timeoutMs;
+      const deadline = Date.now() + timeoutMs;
       const over = async (waiting: () => boolean) => {
         while (waiting()) {
           if (!turns.isRunning(from.threadId)) throw new BrowserError("Stopped");
@@ -802,16 +777,11 @@ export class BakuService {
         return true;
       };
       const late = `${to.name} is still working on it. Its answer will be in its own conversation.`;
-      const queued = "queueId" in sent ? sent.queueId : null;
-      if (!(await over(() => turns.queue(to.threadId).some((m) => m.id === queued)))) return late;
-      const messages = () => this.deps.store.listMessages(to.threadId);
       // Other messages may be answered before and after this one: only its own turn counts.
-      const turnId = "turnId" in sent ? sent.turnId : messages().findLast((m) => m.role === "user" && m.createdAt >= askedAt && m.parts.some((p) => p.kind === "text" && p.text === message))?.turnId;
-      const silent = `${to.name} did not answer.`;
-      // Taken out of the queue before its turn came.
-      if (!turnId) return silent;
+      const { turnId } = turns.submit(to.threadId, message, [], "queue", { origin: { by: "baku", name: from.name } });
+      if (!(await over(() => turns.queue(to.threadId).some((m) => m.turnId === turnId)))) return late;
       if (!(await over(() => turns.current(to.threadId)?.turnId === turnId))) return late;
-      return wordsOf(messages().filter((m) => m.turnId === turnId)) || silent;
+      return wordsOf(this.deps.store.listMessages(to.threadId).filter((m) => m.turnId === turnId)) || `${to.name} did not answer.`;
     } finally {
       this.asking = this.asking.filter((p) => p !== pair);
     }

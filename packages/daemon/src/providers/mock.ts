@@ -1,5 +1,8 @@
 import type { ProviderAvailability } from "@yume/protocol";
+import { playArtifact, wantsArtifact } from "./mock-artifacts.ts";
+import { playDesign, wantsDesign } from "./mock-design.ts";
 import { playBaku } from "./mock-baku.ts";
+import { demoInterface } from "./mock-ui.ts";
 import { applyEdit, demoWork, type DemoWork } from "./mock-work.ts";
 import { unifiedDiff } from "./tools.ts";
 import { withContext, type ProviderAdapter, type TurnContext } from "./types.ts";
@@ -72,8 +75,18 @@ export class MockProvider implements ProviderAdapter {
       }
       hold(held + 1_200);
       withContext(ctx, !ctx.sessionId, false);
+      const say = async (text: string) => {
+        for (const chunk of chunkify(text)) {
+          ctx.emit({ type: "text.delta", text: chunk });
+          await wait(speed + Math.random() * speed);
+        }
+      };
+      const drawn = demoInterface(ctx.prompt);
+      if (drawn) return await say(drawn);
       if (ctx.confined && ctx.yumeMcp) return await playBaku(ctx, ctx.yumeMcp);
       await wait(250);
+      if (ctx.yumeMcp && wantsDesign(ctx)) return await playDesign(ctx, ctx.yumeMcp, wait);
+      if (ctx.yumeMcp && wantsArtifact(ctx)) return await playArtifact(ctx, ctx.yumeMcp, wait);
       ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
       await wait(200);
 
@@ -101,7 +114,7 @@ export class MockProvider implements ProviderAdapter {
         const diff = unifiedDiff(target, change.before, change.after);
         allowed =
           ctx.mode !== "approval-required" ||
-          (await ctx.requestApproval({ toolName: "Edit", title: `Edit ${target}`, input: { file_path: target, diff } })) === "allow";
+          (await ctx.requestApproval({ toolName: "Edit", title: `Edit · ${target}`, input: { file_path: target, diff } })) === "allow";
         const editId = `${ctx.turnId}-edit${i}`;
         ctx.emit({ type: "tool.start", toolId: editId, name: "Edit", title: `Edit · ${target}`, category: "edit", input: { file_path: target }, diff });
         await wait(260);
@@ -110,10 +123,7 @@ export class MockProvider implements ProviderAdapter {
         if (!allowed) break;
       }
 
-      for (const chunk of chunkify(work && allowed ? work.reply : reply(ctx.prompt, allowed))) {
-        ctx.emit({ type: "text.delta", text: chunk });
-        await wait(speed + Math.random() * speed);
-      }
+      await say(work && allowed ? work.reply : reply(ctx.prompt, allowed));
       hold(held + 31_800);
       ctx.emit({ type: "usage", usage: { inputTokens: 812, outputTokens: 164, ...work?.usage, durationMs: 2400 } });
     } catch (err) {
