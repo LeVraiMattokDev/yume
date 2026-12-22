@@ -211,9 +211,9 @@ export const fr: Messages = {
     verbs: {
       "Design guide": "Guide de design",
       Example: "Exemple",
-      "Look at the design": "Regard sur le design",
-      "Look on a phone": "Regard sur un téléphone",
-      "Look on a computer": "Regard sur un ordinateur",
+      "Look at the design": "Aperçu du design",
+      "Look on a phone": "Aperçu sur téléphone",
+      "Look on a computer": "Aperçu sur ordinateur",
       Read: "Lecture",
       List: "Liste",
       Write: "Écriture",
