@@ -849,12 +849,13 @@ export class TurnRunner {
 
   private saveAttachments(threadId: string, inputs: AttachmentInput[]): StoredAttachment[] {
     if (!inputs.length) return [];
-    const dir = join(this.opts.dataDir, "attachments", threadId);
-    mkdirSync(dir, { recursive: true });
     return inputs.map((a) => {
       const data = Buffer.from(a.dataBase64, "base64");
-      const safe = basename(a.name).replace(/[^\w.\- ]+/g, "_").slice(-120) || "file";
-      const path = join(dir, `${newId("att").slice(-8)}-${safe}`);
+      // A folder for each one: a file keeps its own name, which a site may be given as it is.
+      const dir = join(this.opts.dataDir, "attachments", threadId, newId("att").slice(-8));
+      mkdirSync(dir, { recursive: true });
+      const safe = basename(a.name).replace(/[^\p{L}\p{M}\p{N}_.\- ]+/gu, "_").slice(-120);
+      const path = join(dir, /^[. ]*$/.test(safe) ? "file" : safe);
       writeFileSync(path, data);
       return { name: a.name, mime: a.mime || "application/octet-stream", size: data.length, path, isImage: a.mime.startsWith("image/") };
     });

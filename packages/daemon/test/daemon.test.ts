@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { get, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
@@ -258,7 +258,7 @@ describe("daemon WebSocket", () => {
       mode: "approval-required",
     });
     await c.call("threads.subscribe", { threadId: thread.id });
-    const attachment = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("goodbye").toString("base64") };
+    const attachment = { name: "note été.txt", mime: "text/plain", dataBase64: Buffer.from("goodbye").toString("base64") };
     await c.call("threads.send", { threadId: thread.id, text: "Make the change", attachments: [attachment] });
 
     await waitFor(() => c.events.some((e) => e.type === "message.part" && e.part.kind === "approval" && e.part.status === "pending"), 5000);
@@ -269,10 +269,11 @@ describe("daemon WebSocket", () => {
 
     const stored = await c.call<Message[]>("threads.messages", { threadId: thread.id });
     const att = stored[0]!.parts.find((p) => p.kind === "attachment");
-    expect(att).toMatchObject({ name: "note.txt", mime: "text/plain", size: 7 });
+    expect(att).toMatchObject({ name: "note été.txt", mime: "text/plain", size: 7 });
     expect(att?.kind === "attachment" && readFileSync(att.path, "utf8")).toBe("goodbye");
-    // The app reads it back by its name in the thread's folder, and nothing outside it.
-    const file = att?.kind === "attachment" ? basename(att.path) : "";
+    // The app reads it back by its place in the thread's folder, and nothing outside it.
+    const file = att?.kind === "attachment" ? relative(join(dir, "attachments", thread.id), att.path) : "";
+    expect(basename(file)).toBe("note été.txt");
     expect(await c.call("attachments.read", { threadId: thread.id, file })).toMatchObject({ kind: "text", content: "goodbye" });
     await expect(c.call("attachments.read", { threadId: thread.id, file: "../../yume.sqlite" })).rejects.toThrow();
     expect(stored[1]!.parts.find((p) => p.kind === "approval")).toMatchObject({ status: "denied" });

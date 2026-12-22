@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { ROUTINE_MIN_MINUTES, routineTrigger, type Baku, type Thread, type ToolCategory } from "@yume/protocol";
 import { nanoid } from "nanoid";
@@ -302,12 +302,13 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     async ({ ref: target, files }) =>
       bakus.act(baku.id, async (b) => {
         const paths = files.map((f) => ownFile(f));
-        if (trust() === "careful" && !(await askUser(`Upload · ${files.join(", ")}`, { kind: "upload", site: site(b), page: b.url }, `upload@${site(b)}`))) {
+        const names = files.map((f) => basename(f)).join(", ");
+        if (trust() === "careful" && !(await askUser(`Upload · ${names}`, { kind: "upload", site: site(b), page: b.url }, `upload@${site(b)}`))) {
           throw new BrowserError("The user did not allow this upload.");
         }
         const before = b.url;
         await b.upload(target ?? null, paths);
-        return outcome(b, before, `Gave ${files.join(", ")}`);
+        return outcome(b, before, `Gave ${names}`);
       }),
   );
 
@@ -474,7 +475,7 @@ export function describeBakuTool(name: string, args: Args, label: (ref: string) 
     case "dialog":
       return web("Answer the page");
     case "upload":
-      return web("Upload", Array.isArray(args.files) ? args.files.join(", ") : "");
+      return web("Upload", Array.isArray(args.files) ? args.files.map((f) => basename(String(f))).join(", ") : "");
     case "hand_over":
       return web("Your turn", String(args.reason ?? ""));
     case "list_files":

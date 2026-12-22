@@ -173,7 +173,8 @@ const SENT_IMAGES_KEPT = 40;
 function sentImage(threadId: string, path: string): Promise<string | null> {
   const known = sentImages.get(path);
   if (known) return known;
-  const file = path.split(/[\\/]/).pop() ?? "";
+  const names = path.split(/[\\/]/);
+  const file = names.slice(names.lastIndexOf(threadId) + 1).join("/");
   const read = call("attachments.read", { threadId, file }).then(
     (p) => (p.kind === "image" && p.dataUrl ? p.dataUrl : null),
     () => {
