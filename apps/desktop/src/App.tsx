@@ -25,6 +25,7 @@ import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT,
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread, threadCycle } from "./lib/shortcuts.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
+import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
 import { stopComparison } from "./state/compare.ts";
 import { attempt, boot, getState, interrupt, NO_PROJECT, openDen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
@@ -35,16 +36,18 @@ const panels = {
   usage: () => import("./components/UsageScreen.tsx"),
   whatsNew: () => import("./components/WhatsNew.tsx"),
   bakus: () => import("./components/baku/Bakus.tsx"),
+  artifacts: () => import("./components/ArtifactsScreen.tsx"),
 };
 const McpScreen = lazy(() => panels.mcp().then((m) => ({ default: m.McpScreen })));
 const SettingsScreen = lazy(() => panels.settings().then((m) => ({ default: m.SettingsScreen })));
 const UsageScreen = lazy(() => panels.usage().then((m) => ({ default: m.UsageScreen })));
 const WhatsNew = lazy(() => panels.whatsNew().then((m) => ({ default: m.WhatsNew })));
+const ArtifactsScreen = lazy(() => panels.artifacts().then((m) => ({ default: m.ArtifactsScreen })));
 const Bakus = lazy(() => panels.bakus().then((m) => ({ default: m.Bakus })));
 const BakuMaker = lazy(() => panels.bakus().then((m) => ({ default: m.BakuMaker })));
 
 /** Mod+Shift+letter opens a tool (or closes it when already in front). */
-const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git" };
+const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git", a: "artifacts" };
 
 /** Whether the Bakus are on screen: all of them, or the room of one. */
 const amongBakus = () => {
@@ -93,8 +96,10 @@ export function App() {
   const thread = threads.find((t) => t.id === activeThreadId);
   const comparison = useApp((s) => s.comparisons.find((c) => c.id === s.activeComparisonId));
   const den = useApp((s) => s.den);
+  const covered = useArtifacts((d) => d.full);
   const maker = useLingering(useBakus((d) => d.making));
   useBakuSync();
+  useArtifactSync();
 
   // The command palette (and anyone else) opens the shortcuts list with this event.
   useEffect(() => {
@@ -199,11 +204,11 @@ export function App() {
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
             className="grid h-full"
           >
-            <div className="relative h-full min-h-0 min-w-0">
+            <div inert={covered} className="relative h-full min-h-0 min-w-0">
               <Sidebar />
               <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
             </div>
-            <main className="min-h-0 py-3 pr-3">
+            <main inert={covered} className="min-h-0 py-3 pr-3">
               <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
                 {withBakus ? (
                   <Suspense fallback={null}>
@@ -247,7 +252,7 @@ export function App() {
       {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (
         <PanelClosing.Provider value={screen.closing}>
           <Suspense fallback={null}>
-            {screen.value === "settings" ? <SettingsScreen /> : screen.value === "usage" ? <UsageScreen /> : <WhatsNew />}
+            {screen.value === "settings" ? <SettingsScreen /> : screen.value === "usage" ? <UsageScreen /> : screen.value === "artifacts" ? <ArtifactsScreen /> : <WhatsNew />}
           </Suspense>
         </PanelClosing.Provider>
       )}

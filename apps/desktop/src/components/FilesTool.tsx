@@ -280,7 +280,7 @@ function Notice({ children }: { children: React.ReactNode }) {
 }
 
 /** Code on a piece of night sky, with line numbers. */
-function Code({ text, html, truncated }: { text: string; html: string | null; truncated: string | null }) {
+export function Code({ text, html, truncated = null }: { text: string; html: string | null; truncated?: string | null }) {
   const lines = useMemo(() => {
     const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
     return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1).join("\n");

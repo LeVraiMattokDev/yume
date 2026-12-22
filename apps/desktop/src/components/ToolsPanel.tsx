@@ -3,11 +3,13 @@ import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { kbd } from "../lib/kbd.ts";
+import { useArtifacts } from "../state/artifacts.ts";
 import { openTool, togglePanel, useApp, type Tool } from "../state/store.ts";
+import { ArtifactsTool } from "./ArtifactsTool.tsx";
 import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
 import { GitPanel } from "./GitPanel.tsx";
-import { IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
+import { IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
 
 const WIDTH_KEY = "yume.toolsWidth";
@@ -32,12 +34,13 @@ function readWidth(): number {
 /**
  * The tools column at the right of a thread: files, browser and changes behind one tab bar,
  * with the terminal one click away. Its left edge resizes it (drag, or arrow keys when focused).
- * Files and browser stay mounted once opened, so a page or an open folder survives a tab switch.
+ * Files, browser and artifacts stay mounted once opened, so a page or an open folder survives a tab switch.
  */
 export function ToolsPanel({ thread }: { thread: Thread }) {
   const t = useT();
   const tool = useApp((s) => s.tool);
   const terminalOpen = useApp((s) => s.panels.terminal);
+  const covering = useArtifacts((d) => d.full);
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);
   const [visited, setVisited] = useState<ReadonlySet<Tool>>(() => new Set([tool]));
   const [width, setWidth] = useState(readWidth);
@@ -87,6 +90,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
       icon: <IconDiff />,
       title: `${t.tools.changes} (${kbd("Mod+Shift+G")})`,
     },
+    { id: "artifacts", label: short ? null : t.tools.artifacts, name: short ? t.tools.artifacts : undefined, icon: <IconArtifact />, title: `${t.tools.artifacts} (${kbd("Mod+Shift+A")})` },
   ];
 
   const shown = clampToolsWidth(width, windowWidth);
@@ -101,7 +105,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   };
 
   return (
-    <div className="relative h-full min-h-0 py-3 pr-3" style={{ width: shown }}>
+    <div className={cx("relative h-full min-h-0 py-3 pr-3", covering && "z-40")} style={{ width: shown }}>
       <div
         role="separator"
         aria-orientation="vertical"
@@ -147,7 +151,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
       </div>
 
       <aside className="yume-slide-in flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]" aria-label={t.tools.label}>
-        <header className="flex min-w-0 items-center gap-1 border-b border-cloud-line py-2.5 pr-2.5 pl-3">
+        <header inert={covering} className="flex min-w-0 items-center gap-1 border-b border-cloud-line py-2.5 pr-2.5 pl-3">
           <div className="relative min-w-0 flex-1">
             {/* Scrolls rather than covering the buttons, should even the icons not fit. */}
             <div ref={slot} className="-my-1 overflow-x-auto py-1 [scrollbar-width:none]">
@@ -182,6 +186,11 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
           {tool === "git" && (
             <div className="yume-tool-in absolute inset-0">
               <GitPanel key={thread.id} thread={thread} />
+            </div>
+          )}
+          {visited.has("artifacts") && (
+            <div hidden={tool !== "artifacts"} className="yume-tool-in absolute inset-0">
+              <ArtifactsTool key={thread.id} thread={thread} />
             </div>
           )}
           {/* While resizing, a frame would swallow the pointer. */}

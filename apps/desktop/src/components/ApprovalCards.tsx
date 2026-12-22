@@ -6,6 +6,7 @@ import { askOf, siteOf } from "../lib/baku.ts";
 import { clickCounts } from "../lib/context-menu.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { useArtifacts } from "../state/artifacts.ts";
 import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
 import { BakuFace } from "./baku/BakuFace.tsx";
@@ -35,19 +36,20 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
  * Anywhere else, in the corner of the window: above the panels, and under the menus of the home screen's composer.
  */
 export function ApprovalCards({ place }: { place: "thread" | "window" }) {
-  const inFront = useApp(threadInFront);
+  const artifact = useArtifacts((d) => d.full);
+  const inFront = useApp((s) => (artifact ? null : threadInFront(s)));
   const comparison = useApp(comparisonInFront);
+  const panel = useApp((s) => Boolean(s.screen || s.mcpOpen));
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
   if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront || comparison)) return null;
-  return <Stack waiting={waiting} place={place} folded={Boolean(comparison)} />;
+  return <Stack waiting={waiting} place={place} overPanel={panel || artifact} folded={Boolean(comparison)} />;
 }
 
-function Stack({ waiting, place, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; folded: boolean }) {
+function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; overPanel: boolean; folded: boolean }) {
   const t = useT();
   const later = useApp((s) => s.laterApprovals);
-  const overPanel = useApp((s) => Boolean(s.screen || s.mcpOpen));
   const [all, setAll] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -103,7 +105,7 @@ function Stack({ waiting, place, folded }: { waiting: PendingApproval[]; place: 
   );
 }
 
-function useSize(ref: RefObject<HTMLElement | null>) {
+export function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
