@@ -38,8 +38,9 @@ export function Archived({ rows, current, children }: { rows: SidebarRow[]; curr
         {undo && t.archive.done(undo.title)}
       </p>
       {line.mounted && (
-        <div className="yume-drawer shrink-0" data-closing={line.closing || undefined} style={drawer("2.625rem")}>
-          <div className={cx("mx-3 mt-1.5 flex h-8 items-center rounded-chip transition-colors", inside ? "bg-white/16 text-white" : "text-white/85 hover:bg-white/8 hover:text-white")}>
+        <div className="yume-drawer shrink-0" data-closing={line.closing || undefined} style={drawer("2.75rem")}>
+          <div className="mx-3 mb-1.5 border-t border-white/15" />
+          <div className={cx("mx-3 flex h-8 items-center rounded-chip transition-colors", inside ? "bg-white/16 text-white" : "text-white/85 hover:bg-white/8 hover:text-white")}>
             <button
               type="button"
               onClick={toggleArchived}
@@ -48,9 +49,10 @@ export function Archived({ rows, current, children }: { rows: SidebarRow[]; curr
               className="yume-item flex h-full min-w-0 flex-1 items-center gap-2 rounded-chip pr-2 pl-2 text-left text-sm"
             >
               <IconArchive width={16} height={16} className="shrink-0 opacity-80" />
-              <span className="min-w-0 truncate">{t.archive.title}</span>
-              <span className="text-2xs text-white/75 tabular-nums">{count}</span>
-              <IconChevron width={14} height={14} className={cx("ml-auto shrink-0 opacity-70 transition-transform", !shown && "-rotate-90")} />
+              <span className="min-w-0 truncate">
+                {t.archive.title} <span className="ml-1 text-2xs text-white/75 tabular-nums">{count}</span>
+              </span>
+              <IconChevron width={14} height={14} className={cx("shrink-0 opacity-70 transition-transform", !shown && "-rotate-90")} />
             </button>
             {undo && (
               <button type="button" onClick={() => attempt(undoArchive())} className="yume-item yume-tool-in mr-1 h-6 shrink-0 rounded-icon bg-white/14 px-2 text-xs font-medium text-white hover:bg-white/22">
