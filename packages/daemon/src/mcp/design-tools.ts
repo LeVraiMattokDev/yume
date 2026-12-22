@@ -78,7 +78,7 @@ export function registerDesignTools(server: McpServer, { artifacts, looker, fram
             ...look.pictures.map(({ jpeg }) => ({ type: "image" as const, data: jpeg, mimeType: "image/jpeg" })),
           ]),
           text(
-            `Version ${version}. Look at it as if somebody else had made it. What is seen first, and is it the right thing? Which part is the weakest? What can go?`,
+            `Version ${version}. Check on both widths: the most important thing is what the eye meets first, nothing is cut, covered or too pale to read, spaces and sizes repeat on purpose, no text is there to fill. Then correct the weakest part.`,
           ),
         ],
       };
