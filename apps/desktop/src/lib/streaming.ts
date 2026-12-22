@@ -5,20 +5,26 @@
 
 /** Where the text goes on after its last block of code; null when it ends inside one. */
 function afterFences(text: string): number | null {
-  let fence = "";
+  let open: { mark: string; depth: number } | null = null;
   let at = 0;
   let after = 0;
   for (const line of text.split("\n")) {
+    const [, start, item, mark, rest] = /^([\s>]*)([-*+]\s+|\d+[.)]\s+)?(`{3,}|~{3,})?([^]*)$/.exec(line)!;
+    const depth = start!.split(">").length;
+    // A quote that ends takes its code with it.
+    if (open && depth < open.depth) {
+      open = null;
+      after = at;
+    }
     at += line.length + 1;
-    const [, mark, rest] = /^[\s>]*(?:[-*+]\s+|\d+[.)]\s+)?(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
     if (!mark) continue;
-    if (!fence) fence = mark;
-    else if (mark.startsWith(fence) && !rest!.trim()) {
-      fence = "";
+    if (!open) open = { mark, depth };
+    else if (!item && depth === open.depth && mark.startsWith(open.mark) && !rest!.trim()) {
+      open = null;
       after = Math.min(at, text.length);
     }
   }
-  return fence ? null : after;
+  return open ? null : after;
 }
 
 /** Without what may become a table, until its second line is complete: it would read as text. */
@@ -29,8 +35,8 @@ function withoutHalfTable(block: string): string {
   return half ? lines.slice(0, first).join("\n") : block;
 }
 
-/** Same length, with the code hidden: marks are plain text in there. */
-const maskCode = (text: string) => text.replace(/(`+)(?!`)[^`]+\1(?!`)/g, (code) => "x".repeat(code.length));
+/** Same length, with the code hidden: marks are plain text in there. Code ends with as many marks as it starts with. */
+const maskCode = (text: string) => text.replace(/(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g, (code) => "x".repeat(code.length));
 
 /** The text with the name of the link it ends in, instead of the start of its address. */
 function withoutHalfLink(text: string): string {
@@ -63,7 +69,8 @@ function closeMarks(block: string): string {
 }
 
 /** What a reply being written shows so far. */
-export function soFar(written: string): string {
+export function soFar(reply: string): string {
+  const written = reply.replaceAll("\r", "");
   // A fence, until its language is known: it would flash as text, then as code. The same for the one that closes, until it does.
   const text = written.replace(/(^|\n)[ \t>]*(`{1,2}|`{3,}(ui?)?)$/, "$1");
   const after = afterFences(text);

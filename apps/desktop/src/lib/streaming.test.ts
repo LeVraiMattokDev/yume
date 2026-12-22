@@ -18,6 +18,23 @@ describe("soFar", () => {
     expect(soFar(`${code}\nNow **this`)).toBe(`${code}\nNow **this**`);
   });
 
+  it("only ends a block of code where Markdown does", () => {
+    for (const text of ["~~~md\n> ~~~\n**a", "```md\n- ```\n**a", "> ```md\n> > ```\n> **a", "````md\n```\n**a"]) expect(soFar(text), text).toBe(text);
+    expect(soFar("> ```js\n> a\n\nNow **this")).toBe("> ```js\n> a\n\nNow **this**");
+    expect(soFar("```js\r\nconst x = **a")).toBe("```js\nconst x = **a");
+  });
+
+  it("reads code that holds the mark of code", () => {
+    expect(soFar("Write ``a`b`` **here")).toBe("Write ``a`b`` **here**");
+    expect(soFar("Write ``a`b")).toBe("Write ``a`b``");
+  });
+
+  it("stays quick on a long run of marks", () => {
+    const start = performance.now();
+    soFar(`A ${"`".repeat(100_000)}x`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it("never shows the marks of a bold word or of code", () => {
     for (const text of steps("A **bold word** and `some code`, (**both `at once`**).")) {
       expect(text.replace(/\*\*\S(.*?\S)?\*\*/g, "").replace(/`[^`]+`/g, ""), text).not.toMatch(/[*`]/);
