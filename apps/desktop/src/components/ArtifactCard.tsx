@@ -100,6 +100,8 @@ function Picture({ artifactId, version, kind }: { artifactId: string; version: n
   if (kind === "svg") return <img src={drawingUrl(content.text)} alt="" className="yume-tool-in size-full object-contain" />;
   return (
     <SandboxFrame
+      // The scripts of the last version would still be there in the same frame.
+      key={content.version}
       kind="artifact"
       content={framedDocument(kind, content.text)}
       title=""
