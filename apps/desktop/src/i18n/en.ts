@@ -891,6 +891,7 @@ export const en = {
     changedBy: (names: string) => `Changed by ${names}`,
     followUp: "Follow up with everyone",
     followUpWith: (name: string) => `Follow up with ${name}`,
+    missed: (n: number, reason: string) => `${n === 1 ? "One agent" : `${n} agents`} did not get this message, it waits as a draft in ${n === 1 ? "its thread" : "their threads"}: ${reason}`,
     openThread: "Open the thread",
     keep: "Keep this one",
     keepQuestion: (n: number, base: string) => `Merge ${n === 1 ? "1 file" : `${n} files`} into ${base}?`,

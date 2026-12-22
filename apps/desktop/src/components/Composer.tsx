@@ -84,6 +84,8 @@ export interface ComposerTarget {
   controls?: ReactNode;
   /** Shown while the message waits for the worktrees. */
   creating?: string;
+  /** Thread whose files "@" lists. */
+  filesOf?: string;
 }
 
 type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
@@ -261,14 +263,15 @@ export function Composer({
   const { dir, partial } = splitMention(mention?.query ?? "");
   const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
   const listings = useRef(new Map<string, FileEntry[]>());
-  const listingKey = threadId && mention ? `${threadId}:${dir}` : null;
+  const filesOf = threadId ?? target?.filesOf;
+  const listingKey = filesOf && mention ? `${filesOf}:${dir}` : null;
 
   useEffect(() => {
-    if (!listingKey || !threadId) return;
+    if (!listingKey || !filesOf) return;
     const cached = listings.current.get(listingKey);
     if (cached) return setListing({ at: listingKey, entries: cached });
     let live = true;
-    call("files.list", { threadId, path: dir })
+    call("files.list", { threadId: filesOf, path: dir })
       .then((res) => {
         listings.current.set(listingKey, res.entries);
         if (live) setListing({ at: listingKey, entries: res.entries });
@@ -277,7 +280,7 @@ export function Composer({
     return () => {
       live = false;
     };
-  }, [listingKey, threadId, dir]);
+  }, [listingKey, filesOf, dir]);
 
   // Listings go stale once the agent works: read again on the next "@".
   const mentioning = mention !== null;
@@ -352,7 +355,7 @@ export function Composer({
       // Nothing local matches: the text goes to the agent as typed (its own commands).
       if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
     } else if (mention) {
-      if (!threadId) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
+      if (!filesOf) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
       else {
         const entries = listing?.at === listingKey ? listing.entries : null;
         const items = matchEntries(

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { cx } from "@yume/ui";
 import { MAX_CONTENDERS, MIN_CONTENDERS } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -13,6 +14,13 @@ import { Phase } from "./Phase.tsx";
 export function CompareSetup({ lineup }: { lineup: Contender[] }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
+  const add = useRef<HTMLButtonElement>(null);
+  const count = useRef(lineup.length);
+  // The button that removed an agent may have gone with it: the focus stays in the list.
+  useEffect(() => {
+    if (lineup.length < count.current && document.activeElement === document.body) add.current?.focus();
+    count.current = lineup.length;
+  }, [lineup.length]);
   const change = (place: number, patch: Partial<Contender>) => setLineup(lineup.map((c, i) => (i === place ? { ...c, ...patch } : c)));
 
   return (
@@ -50,6 +58,7 @@ export function CompareSetup({ lineup }: { lineup: Contender[] }) {
         {lineup.length < MAX_CONTENDERS && (
           <li className={cx("flex", lineup.length % 2 === 0 && "justify-center @lg/composer:col-span-2")}>
             <button
+              ref={add}
               type="button"
               onClick={() => setLineup([...lineup, nextContender(providers, lineup)])}
               className={cx(

@@ -16,6 +16,7 @@ import { makeBaku, openBaku, useBakus } from "../state/bakus.ts";
 import {
   NO_PROJECT,
   expandKey,
+  isNoProject,
   openDen,
   openMcp,
   openMessage,
@@ -95,6 +96,8 @@ function Panel({ closing }: { closing: boolean }) {
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
   const comparisons = useApp((s) => s.comparisons);
+  // Agents are compared in a project: the current one, else the first.
+  const compareIn = useApp((s) => (isNoProject(s) ? s.projects.find((p) => !p.scratch)?.id : s.activeProjectId));
   const showArchived = useApp((s) => s.showArchived);
   const bakus = useBakus((d) => d.bakus);
   const compactable = useApp((s) => {
@@ -119,7 +122,7 @@ function Panel({ closing }: { closing: boolean }) {
     const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.sidebar.chats : p.name]));
     const actions: Item[] = [
       { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
-      { id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(), startLineup()) },
+      ...(compareIn ? [{ id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(compareIn), startLineup()) }] : []),
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
       ...(compactable

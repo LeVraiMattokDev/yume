@@ -92,6 +92,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
               send: (text, files, delivery) => sendToAll(open.map((x) => x.id), text, files, delivery),
               stop: () => stopComparison(comparison.id),
               controls: <Recipients contenders={recipients} />,
+              filesOf: open[0]!.id,
             }}
           />
         </div>

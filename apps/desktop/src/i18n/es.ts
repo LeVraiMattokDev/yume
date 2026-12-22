@@ -931,6 +931,7 @@ export const es: Messages = {
     changedBy: (names) => `Modificado por ${names}`,
     followUp: "Escribir a todos los agentes",
     followUpWith: (name) => `Escribir a ${name}`,
+    missed: (n, reason) => `${n === 1 ? "Un agente no recibió" : `${n} agentes no recibieron`} este mensaje, espera como borrador en ${n === 1 ? "su hilo" : "sus hilos"}: ${reason}`,
     openThread: "Abrir el hilo",
     keep: "Quedarse con este",
     keepQuestion: (n, base) => `¿Fusionar ${n === 1 ? "1 archivo" : `${n} archivos`} en ${base}?`,
@@ -941,7 +942,7 @@ export const es: Messages = {
     archiveWorktreesConfirm: "Quitar worktrees, conservar ramas",
     later: "Ahora no",
     worktreeLeft: (name, reason) => `El worktree de ${name} se queda. ${reason}`,
-    deleteConfirm: "Eliminar todos los hilos",
+    deleteConfirm: "Eliminar definitivamente todos los hilos",
   },
   subagents: {
     title: "Subagentes",

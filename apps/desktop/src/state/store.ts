@@ -398,6 +398,8 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           den: false,
           comparisons: [],
           activeComparisonId: null,
+          lineup: null,
+          worktreesLeft: [],
           git: {},
           diffPath: {},
           mcpServers: [],

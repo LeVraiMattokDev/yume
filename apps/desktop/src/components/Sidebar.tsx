@@ -109,6 +109,7 @@ export function Sidebar() {
   const activeThreadId = useApp((s) => s.activeThreadId);
   const showArchived = useApp((s) => s.showArchived);
   const pinnedIds = useApp((s) => s.pinnedThreads);
+  const comparisons = useApp((s) => s.comparisons);
   const expanded = useApp((s) => s.expandedProjects);
   // Primitives only: a selector returning a fresh object would re-render forever.
   const mcpCount = useApp((s) => mcpSummary(s.mcpServers).enabled);
@@ -120,7 +121,8 @@ export function Sidebar() {
 
   const archivedCount = threads.filter((x) => x.archivedAt).length;
   const visible = showArchived ? threads : threads.filter((x) => !x.archivedAt);
-  const { pinned, rest } = splitPinned(visible, pinnedIds);
+  const placeOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id, place) => [id, place] as const)));
+  const { pinned, rest } = splitPinned(visible, pinnedIds, (id) => placeOf.has(id));
   const pinnedSet = new Set(pinned.map((x) => x.id));
   const byProject = new Map<string, Thread[]>();
   for (const x of rest) byProject.set(x.projectId, [...(byProject.get(x.projectId) ?? []), x]);
@@ -177,7 +179,7 @@ export function Sidebar() {
             <ul className="space-y-px">
               {pinned.map((thread) => (
                 <li key={thread.id}>
-                  <ThreadRow thread={thread} active={thread.id === activeThreadId} child={false} subagents={[]} waiting={waiting.has(thread.id)} pinned />
+                  <ThreadRow thread={thread} active={thread.id === activeThreadId} child={false} subagents={[]} waiting={waiting.has(thread.id)} pinned place={placeOf.get(thread.id)} apart />
                 </li>
               ))}
             </ul>
@@ -504,6 +506,7 @@ function ThreadRow({
   waiting,
   pinned,
   place,
+  apart,
 }: {
   thread: Thread;
   active: boolean;
@@ -513,6 +516,8 @@ function ThreadRow({
   pinned: boolean;
   /** In a comparison: which contender it is. The title is the same for all, so the model names the row. */
   place?: number;
+  /** Away from its comparison: the title tells which one it belongs to. */
+  apart?: boolean;
 }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
@@ -592,7 +597,7 @@ function ThreadRow({
         <span className="flex min-w-0 flex-1 flex-col items-start">
           <span className="w-full truncate" title={thread.title}>
             {place === undefined ? thread.title : compactModel(agent.provider, agent.model)}
-            {place !== undefined && thread.effort && <span className="text-white/75"> {effortLabel(thread.effort, t)}</span>}
+            {place !== undefined && (apart || thread.effort) && <span className="text-white/75"> {apart ? thread.title : effortLabel(thread.effort!, t)}</span>}
           </span>
           {waiting && <span className="mt-0.5 rounded-full bg-glow px-1.5 py-px text-2xs font-medium text-night-deep">{t.sidebar.needsApproval}</span>}
         </span>

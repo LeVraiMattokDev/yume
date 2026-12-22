@@ -929,6 +929,7 @@ export const de: Messages = {
     changedBy: (names) => `Geändert von ${names}`,
     followUp: "Allen Agenten schreiben",
     followUpWith: (name) => `${name} schreiben`,
+    missed: (n, reason) => `${n === 1 ? "Ein Agent hat" : `${n} Agenten haben`} diese Nachricht nicht bekommen, sie wartet als Entwurf in ${n === 1 ? "seinem Thread" : "ihren Threads"}: ${reason}`,
     openThread: "Thread öffnen",
     keep: "Diesen behalten",
     keepQuestion: (n, base) => `${n === 1 ? "1 Datei" : `${n} Dateien`} in ${base} mergen?`,
