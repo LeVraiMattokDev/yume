@@ -348,7 +348,7 @@ function actsOutside({ rawInput, locations, content }: Json): boolean {
   const input = typeof rawInput === "object" && rawInput !== null ? rawInput : {};
   const blocks = Array.isArray(content) ? (content as Json[]) : [];
   const files = Array.isArray(locations) ? locations : [];
-  return "command" in input || "CommandLine" in input || files.length > 0 || blocks.some((block) => block.type === "diff");
+  return "command" in input || "CommandLine" in input || files.length > 0 || blocks.some((block) => block?.type === "diff");
 }
 
 /** Picks the option matching the decision; always returns the `optionId` given by the agent. */
