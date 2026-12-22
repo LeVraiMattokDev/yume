@@ -74,6 +74,7 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
   const { id: routineId, bakuId, title, prompt, trigger, enabled } = routine;
   const run = () => attempt(call("bakus.runRoutine", { bakuId, routineId }, 60_000));
   const icon = { width: 16, height: 16 };
+  const last = routine.lastAt && routine.lastOutcome && t.baku.routine.last(moment(routine.lastAt, locale), outcomeText(routine.lastOutcome, t));
 
   return (
     <article className="yume-enter rounded-control bg-cloud-warm px-4 py-3 ring-1 ring-cloud-shade">
@@ -100,7 +101,11 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
       <p className="mt-1.5 line-clamp-2 text-xs text-ink-mute wrap-anywhere">{prompt}</p>
       <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-mute tabular-nums">
         <span>{enabled && routine.nextAt ? t.baku.routine.next(moment(routine.nextAt, locale)) : t.baku.routine.paused}</span>
-        {routine.lastAt && routine.lastOutcome && <span className="min-w-0 truncate">{t.baku.routine.last(moment(routine.lastAt, locale), outcomeText(routine.lastOutcome, t))}</span>}
+        {last && (
+          <span title={last} className="min-w-0 truncate">
+            {last}
+          </span>
+        )}
       </p>
     </article>
   );

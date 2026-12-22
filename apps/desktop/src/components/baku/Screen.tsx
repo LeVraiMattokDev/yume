@@ -28,7 +28,7 @@ export function Screen({ baku }: { baku: Baku }) {
   return (
     <div className="relative h-full overflow-hidden [container-type:size]">
       <DreamLand coat={baku.look.coat} />
-      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: `min(100cqw - 2rem, (100cqh - 11.5rem) * ${ratio})` }}>
+      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: `min(100cqw - 2rem, (100cqh - ${browser ? 11.5 : 17}rem) * ${ratio})` }}>
         {!browser && <NoBrowser />}
         <div className="flex items-end gap-3 px-2">
           <BakuFace look={baku.look} mood={mood} size={76} className="-mb-3 drop-shadow-[0_0_10px_rgb(0_0_0/0.18)]" />
