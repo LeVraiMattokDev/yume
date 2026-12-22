@@ -21,6 +21,7 @@ import { runProcess } from "../src/providers/process.ts";
 import type { ProviderAdapter } from "../src/providers/types.ts";
 import { startServer } from "../src/server.ts";
 import { Store } from "../src/store.ts";
+import { T3ImportService } from "../src/t3/import.ts";
 import { TerminalManager } from "../src/terminal.ts";
 import { ThreadService } from "../src/threads.ts";
 import { SettingsService } from "../src/settings.ts";
@@ -86,7 +87,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker: new Looker() });
+  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker: new Looker(), t3: new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: dir, home: join(dir, "t3") }) });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;

@@ -248,6 +248,10 @@ export const rpcParamSchemas = {
     bakus: z.boolean().optional(),
     prompts: z.array(z.object({ id, name: z.string().trim().min(1).max(PROMPT_NAME_MAX), text: z.string().min(1).max(PROMPT_TEXT_MAX) })).max(100).optional(),
   }),
+  /** The threads T3 Code left on the daemon's machine. */
+  "t3.status": z.object({}),
+  /** Brings in those that are not here yet. T3 Code's files are only read. */
+  "t3.import": z.object({}),
   /**
    * `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check).
    * `timeZone`: as in `usage.report`, the daemon's by default.
@@ -350,6 +354,17 @@ export type SendResult =
   | { status: "started"; turnId: string; messageId: string }
   | { status: "queued"; queueId: string; turnId: string; position: number };
 
+export interface T3Status {
+  threads: number;
+  /** Those already in Yume. */
+  imported: number;
+}
+
+export interface T3Import {
+  imported: number;
+  failed: number;
+}
+
 /** "nothing": too little said so far to be worth a summary. */
 export type CompactOutcome = "done" | "nothing" | "cancelled";
 
@@ -409,6 +424,8 @@ export interface RpcResults {
   "terminal.close": { ok: true };
   "settings.get": Settings;
   "settings.update": Settings;
+  "t3.status": T3Status | null;
+  "t3.import": T3Import;
   "usage.list": ProviderUsage[];
   "usage.report": UsageReport;
   "usage.models": UsageTotals;

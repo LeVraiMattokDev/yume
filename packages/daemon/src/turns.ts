@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { dirname, join } from "node:path";
 import { BACKGROUND_COMPACT_AT, contextLimit, effectiveEffort, titleFrom } from "@yume/protocol";
 import type {
   AgentSession,
@@ -23,6 +23,7 @@ import type {
   ToolCategory,
   TurnUsage,
 } from "@yume/protocol";
+import { attachmentPath } from "./attachments.ts";
 import { estimateCost } from "./pricing.ts";
 import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
@@ -918,11 +919,8 @@ export class TurnRunner {
     if (!inputs.length) return [];
     return inputs.map((a) => {
       const data = Buffer.from(a.dataBase64, "base64");
-      // A folder for each one: a file keeps its own name, which a site may be given as it is.
-      const dir = join(this.opts.dataDir, "attachments", threadId, newId("att").slice(-8));
-      mkdirSync(dir, { recursive: true });
-      const safe = basename(a.name).replace(/[^\p{L}\p{M}\p{N}_.\- ]+/gu, "_").slice(-120);
-      const path = join(dir, /^[. ]*$/.test(safe) ? "file" : safe);
+      const path = attachmentPath(this.opts.dataDir, threadId, a.name);
+      mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, data);
       return { name: a.name, mime: a.mime || "application/octet-stream", size: data.length, path, isImage: a.mime.startsWith("image/") };
     });

@@ -17,6 +17,7 @@ import { createRegistry } from "./providers/registry.ts";
 import { startServer } from "./server.ts";
 import { SettingsService } from "./settings.ts";
 import { Store } from "./store.ts";
+import { T3ImportService } from "./t3/import.ts";
 import { TerminalManager } from "./terminal.ts";
 import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
@@ -69,6 +70,7 @@ async function main() {
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: config.dataDir, remote: config.mode === "remote" });
   const artifacts = new ArtifactService({ db, turns, bus });
   const looker = new Looker();
+  const t3 = new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: config.dataDir });
   turns.baku = {
     brief: (thread) => bakus.brief(thread),
     describeTool: (thread, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(thread.bakuId!, ref)),
@@ -92,7 +94,7 @@ async function main() {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker });
+  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker, t3 });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
   priceFeed?.start();

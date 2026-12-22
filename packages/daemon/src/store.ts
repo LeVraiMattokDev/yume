@@ -133,6 +133,15 @@ export class Store {
     return thread;
   }
 
+  /** A whole thread from another app, with its own dates: all of it or nothing. */
+  importThread(thread: Thread, list: Message[], log: { turnId: string; type: string; payload: unknown }[]) {
+    this.db.transaction((tx) => {
+      tx.insert(threads).values(thread).run();
+      for (const message of list) tx.insert(messages).values(message).run();
+      for (const event of log) tx.insert(events).values({ ...event, threadId: thread.id, createdAt: thread.createdAt }).run();
+    });
+  }
+
   updateThread(id: string, patch: Partial<Omit<Thread, "id" | "projectId" | "createdAt">>): Thread {
     this.db
       .update(threads)
