@@ -3,6 +3,7 @@ import { cx } from "@yume/ui";
 import type { ToolCategory } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { toolTitle } from "../lib/baku.ts";
+import { diffPath, splitFiles } from "../lib/diff.ts";
 import { relativeTo } from "../lib/paths.ts";
 import { commandOf, inputText, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
@@ -50,12 +51,15 @@ function Terminal({ command, output }: { command: string; output?: string }) {
   );
 }
 
+/** Each file under its name when the call changes several. */
 function Change({ diff }: { diff: string }) {
-  return (
-    <div className="overflow-hidden rounded-icon bg-cloud-warm ring-1 ring-cloud-shade">
-      <DiffView diff={diff} maxHeight={360} />
+  const files = splitFiles(diff);
+  return files.map((file, i) => (
+    <div key={i} className="overflow-hidden rounded-icon bg-cloud-warm ring-1 ring-cloud-shade not-first:mt-2">
+      {files.length > 1 && <p className="truncate px-3 py-1.5 font-mono text-xs text-ink-soft">{diffPath(file)}</p>}
+      <DiffView diff={file} maxHeight={360} />
     </div>
-  );
+  ));
 }
 
 /** What the agent asks to do: the whole command, the change or the text to write, from the question or from the call it is about. Null when its title says it all. */
