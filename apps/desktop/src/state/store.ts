@@ -1172,10 +1172,13 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
   return settings;
 }
 
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** Reads the usage; `refresh` asks the CLIs again (free), `providerId` alone checks one (Claude: a tiny request). */
 /** `silent`: a background refresh of the open Usage screen, no spinner and no error thrown. */
 export async function loadUsage(opts: { refresh?: boolean; providerId?: string; silent?: boolean } = {}) {
-  const { silent, ...query } = opts;
+  const { silent, ...asked } = opts;
+  const query = { ...asked, timeZone: timeZone() };
   if (silent) {
     if (state.usageBusy !== null) return;
     try {
@@ -1207,7 +1210,7 @@ export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
   // Retrying shows the loading state again, not the last error.
   if (state.usageReportError) set({ usageReportError: null });
   try {
-    const report = await rpc().call("usage.report", { period, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const report = await rpc().call("usage.report", { period, timeZone: timeZone() });
     // An answer to an older request (another period, or the same one asked again) is dropped.
     if (request === reportRequest) set({ usageReport: report, usageReportError: null });
   } catch (err) {

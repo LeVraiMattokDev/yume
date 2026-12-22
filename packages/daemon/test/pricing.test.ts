@@ -256,6 +256,12 @@ describe("usage per model", () => {
     // Most expensive first.
     expect(week.models.map((m) => m.model)).toEqual(["gpt-6.3-astra", "claude-opus-5-5", "claude-haiku-5-5", "kimi-k3", null]);
 
+    // Older apps ask for the totals only.
+    const totals = usage.totals("30d", now);
+    expect(totals).toMatchObject({ period: "30d", turns: 6, models: expect.arrayContaining([expect.objectContaining({ model: "kimi-k3", costUsd: null })]) });
+    expect(totals.costUsd).toBeCloseTo(0.42 + 4 + 12.4 + 8, 6);
+    expect(usage.totals("all", now).since).toBeNull();
+
     const all = usage.report("all", "UTC", now);
     expect(all.starts[0]).toBe(Date.parse("2026-11-29T00:00:00Z"));
     expect(all.agents.find((a) => a.providerId === "codex")?.turns).toBe(2);
@@ -296,6 +302,22 @@ describe("usage per model", () => {
     expect(local).toMatchObject({ turns: 1, inputTokens: 100, outputTokens: 20, cacheReadTokens: 900, cacheWriteTokens: 0 });
     expect(sum(local)).toBe(1020);
     expect(usage.report("7d", "UTC", now).models.reduce((n, m) => n + sum(m), 0)).toBe(1020);
+    sqlite.close();
+  });
+
+  it("counts the last seven days in the time zone of the reader, as the report does", async () => {
+    const { db, sqlite } = openDb(join(dir, "zones.sqlite"));
+    const store = new Store(db);
+    const codex = { id: "codex", label: "Codex", availability: { state: "missing" } };
+    const usage = new UsageService(store, new SettingsService(store), { list: async () => [codex] } as unknown as ProviderRegistry, {});
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    // Half past midnight in Paris, the evening before in London.
+    store.logUsage("codex", "gpt-6.3-astra", { inputTokens: 100, outputTokens: 0 }, Date.parse("2026-12-12T23:30:00Z"), "turn-1");
+    for (const [timeZone, turns] of [["Europe/Paris", 1], ["Europe/London", 0]] as const) {
+      const [card] = await usage.list({ timeZone }, now);
+      expect(card!.local.last7d.turns, timeZone).toBe(turns);
+      expect(usage.report("7d", timeZone, now).agents, timeZone).toHaveLength(turns);
+    }
     sqlite.close();
   });
 

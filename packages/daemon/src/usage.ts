@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ModelUsage, ProviderInfo, ProviderQuota, ProviderUsage, QuotaGroup, QuotaWindowKind, UsagePeriod, UsageReport } from "@yume/protocol";
+import type { ModelUsage, ProviderInfo, ProviderQuota, ProviderUsage, QuotaGroup, QuotaWindowKind, UsagePeriod, UsageReport, UsageTotals } from "@yume/protocol";
 import { cacheSavings, estimateCost, modelLabel, officialModel, priceOf, PRICES_AS_OF } from "./pricing.ts";
 import { claudeQuota } from "./providers/claude-code.ts";
 import { readCodexQuota } from "./providers/codex-app-server.ts";
@@ -38,7 +38,7 @@ export class UsageService {
     private readonly readers: Record<string, Reader> = READERS,
   ) {}
 
-  async list(opts: { refresh?: boolean; providerId?: string } = {}): Promise<ProviderUsage[]> {
+  async list(opts: { refresh?: boolean; providerId?: string; timeZone?: string } = {}, now = Date.now()): Promise<ProviderUsage[]> {
     const infos = (await this.providers.list()).filter((p) => p.id !== "mock");
     await Promise.all(
       infos.map((info) => {
@@ -47,11 +47,16 @@ export class UsageService {
         // A paid check (Claude) only on an explicit request for that provider.
         if (paid && !(opts.refresh && opts.providerId === info.id)) return;
         const last = this.settings.quota(info.id);
-        if (!paid && !opts.refresh && last && Date.now() - last.checkedAt < FRESH_MS) return;
+        if (!paid && !opts.refresh && last && now - last.checkedAt < FRESH_MS) return;
         return this.read(info);
       }),
     );
-    return infos.map((info) => this.describe(info));
+    // The same 7 calendar days as the report.
+    const week = slices("7d", opts.timeZone ?? ownTimeZone(), now, null).starts[0]!;
+    return infos.map((info) => {
+      const local = { last5h: this.store.usageSince(info.id, now - 5 * HOUR), last7d: this.store.usageSince(info.id, week) };
+      return { providerId: info.id, label: info.label, refresh: REFRESH[info.id] ?? "none", local, ...this.quotaOf(info) };
+    });
   }
 
   /**
@@ -110,6 +115,19 @@ export class UsageService {
     return { period, unit, starts, agents: this.store.turnsSince(starts[0]!, HIDDEN), models, pricesAsOf: PRICES_AS_OF };
   }
 
+  /** For apps up to 0.5.0. */
+  totals(period: UsagePeriod, now = Date.now()): UsageTotals {
+    const { starts, agents, models, pricesAsOf } = this.report(period, ownTimeZone(), now);
+    return {
+      period,
+      since: period === "all" ? null : starts[0]!,
+      turns: agents.reduce((sum, a) => sum + a.turns, 0),
+      costUsd: models.reduce<number | null>((sum, m) => add(sum, m.costUsd), null),
+      models,
+      pricesAsOf,
+    };
+  }
+
   /** Exact model behind a logged name: aliases ("opus") follow what the CLI last reported. */
   private exactModel(providerId: string, model: string | null): string | null {
     if (!model) return null;
@@ -117,20 +135,14 @@ export class UsageService {
     return officialModel(resolved ?? model) ?? resolved ?? model;
   }
 
-  private describe(info: ProviderInfo): ProviderUsage {
-    const now = Date.now();
-    const kind = REFRESH[info.id] ?? "none";
-    // The same 7 calendar days as the report, for a reader in the time zone of this machine.
-    const week = slices("7d", Intl.DateTimeFormat().resolvedOptions().timeZone, now, null).starts[0]!;
-    const local = { last5h: this.store.usageSince(info.id, now - 5 * HOUR), last7d: this.store.usageSince(info.id, week) };
-    const base = { providerId: info.id, label: info.label, refresh: kind, local };
-    if (info.availability.state !== "ready") return { ...base, status: "missing", quota: null };
-    if (kind === "none") return { ...base, status: "unsupported", quota: null };
+  private quotaOf(info: ProviderInfo): Pick<ProviderUsage, "status" | "quota" | "error"> {
+    if (info.availability.state !== "ready") return { status: "missing", quota: null };
+    if (!REFRESH[info.id]) return { status: "unsupported", quota: null };
     const quota = this.settings.quota(info.id);
     const error = this.errors.get(info.id);
-    if (quota) return { ...base, status: "ok", quota, ...(error ? { error } : {}) };
-    if (error) return { ...base, status: "error", quota: null, error };
-    return { ...base, status: "pending", quota: null };
+    if (quota) return { status: "ok", quota, ...(error ? { error } : {}) };
+    if (error) return { status: "error", quota: null, error };
+    return { status: "pending", quota: null };
   }
 
   /** One read per provider at a time. */
@@ -154,6 +166,9 @@ export class UsageService {
     return job;
   }
 }
+
+/** For a reader whose time zone is not known: that of this machine. */
+const ownTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** A sum that stays unknown until something is known. */
 const add = (sum: number | null, n: number | null) => (n === null ? sum : (sum ?? 0) + n);

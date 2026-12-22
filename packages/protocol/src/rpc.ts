@@ -24,6 +24,7 @@ import type {
   Thread,
   ThreadUsage,
   UsageReport,
+  UsageTotals,
 } from "./entities.ts";
 import type { DaemonEvent } from "./events.ts";
 
@@ -37,6 +38,8 @@ export const MAX_MESSAGE = 200_000;
 /* ------------------------------------------------------------------ */
 
 const id = z.string().min(1).max(128);
+/** The reader's IANA time zone: days and hours are cut in it. */
+const timeZone = z.string().min(1).max(64);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
 /** Reasoning effort level ("high"); null: the agent's own setting. */
 const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
@@ -245,10 +248,14 @@ export const rpcParamSchemas = {
     bakus: z.boolean().optional(),
     prompts: z.array(z.object({ id, name: z.string().trim().min(1).max(PROMPT_NAME_MAX), text: z.string().min(1).max(PROMPT_TEXT_MAX) })).max(100).optional(),
   }),
-  /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
-  "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
-  /** `timeZone`: the reader's IANA zone, days and hours are cut in it. */
-  "usage.report": z.object({ period: z.enum(["24h", "7d", "30d", "90d", "all"]), timeZone: z.string().min(1).max(64) }),
+  /**
+   * `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check).
+   * `timeZone`: as in `usage.report`, the daemon's by default.
+   */
+  "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional(), timeZone: timeZone.optional() }),
+  "usage.report": z.object({ period: z.enum(["24h", "7d", "30d", "90d", "all"]), timeZone }),
+  /** The report as apps up to 0.5.0 ask for it. */
+  "usage.models": z.object({ period: z.enum(["7d", "30d", "all"]) }),
   "mcp.list": z.object({}),
   "mcp.add": z.object({ name: z.string().min(1).max(80), transport: mcpTransport, enabled: z.boolean().default(true) }),
   "mcp.update": z.object({ serverId: id, enabled: z.boolean().optional(), name: z.string().min(1).max(80).optional(), transport: mcpTransport.optional() }),
@@ -404,6 +411,7 @@ export interface RpcResults {
   "settings.update": Settings;
   "usage.list": ProviderUsage[];
   "usage.report": UsageReport;
+  "usage.models": UsageTotals;
   "mcp.list": McpServerInfo[];
   "mcp.add": McpServerInfo;
   "mcp.update": McpServerInfo;

@@ -523,6 +523,15 @@ export interface UsageReport {
   pricesAsOf: string;
 }
 
+/** What apps up to 0.5.0 show: the totals of a period, which is not cut in slices. */
+export interface UsageTotals extends Pick<UsageReport, "models" | "pricesAsOf"> {
+  period: UsagePeriod;
+  /** Start of the period (ms epoch); null for all time. */
+  since: number | null;
+  turns: number;
+  costUsd: number | null;
+}
+
 export interface ProviderUsage {
   providerId: ProviderId;
   label: string;

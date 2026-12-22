@@ -301,6 +301,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     },
     "usage.list": (p) => usage.list(p),
     "usage.report": (p) => usage.report(p.period, p.timeZone),
+    "usage.models": (p) => usage.totals(p.period),
     "mcp.list": () => mcp.list(),
     "mcp.add": (p) => mcp.add({ name: p.name, transport: p.transport, enabled: p.enabled }),
     "mcp.update": (p) => mcp.update(p.serverId, { enabled: p.enabled, name: p.name, transport: p.transport }),
