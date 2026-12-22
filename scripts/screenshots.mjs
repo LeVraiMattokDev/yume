@@ -274,9 +274,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.getByText("What are we building?").waitFor();
   await page.getByRole("button", { name: "Usage", exact: true }).click();
   const usage = page.getByRole("dialog", { name: "Usage" });
-  await usage.getByRole("table", { name: "Models" }).waitFor();
+  await usage.getByRole("slider", { name: "Cost per day" }).waitFor();
 
-  // 27. Tokens per model with the estimated API cost (the Models tab opens first)
+  // 27. What each agent cost over a month (the Cost view opens first)
   await shot(page, "27-usage-models", { settle: 800 });
 
   await usage.getByRole("radio", { name: "Limits" }).click();

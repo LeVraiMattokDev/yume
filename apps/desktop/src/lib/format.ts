@@ -1,3 +1,4 @@
+import type { UsageReport } from "@yume/protocol";
 import { getLocale, getT } from "../i18n/index.ts";
 
 const formatters = new Map<string, Intl.RelativeTimeFormat>();
@@ -36,6 +37,7 @@ export function formatFixed(n: number, digits: number, locale = getLocale()): st
 
 export function formatTokens(n?: number, locale = getLocale()): string | null {
   if (n == null) return null;
+  if (n >= 1_000_000_000) return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
   if (n >= 1_000_000) return `${formatFixed(n / 1_000_000, n >= 10_000_000 ? 0 : 1, locale)}M`;
   return n >= 1000 ? `${formatFixed(n / 1000, n >= 10_000 ? 0 : 1, locale)}k` : String(n);
 }
@@ -46,6 +48,41 @@ export function formatUsd(n: number, locale = getLocale(), currencyDisplay: "sym
     new Intl.NumberFormat(locale, { style: "currency", currency: "USD", currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
   if (n > 0 && n < 0.01) return `< ${money(0.01, 2)}`;
   return money(n, n >= 1000 ? 0 : 2);
+}
+
+/** Graduation of a money axis: only the digits its step needs, shortened when large ("$20K"). */
+export function formatUsdTick(n: number, step: number, locale = getLocale()): string {
+  const digits = step < 1 ? 2 : 0;
+  const size = n >= 10_000 ? { notation: "compact" as const, maximumFractionDigits: 1 } : { minimumFractionDigits: digits, maximumFractionDigits: digits };
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", ...size }).format(n);
+}
+
+/** A share between 0 and 1; "< 1%" for crumbs. */
+export function formatShare(share: number, locale = getLocale()): string {
+  const percent = (n: number) => new Intl.NumberFormat(locale, { style: "percent" }).format(n);
+  return share > 0 && share < 0.01 ? `< ${percent(0.01)}` : percent(share);
+}
+
+/** A whole count with the reader's digit grouping: "1,284,000". */
+export const formatCount = (n: number, locale = getLocale()) => new Intl.NumberFormat(locale).format(n);
+
+/** A slice of the usage chart: `short` along its axis, `full` where it stands alone. */
+export function formatSlice(at: number, unit: UsageReport["unit"], length: "short" | "full", locale = getLocale()): string {
+  const date = new Date(at);
+  const write = (options: Intl.DateTimeFormatOptions) => date.toLocaleString(locale, options);
+  const full = length === "full";
+  switch (unit) {
+    case "hour":
+      return write({ hour: "numeric", minute: "2-digit", ...(full && { weekday: "long", day: "numeric", month: "long" }) });
+    case "month":
+      return write(full ? { month: "long", year: "numeric" } : { month: "short", year: "2-digit" });
+    case "week":
+    case "day": {
+      if (!full) return write({ day: "numeric", month: "short" });
+      const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+      return unit === "week" ? getT().usage.weekOf(write({ day: "numeric", month: "long", year })) : write({ weekday: "long", day: "numeric", month: "long", year });
+    }
+  }
 }
 
 export function formatDuration(ms?: number, locale = getLocale()): string | null {

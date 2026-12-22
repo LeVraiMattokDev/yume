@@ -5,8 +5,10 @@ import type { Db } from "./db/index.ts";
 import { events, mcpServers, messages, projects, settings, threads, usageLog } from "./db/schema.ts";
 import { shareCost } from "./pricing.ts";
 
-/** Usage of one model on one UTC day, with or without a cost reported by the agent. */
+/** Usage of one model in one slice of time, on one UTC day, with or without a cost reported by the agent. */
 export interface UsageGroup {
+  /** Index of the slice. */
+  slice: number;
   providerId: string;
   model: string | null;
   /** Days since the epoch (UTC). */
@@ -280,40 +282,49 @@ export class Store {
   }
 
   /**
-   * Usage since `since`, grouped per provider, model and UTC day (prices can change on a given day),
-   * and split between rows with a cost the agent reported and rows without one.
+   * Usage per slice of time, agent and model. A slice goes from its start to the next one, the last
+   * one to `until`. Split per UTC day too (prices can change on a given day), and between rows with
+   * a cost the agent reported and rows without one.
    */
-  usageByModel(since: number | null): UsageGroup[] {
-    const day = sql<number>`${usageLog.createdAt} / 86400000`;
-    const reported = sql<number>`${usageLog.costUsd} is not null`;
+  usageBySlice(starts: number[], until: number, except: string[]): UsageGroup[] {
+    const bounds = JSON.stringify(starts.map((start, i) => [start, starts[i + 1] ?? until]));
     return this.db
-      .select({
-        providerId: usageLog.providerId,
-        model: usageLog.model,
-        day,
-        reported,
-        turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))`,
-        inputTokens: sql<number>`sum(${usageLog.inputTokens})`,
-        outputTokens: sql<number>`sum(${usageLog.outputTokens})`,
-        cacheReadTokens: sql<number>`sum(${usageLog.cacheReadTokens})`,
-        cacheWriteTokens: sql<number>`sum(${usageLog.cacheWriteTokens})`,
-        costUsd: sql<number | null>`sum(${usageLog.costUsd})`,
-      })
-      .from(usageLog)
-      .where(since === null ? undefined : gte(usageLog.createdAt, since))
-      .groupBy(usageLog.providerId, usageLog.model, day, reported)
-      .all()
+      .all<Omit<UsageGroup, "reported"> & { reported: number }>(
+        sql`
+          SELECT s.key AS slice, u.provider_id AS providerId, u.model AS model, u.created_at / 86400000 AS day, u.cost_usd IS NOT NULL AS reported,
+            count(DISTINCT coalesce(u.turn_id, 'row' || u.id)) AS turns,
+            sum(u.input_tokens) AS inputTokens, sum(u.output_tokens) AS outputTokens,
+            sum(u.cache_read_tokens) AS cacheReadTokens, sum(u.cache_write_tokens) AS cacheWriteTokens,
+            sum(u.cost_usd) AS costUsd
+          FROM json_each(${bounds}) s
+          CROSS JOIN usage_log u ON u.created_at >= s.value ->> 0 AND u.created_at < s.value ->> 1
+          WHERE u.provider_id NOT IN ${except}
+          GROUP BY 1, 2, 3, 4, 5
+          ORDER BY 1`,
+      )
       .map((r) => ({ ...r, reported: Boolean(r.reported) }));
   }
 
-  /** Distinct turns since `since`, all providers but the ones listed. */
-  turnsSince(since: number | null, except: string[] = []): number {
-    const row = this.db
-      .select({ turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))` })
+  /** Distinct turns per agent since `since`, all agents but the ones listed. */
+  turnsSince(since: number, except: string[]): { providerId: string; turns: number }[] {
+    return this.db
+      .select({ providerId: usageLog.providerId, turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))` })
       .from(usageLog)
-      .where(and(since === null ? undefined : gte(usageLog.createdAt, since), except.length ? notInArray(usageLog.providerId, except) : undefined))
+      .where(and(gte(usageLog.createdAt, since), notInArray(usageLog.providerId, except)))
+      .groupBy(usageLog.providerId)
+      .all();
+  }
+
+  /** When the oldest usage was logged, all agents but the ones listed. */
+  firstUsage(except: string[]): number | null {
+    const row = this.db
+      .select({ at: usageLog.createdAt })
+      .from(usageLog)
+      .where(notInArray(usageLog.providerId, except))
+      .orderBy(asc(usageLog.createdAt))
+      .limit(1)
       .get();
-    return row?.turns ?? 0;
+    return row?.at ?? null;
   }
 
   /* MCP servers */

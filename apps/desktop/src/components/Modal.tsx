@@ -28,6 +28,7 @@ export function Modal({
   title,
   onClose,
   width = 640,
+  tall = false,
   actions,
   dirty = false,
   children,
@@ -35,6 +36,8 @@ export function Modal({
   title: string;
   onClose: () => void;
   width?: number;
+  /** As tall as the window allows, whatever the content: it never resizes as the content changes. */
+  tall?: boolean;
   /** Buttons next to the close button. */
   actions?: ReactNode;
   /** Unsaved input inside: closing asks to discard it first. */
@@ -125,9 +128,9 @@ export function Modal({
         tabIndex={-1}
         onKeyDown={trap}
         style={{ maxWidth: width }}
-        className="yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none"
+        className={cx("yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none", tall && "h-full")}
       >
-        <header className="flex items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4">
+        <header className="flex flex-wrap items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4">
           <h1 className="min-w-0 flex-1 truncate font-display text-xl font-medium text-ink">{title}</h1>
           {asking ? (
             <div role="alert" className="flex items-center gap-2">
@@ -162,7 +165,7 @@ export function Modal({
             </>
           )}
         </header>
-        <div className="yume-scroll min-h-0 flex-1 overflow-y-auto px-7 py-6">{children}</div>
+        <div className={cx("yume-scroll min-h-0 flex-1 overflow-y-auto px-7 py-6", tall && "[scrollbar-gutter:stable]")}>{children}</div>
       </section>
     </div>
   );

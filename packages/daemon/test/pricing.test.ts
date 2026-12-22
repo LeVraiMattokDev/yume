@@ -173,6 +173,9 @@ describe("token reports", () => {
   });
 });
 
+const sum = (u: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }) =>
+  u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+
 describe("usage per model", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-usage-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -227,8 +230,9 @@ describe("usage per model", () => {
     store.logUsage("codex", "gpt-6.3-astra", { inputTokens: 1_000_000, outputTokens: 0 }, now - 20 * DAY, "turn-6");
     store.logUsage("mock", null, { inputTokens: 812, outputTokens: 164 }, now - DAY, "turn-7");
 
-    const week = usage.models("7d", now);
-    expect(week.turns).toBe(5);
+    const week = usage.report("7d", "UTC", now);
+    expect(week.agents.reduce((n, a) => n + a.turns, 0)).toBe(5);
+    expect(week.agents.find((a) => a.providerId === "claude-code")).toEqual({ providerId: "claude-code", turns: 2 });
     const byModel = Object.fromEntries(week.models.map((m) => [`${m.providerId}/${m.model}`, m]));
     expect(Object.keys(byModel).sort()).toEqual(["claude-code/claude-haiku-5-5", "claude-code/claude-opus-5-5", "codex/gpt-6.3-astra", "cursor/kimi-k3", "gemini/null"]);
 
@@ -240,21 +244,48 @@ describe("usage per model", () => {
     expect(byModel["codex/gpt-6.3-astra"]).toMatchObject({ label: "GPT 6.3 Astra", source: "prices", turns: 1 });
     expect(byModel["cursor/kimi-k3"]).toMatchObject({ costUsd: null, source: null, complete: false, label: "Kimi K3" });
     expect(byModel["gemini/null"]).toMatchObject({ model: null, costUsd: null, complete: false });
-    expect(week.costUsd).toBeCloseTo(0.42 + 4 + 12.4, 6);
+    // Reading a million tokens from the cache of GPT 6.3 Astra costs 0.4 instead of 8.
+    expect(byModel["codex/gpt-6.3-astra"]).toMatchObject({ price: { input: 8, output: 40, cacheRead: 0.4 }, savedUsd: expect.closeTo(7.6, 6) });
+    expect(byModel["cursor/kimi-k3"]).toMatchObject({ price: null, savedUsd: null });
+    // Seven days, each model where it ran.
+    expect(week).toMatchObject({ unit: "day", starts: { length: 7 } });
+    expect(opus.points).toEqual([
+      { slice: 3, tokens: 1_000_000, costUsd: expect.closeTo(4, 6) },
+      { slice: 5, tokens: 52_820, costUsd: 0.4 },
+    ]);
     // Most expensive first.
     expect(week.models.map((m) => m.model)).toEqual(["gpt-6.3-astra", "claude-opus-5-5", "claude-haiku-5-5", "kimi-k3", null]);
 
-    const all = usage.models("all", now);
-    expect(all.since).toBeNull();
-    expect(all.turns).toBe(6);
+    const all = usage.report("all", "UTC", now);
+    expect(all.starts[0]).toBe(Date.parse("2026-11-29T00:00:00Z"));
+    expect(all.agents.find((a) => a.providerId === "codex")?.turns).toBe(2);
     expect(all.models.find((m) => m.providerId === "codex")!.costUsd).toBeCloseTo(12.4 + 8, 6);
 
     // The provider card still counts a two-model turn once.
     expect(store.usageSince("claude-code", now - 7 * DAY).turns).toBe(2);
-    expect(usage.models("30d", now + 400 * DAY)).toMatchObject({ turns: 0, costUsd: null, models: [] });
+    expect(usage.report("30d", "UTC", now + 400 * DAY)).toMatchObject({ starts: { length: 30 }, agents: [], models: [] });
     sqlite.close();
   });
-  it("counts cache tokens in the provider total, as the Models view does", () => {
+
+  it("stays quick with a hundred thousand rows", () => {
+    const { db, sqlite } = openDb(join(dir, "large.sqlite"));
+    const store = new Store(db);
+    const usage = new UsageService(store, new SettingsService(store), { list: async () => [] } as unknown as ProviderRegistry, {});
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    const add = sqlite.prepare("INSERT INTO usage_log (provider_id, model, input_tokens, cache_read_tokens, turn_id, created_at) VALUES (?, ?, 1000, 9000, ?, ?)");
+    const models = [["claude-code", "claude-opus-5-5"], ["claude-code", "claude-haiku-5-5"], ["codex", "gpt-6.3-astra"], ["cursor", "kimi-k3"]] as const;
+    sqlite.transaction(() => {
+      for (let i = 0; i < 100_000; i++) add.run(...models[i % 4]!, `turn-${i >> 1}`, now - (100_000 - i) * 77_000);
+    })();
+    const from = performance.now();
+    const report = usage.report("90d", "Europe/Paris", now);
+    expect(performance.now() - from).toBeLessThan(2_000);
+    expect(report.models.reduce((n, m) => n + sum(m), 0)).toBe(1_000_000_000);
+    expect(JSON.stringify(report).length).toBeLessThan(100_000);
+    sqlite.close();
+  });
+
+  it("counts cache tokens in the provider total, as the report does", () => {
     const { db, sqlite } = openDb(join(dir, "totals.sqlite"));
     const store = new Store(db);
     const settings = new SettingsService(store);
@@ -263,10 +294,8 @@ describe("usage per model", () => {
     store.logUsage("claude-code", "claude-opus-5-5", { inputTokens: 100, cacheReadTokens: 900, outputTokens: 20 }, now - 1000, "turn-1");
     const local = store.usageSince("claude-code", now - DAY);
     expect(local).toMatchObject({ turns: 1, inputTokens: 100, outputTokens: 20, cacheReadTokens: 900, cacheWriteTokens: 0 });
-    const sum = (u: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }) =>
-      u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
     expect(sum(local)).toBe(1020);
-    expect(usage.models("7d", now).models.reduce((n, m) => n + sum(m), 0)).toBe(1020);
+    expect(usage.report("7d", "UTC", now).models.reduce((n, m) => n + sum(m), 0)).toBe(1020);
     sqlite.close();
   });
 
@@ -287,14 +316,13 @@ describe("usage per model", () => {
       now - 1000,
       "turn-2",
     );
-    const report = usage.models("7d", now);
+    const report = usage.report("7d", "UTC", now);
     const opus = report.models.find((m) => m.model === "claude-opus-5-5")!;
     const haiku = report.models.find((m) => m.model === "claude-haiku-5-5")!;
     expect(opus).toMatchObject({ source: "agent" });
     expect(opus.costUsd).toBeCloseTo(0.42 + 0.25, 9);
     expect(haiku).toMatchObject({ source: "agent" });
     expect(haiku.costUsd).toBeCloseTo(0.75, 9);
-    expect(report.costUsd).toBeCloseTo(1.42, 9);
     sqlite.close();
   });
 
