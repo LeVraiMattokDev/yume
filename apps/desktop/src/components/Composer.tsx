@@ -477,11 +477,11 @@ export function Composer({
   }
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const pasted = [...e.clipboardData.files];
-    if (pasted.length) {
-      e.preventDefault();
-      void addFiles(pasted);
-    }
+    const { files: pasted, types } = e.clipboardData;
+    // Word and Excel add a picture of the text they copy: the text is what is wanted.
+    if (!pasted.length || (types.includes("text/plain") && types.includes("text/html"))) return;
+    e.preventDefault();
+    void addFiles(pasted);
   }
 
   /** A click on the composer's padding or the toolbar's gaps puts the caret in the field. */
