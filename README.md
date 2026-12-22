@@ -25,6 +25,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
+- **Bakus (beta).** Small bots with a web browser of their own, which you name, dress and give a job. See [below](#bakus-beta).
 - **Saved prompts.** Keep the prompts you write often in Settings, with a name. Type `/` in the composer to find one next to the commands: its text lands in your message, nothing is sent.
 - **Attachments.** Drop images and files into the composer. Images are sent natively where the agent supports it, otherwise paths are listed in the prompt.
 - **Thread management.** Search titles and messages of every thread (`Ctrl+K`), rename, close and reopen. Right click (or the discreet "more" button) on a thread or a project opens Yume's own menu; fields and selected text get Copy, Cut, Paste and Select all.
@@ -58,6 +59,24 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 | ![Reasoning effort, only the levels the model accepts](docs/screenshots/26-effort.png) | ![Tokens per model with the estimated API cost](docs/screenshots/27-usage-models.png) |
 | ![Tools panel: project files and a colored preview](docs/screenshots/28-files.png) | ![Tools panel: built-in browser on a local dev server](docs/screenshots/29-browser.png) |
 | ![A site that refuses frames, said plainly](docs/screenshots/30-browser-blocked.png) | ![A conversation in the new type](docs/screenshots/31-typography.png) |
+| ![Compare: the same task for three agents](docs/screenshots/35-compare-setup.png) | ![Their answers side by side, with time, tokens and cost](docs/screenshots/36-compare.png) |
+| ![What each of them did to the same file](docs/screenshots/37-compare-files.png) | |
+
+## Bakus (beta)
+
+In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hours of the web: comparing prices, reading the news, filling in forms, clicking through a site to find what is broken. Turn them on under **Beta features** in Settings: a small pill next to the logo opens them.
+
+![The Bakus, each with its last screen and what it said](docs/screenshots/32-bakus.png)
+
+- **As many as you like.** Each one has a name, a coat, a job, an agent (any of yours that takes MCP servers), a memory, a folder and one ongoing conversation.
+- **Its own browser.** A Baku runs Chrome, Edge, Chromium or Brave with a profile that only it uses: it never sees your tabs, your accounts or another Baku's. The sites you sign it in to stay signed in.
+- **Live, and in your hands.** Watch its screen while it works. **Take control** gives you the mouse and the keyboard, on any page; it waits until you give them back. For a sign-in, a code or a payment it calls you.
+- **It asks first.** A careful Baku asks before it sends, publishes, deletes, accepts or buys anything. A free one only asks before it buys. The question comes as a card, in its room or in the corner of the window. "Always here" stops asking for one kind of action on one site, until you take it back in its settings. Yume reads the page to tell what a button does, and a page can be misleading: keep the accounts that matter most out of its reach.
+- **Routines.** At a set time, at an interval, once, or when a page changes (which costs no token until it does), even with the window closed, as long as Yume's service runs. Set them yourself or ask in the chat: "every morning at 8, give me the five stories that matter".
+
+| | |
+| --- | --- |
+| ![A Baku at work, its browser live](docs/screenshots/33-baku-room.png) | ![A Baku asks before it sends](docs/screenshots/34-baku-asks.png) |
 
 ## Install
 
@@ -158,6 +177,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `YUME_NO_AGENT_MCP=1` | Do not give Yume's MCP server to agents (disables interactive approvals for Claude Code) |
 | `YUME_NO_ACP` | `1`: headless mode for all agents. Or a list (`cursor,gemini,codex`): only for those (for Codex, disables app-server) |
 | `YUME_CLAUDE_BIN`, `YUME_CODEX_BIN`, `YUME_GEMINI_BIN`, `YUME_CURSOR_BIN`, `YUME_AGY_BIN` | Path to an agent CLI |
+| `YUME_BROWSER_BIN` | Browser for the Bakus (default: the first of Chrome, Edge, Chromium and Brave found on the machine) |
 | `YUME_CODEX_SANDBOX` | Force the Codex sandbox (`read-only`, `workspace-write`, `danger-full-access`) whatever the mode |
 | `YUME_DAEMON_COMMAND` | (Tauri app) command used to start the local daemon |
 
@@ -172,7 +192,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `pnpm check:ui` | Browser checks in four languages: the composer stays on one line from 320 px, pickers work from the keyboard (demo daemon and Vite running) |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
 
-Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `Esc` closes the open panel.
+Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `Ctrl+Shift+D` the Bakus, `Esc` closes the open panel.
 
 Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
