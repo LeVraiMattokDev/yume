@@ -159,6 +159,18 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       expect(daemon.bakus.state(baku.id).tabs[0]!.url).toBe(url("/sent"));
     });
 
+    it("gets the mouse back with a message that waits its turn, not with a routine", async () => {
+      await play(baku, step("open", { url: url("/") }));
+      await client.call("bakus.hold", { bakuId: baku.id, holder: "user" });
+      daemon.turns.submit(baku.threadId, step("open", { url: url("/sent") }), [], "queue", { by: "routine", name: "Morning" });
+      await new Promise((r) => setTimeout(r, 600));
+      expect(daemon.bakus.state(baku.id)).toMatchObject({ holder: "user", tabs: [{ url: url("/") }] });
+      await client.call("threads.send", { threadId: baku.threadId, text: "say Hello", delivery: "queue" });
+      expect(daemon.bakus.state(baku.id).holder).toBe("baku");
+      await idle(baku);
+      expect(daemon.bakus.state(baku.id).tabs[0]!.url).toBe(url("/sent"));
+    });
+
     it("leaves out what waited its turn when it is stopped", async () => {
       await send(baku, step("wait", { seconds: 5 }));
       const done: string[] = [];
@@ -358,6 +370,37 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     await play(umi, step("ask_baku", { name: "Sora", message: step("ask_baku", { name: "Umi", message: "say hm" }) }));
     expect((await tools(sora)).at(-1)).toMatchObject({ status: "error", output: "Umi is already waiting for you: answer first." });
     expect((await play(umi, step("ask_baku", { name: "Nobody", message: "hi" }))).at(-1)!.output).toMatch(/No Baku named Nobody/);
+  });
+
+  it("gives another Baku the answer to its own question, whatever else is asked meanwhile", async () => {
+    const [umi, sora] = [await newBaku("Nami"), await newBaku("Akari")];
+    await send(sora, step("wait", { seconds: 1 }), "say Before");
+    await send(umi, step("ask_baku", { name: "Akari", message: "say Mine" }));
+    await until("the question", () => daemon.turns.queue(sora.threadId).length);
+    await client.call("threads.send", { threadId: sora.threadId, text: `${step("wait", { seconds: 1 })}\nsay After`, delivery: "queue" });
+    await idle(umi);
+    expect((await tools(umi)).at(-1)!.output).toBe("Mine");
+    await idle(sora);
+  });
+
+  it("asks first when another Baku wants something sent, even when it is free to act", async () => {
+    const [umi, sora] = [await newBaku("Taki", { trust: "free" }), await newBaku("Mori", { trust: "free" })];
+    const order = [step("open", { url: url("/form") }), step("type", { ref: "@Email", text: "a@b.c" }), step("click", { ref: "@Send" })];
+    await send(umi, step("ask_baku", { name: "Mori", message: order.join("\n") }));
+    await answer(sora, (await asked(sora)).requestId, "deny");
+    await idle(umi);
+    expect((await tools(umi)).at(-1)!.output).toBe("Mori did not answer.");
+    await play(sora, ...order);
+    expect(daemon.bakus.state(sora.id).tabs[0]!.url).toBe(url("/sent"));
+  });
+
+  it("opens no sign-in window that was closed before it came", async () => {
+    const baku = await newBaku("Hana");
+    await play(baku, step("open", { url: url("/") }));
+    const opening = client.call("bakus.signIn", { bakuId: baku.id, open: true });
+    await client.call("bakus.signIn", { bakuId: baku.id, open: false });
+    await opening;
+    await until("closed", () => daemon.bakus.state(baku.id).browser === "off");
   });
 
   it("keeps to itself: not among the threads of other agents, not settled or deleted like one", async () => {

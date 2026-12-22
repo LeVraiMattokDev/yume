@@ -73,10 +73,6 @@ export class BakuStore {
     return this.db.select().from(bakuRoutines).where(and(eq(bakuRoutines.id, id), eq(bakuRoutines.bakuId, bakuId))).get();
   }
 
-  allRoutines(): RoutineRow[] {
-    return this.db.select().from(bakuRoutines).all();
-  }
-
   dueRoutines(now: number): RoutineRow[] {
     return this.db
       .select()

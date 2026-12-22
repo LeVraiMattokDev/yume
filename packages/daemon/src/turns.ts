@@ -138,16 +138,20 @@ export class TurnRunner {
     private readonly providers: ProviderRegistry,
     private readonly bus: EventBus,
     private readonly opts: TurnRunnerOptions,
-  ) {}
+  ) {
+    bus.on("event", (e) => {
+      if (e.type === "thread.deleted") store.deleteSetting(allowKey(e.threadId));
+    });
+  }
 
   /** The agent holds the thread's session: a turn, or a compaction. */
   isRunning(threadId: string) {
     return this.running.has(threadId);
   }
 
-  /** Who the turn in progress answers. Undefined: the user, or no turn. */
-  originOf(threadId: string): MessageOrigin | undefined {
-    return this.running.get(threadId)?.origin;
+  /** The turn in progress. `origin`: who asked for it, when it was not the user. */
+  current(threadId: string): Pick<ActiveTurn, "turnId" | "origin"> | undefined {
+    return this.running.get(threadId);
   }
 
   /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
@@ -358,6 +362,11 @@ export class TurnRunner {
     if (!tools.includes(toolName)) this.store.setSetting(allowKey(threadId), [...tools, toolName]);
   }
 
+  /** Asks again about this tool from now on. */
+  disallowTool(threadId: string, toolName: string) {
+    this.store.setSetting(allowKey(threadId), this.allowedTools(threadId).filter((name) => name !== toolName));
+  }
+
   /** Why the thread's last turn failed, null when it did not. */
   lastFailure(thread: Thread): string | null {
     if (thread.status !== "error") return null;
@@ -423,8 +432,6 @@ export class TurnRunner {
 
     const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
     this.bus.publish({ type: "message.created", message: assistant });
-    this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
-    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
 
     const ctrl = new AbortController();
     const assembler = new MessageAssembler(assistant, (e) => this.bus.publish(e));
@@ -442,6 +449,8 @@ export class TurnRunner {
     let drainAfter = false;
     let completed = false;
     this.running.set(threadId, turn);
+    this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
+    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
 
     let usage: TurnUsage | undefined;
     /** Exact model the agent says it ran (the thread may hold an alias or nothing). */

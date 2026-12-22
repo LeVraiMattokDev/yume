@@ -64,7 +64,7 @@ async function main() {
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: config.dataDir });
   const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, VERSION);
-  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, terminals, bus, dataDir: config.dataDir, remote: config.mode === "remote" });
+  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: config.dataDir, remote: config.mode === "remote" });
   turns.baku = {
     brief: (thread) => bakus.brief(thread),
     describeTool: (thread, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(thread.bakuId!, ref)),

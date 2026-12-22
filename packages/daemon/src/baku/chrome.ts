@@ -174,8 +174,13 @@ export class Chrome {
   }
 }
 
+export interface OrdinaryWindow {
+  closed: Promise<void>;
+  close: () => void;
+}
+
 /** The same profile in an ordinary window, driven by nobody: many sites only accept a sign-in there. */
-export function openOrdinaryWindow(app: BrowserApp, profile: string, url: string): { closed: Promise<void>; close: () => void } {
+export function openOrdinaryWindow(app: BrowserApp, profile: string, url: string): OrdinaryWindow {
   const child = spawn(app.path, [...profileArgs(profile), "--new-window", url], { stdio: "ignore" });
   const closed = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());

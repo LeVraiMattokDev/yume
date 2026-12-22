@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import { join } from "node:path";
 import { NOTHING_NEW, type Baku, type BakuInput, type BakuList, type BakuLook, type BakuNote, type BakuRoutine, type BakuState, type BakuTrust, type Message, type RoutineTrigger, type Thread } from "@yume/protocol";
@@ -7,12 +8,11 @@ import { RpcError } from "../errors.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import type { SettingsService } from "../settings.ts";
 import { newId, type Store } from "../store.ts";
-import type { TerminalManager } from "../terminal.ts";
 import type { ThreadService } from "../threads.ts";
 import { INTERRUPTED, STEERED, type EventBus, type TurnRunner } from "../turns.ts";
 import { buildBrief } from "./brief.ts";
 import { BakuBrowser, BrowserError } from "./browser.ts";
-import { findBrowser, openOrdinaryWindow } from "./chrome.ts";
+import { findBrowser, openOrdinaryWindow, type OrdinaryWindow } from "./chrome.ts";
 import { comparePages, describeChange, LATE_MS, nextRun } from "./schedule.ts";
 import type { BakuStore } from "./store.ts";
 
@@ -23,7 +23,6 @@ export interface BakuDeps {
   settings: SettingsService;
   threads: ThreadService;
   turns: TurnRunner;
-  terminals: TerminalManager;
   bus: EventBus;
   dataDir: string;
   /** The daemon runs on another machine than the user's: no window there, and only public addresses. */
@@ -52,8 +51,8 @@ export interface RoutineInput {
 interface Live {
   browser: BakuBrowser | null;
   opening: Promise<BakuBrowser> | null;
-  /** Ordinary window the user signs in with. */
-  window: ReturnType<typeof openOrdinaryWindow> | null;
+  /** Ordinary window the user signs in with, from the moment they ask for it. */
+  window: OrdinaryWindow | null;
   holder: "baku" | "user";
   watchers: number;
   usedAt: number;
@@ -87,11 +86,8 @@ async function isPublic(url: string): Promise<boolean> {
 /** What the browser refuses is told to the user as is. */
 const refusal = (err: unknown) => (err instanceof BrowserError ? new RpcError("bad_request", err.message) : err);
 
-/** What the last answer says, without the tools it went through. */
-function finalText(messages: Message[]): string {
-  const last = messages.findLast((m) => m.role === "assistant");
-  return (last?.parts ?? []).flatMap((p) => (p.kind === "text" ? p.text.trim() : [])).join("\n\n");
-}
+/** What was said in a turn, without the tools it went through. */
+const wordsOf = (messages: Message[]) => messages.flatMap((m) => (m.role === "assistant" ? m.parts : [])).flatMap((p) => (p.kind === "text" ? p.text.trim() : [])).join("\n\n");
 
 /** The latest answer worth telling, cut to what a card shows. */
 function lastWords(messages: Message[]): BakuState["said"] {
@@ -109,7 +105,7 @@ export class BakuService {
   private timer: NodeJS.Timeout | undefined;
   private ticking = false;
   /** Bakus waiting for another one's answer: a circle would wait forever. */
-  private readonly asking = new Map<string, string>();
+  private asking: { from: string; to: string }[] = [];
 
   constructor(private readonly deps: BakuDeps) {
     deps.bus.on("event", (e) => {
@@ -119,8 +115,11 @@ export class BakuService {
       if (!bakuId) return;
       const live = this.liveOf(bakuId);
       live.usedAt = Date.now();
-      // Writing to a Baku gives it its mouse back.
-      if (e.type === "turn.started") return this.handBack(bakuId);
+      if (e.type === "turn.started") {
+        // The user is done with the mouse once they ask for something; a routine or another Baku waits for them.
+        if (!deps.turns.current(e.threadId)?.origin) this.handBack(bakuId);
+        return;
+      }
       live.said = undefined;
       this.publishState(bakuId);
     });
@@ -214,11 +213,13 @@ export class BakuService {
     await this.stopTurn(baku);
     await this.closeEverything(bakuId);
     store.deleteThread(baku.threadId);
+    // Whatever opened it again meanwhile: from here on, nothing can.
+    await this.closeEverything(bakuId);
     this.live.delete(bakuId);
     bus.publish({ type: "thread.deleted", threadId: baku.threadId, projectId: thread.projectId });
     bus.publish({ type: "baku.deleted", bakuId });
-    this.erase(this.dir(bakuId));
-    rmSync(join(this.deps.dataDir, "attachments", baku.threadId), { recursive: true, force: true });
+    await this.erase(this.dir(bakuId));
+    await this.erase(this.attachmentsDir(baku));
   }
 
   /** Empties the conversation; the agent starts a new session and gets its brief again. */
@@ -231,13 +232,17 @@ export class BakuService {
     store.removeMessages(baku.threadId, messages.map((m) => m.id), [...new Set(messages.flatMap((m) => m.turnId ?? []))]);
     bus.publish({ type: "messages.removed", threadId: baku.threadId, fromMessageId: messages[0]!.id });
     bus.publish({ type: "thread.updated", thread: store.updateThread(baku.threadId, { providerSessionId: null, sessions: null, status: "idle" }) });
+    await this.erase(this.attachmentsDir(baku));
   }
 
   private async stopTurn({ threadId }: Baku) {
     const { turns } = this.deps;
-    turns.clearQueue(threadId);
-    turns.interrupt(threadId);
-    await turns.waitForIdle(threadId);
+    do {
+      turns.clearQueue(threadId);
+      turns.interrupt(threadId);
+      await turns.waitForIdle(threadId);
+      // A routine or another Baku may have written while it was stopping.
+    } while (turns.isBusy(threadId));
   }
 
   brief(thread: Thread): string | null {
@@ -259,13 +264,13 @@ export class BakuService {
     return join(this.dir(bakuId), "profile");
   }
 
+  private attachmentsDir({ threadId }: Baku) {
+    return join(this.deps.dataDir, "attachments", threadId);
+  }
+
   /** The browser may still hold a file for an instant after it closed (Windows). */
-  private erase(path: string) {
-    try {
-      rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    } catch (err) {
-      console.error(`[baku] could not delete ${path}`, err);
-    }
+  private async erase(path: string) {
+    await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((err: unknown) => console.error(`[baku] could not delete ${path}`, err));
   }
 
   /* State */
@@ -549,18 +554,28 @@ export class BakuService {
     const app = findBrowser();
     if (!app) throw new RpcError("bad_request", "No browser on this machine");
     const here = live.browser?.url;
-    await this.sleep(bakuId);
-    const target = url ?? (here && here !== "about:blank" ? here : this.deps.data.lastUrl(bakuId)) ?? "about:blank";
-    mkdirSync(this.profileDir(bakuId), { recursive: true });
-    const window = openOrdinaryWindow(app, this.profileDir(bakuId), target);
-    live.window = window;
+    let cancelled = false;
+    const opened = this.sleep(bakuId).then(() => {
+      if (cancelled) return null;
+      const target = url ?? (here && here !== "about:blank" ? here : this.deps.data.lastUrl(bakuId)) ?? "about:blank";
+      mkdirSync(this.profileDir(bakuId), { recursive: true });
+      return openOrdinaryWindow(app, this.profileDir(bakuId), target);
+    });
+    // Known at once: nothing may open the Baku's own browser on this profile meanwhile.
+    const closed = opened.then((window) => window?.closed).catch(() => {});
+    const close = () => {
+      cancelled = true;
+      opened.then((window) => window?.close()).catch(() => {});
+    };
+    live.window = { closed, close };
     live.holder = "baku";
-    void window.closed.then(() => {
+    void closed.then(() => {
       live.window = null;
       live.usedAt = Date.now();
       this.publishState(bakuId);
     });
     this.publishState(bakuId);
+    await opened;
     return this.state(bakuId);
   }
 
@@ -568,8 +583,8 @@ export class BakuService {
     const baku = this.require(bakuId);
     await this.stopTurn(baku);
     await this.closeEverything(bakuId);
-    this.erase(this.profileDir(bakuId));
-    this.erase(this.shotFile(bakuId));
+    await this.erase(this.profileDir(bakuId));
+    await this.erase(this.shotFile(bakuId));
     this.liveOf(bakuId).shotAt = null;
     this.deps.data.setLastUrl(bakuId, null);
     this.publishState(bakuId);
@@ -645,6 +660,7 @@ export class BakuService {
     this.require(bakuId);
     if (!this.enabled) throw new RpcError("bad_request", "Turn on Bakus in Settings first");
     if (!this.deps.data.routine(bakuId, routineId)) throw new RpcError("not_found", "Routine not found");
+    this.handBack(bakuId);
     await this.run(bakuId, routineId, true);
   }
 
@@ -658,6 +674,7 @@ export class BakuService {
         const { holder, usedAt } = this.liveOf(routine.bakuId);
         // It would take the mouse out of the user's hands: it waits until they are done, or gone.
         if (holder === "user" && now - usedAt < IDLE_MS) continue;
+        this.handBack(routine.bakuId);
         const late = now - routine.nextAt! > LATE_MS;
         const nextAt = nextRun(routine.trigger, now);
         // Rescheduled first: a run that fails or takes long never starts twice.
@@ -719,21 +736,38 @@ export class BakuService {
     const others = data.list().filter((b) => b.id !== from.id);
     const to = others.find((b) => b.name.toLowerCase() === name.trim().toLowerCase());
     if (!to) throw new BrowserError(`No Baku named ${name}. The others are: ${others.map((b) => b.name).join(", ") || "none"}.`);
-    for (let next: string | undefined = to.id; next; next = this.asking.get(next)) {
-      if (next === from.id) throw new BrowserError(`${to.name} is already waiting for you: answer first.`);
-    }
-    this.asking.set(from.id, to.id);
+    if (this.awaits(to.id, from.id)) throw new BrowserError(`${to.name} is already waiting for you: answer first.`);
+    const pair = { from: from.id, to: to.id };
+    this.asking.push(pair);
     try {
-      turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
+      const sent = turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
       const deadline = Date.now() + timeoutMs;
-      while (turns.isBusy(to.threadId) && Date.now() < deadline) {
-        if (!turns.isRunning(from.threadId)) throw new BrowserError("Stopped");
-        await wait(300);
-      }
-      if (turns.isBusy(to.threadId)) return `${to.name} is still working on it. Its answer will be in its own conversation.`;
-      return finalText(this.deps.store.listMessages(to.threadId)) || `${to.name} did not answer.`;
+      const over = async (waiting: () => boolean) => {
+        while (waiting()) {
+          if (!turns.isRunning(from.threadId)) throw new BrowserError("Stopped");
+          if (Date.now() > deadline) return false;
+          await wait(300);
+        }
+        return true;
+      };
+      const late = `${to.name} is still working on it. Its answer will be in its own conversation.`;
+      const queued = "queueId" in sent ? sent.queueId : null;
+      if (!(await over(() => turns.queue(to.threadId).some((m) => m.id === queued)))) return late;
+      const messages = () => this.deps.store.listMessages(to.threadId);
+      // Other messages may be answered before and after this one: only its own turn counts.
+      const turnId = "turnId" in sent ? sent.turnId : messages().findLast((m) => m.role === "user" && m.parts.some((p) => p.kind === "text" && p.text === message))?.turnId;
+      const silent = `${to.name} did not answer.`;
+      // Taken out of the queue before its turn came.
+      if (!turnId) return silent;
+      if (!(await over(() => turns.current(to.threadId)?.turnId === turnId))) return late;
+      return wordsOf(messages().filter((m) => m.turnId === turnId)) || silent;
     } finally {
-      this.asking.delete(from.id);
+      this.asking = this.asking.filter((p) => p !== pair);
     }
+  }
+
+  /** Whether this Baku waits for the other one, directly or through others. */
+  private awaits(bakuId: string, otherId: string): boolean {
+    return this.asking.some(({ from, to }) => from === bakuId && (to === otherId || this.awaits(to, otherId)));
   }
 }

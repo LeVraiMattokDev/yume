@@ -70,7 +70,7 @@ beforeAll(async () => {
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
   const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, "test");
-  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, terminals, bus, dataDir: dir, remote: false });
+  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: dir, remote: false });
   const info = {
     name: "yume-daemon" as const,
     version: "test",

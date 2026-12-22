@@ -46,7 +46,7 @@ export async function startDaemon() {
   });
   const terminals = new TerminalManager(bus);
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
-  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, terminals, bus, dataDir: dir, remote: false });
+  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: dir, remote: false });
   turns.baku = { brief: (t) => bakus.brief(t), describeTool: (t, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(t.bakuId!, ref)) };
   const server = await startServer({
     config,

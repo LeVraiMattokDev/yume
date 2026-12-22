@@ -190,7 +190,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": (p) => turns.submit(p.threadId, p.text, p.attachments, p.delivery ?? "now"),
+    "threads.send": (p) => {
+      const sent = turns.submit(p.threadId, p.text, p.attachments, p.delivery ?? "now");
+      const { bakuId } = requireThread(p.threadId);
+      // Also for a message that waits its turn: the Baku may be waiting for its mouse.
+      if (bakuId) bakus.handBack(bakuId);
+      return sent;
+    },
     "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
     "threads.dequeue": (p) => ({ ok: turns.dequeue(p.threadId, p.queueId) }),
     "threads.promote": (p) => ({ ok: turns.promote(p.threadId, p.queueId) }),

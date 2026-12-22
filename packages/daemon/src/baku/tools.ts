@@ -82,7 +82,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   const site = (browser: BakuBrowser) => hostOf(browser.url);
 
   /** What another Baku asks for is not what the user asked for, whatever they let this one do. */
-  const trust = () => (turns.originOf(baku.threadId)?.by === "baku" ? "careful" : baku.trust);
+  const trust = () => (turns.current(baku.threadId)?.origin?.by === "baku" ? "careful" : baku.trust);
 
   /**
    * Asks before an action with consequences. Money is asked every time. The user may take a while, use
