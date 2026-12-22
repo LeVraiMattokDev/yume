@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { ModelUsage, UsageReport } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
-import { formatShare, formatSlice, formatTokens, formatUsd } from "../../lib/format.ts";
+import { formatPrice, formatShare, formatSlice, formatTokens, formatUsd } from "../../lib/format.ts";
 import { addAmounts, agentColor, amountIn, flexShare, sliceAmounts, totalTokens, type Amount, type Metric, type UsageSummary } from "../../lib/usage.ts";
 import { IconArrowDown, IconChevron } from "../icons.tsx";
 import { Segmented } from "../Segmented.tsx";
@@ -169,7 +169,7 @@ function Bar({ parts, value, widest }: { parts: Row["bar"]; value: number; wides
 /** One model over the period: its tokens by kind with their list price, and its own curve. */
 function ModelDetail({ model: m, report, metric, agent }: { model: ModelUsage; report: UsageReport; metric: Metric; agent: string }) {
   const t = useT();
-  const price = (usd: number | undefined): ReactNode => (usd === undefined ? "-" : formatUsd(usd));
+  const price = (usd: number | undefined): ReactNode => (usd === undefined ? "-" : formatPrice(usd));
   const kinds: [string, number, number | undefined][] = [
     [t.usage.kinds.input, m.inputTokens, m.price?.input],
     [t.usage.kinds.cacheRead, m.cacheReadTokens, m.price?.cacheRead],

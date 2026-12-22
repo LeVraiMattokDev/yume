@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { formatClock, formatDuration, formatShare, formatSlice, formatTokens, formatUsdTick, shortAge } from "./format.ts";
+import { describe, expect, it, vi } from "vitest";
+import { formatClock, formatDuration, formatPrice, formatShare, formatSlice, formatTokens, formatUsdTick, shortAge } from "./format.ts";
 
 describe("formatTokens", () => {
   it("shortens, with the reader's decimal mark", () => {
@@ -25,6 +25,18 @@ describe("usage figures", () => {
     expect(formatSlice(at, "day", "full", "en")).toBe("Monday, December 1, 2025");
     expect(formatSlice(at, "week", "full", "en")).toBe("Week of December 1, 2025");
     expect(formatSlice(at, "month", "full", "en")).toBe("December 2025");
+  });
+
+  it("tells apart the two hours of the same name, when the clocks go back", () => {
+    vi.stubEnv("TZ", "Europe/Paris");
+    const [before, first, second, after] = [23, 24, 25, 26].map((h) => formatSlice(Date.UTC(2026, 9, 24, h), "hour", "full", "en"));
+    expect([first, second]).toEqual(["Sunday, October 25 at 2:00 AM GMT+2", "Sunday, October 25 at 2:00 AM GMT+1"]);
+    expect([before, after]).toEqual(["Sunday, October 25 at 1:00 AM", "Sunday, October 25 at 3:00 AM"]);
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps every decimal of a list price", () => {
+    expect([8, 0.4, 0.075, 0.0125].map((n) => formatPrice(n, "en"))).toEqual(["$8.00", "$0.40", "$0.075", "$0.0125"]);
   });
 });
 

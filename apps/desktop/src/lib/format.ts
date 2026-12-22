@@ -1,6 +1,8 @@
 import type { UsageReport } from "@yume/protocol";
 import { getLocale, getT } from "../i18n/index.ts";
 
+const HOUR = 3_600_000;
+
 const formatters = new Map<string, Intl.RelativeTimeFormat>();
 function rtfFor(locale: string) {
   let rtf = formatters.get(locale);
@@ -50,6 +52,11 @@ export function formatUsd(n: number, locale = getLocale(), currencyDisplay: "sym
   return money(n, n >= 1000 ? 0 : 2);
 }
 
+/** A list price in US dollars, with the decimals it needs: "$8.00", "$0.075". */
+export function formatPrice(n: number, locale = getLocale()): string {
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
+}
+
 /** Graduation of a money axis: only the digits its step needs, shortened when large ("$20K"). */
 export function formatUsdTick(n: number, step: number, locale = getLocale()): string {
   const digits = step < 1 ? 2 : 0;
@@ -69,11 +76,17 @@ export const formatCount = (n: number, locale = getLocale()) => new Intl.NumberF
 /** A slice of the usage chart: `short` along its axis, `full` where it stands alone. */
 export function formatSlice(at: number, unit: UsageReport["unit"], length: "short" | "full", locale = getLocale()): string {
   const date = new Date(at);
-  const write = (options: Intl.DateTimeFormatOptions) => date.toLocaleString(locale, options);
+  const write = (options: Intl.DateTimeFormatOptions, when = date) => when.toLocaleString(locale, options);
   const full = length === "full";
   switch (unit) {
-    case "hour":
-      return write({ hour: "numeric", minute: "2-digit", ...(full && { weekday: "long", day: "numeric", month: "long" }) });
+    case "hour": {
+      if (!full) return write({ hour: "numeric", minute: "2-digit" });
+      const options = { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" } as const;
+      const name = write(options);
+      // The hour that comes twice in autumn is told apart by its offset.
+      const twice = [at - HOUR, at + HOUR].some((other) => write(options, new Date(other)) === name);
+      return twice ? write({ ...options, timeZoneName: "short" }) : name;
+    }
     case "month":
       return write(full ? { month: "long", year: "numeric" } : { month: "short", year: "2-digit" });
     case "week":
