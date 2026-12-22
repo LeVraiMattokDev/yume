@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -288,6 +288,20 @@ export function RowButton({ label, onClick, children, menu }: { label: string; o
         {children}
       </button>
     </Tooltip>
+  );
+}
+
+/** How long ago a thread last moved. It keeps counting while nothing else happens. */
+function Age({ at }: { at: number }) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const timer = setInterval(tick, 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span className="text-2xs text-white/75" title={relativeTime(at)}>
+      {shortAge(at)}
+    </span>
   );
 }
 
@@ -622,9 +636,7 @@ function ThreadRow({
           ) : archived ? (
             <IconArchive width={13} height={13} className="opacity-80" aria-label={t.common.archived} />
           ) : (
-            <span className="text-2xs text-white/75" title={relativeTime(thread.updatedAt)}>
-              {shortAge(thread.updatedAt)}
-            </span>
+            <Age at={thread.updatedAt} />
           )
         }
       >
