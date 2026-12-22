@@ -4,7 +4,7 @@ import { applyKeys, APPSHOT_ERROR_EVENT, APPSHOT_EVENT, ATTACH_FILES_EVENT, DEFA
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { isMac } from "../lib/kbd.ts";
 import { Toggle } from "./Modal.tsx";
-import { openScreen, showNotice } from "../state/store.ts";
+import { openScreen, showNotice, startNewThread } from "../state/store.ts";
 
 /** Attach immediately so the thumbnail can land on the actual preview. */
 export function AppShotHost() {
@@ -15,8 +15,9 @@ export function AppShotHost() {
     void startAppShot(fail);
     const onShot = (e: Event) => {
       const file = (e as CustomEvent<File>).detail;
-      // The composer must be on screen to receive it.
+      // A composer must be on screen to receive it: that of a new thread, when there is none.
       openScreen(null);
+      if (!document.querySelector("[data-composer]")) startNewThread();
       requestAnimationFrame(() => {
         window.dispatchEvent(new CustomEvent<File[]>(ATTACH_FILES_EVENT, { detail: [file] }));
         if (!prefersReducedMotion()) setShot(file);
