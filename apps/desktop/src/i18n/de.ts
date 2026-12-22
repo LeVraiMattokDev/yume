@@ -720,6 +720,12 @@ export const de: Messages = {
     service: (version: string) => `Yume-Dienst ${version}`,
     mcp: "MCP-Server",
     mcpHint: "Zusätzliche Werkzeuge für deine Agents",
+    import: "Importieren",
+    importAction: "Importieren",
+    importing: "Wird importiert…",
+    toImport: (n) => (n === 1 ? "1 Thread für Yume" : `${n} Threads für Yume`),
+    imported: (n) => (n === 1 ? "1 Thread importiert" : `${n} Threads importiert`),
+    importFailed: (n) => (n === 1 ? "1 Thread konnte nicht importiert werden" : `${n} Threads konnten nicht importiert werden`),
   },
   prompts: {
     title: "Gespeicherte Prompts",
@@ -1108,6 +1114,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.6.1": {
+        added: ["Importiere deine Threads aus T3 Code, in den Einstellungen: Nachrichten, Befehle, Änderungen und Anhänge. Claude Code und Codex machen dort weiter, wo sie waren"],
+        fixed: [],
+      },
       "0.6.0": {
         added: ["Agenten zeichnen Oberflächen im Chat: Regler, Diagramme, Tasten, die für dich antworten", "Artefakte: Seiten, Zeichnungen und Dokumente neben dem Gespräch, mit allen Versionen", "Die Taste Design und /design fragen ein Design an, und der Agent sieht sich das Ergebnis an, bevor er es zeigt", "Die Seitenleiste zeigt deine Threads ohne Projektordner, mit dem Archiv ganz unten", "Ein ruhigeres Gespräch, und die Nutzung auf dem ganzen Bildschirm, nach Tag, Agent und Modell"],
         fixed: ["Beim Löschen eines Threads verschwinden auch seine Anhänge, sein Worktree und sein Branch", "Beim Archivieren eines Threads bleibt nicht committete Arbeit auf seinem Branch erhalten", "Codex kann im Modus Fragen schreiben, sobald du es erlaubst", "Änderungen zeigen die Zeilennummern ihrer Datei", "Links zu Dateien in einer Antwort öffnen sie"],

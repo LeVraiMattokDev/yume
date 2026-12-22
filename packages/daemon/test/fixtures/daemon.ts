@@ -18,6 +18,7 @@ import { createRegistry } from "../../src/providers/registry.ts";
 import { startServer } from "../../src/server.ts";
 import { SettingsService } from "../../src/settings.ts";
 import { Store } from "../../src/store.ts";
+import { T3ImportService } from "../../src/t3/import.ts";
 import { TerminalManager } from "../../src/terminal.ts";
 import { ThreadService } from "../../src/threads.ts";
 import { EventBus, TurnRunner } from "../../src/turns.ts";
@@ -67,6 +68,7 @@ export async function startDaemon() {
     bakus,
     artifacts: new ArtifactService({ db, turns, bus }),
     looker,
+    t3: new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: dir, home: join(dir, "t3") }),
   });
   port = (server.address() as AddressInfo).port;
 

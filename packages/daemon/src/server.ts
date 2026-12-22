@@ -31,6 +31,7 @@ import { listFolder, readPreview } from "./files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
 import { searchMessages } from "./search.ts";
+import type { T3ImportService } from "./t3/import.ts";
 import type { UsageService } from "./usage.ts";
 import type { BakuService } from "./baku/service.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
@@ -51,6 +52,7 @@ export interface ServerDeps {
   bakus: BakuService;
   artifacts: ArtifactService;
   looker: Looker;
+  t3: T3ImportService;
 }
 
 type Handlers = {
@@ -72,7 +74,7 @@ const AUTH_TIMEOUT_MS = 5000;
 const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker, t3 } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -290,6 +292,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (p.scratchDir !== undefined && store.getScratchProject()) threads.scratchProject();
       return next;
     },
+    "t3.status": () => t3.status(),
+    "t3.import": () => t3.import(),
     "usage.list": (p) => usage.list(p),
     "usage.report": (p) => usage.report(p.period, p.timeZone),
     "usage.models": (p) => usage.totals(p.period),
