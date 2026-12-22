@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
+import { PERIODS } from "../lib/usage.ts";
 import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import type { Contender } from "../lib/compare.ts";
@@ -132,7 +133,7 @@ export interface AppState {
   usage: ProviderUsage[] | null;
   /** Usage read in progress: "all" or one provider id. */
   usageBusy: string | null;
-  /** Tokens per model over `usagePeriod` (Usage screen), null until loaded. */
+  /** Usage screen, null until loaded. Of the previous period (see `period`) while `usagePeriod` loads. */
   usageReport: UsageReport | null;
   /** Why the report could not be loaded (an older daemon, a lost connection): shown with Retry. */
   usageReportError: string | null;
@@ -239,8 +240,8 @@ function readIds(key: string): string[] {
 }
 
 function readPeriod(): UsagePeriod {
-  const period = readJson<unknown>("yume.usagePeriod", "30d");
-  return period === "7d" || period === "all" ? period : "30d";
+  const saved = readJson<unknown>("yume.usagePeriod", "30d");
+  return PERIODS.find((p) => p === saved) ?? "30d";
 }
 
 /** Panels as saved; before 0.2.3 the Git panel had its own flag, it now opens the tools panel. */
@@ -1176,21 +1177,20 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string; 
   }
 }
 
-/** Tokens per model and their API equivalent over a period (remembered). */
 /** Last report request: only its answer is shown, so a quick change of period never shows an older one. */
 let reportRequest = 0;
 
+/** Tokens and their API equivalent over a period (remembered), cut in the days and hours of this device. */
 export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
   const request = ++reportRequest;
   if (period !== state.usagePeriod) {
     writeJson("yume.usagePeriod", period);
-    // The figures of the previous period never show under the new one: loading until it answers.
-    set({ usagePeriod: period, usageReport: state.usageReport?.period === period ? state.usageReport : null });
+    set({ usagePeriod: period });
   }
   // Retrying shows the loading state again, not the last error.
   if (state.usageReportError) set({ usageReportError: null });
   try {
-    const report = await rpc().call("usage.models", { period });
+    const report = await rpc().call("usage.report", { period, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     // An answer to an older request (another period, or the same one asked again) is dropped.
     if (request === reportRequest) set({ usageReport: report, usageReportError: null });
   } catch (err) {

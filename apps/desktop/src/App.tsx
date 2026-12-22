@@ -32,7 +32,7 @@ import { attempt, boot, getState, interrupt, NO_PROJECT, openDen, openTool, sele
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
   settings: () => import("./components/SettingsScreen.tsx"),
-  usage: () => import("./components/UsageScreen.tsx"),
+  usage: () => import("./components/usage/UsageScreen.tsx"),
   whatsNew: () => import("./components/WhatsNew.tsx"),
   bakus: () => import("./components/baku/Bakus.tsx"),
 };

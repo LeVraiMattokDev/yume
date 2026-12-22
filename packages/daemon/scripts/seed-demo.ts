@@ -160,26 +160,51 @@ await baku("Tsuki", "plum", "none", "");
       null,
     ),
   );
+  // Three months of uneven work: quiet weekends, days off, a busier last month. A turn of Claude Code
+  // carries the cost it reports, the others are priced by the daemon.
   const log = db.prepare(
-    "INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turn_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+    "INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turn_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
-  // provider, model, turns, then per turn: input, output, cache read, cache write.
-  const turns: [string, string, number, number, number, number, number][] = [
-    ["claude-code", "claude-opus-5-5", 14, 2_100, 6_800, 210_000, 14_000],
-    ["claude-code", "claude-haiku-5-5", 9, 900, 420, 18_000, 0],
-    ["claude-code", "claude-sonnet-5-5", 3, 1_600, 4_100, 96_000, 9_000],
-    ["codex", "gpt-6.3-astra", 6, 22_000, 3_900, 61_000, 0],
-    ["gemini", "gemini-4-neon", 3, 31_000, 2_600, 12_000, 0],
-    ["antigravity", "gemini-4-hydrogen", 2, 14_017, 525, 9_303, 0],
-    ["antigravity", "gemini-pro-orchestrator", 1, 8_200, 640, 0, 0],
+  // The same figures at every run.
+  let state = 7;
+  const random = () => (state = (state * 48_271) % 2_147_483_647) / 2_147_483_647;
+  // provider, model, turns on a full day, first day (days ago), then per turn: input, output, cache read, cache write, reported cost.
+  const models: [string, string, number, number, number, number, number, number, number | null][] = [
+    ["claude-code", "claude-opus-5-6", 9, 34, 2_100, 6_800, 410_000, 24_000, 0.35],
+    ["claude-code", "claude-opus-5-5", 7, 92, 2_400, 6_100, 380_000, 26_000, 0.34],
+    ["claude-code", "claude-haiku-5-5", 5, 92, 900, 420, 48_000, 3_000, 0.001],
+    ["codex", "gpt-6.3-astra", 4, 60, 22_000, 4_900, 161_000, 9_000, null],
+    ["codex", "gpt-6.2-sol", 6, 88, 18_000, 4_100, 120_000, 8_000, null],
+    ["gemini", "gemini-4-neon", 3, 71, 41_000, 3_600, 62_000, 0, null],
+    ["cursor", "claude-sonnet-5-5", 2, 45, 9_000, 3_100, 88_000, 6_000, null],
+    ["antigravity", "gemini-4-hydrogen", 3, 52, 24_017, 2_525, 49_303, 0, null],
+    ["antigravity", "gemini-pro-orchestrator", 1, 20, 8_200, 1_640, 0, 0, null],
   ];
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
   let turn = 0;
-  for (const [provider, model, n, input, output, read, write] of turns) {
-    for (let i = 0; i < n; i++) {
-      const f = 1 + ((i * 7) % 5) / 10;
-      log.run(provider, model, Math.round(input * f), Math.round(output * f), Math.round(read * f), Math.round(write * f), `demo-turn-${turn++}`, now - i * 9 * h);
+  db.transaction(() => {
+    for (let day = 92; day >= 0; day--) {
+      const weekday = new Date(midnight - day * 24 * h).getDay();
+      const off = random() < 0.08 || (day > 40 && day < 46);
+      const pace = off ? 0 : (weekday === 0 || weekday === 6 ? 0.2 : 1) * (0.35 + random() * 0.9) * (day < 30 ? 1.4 : 1);
+      for (const [provider, model, turns, since, input, output, read, write, cost] of models) {
+        if (day > since) continue;
+        for (let i = Math.round(turns * pace * random() * 1.6); i > 0; i--) {
+          const at = midnight - day * 24 * h + (8 + random() * 13) * h;
+          const size = 0.3 + random() * 1.9;
+          if (at > now) continue;
+          log.run(
+            provider,
+            model,
+            ...[input, output, read, write].map((n) => Math.round(n * size)),
+            cost && cost * size,
+            `demo-turn-${turn++}`,
+            Math.round(at),
+          );
+        }
+      }
     }
-  }
+  })();
   db.close();
 }
 
