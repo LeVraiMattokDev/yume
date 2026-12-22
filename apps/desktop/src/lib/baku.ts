@@ -94,15 +94,18 @@ export interface BakuAsk {
   prompt?: string;
 }
 
-export function askOf({ title, input }: { title: string; input?: unknown }): BakuAsk | null {
+export function askOf({ toolName, title, input }: { toolName: string; title: string; input?: unknown }): BakuAsk | null {
   const { kind, site, trigger, prompt } = (input ?? {}) as Partial<BakuAsk>;
-  if (!kind || !ASK_KINDS.includes(kind)) return null;
+  if (!toolName.startsWith("baku:") || !kind || !ASK_KINDS.includes(kind)) return null;
   return { kind, about: title.split(" · ").slice(1).join(" · "), site: site ?? "", trigger, prompt };
 }
 
+/** The site a question is about, when it has one. Shown even if the words of the page name it, or another one. */
+export const siteOf = ({ kind, about, site }: BakuAsk) => (kind === "hand_over" || about === site ? "" : site);
+
 /** Sunday first, as the trigger counts them. */
-export function weekdays(locale: string, format: "short" | "narrow" = "short"): string[] {
-  const f = new Intl.DateTimeFormat(locale, { weekday: format, timeZone: "UTC" });
+export function weekdays(locale: string): string[] {
+  const f = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
   return Array.from({ length: 7 }, (_, i) => f.format(Date.UTC(2024, 0, 7 + i)));
 }
 

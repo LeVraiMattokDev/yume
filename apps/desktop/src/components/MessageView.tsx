@@ -492,7 +492,7 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
     <div
       ref={card}
       tabIndex={pending ? -1 : undefined}
-      data-approval-pending={pending ? "" : undefined}
+      data-approval-pending={pending ? threadId : undefined}
       className={cx(
         "@container/approval overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
         entering && "yume-unfold",
@@ -773,7 +773,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
             if (part.text.trim() === NOTHING_NEW) return <QuietLine key={i} />;
             return <Markdown key={i} text={withLocalEnding(part.text, t)} caret={streaming && i === lastTextIndex && lastIsText} />;
           case "approval": {
-            const ask = part.toolName.startsWith("baku:") ? askOf(part) : null;
+            const ask = askOf(part);
             const props = { part, threadId: message.threadId, entering: i >= initialParts };
             return ask ? <AskCard key={part.requestId} ask={ask} {...props} /> : <ApprovalCard key={part.requestId} cwd={cwd} {...props} />;
           }

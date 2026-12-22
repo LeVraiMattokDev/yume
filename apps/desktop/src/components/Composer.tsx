@@ -99,11 +99,11 @@ interface MenuItem {
   run: () => void;
 }
 
-/** Whether the focus sits in another field or a dialog: then the composer does not take it. */
+/** Whether the focus sits in another field, a dialog, or a choice made with the keyboard: then the composer does not take it. */
 function focusIsBusy() {
   const el = document.activeElement as HTMLElement | null;
   if (!el || el === document.body) return false;
-  return el.matches("input, textarea, select, [contenteditable]") || Boolean(el.closest('[role="dialog"], [aria-modal="true"]'));
+  return el.matches("input, textarea, select, [contenteditable], [role=radio]:focus-visible") || Boolean(el.closest('[role="dialog"], [aria-modal="true"]'));
 }
 
 /**
@@ -622,6 +622,7 @@ export function Composer({
         aria-autocomplete="list"
         aria-controls={menu && items.length ? listId : undefined}
         aria-activedescendant={menu && items.length ? optionId(activeIndex) : undefined}
+        data-composer=""
         className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
       />
       {error && (

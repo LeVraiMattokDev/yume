@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { MessagePart } from "@yume/protocol";
 import { useLocale, useT } from "../../i18n/index.ts";
-import { triggerText, type AskKind, type BakuAsk } from "../../lib/baku.ts";
+import { siteOf, triggerText, type AskKind, type BakuAsk } from "../../lib/baku.ts";
 import { kbd } from "../../lib/kbd.ts";
 import { useApproval } from "../../lib/use-approval.ts";
 import { showView, takeMouse, useBakus } from "../../state/bakus.ts";
@@ -28,10 +28,11 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
   const t = useT();
   const locale = useLocale();
   const pending = part.status === "pending";
-  const { card, busy, decide } = useApproval(threadId, part.requestId, pending);
   const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
   const held = useBakus((d) => (baku ? d.states[baku.id]?.holder === "user" : false));
-  const { kind, about, site } = ask;
+  const { kind, about } = ask;
+  const site = siteOf(ask);
+  const { card, busy, decide } = useApproval(threadId, part.requestId, pending, kind !== "hand_over" || held);
   const title = t.baku.ask[kind];
   const words = kind === "hand_over" ? { allowed: t.baku.ask.handled, denied: t.baku.ask.skipped } : t.message;
   // Said for one site only: money, routines and the mouse are asked for every time.
@@ -50,7 +51,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
     <div
       ref={card}
       tabIndex={pending ? -1 : undefined}
-      data-approval-pending={pending ? "" : undefined}
+      data-approval-pending={pending ? threadId : undefined}
       role={pending ? "alertdialog" : undefined}
       aria-label={pending ? `${title} ${about}` : undefined}
       className={cx(
@@ -69,7 +70,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
           <p className="font-medium text-ink">{title}</p>
           <p className="text-sm break-words text-ink-soft">
             {about}
-            {site && kind !== "hand_over" && !about.includes(site) && <span className="text-ink-mute">{` · ${site}`}</span>}
+            {site && <span className="text-ink-mute">{` · ${site}`}</span>}
           </p>
           {ask.trigger && <p className="mt-1 text-sm text-ink-soft">{triggerText(ask.trigger, t, locale)}</p>}
           {ask.prompt && <p className="yume-scroll mt-2 max-h-28 overflow-y-auto rounded-icon bg-cloud-line/60 px-3 py-2 text-xs break-words whitespace-pre-wrap text-ink-soft">{ask.prompt}</p>}
@@ -91,7 +92,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
             {kind === "hand_over" ? t.baku.ask.skip : t.baku.ask.no}
           </button>
           {scoped && (
-            <button type="button" disabled={busy} onClick={() => void decide("allow", true)} title={t.baku.ask.alwaysHint(site)} className={cx(quiet, "ring-1 ring-cloud-shade")}>
+            <button type="button" disabled={busy} onClick={() => void decide("allow", true)} title={t.baku.ask.alwaysHint(ask.site)} className={cx(quiet, "ring-1 ring-cloud-shade")}>
               {t.baku.ask.always}
             </button>
           )}

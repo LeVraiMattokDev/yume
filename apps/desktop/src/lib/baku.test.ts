@@ -51,9 +51,9 @@ it("addressOrSearch searches what is not an address", () => {
 
 describe("askOf", () => {
   it("reads what a Baku asks, and leaves the other requests alone", () => {
-    expect(askOf({ title: "Send · Order · now", input: { kind: "send", site: "shop.example" } })).toMatchObject({ kind: "send", about: "Order · now", site: "shop.example" });
-    expect(askOf({ title: "Bash", input: { command: "ls" } })).toBeNull();
-    expect(askOf({ title: "Bash" })).toBeNull();
+    expect(askOf({ toolName: "baku:send@shop.example", title: "Send · Order · now", input: { kind: "send", site: "shop.example" } })).toMatchObject({ kind: "send", about: "Order · now", site: "shop.example" });
+    expect(askOf({ toolName: "Bash", title: "Bash", input: { command: "ls" } })).toBeNull();
+    expect(askOf({ toolName: "mcp__shop__order", title: "Order", input: { kind: "buy" } })).toBeNull();
   });
 });
 

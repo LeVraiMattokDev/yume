@@ -2,21 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { respondApproval, showNotice } from "../state/store.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "./shortcuts.ts";
 
+const emptyComposer = (el: Element | null) => el instanceof HTMLTextAreaElement && el.hasAttribute("data-composer") && el.value === "";
+
+/** The card that Y and N answer: the one with the focus, else the first, unless several agents ask side by side. */
+function cardInTurn(): Element | null {
+  const focused = document.activeElement?.closest("[data-approval-pending]");
+  if (focused) return focused;
+  const cards = [...document.querySelectorAll<HTMLElement>("[data-approval-pending]")];
+  return cards.every((c) => c.dataset.approvalPending === cards[0]!.dataset.approvalPending) ? (cards[0] ?? null) : null;
+}
+
 /** Whether a key press may answer the approval card on screen (Y / N). */
 function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return false;
-  // Several cards can wait side by side: the one with the focus answers, else the first.
-  const focused = document.activeElement?.closest("[data-approval-pending]");
-  if ((focused ?? document.querySelector("[data-approval-pending]")) !== card) return false;
-  if (document.querySelector('[role="dialog"]')) return false;
+  if (cardInTurn() !== card || document.querySelector('[role="dialog"]')) return false;
   const target = e.target instanceof HTMLElement ? e.target : null;
-  if (!target || target === document.body || card.contains(target)) return true;
-  // The message box, while empty: typing a reply that starts with "y" never answers.
-  return target instanceof HTMLTextAreaElement && target.value === "" && !target.closest(".xterm");
+  // The message box counts while it is empty. In any other field, letters are the user's.
+  return !target || target === document.body || card.contains(target) || emptyComposer(target);
 }
 
-/** Behavior of an approval card in a conversation: the focus, the Y and N keys, the answer. */
-export function useApproval(threadId: string, requestId: string, pending: boolean) {
+/**
+ * Behavior of an approval card in a conversation: the focus, the Y and N keys, the answer.
+ * `ready` is false while the user has something to do before saying yes.
+ */
+export function useApproval(threadId: string, requestId: string, pending: boolean, ready = true) {
   const [busy, setBusy] = useState(false);
   const card = useRef<HTMLDivElement>(null);
 
@@ -37,11 +46,11 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
   const decideRef = useRef(decide);
   decideRef.current = decide;
 
-  // A new card takes the focus, unless the user is typing something or reading another card.
+  // A new card takes the focus, unless the user is in a field or reading another card.
   useEffect(() => {
     if (!pending) return;
-    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-    if (active && ((isTypingTarget(active) && active.value) || active.closest("[data-approval-pending]"))) return;
+    const active = document.activeElement;
+    if (active && ((isTypingTarget(active) && !emptyComposer(active)) || active.closest("[data-approval-pending]"))) return;
     card.current?.focus({ preventScroll: true });
   }, [pending]);
 
@@ -50,13 +59,13 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
     const onKey = (e: KeyboardEvent) => {
       const el = card.current;
       const key = e.key.toLowerCase();
-      if (!el || (key !== "y" && key !== "n") || !answersApproval(e, el)) return;
+      if (!el || (key !== "y" && key !== "n") || (key === "y" && !ready) || !answersApproval(e, el)) return;
       e.preventDefault();
       void decideRef.current(key === "y" ? "allow" : "deny");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pending]);
+  }, [pending, ready]);
 
   return { card, busy, decide };
 }

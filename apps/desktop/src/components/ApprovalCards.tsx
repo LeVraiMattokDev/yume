@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { PendingApproval } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
-import { askOf } from "../lib/baku.ts";
+import { askOf, siteOf } from "../lib/baku.ts";
 import { clickCounts } from "../lib/context-menu.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
@@ -223,7 +223,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
         </pre>
       ) : ask ? (
         <p className="mt-2 text-xs break-words text-ink-soft">
-          <span className="font-medium text-ink">{t.baku.ask[ask.kind]}</span> {ask.about}
+          <span className="font-medium text-ink">{t.baku.ask[ask.kind]}</span> {[ask.about, siteOf(ask)].filter(Boolean).join(" · ")}
         </p>
       ) : (
         <p className="mt-2 font-mono text-xs break-words text-ink-soft">{approval.title}</p>
