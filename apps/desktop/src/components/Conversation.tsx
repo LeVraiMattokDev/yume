@@ -9,7 +9,7 @@ import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { useFollow } from "../lib/follow.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { attempt, getState, reopenThread, selectThread, send, useApp } from "../state/store.ts";
+import { attempt, getState, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
@@ -20,14 +20,6 @@ import { modelLabel } from "./ModelPicker.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
 
 const EMPTY: Message[] = [];
-
-/** Text of a user message, as Retry sends it again. */
-const userText = (m: Message) =>
-  m.parts
-    .map((p) => (p.kind === "text" ? p.text : ""))
-    .join("\n")
-    .trim();
-
 
 const FIND_EVENT = "yume:find";
 /** Opens the find bar of the conversation on screen, or focuses it when it is already open. */
@@ -167,7 +159,7 @@ export function Conversation({
             ) : (
               <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
             )}
-            {error && !running && <TurnError threadId={thread.id} error={error} retryText={lastUser ? userText(lastUser) : ""} disabled={archived} />}
+            {error && !running && <TurnError error={error} asked={archived ? undefined : lastUser} />}
           </div>
         </div>
         {!atBottom && loaded && messages.length > 0 && (
@@ -220,16 +212,16 @@ function Skeleton({ label }: { label: string }) {
 }
 
 /** The last turn failed: what went wrong, with Retry (sends the last message again) and Copy. */
-function TurnError({ threadId, error, retryText, disabled }: { threadId: string; error: string; retryText: string; disabled: boolean }) {
+function TurnError({ error, asked }: { error: string; asked?: Message }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
-  const retry = async () => {
+  const retry = async (message: Message) => {
     setBusy(true);
     setRetryError(null);
     try {
-      await send(threadId, retryText);
+      await resend(message);
     } catch (err) {
       setRetryError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -243,11 +235,11 @@ function TurnError({ threadId, error, retryText, disabled }: { threadId: string;
         <p className="break-words whitespace-pre-wrap text-ink-soft">{error}</p>
         {retryError && <p className="mt-1 text-ember">{retryError}</p>}
         <div className="mt-2 flex gap-1">
-          {retryText && !disabled && (
+          {asked && (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void retry()}
+              onClick={() => void retry(asked)}
               className="flex items-center gap-1.5 rounded-chip bg-cloud px-2.5 py-1 text-xs font-medium text-ink ring-1 ring-cloud-shade hover:bg-cloud-line disabled:opacity-60"
             >
               <IconRefresh width={14} height={14} />

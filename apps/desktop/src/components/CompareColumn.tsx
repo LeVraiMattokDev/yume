@@ -7,7 +7,7 @@ import { useFollow } from "../lib/follow.ts";
 import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { compactModel } from "../lib/models.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
-import { call, reopenThread, selectThread, useApp } from "../state/store.ts";
+import { call, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAlert, IconArchive, IconCheck, IconExternal, IconMessage, IconRefresh, IconStop, IconUnarchive } from "./icons.tsx";
@@ -244,8 +244,7 @@ function Replies({ thread, messages, provider, failed }: { thread: Thread; messa
   const asked = messages?.findLast((m) => m.role === "user");
   const retry = () => {
     setRetryError(null);
-    const text = asked!.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
-    sendToAll([thread.id], text, [], "auto").catch((e: unknown) => setRetryError(errorText(e)));
+    resend(asked!).catch((e: unknown) => setRetryError(errorText(e)));
   };
 
   return (

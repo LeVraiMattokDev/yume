@@ -157,6 +157,8 @@ export const rpcParamSchemas = {
     threadId: id,
     text: z.string().max(200_000),
     attachments: z.array(attachmentInput).max(10).optional(),
+    /** An earlier message of the thread, whose files go along again. */
+    filesOf: id.optional(),
     /**
      * If a turn is already running: "auto" and "queue" queue the message (sent when the turn ends),
      * "steer" interrupts the turn and restarts right away with this message, "now" rejects.

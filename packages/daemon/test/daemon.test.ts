@@ -281,6 +281,25 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
+  it("sends the files of an earlier message again", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Again", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "comet" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    const attachment = { name: "sketch.txt", mime: "text/plain", dataBase64: Buffer.from("a moon").toString("base64") };
+    await c.call("threads.send", { threadId: thread.id, text: "Draw this", attachments: [attachment] });
+    await waitFor(() => c.events.some((e) => e.type === "turn.failed"), 10_000);
+
+    const [asked] = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    await c.call("threads.send", { threadId: thread.id, text: "Draw this", filesOf: asked!.id });
+    const messages = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const file = messages.filter((m) => m.role === "user")[1]!.parts.find((p) => p.kind === "attachment");
+    expect(file).toMatchObject({ name: "sketch.txt", mime: "text/plain", size: 6 });
+    expect(file?.kind === "attachment" && readFileSync(file.path, "utf8")).toBe("a moon");
+    c.ws.close();
+  });
+
   it("tells every client which requests wait, whatever thread it follows", async () => {
     const c = connect();
     await c.ready;

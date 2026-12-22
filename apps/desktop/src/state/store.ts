@@ -827,6 +827,12 @@ export async function send(threadId: string, text: string, attachments: Outgoing
   );
 }
 
+/** Sends a message of the user again, with its files. */
+export async function resend(message: Message) {
+  const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
+  await rpc().call("threads.send", { threadId: message.threadId, text, filesOf: message.id, delivery: "auto" }, 120_000);
+}
+
 export type SendPhase = "worktree" | "starting" | "sending";
 export type DraftSender = (text: string, files: OutgoingAttachment[], delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 

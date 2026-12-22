@@ -225,6 +225,12 @@ export class ThreadService {
     });
   }
 
+  /** Files sent with a message of the thread. */
+  filesOf(threadId: string, messageId: string) {
+    const message = this.deps.store.listMessages(threadId).find((m) => m.id === messageId);
+    return message ? attachmentsOf(message) : [];
+  }
+
   /** Turns whose files a rewind can restore. */
   checkpoints(threadId: string): string[] {
     const thread = this.deps.store.getThread(threadId);
