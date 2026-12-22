@@ -391,10 +391,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 // Bakus at work on the demo shop
 {
   const page = await open();
-  const pill = page.getByRole("button", { name: /^Bakus/ });
+  const strip = page.locator("aside").getByRole("region", { name: "Bakus" });
   const ask = async (name, text) => {
-    await pill.click();
-    await page.getByRole("button", { name: new RegExp(`^${name}, `) }).last().click();
+    await strip.getByRole("button", { name: new RegExp(`^${name}, `) }).click();
     await page.getByRole("textbox", { name: "Message" }).fill(text);
     await page.keyboard.press("Enter");
   };
@@ -416,7 +415,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await shot(page, "33-baku-room", { settle: 1200 });
 
   // 32. All of them at a glance
-  await pill.click();
+  await strip.getByRole("button", { name: "Bakus", exact: true }).click();
   await page.getByRole("heading", { name: "Bakus" }).waitFor();
   await shot(page, "32-bakus", { settle: 1500 });
   await page.context().close();

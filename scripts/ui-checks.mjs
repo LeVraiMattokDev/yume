@@ -8,7 +8,8 @@
  *
  * 1. Composer toolbar: one line from 320 px to 800 px, at rest and during a turn with a message
  *    typed (Queue, Steer and Stop shown), in every language, with the longest agent names and mode
- *    label, and with room taken by the microphone (only there in the installed app).
+ *    label, and with room taken by the microphone (only there in the installed app). The same for a
+ *    message to a Baku, which names it there.
  *    Icon actions keep an accessible name and a tooltip.
  * 2. Pickers from the keyboard (agent, effort, mode, project): Enter opens and moves the focus to the
  *    chosen entry, arrows move within a list (left and right between agents and models), Tab stays
@@ -260,6 +261,10 @@ for (const locale of locales) {
   await composer.locator("textarea").fill("Add a search panel to threads");
   await fullAccess(page, triggers.nth(2));
   await toolbarChecks(page, locale, "home");
+  await composer.locator("textarea").fill("@Momo find me a lantern");
+  check(!(await triggers.first().isVisible()), `${locale} home: a message to a Baku still offers an agent`);
+  await toolbarChecks(page, locale, "to a Baku");
+  await composer.locator("textarea").fill("Add a search panel to threads");
   await pickerChecks(page, locale, "agent", triggers.nth(0), { columns: true });
   await pickerChecks(page, locale, "effort", triggers.nth(1));
   await pickerChecks(page, locale, "mode", triggers.nth(2));
