@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExecutionMode, Message, Project, RpcResult, Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { createWorktree, discardWorktree, forgetWorktree, git, ownsBranch, removeWorktree, restoreWorktree, worktreeFolders, type StartPoint } from "./git.ts";
+import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, removeWorktree, restoreWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -45,7 +45,7 @@ export class ThreadService {
   private readonly lastOn = new Map<string, Promise<unknown>>();
 
   constructor(private readonly deps: ThreadServiceDeps) {
-    this.trash = new Trash(deps.dataDir);
+    this.trash = new Trash(deps.dataDir, ".trash", (threadId) => deps.store.getThread(threadId) !== undefined);
   }
 
   /** One at a time on a thread: `work` gets it as the operation before left it. */
@@ -203,9 +203,9 @@ export class ThreadService {
     const { id: threadId, projectId, worktree } = thread;
     terminals.closeThread(threadId);
     const repo = store.getProject(projectId)!.path;
-    const owned = worktree !== null && (await ownsBranch(repo, worktree));
-    const files = [...(worktree ? await worktreeFolders(worktree) : []), join(dataDir, "attachments", threadId)];
-    const held = await this.trash.hold(files).catch((err: unknown) => {
+    const branchHead = worktree && (await branchToDrop(repo, worktree));
+    const files = [...(worktree ? [worktree.path, ...(worktree.aside ?? [])] : []), join(dataDir, "attachments", threadId)];
+    const held = await this.trash.hold(threadId, files).catch((err: unknown) => {
       console.error(`[threads] could not delete ${threadId}`, err);
       throw new RpcError("conflict", `A program still uses the files of this thread${worktree ? ` (${worktree.path})` : ""}. Close it, then delete the thread again.`);
     });
@@ -220,20 +220,19 @@ export class ThreadService {
     bus.publish({ type: "thread.deleted", threadId, projectId });
     // The thread is gone: what git keeps of it no longer decides anything.
     await this.forgetCheckpoints(thread);
-    if (worktree) await forgetWorktree(repo, worktree, owned).catch((err: unknown) => console.error(`[threads] could not forget ${worktree.branch}`, err));
+    if (worktree) await forgetWorktree(repo, worktree, branchHead).catch((err: unknown) => console.error(`[threads] could not forget ${worktree.branch}`, err));
   }
 
   /** Reopens a settled thread, in its worktree: one removed meanwhile comes back from its branch, so the thread never moves to the project folder. */
   async reopen(threadId: string): Promise<Thread> {
     const { store, bus } = this.deps;
     return this.alone(threadId, async (thread) => {
-      const { worktree } = thread;
-      if (worktree) {
-        await restoreWorktree(store.getProject(thread.projectId)!.path, worktree).catch((err: Error) => {
+      const worktree =
+        thread.worktree &&
+        (await restoreWorktree(store.getProject(thread.projectId)!.path, thread.worktree).catch((err: Error) => {
           throw new RpcError("conflict", err.message);
-        });
-      }
-      const updated = store.updateThread(threadId, { archivedAt: null, updatedAt: thread.updatedAt, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
+        }));
+      const updated = store.updateThread(threadId, { archivedAt: null, updatedAt: thread.updatedAt, worktree, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
       bus.publish({ type: "thread.updated", thread: updated });
       return updated;
     });

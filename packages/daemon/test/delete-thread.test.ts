@@ -99,14 +99,31 @@ describe("deleting a thread", () => {
     expect(branches(repo)).toEqual(["main", branch]);
   });
 
-  it("takes what an earlier removal set aside, and no worktree with a name close to it", async () => {
+  it("leaves the branch someone made again under the same name", async () => {
+    const thread = await newThread("worktree");
+    const { path, branch } = thread.worktree!;
+    run(path, "branch", "--move", "feat/kept");
+    run(repo, "switch", "--quiet", "-c", branch);
+    commit(repo, "mine.txt");
+    run(repo, "switch", "--quiet", "main");
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(branches(repo)).toEqual(["feat/kept", "main", branch]);
+  });
+
+  it("takes what was set aside when its worktree came back, and nothing else with a name like it", async () => {
     const thread = await newThread("worktree");
     const { path } = thread.worktree!;
-    const [aside, other] = [`${path}-old-mb2x9k3q`, `${path}-old-ghijkl`];
-    mkdirSync(aside);
-    mkdirSync(other);
+    await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    // A file in use would have stayed.
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, "in-use.log"), "log\n");
+    const { worktree } = await client.call("threads.update", { threadId: thread.id, archived: false });
+    expect(worktree!.aside).toHaveLength(1);
+    expect(existsSync(join(worktree!.aside![0]!, "in-use.log"))).toBe(true);
+    const backup = `${path}-old-20261222`;
+    mkdirSync(backup);
     await client.call("threads.delete", { threadId: thread.id });
-    expect([path, aside, other].map((p) => existsSync(p))).toEqual([false, false, true]);
+    expect([path, worktree!.aside![0]!, backup].map((p) => existsSync(p))).toEqual([false, false, true]);
   });
 
   it("leaves a folder that a link put in the place of its worktree", async () => {

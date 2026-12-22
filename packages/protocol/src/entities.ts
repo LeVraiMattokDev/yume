@@ -42,6 +42,8 @@ export interface ThreadWorktree {
   baseRef: string;
   /** Commit its branch was on when the worktree was removed. */
   head?: string;
+  /** Folders moved out of its way when it came back: files in use had kept them there. */
+  aside?: string[];
 }
 
 export interface Thread {
