@@ -268,6 +268,12 @@ export const fr: Messages = {
     contextOff: "Démarré sans contexte",
     contextOffHint: "Le partage est désactivé dans les réglages",
   },
+  chatUi: {
+    title: "Interface dessinée par l'agent",
+    code: "Code de cette interface",
+    failed: "Une partie de cette interface ne fonctionne pas.",
+    showCode: "Voir son code",
+  },
   models: {
     manage: "Gérer les agents",
     default: "Par défaut",
@@ -753,6 +759,7 @@ export const fr: Messages = {
       queued: "Lira votre message ensuite",
       use: "Utiliser dans mon message",
       room: "Voir sa conversation",
+      drawn: "Sa réponse est dessinée dans sa conversation",
       stopped: "Arrêté avant de répondre",
       failed: "N'a pas pu terminer",
       answered: (name) => `${name} a répondu`,

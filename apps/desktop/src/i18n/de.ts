@@ -269,6 +269,12 @@ export const de: Messages = {
     contextOff: "Ohne Kontext gestartet",
     contextOffHint: "Teilen ist in den Einstellungen aus",
   },
+  chatUi: {
+    title: "Vom Agenten gezeichnete Oberfläche",
+    code: "Code dieser Oberfläche",
+    failed: "Ein Teil dieser Oberfläche funktioniert nicht.",
+    showCode: "Code ansehen",
+  },
   models: {
     manage: "Agenten verwalten",
     default: "Standard",
@@ -754,6 +760,7 @@ export const de: Messages = {
       queued: "Liest deine Nachricht als Nächstes",
       use: "In meine Nachricht übernehmen",
       room: "Zu seinem Chat",
+      drawn: "Die Antwort ist in seinem Chat gezeichnet",
       stopped: "Vor der Antwort gestoppt",
       failed: "Konnte nicht fertig werden",
       answered: (name) => `${name} hat geantwortet`,

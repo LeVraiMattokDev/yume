@@ -231,6 +231,12 @@ export const en = {
     contextOff: "Started without context",
     contextOffHint: "Sharing is off in Settings",
   },
+  chatUi: {
+    title: "Interface drawn by the agent",
+    code: "Code of this interface",
+    failed: "Part of this interface does not work.",
+    showCode: "See its code",
+  },
   models: {
     manage: "Manage agents",
     default: "Default",
@@ -717,6 +723,7 @@ export const en = {
       queued: "Reads your message next",
       use: "Use in my message",
       room: "Open the room",
+      drawn: "Its answer is drawn in its room",
       stopped: "Stopped before it answered",
       failed: "Could not finish",
       answered: (name: string) => `${name} answered`,

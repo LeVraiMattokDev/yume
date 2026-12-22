@@ -11,6 +11,7 @@ import type { ProviderRegistry } from "../providers/registry.ts";
 import { sessionFor } from "../handoff.ts";
 import type { BakuService } from "../baku/service.ts";
 import { createBakuMcpServer } from "../baku/tools.ts";
+import { CHAT_UI_DESCRIPTION, CHAT_UI_GUIDE, CHAT_UI_HINT } from "../chat-ui/guide.ts";
 import { checkDir } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { messageText, type ThreadService } from "../threads.ts";
@@ -171,6 +172,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         "A busy thread still accepts send_message: delivery=queue enqueues it, steer interrupts the turn and restarts with the new message.",
         "If wait_for_thread returns pending approvals, answer with respond_approval (or let the user do it in the app).",
         "Waits are bounded (90 s by default): call wait_for_thread again while status is running.",
+        ...(callerThreadId ? [CHAT_UI_HINT] : []),
       ].join("\n"),
     },
   );
@@ -623,8 +625,15 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
   );
 
+  // Only the replies of a thread are drawn by the app.
+  if (callerThreadId) registerChatUiGuide(server);
+
   registerApprovalTool(server, turns, callerThreadId);
   return server;
+}
+
+function registerChatUiGuide(server: McpServer) {
+  server.registerTool("chat_ui_guide", { description: CHAT_UI_DESCRIPTION, inputSchema: z.object({}) }, async () => text(CHAT_UI_GUIDE));
 }
 
 /** Approval tool in the format Claude Code expects (`--permission-prompt-tool`). */
@@ -668,6 +677,7 @@ export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessa
   if (caller?.bakuId) {
     // Its agent drives its own browser, never the user's threads.
     server = createBakuMcpServer({ bakus: deps.bakus, turns: deps.turns, dataDir: deps.dataDir, version: deps.version }, deps.bakus.require(caller.bakuId), caller);
+    registerChatUiGuide(server);
     // The others ask through Yume's own channels.
     if (caller.providerId === "claude-code") registerApprovalTool(server, deps.turns, caller.id);
   } else server = createYumeMcpServer(deps, caller?.id ?? null);

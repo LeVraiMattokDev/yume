@@ -1,5 +1,6 @@
 import type { ProviderAvailability } from "@yume/protocol";
 import { playBaku } from "./mock-baku.ts";
+import { demoInterface } from "./mock-ui.ts";
 import { applyEdit, demoWork, type DemoWork } from "./mock-work.ts";
 import { unifiedDiff } from "./tools.ts";
 import { withContext, type ProviderAdapter, type TurnContext } from "./types.ts";
@@ -72,6 +73,14 @@ export class MockProvider implements ProviderAdapter {
       }
       hold(held + 1_200);
       withContext(ctx, !ctx.sessionId, false);
+      const say = async (text: string) => {
+        for (const chunk of chunkify(text)) {
+          ctx.emit({ type: "text.delta", text: chunk });
+          await wait(speed + Math.random() * speed);
+        }
+      };
+      const drawn = demoInterface(ctx.prompt);
+      if (drawn) return await say(drawn);
       if (ctx.confined && ctx.yumeMcp) return await playBaku(ctx, ctx.yumeMcp);
       await wait(250);
       ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
@@ -110,10 +119,7 @@ export class MockProvider implements ProviderAdapter {
         if (!allowed) break;
       }
 
-      for (const chunk of chunkify(work && allowed ? work.reply : reply(ctx.prompt, allowed))) {
-        ctx.emit({ type: "text.delta", text: chunk });
-        await wait(speed + Math.random() * speed);
-      }
+      await say(work && allowed ? work.reply : reply(ctx.prompt, allowed));
       hold(held + 31_800);
       ctx.emit({ type: "usage", usage: { inputTokens: 812, outputTokens: 164, ...work?.usage, durationMs: 2400 } });
     } catch (err) {

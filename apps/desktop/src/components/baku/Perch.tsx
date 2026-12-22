@@ -3,6 +3,7 @@ import { StreamingMark, cx } from "@yume/ui";
 import type { Baku, Message } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { inOrder, toolTitle } from "../../lib/baku.ts";
+import { withoutUi } from "../../lib/chat-ui.ts";
 import { quoted, readErrand, type Errand, type ErrandNow } from "../../lib/errand.ts";
 import { FOCUS_COMPOSER_EVENT } from "../../lib/shortcuts.ts";
 import { closeErrand, hear, openBaku, useBakus, useRecipient } from "../../state/bakus.ts";
@@ -116,6 +117,7 @@ function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: strin
   const t = useT();
   const { state, mood } = useBakuNow(baku);
   const answer = now?.answer ?? "";
+  const words = withoutUi(answer);
 
   // Read here, it is not news any more in the sidebar.
   const said = state?.said;
@@ -135,7 +137,7 @@ function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: strin
   };
   const use = () => {
     const text = getState().drafts[composer]?.text.trimEnd();
-    setComposerDraft(composer, { text: `${text ? `${text}\n\n` : ""}${quoted(baku.name, answer)}` });
+    setComposerDraft(composer, { text: `${text ? `${text}\n\n` : ""}${quoted(baku.name, words)}` });
     close();
   };
   const closeLabel = now ? t.common.close : t.baku.perch.back;
@@ -147,9 +149,9 @@ function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: strin
     <div className="yume-enter mb-2 min-w-0 flex-1 rounded-bubble rounded-bl-icon bg-cloud-warm text-sm text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade">
       <div className="flex h-10 items-center gap-2 pr-1.5 pl-3.5">
         <p className="shrink-0 truncate font-medium">{baku.name}</p>
-        {!answer && <Line baku={baku} now={now} />}
+        {!words && <Line baku={baku} now={now} />}
         <span className="ml-auto flex shrink-0 items-center gap-1">
-          {!answer && room}
+          {!words && room}
           <Tooltip label={closeLabel}>
             <button type="button" onClick={close} aria-label={closeLabel} className="yume-press grid size-7 place-items-center rounded-full text-ink-mute hover:bg-cloud-line hover:text-ink">
               <IconClose width={15} height={15} />
@@ -157,10 +159,10 @@ function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: strin
           </Tooltip>
         </span>
       </div>
-      {answer && (
+      {words && (
         <>
           <div className="baku-answer yume-scroll max-h-44 overflow-y-auto pr-3 pl-3.5">
-            <Markdown text={answer} caret={false} />
+            <Markdown text={words} />
           </div>
           <div className="flex flex-wrap items-center gap-1 px-1.5 pt-1 pb-1.5">
             <TextButton onClick={use} strong>
@@ -183,7 +185,7 @@ function Line({ baku, now }: { baku: Baku; now: ErrandNow | null }) {
   const { mood, status } = useBakuNow(baku);
   const error = useApp((s) => s.turnErrors[baku.threadId]);
   const words = () => {
-    if (now?.stage === "done") return t.baku.perch.stopped;
+    if (now?.stage === "done") return now.answer ? t.baku.perch.drawn : t.baku.perch.stopped;
     if (now?.stage === "failed") return [t.baku.perch.failed, error].filter(Boolean).join(": ");
     if (!now) return mood === "busy" || mood === "asking" ? t.baku.perch.goesLater : t.baku.perch.goes;
     if (mood !== "busy") return status;

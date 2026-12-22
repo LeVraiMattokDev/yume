@@ -9,7 +9,11 @@ export type FrameKind = (typeof FRAME_KINDS)[number];
 export type ToFrame =
   /** `done` is false while the agent still writes. */
   | { type: "render"; content: string; done: boolean }
-  | { type: "theme"; dark: boolean; tokens: Record<string, string> };
+  | { type: "theme"; dark: boolean; tokens: Record<string, string> }
+  /** The app's own fonts, for a page that may not load any. */
+  | { type: "fonts"; faces: { family: string; data: ArrayBuffer }[] }
+  /** What the user already answered through the page: it shows it, and does not ask again. */
+  | { type: "sent"; texts: string[] };
 
 export type FromFrame =
   /** The page is empty and waits for its content: after it opened, or reloaded itself. */

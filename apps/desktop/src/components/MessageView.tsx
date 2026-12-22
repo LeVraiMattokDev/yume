@@ -1,10 +1,11 @@
-import { isValidElement, memo, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart, type ToolCategory } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { askOf, toolTitle } from "../lib/baku.ts";
+import { fenceClosed, withoutHalfFence } from "../lib/chat-ui.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { formatTokens } from "../lib/format.ts";
 import { highlightCode } from "../lib/highlight.ts";
@@ -15,8 +16,9 @@ import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { useApproval } from "../lib/use-approval.ts";
 import { useBakus } from "../state/bakus.ts";
-import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { call, rewindThread, threadCheckpoints, useApp } from "../state/store.ts";
 import { AskCard } from "./baku/AskCard.tsx";
+import { ChatUi } from "./ChatUi.tsx";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -289,12 +291,40 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-/** Fenced code block: colored by language, with a copy button in its corner. */
-function CodeBlock({ children }: { children?: ReactNode }) {
-  const t = useT();
+/** The reply a fenced block is part of; null in other texts, where an interface stays code. */
+interface Reply {
+  text: string;
+  /** The agent still writes this text. */
+  growing: boolean;
+  id: string;
+  threadId: string;
+  messageId: string;
+}
+const ReplyContext = createContext<Reply | null>(null);
+
+/** Fenced block: code, or an interface to draw when the agent wrote one and the daemon can run it. */
+function Fence({ children, from, to }: { children?: ReactNode; from: number; to: number }) {
+  const reply = useContext(ReplyContext);
+  const framed = useApp((s) => Boolean(s.daemon?.frame));
   const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children : null;
   const language = /language-([\w+#-]+)/.exec(code?.props.className ?? "")?.[1];
   const text = textOf(code?.props.children ?? children).replace(/\n$/, "");
+  if (language !== "ui") return <CodeBlock language={language} text={text} />;
+  const source = <CodeBlock language="html" text={text} />;
+  if (!framed || !reply) return source;
+  const { id, threadId, messageId } = reply;
+  const done = !reply.growing || fenceClosed(reply.text.slice(from, to));
+  if (done && !text.trim()) return null;
+  return (
+    <ChatUi id={`${id}:${from}`} source={text} done={done} threadId={threadId} messageId={messageId}>
+      {source}
+    </ChatUi>
+  );
+}
+
+/** Colored by language, with a copy button in its corner. */
+function CodeBlock({ language, text }: { language?: string; text: string }) {
+  const t = useT();
   const html = useMemo(() => highlightCode(language, text), [language, text]);
   // The pre stays the block (the caret rule skips it); its code scrolls, so the button stays put.
   return (
@@ -328,10 +358,15 @@ const markdownComponents: Components = {
       {children}
     </a>
   ),
-  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  pre: ({ children, node }) => (
+    <Fence from={node!.position!.start.offset!} to={node!.position!.end.offset!}>
+      {children}
+    </Fence>
+  ),
 };
 
-export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret: boolean }) {
+/** `caret`: someone is writing at the end of this text. */
+export const Markdown = memo(function Markdown({ text, caret = false }: { text: string; caret?: boolean }) {
   return (
     <div data-select-root className={cx("yume-prose", caret && "yume-caret-last")}>
       <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>
@@ -340,6 +375,17 @@ export const Markdown = memo(function Markdown({ text, caret }: { text: string; 
     </div>
   );
 });
+
+/** Text of a reply, with the interfaces the agent draws in it. `part`: which part of the message it is. */
+function ReplyText({ text: written, caret = false, threadId, messageId, part }: { text: string; caret?: boolean; threadId: string; messageId: string; part: number }) {
+  const text = caret ? withoutHalfFence(written) : written;
+  const reply = useMemo(() => ({ text, growing: caret, id: `${messageId}:${part}`, threadId, messageId }), [text, caret, threadId, messageId, part]);
+  return (
+    <ReplyContext value={reply}>
+      <Markdown text={text} caret={caret} />
+    </ReplyContext>
+  );
+}
 
 const CATEGORY_ICON: Record<ToolCategory, ComponentType<SVGProps<SVGSVGElement>>> = {
   command: IconTerminal,
@@ -745,7 +791,7 @@ function Elapsed({ since }: { since: number }) {
 function NothingNew({ threadId }: { threadId: string }) {
   const t = useT();
   const ofBaku = useBakus((d) => d.bakus?.some((b) => b.threadId === threadId));
-  if (!ofBaku) return <Markdown text={NOTHING_NEW} caret={false} />;
+  if (!ofBaku) return <Markdown text={NOTHING_NEW} />;
   return (
     <p className="flex items-center gap-2 text-sm text-ink-mute">
       <IconCheck width={15} height={15} />
@@ -775,7 +821,16 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
         switch (part.kind) {
           case "text":
             if (part.text.trim() === NOTHING_NEW) return <NothingNew key={i} threadId={message.threadId} />;
-            return <Markdown key={i} text={withLocalEnding(part.text, t)} caret={streaming && i === lastTextIndex && lastIsText} />;
+            return (
+              <ReplyText
+                key={i}
+                text={withLocalEnding(part.text, t)}
+                caret={streaming && i === lastTextIndex && lastIsText}
+                threadId={message.threadId}
+                messageId={message.id}
+                part={i}
+              />
+            );
           case "approval": {
             const ask = askOf(part);
             const props = { part, threadId: message.threadId, entering: i >= initialParts };

@@ -333,6 +333,12 @@ export const IconFile = (p: P) => (
   </Icon>
 );
 
+export const IconCode = (p: P) => (
+  <Icon {...p}>
+    <path d="M7.25 6.25 3.5 10l3.75 3.75M12.75 6.25 16.5 10l-3.75 3.75" />
+  </Icon>
+);
+
 export const IconTerminal = (p: P) => (
   <Icon {...p}>
     <rect x="3" y="4" width="14" height="12" rx="3" />

@@ -1,6 +1,7 @@
 import type { Baku, BakuLook, BakuState, RoutineTrigger, Thread } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
 import { normalizeUrl } from "./browser-url.ts";
+import { withoutUi } from "./chat-ui.ts";
 
 /**
  * - awake: nothing to do;
@@ -40,9 +41,9 @@ export function freeName(taken: readonly string[], random = Math.random): string
   }
 }
 
-/** Markdown as plain words, for a card or a notification. */
+/** Markdown as plain words, for a card or a notification. An interface drawn in the reply is left out: it only makes sense drawn. */
 export function plainText(markdown: string): string {
-  return markdown
+  return withoutUi(markdown)
     .replace(/```[^\n]*\n?/g, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(?:#{1,6}|[-*+>]|\d+\.)\s+/gm, "")

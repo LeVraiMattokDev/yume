@@ -134,6 +134,18 @@ The same task given to 2 to 4 agents, then one of them kept. A contender is a no
 
 In the app, `CompareView` shows a column per contender (`CompareColumn`), or the files they touched (`CompareFiles`) with the diff of each. The composer takes a `target` in place of the open thread, on the home screen and under the columns. A contender is drawn as a phase of the moon (`Phase`), by its place in the comparison.
 
+## Interfaces in a reply (`src/chat-ui`)
+
+An agent can draw a small interface in its answer: a fenced block named `ui`, holding an HTML fragment. It is only text, so it works with every agent, streams, and is stored, copied, exported and handed to another agent as it was written.
+
+- **Frame** (`src/frame.ts`): `/frame/ui` is a shell that holds `/frame/ui/page`, sandboxed, without an origin nor any request allowed. The app and the page only exchange the messages of `protocol/src/frame.ts`. `DaemonInfo.frame` tells the app it can use it; with an older daemon the block stays code.
+- **Page** (`page.ts`): each `render` parses the fragment so far and compares it with the previous source, not with the live document, so only what the agent added is touched and what the user changed stays. A style or a script without its end is held back, and scripts run once, when the block is closed. It runs in the browser: its functions are sent as source text and may only use each other.
+- **Look** (`style.ts`): plain elements are styled, in a CSS layer that anything the agent writes overrides, with the colors and the fonts the app posts. `chart.ts` and `tabs.ts` add `<y-chart>` and `<y-tabs>`.
+- **Answers**: `data-send` on a button or a form, or `yume.send`, becomes a message of the user, only right after a click or a key in the frame. What was answered is read back from the thread (`answersTo`), so it shows as sent after a restart, and can be answered again after a rewind.
+- **Teaching**: one line in the MCP instructions of a thread's agent, and the `chat_ui_guide` tool, which answers with `guide.ts`. A Baku has the tool too, and its brief names it. Agents run without Yume's MCP server (headless fallbacks) are not told.
+
+In the app, `ChatUi.tsx` creates the frame when the block is less than a screen away and keeps it from then on. Heights are remembered while the app runs, and the scroll position is corrected when a block out of sight takes its size. The words of an interface are mirrored in an invisible text, for the search of the thread.
+
 ## Terminal (`src/terminal.ts`)
 
 One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel; on reopen, the daemon sends back the last 256 KB. Without node-pty, it falls back to pipes with local echo, and `Ctrl+C` is forwarded to child processes.

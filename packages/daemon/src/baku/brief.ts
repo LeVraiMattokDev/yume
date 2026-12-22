@@ -56,6 +56,7 @@ export function buildBrief(baku: Baku, notes: BakuNote[], routines: BakuRoutine[
     "",
     "## Answers",
     "Write in the user's language. Be short and concrete: the result first, with links to the pages it comes from. Say plainly what you could not do or verify.",
+    "When the user has several finds to compare or choose from, you can draw a small interface in your answer: call `chat_ui_guide` first.",
     "</yume_baku>",
     "",
     "",

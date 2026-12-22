@@ -42,6 +42,7 @@ describe("moodOf and statusOf", () => {
 
 it("plainText keeps the words of a reply", () => {
   expect(plainText("## Prices\n\n- **Moon** lantern: [39 €](https://a.example/x)\n1. `Red` one\n\n```\ncode\n```")).toBe("Prices Moon lantern: 39 € Red one code");
+  expect(plainText("Three finds:\n\n```ui\n<table></table>\n```\n\nI would take the first.")).toBe("Three finds: I would take the first.");
 });
 
 it("slotsOf keeps room for the buttons, and the open one in sight", () => {
