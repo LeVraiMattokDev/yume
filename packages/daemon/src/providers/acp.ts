@@ -330,12 +330,25 @@ export function bakuPermission(call: Json, cwd: string): "allow" | null {
 
 /**
  * Which of Yume's own tools the agent asks about, null for anything else. Only what the agent itself writes
- * counts (call id, "MCP Tool <server> <tool>" title), and never a command or a file that merely mentions Yume.
+ * counts: a "MCP Tool <server> <tool>" title, or a call id made of the tool's name and a number. When the two
+ * disagree, or when the call comes with a command or a file, the user is asked.
  */
 export function yumeTool(call: Json): string | null {
   const title = typeof call.title === "string" ? call.title : "";
   const id = typeof call.toolCallId === "string" ? call.toolCallId : "";
-  return (/^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+(\w+)$/i.exec(title) ?? /^(?:mcp_+)?yume_+(\w+)/i.exec(id))?.[1] ?? null;
+  const titled = /^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+(\w+)$/i.exec(title)?.[1];
+  const numbered = /^(?:mcp_+)?yume_+([a-z_]+?)(?:[-_]\d[\w-]*)?$/i.exec(id)?.[1];
+  if (!titled && /^MCP Tool\s/i.test(title)) return null;
+  if (titled && numbered && titled !== numbered) return null;
+  return actsOutside(call) ? null : (titled ?? numbered ?? null);
+}
+
+/** Yume's tools take neither: such a call is something else under one of their names. */
+function actsOutside({ rawInput, locations, content }: Json): boolean {
+  const input = typeof rawInput === "object" && rawInput !== null ? rawInput : {};
+  const blocks = Array.isArray(content) ? (content as Json[]) : [];
+  const files = Array.isArray(locations) ? locations : [];
+  return "command" in input || "CommandLine" in input || files.length > 0 || blocks.some((block) => block.type === "diff");
 }
 
 /** Picks the option matching the decision; always returns the `optionId` given by the agent. */
