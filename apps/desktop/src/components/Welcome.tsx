@@ -137,7 +137,6 @@ function TargetPicker() {
   const real = projects.filter((p) => !p.scratch);
   const current = noProject ? null : real.find((p) => p.id === activeProjectId);
 
-
   return (
     <>
       <button
