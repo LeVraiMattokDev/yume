@@ -182,7 +182,7 @@ function Reload({ action, children }: { action: string; children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   return (
     <div role="alert" className="mb-5 flex items-center gap-3 rounded-bubble bg-cloud px-4 py-3 text-sm text-ink shadow-[var(--shadow-ink-sm)]">
-      <IconAlert className="shrink-0 text-ember" />
+      <IconAlert className="shrink-0 text-ember-ink" />
       <p className="min-w-0 flex-1 text-ink-soft">{children}</p>
       <button
         type="button"

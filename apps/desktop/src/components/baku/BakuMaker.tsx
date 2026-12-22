@@ -103,7 +103,7 @@ export function BakuMaker({ from }: { from: TemplateId | "blank" }) {
           </div>
         </Choice>
         {error && (
-          <p role="alert" className="text-sm text-ember">
+          <p role="alert" className="text-sm text-ember-ink">
             {error}
           </p>
         )}

@@ -203,7 +203,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
           <IconClose width={15} height={15} />
         </button>
       </header>
-      {error && <p className="px-3.5 pb-1 text-xs text-ember">{error}</p>}
+      {error && <p role="alert" className="px-3.5 pb-1 text-xs text-night-ink">{error}</p>}
       <div
         ref={host}
         className="yume-term min-h-0 flex-1 px-3 pb-2"

@@ -108,7 +108,7 @@ export function FilesTool({ thread }: { thread: Thread }) {
         {root === "loading" || root === undefined ? (
           <p className="px-2.5 py-2 text-sm text-ink-mute">{t.common.loading}</p>
         ) : "error" in root ? (
-          <p className="px-2.5 py-2 text-sm text-ember">{root.error}</p>
+          <p className="px-2.5 py-2 text-sm text-ember-ink">{root.error}</p>
         ) : root.entries.length === 0 ? (
           <p className="px-2.5 py-2 text-sm text-ink-mute">{t.files.empty}</p>
         ) : (

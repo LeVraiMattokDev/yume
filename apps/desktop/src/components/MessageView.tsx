@@ -387,7 +387,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
         className={cx(
           "grid size-6 shrink-0 place-items-center rounded-chip",
           wasRunning && part.status !== "running" && "yume-result",
-          part.status === "error" ? "bg-ember/12 text-ember" : part.status === "running" ? "bg-glow/25 text-ink" : "bg-cloud-line text-ink-soft",
+          part.status === "error" ? "bg-ember/12 text-ember-ink" : part.status === "running" ? "bg-glow/25 text-ink" : "bg-cloud-line text-ink-soft",
         )}
       >
         {part.status === "error" ? <IconAlert width={14} height={14} /> : <Icon width={14} height={14} />}
@@ -396,7 +396,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
       {target && <span className="min-w-0 truncate font-mono text-[0.8125rem] text-ink">{target}</span>}
       {stats && (stats.additions > 0 || stats.deletions > 0) && (
         <span className="shrink-0 font-mono text-2xs tabular-nums">
-          <span className="text-leaf">+{stats.additions}</span> <span className="text-ember">−{stats.deletions}</span>
+          <span className="text-leaf-ink">+{stats.additions}</span> <span className="text-ember-ink">−{stats.deletions}</span>
         </span>
       )}
       {part.status === "running" && <StreamingMark className="ml-1" label={t.common.running} />}
@@ -515,7 +515,7 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
             className={cx(
               wasPending && "yume-result",
               "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium",
-              part.status === "allowed" ? "bg-leaf/12 text-leaf" : part.status === "denied" ? "bg-ember/10 text-ember" : "bg-cloud-line text-ink-mute",
+              part.status === "allowed" ? "bg-leaf/12 text-leaf-ink" : part.status === "denied" ? "bg-ember/10 text-ember-ink" : "bg-cloud-line text-ink-mute",
             )}
           >
             {part.status === "allowed" ? t.message.allowed : part.status === "denied" ? t.message.denied : t.message.expired}
@@ -634,7 +634,7 @@ function WorkGroup({ parts, cwd, live, since }: { parts: WorkPart[]; cwd?: strin
         {live && tools.length > 1 && <span className="shrink-0 text-ink-mute">{t.message.steps(tools.length)}</span>}
         {live && <Elapsed since={since} />}
         {failed > 0 && (
-          <span className="flex shrink-0 items-center gap-1 text-ember">
+          <span className="flex shrink-0 items-center gap-1 text-ember-ink">
             <IconAlert width={13} height={13} />
             {t.message.stepsFailed(failed)}
           </span>
@@ -673,7 +673,7 @@ function ToolGroup({ parts, cwd }: { parts: ToolPart[]; cwd?: string }) {
           </span>
           {t.message.steps(hidden.length)}
           {failed > 0 && (
-            <span className="flex items-center gap-1 text-ember">
+            <span className="flex items-center gap-1 text-ember-ink">
               <IconAlert width={13} height={13} />
               {t.message.stepsFailed(failed)}
             </span>

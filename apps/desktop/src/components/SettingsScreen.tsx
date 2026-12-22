@@ -81,7 +81,7 @@ function useSave() {
 function ErrorLine({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <p role="alert" className="py-2 text-xs text-ember [overflow-wrap:anywhere]">
+    <p role="alert" className="py-2 text-xs text-ember-ink [overflow-wrap:anywhere]">
       {error}
     </p>
   );
@@ -157,7 +157,7 @@ function CopyCommand({ command, label }: { command: string; label: string }) {
       className="yume-press flex h-7 max-w-56 items-center gap-1.5 rounded-chip bg-cloud-line/70 px-2 font-mono text-2xs text-ink-soft hover:bg-cloud-line hover:text-ink"
     >
       <span className="min-w-0 truncate">{command}</span>
-      {copied ? <IconCheck width={14} height={14} className="shrink-0 text-leaf" /> : <IconCopy width={14} height={14} className="shrink-0" />}
+      {copied ? <IconCheck width={14} height={14} className="shrink-0 text-leaf-ink" /> : <IconCopy width={14} height={14} className="shrink-0" />}
     </button>
   );
 }

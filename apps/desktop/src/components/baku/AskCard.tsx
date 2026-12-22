@@ -79,7 +79,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
           <span
             className={cx(
               "shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium",
-              part.status === "allowed" ? "bg-leaf/12 text-leaf" : part.status === "denied" ? "bg-ember/10 text-ember" : "bg-cloud-line text-ink-mute",
+              part.status === "allowed" ? "bg-leaf/12 text-leaf-ink" : part.status === "denied" ? "bg-ember/10 text-ember-ink" : "bg-cloud-line text-ink-mute",
             )}
           >
             {part.status === "allowed" ? words.allowed : part.status === "denied" ? words.denied : t.message.expired}

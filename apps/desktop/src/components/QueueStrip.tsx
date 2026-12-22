@@ -56,7 +56,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
         ))}
       </ol>
       {error && (
-        <p role="alert" className="yume-unfold mt-1 px-1 text-xs text-ember">
+        <p role="alert" className="yume-unfold mt-1 px-1 text-xs text-ember-ink">
           {error}
         </p>
       )}

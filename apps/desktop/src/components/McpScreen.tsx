@@ -197,7 +197,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
         <RemoveButton label={t.mcp.remove(server.name)} confirm={t.mcp.removeConfirm} onRemove={() => attempt(removeMcpServer(server.id))} />
       </div>
       {(failure || state.status === "error") && (
-        <p role="alert" className="border-t border-cloud-line px-4 py-2 text-xs text-ember [overflow-wrap:anywhere]">
+        <p role="alert" className="border-t border-cloud-line px-4 py-2 text-xs text-ember-ink [overflow-wrap:anywhere]">
           {failure ?? (state.status === "error" ? state.error : null)}
         </p>
       )}
@@ -222,11 +222,11 @@ function StatusPill({ server }: { server: McpServerInfo }) {
   const s = server.state;
   const [text, className] =
     s.status === "connected"
-      ? [t.mcp.toolCount(s.toolCount), "bg-leaf/12 text-leaf"]
+      ? [t.mcp.toolCount(s.toolCount), "bg-leaf/12 text-leaf-ink"]
       : s.status === "connecting"
         ? [t.common.connecting, "bg-glow/25 text-ink"]
         : s.status === "error"
-          ? [t.common.error, "bg-ember/10 text-ember"]
+          ? [t.common.error, "bg-ember/10 text-ember-ink"]
           : [server.enabled ? t.mcp.untested : t.mcp.off, "bg-cloud-line text-ink-mute"];
   return <span className={cx("shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium", className)}>{text}</span>;
 }
@@ -342,7 +342,7 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
         </>
       )}
       {error && (
-        <p role="alert" className="text-xs text-ember">
+        <p role="alert" className="text-xs text-ember-ink">
           {error}
         </p>
       )}
@@ -412,7 +412,7 @@ function PasteForm({ onDone, onDirty }: { onDone: () => void; onDirty: (dirty: b
         />
       </Field>
       {error && (
-        <p role="alert" className="text-xs text-ember">
+        <p role="alert" className="text-xs text-ember-ink">
           {error}
         </p>
       )}
@@ -607,7 +607,7 @@ function CopyField({
     <div>
       <p className="mb-1 flex items-center gap-1.5 text-2xs font-medium text-ink-mute">
         {label}
-        {badge && <span className="rounded-full bg-leaf/12 px-1.5 text-leaf">{badge}</span>}
+        {badge && <span className="rounded-full bg-leaf/12 px-1.5 text-leaf-ink">{badge}</span>}
       </p>
       <div className="flex items-center gap-2 rounded-chip bg-cloud px-3 py-2 ring-1 ring-cloud-shade">
         <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink" title={display}>

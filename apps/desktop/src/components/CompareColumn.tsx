@@ -102,7 +102,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
         <QueueStrip threadId={thread.id} />
         {changes?.files === null && <p className="px-1 pb-2 text-xs text-ink-mute">{t.compare.branchGone}</p>}
         {error && (
-          <p role="alert" className="yume-unfold px-1 pb-2 text-xs text-ember">
+          <p role="alert" className="yume-unfold px-1 pb-2 text-xs text-ember-ink">
             {error}
           </p>
         )}
@@ -113,7 +113,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
         ) : (
           <div className="flex items-center gap-1">
             {kept && !working && !canKeep ? (
-              <span className="yume-result flex min-w-0 items-center gap-1.5 px-1 text-sm font-medium text-leaf">
+              <span className="yume-result flex min-w-0 items-center gap-1.5 px-1 text-sm font-medium text-leaf-ink">
                 <IconCheck width={16} height={16} className="shrink-0" />
                 <span className="truncate">{t.compare.kept(comparison.baseRef)}</span>
               </span>
@@ -164,7 +164,7 @@ function StateLabel({ state }: { state: ContenderState }) {
       key={state}
       className={cx(
         "yume-result flex shrink-0 items-center gap-1.5 text-xs font-medium",
-        state === "waiting" ? "rounded-full bg-glow px-2 py-0.5 text-night-deep" : state === "done" ? "text-leaf" : state === "failed" ? "text-ember" : "text-ink-mute",
+        state === "waiting" ? "rounded-full bg-glow px-2 py-0.5 text-night-deep" : state === "done" ? "text-leaf-ink" : state === "failed" ? "text-ember-ink" : "text-ink-mute",
       )}
     >
       {mark}
@@ -185,7 +185,7 @@ function Stats({ thread, messages, working, changes }: { thread: Thread; message
         label={
           totals.files > 0 ? (
             <span className="font-mono">
-              <span className="text-leaf">+{totals.additions}</span> <span className="text-ember">−{totals.deletions}</span>
+              <span className="text-leaf-ink">+{totals.additions}</span> <span className="text-ember-ink">−{totals.deletions}</span>
             </span>
           ) : (
             "\u00a0"
@@ -306,11 +306,11 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
       <p className="flex justify-between gap-2 px-5 pt-1.5 pb-2 text-xs text-ink-soft">
         {t.git.status[change.status]}
         <span className="font-mono tabular-nums">
-          <span className="text-leaf">+{change.additions ?? 0}</span> <span className="text-ember">−{change.deletions ?? 0}</span>
+          <span className="text-leaf-ink">+{change.additions ?? 0}</span> <span className="text-ember-ink">−{change.deletions ?? 0}</span>
         </span>
       </p>
       {error ? (
-        <p role="alert" className="px-5 text-xs text-ember">
+        <p role="alert" className="px-5 text-xs text-ember-ink">
           {t.git.diffFailed}. {error}
         </p>
       ) : diff?.path !== path ? null : diff.binary ? (
@@ -376,7 +376,7 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
         </label>
       )}
       {error && (
-        <p role="alert" className="yume-unfold mt-2 text-xs break-words text-ember">
+        <p role="alert" className="yume-unfold mt-2 text-xs break-words text-ember-ink">
           {error}
         </p>
       )}
@@ -417,7 +417,7 @@ function FollowUp({ label, threadId, running, onClose, onLeave }: { label: strin
   return (
     <form onSubmit={(e) => void submit(e)} className="yume-unfold">
       {error && (
-        <p role="alert" className="px-1 pb-2 text-xs text-ember">
+        <p role="alert" className="px-1 pb-2 text-xs text-ember-ink">
           {error}
         </p>
       )}

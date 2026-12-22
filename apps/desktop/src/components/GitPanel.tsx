@@ -10,10 +10,10 @@ import { SplitHandle, useSplit } from "./Splitter.tsx";
 
 /** Labels live in i18n: `t.git.status[status]`. */
 const LETTER: Record<GitFileChange["status"], { letter: string; className: string }> = {
-  added: { letter: "A", className: "bg-leaf/14 text-leaf" },
-  untracked: { letter: "U", className: "bg-leaf/14 text-leaf" },
+  added: { letter: "A", className: "bg-leaf/14 text-leaf-ink" },
+  untracked: { letter: "U", className: "bg-leaf/14 text-leaf-ink" },
   modified: { letter: "M", className: "bg-sky/12 text-sky-ink" },
-  deleted: { letter: "D", className: "bg-ember/12 text-ember" },
+  deleted: { letter: "D", className: "bg-ember/12 text-ember-ink" },
   renamed: { letter: "R", className: "bg-sky/12 text-sky-ink" },
   conflicted: { letter: "!", className: "bg-glow/30 text-ink" },
 };
@@ -181,7 +181,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         )}
         {files.length > 0 && (
           <span className="shrink-0 font-mono text-xs tabular-nums">
-            <span className="text-leaf">+{totals.a}</span> <span className="text-ember">−{totals.d}</span>
+            <span className="text-leaf-ink">+{totals.a}</span> <span className="text-ember-ink">−{totals.d}</span>
           </span>
         )}
         <IconButton label={t.common.refresh} onClick={() => void refreshGit(thread.id)}>
@@ -232,8 +232,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
       {pending && <ConfirmStrip pending={pending} busy={busy} onCancel={() => setPending(null)} onConfirm={() => void act(pending.run)} />}
 
       {notice && (
-        <p role={notice.error ? "alert" : "status"} className={cx("flex items-start gap-1.5 border-b border-cloud-line px-4 py-2 text-xs", notice.error ? "text-ember" : "text-ink-soft")}>
-          {!notice.error && <IconCheck width={14} height={14} className="mt-px shrink-0 text-leaf" />}
+        <p role={notice.error ? "alert" : "status"} className={cx("flex items-start gap-1.5 border-b border-cloud-line px-4 py-2 text-xs", notice.error ? "text-ember-ink" : "text-ink-soft")}>
+          {!notice.error && <IconCheck width={14} height={14} className="mt-px shrink-0 text-leaf-ink" />}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{notice.text}</span>
           <button type="button" onClick={() => setNotice(null)} className="shrink-0 text-ink-mute hover:text-ink">
             {t.common.close}
@@ -275,8 +275,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
                       <span className="text-ink">{f.path.slice(slash + 1)}</span>
                     </span>
                     <span className="shrink-0 font-mono text-2xs tabular-nums">
-                      {(f.additions ?? 0) > 0 && <span className="text-leaf">+{f.additions}</span>}{" "}
-                      {(f.deletions ?? 0) > 0 && <span className="text-ember">−{f.deletions}</span>}
+                      {(f.additions ?? 0) > 0 && <span className="text-leaf-ink">+{f.additions}</span>}{" "}
+                      {(f.deletions ?? 0) > 0 && <span className="text-ember-ink">−{f.deletions}</span>}
                     </span>
                   </button>
                 </li>
@@ -305,7 +305,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
               </div>
             )}
             {diffError ? (
-              <p role="alert" className="px-4 text-sm text-ember">
+              <p role="alert" className="px-4 text-sm text-ember-ink">
                 {t.git.diffFailed}: <span className="[overflow-wrap:anywhere]">{diffError}</span>
               </p>
             ) : diff?.binary ? (
@@ -330,7 +330,7 @@ function IconButton({ label, onClick, disabled, danger, children }: { label: str
       title={label}
       className={cx(
         "grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute disabled:opacity-40",
-        danger ? "hover:bg-ember/10 hover:text-ember" : "hover:bg-cloud-line hover:text-ink",
+        danger ? "hover:bg-ember/10 hover:text-ember-ink" : "hover:bg-cloud-line hover:text-ink",
       )}
     >
       {children}
@@ -364,7 +364,7 @@ function ActionButton({
       aria-pressed={pressed}
       className={cx(
         "yume-press h-7 shrink-0 rounded-chip px-2.5 text-xs font-medium whitespace-nowrap disabled:opacity-45",
-        primary ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : danger ? "text-ember hover:bg-ember/10" : "text-sky-ink ring-1 ring-cloud-shade hover:bg-sky/8",
+        primary ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : danger ? "text-ember-ink hover:bg-ember/10" : "text-sky-ink ring-1 ring-cloud-shade hover:bg-sky/8",
       )}
     >
       {children}

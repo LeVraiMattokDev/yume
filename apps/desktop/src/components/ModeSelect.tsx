@@ -46,7 +46,7 @@ export function ModeSelect({
         className={cx(
           "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-2 text-sm whitespace-nowrap transition-colors hover:bg-cloud-line disabled:opacity-60",
           open && "bg-cloud-line",
-          value === "full-access" ? "text-ember" : value === "approval-required" ? "text-sky-ink" : open ? "text-ink" : "text-ink-soft hover:text-ink",
+          value === "full-access" ? "text-ember-ink" : value === "approval-required" ? "text-sky-ink" : open ? "text-ink" : "text-ink-soft hover:text-ink",
         )}
       >
         <IconShield width={16} height={16} className="shrink-0" />

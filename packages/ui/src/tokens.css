@@ -30,6 +30,9 @@
   --color-glow: #f5c25a;
   --color-ember: #d9543f;
   --color-leaf: #3f9a6b;
+  /* The same two as small text on paper, down to a tinted badge */
+  --color-ember-ink: #b33d2a;
+  --color-leaf-ink: #25724c;
 
   /* Ciel de nuit : blocs de code, terminal, sorties de commandes */
   --color-night: #10285c;
@@ -121,6 +124,8 @@
   --color-glow: #e8b14a;
   --color-ember: #e8705a;
   --color-leaf: #6aae80;
+  --color-ember-ink: #e8705a;
+  --color-leaf-ink: #6aae80;
 
   --color-night: #0c1630;
   --color-night-deep: #070d1c;
@@ -195,6 +200,8 @@
   --color-glow: #f0b84f;
   --color-ember: #b3302b;
   --color-leaf: #4f8f5a;
+  --color-ember-ink: #b3302b;
+  --color-leaf-ink: #3a7044;
 
   --color-night: #3a2030;
   --color-night-deep: #2b1623;

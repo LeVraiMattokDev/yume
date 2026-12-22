@@ -205,7 +205,7 @@ In the app, `state/bakus.ts` holds what the threads do not say (looks, browser s
 
 ## Design system (`packages/ui`)
 
-- Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests.
+- Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests. Red and green come twice: `ember` and `leaf` for dots, buttons and tints, `ember-ink` and `leaf-ink` for text on paper (4.5:1 in every theme).
 - Themes (`data-theme` on `<html>`, picked under Theme in Settings and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows): no neon. The terminal follows the theme.
 - The logo (white moon on a cobalt disc) always keeps its original blue. It is painted with fixed colors, outside the theme tokens.
 - Type, all bundled (`@fontsource-variable`): **Onest** for the interface, **Fraunces** (soft, no wonk) for a few display lines (home title, panel titles, the usage total, the wordmark), **Geist Mono** for code and paths. Scale in `tokens.css`: 2xs 12, xs 13, sm 14, base 16, lg 19, xl 24, 2xl 30, 3xl 36 px, each with its own line height (1.45 to 1.6 for text, tighter for titles); body text 16 px at 1.6, assistant prose at 1.7.

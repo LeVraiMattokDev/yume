@@ -249,11 +249,11 @@ function Editor({ bakuId, routine, onClose }: { bakuId: string; routine?: BakuRo
               )}
             </div>
           )}
-          {problem && <p className="text-xs text-ember">{problem}</p>}
+          {problem && <p className="text-xs text-ember-ink">{problem}</p>}
         </div>
       </FieldGroup>
       {error && (
-        <p role="alert" className="text-xs text-ember">
+        <p role="alert" className="text-xs text-ember-ink">
           {error}
         </p>
       )}

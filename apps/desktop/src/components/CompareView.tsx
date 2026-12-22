@@ -302,7 +302,7 @@ function ArchiveOthers({ comparison, others, onClose }: { comparison: Comparison
     <div role="group" aria-label={t.compare.archiveOthers(others.length)} className="yume-enter mx-auto mt-3 flex w-full max-w-[680px] flex-wrap items-center gap-x-1 gap-y-2 rounded-bubble bg-cloud py-2.5 pr-2.5 pl-4 text-sm shadow-[var(--shadow-ink)]">
       <p className="min-w-0 flex-1 basis-52 text-ink">
         {t.compare.archiveOthers(others.length)} <span className="text-ink-mute">{t.compare.archiveNote}</span>
-        {error && <span role="alert" className="block text-xs text-ember">{error}</span>}
+        {error && <span role="alert" className="block text-xs text-ember-ink">{error}</span>}
       </p>
       <div className="ml-auto flex flex-wrap justify-end gap-1">
         <button type="button" onClick={onClose} disabled={busy} className="h-8 rounded-chip px-3 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">

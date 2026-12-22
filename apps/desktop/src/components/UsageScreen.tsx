@@ -361,7 +361,7 @@ function WindowBar({ window: w, t }: { window: QuotaWindow; t: Messages }) {
       <span className="text-right text-xs text-ink-soft tabular-nums">{t.usage.left(left)}</span>
       {pace && w.resetsAt && (
         <div className="col-start-2 col-end-4 flex justify-between gap-3 text-2xs tabular-nums">
-          <span className={pace.margin < 0 ? "text-ember" : "text-ink-soft"}>{paceText}</span>
+          <span className={pace.margin < 0 ? "text-ember-ink" : "text-ink-soft"}>{paceText}</span>
           <span className="text-ink-mute">{t.usage.resets(relativeTime(w.resetsAt))}</span>
         </div>
       )}

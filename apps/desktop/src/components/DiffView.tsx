@@ -92,7 +92,7 @@ export const DiffView = memo(function DiffView({ diff, path, className, maxHeigh
                   <span
                     className={cx(
                       "mr-2 inline-block w-2 select-none",
-                      l.kind === "add" ? "text-leaf" : l.kind === "del" ? "text-ember" : "text-transparent",
+                      l.kind === "add" ? "text-leaf-ink" : l.kind === "del" ? "text-ember-ink" : "text-transparent",
                     )}
                   >
                     {l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}

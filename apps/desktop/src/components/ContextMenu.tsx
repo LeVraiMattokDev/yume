@@ -352,7 +352,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
                 armed?.id === entry.id
                   ? "bg-ember text-white"
                   : entry.danger
-                    ? cx("text-ember", items.indexOf(entry) === active && "bg-ember/8")
+                    ? cx("text-ember-ink", items.indexOf(entry) === active && "bg-ember/8")
                     : cx("text-ink", items.indexOf(entry) === active && !entry.disabled && "bg-cloud-line"),
               )}
             >

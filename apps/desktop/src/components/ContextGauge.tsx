@@ -72,7 +72,7 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
   if (!context) return null;
   const view = contextView(context);
   const { fraction, limit } = view;
-  const tone = fraction === null || fraction < BACKGROUND_COMPACT_AT ? "text-sky-ink" : fraction < FULL ? "text-glow" : "text-ember";
+  const tone = fraction === null || fraction < BACKGROUND_COMPACT_AT ? "text-sky-ink" : fraction < FULL ? "text-glow" : "text-ember-ink";
   const short = fraction === null ? formatTokens(view.used)! : percent(fraction);
   const title = compacting ? t.context.running : t.context.title(short);
 
@@ -168,7 +168,7 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
             <p className="text-xs text-ink-mute">{t.context.selfManaged(provider?.label ?? thread.providerId)}</p>
           )}
           {note && (
-            <p role={note.error ? "alert" : "status"} className={cx("text-xs break-words", note.error ? "text-ember" : "text-ink-mute")}>
+            <p role={note.error ? "alert" : "status"} className={cx("text-xs break-words", note.error ? "text-ember-ink" : "text-ink-mute")}>
               {note.text}
             </p>
           )}

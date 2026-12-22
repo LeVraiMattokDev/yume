@@ -161,7 +161,7 @@ export function BrowserTool({ projectId }: { projectId: string }) {
         </NavButton>
       </form>
       {invalid && (
-        <p role="alert" className="border-b border-cloud-line px-4 py-1.5 text-xs text-ember">
+        <p role="alert" className="border-b border-cloud-line px-4 py-1.5 text-xs text-ember-ink">
           {t.browser.invalid}
         </p>
       )}

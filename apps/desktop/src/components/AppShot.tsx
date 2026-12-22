@@ -187,7 +187,7 @@ export function AppShotSetting() {
     <div className="flex min-h-12 items-center gap-4 py-2.5">
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-ink">{t.appshot.label}</div>
-        <div className={invalid ? "text-xs text-ember" : "text-xs text-ink-mute"}>{hint}</div>
+        <div className={invalid ? "text-xs text-ember-ink" : "text-xs text-ink-mute"}>{hint}</div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {recording ? (

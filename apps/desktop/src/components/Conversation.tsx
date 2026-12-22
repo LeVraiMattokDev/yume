@@ -144,7 +144,7 @@ export function Conversation({
           <div ref={content} className="mx-auto max-w-[760px] space-y-7 px-7 pt-8 pb-[max(2.5rem,var(--approval-cards,0px))]">
             {loadError && !loaded ? (
               <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
-                <IconAlert className="shrink-0 text-ember" />
+                <IconAlert className="shrink-0 text-ember-ink" />
                 <p className="min-w-0 flex-1 text-ink-soft">
                   {t.thread.loadFailed} <span className="text-ink-mute">{loadError}</span>
                 </p>
@@ -230,10 +230,10 @@ function TurnError({ error, asked }: { error: string; asked?: Message }) {
   };
   return (
     <div role="alert" className="yume-enter flex gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm text-ink ring-1 ring-ember/25">
-      <IconAlert className="mt-0.5 shrink-0 text-ember" />
+      <IconAlert className="mt-0.5 shrink-0 text-ember-ink" />
       <div className="min-w-0 flex-1">
         <p className="break-words whitespace-pre-wrap text-ink-soft">{error}</p>
-        {retryError && <p className="mt-1 text-ember">{retryError}</p>}
+        {retryError && <p className="mt-1 text-ember-ink">{retryError}</p>}
         <div className="mt-2 flex gap-1">
           {asked && (
             <button

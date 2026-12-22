@@ -83,7 +83,7 @@ export function SavedPrompts({ onDirty }: { onDirty: (dirty: boolean) => void })
         )}
       </div>
       {error && (
-        <p role="alert" className="py-2 text-xs text-ember [overflow-wrap:anywhere]">
+        <p role="alert" className="py-2 text-xs text-ember-ink [overflow-wrap:anywhere]">
           {error}
         </p>
       )}
@@ -142,7 +142,7 @@ function PromptForm({ prompt, onDone, onDirty }: { prompt?: SavedPrompt; onDone:
         />
       </Field>
       {error && (
-        <p role="alert" className="text-xs text-ember [overflow-wrap:anywhere]">
+        <p role="alert" className="text-xs text-ember-ink [overflow-wrap:anywhere]">
           {error}
         </p>
       )}

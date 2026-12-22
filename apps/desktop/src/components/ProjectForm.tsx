@@ -101,7 +101,7 @@ export function ProjectForm({
       </div>
       <input className={field} placeholder={t.project.nameOptional} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} aria-label={t.project.projectName} />
       {error && (
-        <p role="alert" className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember")}>
+        <p role="alert" className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember-ink")}>
           {error}
         </p>
       )}
