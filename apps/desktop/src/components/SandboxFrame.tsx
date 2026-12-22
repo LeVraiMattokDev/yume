@@ -55,8 +55,10 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
         postSent();
       }
       // A page never acts on its own, only when the user has just clicked or typed in it.
-      const asked = document.activeElement === frame.current && navigator.userActivation?.isActive;
+      const focused = document.activeElement === frame.current;
+      const asked = focused && navigator.userActivation?.isActive;
       if ((message.type === "send" || message.type === "open") && !asked) return;
+      if (message.type === "escape" && !focused) return;
       latest.current.onMessage?.(message);
     };
     window.addEventListener("message", listen);

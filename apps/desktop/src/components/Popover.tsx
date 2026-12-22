@@ -115,9 +115,17 @@ export function Popover({
         anchor.current?.focus();
       }
     };
+    // A click in a page (browser, artifact) never reaches this document: the focus leaves for it.
+    const onBlur = () => {
+      if (document.activeElement?.tagName !== "IFRAME") return;
+      restore.current = false;
+      onClose();
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("blur", onBlur);
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey, true);
     };

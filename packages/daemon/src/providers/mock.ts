@@ -1,4 +1,5 @@
 import type { ProviderAvailability } from "@yume/protocol";
+import { playArtifact, wantsArtifact } from "./mock-artifacts.ts";
 import { playBaku } from "./mock-baku.ts";
 import { demoInterface } from "./mock-ui.ts";
 import { applyEdit, demoWork, type DemoWork } from "./mock-work.ts";
@@ -83,6 +84,7 @@ export class MockProvider implements ProviderAdapter {
       if (drawn) return await say(drawn);
       if (ctx.confined && ctx.yumeMcp) return await playBaku(ctx, ctx.yumeMcp);
       await wait(250);
+      if (ctx.yumeMcp && wantsArtifact(ctx)) return await playArtifact(ctx, ctx.yumeMcp, wait);
       ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
       await wait(200);
 

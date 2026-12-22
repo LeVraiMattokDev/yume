@@ -7,6 +7,7 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
 import { attempt, getState, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
@@ -45,21 +46,9 @@ export function conversationMenu(thread: Thread, agent: string, t: Messages): Me
       label: t.thread.exportMarkdown,
       icon: <IconDownload width={16} height={16} />,
       disabled: !messages.length,
-      onSelect: () => download(exportFileName(thread.title), markdown()),
+      onSelect: () => download(exportFileName(thread.title), markdown(), "text/markdown"),
     },
   ];
-}
-
-/** Saves a text file through the browser's download. */
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** The messages of a thread and the composer under them. */

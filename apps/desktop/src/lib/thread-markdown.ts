@@ -49,9 +49,9 @@ function joinBody(body: string[]): string {
   return out;
 }
 
-/** File name for an export: the title in lowercase words joined by hyphens. */
-export function exportFileName(title: string): string {
-  const slug = title
+/** A title as a file name: its words in lowercase, joined by hyphens. */
+export function slugOf(title: string): string {
+  return title
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -59,5 +59,6 @@ export function exportFileName(title: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
     .replace(/-+$/, "");
-  return `${slug || "thread"}.md`;
 }
+
+export const exportFileName = (title: string) => `${slugOf(title) || "thread"}.md`;

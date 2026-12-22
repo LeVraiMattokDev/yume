@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart, type ToolCategory } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
+import { isArtifactWrite } from "../lib/artifacts.ts";
 import { askOf, toolTitle } from "../lib/baku.ts";
 import { fenceClosed, withoutHalfFence } from "../lib/chat-ui.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -17,6 +18,7 @@ import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { useApproval } from "../lib/use-approval.ts";
 import { useBakus } from "../state/bakus.ts";
 import { call, rewindThread, threadCheckpoints, useApp } from "../state/store.ts";
+import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
 import { AskCard } from "./baku/AskCard.tsx";
 import { ChatUi } from "./ChatUi.tsx";
 import { DiffView, diffStats } from "./DiffView.tsx";
@@ -62,7 +64,7 @@ function withLocalEnding(text: string, t: Messages) {
 }
 
 /** Small icon button that copies a text and shows a check for a moment. */
-function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
+export function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
   const t = useT();
   const [done, setDone] = useState(false);
   useEffect(() => {
@@ -614,13 +616,20 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
   );
 }
 
-type Group = { kind: "work"; start: number; parts: WorkPart[] } | { kind: "single"; index: number; part: Exclude<MessagePart, WorkPart> };
+type Group = { kind: "work"; start: number; parts: WorkPart[] } | { kind: "single"; index: number; part: MessagePart };
 
-/** Thinking and tool calls in a row form one work block; text, approvals and notices stand alone. */
-function groupParts(parts: MessagePart[]): Group[] {
+/**
+ * Thinking and tool calls in a row form one work block; text, approvals and notices stand alone. So does
+ * an artifact being made; once done its card says it, and only a failed call goes with the others.
+ */
+function groupParts(parts: MessagePart[], streaming: boolean): Group[] {
   const groups: Group[] = [];
   parts.forEach((part, index) => {
     const last = groups[groups.length - 1];
+    if (isArtifactWrite(part) && part.status !== "error") {
+      if (part.status === "running" && streaming) groups.push({ kind: "single", index, part });
+      return;
+    }
     if (part.kind === "tool" || part.kind === "reasoning") {
       if (part.kind === "reasoning" && !part.text.trim()) return;
       if (last?.kind === "work") last.parts.push(part);
@@ -808,10 +817,11 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
   const lastIsText = lastTextIndex === message.parts.length - 1;
   const waiting = message.parts.some((p) => p.kind === "approval" && p.status === "pending");
   const reply = streaming ? "" : withLocalEnding(messageText(message, "\n\n"), t);
-  const groups = groupParts(message.parts);
+  const groups = groupParts(message.parts, streaming);
   const lastGroup = groups[groups.length - 1];
-  // The live work line already says the agent is busy.
-  const busyLine = streaming && !lastIsText && !waiting && lastGroup?.kind !== "work";
+  // The live work line already says the agent is busy, as does an artifact being made.
+  const making = lastGroup?.kind === "single" && lastGroup.part.kind === "tool";
+  const busyLine = streaming && !lastIsText && !waiting && lastGroup?.kind !== "work" && !making;
 
   return (
     <div className="group/msg space-y-3">
@@ -838,6 +848,14 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
           }
           case "context":
             return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
+          case "artifact":
+            return <ArtifactCard key={part.artifactId} part={part} threadId={message.threadId} entering={i >= initialParts} />;
+          case "tool":
+            return (
+              <MakingArtifact key={part.toolId} part={part}>
+                <Elapsed since={message.createdAt} />
+              </MakingArtifact>
+            );
           case "compaction":
             return <CompactionNotice entering={i >= initialParts} key={i} part={part} />;
           default:

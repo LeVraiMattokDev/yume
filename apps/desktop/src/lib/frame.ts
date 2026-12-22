@@ -11,7 +11,7 @@ export function frameUrl(daemonUrl: string, kind: FrameKind): string {
 export function readFrameMessage(data: unknown): FromFrame | null {
   if (typeof data !== "object" || data === null) return null;
   const { type, height, message, text, url } = data as Record<string, unknown>;
-  if (type === "ready") return { type };
+  if (type === "ready" || type === "escape") return { type };
   if (type === "size" && typeof height === "number" && height >= 0) return { type, height };
   if (type === "error" && typeof message === "string") return { type, message: message.slice(0, 500) };
   if (type === "send" && typeof text === "string" && text.trim()) return { type, text: text.trim().slice(0, 4000) };

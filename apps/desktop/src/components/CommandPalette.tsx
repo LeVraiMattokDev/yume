@@ -12,6 +12,7 @@ import { usePresence } from "../lib/presence.ts";
 import { THEMES } from "../lib/themes.ts";
 import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
 import { isTauri } from "../lib/connection.ts";
+import { openArtifacts, showArtifact, useArtifacts } from "../state/artifacts.ts";
 import { makeBaku, openBaku, useBakus } from "../state/bakus.ts";
 import {
   NO_PROJECT,
@@ -32,9 +33,10 @@ import {
   useApp,
 } from "../state/store.ts";
 import { startLineup } from "../state/compare.ts";
+import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
 
 let open = false;
@@ -101,6 +103,7 @@ function Panel({ closing }: { closing: boolean }) {
   const compareIn = useApp((s) => (isOldDaemon(s) ? null : isNoProject(s) ? s.projects.find((p) => !p.scratch)?.id : s.activeProjectId));
   const showArchived = useApp((s) => s.showArchived);
   const bakus = useBakus((d) => d.bakus);
+  const artifacts = useArtifacts((d) => d.artifacts);
   const compactable = useApp((s) => {
     const thread = s.screen ? undefined : s.threads.find((x) => x.id === s.activeThreadId);
     return thread?.status === "idle" && canCompact(thread, s.providers);
@@ -126,6 +129,7 @@ function Panel({ closing }: { closing: boolean }) {
       ...(compareIn ? [{ id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(compareIn), startLineup()) }] : []),
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
+      ...(artifacts?.length ? [{ id: "a:artifacts", label: t.artifacts.all, keywords: "artifacts pages drawings", icon: <IconArtifact width={16} height={16} />, run: openArtifacts }] : []),
       ...(compactable
         ? [{ id: "a:compact", label: t.context.now, keywords: "compact context", icon: <IconCompact width={16} height={16} />, run: () => window.dispatchEvent(new CustomEvent(COMPACT_EVENT)) }]
         : []),
@@ -184,6 +188,22 @@ function Panel({ closing }: { closing: boolean }) {
       listed.add(comparison.id);
       return [{ ...shared, id: `c:${comparison.id}`, label: comparison.title, icon: <IconCompare width={16} height={16} />, run: () => void selectComparison(comparison.id) }];
     });
+    const artifactItems = (artifacts ?? []).flatMap((a): Item[] => {
+      const thread = threads.find((x) => x.id === a.threadId);
+      if (!thread) return [];
+      const Icon = ARTIFACT_ICON[a.kind];
+      return [
+        {
+          id: `f:${a.id}`,
+          label: a.title,
+          keywords: t.artifacts.kinds[a.kind],
+          hint: thread.title,
+          dim: Boolean(thread.archivedAt),
+          icon: <Icon width={16} height={16} />,
+          run: () => showArtifact(a.threadId, a.id),
+        },
+      ];
+    });
     const projectItems: Item[] = [
       { id: `p:${NO_PROJECT}`, label: t.sidebar.newThreadIn(t.sidebar.chats), keywords: t.sidebar.chats, icon: <IconHome width={16} height={16} />, run: () => (toggleProject(NO_PROJECT, true), startScratchThread()) },
       ...projects
@@ -207,9 +227,9 @@ function Panel({ closing }: { closing: boolean }) {
       const hint = thread.bakuId ? t.baku.title : nameOf.get(thread.projectId);
       return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
     });
-    const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
+    const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...artifactItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, bakus, compareIn, compactable, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, bakus, artifacts, compareIn, compactable, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 

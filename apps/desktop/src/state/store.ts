@@ -74,7 +74,7 @@ export const NEW_DRAFT = "__new__";
 /** Target of a new thread that has no project yet (it runs in the scratch folder). */
 export const NO_PROJECT = "__no_project__";
 
-export type Screen = "settings" | "usage" | "whatsNew";
+export type Screen = "settings" | "usage" | "whatsNew" | "artifacts";
 
 export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
@@ -162,8 +162,8 @@ export interface AppState {
 
 export type MessageJump = Pick<MessageHit, "threadId" | "messageId" | "match">;
 
-export type Tool = "files" | "browser" | "git";
-export const TOOLS: Tool[] = ["files", "browser", "git"];
+export type Tool = "files" | "browser" | "git" | "artifacts";
+export const TOOLS: Tool[] = ["files", "browser", "git", "artifacts"];
 
 const initial: AppState = {
   boot: "resolving",
