@@ -11,6 +11,13 @@ describe("soFar", () => {
     expect(soFar("```ts")).toBe("```ts");
   });
 
+  it("shows the end of a block of code as soon as it closes, and reads only what follows", () => {
+    expect(soFar("```ui\n<p>\n``")).toBe("```ui\n<p>\n");
+    const code = "```js\nconst v = `a **${b}`;\n```";
+    for (const text of [code, `${code}\nDone.`]) expect(soFar(text)).toBe(text);
+    expect(soFar(`${code}\nNow **this`)).toBe(`${code}\nNow **this**`);
+  });
+
   it("never shows the marks of a bold word or of code", () => {
     for (const text of steps("A **bold word** and `some code`, (**both `at once`**).")) {
       expect(text.replace(/\*\*\S(.*?\S)?\*\*/g, "").replace(/`[^`]+`/g, ""), text).not.toMatch(/[*`]/);
@@ -24,6 +31,7 @@ describe("soFar", () => {
     expect(soFar("See [src/a.ts](C:/work/a")).toBe("See src/a.ts");
     expect(soFar("See [`a.ts`](a")).toBe("See `a.ts`");
     expect(soFar("See [a](a.ts)")).toBe("See [a](a.ts)");
+    expect(soFar("[a](a.ts), ![b](b.p")).toBe("[a](a.ts), b");
   });
 
   it("waits for the text of an item to show its mark", () => {
@@ -40,6 +48,7 @@ describe("soFar", () => {
     expect(soFar("Costs:\n| a | b |")).toBe("Costs:");
     const table = "| a | b |\n|---|---|\n| 1";
     expect(soFar(table)).toBe(table);
+    expect(soFar("So:\n|x| = 2\nN")).toBe("So:\n|x| = 2\nN");
   });
 
   it("leaves alone what is not a mark", () => {

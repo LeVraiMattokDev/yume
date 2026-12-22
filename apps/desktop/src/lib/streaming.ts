@@ -3,38 +3,48 @@
  * Read as it is, it would show marks for an instant, then change shape as the rest comes.
  */
 
-/** Whether the text ends inside a block of code. */
-function inFence(text: string): boolean {
+/** Where the text goes on after its last block of code; null when it ends inside one. */
+function afterFences(text: string): number | null {
   let fence = "";
+  let at = 0;
+  let after = 0;
   for (const line of text.split("\n")) {
+    at += line.length + 1;
     const [, mark, rest] = /^[\s>]*(?:[-*+]\s+|\d+[.)]\s+)?(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
     if (!mark) continue;
     if (!fence) fence = mark;
-    else if (mark.startsWith(fence) && !rest!.trim()) fence = "";
+    else if (mark.startsWith(fence) && !rest!.trim()) {
+      fence = "";
+      after = Math.min(at, text.length);
+    }
   }
-  return fence !== "";
+  return fence ? null : after;
 }
 
-/** Without a table of which only the first two lines have begun: until then it reads as text. */
+/** Without what may become a table, until its second line is complete: it would read as text. */
 function withoutHalfTable(block: string): string {
   const lines = block.split("\n");
   const first = lines.findIndex((line) => /^[\s>]*\|/.test(line));
-  return first >= 0 && lines.length - first <= 2 ? lines.slice(0, first).join("\n") : block;
+  const half = first >= 0 && lines.length - first <= 2 && /^[\s>|:-]*$/.test(lines[first + 1] ?? "");
+  return half ? lines.slice(0, first).join("\n") : block;
 }
 
 /** Same length, with the code hidden: marks are plain text in there. */
 const maskCode = (text: string) => text.replace(/(`+)(?!`)[^`]+\1(?!`)/g, (code) => "x".repeat(code.length));
 
-/** Closes the code, the bold and the link that the end of the text leaves open, or drops what has only begun. */
+/** The text with the name of the link it ends in, instead of the start of its address. */
+function withoutHalfLink(text: string): string {
+  const marks = maskCode(text);
+  const middle = marks.lastIndexOf("](");
+  const from = marks.lastIndexOf("[", middle);
+  if (middle < 0 || from < 0 || /[)\n]/.test(marks.slice(middle)) || /[\]\n]/.test(marks.slice(from, middle))) return text;
+  return text.slice(0, marks[from - 1] === "!" ? from - 1 : from) + text.slice(from + 1, middle);
+}
+
+/** Closes the code and the bold that the end of the text leaves open, or drops the mark that has only begun. */
 function closeMarks(block: string): string {
   let text = block;
   let marks = maskCode(text);
-  const link = /!?\[([^\]\n]*)\]\([^)\n]*$/.exec(marks);
-  if (link) {
-    const label = link.index + link[0].indexOf("[") + 1;
-    text = text.slice(0, link.index) + text.slice(label, label + link[1]!.length);
-    marks = maskCode(text);
-  }
   let end = "";
   const code = /`+/.exec(marks);
   if (code) {
@@ -54,11 +64,12 @@ function closeMarks(block: string): string {
 
 /** What a reply being written shows so far. */
 export function soFar(written: string): string {
-  // A fence, until its language is known: it would flash as text, then as code.
+  // A fence, until its language is known: it would flash as text, then as code. The same for the one that closes, until it does.
   const text = written.replace(/(^|\n)[ \t>]*(`{1,2}|`{3,}(ui?)?)$/, "$1");
-  if (inFence(text)) return text;
-  const block = text.split(/\n[ \t]*\n/).at(-1)!;
+  const after = afterFences(text);
+  if (after === null) return afterFences(written) === null ? text : written;
+  const start = Math.max(after, text.length - text.split(/\n[ \t]*\n/).at(-1)!.length);
   // The mark of an item alone reads as something else: "1" ends the sentence above, and "-" makes it a title.
-  const shown = withoutHalfTable(block.replace(/(^|\n)[ \t>]*(\d{1,3}[.)]?|[-*+=]+)[ \t]*$/, ""));
-  return text.slice(0, text.length - block.length) + closeMarks(shown);
+  const block = text.slice(start).replace(/(^|\n)[ \t>]*(\d{1,3}[.)]?|[-*+=]+)[ \t]*$/, "");
+  return text.slice(0, start) + closeMarks(withoutHalfLink(withoutHalfTable(block)));
 }
