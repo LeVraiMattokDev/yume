@@ -218,7 +218,7 @@ describe("classifyTool", () => {
     const edit = { file_path: file, old_string: "let b = 2;", new_string: "const b = 2;\r\nconst c = 3;" };
     for (const content of ["let a = 1;\r\n\r\nlet b = 2;\r\n", "let a = 1;\n\nconst b = 2;\nconst c = 3;\n"]) {
       writeFileSync(file, content);
-      expect(classifyTool("Edit", edit).diff).toContain("@@ -3,1 +3,2 @@");
+      expect(classifyTool("Edit", edit).diff).toMatch(/@@ -3,1 \+3,2 @@\n-let b = 2;\n\+const b = 2;\r?\n\+const c = 3;\n$/);
     }
     // A relative path is not one of the daemon's folder.
     expect(classifyTool("Edit", { file_path: "package.json", old_string: '"scripts"', new_string: '"tasks"' }).diff).toContain("@@ -1,1 +1,1 @@");

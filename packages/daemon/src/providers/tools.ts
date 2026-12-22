@@ -104,10 +104,12 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
       const before = text(i, "old_string", "TargetContent", "old_str");
       const after = text(i, "new_string", "ReplacementContent", "new_str");
       const verb = key.startsWith("delete") ? "Delete" : "Edit";
+      // A piece of a file rarely ends with its line: that says nothing of the end of the file.
+      const end = before?.endsWith("\n") || after?.endsWith("\n") ? "" : "\n";
       return {
         title: `${verb} · ${shortPath(file) || "file"}`,
         category: "edit",
-        diff: file && before !== undefined && after !== undefined ? unifiedDiff(file, before, after, lineOf(file, before, after)) : undefined,
+        diff: file && before !== undefined && after !== undefined ? unifiedDiff(file, before && before + end, after && after + end, lineOf(file, before, after)) : undefined,
       };
     }
     case "bash":
