@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { FRAME_KINDS, type FrameKind } from "@yume/protocol";
+import { UI_PAGE } from "./chat-ui/page.ts";
 
 /**
  * Where the pages written by agents run: static documents without token or data, framed by the app.
@@ -42,8 +43,8 @@ const SHELL = `<!doctype html>
 </script>
 `;
 
-/** Writes the document it is given, and reports its size and errors. `document.open` drops listeners: they are set again. */
-const PAGE = `<!doctype html>
+/** An artifact: writes the document it is given, and reports its size and errors. `document.open` drops listeners: they are set again. */
+const ARTIFACT_PAGE = `<!doctype html>
 <meta charset="utf-8">
 <script>
   // In a block: these names stay free for the page.
@@ -73,6 +74,8 @@ const PAGE = `<!doctype html>
 </script>
 `;
 
+const PAGE: Record<FrameKind, string> = { ui: UI_PAGE, artifact: ARTIFACT_PAGE };
+
 const HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",
@@ -86,6 +89,6 @@ export function serveFrame(path: string, res: ServerResponse): boolean {
   const [, kind, page] = /^\/frame\/(\w+)(\/page)?$/.exec(path) ?? [];
   if (!FRAME_KINDS.includes(kind as FrameKind)) return false;
   const policy = page ? PAGE_POLICY[kind as FrameKind] : SHELL_POLICY;
-  res.writeHead(200, { ...HEADERS, "content-security-policy": policy }).end(page ? PAGE : SHELL);
+  res.writeHead(200, { ...HEADERS, "content-security-policy": policy }).end(page ? PAGE[kind as FrameKind] : SHELL);
   return true;
 }
