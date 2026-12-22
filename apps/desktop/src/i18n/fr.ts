@@ -872,6 +872,15 @@ export const fr: Messages = {
       remove: "Retirer cette note",
       hint: "Quelque chose à toujours garder en tête",
     },
+    allowed: {
+      title: "Autorisé sans demander",
+      send: "Envoyer",
+      publish: "Publier",
+      delete: "Supprimer",
+      sign: "Accepter des conditions",
+      upload: "Envoyer des fichiers",
+      remove: "Redemander",
+    },
     settings: {
       windowed: "Vraie fenêtre",
       windowedHint: "Pour les sites qui refusent un navigateur caché",

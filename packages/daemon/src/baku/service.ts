@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import { join } from "node:path";
-import { NOTHING_NEW, type Baku, type BakuInput, type BakuList, type BakuLook, type BakuNote, type BakuRoutine, type BakuState, type BakuTrust, type Message, type RoutineTrigger, type Thread } from "@yume/protocol";
+import { NOTHING_NEW, type Baku, type BakuAllowed, type BakuInput, type BakuList, type BakuLook, type BakuNote, type BakuRoutine, type BakuState, type BakuTrust, type Message, type RoutineTrigger, type Thread } from "@yume/protocol";
 import { addressAllowed } from "../browser.ts";
 import { RpcError } from "../errors.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
@@ -585,9 +585,23 @@ export class BakuService {
     await this.closeEverything(bakuId);
     await this.erase(this.profileDir(bakuId));
     await this.erase(this.shotFile(bakuId));
+    for (const scope of this.allowed(bakuId)) this.disallow(bakuId, scope);
     this.liveOf(bakuId).shotAt = null;
     this.deps.data.setLastUrl(bakuId, null);
     this.publishState(bakuId);
+  }
+
+  /** What it may do without asking, site by site. */
+  allowed(bakuId: string): BakuAllowed[] {
+    return this.deps.turns.allowedTools(this.require(bakuId).threadId).flatMap((name) => {
+      const [, kind, site] = /^baku:(\w+)@(.+)$/.exec(name) ?? [];
+      return kind && site ? { kind: kind as BakuAllowed["kind"], site } : [];
+    });
+  }
+
+  disallow(bakuId: string, { kind, site }: BakuAllowed): BakuAllowed[] {
+    this.deps.turns.disallowTool(this.require(bakuId).threadId, `baku:${kind}@${site}`);
+    return this.allowed(bakuId);
   }
 
   /* Notes */

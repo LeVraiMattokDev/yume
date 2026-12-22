@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BAKU_COATS, BAKU_MARKS, ROUTINE_MIN_MINUTES } from "./baku.ts";
-import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
+import type { Baku, BakuAllowed, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import { MAX_CONTENDERS, MIN_CONTENDERS, type Comparison, type ContenderChanges, type WorktreeLeft } from "./compare.ts";
 import type {
   PendingApproval,
@@ -285,6 +285,9 @@ export const rpcParamSchemas = {
   "bakus.signIn": z.object({ bakuId: id, open: z.boolean(), url: webUrl.optional() }),
   /** Deletes the browser profile: every site forgets the Baku. */
   "bakus.forgetSites": z.object({ bakuId: id }),
+  "bakus.allowed": z.object({ bakuId: id }),
+  /** Asks again about this on this site. */
+  "bakus.disallow": z.object({ bakuId: id, kind: z.enum(["send", "publish", "delete", "sign", "upload"]), site: z.string().min(1).max(300) }),
   "bakus.notes": z.object({ bakuId: id }),
   /** Without `noteId`: a new note. */
   "bakus.saveNote": z.object({ bakuId: id, noteId: id.optional(), text: z.string().trim().min(1).max(2000) }),
@@ -402,6 +405,8 @@ export interface RpcResults {
   "bakus.sleep": { ok: true };
   "bakus.signIn": BakuState;
   "bakus.forgetSites": { ok: true };
+  "bakus.allowed": BakuAllowed[];
+  "bakus.disallow": BakuAllowed[];
   "bakus.notes": BakuNote[];
   "bakus.saveNote": BakuNote;
   "bakus.deleteNote": { ok: true };

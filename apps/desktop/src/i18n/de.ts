@@ -870,6 +870,15 @@ export const de: Messages = {
       remove: "Diese Notiz entfernen",
       hint: "Etwas, das immer gilt",
     },
+    allowed: {
+      title: "Ohne Nachfrage erlaubt",
+      send: "Senden",
+      publish: "Veröffentlichen",
+      delete: "Löschen",
+      sign: "Bedingungen zustimmen",
+      upload: "Dateien hochladen",
+      remove: "Wieder fragen",
+    },
     settings: {
       windowed: "Echtes Fenster",
       windowedHint: "Für Seiten, die einen versteckten Browser ablehnen",

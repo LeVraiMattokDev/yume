@@ -346,6 +346,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       await bakus.forgetSites(p.bakuId);
       return { ok: true };
     },
+    "bakus.allowed": (p) => bakus.allowed(p.bakuId),
+    "bakus.disallow": ({ bakuId, ...scope }) => bakus.disallow(bakuId, scope),
     "bakus.notes": (p) => bakus.notes(p.bakuId),
     "bakus.saveNote": (p) => bakus.saveNote(p.bakuId, p.text, p.noteId),
     "bakus.deleteNote": (p) => {

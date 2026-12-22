@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { Baku } from "@yume/protocol";
+import type { Baku, BakuAllowed } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
-import { attempt, call } from "../../state/store.ts";
+import { useBakus } from "../../state/bakus.ts";
+import { attempt, call, useApp } from "../../state/store.ts";
 import { Row, SoftButton, Toggle } from "../Modal.tsx";
 import { RemoveButton } from "../RemoveButton.tsx";
 import { JobField, LookFields, TrustField, type BakuTraits } from "./fields.tsx";
@@ -57,6 +58,7 @@ export function BakuSettings({ baku }: { baku: Baku }) {
         <LookFields traits={traits} onChange={change} mood={mood} />
         <JobField value={traits.job} onChange={(job) => change({ job })} rows={6} />
         <TrustField value={traits.trust} onChange={(trust) => change({ trust })} />
+        <Allowed baku={baku} />
         <div className="divide-y divide-cloud-line rounded-bubble bg-cloud-warm px-4 ring-1 ring-cloud-line">
           {here && (
             <>
@@ -72,6 +74,34 @@ export function BakuSettings({ baku }: { baku: Baku }) {
             <RemoveButton label={t.baku.settings.forget} confirm={t.baku.settings.forgetAction} onRemove={() => attempt(call("bakus.forgetSites", { bakuId: baku.id }, 60_000))} />
           </Row>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** The answers "Always here", to take back. */
+function Allowed({ baku }: { baku: Baku }) {
+  const t = useT();
+  const [allowed, setAllowed] = useState<BakuAllowed[]>([]);
+  const connected = useApp((s) => s.connection.state === "open");
+  // Answering a question may have added one, forgetting the sites removes them all.
+  const asking = useApp((s) => s.approvals.filter((a) => a.threadId === baku.threadId).length);
+  const neverOpened = useBakus((d) => d.states[baku.id]?.shotAt == null);
+
+  useEffect(() => {
+    if (connected) attempt(call("bakus.allowed", { bakuId: baku.id }).then(setAllowed));
+  }, [baku.id, connected, asking, neverOpened]);
+
+  if (!allowed.length) return null;
+  return (
+    <div>
+      <p className="mb-2 text-sm font-medium text-ink">{t.baku.allowed.title}</p>
+      <div className="divide-y divide-cloud-line rounded-bubble bg-cloud-warm px-4 ring-1 ring-cloud-line">
+        {allowed.map(({ kind, site }) => (
+          <Row key={`${kind}@${site}`} label={t.baku.allowed[kind]} hint={site}>
+            <RemoveButton label={t.baku.allowed.remove} confirm={t.baku.allowed.remove} onRemove={() => attempt(call("bakus.disallow", { bakuId: baku.id, kind, site }).then(setAllowed))} />
+          </Row>
+        ))}
       </div>
     </div>
   );

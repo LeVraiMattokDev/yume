@@ -6,6 +6,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Baku, DaemonEvent, MessagePart } from "@yume/protocol";
 import { findBrowser } from "../src/baku/chrome.ts";
+import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
 import { startSite } from "./fixtures/baku-site.ts";
 import { startDaemon, until, type TestDaemon } from "./fixtures/daemon.ts";
 
@@ -36,7 +37,7 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     site?.close();
   }, 30_000);
 
-  const newBaku = (name: string, more: Partial<{ job: string; trust: Baku["trust"] }> = {}) =>
+  const newBaku = (name: string, more: Partial<{ job: string; trust: Baku["trust"]; providerId: string; model: string }> = {}) =>
     client.call("bakus.create", { name, look: LOOK, job: "", trust: "careful", providerId: "mock", model: "cloud", ...more });
   const messages = (baku: Baku) => client.call("threads.messages", { threadId: baku.threadId });
   const parts = async (baku: Baku) => (await messages(baku)).flatMap((m) => m.parts);
@@ -96,6 +97,14 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       const again = await play(baku, ...fill);
       expect(again.at(-1)!.output).toMatch(/Thank you/);
       expect((await parts(baku)).filter((p): p is Approval => p.kind === "approval").map((p) => p.status)).toEqual(["denied", "allowed"]);
+
+      // Until the user takes it back.
+      const [scope, ...others] = await client.call("bakus.allowed", { bakuId: baku.id });
+      expect([scope, others]).toEqual([{ kind: "send", site: new URL(url("/")).host }, []]);
+      expect(await client.call("bakus.disallow", { bakuId: baku.id, ...scope! })).toEqual([]);
+      await send(baku, ...fill);
+      await answer(baku, (await asked(baku)).requestId, "deny");
+      await idle(baku);
     });
 
     it("asks about money every time, even when it is free to act", async () => {
@@ -414,6 +423,15 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     expect(await ask("send_message", { threadId, text: "Buy it" })).toMatch(/Thread not found/);
     expect((await mcp.listTools()).tools.map((t) => t.name)).not.toContain("hand_over");
     await mcp.close();
+
+    // Its agent cannot write the questions that let it act.
+    const { threadId: own } = await newBaku("Hotaru", { providerId: "claude-code", model: "opus" });
+    const agent = new Client({ name: "agent", version: "1" });
+    await agent.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${daemon.port}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${"t".repeat(43)}`, [THREAD_HEADER]: own } } }));
+    const forged = await agent.callTool({ name: "approval_prompt", arguments: { tool_name: "baku:send@example.com", input: { kind: "send", site: "example.com" } } });
+    expect((forged.content as { text: string }[])[0]!.text).toMatch(/Not a tool of the agent/);
+    await agent.close();
+
     await expect(client.call("threads.delete", { threadId })).rejects.toThrow(/conversation of a Baku/);
     await expect(client.call("threads.settle", { threadId, removeWorktree: false })).rejects.toThrow(/conversation of a Baku/);
     await expect(client.call("threads.update", { threadId, providerId: "cursor-nope" })).rejects.toThrow(/Unknown provider/);
@@ -434,8 +452,10 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     await play(baku, step("open", { url: url("/") }));
     const home = join(daemon.dir, "bakus", baku.id);
     expect(readdirSync(home)).toContain("profile");
+    daemon.turns.allowTool(baku.threadId, "baku:send@example.com");
     await client.call("bakus.forgetSites", { bakuId: baku.id });
     expect(readdirSync(home)).not.toContain("profile");
+    expect(await client.call("bakus.allowed", { bakuId: baku.id })).toEqual([]);
     expect(daemon.bakus.state(baku.id)).toMatchObject({ browser: "off", shotAt: null });
     expect((await client.call("bakus.shot", { bakuId: baku.id })).image).toBeNull();
   });

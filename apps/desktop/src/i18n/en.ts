@@ -832,6 +832,15 @@ export const en = {
       remove: "Remove this note",
       hint: "Something to always keep in mind",
     },
+    allowed: {
+      title: "Allowed without asking",
+      send: "Send",
+      publish: "Publish",
+      delete: "Delete",
+      sign: "Accept terms",
+      upload: "Upload files",
+      remove: "Ask again",
+    },
     settings: {
       windowed: "Real window",
       windowedHint: "For the sites that refuse a hidden browser",

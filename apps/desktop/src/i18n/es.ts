@@ -872,6 +872,15 @@ export const es: Messages = {
       remove: "Quitar esta nota",
       hint: "Algo que tener siempre en cuenta",
     },
+    allowed: {
+      title: "Permitido sin preguntar",
+      send: "Enviar",
+      publish: "Publicar",
+      delete: "Borrar",
+      sign: "Aceptar condiciones",
+      upload: "Subir archivos",
+      remove: "Volver a preguntar",
+    },
     settings: {
       windowed: "Ventana real",
       windowedHint: "Para los sitios que rechazan un navegador oculto",

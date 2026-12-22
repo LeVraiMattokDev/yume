@@ -68,6 +68,12 @@ export interface BakuState {
   said: { text: string; at: number } | null;
 }
 
+/** What the user let a Baku do on a site without asking again ("Always here"). */
+export interface BakuAllowed {
+  kind: "send" | "publish" | "delete" | "sign" | "upload";
+  site: string;
+}
+
 /** Something a Baku keeps in mind between conversations. The user can read and edit it. */
 export interface BakuNote {
   id: Id;
