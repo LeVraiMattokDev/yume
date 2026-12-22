@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { OMIT_HEADERS, formatPatch, structuredPatch } from "diff";
 import type { ToolCategory } from "@yume/protocol";
 
@@ -35,12 +36,17 @@ export function unifiedDiff(path: string, before: string, after: string, line = 
   return `--- a/${name}\n+++ b/${name}\n${formatPatch(patch, OMIT_HEADERS)}`;
 }
 
-/** Line of a file where an edit takes place, before or after it is made: the agents only give the text they replace. */
+/** Past this size, a file is not read to number the lines of an edit. */
+const MAX_NUMBERED = 2 * 1024 * 1024;
+
+/** Line of a file where an edit takes place, before or after it is made: the agents only give the text they replace. 1 when it cannot be told. */
 function lineOf(file: string, before: string, after: string): number {
   try {
-    const content = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
-    const at = [before, after].map((part) => (part ? content.indexOf(part) : -1)).find((i) => i >= 0) ?? 0;
-    return content.slice(0, at).split("\n").length;
+    const stat = isAbsolute(file) ? statSync(file) : null;
+    if (!stat?.isFile() || stat.size > MAX_NUMBERED) return 1;
+    const [content, ...parts] = [readFileSync(file, "utf8"), before, after].map((s) => s.replaceAll("\r\n", "\n"));
+    const at = parts.map((part) => (part ? content!.indexOf(part) : -1)).find((i) => i >= 0) ?? 0;
+    return content!.slice(0, at).split("\n").length;
   } catch {
     return 1;
   }
