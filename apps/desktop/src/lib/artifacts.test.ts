@@ -36,8 +36,9 @@ describe("framedDocument", () => {
 
 it("makes an image of a drawing", () => {
   const read = (svg: string) => decodeURIComponent(drawingUrl(svg).slice("data:image/svg+xml,".length));
-  expect(read('<svg viewBox="0 0 9 9"><path/></svg>')).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path/></svg>');
-  expect(read('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>')).toBe('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const white = "<style>:root{background:#fff}</style>";
+  expect(read('<svg viewBox="0 0 9 9"><path/></svg>')).toBe(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9">${white}<path/></svg>`);
+  expect(read('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" aria-label="a > b"></svg>')).toBe(`<svg xmlns="http://www.w3.org/2000/svg" aria-label="a > b">${white}</svg>`);
 });
 
 describe("fitPage", () => {
@@ -48,6 +49,10 @@ describe("fitPage", () => {
     expect(fitPage("phone", room)).toEqual({ width: 390, height: 600, scale: 1 });
     const tablet = fitPage("tablet", room);
     expect(tablet).toEqual({ width: 820, height: 1200, scale: 0.5 });
+  });
+
+  it("stands being hidden", () => {
+    expect(fitPage("fit", { width: 0, height: 0 })).toEqual({ width: 0, height: 0, scale: 1 });
   });
 
   it("gives a desktop page the whole window", () => {

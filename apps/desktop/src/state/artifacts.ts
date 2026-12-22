@@ -82,13 +82,16 @@ onDaemonEvent((e: DaemonEvent) => {
   }
 });
 
+/** In a narrower window, the panel would leave no room to the conversation: the card is enough. */
+const ROOM_FOR_BOTH = 1024;
+
 /** The agent just made one in the thread on screen: the panel opens by itself, once per thread. */
 function present({ id, threadId }: Artifact) {
   const s = getState();
   if (s.activeThreadId !== threadId) return;
   const inFront = s.panels.tools && s.tool === "artifacts";
   // An older version on screen was chosen: it stays.
-  if (inFront ? data.shown[threadId]?.version != null : seen.has(threadId)) return;
+  if (inFront ? data.shown[threadId]?.version != null : seen.has(threadId) || window.innerWidth < ROOM_FOR_BOTH) return;
   showArtifact(threadId, id);
 }
 

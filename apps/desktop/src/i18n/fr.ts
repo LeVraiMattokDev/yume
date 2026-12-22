@@ -542,6 +542,7 @@ export const fr: Messages = {
     code: "Code",
     versions: "Versions",
     version: (n) => `Version ${n}`,
+    kindVersion: (kind, n) => (n === 1 ? kind : `${kind}, version ${n}`),
     versionOf: (n, last) => `Version ${n} sur ${last}`,
     first: "Première version",
     seeLatest: "Voir la dernière",

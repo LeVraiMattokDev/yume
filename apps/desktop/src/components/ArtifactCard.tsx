@@ -40,7 +40,7 @@ export function ArtifactCard({ part, threadId, entering }: { part: ArtifactPart;
         <span className="min-w-0 flex-1">
           <span className={cx("block truncate text-sm font-medium", deleted ? "text-ink-mute" : "text-ink")}>{title}</span>
           <span className="block text-xs text-ink-mute">
-            {t.artifacts.kinds[kind]}, {deleted ? t.artifacts.deleted : t.artifacts.version(version)}
+            {deleted ? t.artifacts.deleted : t.artifacts.kindVersion(t.artifacts.kinds[kind], version)}
           </span>
         </span>
       </div>
@@ -48,7 +48,7 @@ export function ArtifactCard({ part, threadId, entering }: { part: ArtifactPart;
         <button
           type="button"
           onClick={() => showArtifact(threadId, artifactId, now && version < now.version ? version : null)}
-          aria-label={`${t.artifacts.open(title)}, ${t.artifacts.version(version)}`}
+          aria-label={version > 1 ? `${t.artifacts.open(title)}, ${t.artifacts.version(version)}` : t.artifacts.open(title)}
           className="absolute inset-0 rounded-control"
         />
       )}
@@ -64,7 +64,7 @@ export function MakingArtifact({ part }: { part: ToolPart }) {
   return (
     <div className={cx(CARD, "yume-unfold flex items-center gap-3 px-3 py-2.5")}>
       <span className="grid size-8 shrink-0 place-items-center rounded-chip bg-cloud-line">
-        <StreamingMark label={t.common.running} />
+        <StreamingMark label={t.common.running} className="scale-75" />
       </span>
       <span className="min-w-0 truncate text-sm text-ink-soft">{known ? t.artifacts.changing(known) : title ? t.artifacts.makingOne(title) : t.artifacts.making}</span>
     </div>
@@ -87,7 +87,7 @@ function Preview({ artifactId, version, kind }: { artifactId: string; version: n
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   return (
-    <div ref={box} aria-hidden inert className="relative h-52 overflow-hidden border-b border-cloud-line bg-white">
+    <div ref={box} aria-hidden inert className={cx("relative h-56 overflow-hidden border-b border-cloud-line", kind === "html" ? "bg-white" : "bg-cloud-line/60")}>
       {near && <Picture artifactId={artifactId} version={version} kind={kind} />}
     </div>
   );
@@ -96,13 +96,13 @@ function Preview({ artifactId, version, kind }: { artifactId: string; version: n
 function Picture({ artifactId, version, kind }: { artifactId: string; version: number; kind: ArtifactKind }) {
   const { content } = useContent(artifactId, version);
   if (!content) return null;
-  if (kind === "svg") return <img src={drawingUrl(content.text)} alt="" className="yume-tool-in size-full object-contain p-3" />;
+  if (kind === "svg") return <img src={drawingUrl(content.text)} alt="" className="yume-tool-in size-full object-contain" />;
   return (
     <SandboxFrame
       kind="artifact"
       content={framedDocument(kind, content.text)}
       title=""
-      className="yume-tool-in pointer-events-none absolute top-0 left-0 h-[250%] w-[250%] origin-top-left scale-40 border-0"
+      className="yume-tool-in pointer-events-none absolute top-0 left-0 size-[calc(100%/0.35)] origin-top-left scale-[0.35] border-0"
     />
   );
 }

@@ -505,6 +505,7 @@ export const en = {
     code: "Code",
     versions: "Versions",
     version: (n: number) => `Version ${n}`,
+    kindVersion: (kind: string, n: number) => (n === 1 ? kind : `${kind}, version ${n}`),
     versionOf: (n: number, last: number) => `Version ${n} of ${last}`,
     first: "First version",
     seeLatest: "See the latest",

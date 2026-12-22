@@ -48,15 +48,19 @@ export function framedDocument(kind: ArtifactKind, content: string): string {
   if (kind === "html") return /^\s*(<!--[\s\S]*?-->\s*)*<!doctype/i.test(content) ? content : `<!doctype html>\n${content}`;
   return `<!doctype html>
 <meta charset="utf-8">
-<style>html, body { height: 100%; margin: 0; background: #fff } body { box-sizing: border-box; padding: 16px } svg { display: block; width: 100%; height: 100% }</style>
+<style>html, body { height: 100%; margin: 0 } body { box-sizing: border-box; padding: 16px; display: grid; place-items: center } svg { max-width: 100%; max-height: calc(100vh - 32px); background: #fff }</style>
 ${content}`;
 }
 
-/** A drawing as an image, which runs no script; the namespace is optional in a page, not there. */
+/** A drawing as an image, on white, which runs no script. The namespace is optional in a page, not there. */
 export function drawingUrl(svg: string): string {
-  const start = svg.slice(Math.max(0, svg.search(/<svg[\s>]/i)));
-  const named = /^<svg[^>]*\sxmlns=/i.test(start) ? start : start.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
-  return `data:image/svg+xml,${encodeURIComponent(named)}`;
+  const drawing = svg
+    .slice(Math.max(0, svg.search(/<svg[\s>]/i)))
+    .replace(/^<svg((?:"[^"]*"|'[^']*'|[^'">])*)>/i, (tag, attributes: string) => {
+      const namespace = /\sxmlns=/.test(attributes) ? "" : ' xmlns="http://www.w3.org/2000/svg"';
+      return tag.endsWith("/>") ? tag : `<svg${namespace}${attributes}><style>:root{background:#fff}</style>`;
+    });
+  return `data:image/svg+xml,${encodeURIComponent(drawing)}`;
 }
 
 /** Widths a page can be tried at; `fit`: the room there is. */
@@ -67,7 +71,8 @@ export type PageWidth = keyof typeof PAGE_WIDTHS;
 export function fitPage(width: PageWidth, room: { width: number; height: number }): { width: number; height: number; scale: number } {
   // A window wider than a desktop is one as well.
   const asked = width === "desktop" ? Math.max(PAGE_WIDTHS.desktop, room.width) : (PAGE_WIDTHS[width] ?? room.width);
-  const scale = Math.min(1, room.width / asked);
+  // Hidden, there is no room at all.
+  const scale = room.width ? Math.min(1, room.width / asked) : 1;
   return { width: asked, height: room.height / scale, scale };
 }
 

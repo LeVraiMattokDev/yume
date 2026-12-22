@@ -181,26 +181,28 @@ function Viewer({
       aria-label={artifact.title}
       className={cx("@container/artifact flex flex-col bg-cloud", full ? "yume-tool-in fixed inset-0" : "h-full")}
     >
-      <div className="flex min-w-0 items-center gap-1 px-3 pt-2.5">
-        {renaming ? <Rename artifact={artifact} onDone={() => setRenaming(false)} /> : <Title artifact={artifact} own={own} />}
-        <Versions artifact={artifact} version={version} />
-        {content && <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0 text-ink-mute hover:bg-cloud-line hover:text-ink" />}
-        <ToolButton label={t.artifacts.actions} onClick={(e) => openMenuFrom(e.currentTarget, t.artifacts.actions, menu())}>
-          <IconMore width={17} height={17} />
-        </ToolButton>
-      </div>
-      <div className="flex min-w-0 items-center gap-1 px-3 pt-1 pb-2.5">
-        {previewed && <Segmented<View> label={t.artifacts.view} value={view} onChange={onView} options={views} />}
-        <span className="flex-1" />
-        {kind === "html" && !showsCode && <Segmented<PageWidth> label={t.artifacts.width} value={width} onChange={onWidth} options={widths} />}
-        {framed && !showsCode && (
-          <ToolButton label={t.artifacts.reload} onClick={() => setReloads((n) => n + 1)}>
-            <IconRefresh width={17} height={17} />
+      <div className="px-3 py-2.5 @min-[44rem]/artifact:flex @min-[44rem]/artifact:gap-6">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          {renaming ? <Rename artifact={artifact} onDone={() => setRenaming(false)} /> : <Title artifact={artifact} own={own} />}
+          <Versions artifact={artifact} version={version} />
+          {content && <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0 text-ink-mute hover:bg-cloud-line hover:text-ink" />}
+          <ToolButton label={t.artifacts.actions} onClick={(e) => openMenuFrom(e.currentTarget, t.artifacts.actions, menu())}>
+            <IconMore width={17} height={17} />
           </ToolButton>
-        )}
-        <ToolButton label={full ? t.artifacts.leaveFull : t.artifacts.full} onClick={() => setFull(!full)}>
-          {full ? <IconShrink width={17} height={17} /> : <IconExpand width={17} height={17} />}
-        </ToolButton>
+        </div>
+        <div className="flex min-w-0 items-center gap-1 pt-1 @max-[20rem]/artifact:gap-0.5 @min-[44rem]/artifact:pt-0">
+          {previewed && <Segmented<View> label={t.artifacts.view} value={view} onChange={onView} options={views} />}
+          <span className="flex-1" />
+          {kind === "html" && !showsCode && <Segmented<PageWidth> label={t.artifacts.width} value={width} onChange={onWidth} options={widths} />}
+          {framed && !showsCode && (
+            <ToolButton label={t.artifacts.reload} onClick={() => setReloads((n) => n + 1)}>
+              <IconRefresh width={17} height={17} />
+            </ToolButton>
+          )}
+          <ToolButton label={full ? t.artifacts.leaveFull : t.artifacts.full} onClick={() => setFull(!full)}>
+            {full ? <IconShrink width={17} height={17} /> : <IconExpand width={17} height={17} />}
+          </ToolButton>
+        </div>
       </div>
       {version < artifact.version && <Older artifact={artifact} version={version} archived={archived} />}
       <div ref={body} tabIndex={-1} className="relative min-h-0 flex-1 border-t border-cloud-line outline-none">
@@ -222,7 +224,7 @@ function Viewer({
             {showsCode && <Source artifact={artifact} text={content.text} />}
             {!showsCode && kind === "markdown" && (
               <div className="yume-scroll h-full overflow-y-auto px-6 py-5">
-                <div className="mx-auto max-w-[72ch]">
+                <div className="mx-auto max-w-[72ch] [&_.yume-prose>:first-child]:mt-0! [&_td]:[overflow-wrap:break-word]">
                   <Markdown text={content.text} caret={false} />
                 </div>
               </div>
@@ -249,13 +251,13 @@ function Title({ artifact, own }: { artifact: Artifact; own: Artifact[] }) {
   const title = <span className="truncate text-sm font-semibold text-ink">{artifact.title}</span>;
   if (own.length < 2) {
     return (
-      <h2 className="flex min-w-0 flex-1 px-1" title={artifact.title}>
+      <h2 className="flex min-w-0 flex-1 px-1 @min-[44rem]/artifact:flex-initial" title={artifact.title}>
         {title}
       </h2>
     );
   }
   return (
-    <div className="flex min-w-0 flex-1">
+    <div className="flex min-w-0 flex-1 @min-[44rem]/artifact:flex-initial">
       <button
         ref={button}
         type="button"
@@ -449,14 +451,20 @@ function Page({
 
   return (
     <div ref={box} className="absolute inset-0 overflow-hidden bg-cloud-line/60">
-      <div className={cx("mx-auto h-full overflow-hidden bg-white", w * scale < room.width && "ring-1 ring-cloud-shade")} style={{ width: w * scale }}>
+      <div className={cx("mx-auto h-full overflow-hidden", artifact.kind === "html" && "bg-white", w * scale < room.width && "ring-1 ring-cloud-shade")} style={{ width: w * scale }}>
         <SandboxFrame
           kind="artifact"
           content={page}
           title={artifact.title}
           onMessage={listen}
           className="origin-top-left border-0"
-          style={{ width: w, height: h, transform: scale < 1 ? `scale(${scale})` : undefined }}
+          style={{
+            width: w,
+            height: h,
+            transform: scale < 1 ? `scale(${scale})` : undefined,
+            // A frame lighter than the theme gets an opaque background: a drawing lies on the panel's own.
+            colorScheme: artifact.kind === "svg" ? "light" : undefined,
+          }}
         />
       </div>
       {failure && (
@@ -526,7 +534,7 @@ function ToolButton({ label, onClick, children }: { label: string; onClick: (e: 
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="grid size-8 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line data-[menu-open]:text-ink"
+      className="grid size-8 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink @max-[20rem]/artifact:w-7 data-[menu-open]:bg-cloud-line data-[menu-open]:text-ink"
     >
       {children}
     </button>

@@ -520,12 +520,11 @@ export const IconPlay = (p: P) => (
   </Icon>
 );
 
-/** Artifacts: things made, cut out of paper. */
+/** Artifacts: two shapes cut out of paper, one on the other. */
 export const IconArtifact = (p: P) => (
   <Icon {...p}>
-    <circle cx="7" cy="7" r="3.5" />
-    <rect x="9.75" y="9.75" width="6.75" height="6.75" rx="2" />
-    <path d="M13.1 3.5v3.25M14.75 5.1h-3.3M6.9 13.25v3.25M8.55 14.9h-3.3" />
+    <path d="M7.75 12.75H5.5a2 2 0 0 1-2-2V5.5a2 2 0 0 1 2-2h5.25a2 2 0 0 1 2 2v2.25" />
+    <circle cx="12.5" cy="12.5" r="4" />
   </Icon>
 );
 
