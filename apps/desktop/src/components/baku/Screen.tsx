@@ -6,6 +6,7 @@ import { addressOrSearch, askOf, toolTitle } from "../../lib/baku.ts";
 import { buttonOf, keyInput, modifiersOf, pointIn } from "../../lib/baku-input.ts";
 import { displayUrl } from "../../lib/browser-url.ts";
 import { hasMod } from "../../lib/kbd.ts";
+import { isTypingTarget } from "../../lib/shortcuts.ts";
 import { takeMouse, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, call, onDaemonEvent, respondApproval, useApp } from "../../state/store.ts";
 import { IconBack, IconClose, IconExternal, IconForward, IconHand, IconRefresh } from "../icons.tsx";
@@ -425,10 +426,19 @@ function Hands({ bakuId, label }: { bakuId: string; label: string }) {
 function Dialog({ baku, dialog, disabled }: { baku: Baku; dialog: BakuDialog; disabled: boolean }) {
   const t = useT();
   const [text, setText] = useState("");
+  const form = useRef<HTMLFormElement>(null);
   const answer = (accept: boolean) => attempt(call("bakus.dialog", { bakuId: baku.id, accept, ...(dialog.kind === "prompt" ? { text } : {}) }));
+
+  // Not while the user writes a message: the next space would say yes.
+  useEffect(() => {
+    if (disabled || isTypingTarget(document.activeElement)) return;
+    form.current?.querySelector<HTMLElement>("input, [type=submit]")?.focus({ preventScroll: true });
+  }, [disabled]);
+
   return (
     <div className="absolute inset-0 z-10 grid place-items-center bg-[rgb(9_24_61/0.35)] p-4">
       <form
+        ref={form}
         role="alertdialog"
         aria-label={t.baku.screen.pageAsks}
         onSubmit={(e) => {
@@ -444,7 +454,6 @@ function Dialog({ baku, dialog, disabled }: { baku: Baku; dialog: BakuDialog; di
             value={text}
             onChange={(e) => setText(e.target.value)}
             disabled={disabled}
-            autoFocus={!disabled}
             aria-label={dialog.message}
             className="w-full rounded-chip border border-cloud-shade bg-cloud-warm px-3 py-1.5 outline-none focus:border-sky focus:ring-2 focus:ring-sky/20"
           />
@@ -454,7 +463,7 @@ function Dialog({ baku, dialog, disabled }: { baku: Baku; dialog: BakuDialog; di
             <button type="button" onClick={() => answer(false)} className="yume-press rounded-chip px-3 py-1.5 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
               {t.common.cancel}
             </button>
-            <button type="submit" autoFocus={dialog.kind === "confirm"} className="yume-press rounded-chip bg-sky px-4 py-1.5 font-medium text-white shadow-[var(--shadow-ink-sm)]">
+            <button type="submit" className="yume-press rounded-chip bg-sky px-4 py-1.5 font-medium text-white shadow-[var(--shadow-ink-sm)]">
               {t.common.confirm}
             </button>
           </div>
