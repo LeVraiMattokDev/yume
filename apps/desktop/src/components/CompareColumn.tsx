@@ -237,7 +237,7 @@ function useUsage(threadId: string, working: boolean): ThreadUsage | null {
 /** Everything after the task itself, which the comparison shows once for everyone. */
 function Replies({ thread, messages, provider, failed }: { thread: Thread; messages?: Message[]; provider: string; failed: boolean }) {
   const t = useT();
-  const follow = useFollow();
+  const { box } = useFollow();
   const error = useApp((s) => s.turnErrors[thread.id] ?? s.loadErrors[thread.id]);
   const [before] = useState(messages?.length ?? 0);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -250,7 +250,7 @@ function Replies({ thread, messages, provider, failed }: { thread: Thread; messa
 
   return (
     <div
-      {...follow}
+      {...box}
       className="yume-scroll min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] [overflow-anchor:none]"
     >
       {/* A step smaller than in a thread: a column is narrow. */}
@@ -352,7 +352,7 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
 
   return (
     <form
-      role="alertdialog"
+      role="group"
       aria-label={question}
       onSubmit={(e) => void submit(e)}
       onKeyDown={(e) => {

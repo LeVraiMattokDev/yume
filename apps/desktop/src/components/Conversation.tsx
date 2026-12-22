@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -7,8 +7,9 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { useFollow } from "../lib/follow.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { getState, reopenThread, selectThread, send, useApp } from "../state/store.ts";
+import { attempt, getState, reopenThread, selectThread, send, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
@@ -27,8 +28,6 @@ const userText = (m: Message) =>
     .join("\n")
     .trim();
 
-/** How close to the bottom counts as "at the bottom" again, to follow the reply. */
-const FOLLOW_PX = 4;
 
 const FIND_EVENT = "yume:find";
 /** Opens the find bar of the conversation on screen, or focuses it when it is already open. */
@@ -46,7 +45,7 @@ export function conversationMenu(thread: Thread, agent: string, t: Messages): Me
       label: t.thread.copyMarkdown,
       icon: <IconClipboard width={16} height={16} />,
       disabled: !messages.length,
-      onSelect: () => void copyText(markdown()).catch(() => {}),
+      onSelect: () => attempt(copyText(markdown())),
     },
     {
       id: "export",
@@ -98,56 +97,26 @@ export function Conversation({
   const compacting = thread.status === "compacting";
   const archived = thread.archivedAt !== null;
 
-  const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const [atBottom, setAtBottom] = useState(true);
+  const { box, stick, atBottom, settle, release } = useFollow();
   const [findOpen, setFindOpen] = useState(false);
 
-  const measure = useCallback(() => {
-    const el = scroller.current;
-    if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
-  }, []);
-
-  const unstick = useCallback(() => {
-    stick.current = false;
-  }, []);
-
-  // Follow the reply while it grows. Only the user lets go: scrolling up (wheel, keys, scrollbar,
-  // touch), clicking in the text or opening a block. Coming back to the bottom follows again.
+  // A message sent, or another thread: back to following the reply.
   const lastRole = messages[messages.length - 1]?.role;
   const nothingYet = loaded?.length === 0;
   useLayoutEffect(() => {
     stick.current = true;
-  }, [thread.id]);
+  }, [thread.id, stick]);
   useLayoutEffect(() => {
     if (lastRole === "user") stick.current = true;
     // What stands in for the messages reads from its top.
     else if (nothingYet) stick.current = false;
-  }, [lastRole, messages.length, nothingYet]);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-    measure();
-  }, [messages, measure]);
-  useMessageJump(thread.id, content, unstick);
-  // Content also grows on its own (code highlighting, images, a block unfolding), and the queue or a
-  // notice takes room from the thread: stay at the bottom.
-  useEffect(() => {
-    const el = scroller.current;
-    const inner = content.current;
-    if (!el || !inner) return;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
-      measure();
-    });
-    observer.observe(inner);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [measure]);
+  }, [lastRole, messages.length, nothingYet, stick]);
+  useLayoutEffect(settle, [messages, settle]);
+  useMessageJump(thread.id, content, release);
 
   const toLatest = () => {
-    const el = scroller.current;
+    const el = box.ref.current;
     if (!el) return;
     stick.current = true;
     el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? "instant" : "smooth" });
@@ -180,31 +149,8 @@ export function Conversation({
   return (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={unstick} />}
-        <div
-          ref={scroller}
-          onScroll={(e) => {
-            // Only ever turns following back on: our own scrolling (and "Latest") never stops it.
-            const el = e.currentTarget;
-            if (el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_PX) stick.current = true;
-            measure();
-          }}
-          onWheel={(e) => {
-            if (e.deltaY < 0) stick.current = false;
-          }}
-          onTouchMove={() => {
-            stick.current = false;
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home") stick.current = false;
-          }}
-          // Opening a block or selecting text keeps the view where it is; plain buttons (Allow, Copy) do not.
-          onPointerDown={(e) => {
-            const target = e.target instanceof Element ? e.target : null;
-            if (!target?.closest("button, a") || target.closest("[aria-expanded], summary")) stick.current = false;
-          }}
-          className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
-        >
+        {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={release} />}
+        <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <div ref={content} className="mx-auto max-w-[760px] space-y-7 px-7 pt-8 pb-[max(2.5rem,var(--approval-cards,0px))]">
             {loadError && !loaded ? (
               <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
@@ -338,10 +284,11 @@ function ArchivedBar({ threadId }: { threadId: string }) {
         disabled={busy}
         onClick={() => {
           setBusy(true);
-          void reopenThread(threadId)
-            .then(() => window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT)))
-            .catch(() => {})
-            .finally(() => setBusy(false));
+          attempt(
+            reopenThread(threadId)
+              .then(() => window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT)))
+              .finally(() => setBusy(false)),
+          );
         }}
         className="yume-press flex shrink-0 items-center gap-1.5 rounded-chip bg-sky px-3.5 py-1.5 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60"
       >

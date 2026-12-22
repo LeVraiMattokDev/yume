@@ -1,34 +1,50 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-/** How close to the bottom counts as "at the bottom" again. */
+/** How close to the bottom counts as "at the bottom" again, to follow the reply. */
 const FOLLOW_PX = 4;
+/** Further than this from the bottom, something is out of sight below. */
+const AWAY_PX = 80;
 
 /**
- * Keeps a scrolling box at its bottom while its content grows. Only the user lets go (wheel, touch,
- * keys, a press in the text); coming back to the bottom follows again. The content is the box's only child.
+ * Keeps a scrolling box at its bottom while its content grows. Only the user lets go: scrolling up
+ * (wheel, keys, scrollbar, touch), clicking in the text or opening a block. Coming back to the
+ * bottom follows again. The content is the box's only child.
  */
 export function useFollow() {
-  const box = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
 
+  /** To the bottom, when following; and notes whether something is out of sight below. */
+  const settle = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (stick.current) el.scrollTop = el.scrollHeight;
+    setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < AWAY_PX);
+  }, []);
+
+  const release = useCallback(() => {
+    stick.current = false;
+  }, []);
+
+  // Content also grows on its own (code highlighting, images, a block unfolding), and what is
+  // around the box may take room from it.
   useEffect(() => {
-    const el = box.current!;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
-    });
+    const el = ref.current!;
+    const observer = new ResizeObserver(settle);
     observer.observe(el);
     observer.observe(el.firstElementChild!);
     return () => observer.disconnect();
-  }, []);
+  }, [settle]);
 
-  const release = () => {
-    stick.current = false;
-  };
-  return {
-    ref: box,
+  const box = {
+    ref,
     onScroll: (e: React.UIEvent<HTMLElement>) => {
+      // Only ever turns following back on: our own scrolling (and "Latest") never stops it.
       const el = e.currentTarget;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_PX) stick.current = true;
+      const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (left <= FOLLOW_PX) stick.current = true;
+      setAtBottom(left < AWAY_PX);
     },
     onWheel: (e: React.WheelEvent) => {
       if (e.deltaY < 0) release();
@@ -37,9 +53,11 @@ export function useFollow() {
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home") release();
     },
+    // Opening a block or selecting text keeps the view where it is; plain buttons (Allow, Copy) do not.
     onPointerDown: (e: React.PointerEvent) => {
-      const target = e.target as Element;
-      if (!target.closest("button, a") || target.closest("[aria-expanded], summary")) release();
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target?.closest("button, a") || target.closest("[aria-expanded], summary")) release();
     },
   };
+  return { box, stick, atBottom, settle, release };
 }
