@@ -4,6 +4,7 @@ import { useT } from "../i18n/index.ts";
 import { displayPath } from "../lib/paths.ts";
 import { sendToLineup, setLineup, startLineup } from "../state/compare.ts";
 import { NO_PROJECT, attempt, checkProjectGit, isNoProject, isOldDaemon, selectProject, setMode, setWorkspace, useApp, type Draft } from "../state/store.ts";
+import { Perch } from "./baku/Perch.tsx";
 import { CompareSetup } from "./CompareSetup.tsx";
 import { Composer } from "./Composer.tsx";
 import { IconBranch, IconCheck, IconChevron, IconCompare, IconFolder, IconHome, IconPlus } from "./icons.tsx";
@@ -34,30 +35,36 @@ export function Welcome() {
   }, [isRepo, draft.workspace]);
 
   return (
-    <section className="flex h-full flex-col items-center justify-center px-6 pb-[8vh]">
-      <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-        <TargetPicker />
+    <section className="flex h-full flex-col items-center px-6">
+      {/* What comes and goes up there never moves the composer. */}
+      <div className="flex w-full flex-[47] flex-col items-center justify-end">
+        <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <TargetPicker />
+          {!noProject && (
+            <WorkspaceToggle
+              value={lineup ? "compare" : draft.workspace}
+              onChange={(place) => {
+                if (place === "compare") return startLineup();
+                setLineup(null);
+                setWorkspace(place);
+              }}
+              gitless={isRepo === false}
+            />
+          )}
+        </div>
         {!noProject && (
-          <WorkspaceToggle
-            value={lineup ? "compare" : draft.workspace}
-            onChange={(place) => {
-              if (place === "compare") return startLineup();
-              setLineup(null);
-              setWorkspace(place);
-            }}
-            gitless={isRepo === false}
-          />
+          <p className="mt-2 text-center text-sm text-white/80">
+            {lineup ? t.compare.hint : draft.workspace === "worktree" ? t.composer.worktreeHint : t.composer.localHint}
+            {isRepo === false && <span className="text-white/70">. {t.common.worktree}, {t.compare.name}: {t.composer.needsGit}</span>}
+          </p>
         )}
+        {lineup && <CompareSetup lineup={lineup} />}
+        <div className={cx("w-full max-w-[680px]", lineup ? "mt-3" : "mt-6")}>
+          <Perch resting />
+        </div>
       </div>
-      {!noProject && (
-        <p className="mt-2 text-center text-sm text-white/80">
-          {lineup ? t.compare.hint : draft.workspace === "worktree" ? t.composer.worktreeHint : t.composer.localHint}
-          {isRepo === false && <span className="text-white/70">. {t.common.worktree}, {t.compare.name}: {t.composer.needsGit}</span>}
-        </p>
-      )}
-      {lineup && <CompareSetup lineup={lineup} />}
-      <div className={cx("w-full max-w-[680px]", lineup ? "mt-3" : "mt-6")}>
+      <div className="w-full max-w-[680px] flex-[53]">
         <Composer
           selection={draft}
           mode={draft.mode}

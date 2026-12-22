@@ -853,7 +853,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
  * and "steer" stops the turn and restarts right away with this message.
  */
 export async function send(threadId: string, text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
-  await rpc().call(
+  return rpc().call(
     "threads.send",
     { threadId, text, delivery, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,

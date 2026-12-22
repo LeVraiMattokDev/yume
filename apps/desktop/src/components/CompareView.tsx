@@ -7,6 +7,7 @@ import { prefersReducedMotion } from "../lib/presence.ts";
 import { archiveContenders, renameComparison, sendToAll, stopComparison } from "../state/compare.ts";
 import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
+import { Perch } from "./baku/Perch.tsx";
 import { CompareColumn } from "./CompareColumn.tsx";
 import { CompareFiles } from "./CompareFiles.tsx";
 import { comparisonEntries } from "./CompareRow.tsx";
@@ -78,6 +79,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
       {askArchive && others.length > 0 && <ArchiveOthers comparison={comparison} others={others} onClose={() => setAskArchive(false)} />}
       {!file && open.length > 0 && (
         <div className="mx-auto w-full max-w-[680px] pt-3">
+          <Perch />
           <Composer
             selection={open[0]!}
             mode={mode}

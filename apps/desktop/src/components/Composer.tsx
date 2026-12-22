@@ -12,14 +12,16 @@ import {
   type ReactNode,
 } from "react";
 import { cx } from "@yume/ui";
-import { MAX_MESSAGE, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
+import { fold, MAX_MESSAGE, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
-import { insertMention, insertPrompt, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
+import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
   attempt,
   call,
@@ -40,6 +42,7 @@ import {
   type OutgoingAttachment,
   type Selection,
 } from "../state/store.ts";
+import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT, ContextGauge } from "./ContextGauge.tsx";
 import { EffortPicker } from "./EffortPicker.tsx";
 import { DictationButton } from "./Dictation.tsx";
@@ -181,6 +184,10 @@ export function Composer({
   const compactable = canCompact(thread, providers) && thread?.status === "idle";
   // A Baku has one conversation, and its own way to ask before it acts.
   const baku = Boolean(thread?.bakuId);
+  const bakus = useBakus((d) => (baku ? null : d.bakus));
+  // "@Momo ...": the message is for a Baku, and answered on the edge of the composer (Perch).
+  const recipient = useRecipient(key);
+  const canSend = ((recipient ? recipient.rest : text.trim()).length > 0 || files.length > 0) && connected && !sending;
 
   const setText = (value: string) => setComposerDraft(key, { text: value });
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
@@ -329,6 +336,13 @@ export function Composer({
     focusField();
   }
 
+  function pickBaku(name: string) {
+    const next = insertRecipient(text, caret, name);
+    nextCaret.current = next.caret;
+    setText(next.text);
+    focusField();
+  }
+
   function pickEntry(entry: FileEntry) {
     if (!mention) return;
     const next = insertMention(text, mention, caret, entry.path, entry.kind === "dir");
@@ -357,20 +371,35 @@ export function Composer({
       // Nothing local matches: the text goes to the agent as typed (its own commands).
       if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
     } else if (mention) {
-      if (!filesOf) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
+      // Only at the very start, where a name says who the message is for.
+      const called = mention.start === 0 ? inOrder(bakus ?? []).filter((b) => fold(b.name).startsWith(fold(mention.query))) : [];
+      const callable = called.map((b, i) => ({
+        id: `baku:${b.id}`,
+        label: b.name,
+        hint: b.job.split("\n")[0],
+        icon: <BakuFace look={b.look} size={22} className="-mx-[3px]" />,
+        group: i === 0 ? t.baku.title : undefined,
+        run: () => pickBaku(b.name),
+      }));
+      if (!filesOf) menu = { label: t.composer.files, items: callable, note: t.composer.filesLater };
       else {
         const entries = listing?.at === listingKey ? listing.entries : null;
         const items = matchEntries(
           (entries ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
           partial,
-        ).map((e) => ({
+        ).map((e, i) => ({
           id: e.path,
           label: e.kind === "dir" ? `${e.name}/` : e.name,
           hint: dir || undefined,
           icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
+          group: callable.length && i === 0 ? t.composer.files : undefined,
           run: () => pickEntry(e),
         }));
-        menu = { label: t.composer.files, items, note: entries === null ? t.common.loading : items.length ? undefined : t.composer.noMatch };
+        menu = {
+          label: t.composer.files,
+          items: [...callable, ...items],
+          note: entries === null ? t.common.loading : callable.length || items.length ? undefined : t.composer.noMatch,
+        };
       }
     }
   }
@@ -422,11 +451,11 @@ export function Composer({
 
   /** During a turn: "auto" queues the message, "steer" restarts the turn with it. */
   async function submit(delivery: "auto" | "steer" = "auto") {
-    if ((!text.trim() && !files.length) || !connected || sending) return;
+    if (!canSend) return;
     if (text.length > MAX_MESSAGE) return setError(t.composer.tooLong);
     setError(null);
     setHistoryAt(null);
-    await sendDraft(key, delivery, target?.send);
+    await sendDraft(key, delivery, recipient ? askBaku(key, recipient.baku) : target?.send);
     if (shownKey.current === key) focusField();
   }
 
@@ -516,9 +545,9 @@ export function Composer({
 
   if (noAgent) return <NoAgent providers={providers} />;
 
-  const canSend = (text.trim().length > 0 || files.length > 0) && connected && !sending;
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
   const status = phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
+  const sendLabel = recipient ? t.baku.perch.send(recipient.baku.name) : t.composer.send;
   const listId = `composer-menu-${hero ? "home" : "thread"}`;
   const optionId = (i: number) => `${listId}-${i}`;
 
@@ -623,7 +652,7 @@ export function Composer({
         onPaste={onPaste}
         rows={hero ? 2 : 1}
         autoFocus={autoFocus}
-        placeholder={placeholder ?? t.composer.askAnything}
+        placeholder={placeholder ?? (bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
         aria-label={t.composer.message}
         data-composer=""
         aria-autocomplete="list"
@@ -672,8 +701,14 @@ export function Composer({
         </button>
         <DictationButton onText={insertText} onError={setError} disabled={sending} />
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade group-data-[tight~=divider]/bar:hidden" />
-        {target?.controls}
-        <div hidden={!picks} className="flex min-w-0 flex-auto items-center gap-1">
+        {recipient && (
+          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">
+            <BakuFace look={recipient.baku.look} size={24} />
+            <span className="truncate">{t.baku.perch.to(recipient.baku.name)}</span>
+          </span>
+        )}
+        {!recipient && target?.controls}
+        <div hidden={!picks || recipient !== null} className="flex min-w-0 flex-auto items-center gap-1">
           <ModelPicker
             // A Baku works through Yume's tools: no use for an agent that cannot take them.
             providers={thread?.bakuId ? providers.filter((p) => p.capabilities.mcp) : providers}
@@ -713,8 +748,19 @@ export function Composer({
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {thread && <ContextGauge thread={thread} prefer={prefer} />}
-          {running && canSend && (
+          {thread && !recipient && <ContextGauge thread={thread} prefer={prefer} />}
+          {running && canSend && recipient && (
+            <button
+              type="button"
+              onClick={() => void submit()}
+              className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+              aria-label={t.baku.perch.send(recipient.baku.name)}
+              title={`${t.baku.perch.send(recipient.baku.name)} (${kbd("Enter")})`}
+            >
+              <IconSend />
+            </button>
+          )}
+          {running && canSend && !recipient && (
             <>
               <button
                 type="button"
@@ -748,8 +794,8 @@ export function Composer({
               running ? "bg-ink text-cloud shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
               (running || canSend) && "hover:-translate-y-px",
             )}
-            aria-label={running ? t.composer.stop : t.composer.send}
-            title={running ? `${t.composer.stop} (Esc)` : `${t.composer.send} (${kbd("Enter")})`}
+            aria-label={running ? t.composer.stop : sendLabel}
+            title={running ? `${t.composer.stop} (Esc)` : `${sendLabel} (${kbd("Enter")})`}
           >
             <span className="yume-swap grid place-items-center" aria-hidden>
               <span data-hidden={!running || undefined}><IconStop /></span>

@@ -331,7 +331,7 @@ const markdownComponents: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
 };
 
-const Markdown = memo(function Markdown({ text, caret }: { text: string; caret: boolean }) {
+export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret: boolean }) {
   return (
     <div data-select-root className={cx("yume-prose", caret && "yume-caret-last")}>
       <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>

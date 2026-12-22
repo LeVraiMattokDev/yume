@@ -60,6 +60,23 @@ export function insertMention(text: string, mention: Mention, caret: number, pat
   return { text: next, caret: mention.start + insert.length };
 }
 
+/**
+ * Who a message is for when it starts with "@Momo", and what it asks them. The longest name wins ("Momo 2"),
+ * and a file is never mistaken for a name ("@momo.ts", "@momo/").
+ */
+export function recipientOf<T extends { name: string }>(text: string, bakus: readonly T[]): { baku: T; rest: string } | null {
+  if (!text.startsWith("@")) return null;
+  const called = bakus.filter(({ name }) => fold(text.slice(1, name.length + 1)) === fold(name) && /^(?:[\s,:]|$)/.test(text.slice(name.length + 1)));
+  const baku = called.sort((a, b) => b.name.length - a.name.length)[0];
+  return baku ? { baku, rest: text.slice(baku.name.length + 1).replace(/^[\s,:]+/, "").trimEnd() } : null;
+}
+
+/** Puts a name in place of the "@query" at the start of the field. */
+export function insertRecipient(text: string, caret: number, name: string): { text: string; caret: number } {
+  const start = `@${name} `;
+  return { text: start + text.slice(caret).replace(/^\S*\s*/, ""), caret: start.length };
+}
+
 /** What follows the "/" up to the caret, spaces included: a saved prompt can have a name of several words. */
 export function promptQuery(text: string, caret: number): string | null {
   if (!text.startsWith("/") || caret < 1) return null;

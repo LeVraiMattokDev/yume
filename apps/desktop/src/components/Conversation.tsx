@@ -11,6 +11,7 @@ import { useFollow } from "../lib/follow.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
 import { attempt, getState, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
+import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import type { MenuEntry } from "./ContextMenu.tsx";
@@ -182,6 +183,7 @@ export function Conversation({
           <>
             {compacting && <CompactionStrip provider={label.provider} />}
             <QueueStrip threadId={thread.id} />
+            <Perch />
             <Composer
               selection={selection}
               mode={thread.mode}
