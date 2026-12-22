@@ -132,9 +132,9 @@ export const fr: Messages = {
   },
   design: {
     label: "Design",
-    hint: "L’agent lit son guide, étudie des exemples, dessine, puis regarde le résultat.",
+    hint: "L'agent lit son guide, étudie des exemples, dessine, puis regarde le résultat.",
     title: "Demander un design",
-    kinds: { any: "Forme libre", page: "Page web", app: "Écran d’appli", dashboard: "Tableau de bord", poster: "Affiche" },
+    kinds: { any: "Forme libre", page: "Page web", app: "Écran d'appli", dashboard: "Tableau de bord", poster: "Affiche" },
     remove: "Ne plus demander de design",
   },
   noAgent: {
