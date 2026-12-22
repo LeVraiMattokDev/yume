@@ -364,14 +364,14 @@ describe("First send of a new thread", () => {
     store.setComposerDraft(store.NEW_DRAFT, { text: "Fix the build" });
     let create!: () => void;
     daemon.answers["threads.create"] = () => new Promise((r) => (create = () => r(made)));
-    return { store, create: () => create() };
+    return { store, create: () => vi.waitFor(() => create()) };
   }
 
   it("shows the thread it makes", async () => {
     const { store, create } = await typed();
     const sent = store.sendDraft(store.NEW_DRAFT);
     expect(store.getState().sending[store.NEW_DRAFT]).toBe("starting");
-    create();
+    await create();
     await sent;
     expect(store.getState().activeThreadId).toBe("thr_new");
     expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
@@ -382,7 +382,7 @@ describe("First send of a new thread", () => {
     const { store, create } = await typed([other]);
     const sent = store.sendDraft(store.NEW_DRAFT);
     await store.selectThread("thr_other");
-    create();
+    await create();
     await sent;
     expect(store.getState().activeThreadId).toBe("thr_other");
   });
@@ -392,7 +392,7 @@ describe("First send of a new thread", () => {
     daemon.answers["threads.send"] = () => Promise.reject(new Error("Working folder not found"));
     const sent = store.sendDraft(store.NEW_DRAFT);
     await store.selectThread("thr_other");
-    create();
+    await create();
     await sent;
     const { drafts, sendErrors } = store.getState();
     expect(drafts).toMatchObject({ thr_new: { text: "Fix the build" } });
@@ -400,15 +400,54 @@ describe("First send of a new thread", () => {
     expect(sendErrors).toMatchObject({ thr_new: "Working folder not found" });
   });
 
+  it("keeps what was written meanwhile next to a refused message", async () => {
+    const { store, create } = await typed();
+    let refuse!: () => void;
+    daemon.answers["threads.send"] = () => new Promise((_, r) => (refuse = () => r(new Error("Busy"))));
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    await create();
+    await vi.waitFor(() => expect(refuse).toBeDefined());
+    store.setComposerDraft("thr_new", { text: "Then the tests" });
+    refuse();
+    await sent;
+    expect(store.getState().drafts.thr_new!.text).toBe("Fix the build\n\nThen the tests");
+  });
+
+  it("keeps a file that comes in while the message leaves", async () => {
+    const { store, create } = await typed();
+    const file = (name: string) => ({ name, mime: "text/plain", dataBase64: "", size: 0 });
+    store.setComposerDraft(store.NEW_DRAFT, { files: [file("sent.txt")] });
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    store.setComposerDraft(store.NEW_DRAFT, { files: [...store.getState().drafts[store.NEW_DRAFT]!.files, file("late.txt")] });
+    await create();
+    await sent;
+    expect(store.getState().drafts[store.NEW_DRAFT]).toMatchObject({ text: "", files: [{ name: "late.txt" }] });
+  });
+
+  it("waits for the agents, then goes to the one of the settings", async () => {
+    let detect!: () => void;
+    const codex = { id: "codex", label: "Codex", enabled: true, defaultModel: "gpt", models: [], availability: { state: "ready" } };
+    daemon.answers["providers.list"] = () => new Promise((r) => (detect = () => r([codex])));
+    const { store } = await typed();
+    const asked = vi.fn((_: Record<string, unknown>) => made);
+    daemon.answers["threads.create"] = asked;
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    await Promise.resolve();
+    expect(asked).not.toHaveBeenCalled();
+    detect();
+    await sent;
+    expect(asked.mock.calls[0]![0]).toMatchObject({ providerId: "codex", model: "gpt" });
+  });
+
   it("goes out once, even asked twice", async () => {
     const { store, create } = await typed();
-    const sent = store.sendDraft(store.NEW_DRAFT);
-    const asked = vi.fn(() => made);
+    const asked = vi.fn(daemon.answers["threads.create"]);
     daemon.answers["threads.create"] = asked;
+    const sent = store.sendDraft(store.NEW_DRAFT);
     await store.sendDraft(store.NEW_DRAFT);
-    create();
+    await create();
     await sent;
-    expect(asked).not.toHaveBeenCalled();
+    expect(asked).toHaveBeenCalledOnce();
   });
 });
 

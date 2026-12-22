@@ -433,6 +433,9 @@ export function openConnect(open = true) {
 /** The user picked an agent or a mode for the next thread: settings no longer override it. */
 let draftTouched = false;
 
+/** Settles once the agents are detected, and the draft has the right one. */
+let agentsKnown: Promise<void> = Promise.resolve();
+
 /** Before 0.5 a daemon cannot compare agents, nor tell which requests wait. */
 export const isOldDaemon = (s: AppState) => s.daemon !== null && compareVersions(s.daemon.version, "0.5.0") < 0;
 
@@ -474,6 +477,7 @@ async function loadAll(first: boolean) {
     // An older daemon has no settings: the app still loads, with the default ones.
     c.call("settings.get", {}).then((settings) => set({ settings }), () => {}),
   ]).then(() => set((s) => ({ draft: loadedDraft(s) })));
+  agentsKnown = agents.catch(() => {});
   await Promise.all([work, agents, c.call("mcp.list", {}).then((mcpServers) => set({ mcpServers }))]);
 }
 
@@ -828,9 +832,10 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   const target = state.activeProjectId;
   const scratch = isNoProject();
   if (!scratch && !target) throw new Error(getT().project.pickFirst);
-  const { providerId, model, mode, effort } = state.draft;
   const workspace = scratch ? "root" : state.draft.workspace;
   onPhase(workspace === "worktree" ? "worktree" : "starting");
+  await agentsKnown;
+  const { providerId, model, mode, effort } = state.draft;
   const thread = await rpc().call(
     "threads.create",
     { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
@@ -875,6 +880,17 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   });
 }
 
+/** Puts a message back in a draft, before what was written there meanwhile. */
+export function returnToDraft(key: string, text: string, files: OutgoingAttachment[]) {
+  const draft = state.drafts[key];
+  setComposerDraft(key, { text: [text, draft?.text.trim()].filter(Boolean).join("\n\n"), files: [...files, ...(draft?.files ?? [])] });
+}
+
+/** Clears a draft that is gone. The field was read-only meanwhile, but files may have come in: they stay. */
+function clearDraft(key: string, sent: OutgoingAttachment[]) {
+  setComposerDraft(key, { text: "", files: (state.drafts[key]?.files ?? []).filter((f) => !sent.includes(f)) });
+}
+
 /**
  * Sends the draft under `key` and clears it only once the daemon took it. If the first send of a
  * new thread fails after the thread was made, the draft follows it there, so nothing is lost.
@@ -900,8 +916,8 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   } catch (err) {
     const holder = threadId ?? key;
     if (holder !== key) {
-      setComposerDraft(holder, { text: draft?.text ?? "", files });
-      setComposerDraft(key, { text: "", files: [] });
+      returnToDraft(holder, draft?.text ?? "", files);
+      clearDraft(key, files);
     }
     set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
     return;
@@ -909,8 +925,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
     setPhase();
   }
   files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-  // The field is read-only while sending: what it holds is what was sent.
-  setComposerDraft(key, { text: "", files: [] });
+  clearDraft(key, files);
 }
 
 /** Whether a project's folder is a git repository, asked once per project (older daemons: unknown). */
@@ -969,10 +984,8 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
   const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
   set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
-  // What was being written stays, after the message that comes back.
-  const draft = state.drafts[threadId];
   const files = (result.attachments ?? []).map((a) => ({ ...a, previewUrl: a.mime.startsWith("image/") ? `data:${a.mime};base64,${a.dataBase64}` : undefined }));
-  setComposerDraft(threadId, { text: [result.text, draft?.text.trim()].filter(Boolean).join("\n\n"), files: [...files, ...(draft?.files ?? [])] });
+  returnToDraft(threadId, result.text, files);
   return result;
 }
 
