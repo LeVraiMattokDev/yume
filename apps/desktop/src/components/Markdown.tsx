@@ -1,12 +1,13 @@
 import { createContext, isValidElement, memo, useContext, useMemo, type ReactNode } from "react";
-import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { fenceClosed, withoutHalfFence } from "../lib/chat-ui.ts";
 import { highlightCode } from "../lib/highlight.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { useApp } from "../state/store.ts";
+import { fileIn } from "../lib/paths.ts";
+import { showFile, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconCheck } from "./icons.tsx";
@@ -71,21 +72,34 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
   );
 }
 
-const components: Components = {
-  // Links leave the app for the system browser; the webview never navigates away.
-  a: ({ href, children, node: _node, ...props }) => (
+/** Links leave the app for the system browser, or open a file of the thread; the webview never navigates away. */
+function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
+  const threadId = useContext(ReplyContext)?.threadId;
+  // Only a thread on screen has the Files tool beside it: neither a comparison nor a Baku does.
+  const cwd = useApp((s) => (threadId === s.activeThreadId ? s.threads.find((t) => t.id === threadId && !t.bakuId)?.cwd : undefined));
+  const web = /^(https?:|mailto:)/i.test(href);
+  const file = web || !cwd ? null : fileIn(href, cwd);
+  if (!web && !file) return <span title={href || undefined}>{children}</span>;
+  return (
     <a
-      {...props}
       href={href}
+      title={file ?? href}
       onClick={(e) => {
         e.preventDefault();
-        if (href && /^(https?:|mailto:)/i.test(href)) void openExternal(href).catch(() => {});
+        if (file) showFile(threadId!, file);
+        else void openExternal(href).catch(() => {});
       }}
-      title={href}
     >
       {children}
     </a>
-  ),
+  );
+}
+
+/** Keeps the paths of files, which look like unknown protocols ("C:/a.ts", "a.ts:12"). */
+const urlTransform = (url: string, key: string) => (key === "href" && /^(file:|[a-z]:[\\/%])|^[^:]+\.\w+(:\d+)+$/i.test(url) ? url : defaultUrlTransform(url));
+
+const components: Components = {
+  a: ({ href, children }) => <Link href={href}>{children}</Link>,
   pre: ({ children, node }) => (
     <Fence from={node!.position!.start.offset!} to={node!.position!.end.offset!}>
       {children}
@@ -128,7 +142,7 @@ const rehypePlugins = [rehypeCaret];
 export const Markdown = memo(function Markdown({ text, caret = false }: { text: string; caret?: boolean }) {
   return (
     <div data-select-root className="yume-prose">
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={caret ? rehypePlugins : undefined} components={components}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={caret ? rehypePlugins : undefined} components={components} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>

@@ -18,6 +18,29 @@ export function relativeTo(path: string, cwd: string | undefined): string {
   return path.split(root + "/").join("").split(root + "\\").join("");
 }
 
+/** The file of a folder that a link of a reply leads to, relative to it. Null for a web address or a place outside. Agents often add the line. */
+export function fileIn(href: string, cwd: string): string | null {
+  let path = href;
+  try {
+    path = decodeURIComponent(href);
+  } catch {
+    // A "%" in the name of a file.
+  }
+  path = path
+    .replace(/^file:\/\//i, "")
+    .replace(/#L?\d.*$|(:\d+)+$/i, "")
+    .replaceAll("\\", "/")
+    .replace(/^\/(?=[a-z]:\/)/i, "");
+  const root = `${cwd.replaceAll("\\", "/").replace(/\/+$/, "")}/`;
+  const drive = /^[a-z]:\//i.test(path);
+  if (drive || path.startsWith("/")) {
+    if (!(drive ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root))) return null;
+    path = path.slice(root.length);
+  } else if (/^([a-z][a-z\d+-]*:|#)/i.test(path)) return null;
+  path = path.replace(/^(\.\/)+/, "");
+  return !path || path.endsWith("/") || path.split("/").includes("..") ? null : path;
+}
+
 export function formatBytes(n: number): string {
   const u = getT().units;
   if (n < 1024) return `${n} ${u.b}`;

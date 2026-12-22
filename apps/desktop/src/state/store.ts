@@ -110,6 +110,8 @@ export interface AppState {
   lineup: Contender[] | null;
   /** Worktrees the last archived contenders keep, and why. */
   worktreesLeft: WorktreeLeft[];
+  /** File a reply leads to, until the Files tool shows it. */
+  fileToShow: { threadId: string; path: string } | null;
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
@@ -200,6 +202,7 @@ const initial: AppState = {
   activeComparisonId: null,
   lineup: null,
   worktreesLeft: [],
+  fileToShow: null,
   // Ask until the settings load: a new install starts there (the daemon keeps a saved choice).
   draft: { providerId: "claude-code", model: "opus", mode: "approval-required", effort: null, workspace: "root" },
   daemon: null,
@@ -1062,6 +1065,12 @@ export function openTool(tool: Tool, toggle = true) {
   writeJson("yume.tool", tool);
   set({ tool });
   togglePanel("tools", true);
+}
+
+/** Shows a file of the thread on screen in the Files tool. */
+export function showFile(threadId: string, path: string) {
+  set({ fileToShow: { threadId, path } });
+  openTool("files", false);
 }
 
 export type { Theme };
