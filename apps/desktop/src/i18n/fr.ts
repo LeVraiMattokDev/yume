@@ -1116,6 +1116,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.6.1": {
+        added: ["Importez vos fils de T3 Code, dans les Réglages : messages, commandes, modifications et pièces jointes. Claude Code et Codex reprennent là où ils en étaient"],
+        fixed: [],
+      },
       "0.6.0": {
         added: ["Les agents dessinent des interfaces dans le chat : curseurs, graphiques, boutons qui répondent pour vous", "Les artéfacts : pages, dessins et documents à côté de la conversation, avec toutes leurs versions", "Le bouton Design et /design demandent un design, et l'agent regarde le résultat avant de le montrer", "La barre latérale montre vos fils sans dossiers de projet, avec les archivés en bas", "Une conversation plus calme, et l'écran Utilisation en grand, par jour, agent et modèle"],
         fixed: ["Supprimer un fil efface aussi ses pièces jointes, son worktree et sa branche", "Archiver un fil garde sur sa branche le travail non commité", "Codex peut écrire en mode Demander une fois que vous l'autorisez", "Les modifications montrent les numéros de ligne de leur fichier", "Les liens vers des fichiers dans une réponse les ouvrent"],

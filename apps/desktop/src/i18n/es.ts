@@ -1116,6 +1116,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.6.1": {
+        added: ["Importa tus hilos de T3 Code, en Ajustes: mensajes, comandos, ediciones y adjuntos. Claude Code y Codex siguen donde lo dejaron"],
+        fixed: [],
+      },
       "0.6.0": {
         added: ["Los agentes dibujan interfaces en el chat: controles, gráficos, botones que responden por ti", "Artefactos: páginas, dibujos y documentos junto a la conversación, con todas sus versiones", "El botón Diseño y /design piden un diseño, y el agente mira el resultado antes de mostrarlo", "La barra lateral muestra tus hilos sin carpetas de proyecto, con los archivados abajo", "Una conversación más tranquila, y Uso a pantalla completa, por día, agente y modelo"],
         fixed: ["Eliminar un hilo borra también sus adjuntos, su worktree y su rama", "Archivar un hilo conserva en su rama el trabajo sin commit", "Codex puede escribir en modo Preguntar cuando lo permites", "Las ediciones muestran los números de línea de su archivo", "Los enlaces a archivos de una respuesta los abren"],

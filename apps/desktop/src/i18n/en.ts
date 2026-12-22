@@ -1068,6 +1068,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.6.1": {
+        added: ["Import your threads from T3 Code, in Settings: messages, commands, edits and attachments. Claude Code and Codex pick up where they left off"],
+        fixed: [],
+      },
       "0.6.0": {
         added: ["Agents draw interfaces in the chat: sliders, charts, buttons that answer for you", "Artifacts: pages, drawings and documents next to the conversation, with every version kept", "The Design button and /design ask for a design, and the agent looks at the result before it shows it", "The sidebar lists your threads without project folders, with the archive at the bottom", "A calmer conversation, and Usage on a full screen, per day, agent and model"],
         fixed: ["Deleting a thread also erases its attachments, its worktree and its branch", "Archiving a thread keeps its uncommitted work on its branch", "Codex can write in Ask mode once you allow it", "Edits show the line numbers of their file", "Links to files in a reply open them"],
