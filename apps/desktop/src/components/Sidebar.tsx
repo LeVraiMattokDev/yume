@@ -107,6 +107,7 @@ export function Sidebar() {
   const threads = useApp((s) => s.threads).filter((x) => !x.bakuId);
   noteArrivals(threads);
   const activeThreadId = useApp((s) => s.activeThreadId);
+  const activeComparisonId = useApp((s) => s.activeComparisonId);
   const showArchived = useApp((s) => s.showArchived);
   const pinnedIds = useApp((s) => s.pinnedThreads);
   const comparisons = useApp((s) => s.comparisons);
@@ -117,7 +118,13 @@ export function Sidebar() {
   const waiting = useWaitingApprovals();
   const withBakus = useApp((s) => Boolean(s.settings?.bakus));
   const [adding, setAdding] = useState(false);
+  const nav = useRef<HTMLElement>(null);
   const t = useT();
+
+  // Opened from elsewhere (the palette, a shortcut), its row may be out of sight in a long list.
+  useEffect(() => {
+    nav.current!.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [activeThreadId, activeComparisonId]);
 
   const archivedCount = threads.filter((x) => x.archivedAt).length;
   const visible = showArchived ? threads : threads.filter((x) => !x.archivedAt);
@@ -169,7 +176,7 @@ export function Sidebar() {
         </button>
       </div>
 
-      <nav className="yume-scroll-sky mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label={t.sidebar.nav}>
+      <nav ref={nav} className="yume-scroll-sky mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label={t.sidebar.nav}>
         {pinned.length > 0 && (
           <section className="mb-3" aria-label={t.sidebar.pinned}>
             <h2 className="mb-1 flex items-center gap-1.5 px-2 text-xs font-medium text-white/75">
