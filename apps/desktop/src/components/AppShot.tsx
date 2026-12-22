@@ -1,29 +1,29 @@
 import { useEffect, useRef, useState } from "react";
-import { useT } from "../i18n/index.ts";
+import { getT, useT } from "../i18n/index.ts";
 import { applyKeys, APPSHOT_ERROR_EVENT, APPSHOT_EVENT, ATTACH_FILES_EVENT, DEFAULT_KEYS, savedKeys, setKeys, startAppShot, validChord, watchable } from "../lib/appshot.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { isMac } from "../lib/kbd.ts";
 import { Toggle } from "./Modal.tsx";
-import { openScreen } from "../state/store.ts";
+import { openScreen, showNotice, startNewThread } from "../state/store.ts";
 
 /** Attach immediately so the thumbnail can land on the actual preview. */
 export function AppShotHost() {
-  const t = useT();
   const [shot, setShot] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void startAppShot((message) => setError(message));
+    const fail = (message: string) => showNotice(getT().appshot.failed(message));
+    void startAppShot(fail);
     const onShot = (e: Event) => {
       const file = (e as CustomEvent<File>).detail;
-      // The composer must be on screen to receive it.
+      // A composer must be on screen to receive it: that of a new thread, when there is none.
       openScreen(null);
+      if (!document.querySelector("[data-composer]")) startNewThread();
       requestAnimationFrame(() => {
         window.dispatchEvent(new CustomEvent<File[]>(ATTACH_FILES_EVENT, { detail: [file] }));
         if (!prefersReducedMotion()) setShot(file);
       });
     };
-    const onError = (e: Event) => setError((e as CustomEvent<string>).detail);
+    const onError = (e: Event) => fail((e as CustomEvent<string>).detail);
     window.addEventListener(APPSHOT_EVENT, onShot);
     window.addEventListener(APPSHOT_ERROR_EVENT, onError);
     return () => {
@@ -32,22 +32,7 @@ export function AppShotHost() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!error) return;
-    const timer = setTimeout(() => setError(null), 6000);
-    return () => clearTimeout(timer);
-  }, [error]);
-
-  return (
-    <>
-      {shot && <Flight file={shot} onDone={() => setShot(null)} />}
-      {error && (
-        <div role="alert" className="yume-enter fixed bottom-5 left-1/2 z-[95] max-w-md -translate-x-1/2 rounded-control bg-night px-4 py-2.5 text-sm text-night-ink shadow-[var(--shadow-ink-lg)]">
-          {t.appshot.failed(error)}
-        </div>
-      )}
-    </>
-  );
+  return shot && <Flight file={shot} onDone={() => setShot(null)} />;
 }
 
 function Flight({ file, onDone }: { file: File; onDone: () => void }) {
@@ -202,7 +187,7 @@ export function AppShotSetting() {
     <div className="flex min-h-12 items-center gap-4 py-2.5">
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-ink">{t.appshot.label}</div>
-        <div className={invalid ? "text-xs text-ember" : "text-xs text-ink-mute"}>{hint}</div>
+        <div className={invalid ? "text-xs text-ember-ink" : "text-xs text-ink-mute"}>{hint}</div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {recording ? (

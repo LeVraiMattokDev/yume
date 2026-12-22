@@ -4,7 +4,7 @@ import type { LocalUsage, ModelUsage, ProviderUsage, QuotaWindow, UsagePeriod, U
 import { getLocale, useT, type Messages } from "../i18n/index.ts";
 import { formatTokens, formatUsd, relativeTime } from "../lib/format.ts";
 import { quotaPace, totalTokens } from "../lib/usage.ts";
-import { loadUsage, loadUsageReport, openScreen, useApp } from "../state/store.ts";
+import { attempt, loadUsage, loadUsageReport, openScreen, useApp } from "../state/store.ts";
 import { IconRefresh } from "./icons.tsx";
 import { Modal, SoftButton } from "./Modal.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -71,13 +71,14 @@ export function UsageScreen() {
       actions={
         <SoftButton
           onClick={() => {
-            void loadUsage({ refresh: true });
+            attempt(loadUsage({ refresh: true }));
             void loadUsageReport();
           }}
           disabled={busy !== null}
           title={t.common.refresh}
         >
           <IconRefresh width={16} height={16} className={cx(busy === "all" && "animate-spin")} />
+          <span className="sr-only">{t.common.refresh}</span>
         </SoftButton>
       }
     >
@@ -263,6 +264,9 @@ function LimitsView() {
       </div>
     );
   }
+  if (!shown.length) {
+    return <p className="rounded-bubble bg-cloud-warm px-5 py-10 text-center text-sm text-ink-mute shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">{t.usage.noAgents}</p>;
+  }
   return (
     <ul className="space-y-3">
       {shown.map((u) => (
@@ -284,7 +288,7 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
         {plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{plan}</span>}
         <span className="ml-auto text-xs text-ink-mute">{usage.quota ? relativeTime(usage.quota.checkedAt) : null}</span>
         {usage.refresh === "request" && usage.status !== "missing" && (
-          <SoftButton onClick={() => void loadUsage({ refresh: true, providerId: usage.providerId })} disabled={busy} title={t.usage.checkHint}>
+          <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={t.usage.checkHint}>
             {busy ? t.usage.checking : t.usage.check}
           </SoftButton>
         )}
@@ -357,7 +361,7 @@ function WindowBar({ window: w, t }: { window: QuotaWindow; t: Messages }) {
       <span className="text-right text-xs text-ink-soft tabular-nums">{t.usage.left(left)}</span>
       {pace && w.resetsAt && (
         <div className="col-start-2 col-end-4 flex justify-between gap-3 text-2xs tabular-nums">
-          <span className={pace.margin < 0 ? "text-ember" : "text-ink-soft"}>{paceText}</span>
+          <span className={pace.margin < 0 ? "text-ember-ink" : "text-ink-soft"}>{paceText}</span>
           <span className="text-ink-mute">{t.usage.resets(relativeTime(w.resetsAt))}</span>
         </div>
       )}

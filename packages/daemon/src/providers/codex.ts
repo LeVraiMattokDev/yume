@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
-import { CLIENT_VERSION, CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
-import { runCodexAppServerTurn } from "./codex-app-server.ts";
+import { CLIENT_VERSION, CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
+import { codexYumeServer, runCodexAppServerTurn } from "./codex-app-server.ts";
 import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
@@ -35,7 +35,7 @@ export function codexMcpOverrides(ctx: TurnContext): string[] {
     if (s.transport.type === "stdio") add(name, { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env });
     else add(name, { url: s.transport.url, http_headers: s.transport.headers });
   }
-  if (ctx.yumeMcp) add("yume", { url: ctx.yumeMcp.url, http_headers: ctx.yumeMcp.headers });
+  if (ctx.yumeMcp) add("yume", codexYumeServer(ctx.yumeMcp));
   return args;
 }
 
@@ -177,7 +177,7 @@ export class CodexJsonParser implements LineParser {
       }
       case "mcp_tool_call":
         return this.tool(id, completed, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, item, () => ({
-          output: item.result ? JSON.stringify(item.result).slice(0, 4000) : item.error ? String(item.error?.message ?? item.error) : undefined,
+          output: item.result ? truncate(contentToText(item.result.content)) : item.error ? String(item.error?.message ?? item.error) : undefined,
           isError: item.status === "failed",
         }));
       case "web_search":

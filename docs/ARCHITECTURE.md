@@ -30,6 +30,7 @@ The UI never talks to the CLIs. It talks to the **daemon** over a single WebSock
 - Thread-scoped events, sent only to subscribers (`threads.subscribe`): message stream, `terminal.data`, `terminal.exit`, `git.changed`.
 - RPCs added in phase 2: `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.open/write/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.
 - `threads.send` accepts `delivery` (`now`, `auto`, `queue`, `steer`) and returns `{ status: "started", turnId }` or `{ status: "queued", queueId, position }`. The global `thread.queue` event broadcasts a thread's queue.
+- `threads.search` reads the messages back, latest first and 100 at a time (`src/search.ts`), so it needs no index: SQLite takes the written text out of `parts`, then case and accents are folded in JavaScript. A common word answers in milliseconds; a word found nowhere reads everything (about 1.3 s for 550 MB), without ever holding the daemon for more than a page. A new search on the same connection ends the previous one.
 
 ## Agents (`packages/daemon/src/providers`)
 
@@ -50,7 +51,7 @@ Mode mapping:
 | Yume mode | Claude Code | Codex (approval / sandbox) | ACP agents (`session/set_mode`) |
 | --- | --- | --- | --- |
 | Ask | `default` + approval tool | `untrusted` / `read-only` | `default`, `ask` or `normal`; each request becomes a card |
-| Auto-edit | `acceptEdits` | `on-request` / `workspace-write` | `accept-edits`, `acceptEdits`, `auto_edit`, ...; Yume accepts edits on its own |
+| Auto-edit | `acceptEdits` + approval tool | `untrusted` / `workspace-write`; Yume accepts edits inside the thread's folder on its own | `accept-edits`, `acceptEdits`, `auto_edit`, ...; Yume accepts edits on its own |
 | Full access | `--dangerously-skip-permissions` | `never` / `danger-full-access` | `yolo`, `bypassPermissions`, `auto`, ...; Yume accepts everything |
 
 The first mode the agent offers from the candidate list wins. The model is set with `session/set_model` or the `model` config option.
@@ -89,11 +90,13 @@ Other notes:
 - `classifyTool()` sorts each tool call (read, search, command, edit, web, MCP, sub-agent, ...) and computes a unified diff for edits. Paths are shown relative to the thread directory.
 - Process launch: **pipe** mode by default (reliable JSON, no ConPTY reflow on Windows), **pty** as an option. Executable resolution works on Windows (`PATHEXT`, `cross-spawn`), and the whole process tree is stopped (`taskkill /T` or the process group).
 - Antigravity (ACP) and Codex (app-server) are tested against the real CLIs: approval, denial, resume, Yume's MCP server, interrupt. Gemini CLI and Cursor Agent use the same ACP client, covered by a fake ACP agent; they have not yet been run for real on the development machine.
-- "Dream (demo)" provider: simulates reads, commands, edits, approvals and compactions to work on the UI without any quota. Only with `--mock` (or `YUME_ENABLE_MOCK=1`): the app never lists it.
+- "Dream (demo)" provider: simulates reads, commands, edits, approvals and compactions to work on the UI without any quota. In a worktree thread it really writes files, differently for each of its models, so there is something to compare and merge. Only with `--mock` (or `YUME_ENABLE_MOCK=1`): the app never lists it.
 
 ## Approvals
 
 Every request goes through `TurnRunner.requestApproval()`, which adds a card to the current message and waits for `approvals.respond` (UI) or `respond_approval` (MCP). Claude Code asks Yume's MCP server through the `approval_prompt` tool (the call carries the `x-yume-thread` header). Codex and ACP agents send their own JSON-RPC requests. If the turn is interrupted, pending requests are denied as expired.
+
+Every client knows what waits in every thread without polling: it reads `approvals.list` when it connects, then the global `thread.approvals` event carries the requests left in a thread each time one is asked, answered or expired. The app shows those of the threads out of sight as cards in the bottom right corner (`ApprovalCards.tsx`), never the one on screen; the sidebar badge and the notifications read the same list.
 
 ## Queue and steer (`src/turns.ts`)
 
@@ -115,8 +118,21 @@ A message sent during a turn goes into the thread's queue (`auto` or `queue`). T
 
 - Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree.
 - Closing (`threads.settle`): stops the turn and the terminal, archives the thread and, if asked, removes the worktree directory (the branch is kept).
+- Reopening (`threads.update` with `archived: false`, `reopen_thread` over MCP): a worktree removed meanwhile is checked out again from its branch, so the thread never moves to the project folder. Whatever was left in its folder is set aside first, as `<folder>-old-<time>`.
 - Status: `git status --porcelain=v2 -z` + `git diff --numstat -z HEAD`. Diffs are against `HEAD`; untracked files are compared with `/dev/null`.
 - `git.changed` is published after each edit or command tool and at the end of the turn. The panel also refreshes every 4 s.
+
+## Compare (`src/compare.ts`)
+
+The same task given to 2 to 4 agents, then one of them kept. A contender is a normal thread in its own worktree, so approvals, queue, terminal and Git work on it as anywhere: `CompareService` only knows which threads go together.
+
+- **Storage**: no table of its own. The `settings` row `compare.<projectId>` holds the comparisons of a project: title, thread ids in the order they were picked, branch and commit they started from, and the thread kept, if any. Every change is broadcast (`compare.updated`, `compare.deleted`). A deleted thread leaves its comparison, which ends when a single one is left; removing the project forgets them all.
+- `compare.start` reads the commit once, creates the worktrees one after the other from it, then sends the message to all. If one cannot be created, those already made are dropped with their branches.
+- `compare.changes` and `compare.diff` read each contender against the starting commit, committed or not. Once its worktree is removed, they read its branch.
+- `compare.keep` goes through the same merge as the Changes tool. The project folder is checked first (right branch, nothing uncommitted), then the contender's pending changes are committed, then its branch is merged. A conflict aborts the merge.
+- `compare.settle` archives contenders. When their worktrees go too, what is not committed is first committed on their branch; if that fails the worktree stays, and the answer says why.
+
+In the app, `CompareView` shows a column per contender (`CompareColumn`), or the files they touched (`CompareFiles`) with the diff of each. The composer takes a `target` in place of the open thread, on the home screen and under the columns. A contender is drawn as a phase of the moon (`Phase`), by its place in the comparison.
 
 ## Terminal (`src/terminal.ts`)
 
@@ -124,7 +140,7 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 
 ## Settings, no project mode, models and usage
 
-- **Settings** (`src/settings.ts`) live in the daemon's SQLite `settings` table (key/value): enabled agents, default agent, mode and effort, pinned models, the no project folder. `settings.get` / `settings.update`; changes are broadcast (`settings.updated`). Language and sky are per device (localStorage).
+- **Settings** (`src/settings.ts`) live in the daemon's SQLite `settings` table (key/value): enabled agents, default agent, mode and effort, pinned models, saved prompts (`prompts`, offered by "/" in the composer), the no project folder. `settings.get` / `settings.update`; changes are broadcast (`settings.updated`). Language and sky are per device (localStorage).
 - **Projects**: `projects.update` renames one; `projects.delete` stops its turns and terminals, then deletes its rows (threads and messages cascade). It never touches the disk: the folder, the worktrees and the attachments stay where they are (`test/daemon.test.ts` checks it). The built-in scratch project can be neither renamed nor removed. A `ProjectGate` (`src/project-gate.ts`, shared as `turns.gate`) keeps a removal apart from the work on the project, over WebSocket and MCP alike: once it starts, new turns, threads, settles, deletions and terminals on that project get `conflict`, and the removal waits for the ones already in flight. Creating a sub-agent holds both its project and its parent's (taken at once, in a fixed order). A worktree made for a thread that cannot be saved (removal started meanwhile, parent thread deleted, insert failed) is dropped with its branch. The thread row and its project's `updated_at` are written in one SQLite transaction.
 - **No project**: `threads.create` without `projectId` uses a built-in scratch project (`scratch: true`) created on first use. Its path follows `scratchDir` (default `os.homedir()`). Worktrees need a real project.
 - **Model names**: Claude aliases (`opus`, `sonnet`, ...) are mapped to the full id the CLI reports at `init` and remembered (`models.resolved.<agent>`); ACP agents return their models on `session/new` (`models.offered.<agent>`). `prettyModelId` turns `claude-opus-5-5` into `Claude Opus 5.5`. Built-in fallbacks are only used until the CLI has spoken. Claude Code also keeps the models of the signed-in account in `~/.claude/cache/model-catalog/` and refreshes them itself: `src/providers/claude-catalog.ts` lists them by exact id, so a new model needs no new version of Yume. The format is undocumented, so an unreadable file only leaves the aliases. An alias becomes a mark (`alias`) on the model it runs, and threads that use it keep following it. New threads start on the newest Opus of that list (`newestOpus`), or on the `opus` alias without a list; `findModel` resolves an id, an alias or a full name to its entry.
@@ -144,6 +160,22 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 - **Client** (`src/mcp/manager.ts`): connects declared servers (stdio or Streamable HTTP) with `@modelcontextprotocol/client` v2, lists their tools and tests them. Enabled servers are passed to agents that can receive them.
 - **Server** (`src/mcp/yume-server.ts`): stateless Streamable HTTP on `/mcp`, `Authorization: Bearer <daemon token>`. Nineteen tools for a remote assistant (listed in the README), plus `approval_prompt`, reserved for agents. Lists and reads are paged with opaque cursors. Waits are bounded (90 s by default) and return the thread state (`running`, `waiting_approval` or `idle`), the last reply, the queue and pending approvals. A thread created by an agent over MCP becomes a sub-thread of the agent's thread. A thread cannot wait on, settle or steer itself.
 - **Remote access**: `YUME_PUBLIC_URL` / `--public-url` declares the public address (Tailscale, Cloudflare, reverse proxy). It is returned in `DaemonInfo.publicMcpUrl` and shown in the MCP screen's Grok Bot and OpenBot section (URL, `Authorization: Bearer` header, generic `mcpServers` config) next to the Tailscale Funnel, Cloudflare, VPS (Caddy) and SSH recipes (`apps/desktop/src/lib/remote-access.ts`). The SSH recipe always gives the local end of the tunnel. The token shows as dots, plus its last 3 characters only when it has 16 or more.
+
+## Bakus (`src/baku`)
+
+A Baku is a row (name, look, job, trust), a folder in `~/.yume/bakus/<id>` (browser profile, files, last picture of its screen) and one thread that carries its id. Everything else about threads (turns, queue, approvals, context) works unchanged on that thread; the app lists it with the Bakus instead of the sidebar, and it cannot be deleted, archived or compared on its own. The whole feature sits behind the `bakus` setting: off, no browser runs and no routine starts.
+
+- **Browser** (`chrome.ts`, `browser.ts`): the Chrome, Edge, Chromium or Brave of the machine, spoken to over the DevTools protocol through a **pipe**, so no debugging port is opened. Headless at 1280x800, or a real window for the sites that refuse a hidden browser. A browser nobody uses closes after 5 minutes and comes back where it was; at most 6 are open at once. For a sign-in by hand, the same profile opens in an ordinary window without any automation, then the driven browser takes over again. Deleted folders first move to `bakus/.trash`, so nothing opens a half deleted profile; what is left there goes at the next start.
+- **Pages as text** (`page-script.ts`): a script in an isolated world turns the page, its frames and shadow roots into lines, with controls written `[12 button "Send"]`. After an action the Baku only gets the lines that changed, which keeps a long visit cheap; `screenshot` is there for the rest.
+- **Tools** (`tools.ts`): the agent gets its own MCP server at `/mcp` instead of the one that drives threads, and none of the user's other servers. Claude Code and Codex also go without a terminal and without the servers and accounts of the user's own configuration (`TurnContext.confined`), so a page that talks a Baku into something leaves it little to do it with. ACP agents cannot be told to drop theirs: they ask before each command and each edit, and only edits of the Baku's own folder go through on their own. None of them writes the files an agent takes orders or settings from (`AGENTS.md`, dot folders, see `providers/edits.ts`). A CLI that only has a headless mode cannot be held this way and is refused, except Claude Code.
+- **Consequences** (`gate.ts`): before a click, an Enter or a yes to the page's question, Yume works out what it would do from the label (in the four languages of the app), the form around it and what the Baku declared, and keeps the most serious reading. Buying always asks; sending, publishing, deleting and accepting ask unless the Baku is trusted, or when another Baku wants them. The question is an ordinary approval request; once answered, what it was about must still be there. "Always here" remembers one kind of action on one site, listed in the Baku's settings (`bakus.allowed`), where it can be taken back; it does not cover what another Baku wants. The gate reads words, so it can miss a button that says nothing of what it does: it guards against surprises, it is not a wall.
+- **Two pairs of hands**: `bakus.hold` gives the mouse to the user. Actions of the Baku queue behind it, and `bakus.input` only counts while the user holds it. An action belongs to the turn that asked for it: once that turn is stopped or steered, it is refused. A message of the user gives the mouse back; a routine or another Baku waits for it, up to 5 minutes after everybody stopped looking. `hand_over` is the Baku asking for the user's hands.
+- **Live screen**: `bakus.watch` streams the front tab as JPEG frames (`baku.frame`) to the clients that watch, one at a time, each acknowledged before the next.
+- **Routines** (`schedule.ts`): checked every 15 seconds. A `watch` routine loads its page in a tab of its own and compares the text: the agent only runs when it changed. An answer that is exactly "Nothing new." shows as one quiet line and notifies nobody.
+- **Brief** (`brief.ts`): the job, the memory and the routines go in front of a message when a session starts, and again whenever they change.
+- **On a server**: a remote daemon only lets a Baku reach public addresses. Every request of a page, a frame or a worker is checked, redirects included, so it cannot be sent to look at the machine it runs on. Two ways around remain: WebSockets, which the browser does not submit to the check, and a name whose address changes between the check and the connection.
+
+In the app, `state/bakus.ts` holds what the threads do not say (looks, browser states, what each one last said), and `components/baku` draws the den, the room and the faces.
 
 ## Finding agent CLIs (`src/providers/resolve.ts`, `process.ts`)
 
@@ -173,7 +205,7 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 
 ## Design system (`packages/ui`)
 
-- Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests.
+- Colors: sky `#2b62c4`, zenith `#1d4a9f`, cloud `#f7f9fd`, cloud shadow `#d6e1f2`, ink `#0d1f47`. A single warm color, glow `#f5c25a`, reserved for "running" and approval requests. Red and green come twice: `ember` and `leaf` for dots, buttons and tints, `ember-ink` and `leaf-ink` for text on paper (4.5:1 in every theme).
 - Themes (`data-theme` on `<html>`, picked under Theme in Settings and remembered): **Blue Sky** (default), **Sunrise** (`sunrise`, mauve and peach), **Sunset** (`sunset`, coral and gold), **Dusk** (`dusk`, indigo night, midnight paper), **Mist** (`mist`, blue gray). Each sky redefines the same tokens (sky, clouds, ink, code, shadows): no neon. The terminal follows the theme.
 - The logo (white moon on a cobalt disc) always keeps its original blue. It is painted with fixed colors, outside the theme tokens.
 - Type, all bundled (`@fontsource-variable`): **Onest** for the interface, **Fraunces** (soft, no wonk) for a few display lines (home title, panel titles, the usage total, the wordmark), **Geist Mono** for code and paths. Scale in `tokens.css`: 2xs 12, xs 13, sm 14, base 16, lg 19, xl 24, 2xl 30, 3xl 36 px, each with its own line height (1.45 to 1.6 for text, tighter for titles); body text 16 px at 1.6, assistant prose at 1.7.
@@ -188,6 +220,6 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 
 ## Screenshots
 
-`pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`. The seed adds sub-agents in each state (one is marked failed directly in SQLite, the demo agent never fails) and writes illustrative subscription limits for the Usage screen, since the demo `HOME` has no CLI logins.
+`pnpm screenshots` expects the demo daemon and Vite to be running. For neutral screenshots, start the daemon with `YUME_HOSTNAME=yume-local` and a demo `HOME` containing `~/projects/yume`, then run `pnpm --filter @yume/daemon seed:demo`. The seed adds sub-agents in each state (one is marked failed directly in SQLite, the demo agent never fails) and writes illustrative subscription limits for the Usage screen, since the demo `HOME` has no CLI logins. It also creates a comparison and six Bakus. The script serves the small sites they visit (`scripts/demo-site.mjs`, port 5173, or `YUME_DEMO_SITE_PORT` for both the daemon and the script), and the Bakus need Chrome or Edge on the machine.
 
 `pnpm check:ui` runs against the same setup (it needs the seeded running thread). In English, French, German and Spanish it checks that the composer toolbar stays on one line from 320 px to 800 px, at rest and during a turn with Steer, Queue and Stop shown, and walks every composer picker (agent, effort, mode, project) and the connection card from the keyboard: the focus moves in on open, arrows move within a list, Tab stays inside, Escape and choosing give the focus back to the trigger. It exits 1 on any failure.

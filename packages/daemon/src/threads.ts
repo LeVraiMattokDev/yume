@@ -1,7 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExecutionMode, Message, Project, Thread } from "@yume/protocol";
+import type { ExecutionMode, Message, Project, RpcResult, Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { createWorktree, discardWorktree, git, removeWorktree } from "./git.ts";
+import { createWorktree, discardWorktree, git, removeWorktree, restoreWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -29,7 +30,11 @@ export interface CreateThreadInput {
   /** Omitted: the `defaultEffort` setting. Null: the agent's own setting. */
   effort?: string | null;
   workspace?: "root" | "worktree";
+  /** Where its worktree starts. Omitted: the project folder's current commit. */
+  from?: StartPoint;
   parentThreadId?: string | null;
+  /** Conversation of a Baku, which works in a folder of its own. */
+  baku?: { id: string; cwd: string };
 }
 
 /** Creating, settling and reading threads: shared by the WebSocket and Yume's MCP server. */
@@ -65,6 +70,7 @@ export class ThreadService {
           projectName: project.name,
           threadId: id,
           title: input.title || project.name,
+          from: input.from,
         });
       } catch (err) {
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
@@ -83,9 +89,10 @@ export class ThreadService {
         title: input.title,
         mode: input.mode ?? settings.get().defaultMode,
         effort: input.effort !== undefined ? input.effort : settings.get().defaultEffort,
-        cwd: worktree?.path ?? project.path,
+        cwd: worktree?.path ?? input.baku?.cwd ?? project.path,
         worktree,
         parentThreadId: input.parentThreadId ?? null,
+        bakuId: input.baku?.id,
       });
     } catch (err) {
       // Nothing references the new worktree: no folder or branch left behind.
@@ -143,9 +150,10 @@ export class ThreadService {
   private async settleIn(thread: Thread, removeWorktreeDir: boolean): Promise<Thread> {
     const { store, turns, terminals, bus } = this.deps;
     const threadId = thread.id;
-    turns.clearQueue(threadId);
     turns.interrupt(threadId);
     await turns.waitForIdle(threadId);
+    // Once the turn is over: another window may have sent a message meanwhile.
+    turns.clearQueue(threadId);
     terminals.closeThread(threadId);
     // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
     await this.forgetCheckpoints(thread);
@@ -160,13 +168,31 @@ export class ThreadService {
     return updated;
   }
 
+  /** Reopens a settled thread, in its worktree: one removed meanwhile comes back from its branch, so the thread never moves to the project folder. */
+  async reopen(threadId: string): Promise<Thread> {
+    const { store, turns, bus } = this.deps;
+    const thread = store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    return turns.gate.run(thread.projectId, async () => {
+      const { worktree } = thread;
+      if (worktree) {
+        await restoreWorktree(store.getProject(thread.projectId)!.path, worktree).catch((err: Error) => {
+          throw new RpcError("conflict", err.message);
+        });
+      }
+      const updated = store.updateThread(threadId, { archivedAt: null, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
+      bus.publish({ type: "thread.updated", thread: updated });
+      return updated;
+    });
+  }
+
   /**
-   * Rewind: removes a user message and everything after it, and gives its text back for the
+   * Rewind: removes a user message and everything after it, and gives its text and files back for the
    * composer. `restoreFiles` (worktree threads) also puts the files back as they were before that
    * turn. Every agent session of the thread is dropped: they remember the removed turns. The next
    * agent starts a new session and gets the remaining conversation (context handoff).
    */
-  async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<{ text: string; restored: boolean }> {
+  async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<RpcResult<"threads.rewind">> {
     const { store, turns, bus } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
@@ -195,8 +221,14 @@ export class ThreadService {
       bus.publish({ type: "messages.removed", threadId, fromMessageId: messageId });
       bus.publish({ type: "thread.updated", thread: updated });
       if (restored) bus.publish({ type: "git.changed", threadId });
-      return { text: messageText(target), restored };
+      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), attachments: attachmentsOf(target), restored };
     });
+  }
+
+  /** Files sent with a message of the thread. */
+  filesOf(threadId: string, messageId: string) {
+    const message = this.deps.store.listMessages(threadId).find((m) => m.id === messageId);
+    return message ? attachmentsOf(message) : [];
   }
 
   /** Turns whose files a rewind can restore. */
@@ -229,6 +261,13 @@ export class ThreadService {
     const last = [...messages].reverse().find((m) => m.role === "assistant");
     return { text: last ? messageText(last) : "", state: last?.state ?? null };
   }
+}
+
+/** Files sent with a message, as the composer holds them. One that is no longer on disk is left out. */
+function attachmentsOf(m: Message) {
+  return m.parts.flatMap((p) =>
+    p.kind === "attachment" && existsSync(p.path) ? [{ name: p.name, mime: p.mime, size: p.size, dataBase64: readFileSync(p.path, "base64") }] : [],
+  );
 }
 
 /** Text rendering of a message (text + summarized tools), for MCP clients. */

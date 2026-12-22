@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { MessagePart } from "@yume/protocol";
 import * as schema from "./schema.ts";
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -113,6 +114,45 @@ export const MIGRATIONS: string[] = [
     ))
     WHERE provider_session_id IS NOT NULL;
   `,
+  // v7: Bakus. Deleting a Baku's thread takes the Baku with it, then its notes and routines.
+  `
+  ALTER TABLE threads ADD COLUMN baku_id TEXT;
+  CREATE TABLE bakus (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    look TEXT NOT NULL,
+    job TEXT NOT NULL,
+    trust TEXT NOT NULL,
+    windowed INTEGER NOT NULL DEFAULT 0,
+    last_url TEXT,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX bakus_thread_idx ON bakus(thread_id);
+  CREATE TABLE baku_notes (
+    id TEXT PRIMARY KEY,
+    baku_id TEXT NOT NULL REFERENCES bakus(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX baku_notes_idx ON baku_notes(baku_id, created_at);
+  CREATE TABLE baku_routines (
+    id TEXT PRIMARY KEY,
+    baku_id TEXT NOT NULL REFERENCES bakus(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    trigger TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_at INTEGER,
+    last_at INTEGER,
+    last_outcome TEXT,
+    seen TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX baku_routines_idx ON baku_routines(baku_id, created_at);
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {
@@ -123,8 +163,32 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   migrate(sqlite);
   // A thread cannot stay "running" or "compacting" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
-  sqlite.prepare("UPDATE messages SET state = 'error' WHERE state = 'streaming'").run();
+  endCutReplies(sqlite);
   return { db: drizzle(sqlite, { schema }), sqlite };
+}
+
+/**
+ * Replies the daemon was writing when it stopped: their agent is gone, so no tool still runs and no
+ * approval still waits. Also covers the ones left open by versions that only marked the message.
+ */
+function endCutReplies(sqlite: Database.Database) {
+  const cut = sqlite
+    .prepare(`SELECT id, parts, state FROM messages WHERE state = 'streaming'
+      OR (state = 'error' AND (parts LIKE '%"status":"running"%' OR parts LIKE '%"status":"pending"%'))`)
+    .all() as { id: string; parts: string; state: string }[];
+  const save = sqlite.prepare("UPDATE messages SET parts = ?, state = 'error' WHERE id = ?");
+  for (const m of cut) {
+    const parts = (JSON.parse(m.parts) as MessagePart[]).map(endPart);
+    if (m.state === "streaming") parts.push({ kind: "text", text: "_Interrupted._" });
+    save.run(JSON.stringify(parts), m.id);
+  }
+}
+
+function endPart(part: MessagePart): MessagePart {
+  if (part.kind === "tool" && part.status === "running") return { ...part, status: "error" };
+  if (part.kind === "approval" && part.status === "pending") return { ...part, status: "expired" };
+  if (part.kind === "compaction" && part.status === "running") return { ...part, status: "failed" };
+  return part;
 }
 
 function migrate(sqlite: Database.Database) {

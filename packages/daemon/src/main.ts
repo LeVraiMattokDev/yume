@@ -1,6 +1,10 @@
 #!/usr/bin/env -S npx tsx
 import type { DaemonInfo } from "@yume/protocol";
+import { BakuService } from "./baku/service.ts";
+import { BakuStore } from "./baku/store.ts";
+import { describeBakuTool } from "./baku/tools.ts";
 import { loadConfig, writeConnectionFile } from "./config.ts";
+import { CompareService } from "./compare.ts";
 import { openDb } from "./db/index.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
@@ -16,7 +20,7 @@ import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
 
-const VERSION = "0.4.3";
+const VERSION = "0.5.0";
 
 async function main() {
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
@@ -58,7 +62,13 @@ async function main() {
   });
   const terminals = new TerminalManager(bus);
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: config.dataDir });
+  const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, VERSION);
+  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: config.dataDir, remote: config.mode === "remote" });
+  turns.baku = {
+    brief: (thread) => bakus.brief(thread),
+    describeTool: (thread, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(thread.bakuId!, ref)),
+  };
 
   const info: DaemonInfo = {
     name: "yume-daemon",
@@ -77,10 +87,11 @@ async function main() {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
+  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
   priceFeed?.start();
+  bakus.start();
 
   console.log(`[yume] daemon ${VERSION} ready on ws://${config.host}:${config.port}/ws (${config.mode}, ${config.processMode})`);
   console.log(`[yume] data: ${config.dataDir}, connection: ${connectionFile}`);
@@ -92,6 +103,8 @@ async function main() {
     priceFeed?.stop();
     turns.interruptAll();
     terminals.closeAll();
+    // Closed properly, their browsers keep the sites they are signed in to.
+    await bakus.stop();
     await mcp.closeAll();
     server.close();
     sqlite.close();

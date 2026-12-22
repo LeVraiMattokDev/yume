@@ -71,7 +71,7 @@ export function EffortPicker({
         {/* Shown once the composer is wide enough (its container query), after the mode's label. */}
         <span className={compact ? "hidden @min-[45rem]/composer:inline" : "hidden @xl/composer:inline"}>{label}</span>
       </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={256} prefer={prefer} label={t.effort.label}>
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={304} prefer={prefer} label={t.effort.label}>
         <div className="px-4 pt-3 pb-1">
           <p className="text-xs font-semibold text-ink-mute">{t.effort.label}</p>
           <p className="text-xs text-ink-mute">{t.effort.hint}</p>

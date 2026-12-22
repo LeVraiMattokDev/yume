@@ -1,0 +1,200 @@
+import { useState, type ReactNode } from "react";
+import { cx } from "@yume/ui";
+import type { Baku } from "@yume/protocol";
+import { useLocale, useT } from "../../i18n/index.ts";
+import { inOrder, moment, plainText, TEMPLATES } from "../../lib/baku.ts";
+import { loadBakus, makeBaku, openBaku, useBakus, useShot } from "../../state/bakus.ts";
+import { attempt, useApp } from "../../state/store.ts";
+import { IconAlert, IconClock, IconMore, IconPlus } from "../icons.tsx";
+import { modelLabel } from "../ModelPicker.tsx";
+import { menuPoint, openContextMenu, openMenuFrom } from "../ContextMenu.tsx";
+import { BakuFace } from "./BakuFace.tsx";
+import { DreamScene, StatusText, useBakuNow } from "./parts.tsx";
+import { useBakuMenu } from "./menu.tsx";
+
+/** Every Baku at a glance: what it looks at, what it last said, when it wakes up next. */
+export function Den() {
+  const t = useT();
+  const bakus = useBakus((d) => d.bakus);
+  const browser = useBakus((d) => d.browser);
+  const loadError = useBakus((d) => d.loadError);
+  if (!bakus) {
+    return loadError ? (
+      <div className="mx-auto max-w-[760px] px-6 pt-10">
+        <Reload action={t.common.retry}>
+          {t.baku.loadFailed} <span className="text-ink-mute">{loadError}</span>
+        </Reload>
+      </div>
+    ) : null;
+  }
+
+  return (
+    <section className="yume-scroll-sky h-full overflow-y-auto px-6 pb-10">
+      <header className="mx-auto flex max-w-[1180px] items-end gap-4 pt-5 pb-6 text-white">
+        <div className="min-w-0 flex-1">
+          <h1 className="flex items-baseline gap-2.5 font-display text-3xl font-normal">
+            {t.baku.title}
+            <span lang="ja" aria-hidden className="font-sans text-xl text-white/65">
+              獏
+            </span>
+            <span className="self-center rounded-full bg-white/16 px-2 py-0.5 font-sans text-2xs font-medium">{t.baku.beta}</span>
+          </h1>
+          <p className="mt-1 text-sm text-white/85">{t.baku.tagline}</p>
+        </div>
+        {bakus.length > 0 && (
+          <button
+            type="button"
+            onClick={() => makeBaku()}
+            className="yume-press flex items-center gap-1.5 rounded-control bg-cloud py-2.5 pr-4 pl-3 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] hover:-translate-y-px"
+          >
+            <IconPlus width={18} height={18} className="text-sky-ink" />
+            {t.baku.create}
+          </button>
+        )}
+      </header>
+      <div className="mx-auto max-w-[1180px]">
+        {!browser && <NoBrowser />}
+        {bakus.length === 0 ? (
+          <FirstBaku />
+        ) : (
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(264px,1fr))] gap-5">
+            {inOrder(bakus).map((baku) => (
+              <li key={baku.id} className="yume-enter min-w-0">
+                <Card baku={baku} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Card({ baku }: { baku: Baku }) {
+  const t = useT();
+  const locale = useLocale();
+  const { thread, state, unheard, mood, status } = useBakuNow(baku);
+  const providers = useApp((s) => s.providers);
+  const shot = useShot(baku.id);
+  const menu = useBakuMenu();
+  const agent = thread && modelLabel(providers, { providerId: thread.providerId, model: thread.model }, t);
+  const said = state?.said && plainText(state.said.text);
+
+  return (
+    <article
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openContextMenu(menuPoint(e), baku.name, menu(baku, state), e.currentTarget);
+      }}
+      className="group relative flex h-full flex-col overflow-hidden rounded-panel bg-cloud text-ink shadow-[var(--shadow-ink)] transition-transform duration-200 focus-within:-translate-y-1 hover:-translate-y-1"
+    >
+      <button type="button" onClick={() => openBaku(baku)} title={baku.name} aria-label={[baku.name, status, unheard && t.baku.unread].filter(Boolean).join(", ")} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
+      <div className="relative aspect-[16/9] overflow-hidden bg-night">
+        {shot ? (
+          <img src={shot} alt="" className={cx("size-full object-cover object-top transition-[filter]", mood === "asleep" && "brightness-75 saturate-50")} />
+        ) : (
+          <DreamScene coat={baku.look.coat} />
+        )}
+        <StatusText mood={mood} className="absolute top-3 right-3 max-w-[calc(100%-1.5rem)] rounded-full bg-cloud/95 px-2.5 py-1 text-2xs font-medium text-ink-soft shadow-[var(--shadow-ink-sm)]">
+          {status}
+        </StatusText>
+      </div>
+      <div className="relative flex flex-1 flex-col px-5 pt-2.5 pb-4">
+        <div className="flex items-end gap-3">
+          <BakuFace look={baku.look} mood={mood} size={62} className="-mt-9 -ml-1 drop-shadow-[0_3px_0_rgb(13_31_71/0.14)]" />
+          <h2 className="min-w-0 flex-1 truncate pb-1 font-display text-lg font-medium">{baku.name}</h2>
+          <button
+            type="button"
+            onClick={(e) => openMenuFrom(e.currentTarget, baku.name, menu(baku, state))}
+            aria-label={t.baku.actionsFor(baku.name)}
+            className="relative z-20 mb-1 grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute opacity-0 group-hover:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100 data-[menu-open]:bg-cloud-line data-[menu-open]:opacity-100"
+          >
+            <IconMore width={16} height={16} />
+          </button>
+        </div>
+        <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
+          {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky align-[0.08em]" />}
+          {said || baku.job || t.baku.noJob}
+        </p>
+        <p className="mt-auto flex items-center gap-1.5 pt-3 text-xs text-ink-mute">
+          {state?.nextRunAt ? (
+            <span className="flex shrink-0 items-center gap-1.5" title={t.baku.nextRun}>
+              <IconClock width={14} height={14} />
+              {moment(state.nextRunAt, locale)}
+            </span>
+          ) : null}
+          <span className="ml-auto truncate">{agent?.provider}</span>
+        </p>
+      </div>
+    </article>
+  );
+}
+
+/** Nothing here yet: who the Bakus are, and what they are good at. */
+function FirstBaku() {
+  const t = useT();
+  return (
+    <div className="flex flex-col items-center pt-4 text-center text-white">
+      <div className="flex items-end" aria-hidden>
+        <BakuFace look={{ coat: "rose", mark: "star" }} size={92} className="yume-float -mr-4 [animation-delay:-2.4s]" />
+        <BakuFace look={{ coat: "indigo", mark: "moon" }} mood="busy" size={136} className="yume-float z-10" />
+        <BakuFace look={{ coat: "moss", mark: "leaf" }} mood="watching" size={92} className="yume-float -ml-4 [animation-delay:-4.6s]" />
+      </div>
+      <h2 className="mt-5 font-display text-2xl font-normal">{t.baku.first.title}</h2>
+      <p className="mt-2 max-w-[52ch] text-sm leading-relaxed text-balance text-white/90">{t.baku.first.text}</p>
+      <button
+        type="button"
+        onClick={() => makeBaku()}
+        className="yume-press mt-5 flex items-center gap-2 rounded-control bg-cloud py-3 pr-5 pl-4 font-medium text-ink shadow-[var(--shadow-ink)] hover:-translate-y-px"
+      >
+        <IconPlus className="text-sky-ink" />
+        {t.baku.first.create}
+      </button>
+      <ul className="mt-9 grid w-full max-w-[860px] grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
+        {TEMPLATES.map(({ id, look }) => (
+          <li key={id}>
+            <button
+              type="button"
+              onClick={() => makeBaku(id)}
+              className="yume-press flex size-full items-start gap-3 rounded-bubble bg-cloud/95 p-3.5 text-left text-ink shadow-[var(--shadow-ink-sm)] hover:-translate-y-px hover:bg-cloud"
+            >
+              <BakuFace look={look} size={38} />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{t.baku.templates[id].name}</span>
+                <span className="block text-xs text-ink-mute">{t.baku.templates[id].hint}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** A Baku needs a browser of the Chrome family; Yume uses the one installed and never ships its own. */
+export function NoBrowser() {
+  const t = useT();
+  return <Reload action={t.noAgent.checkAgain}>{t.baku.noBrowser}</Reload>;
+}
+
+/** Something is missing: says what, and reads the list again. */
+function Reload({ action, children }: { action: string; children: ReactNode }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div role="alert" className="mb-5 flex items-center gap-3 rounded-bubble bg-cloud px-4 py-3 text-sm text-ink shadow-[var(--shadow-ink-sm)]">
+      <IconAlert className="shrink-0 text-ember-ink" />
+      <p className="min-w-0 flex-1 text-ink-soft">{children}</p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          attempt(loadBakus().finally(() => setBusy(false)));
+        }}
+        className="yume-press shrink-0 rounded-chip px-2.5 py-1.5 font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-60"
+      >
+        {action}
+      </button>
+    </div>
+  );
+}

@@ -164,7 +164,7 @@ describe("signedFile", () => {
 });
 
 describe("command line", () => {
-  const script = new URL("./fix-latest-json.mjs", import.meta.url).pathname;
+  const script = join(import.meta.dirname, "fix-latest-json.mjs");
   const dir = mkdtempSync(join(tmpdir(), "latest-json-"));
   const latestPath = join(dir, "latest.json");
   const assetsPath = join(dir, "assets.json");

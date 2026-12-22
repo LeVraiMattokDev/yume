@@ -116,7 +116,7 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
         title={listening ? `${label} (Esc: ${t.common.cancel})` : `${label}. ${t.dictation.hint}`}
         className={cx(
           "yume-press relative grid size-8 shrink-0 place-items-center rounded-chip transition-colors disabled:opacity-60",
-          listening ? "bg-ember/12 text-ember" : "text-ink-mute hover:bg-cloud-line hover:text-ink",
+          listening ? "bg-ember/12 text-ember-ink" : "text-ink-mute hover:bg-cloud-line hover:text-ink",
         )}
       >
         <span
@@ -190,7 +190,7 @@ export function DictationSetting() {
     <div className="flex min-h-12 items-center gap-4 py-2.5">
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-ink">{t.dictation.label}</div>
-        <div className={cx("text-xs", error ? "text-ember" : "text-ink-mute")}>
+        <div className={cx("text-xs", error ? "text-ember-ink" : "text-ink-mute")}>
           {error ?? (progress !== null ? t.dictation.downloading(Math.round(progress * 100)) : t.dictation.settingHint)}
         </div>
       </div>

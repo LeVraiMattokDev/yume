@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@yume/protocol";
-import { insertMention, matchCommands, matchEntries, mentionQuery, slashQuery, splitMention } from "./composer-input.ts";
+import { insertMention, insertPrompt, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention } from "./composer-input.ts";
 import { promptsOf, stepHistory } from "./prompt-history.ts";
 
 describe("slash commands", () => {
@@ -20,12 +20,45 @@ describe("slash commands", () => {
   it("matches names starting with the query first", () => {
     const list = [
       { id: "a", name: "clear-draft", hint: "" },
-      { id: "b", name: "mode", hint: "" },
-      { id: "c", name: "model", hint: "" },
+      { id: "b", name: "model", hint: "" },
+      { id: "c", name: "mode", hint: "" },
     ];
     expect(matchCommands(list, "mod").map((c) => c.id)).toEqual(["b", "c"]);
+    expect(matchCommands(list, "mode").map((c) => c.id)).toEqual(["c", "b"]);
     expect(matchCommands(list, "draft").map((c) => c.id)).toEqual(["a"]);
     expect(matchCommands(list, "").length).toBe(3);
+  });
+});
+
+describe("saved prompts", () => {
+  const list = [{ name: "Résumé du jour" }, { name: "Code review" }, { name: "Revue de code" }, { name: "100% testé" }];
+  const names = (query: string) => matchPrompts(list, query).map((p) => p.name);
+
+  it("reads a name of several words, on the first line only", () => {
+    expect(promptQuery("/revue de", 9)).toBe("revue de");
+    expect(promptQuery("/", 1)).toBe("");
+    expect(promptQuery("/revue\nde", 9)).toBeNull();
+    expect(promptQuery("fix /revue", 10)).toBeNull();
+    expect(promptQuery("/revue", 0)).toBeNull();
+  });
+
+  it("matches without case or accents, names starting with the query first", () => {
+    expect(names("re")).toEqual(["Résumé du jour", "Revue de code", "Code review"]);
+    expect(names("CODE")).toEqual(["Code review", "Revue de code"]);
+    expect(names("%")).toEqual(["100% testé"]);
+    expect(names("")).toHaveLength(4);
+  });
+
+  it("lets a message to the agent through once a space no longer fits a name", () => {
+    expect(names("revue d")).toEqual(["Revue de code"]);
+    expect(names("review this")).toEqual([]);
+    expect(names(" ")).toEqual([]);
+  });
+
+  it("replaces the query and keeps what follows", () => {
+    expect(insertPrompt("/rev", 4, "Relis la branche.")).toEqual({ text: "Relis la branche.", caret: 17 });
+    expect(insertPrompt("/corrige le login", 1, "Relis.")).toEqual({ text: "Relis. corrige le login", caret: 6 });
+    expect(insertPrompt("/rev\nsuite", 4, "Relis.")).toEqual({ text: "Relis.\nsuite", caret: 6 });
   });
 });
 

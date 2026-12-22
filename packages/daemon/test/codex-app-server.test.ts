@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { CODEX_POLICY, codexMcpConfig, CodexItemMapper, plainCommand, runCodexAppServerTurn } from "../src/providers/codex-app-server.ts";
+import { editsStayIn, isAgentFile } from "../src/providers/edits.ts";
 import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
 
 const FAKE = fileURLToPath(new URL("./fixtures/fake-codex-app-server.mjs", import.meta.url));
@@ -36,9 +37,15 @@ describe("Codex app-server: mapping notifications", () => {
 
   it("policies, MCP servers and commands", () => {
     expect(CODEX_POLICY["approval-required"]).toEqual({ approvalPolicy: "untrusted", sandbox: "read-only" });
+    expect(CODEX_POLICY["auto-accept-edits"]).toEqual({ approvalPolicy: "untrusted", sandbox: "workspace-write" });
     expect(CODEX_POLICY["full-access"]).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
     expect(plainCommand("/bin/bash -lc 'ls -1'")).toBe("ls -1");
     expect(plainCommand("git status")).toBe("git status");
+    const powershell = '"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe"';
+    expect(plainCommand(`${powershell} -NoProfile -Command "Get-Content \\"a b.md\\""`)).toBe('Get-Content "a b.md"');
+    expect(plainCommand(`${powershell} -Command 'rg -n todo src'`)).toBe("rg -n todo src");
+    expect(plainCommand("pwsh -c ls")).toBe("ls");
+    expect(plainCommand("powershell.exe -File build.ps1")).toBe("powershell.exe -File build.ps1");
     expect(
       codexMcpConfig({
         mcpServers: [{ id: "1", name: "Personal notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"] } }],
@@ -46,7 +53,7 @@ describe("Codex app-server: mapping notifications", () => {
       }),
     ).toEqual({
       "mcp_servers.personal_notes": { command: "node", args: ["s.js"] },
-      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" } },
+      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700 },
     });
   });
 });
@@ -100,6 +107,34 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(events.find((e) => e.type === "tool.end" && e.toolId === "codex-plan")).toMatchObject({ output: "› List\n· Write" });
     expect(events.find((e) => e.type === "tool.end" && e.toolId === "mcp-1")).toMatchObject({ output: "demo" });
     expect(events.find((e) => e.type === "tool.start" && e.toolId === "exec-1")).toMatchObject({ category: "search" });
+  });
+
+  it("auto-edit asks for the command, not for an edit in the folder", async () => {
+    const allowed = await turn({ mode: "auto-accept-edits", decision: "allow" });
+    expect(allowed.approvals.map((a) => a.title)).toEqual(["Run · ls -1"]);
+    expect(allowed.text).toContain("policy=untrusted sandbox=workspace-write");
+    expect(allowed.text).toContain("cmd=accept file=accept");
+
+    const denied = await turn({ mode: "auto-accept-edits", decision: "deny" });
+    expect(denied.text).toContain("cmd=decline file=accept");
+  });
+
+  it("auto-edit still asks for a patch that leaves the folder or the sandbox", async () => {
+    const outside = await turn({ mode: "auto-accept-edits", decision: "deny", prompt: "Write outside" });
+    expect(outside.approvals.map((a) => a.toolName)).toEqual(["shell", "file_change"]);
+    expect(outside.text).toContain("file=decline");
+    const retry = await turn({ mode: "auto-accept-edits", decision: "deny", prompt: "Retry unsandboxed" });
+    expect(retry.approvals[1]?.title).toBe("Edit · notes.md (retry without sandbox)");
+
+    expect(editsStayIn(dir, ["src/a.ts", join(dir, "b.ts"), "..notes.md"])).toBe(true);
+    expect(editsStayIn(dir, ["src/a.ts", "../b.ts"])).toBe(false);
+    expect(editsStayIn(dir, [`${dir}-copy/a.ts`])).toBe(false);
+    expect(editsStayIn(dir, [])).toBe(false);
+  });
+
+  it("knows the files an agent takes its orders from, whatever Windows calls them", () => {
+    for (const path of ["AGENTS.md", "sub/agents.override.md", "CLAUDE.md", ".codex/config.toml", "AGENTS.md::$DATA", "AGENTS.md."]) expect(isAgentFile(dir, path), path).toBe(true);
+    for (const path of ["notes.md", "agents.txt", "sub/my agents.md"]) expect(isAgentFile(dir, path), path).toBe(false);
   });
 
   it("denial, full access, thread resume and lost thread", async () => {

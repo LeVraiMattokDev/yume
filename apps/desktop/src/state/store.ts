@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
-import { browserStorage, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
+import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
+import type { Contender } from "../lib/compare.ts";
 import { prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
   findModel,
+  titleFrom,
   type CompactOutcome,
+  type Comparison,
   type DaemonEvent,
   type DaemonInfo,
   type ExecutionMode,
@@ -15,7 +18,9 @@ import {
   type McpToolInfo,
   type McpTransportConfig,
   type Message,
+  type MessageHit,
   type ModelOption,
+  type PendingApproval,
   type Project,
   type ProviderInfo,
   type ProviderUsage,
@@ -28,6 +33,7 @@ import {
   type TurnUsage,
   type UsagePeriod,
   type UsageReport,
+  type WorktreeLeft,
 } from "@yume/protocol";
 import { resolveConnection, saveConnection } from "../lib/connection.ts";
 import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
@@ -83,12 +89,23 @@ export interface AppState {
   messages: Record<string, Message[]>;
   /** Queued messages per thread (sent while a turn was running). */
   queues: Record<string, QueuedMessage[] | undefined>;
+  /** Requests waiting for an answer in every thread, oldest first. */
+  approvals: PendingApproval[];
+  /** Requests put aside for later (their ids): they still wait, without their card. */
+  laterApprovals: string[];
   lastUsage: Record<string, TurnUsage | undefined>;
   turnErrors: Record<string, string | undefined>;
   /** Why a thread's messages could not be loaded (shown with Retry in the thread view). */
   loadErrors: Record<string, string | undefined>;
   activeProjectId: string | null;
   activeThreadId: string | null;
+  comparisons: Comparison[];
+  /** Comparison on screen, while no thread is open. */
+  activeComparisonId: string | null;
+  /** Agents that get the next message side by side; null: it starts a single thread. */
+  lineup: Contender[] | null;
+  /** Worktrees the last archived contenders keep, and why. */
+  worktreesLeft: WorktreeLeft[];
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
@@ -128,9 +145,21 @@ export interface AppState {
   whatsNew: Release[];
   /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). */
   drafts: Record<string, ComposerDraft | undefined>;
+  /** Drafts on their way to the agent, with what their send is doing now (same keys). */
+  sending: Record<string, SendPhase | undefined>;
+  /** Why the last send of a draft failed, until the next one (same keys). */
+  sendErrors: Record<string, string | undefined>;
+  /** What just failed, for actions with no place of their own to say it; a new object each time. */
+  notice: { text: string } | null;
   /** Whether each project folder is a git repository (worktrees need one); unknown until checked. */
   projectGit: Record<string, boolean | undefined>;
+  /** Message to bring into view (picked in the search), until its thread has shown it. */
+  jump: MessageJump | null;
+  /** The Bakus are on screen; one of them has the screen to itself when its thread is the active one. */
+  den: boolean;
 }
+
+export type MessageJump = Pick<MessageHit, "threadId" | "messageId" | "match">;
 
 export type Tool = "files" | "browser" | "git";
 export const TOOLS: Tool[] = ["files", "browser", "git"];
@@ -146,11 +175,17 @@ const initial: AppState = {
   threads: [],
   messages: {},
   queues: {},
+  approvals: [],
+  laterApprovals: [],
   lastUsage: {},
   turnErrors: {},
   loadErrors: {},
   activeProjectId: null,
   activeThreadId: null,
+  comparisons: [],
+  activeComparisonId: null,
+  lineup: null,
+  worktreesLeft: [],
   // Ask until the settings load: a new install starts there (the daemon keeps a saved choice).
   draft: { providerId: "claude-code", model: "opus", mode: "approval-required", effort: null, workspace: "root" },
   daemon: null,
@@ -176,7 +211,12 @@ const initial: AppState = {
   screenSection: null,
   whatsNew: [],
   drafts: {},
+  sending: {},
+  sendErrors: {},
+  notice: null,
   projectGit: {},
+  jump: null,
+  den: false,
 };
 
 function readTheme(): Theme {
@@ -184,7 +224,7 @@ function readTheme(): Theme {
   return isTheme(stored) ? stored : "day";
 }
 
-function readJson<T>(key: string, fallback: T): T {
+export function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
@@ -216,7 +256,7 @@ function readTool(): Tool {
   return readJson<{ git?: unknown }>("yume.panels", {}).git ? "git" : "files";
 }
 
-function writeJson(key: string, value: unknown) {
+export function writeJson(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -229,7 +269,7 @@ const listeners = new Set<() => void>();
 let client: DaemonClient | null = null;
 const subscribed = new Set<string>();
 
-function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
+export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
   for (const l of listeners) l();
 }
@@ -333,8 +373,12 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
     if (client === next) onEvent(e);
   });
   // Added while the hello frame is handled: it runs right after, then on every reconnection.
+  let first = switching || state.boot !== "ready";
   next.onOpen(() => {
-    if (client === next) void loadAll();
+    if (client !== next) return;
+    // Lost on the way: the next connection loads again.
+    loadAll(first).catch(() => {});
+    first = false;
   });
   const connection = next.status;
   set({
@@ -345,11 +389,17 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           threads: [],
           messages: {},
           queues: {},
+          approvals: [],
           lastUsage: {},
           turnErrors: {},
           loadErrors: {},
           activeProjectId: null,
           activeThreadId: null,
+          den: false,
+          comparisons: [],
+          activeComparisonId: null,
+          lineup: null,
+          worktreesLeft: [],
           git: {},
           diffPath: {},
           mcpServers: [],
@@ -380,45 +430,78 @@ export function openConnect(open = true) {
   set({ connectOpen: open });
 }
 
-export function forgetConnection() {
-  saveConnection(null);
-  const old = client;
-  client = null;
-  old?.close();
-  set({ ...initial, boot: "no-daemon" });
-}
-
 /** The user picked an agent or a mode for the next thread: settings no longer override it. */
 let draftTouched = false;
 
-async function loadAll() {
+/** Settles once the agents are detected, and the draft has the right one. */
+let agentsKnown: Promise<void> = Promise.resolve();
+
+/** Before 0.5 a daemon cannot compare agents, nor tell which requests wait. */
+export const isOldDaemon = (s: AppState) => s.daemon !== null && compareVersions(s.daemon.version, "0.5.0") < 0;
+
+const APPROVALS_MS = 3000;
+let approvalsTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Asks an old daemon for the requests that wait, as long as an agent may have one. */
+async function readApprovals(c: DaemonClient) {
+  if (client !== c || (!state.approvals.length && !state.threads.some((t) => t.status === "running"))) return;
+  const now = await c.call("approvals.list", {}).catch(() => null);
+  if (!now || client !== c) return;
+  const before = state.approvals;
+  const idsOf = (list: PendingApproval[], threadId: string) => list.flatMap((a) => (a.threadId === threadId ? [a.requestId] : [])).join();
+  for (const threadId of new Set([...before, ...now].map((a) => a.threadId))) {
+    if (idsOf(before, threadId) !== idsOf(now, threadId)) onEvent({ type: "thread.approvals", threadId, approvals: now.filter((a) => a.threadId === threadId) });
+  }
+}
+
+/**
+ * Reads everything on each connection. The first one opens the latest thread; the next ones leave
+ * the view where it is. Each answer goes in as it comes: the threads do not wait for the agents to
+ * be detected, and an event is never overwritten by an older list.
+ */
+async function loadAll(first: boolean) {
   const c = rpc();
-  const [providers, projects, threads, mcpServers, settings] = await Promise.all([
-    c.call("providers.list", {}),
-    c.call("projects.list", {}),
-    c.call("threads.list", { includeArchived: true }),
-    c.call("mcp.list", {}),
-    // An older daemon has no settings: the app still loads, with the default ones.
-    c.call("settings.get", {}).catch(() => null),
-  ]);
-  const s = state;
-  const usable = (id: string) => providers.some((p) => p.id === id && p.availability.state === "ready" && p.enabled !== false);
-  const draft =
-    draftTouched && usable(s.draft.providerId)
-      ? s.draft
-      : {
-          ...s.draft,
-          ...pickDefault(providers, settings),
-          mode: draftTouched ? s.draft.mode : settings?.defaultMode ?? s.draft.mode,
-          effort: draftTouched ? s.draft.effort : settings?.defaultEffort ?? null,
-        };
-  const known = (id: string | null) => id === NO_PROJECT || projects.some((p) => p.id === id);
-  const activeProjectId = s.activeProjectId && known(s.activeProjectId) ? s.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
-  set({ providers, projects, threads, mcpServers, settings, draft, activeProjectId });
-  announceReleases(projects.length > 0 || threads.length > 0);
+  // Apart from the rest, to be in place before the first change the daemon announces.
+  void c.call("approvals.list", {}).then((approvals) => client === c && set({ approvals }), () => {});
+  clearInterval(approvalsTimer);
+  if (isOldDaemon(state)) approvalsTimer = setInterval(() => void readApprovals(c), APPROVALS_MS);
   subscribed.clear();
-  const active = state.activeThreadId ?? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt)?.id ?? null;
-  if (active) await selectThread(active);
+  const work = Promise.all([
+    c.call("projects.list", {}).then((projects) => set({ projects })),
+    c.call("threads.list", { includeArchived: true }).then((threads) => set({ threads })),
+    // An older daemon has no comparisons.
+    c.call("compare.list", {}).then((comparisons) => set({ comparisons }), () => {}),
+  ]).then(() => openAfterLoad(first));
+  const agents = Promise.all([
+    c.call("providers.list", {}).then((providers) => set({ providers })),
+    // An older daemon has no settings: the app still loads, with the default ones.
+    c.call("settings.get", {}).then((settings) => set({ settings }), () => {}),
+  ]).then(() => set((s) => ({ draft: loadedDraft(s) })));
+  agentsKnown = agents.catch(() => {});
+  await Promise.all([work, agents, c.call("mcp.list", {}).then((mcpServers) => set({ mcpServers }))]);
+}
+
+function openAfterLoad(first: boolean): Promise<void> | undefined {
+  const { projects, threads, comparisons } = state;
+  announceReleases(projects.length > 0 || threads.length > 0);
+  const known = (id: string) => id === NO_PROJECT || projects.some((p) => p.id === id);
+  const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
+  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => t.projectId === activeProjectId && !t.archivedAt && !t.bakuId) : undefined);
+  // The latest thread is one of several contenders: back to the comparison they belong to.
+  const comparison = comparisons.find((c) => c.id === state.activeComparisonId || (!state.activeThreadId && open && c.threadIds.includes(open.id)));
+  set({ activeProjectId, activeThreadId: comparison ? null : (open?.id ?? null), activeComparisonId: comparison?.id ?? null });
+  return comparison ? selectComparison(comparison.id) : open && selectThread(open.id);
+}
+
+/** What the user picked for the next thread, else the defaults of the settings. */
+function loadedDraft({ draft, providers, settings }: AppState): Draft {
+  if (draftTouched && providers.some((p) => p.id === draft.providerId && p.availability.state === "ready" && p.enabled !== false)) return draft;
+  return {
+    ...draft,
+    ...pickDefault(providers, settings),
+    mode: draftTouched ? draft.mode : settings?.defaultMode ?? draft.mode,
+    effort: draftTouched ? draft.effort : settings?.defaultEffort ?? null,
+  };
 }
 
 /** Agent of a new thread: the default one of the settings, else the first ready and enabled agent. */
@@ -442,7 +525,9 @@ function onEvent(e: DaemonEvent) {
   for (const fn of eventListeners) fn(e);
   // A turn ended or an approval waits while Yume is in the background: a desktop notification.
   const attention = attentionFor(e, state.threads);
-  if (attention) notifyAttention(attention, getT().notify[attention.kind], (id) => void selectThread(id));
+  if (attention) {
+    notifyAttention(attention, getT().notify[attention.kind], showThread);
+  }
   switch (e.type) {
     case "project.updated":
       set((s) => ({ projects: upsert(s.projects, e.project).sort((a, b) => b.updatedAt - a.updatedAt) }));
@@ -459,8 +544,25 @@ function onEvent(e: DaemonEvent) {
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
       }));
       return;
+    case "compare.updated":
+      set((s) => ({ comparisons: upsert(s.comparisons, e.comparison) }));
+      return;
+    case "compare.deleted": {
+      const open = state.activeComparisonId === e.comparisonId;
+      set((s) => ({ comparisons: s.comparisons.filter((c) => c.id !== e.comparisonId), ...(open ? { activeComparisonId: null } : {}) }));
+      if (open && state.threads.some((t) => t.id === e.leftThreadId)) void selectThread(e.leftThreadId);
+      return;
+    }
     case "thread.queue":
       set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue.length ? e.queue : undefined } }));
+      return;
+    case "thread.approvals":
+      set((s) => ({
+        approvals: s.approvals
+          .filter((a) => a.threadId !== e.threadId)
+          .concat(e.approvals)
+          .sort((a, b) => a.createdAt - b.createdAt),
+      }));
       return;
     case "turn.started":
       set((s) => ({ turnErrors: { ...s.turnErrors, [e.threadId]: undefined } }));
@@ -519,11 +621,54 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 /* Actions                                                             */
 /* ------------------------------------------------------------------ */
 
+/** Runs an action nobody waits for (menu entries, pickers, Stop): its failure shows as a notice. */
+export function attempt(work: Promise<unknown>) {
+  work.catch((err: unknown) => showNotice(err instanceof Error ? err.message : String(err)));
+}
+
+export function showNotice(text: string) {
+  set({ notice: { text } });
+}
+
+export function dismissNotice() {
+  set({ notice: null });
+}
+
+/** Shows the Bakus. */
+export function openDen() {
+  set({ den: true, activeThreadId: null, activeComparisonId: null });
+}
+
+const ofBaku = (threadId: string) => Boolean(state.threads.find((t) => t.id === threadId)?.bakuId);
+
 export async function selectThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
-  set({ activeThreadId: threadId, ...(thread ? { activeProjectId: thread.projectId } : {}) });
+  // The conversation of a Baku has no place in the sidebar, nor a project of its own.
+  const listed = thread && !thread.bakuId;
+  set({ activeThreadId: threadId, activeComparisonId: null, den: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   // The open thread is always visible in the sidebar.
-  if (thread) toggleProject(expandKey(thread.projectId), true);
+  if (listed) toggleProject(expandKey(thread.projectId), true);
+  await loadThread(threadId);
+}
+
+/** Opens a thread in front of whatever covers it: the user comes from a notification. */
+export function showThread(threadId: string) {
+  set({ screen: null, screenSection: null, mcpOpen: false });
+  void selectThread(threadId);
+}
+
+/** Opens a comparison in place of a thread, and follows all its contenders. */
+export async function selectComparison(comparisonId: string) {
+  const comparison = state.comparisons.find((c) => c.id === comparisonId);
+  if (!comparison) return;
+  set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, activeProjectId: comparison.projectId });
+  toggleProject(expandKey(comparison.projectId), true);
+  await Promise.all(comparison.threadIds.map(loadThread));
+}
+
+/** Loads a thread's messages and follows its events from now on. */
+export async function loadThread(threadId: string) {
+  const thread = state.threads.find((t) => t.id === threadId);
   if (state.loadErrors[threadId]) set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
   try {
     const c = rpc();
@@ -537,16 +682,33 @@ export async function selectThread(threadId: string) {
       }
     }
     if (state.panels.tools) void refreshGit(threadId);
-    const [messages, queue] = await Promise.all([c.call("threads.messages", { threadId }), c.call("threads.queue", { threadId })]);
-    set((s) => ({ messages: { ...s.messages, [threadId]: messages }, queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }));
+    // Each answer goes in as it comes: the events that follow it build on it.
+    await Promise.all([
+      c.call("threads.messages", { threadId }).then((messages) => set((s) => ({ messages: { ...s.messages, [threadId]: messages } }))),
+      c.call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }))),
+    ]);
+    if (thread?.status === "error" && !state.turnErrors[threadId]) {
+      const { error } = await c.call("threads.failure", { threadId }).catch(() => ({ error: null }));
+      if (error) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: error } }));
+    }
   } catch (err) {
     // Shown in the thread view with Retry, instead of an empty thread.
     set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
   }
 }
 
+/** Opens a thread at one of its messages. */
+export async function openMessage({ threadId, messageId, match }: MessageJump) {
+  await selectThread(threadId);
+  if (state.activeThreadId === threadId) set({ jump: { threadId, messageId, match } });
+}
+
+export function endJump() {
+  set({ jump: null });
+}
+
 export function startNewThread(projectId?: string) {
-  set((s) => ({ activeThreadId: null, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
 }
 
 /** True when the active target is "no project" (the scratch folder). */
@@ -556,7 +718,7 @@ export function isNoProject(s: AppState = state): boolean {
 
 /** New thread without a project. */
 export function startScratchThread() {
-  set((s) => ({ activeThreadId: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
 /** Target project of the next thread (the Welcome picker): stays on the new thread screen. */
@@ -565,7 +727,7 @@ export function selectProject(projectId: string) {
     startScratchThread();
     return;
   }
-  set({ activeProjectId: projectId, activeThreadId: null });
+  set({ activeProjectId: projectId, activeThreadId: null, activeComparisonId: null, den: false });
 }
 
 /** Sidebar key of a project: the scratch project is the "Chats" entry. */
@@ -590,7 +752,7 @@ export function togglePin(threadId: string, on?: boolean) {
 
 export async function createProject(name: string, path: string) {
   const project = await rpc().call("projects.create", { name, path });
-  set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null }));
+  set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null, activeComparisonId: null, den: false }));
   return project;
 }
 
@@ -613,6 +775,8 @@ function forgetProject(projectId: string) {
       projects,
       threads: s.threads.filter((t) => !gone.has(t.id)),
       activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
+      comparisons: s.comparisons.filter((c) => c.projectId !== projectId),
+      activeComparisonId: s.comparisons.some((c) => c.id === s.activeComparisonId && c.projectId === projectId) ? null : s.activeComparisonId,
       activeProjectId: s.activeProjectId === projectId ? (projects.find((p) => !p.scratch)?.id ?? NO_PROJECT) : s.activeProjectId,
     };
   });
@@ -626,7 +790,7 @@ export async function setSelection(sel: Selection) {
     return;
   }
   const thread = await rpc().call("threads.update", { threadId, providerId: sel.providerId, model: sel.model });
-  set((s) => ({ threads: upsert(s.threads, thread), draft: { ...s.draft, ...sel } }));
+  set((s) => ({ threads: upsert(s.threads, thread), ...(thread.bakuId ? {} : { draft: { ...s.draft, ...sel } }) }));
 }
 
 export async function setMode(mode: ExecutionMode) {
@@ -642,7 +806,7 @@ export async function setMode(mode: ExecutionMode) {
 
 export async function setEffort(effort: string | null) {
   const threadId = state.activeThreadId;
-  set((s) => ({ draft: { ...s.draft, effort } }));
+  if (!threadId || !ofBaku(threadId)) set((s) => ({ draft: { ...s.draft, effort } }));
   if (!threadId) {
     draftTouched = true;
     return;
@@ -663,48 +827,50 @@ export function setWorkspace(workspace: Draft["workspace"]) {
   set((s) => ({ draft: { ...s.draft, workspace } }));
 }
 
+/** Makes the thread of a first send, and shows it unless the user went elsewhere meanwhile. */
+async function createThread(text: string, onPhase: (phase: SendPhase) => void): Promise<string> {
+  const target = state.activeProjectId;
+  const scratch = isNoProject();
+  if (!scratch && !target) throw new Error(getT().project.pickFirst);
+  const workspace = scratch ? "root" : state.draft.workspace;
+  onPhase(workspace === "worktree" ? "worktree" : "starting");
+  await agentsKnown;
+  const { providerId, model, mode, effort } = state.draft;
+  const thread = await rpc().call(
+    "threads.create",
+    { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
+    120_000,
+  );
+  const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
+  set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
+  subscribed.add(thread.id);
+  rpc().call("threads.subscribe", { threadId: thread.id }).catch(() => subscribed.delete(thread.id));
+  return thread.id;
+}
+
 /**
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
  */
-export async function send(
-  text: string,
-  attachments: OutgoingAttachment[] = [],
-  delivery: "auto" | "steer" = "auto",
-  /** Progress of a first send: the thread (or its worktree) is being made, then the message goes. */
-  onPhase?: (phase: SendPhase) => void,
-) {
-  const c = rpc();
-  let threadId = state.activeThreadId;
-  if (!threadId) {
-    const scratch = isNoProject();
-    const projectId = scratch ? undefined : state.activeProjectId;
-    if (!scratch && !projectId) throw new Error(getT().project.pickFirst);
-    const { providerId, model, mode, effort } = state.draft;
-    const workspace = scratch ? "root" : state.draft.workspace;
-    onPhase?.(workspace === "worktree" ? "worktree" : "starting");
-    const thread = await c.call(
-      "threads.create",
-      { projectId: projectId ?? undefined, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? titleFrom(text) : undefined },
-      120_000,
-    );
-    set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, activeThreadId: thread.id }));
-    subscribed.add(thread.id);
-    await c.call("threads.subscribe", { threadId: thread.id });
-    threadId = thread.id;
-  }
-  onPhase?.("sending");
-  await c.call(
+export async function send(threadId: string, text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
+  await rpc().call(
     "threads.send",
     { threadId, text, delivery, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
 }
 
-export type SendPhase = "worktree" | "starting" | "sending";
+/** Sends a message of the user again, with its files. */
+export async function resend(message: Message) {
+  const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
+  await rpc().call("threads.send", { threadId: message.threadId, text, filesOf: message.id, delivery: "auto" }, 120_000);
+}
 
-/** Draft key of the composer on screen: the open thread's, else the next thread's. */
-export const draftKeyOf = (s: AppState) => s.activeThreadId ?? NEW_DRAFT;
+export type SendPhase = "worktree" | "starting" | "sending";
+export type DraftSender = (text: string, files: OutgoingAttachment[], delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
+
+/** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
+export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
 
 export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   set((s) => {
@@ -714,28 +880,52 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   });
 }
 
+/** Puts a message back in a draft, before what was written there meanwhile. */
+export function returnToDraft(key: string, text: string, files: OutgoingAttachment[]) {
+  const draft = state.drafts[key];
+  setComposerDraft(key, { text: [text, draft?.text.trim()].filter(Boolean).join("\n\n"), files: [...files, ...(draft?.files ?? [])] });
+}
+
+/** Clears a draft that is gone. The field was read-only meanwhile, but files may have come in: they stay. */
+function clearDraft(key: string, sent: OutgoingAttachment[]) {
+  setComposerDraft(key, { text: "", files: (state.drafts[key]?.files ?? []).filter((f) => !sent.includes(f)) });
+}
+
 /**
  * Sends the draft under `key` and clears it only once the daemon took it. If the first send of a
  * new thread fails after the thread was made, the draft follows it there, so nothing is lost.
+ * `via`: who takes the message in place of the thread on screen.
  */
-export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", onPhase?: (phase: SendPhase) => void) {
+export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", via?: DraftSender) {
   const draft = state.drafts[key];
   const text = draft?.text.trim() ?? "";
   const files = draft?.files ?? [];
-  if (!text && !files.length) return;
+  if (state.sending[key] || (!text && !files.length)) return;
+  const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
+  set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
+  let threadId = via || key === NEW_DRAFT ? null : key;
   try {
-    await send(text, files, delivery, onPhase);
-  } catch (err) {
-    const made = key === NEW_DRAFT ? state.activeThreadId : null;
-    if (made) {
-      setComposerDraft(made, { text: draft?.text ?? "", files });
-      if (state.drafts[NEW_DRAFT] === draft) setComposerDraft(NEW_DRAFT, { text: "", files: [] });
+    if (via) {
+      setPhase("sending");
+      await via(text, files, delivery, setPhase);
+    } else {
+      threadId ??= await createThread(text, setPhase);
+      setPhase("sending");
+      await send(threadId, text, files, delivery);
     }
-    throw err;
+  } catch (err) {
+    const holder = threadId ?? key;
+    if (holder !== key) {
+      returnToDraft(holder, draft?.text ?? "", files);
+      clearDraft(key, files);
+    }
+    set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
+    return;
+  } finally {
+    setPhase();
   }
   files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-  // The field is read-only while sending: what it holds is what was sent.
-  setComposerDraft(key, { text: "", files: [] });
+  clearDraft(key, files);
 }
 
 /** Whether a project's folder is a git repository, asked once per project (older daemons: unknown). */
@@ -747,11 +937,6 @@ export async function checkProjectGit(projectId: string) {
   } catch {
     // unknown: the worktree choice stays open and the daemon explains if it fails
   }
-}
-
-function titleFrom(text: string) {
-  const line = text.trim().split("\n")[0] ?? "";
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line || undefined;
 }
 
 export async function removeQueued(threadId: string, queueId: string) {
@@ -776,6 +961,18 @@ export async function interrupt() {
 /** `remember`: "Allow for this thread", later requests of the same tool go through without a card. */
 export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny", remember = false) {
   await rpc().call("approvals.respond", { threadId, requestId, decision, ...(remember ? { remember } : {}) });
+  // An older daemon does not announce it.
+  set((s) => ({ approvals: s.approvals.filter((a) => a.requestId !== requestId) }));
+}
+
+/** Puts a request aside: its card leaves, the thread keeps waiting. */
+export function postponeApproval(requestId: string) {
+  set((s) => ({ laterApprovals: [...s.laterApprovals, requestId] }));
+}
+
+/** Brings back the requests put aside. */
+export function resumeApprovals() {
+  set({ laterApprovals: [] });
 }
 
 /** Turns of a thread whose files a rewind can restore. */
@@ -787,7 +984,8 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
   const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
   set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
-  setComposerDraft(threadId, { text: result.text });
+  const files = (result.attachments ?? []).map((a) => ({ ...a, previewUrl: a.mime.startsWith("image/") ? `data:${a.mime};base64,${a.dataBase64}` : undefined }));
+  returnToDraft(threadId, result.text, files);
   return result;
 }
 
@@ -802,7 +1000,7 @@ export async function settleThread(threadId: string, removeWorktree: boolean) {
 }
 
 export async function reopenThread(threadId: string) {
-  const thread = await rpc().call("threads.update", { threadId, archived: false });
+  const thread = await rpc().call("threads.update", { threadId, archived: false }, 150_000);
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
@@ -879,7 +1077,7 @@ export function openMcp(open = true) {
     return showWaitingReleases();
   }
   set({ mcpOpen: true, screen: null, screenSection: null });
-  void rpc().call("mcp.list", {}).then((mcpServers) => set({ mcpServers }));
+  attempt(call("mcp.list", {}).then((mcpServers) => set({ mcpServers })));
 }
 
 export async function addMcpServer(name: string, transport: McpTransportConfig) {
@@ -927,7 +1125,7 @@ export function openScreen(screen: Screen | null, section: string | null = null)
   set({ screen, screenSection: section });
   if (!screen) return showWaitingReleases();
   if (screen === "usage") {
-    void loadUsage();
+    attempt(loadUsage());
     void loadUsageReport();
   }
   // Settings that failed to load (older or unreachable daemon) are retried when the panel opens.

@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { aimsAt } from "./ModelPicker.tsx";
+import type { ProviderInfo } from "@yume/protocol";
+import { en } from "../i18n/en.ts";
+import { aimsAt, contenderName } from "./ModelPicker.tsx";
 
 const pane = { left: 200, top: 0, bottom: 300 };
+
+describe("contenderName", () => {
+  const agents = [
+    { id: "claude-code", label: "Claude Code", models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }] },
+    { id: "gemini", label: "Gemini CLI", models: [{ id: "", label: "Default model" }] },
+    { id: "cursor", label: "Cursor", models: [{ id: "", label: "Default model" }] },
+  ] as ProviderInfo[];
+
+  it("is the model, or the agent when nobody chose one", () => {
+    expect(contenderName(agents, { providerId: "claude-code", model: "claude-opus-5-5" }, en)).toBe("Opus 5.5");
+    expect(contenderName(agents, { providerId: "gemini", model: null }, en)).toBe("Gemini CLI");
+    expect(contenderName(agents, { providerId: "cursor", model: "" }, en)).toBe("Cursor");
+  });
+});
 
 describe("aimsAt", () => {
   it("is true when the pointer heads right, toward the models column", () => {

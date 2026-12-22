@@ -11,13 +11,14 @@ import { groupedShortcuts } from "../lib/shortcuts.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { Popover } from "./Popover.tsx";
+import { SavedPrompts } from "./SavedPrompts.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
 
@@ -30,6 +31,8 @@ const DEFAULT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export function SettingsScreen() {
   const t = useT();
   const section = useApp((s) => s.screenSection);
+  // A prompt being written: closing asks first.
+  const [dirty, setDirty] = useState(false);
 
   // Opened for a given section ("Manage agents" in the model picker): bring it into view.
   useEffect(() => {
@@ -45,11 +48,12 @@ export function SettingsScreen() {
   }, [section]);
 
   return (
-    <Modal title={t.settings.title} onClose={close}>
+    <Modal title={t.settings.title} onClose={close} dirty={dirty}>
       <div className="space-y-6">
         <General />
         <Agents />
         <NoProject />
+        <SavedPrompts onDirty={setDirty} />
         <Shortcuts />
         <Connection />
         <Beta />
@@ -77,7 +81,7 @@ function useSave() {
 function ErrorLine({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <p role="alert" className="py-2 text-xs text-ember [overflow-wrap:anywhere]">
+    <p role="alert" className="py-2 text-xs text-ember-ink [overflow-wrap:anywhere]">
       {error}
     </p>
   );
@@ -153,7 +157,7 @@ function CopyCommand({ command, label }: { command: string; label: string }) {
       className="yume-press flex h-7 max-w-56 items-center gap-1.5 rounded-chip bg-cloud-line/70 px-2 font-mono text-2xs text-ink-soft hover:bg-cloud-line hover:text-ink"
     >
       <span className="min-w-0 truncate">{command}</span>
-      {copied ? <IconCheck width={14} height={14} className="shrink-0 text-leaf" /> : <IconCopy width={14} height={14} className="shrink-0" />}
+      {copied ? <IconCheck width={14} height={14} className="shrink-0 text-leaf-ink" /> : <IconCopy width={14} height={14} className="shrink-0" />}
     </button>
   );
 }
@@ -382,9 +386,25 @@ function Connection() {
 
 function Beta() {
   const t = useT();
+  const { error, save } = useSave();
+  // Undefined on a service older than the Bakus.
+  const bakus = useApp((s) => s.settings?.bakus);
   return (
     <Section title={t.settings.beta} id="beta">
-      <p className="py-3.5 text-sm text-ink-mute">{t.settings.betaEmpty}</p>
+      <Row label={t.baku.title} hint={t.baku.settingHint}>
+        {bakus && (
+          <SoftButton
+            onClick={() => {
+              close();
+              openDen();
+            }}
+          >
+            {t.settings.open}
+          </SoftButton>
+        )}
+        <Toggle label={t.baku.title} checked={Boolean(bakus)} disabled={bakus === undefined} onChange={(on) => save({ bakus: on })} />
+      </Row>
+      <ErrorLine error={error} />
     </Section>
   );
 }

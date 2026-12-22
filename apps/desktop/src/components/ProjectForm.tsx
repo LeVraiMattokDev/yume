@@ -55,7 +55,7 @@ export function ProjectForm({
     setBusy(true);
     setError(null);
     try {
-      const finalName = name.trim() || path.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() || t.project.defaultName;
+      const finalName = name.trim() || path.trim().replace(/[\\/"]+$/, "").split(/[\\/]/).pop() || t.project.defaultName;
       await createProject(finalName, path.trim());
       onDone?.();
     } catch (err) {
@@ -99,9 +99,9 @@ export function ProjectForm({
           </button>
         )}
       </div>
-      <input className={field} placeholder={t.project.nameOptional} value={name} onChange={(e) => setName(e.target.value)} aria-label={t.project.projectName} />
+      <input className={field} placeholder={t.project.nameOptional} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} aria-label={t.project.projectName} />
       {error && (
-        <p role="alert" className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember")}>
+        <p role="alert" className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember-ink")}>
           {error}
         </p>
       )}

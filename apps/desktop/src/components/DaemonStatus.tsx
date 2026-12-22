@@ -33,14 +33,14 @@ export function DaemonStatus() {
 
   return (
     <>
-      <Tooltip label={stateLabel}>
+      <Tooltip label={place ? `${place} · ${stateLabel}` : stateLabel}>
         <button
           ref={anchor}
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-haspopup="dialog"
           aria-expanded={open}
-          className="yume-press flex h-8 max-w-[150px] min-w-0 shrink-0 items-center gap-2 rounded-full bg-cloud/95 pr-3 pl-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink"
+          className="yume-press flex h-8 max-w-[150px] min-w-0 items-center gap-1.5 rounded-full bg-cloud/95 px-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink"
         >
           <span className={cx("size-2 shrink-0 rounded-full", dot, connection.state === "connecting" && "animate-pulse")} />
           <span className="truncate">{place ?? stateLabel}</span>
@@ -81,7 +81,7 @@ function Line({ label, value, hint, mono }: { label: string; value: string; hint
       <dt className="w-16 shrink-0 text-ink-mute">{label}</dt>
       <dd className={cx("min-w-0 flex-1 truncate text-ink", mono && "font-mono text-2xs")} title={value}>
         {value}
-        {hint && <span className="ml-1.5 text-ember">{hint}</span>}
+        {hint && <span className="ml-1.5 text-ember-ink">{hint}</span>}
       </dd>
     </div>
   );

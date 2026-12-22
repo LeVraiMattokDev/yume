@@ -11,9 +11,16 @@ import { InstallCommand } from "./NoAgent.tsx";
 import { Popover, listEntry } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
+  if (!providers.length) return { provider: t.common.loading, model: "" };
   const p = providers.find((x) => x.id === sel.providerId);
   const m = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
   return { provider: p?.label ?? sel.providerId, model: m?.label ?? t.models.default };
+}
+
+/** What tells a contender from the others: its model, or its agent when it runs the default one of that agent. */
+export function contenderName(providers: ProviderInfo[], sel: Selection, t: Messages) {
+  const { provider, model } = modelLabel(providers, sel, t);
+  return sel.model ? compactModel(provider, model) : provider;
 }
 
 function statusText(p: ProviderInfo, t: Messages) {
@@ -61,7 +68,6 @@ export function ModelPicker({
   value,
   onChange,
   disabled,
-  defaultOpen = false,
   prefer = "up",
   compact = false,
   openRequest = 0,
@@ -70,7 +76,6 @@ export function ModelPicker({
   value: Selection;
   onChange: (sel: Selection) => void;
   disabled?: boolean;
-  defaultOpen?: boolean;
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
   /** During a turn (the choice is locked and the thread header names it): the model's name leaves room
@@ -82,7 +87,7 @@ export function ModelPicker({
   const t = useT();
   // Only the agents turned on in Settings (plus the current one, so it never disappears).
   const providers = all.filter((p) => p.enabled !== false || p.id === value.providerId);
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const models = useRef<HTMLDivElement>(null);

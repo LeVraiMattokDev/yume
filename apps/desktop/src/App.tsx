@@ -1,12 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
+import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
+import { CompareView } from "./components/CompareView.tsx";
 import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
+import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
+import { Notice } from "./components/Notice.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { UpdateOverlay } from "./components/Update.tsx";
 import { ToolsPanel } from "./components/ToolsPanel.tsx";
@@ -14,33 +18,62 @@ import { Welcome } from "./components/Welcome.tsx";
 import { modalOpen, PanelClosing } from "./components/Modal.tsx";
 import { ShortcutsOverlay } from "./components/ShortcutsOverlay.tsx";
 import { useT } from "./i18n/index.ts";
+import { inOrder } from "./lib/baku.ts";
+import { groupThreads } from "./lib/compare.ts";
 import { hasMod } from "./lib/kbd.ts";
 import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread, threadCycle } from "./lib/shortcuts.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
-import { boot, getState, interrupt, NO_PROJECT, openTool, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
+import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
+import { stopComparison } from "./state/compare.ts";
+import { attempt, boot, getState, interrupt, NO_PROJECT, openDen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
   settings: () => import("./components/SettingsScreen.tsx"),
   usage: () => import("./components/UsageScreen.tsx"),
   whatsNew: () => import("./components/WhatsNew.tsx"),
+  bakus: () => import("./components/baku/Bakus.tsx"),
 };
 const McpScreen = lazy(() => panels.mcp().then((m) => ({ default: m.McpScreen })));
 const SettingsScreen = lazy(() => panels.settings().then((m) => ({ default: m.SettingsScreen })));
 const UsageScreen = lazy(() => panels.usage().then((m) => ({ default: m.UsageScreen })));
 const WhatsNew = lazy(() => panels.whatsNew().then((m) => ({ default: m.WhatsNew })));
+const Bakus = lazy(() => panels.bakus().then((m) => ({ default: m.Bakus })));
+const BakuMaker = lazy(() => panels.bakus().then((m) => ({ default: m.BakuMaker })));
 
 /** Mod+Shift+letter opens a tool (or closes it when already in front). */
 const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git" };
 
-/** Thread opened by Mod+1..9 or Alt+Up/Down, among the current project's (sidebar order). */
+/** Whether the Bakus are on screen: all of them, or the room of one. */
+const amongBakus = () => {
+  const s = getState();
+  return s.den || Boolean(s.threads.find((t) => t.id === s.activeThreadId)?.bakuId);
+};
+
+/**
+ * Thread opened by Mod+1..9 or Alt+Up/Down: among the current project's (sidebar order, a comparison
+ * counting for one), or from one Baku to the next.
+ */
 function switchThread(move: { step: 1 | -1 } | { index: number }) {
   const s = getState();
+  if (amongBakus()) {
+    const next = pickThread(inOrder(getBakus().bakus ?? []).map((b) => ({ id: b.threadId })), s.activeThreadId, move);
+    if (next && next.id !== s.activeThreadId) void selectThread(next.id);
+    return;
+  }
   const project = s.activeProjectId === NO_PROJECT ? (s.projects.find((p) => p.scratch)?.id ?? null) : s.activeProjectId;
-  const next = pickThread(threadCycle(s.threads, s.activeThreadId, project), s.activeThreadId, move);
-  if (next && next.id !== s.activeThreadId) void selectThread(next.id);
+  const threads = threadCycle(
+    s.threads.filter((t) => !t.bakuId),
+    s.activeThreadId,
+    project,
+  );
+  const rows = groupThreads(threads, s.comparisons).flatMap((g) => (g.comparison ? [{ id: g.key, comparison: true }] : g.threads.map((t) => ({ id: t.id, comparison: false }))));
+  const here = s.activeComparisonId ?? s.comparisons.find((c) => c.threadIds.includes(s.activeThreadId ?? ""))?.id ?? s.activeThreadId;
+  const next = pickThread(rows, here, move);
+  if (!next || next.id === (s.activeComparisonId ?? s.activeThreadId)) return;
+  void (next.comparison ? selectComparison(next.id) : selectThread(next.id));
 }
 
 export function App() {
@@ -58,6 +91,10 @@ export function App() {
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
   const thread = threads.find((t) => t.id === activeThreadId);
+  const comparison = useApp((s) => s.comparisons.find((c) => c.id === s.activeComparisonId));
+  const den = useApp((s) => s.den);
+  const maker = useLingering(useBakus((d) => d.making));
+  useBakuSync();
 
   // The command palette (and anyone else) opens the shortcuts list with this event.
   useEffect(() => {
@@ -121,14 +158,18 @@ export function App() {
         switchThread({ step: e.key === "ArrowUp" ? -1 : 1 });
       } else if (e.ctrlKey && (e.key === "`" || e.code === "Backquote")) {
         e.preventDefault();
-        if (s.activeThreadId) togglePanel("terminal");
+        if (s.activeThreadId && !amongBakus()) togglePanel("terminal");
       } else if (mod && e.shiftKey && !e.altKey && TOOL_KEYS[key]) {
         e.preventDefault();
-        if (s.activeThreadId) openTool(TOOL_KEYS[key]!);
+        if (s.activeThreadId && !amongBakus()) openTool(TOOL_KEYS[key]!);
+      } else if (mod && e.shiftKey && !e.altKey && key === "d" && s.settings?.bakus) {
+        e.preventDefault();
+        openDen();
       } else if (e.key === "Escape" && !e.defaultPrevented && escapeStopsAgent(focused, document.body)) {
         // Only from the page or the message box: Escape in any other field is that field's.
         const t = s.threads.find((x) => x.id === s.activeThreadId);
-        if (t?.status === "running") void interrupt();
+        if (t?.status === "running") attempt(interrupt());
+        else if (s.activeComparisonId) attempt(stopComparison(s.activeComparisonId));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -140,7 +181,8 @@ export function App() {
     document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
   }, [sidebarWidth]);
 
-  const withTools = Boolean(thread && toolsOpen);
+  const withBakus = den || Boolean(thread?.bakuId);
+  const withTools = Boolean(thread && toolsOpen && !withBakus);
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -161,7 +203,21 @@ export function App() {
               <Sidebar />
               <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
             </div>
-            <main className="min-h-0 py-3 pr-3">{thread ? <ThreadView key={thread.id} thread={thread} /> : <Welcome />}</main>
+            <main className="min-h-0 py-3 pr-3">
+              <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
+                {withBakus ? (
+                  <Suspense fallback={null}>
+                    <Bakus thread={thread} />
+                  </Suspense>
+                ) : thread ? (
+                  <ThreadView key={thread.id} thread={thread} />
+                ) : comparison ? (
+                  <CompareView key={comparison.id} comparison={comparison} />
+                ) : (
+                  <Welcome />
+                )}
+              </ErrorBoundary>
+            </main>
             {withTools && thread && <ToolsPanel thread={thread} />}
           </div>
         )}
@@ -173,10 +229,19 @@ export function App() {
           </Suspense>
         </PanelClosing.Provider>
       )}
+      {maker.value && bootState === "ready" && (
+        <PanelClosing.Provider value={maker.closing}>
+          <Suspense fallback={null}>
+            <BakuMaker from={maker.value} />
+          </Suspense>
+        </PanelClosing.Provider>
+      )}
       {connectOpen && bootState === "ready" && <ConnectDialog />}
       {shortcutsOpen && <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
       <ContextMenuHost />
       <AppShotHost />
+      {bootState === "ready" && <ApprovalCards place="window" />}
+      <Notice />
       <UpdateOverlay />
       {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}
       {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (

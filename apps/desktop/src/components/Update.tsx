@@ -24,7 +24,7 @@ export function UpdateCard() {
       title={failed ? update.error : undefined}
     >
       <div className="flex items-center gap-2">
-        <span className={failed ? "shrink-0 text-ember" : "shrink-0 text-sky-ink"}>
+        <span className={failed ? "shrink-0 text-ember-ink" : "shrink-0 text-sky-ink"}>
           {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
         </span>
         <p className="min-w-0 flex-1 truncate text-xs font-semibold">{failed ? t.update.failed : t.update.ready}</p>

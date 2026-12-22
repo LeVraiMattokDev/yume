@@ -8,6 +8,19 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addressAllowed, frameRefusal, MAX_REDIRECTS, probePage } from "../src/browser.ts";
 import { HANDLE_DIRS, isBinary, listFolder, locate, MAX_TEXT_BYTES, readPreview } from "../src/files.ts";
 
+/** Windows keeps links to files for administrators and developer mode; junctions to folders are free. */
+const canLinkFiles = (() => {
+  const dir = mkdtempSync(join(tmpdir(), "yume-link-"));
+  try {
+    symlinkSync(join(dir, "target"), join(dir, "link"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
 describe("files of a thread's folder", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-files-"));
   const root = join(dir, "project");
@@ -26,9 +39,9 @@ describe("files of a thread's folder", () => {
     writeFileSync(join(root, "app.bin"), Buffer.from([1, 2, 0, 4, 5]));
     writeFileSync(join(root, "big.log"), `${"é".repeat(MAX_TEXT_BYTES / 2)}tail`);
     writeFileSync(secret, "top secret\n");
-    symlinkSync(secret, join(root, "escape.txt"));
-    symlinkSync(dir, join(root, "parent"));
-    symlinkSync(join(root, "src"), join(root, "src-link"));
+    if (canLinkFiles) symlinkSync(secret, join(root, "escape.txt"));
+    symlinkSync(dir, join(root, "parent"), "junction");
+    symlinkSync(join(root, "src"), join(root, "src-link"), "junction");
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -42,7 +55,7 @@ describe("files of a thread's folder", () => {
       "file:..data.txt",
       "file:app.bin",
       "file:big.log",
-      "outside:escape.txt",
+      ...(canLinkFiles ? ["outside:escape.txt"] : []),
       "file:file2.ts",
       "file:file10.ts",
       "file:logo.png",
@@ -59,7 +72,7 @@ describe("files of a thread's folder", () => {
       await expect(readPreview(root, path), path).rejects.toMatchObject({ code: "bad_request" });
     }
     // Links that lead outside: refused once resolved.
-    await expect(readPreview(root, "escape.txt")).rejects.toMatchObject({ code: "bad_request" });
+    if (canLinkFiles) await expect(readPreview(root, "escape.txt")).rejects.toMatchObject({ code: "bad_request" });
     await expect(listFolder(root, "parent")).rejects.toMatchObject({ code: "bad_request" });
     await expect(locate(root, "parent/secret.txt")).rejects.toMatchObject({ code: "bad_request" });
     // A link that stays inside is fine; a name starting with dots is not a parent.
@@ -110,12 +123,12 @@ describe("links that loop and files that are not files", () => {
   beforeAll(() => {
     mkdirSync(join(root, "a", "b"), { recursive: true });
     writeFileSync(join(root, "a", "b", "note.txt"), "inside\n");
-    symlinkSync("..", join(root, "a", "b", "up"));
-    symlinkSync(".", join(root, "a", "self"));
-    symlinkSync(root, join(root, "a", "b", "top"));
+    symlinkSync("..", join(root, "a", "b", "up"), "junction");
+    symlinkSync(".", join(root, "a", "self"), "junction");
+    symlinkSync(root, join(root, "a", "b", "top"), "junction");
     mkdirSync(join(root, "c"));
-    symlinkSync(join(root, "c"), join(root, "a", "to-c"));
-    symlinkSync(join(root, "a"), join(root, "c", "to-a"));
+    symlinkSync(join(root, "c"), join(root, "a", "to-c"), "junction");
+    symlinkSync(join(root, "a"), join(root, "c", "to-a"), "junction");
     if (process.platform !== "win32") execFileSync("mkfifo", [join(root, "pipe")]);
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));

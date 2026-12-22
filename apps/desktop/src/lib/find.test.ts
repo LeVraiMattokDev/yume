@@ -9,6 +9,15 @@ describe("find in thread", () => {
     expect(matchOffsets("text", "zz")).toEqual([]);
   });
 
+  it("keeps the place of a match after letters whose lowercase is longer", () => {
+    expect(matchOffsets("İİ zebra", "zebra")).toEqual([3]);
+  });
+
+  it("takes the query as it is written", () => {
+    expect(matchOffsets("a.b axb C:\\dir (x)", ".")).toEqual([1]);
+    expect(matchOffsets("a.b axb C:\\dir (x)", "c:\\DIR (")).toEqual([8]);
+  });
+
   it("steps through matches and wraps around", () => {
     expect(stepMatch(-1, 3, 1)).toBe(0);
     expect(stepMatch(-1, 3, -1)).toBe(2);

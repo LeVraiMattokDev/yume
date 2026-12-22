@@ -14,10 +14,14 @@ describe("attentionFor", () => {
     expect(attentionFor({ type: "thread.updated", thread: thread("running") }, [thread("idle")])).toBeNull();
     expect(attentionFor({ type: "thread.updated", thread: thread("idle") }, [])).toBeNull();
   });
+  it("leaves the answers of a Baku to its own notification", () => {
+    expect(attentionFor({ type: "thread.updated", thread: thread("idle", { bakuId: "b1" }) }, [thread("running", { bakuId: "b1" })])).toBeNull();
+    expect(attentionFor({ type: "thread.updated", thread: thread("error", { bakuId: "b1" }) }, [thread("running", { bakuId: "b1" })])?.kind).toBe("failed");
+  });
   it("fires on a pending approval", () => {
-    const part = { kind: "approval", requestId: "r1", toolName: "Bash", title: "Run tests", status: "pending" } as const;
-    const a = attentionFor({ type: "message.part", threadId: "t1", messageId: "m", partIndex: 0, part }, [thread("running")]);
-    expect(a).toMatchObject({ kind: "approval", title: "Fix login", key: "approval:r1" });
-    expect(attentionFor({ type: "message.part", threadId: "t1", messageId: "m", partIndex: 0, part: { ...part, status: "allowed" } }, [])).toBeNull();
+    const ask = (requestId: string) => ({ threadId: "t1", turnId: "u1", requestId, toolName: "Bash", title: "Run tests", createdAt: 1 });
+    const a = attentionFor({ type: "thread.approvals", threadId: "t1", approvals: [ask("r1"), ask("r2")] }, [thread("running")]);
+    expect(a).toMatchObject({ kind: "approval", title: "Fix login", key: "approval:r2" });
+    expect(attentionFor({ type: "thread.approvals", threadId: "t1", approvals: [] }, [thread("running")])).toBeNull();
   });
 });

@@ -1,4 +1,6 @@
-import type { Id, Message, MessagePart, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
+import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
+import type { Comparison } from "./compare.ts";
+import type { Id, Message, MessagePart, PendingApproval, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
  * Normalized events broadcast by the daemon.
@@ -33,11 +35,29 @@ export type GlobalEvent =
   | { type: "mcp.updated"; server: McpServerInfo }
   /** A thread's queue changed (added, sent, removed). */
   | { type: "thread.queue"; threadId: Id; queue: QueuedMessage[] }
+  /** A thread's requests waiting for an answer changed (asked, answered, expired). The full list is `approvals.list`. */
+  | { type: "thread.approvals"; threadId: Id; approvals: PendingApproval[] }
   | { type: "settings.updated"; settings: Settings }
+  /** A comparison was started, renamed, lost a thread or had its winner kept. */
+  | { type: "compare.updated"; comparison: Comparison }
+  /** `leftThreadId`: the one contender that is not deleted, now a thread like any other. */
+  | { type: "compare.deleted"; comparisonId: Id; leftThreadId: Id }
   /** Model lists or labels changed (a CLI reported a new version): reload `providers.list`. */
-  | { type: "providers.changed" };
+  | { type: "providers.changed" }
+  | { type: "baku.updated"; baku: Baku }
+  | { type: "baku.deleted"; bakuId: Id }
+  | { type: "baku.state"; state: BakuState }
+  | { type: "baku.notes"; bakuId: Id; notes: BakuNote[] }
+  | { type: "baku.routines"; bakuId: Id; routines: BakuRoutine[] };
 
-export type DaemonEvent = ThreadEvent | GlobalEvent;
+/** Live screen of a Baku, only sent to the clients that watch it (`bakus.watch`). */
+export type BakuScreenEvent =
+  /** `data`: base64 JPEG. */
+  | { type: "baku.frame"; bakuId: Id; data: string }
+  /** Where the Baku points, as shares of its screen (0 to 1). */
+  | { type: "baku.pointer"; bakuId: Id; x: number; y: number; click: boolean };
+
+export type DaemonEvent = ThreadEvent | GlobalEvent | BakuScreenEvent;
 
 /** Applies a streaming event to a list of messages (used by the UI and in tests). */
 export function applyMessageEvent(messages: Message[], event: ThreadEvent): Message[] {

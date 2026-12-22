@@ -14,6 +14,7 @@ import {
   type ServerFrame,
   type Thread,
 } from "@yume/protocol";
+import type { CompareService } from "./compare.ts";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -21,12 +22,14 @@ import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, g
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
-import type { SettingsService } from "./settings.ts";
+import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
 import { sessionFor } from "./handoff.ts";
+import { searchMessages } from "./search.ts";
 import type { UsageService } from "./usage.ts";
+import type { BakuService } from "./baku/service.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
 export interface ServerDeps {
@@ -36,11 +39,13 @@ export interface ServerDeps {
   providers: ProviderRegistry;
   turns: TurnRunner;
   threads: ThreadService;
+  compare: CompareService;
   terminals: TerminalManager;
   mcp: McpManager;
   bus: EventBus;
   settings: SettingsService;
   usage: UsageService;
+  bakus: BakuService;
 }
 
 type Handlers = {
@@ -51,16 +56,28 @@ interface Session {
   ws: WebSocket;
   authed: boolean;
   subscriptions: Set<string>;
+  /** Bakus whose screen this client looks at. */
+  watching: Set<string>;
+  /** Searches asked so far: only the last one goes on. */
+  searches: number;
 }
 
 const AUTH_TIMEOUT_MS = 5000;
+/** A client this far behind (slow network) skips pictures of a Baku's screen instead of piling them up. */
+const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, terminals, mcp, bus, info, settings, usage } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
+    return thread;
+  };
+  /** A Baku and its conversation go together: `bakus.delete` and `bakus.clear` see to both. */
+  const requireOwnThread = (threadId: string) => {
+    const thread = requireThread(threadId);
+    if (thread.bakuId) throw new RpcError("bad_request", "This is the conversation of a Baku");
     return thread;
   };
   const requireProject = (projectId: string) => {
@@ -91,7 +108,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "providers.list": () => providers.list(),
     "projects.list": () => store.listProjects(),
     "projects.create": (p) => {
-      const project = store.createProject(p);
+      const project = store.createProject({ name: p.name, path: checkDir(p.path) });
       bus.publish({ type: "project.updated", project });
       return project;
     },
@@ -121,31 +138,37 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         workspace: p.workspace,
         parentThreadId: p.parentThreadId,
       }),
-    "threads.update": (p) => {
+    "threads.update": async (p) => {
       const existing = requireThread(p.threadId);
       const providerChanged = p.providerId !== undefined && p.providerId !== existing.providerId;
       if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Turn in progress");
       if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Unknown provider: ${p.providerId}`);
+      if (existing.bakuId) {
+        // Its mode is not a choice: it is what keeps its agent to its own folder.
+        if (p.archived !== undefined || p.mode !== undefined) requireOwnThread(p.threadId);
+        if (p.providerId !== undefined) bakus.assertDrives(p.providerId);
+      }
+      if (p.archived === false) await threads.reopen(p.threadId);
       const thread = store.updateThread(p.threadId, {
         ...(p.title !== undefined ? { title: p.title } : {}),
         ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
         ...(p.model !== undefined ? { model: p.model } : {}),
         ...(p.mode !== undefined ? { mode: p.mode } : {}),
         ...(p.effort !== undefined ? { effort: p.effort } : {}),
-        ...(p.archived !== undefined ? { archivedAt: p.archived ? Date.now() : null } : {}),
+        ...(p.archived ? { archivedAt: Date.now() } : {}),
         // Switching agent resumes that agent's own session in this thread, or starts a new one.
         ...(providerChanged ? { providerSessionId: sessionFor(existing, p.providerId!) } : {}),
       });
       bus.publish({ type: "thread.updated", thread });
       return thread;
     },
-    "threads.settle": (p) => threads.settle(p.threadId, p.removeWorktree),
+    "threads.settle": (p) => threads.settle(requireOwnThread(p.threadId).id, p.removeWorktree),
     "threads.delete": (p) => {
-      const thread = requireThread(p.threadId);
+      const thread = requireOwnThread(p.threadId);
       return turns.gate.run(thread.projectId, async () => {
-        turns.clearQueue(p.threadId);
         turns.interrupt(p.threadId);
         await turns.waitForIdle(p.threadId);
+        turns.clearQueue(p.threadId);
         terminals.closeThread(p.threadId);
         await threads.forgetCheckpoints(thread);
         store.deleteThread(p.threadId);
@@ -153,7 +176,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         return { ok: true };
       });
     },
-    "threads.messages": (p) => store.listMessages(p.threadId),
+    "threads.messages": (p) => turns.messages(p.threadId),
+    "threads.search": (p, s) => {
+      const search = ++s.searches;
+      return searchMessages(store, p.query, p.limit, () => s.searches !== search || s.ws.readyState !== s.ws.OPEN);
+    },
     "threads.rewind": (p) => threads.rewind(p.threadId, p.messageId, p.restoreFiles),
     "threads.checkpoints": (p) => threads.checkpoints(requireThread(p.threadId).id),
     "threads.subscribe": (p, s) => {
@@ -164,7 +191,14 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": (p) => turns.submit(p.threadId, p.text, p.attachments, p.delivery ?? "now"),
+    "threads.send": (p) => {
+      const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
+      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now");
+      const { bakuId } = requireThread(p.threadId);
+      // Also for a message that waits its turn: the Baku may be waiting for its mouse.
+      if (bakuId) bakus.handBack(bakuId);
+      return sent;
+    },
     "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
     "threads.dequeue": (p) => ({ ok: turns.dequeue(p.threadId, p.queueId) }),
     "threads.promote": (p) => ({ ok: turns.promote(p.threadId, p.queueId) }),
@@ -173,6 +207,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.compact": async (p) => ({ outcome: await turns.compact(p.threadId) }),
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision, p.remember) }),
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
+    "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
     "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
     "git.discard": (p) => gitAction(p.threadId, async (thread) => {
@@ -216,6 +251,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
     "browser.probe": (p) => probePage(p.url, { policy: config.mode }),
+    "compare.list": () => compare.list(),
+    "compare.start": (p) => compare.start(p),
+    "compare.rename": (p) => compare.rename(p.comparisonId, p.title),
+    "compare.changes": (p) => compare.changes(p.comparisonId),
+    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path),
+    "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
+    "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
     "terminal.open": (p) => {
       const thread = requireThread(p.threadId);
       // No terminal left open on a project being removed.
@@ -262,6 +304,68 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "mcp.connect": (p) => mcp.connect(p.serverId),
     "mcp.tools": (p) => mcp.tools(p.serverId),
     "mcp.callTool": (p) => mcp.callTool(p.serverId, p.name, p.arguments),
+    "bakus.list": () => bakus.list(),
+    "bakus.create": (p) => bakus.create(p),
+    "bakus.update": ({ bakuId, ...patch }) => bakus.update(bakuId, patch),
+    "bakus.delete": async (p) => {
+      await bakus.delete(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.clear": async (p) => {
+      await bakus.clear(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.shot": (p) => ({ image: bakus.shot(p.bakuId) }),
+    "bakus.watch": (p, s) => {
+      if (p.on === s.watching.has(p.bakuId)) return bakus.state(p.bakuId);
+      if (p.on) s.watching.add(p.bakuId);
+      else s.watching.delete(p.bakuId);
+      return bakus.watch(p.bakuId, p.on);
+    },
+    "bakus.hold": (p) => bakus.hold(p.bakuId, p.holder),
+    "bakus.input": async (p) => {
+      await bakus.input(p.bakuId, p.input);
+      return { ok: true };
+    },
+    "bakus.go": async (p) => {
+      await bakus.go(p.bakuId, p.to);
+      return { ok: true };
+    },
+    "bakus.tab": async (p) => {
+      await bakus.tab(p.bakuId, p.tabId, p.action);
+      return { ok: true };
+    },
+    "bakus.dialog": async (p) => {
+      await bakus.dialog(p.bakuId, p.accept, p.text);
+      return { ok: true };
+    },
+    "bakus.sleep": async (p) => {
+      await bakus.rest(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.signIn": (p) => bakus.signIn(p.bakuId, p.open, p.url),
+    "bakus.forgetSites": async (p) => {
+      await bakus.forgetSites(p.bakuId);
+      return { ok: true };
+    },
+    "bakus.allowed": (p) => bakus.allowed(p.bakuId),
+    "bakus.disallow": ({ bakuId, ...scope }) => bakus.disallow(bakuId, scope),
+    "bakus.notes": (p) => bakus.notes(p.bakuId),
+    "bakus.saveNote": (p) => bakus.saveNote(p.bakuId, p.text, p.noteId),
+    "bakus.deleteNote": (p) => {
+      bakus.deleteNote(p.bakuId, p.noteId);
+      return { ok: true };
+    },
+    "bakus.routines": (p) => bakus.routines(p.bakuId),
+    "bakus.saveRoutine": ({ bakuId, routineId, ...routine }) => bakus.saveRoutine(bakuId, routine, routineId),
+    "bakus.deleteRoutine": (p) => {
+      bakus.deleteRoutine(p.bakuId, p.routineId);
+      return { ok: true };
+    },
+    "bakus.runRoutine": async (p) => {
+      await bakus.runRoutine(p.bakuId, p.routineId);
+      return { ok: true };
+    },
   };
 
   const sessions = new Set<Session>();
@@ -284,7 +388,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         res.writeHead(403).end();
         return;
       }
-      handleYumeMcpRequest({ store, providers, turns, threads, bus, version: info.version }, req, res).catch((err: unknown) => {
+      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
         console.error("[mcp] /mcp request", err);
         if (!res.headersSent) res.writeHead(500).end();
       });
@@ -293,8 +397,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     res.writeHead(404).end();
   });
 
-  // Attachments travel as base64 in `threads.send` (up to 10 files).
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
+  // Attachments travel as base64 in `threads.send`: up to 10 files of 10 MB.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 144 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -307,7 +411,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   });
 
   function onConnection(ws: WebSocket, req: IncomingMessage) {
-    const session: Session = { ws, authed: false, subscriptions: new Set() };
+    const session: Session = { ws, authed: false, subscriptions: new Set(), watching: new Set(), searches: 0 };
     sessions.add(session);
 
     // Non-browser clients (Tauri app on the Rust side, CLI): Authorization header accepted.
@@ -339,9 +443,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (frame.t === "req") await handleRequest(session, frame.id, frame.method, frame.params);
     });
 
+    // A frame too large or malformed: ws closes that connection, the daemon goes on.
+    ws.on("error", (err) => console.error(`[ws] ${err.message}`));
+
     ws.on("close", () => {
       clearTimeout(timer);
       sessions.delete(session);
+      for (const bakuId of session.watching) void bakus.watch(bakuId, false).catch((err: unknown) => console.error("[baku]", err));
     });
   }
 
@@ -358,7 +466,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     }
     const parsed = schema.safeParse(params ?? {});
     if (!parsed.success) {
-      send(session.ws, { t: "res", id, ok: false, error: { code: "bad_request", message: parsed.error.message } });
+      const message = parsed.error.issues.map((i) => [...i.path, i.message].join(": ")).join(", ");
+      send(session.ws, { t: "res", id, ok: false, error: { code: "bad_request", message } });
       return;
     }
     try {
@@ -378,6 +487,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     for (const s of sessions) {
       if (!s.authed) continue;
       if (threadId && !s.subscriptions.has(threadId)) continue;
+      if (event.type === "baku.frame" || event.type === "baku.pointer") {
+        if (!s.watching.has(event.bakuId)) continue;
+        if (event.type === "baku.frame" && s.ws.bufferedAmount > MAX_BEHIND_BYTES) continue;
+      }
       send(s.ws, { t: "evt", event });
     }
   });

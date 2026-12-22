@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,21 +12,22 @@ import {
   type ReactNode,
 } from "react";
 import { cx } from "@yume/ui";
-import type { ExecutionMode, FileEntry, Thread } from "@yume/protocol";
+import { MAX_MESSAGE, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
-import { insertMention, matchCommands, matchEntries, mentionQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { insertMention, insertPrompt, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
 import { canCompact } from "../lib/context.ts";
 import { kbd } from "../lib/kbd.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
 import {
+  attempt,
   call,
   connectTo,
   draftKeyOf,
   getState,
   interrupt,
-  NEW_DRAFT,
+  openScreen,
   selectedModel,
   sendDraft,
   setComposerDraft,
@@ -34,9 +36,9 @@ import {
   setSelection,
   startNewThread,
   useApp,
+  type DraftSender,
   type OutgoingAttachment,
   type Selection,
-  type SendPhase,
 } from "../state/store.ts";
 import { COMPACT_EVENT, ContextGauge } from "./ContextGauge.tsx";
 import { EffortPicker } from "./EffortPicker.tsx";
@@ -49,12 +51,11 @@ import { NoAgent, noAgentReady } from "./NoAgent.tsx";
 const MAX_FILES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
+/** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
+const MENU_PX = 384;
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
-
-/** Send errors waiting for the composer of the thread they belong to (a first send that failed once the thread existed). */
-const waitingErrors = new Map<string, string>();
 
 function readFile(file: File): Promise<OutgoingAttachment> {
   return new Promise((resolve, reject) => {
@@ -74,7 +75,20 @@ function readFile(file: File): Promise<OutgoingAttachment> {
   });
 }
 
-type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "clear-draft";
+/** What the composer writes to when it is not one thread: agents to compare, or the ones being compared. */
+export interface ComposerTarget {
+  send: DraftSender;
+  /** Stops all of them, while they run. */
+  stop?: () => Promise<void>;
+  /** In place of the agent, effort and mode pickers. */
+  controls?: ReactNode;
+  /** Shown while the message waits for the worktrees. */
+  creating?: string;
+  /** Thread whose files "@" lists. */
+  filesOf?: string;
+}
+
+type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
 
 /** One row of the "/" or "@" menu. */
 interface MenuItem {
@@ -82,14 +96,16 @@ interface MenuItem {
   label: string;
   hint?: string;
   icon?: ReactNode;
+  /** Title of the group it starts, in a menu with several. */
+  group?: string;
   run: () => void;
 }
 
-/** Whether the focus sits in another field or a dialog: then the composer does not take it. */
+/** Whether the focus sits in another field, a dialog, or a choice made with the keyboard: then the composer does not take it. */
 function focusIsBusy() {
   const el = document.activeElement as HTMLElement | null;
   if (!el || el === document.body) return false;
-  return el.matches("input, textarea, select, [contenteditable]") || Boolean(el.closest('[role="dialog"], [aria-modal="true"]'));
+  return el.matches("input, textarea, select, [contenteditable], [role=radio]:focus-visible") || Boolean(el.closest('[role="dialog"], [aria-modal="true"]'));
 }
 
 /**
@@ -99,7 +115,7 @@ function focusIsBusy() {
  * composer's own width (container queries), so it stays on one line from about 320 px up.
  *
  * What is typed lives in the store per thread (and apart for the next thread), so switching
- * threads or a failed first send never loses it. "/" opens commands, "@" the thread's files,
+ * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the thread's files,
  * and Up on an empty field recalls earlier prompts.
  */
 export function Composer({
@@ -109,9 +125,9 @@ export function Composer({
   thread,
   running,
   placeholder,
-  pickerOpen,
   autoFocus,
   hero = false,
+  target,
 }: {
   selection: Selection;
   mode: ExecutionMode;
@@ -121,24 +137,30 @@ export function Composer({
   thread?: Thread;
   running: boolean;
   placeholder?: string;
-  pickerOpen?: boolean;
   autoFocus?: boolean;
   /** Home screen: a taller field, and menus open downward where the sky leaves room. */
   hero?: boolean;
+  /** Absent: the open thread, or a new one. */
+  target?: ComposerTarget;
 }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
   const connection = useApp((s) => s.connection);
   const connected = connection.state === "open";
+  const noAgent = connected && noAgentReady(providers);
   const key = useApp(draftKeyOf);
   const threadId = useApp((s) => s.activeThreadId);
   const text = useApp((s) => s.drafts[key]?.text ?? "");
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
   const messages = useApp((s) => (threadId ? s.messages[threadId] : undefined));
+  // Undefined on a daemon that does not keep them.
+  const prompts = useApp((s) => s.settings?.prompts);
   const prefer = hero ? "down" : "up";
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<string | null>(() => takeError(key));
-  const [phase, setPhase] = useState<SendPhase | null>(null);
+  const [localError, setError] = useState<string | null>(null);
+  const sendError = useApp((s) => s.sendErrors[key]);
+  const error = localError ?? sendError;
+  const phase = useApp((s) => s.sending[key]);
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [active, setActive] = useState(0);
@@ -146,12 +168,15 @@ export function Composer({
   const [openModel, setOpenModel] = useState(0);
   const [openMode, setOpenMode] = useState(0);
   const [openEffort, setOpenEffort] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
-  const sending = phase !== null;
+  const sending = phase !== undefined;
   const efforts = selectedModel(providers, selection)?.efforts;
   const compactable = canCompact(thread, providers) && thread?.status === "idle";
+  // A Baku has one conversation, and its own way to ask before it acts.
+  const baku = Boolean(thread?.bakuId);
 
   const setText = (value: string) => setComposerDraft(key, { text: value });
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
@@ -176,11 +201,17 @@ export function Composer({
     focusField();
   };
 
-  useLayoutEffect(() => {
+  const fitHeight = () => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+  };
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    fitHeight();
     if (nextCaret.current !== null) {
       el.setSelectionRange(nextCaret.current, nextCaret.current);
       setCaret(nextCaret.current);
@@ -188,13 +219,27 @@ export function Composer({
     }
   }, [text]);
 
+  // The lines wrap again when the tools panel opens or the window is resized.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [noAgent]);
+
   // Another thread: its own draft, no stale error or history step, and the caret comes along
   // (selecting a thread, the first send), unless the user is typing somewhere else.
   const shownKey = useRef(key);
   useEffect(() => {
     if (shownKey.current !== key) {
       shownKey.current = key;
-      setError(takeError(key));
+      setError(null);
     }
     setHistoryAt(null);
     setDismissed(null);
@@ -207,22 +252,24 @@ export function Composer({
     return () => window.removeEventListener(FOCUS_COMPOSER, onFocus);
   }, []);
 
-  /* "/" commands and "@" mentions ----------------------------------------------------------- */
+  /* "/" commands and prompts, "@" mentions --------------------------------------------------- */
 
   const slash = slashQuery(text, caret);
   const mention: Mention | null = slash === null ? mentionQuery(text, caret) : null;
-  const menuKey = slash !== null ? `/${slash}` : mention ? `@${mention.start}` : null;
+  const named = mention ? null : promptQuery(text, caret);
+  const menuKey = mention ? `@${mention.start}` : named !== null ? `/${named}` : null;
   const { dir, partial } = splitMention(mention?.query ?? "");
   const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
   const listings = useRef(new Map<string, FileEntry[]>());
-  const listingKey = threadId && mention ? `${threadId}:${dir}` : null;
+  const filesOf = threadId ?? target?.filesOf;
+  const listingKey = filesOf && mention ? `${filesOf}:${dir}` : null;
 
   useEffect(() => {
-    if (!listingKey || !threadId) return;
+    if (!listingKey || !filesOf) return;
     const cached = listings.current.get(listingKey);
     if (cached) return setListing({ at: listingKey, entries: cached });
     let live = true;
-    call("files.list", { threadId, path: dir })
+    call("files.list", { threadId: filesOf, path: dir })
       .then((res) => {
         listings.current.set(listingKey, res.entries);
         if (live) setListing({ at: listingKey, entries: res.entries });
@@ -231,7 +278,7 @@ export function Composer({
     return () => {
       live = false;
     };
-  }, [listingKey, threadId, dir]);
+  }, [listingKey, filesOf, dir]);
 
   // Listings go stale once the agent works: read again on the next "@".
   const mentioning = mention !== null;
@@ -239,6 +286,7 @@ export function Composer({
     if (!mentioning) listings.current.clear();
   }, [mentioning]);
 
+  const picks = !target;
   const commands = useMemo(() => {
     const all: { id: CommandId; name: string; hint: string }[] = [
       { id: "new", name: "new", hint: t.composer.cmd.new },
@@ -246,10 +294,12 @@ export function Composer({
       { id: "mode", name: "mode", hint: t.composer.cmd.mode },
       { id: "effort", name: "effort", hint: t.composer.cmd.effort },
       { id: "compact", name: "compact", hint: t.composer.cmd.compact },
+      { id: "prompts", name: "prompts", hint: t.composer.cmd.prompts },
       { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
     ];
-    return all.filter((c) => (c.id === "effort" ? efforts?.length : c.id === "compact" ? compactable : true));
-  }, [t, efforts?.length, compactable]);
+    const offered = { model: picks, effort: picks && Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: picks && !baku };
+    return all.filter((c) => offered[c.id as keyof typeof offered] ?? true);
+  }, [t, efforts?.length, compactable, prompts, baku, picks]);
 
   function runCommand(id: CommandId) {
     setText("");
@@ -262,7 +312,17 @@ export function Composer({
     else if (id === "mode") setOpenMode((n) => n + 1);
     else if (id === "effort") setOpenEffort((n) => n + 1);
     else if (id === "compact") window.dispatchEvent(new CustomEvent(COMPACT_EVENT));
+    else if (id === "prompts") openScreen("settings", "prompts");
     if (id === "new" || id === "clear-draft") focusField();
+  }
+
+  function pickPrompt(prompt: string) {
+    const next = insertPrompt(text, caret, prompt);
+    nextCaret.current = next.caret;
+    // A prompt that starts with "/" does not open the menu again.
+    setDismissed(prompt);
+    setText(next.text);
+    focusField();
   }
 
   function pickEntry(entry: FileEntry) {
@@ -275,12 +335,25 @@ export function Composer({
 
   let menu: { label: string; items: MenuItem[]; note?: string } | null = null;
   if (menuKey !== null && menuKey !== dismissed && !sending) {
-    if (slash !== null) {
-      const items = matchCommands(commands, slash).map((c) => ({ id: c.id, label: `/${c.name}`, hint: c.hint, run: () => runCommand(c.id) }));
+    if (named !== null) {
+      const found = (slash === null ? [] : matchCommands(commands, slash)).map((c, i) => ({
+        id: c.id,
+        label: `/${c.name}`,
+        hint: c.hint,
+        group: i === 0 ? t.composer.commands : undefined,
+        run: () => runCommand(c.id),
+      }));
+      const saved = matchPrompts(prompts ?? [], named).map((p, i) => ({
+        id: `prompt:${p.id}`,
+        label: p.name,
+        hint: p.text.slice(0, 200),
+        group: i === 0 ? t.prompts.title : undefined,
+        run: () => pickPrompt(p.text),
+      }));
       // Nothing local matches: the text goes to the agent as typed (its own commands).
-      if (items.length) menu = { label: t.composer.commands, items };
+      if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
     } else if (mention) {
-      if (!threadId) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
+      if (!filesOf) menu = { label: t.composer.files, items: [], note: t.composer.filesLater };
       else {
         const entries = listing?.at === listingKey ? listing.entries : null;
         const items = matchEntries(
@@ -297,10 +370,18 @@ export function Composer({
       }
     }
   }
+  const menuOpen = menu !== null;
+  const [menuRoom, setMenuRoom] = useState(MENU_PX);
+  useLayoutEffect(() => {
+    if (!menuOpen || !box.current) return;
+    const { top, bottom } = box.current.getBoundingClientRect();
+    // Less the title of the menu and the space around it.
+    setMenuRoom(Math.min(MENU_PX, (hero ? window.innerHeight - bottom : top) - 56));
+  }, [menuOpen, hero]);
   const items = menu?.items ?? [];
   const activeIndex = Math.min(active, Math.max(0, items.length - 1));
 
-  useEffect(() => setActive(0), [menuKey, slash, mention?.query]);
+  useEffect(() => setActive(0), [menuKey, mention?.query]);
 
   /* Files ----------------------------------------------------------------------------------- */
 
@@ -338,21 +419,11 @@ export function Composer({
   /** During a turn: "auto" queues the message, "steer" restarts the turn with it. */
   async function submit(delivery: "auto" | "steer" = "auto") {
     if ((!text.trim() && !files.length) || !connected || sending) return;
+    if (text.length > MAX_MESSAGE) return setError(t.composer.tooLong);
     setError(null);
     setHistoryAt(null);
-    setPhase("sending");
-    try {
-      await sendDraft(key, delivery, setPhase);
-      focusField();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const made = key === NEW_DRAFT ? getState().activeThreadId : null;
-      // The thread exists but the message did not go: its own composer shows why.
-      if (made) waitingErrors.set(made, message);
-      setError(message);
-    } finally {
-      setPhase(null);
-    }
+    await sendDraft(key, delivery, target?.send);
+    if (shownKey.current === key) focusField();
   }
 
   const history = useMemo(() => promptsOf(messages), [messages]);
@@ -377,7 +448,9 @@ export function Composer({
       if (items.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();
         const n = items.length;
-        setActive((activeIndex + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+        const next = (activeIndex + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+        setActive(next);
+        document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
         return;
       }
       if (items.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
@@ -405,11 +478,11 @@ export function Composer({
   }
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const pasted = [...e.clipboardData.files];
-    if (pasted.length) {
-      e.preventDefault();
-      void addFiles(pasted);
-    }
+    const { files: pasted, types } = e.clipboardData;
+    // Word and Excel add a picture of the text they copy: the text is what is wanted.
+    if (!pasted.length || (types.includes("text/plain") && types.includes("text/html"))) return;
+    e.preventDefault();
+    void addFiles(pasted);
   }
 
   /** A click on the composer's padding or the toolbar's gaps puts the caret in the field. */
@@ -437,16 +510,17 @@ export function Composer({
     },
   };
 
-  if (connected && noAgentReady(providers)) return <NoAgent providers={providers} />;
+  if (noAgent) return <NoAgent providers={providers} />;
 
   const canSend = (text.trim().length > 0 || files.length > 0) && connected && !sending;
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
-  const status = phase === "worktree" ? t.composer.creatingWorktree : phase === "starting" ? t.composer.starting : null;
+  const status = phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
   const listId = `composer-menu-${hero ? "home" : "thread"}`;
   const optionId = (i: number) => `${listId}-${i}`;
 
   return (
     <div
+      ref={box}
       {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
@@ -466,27 +540,33 @@ export function Composer({
             hero ? "top-full mt-2" : "bottom-full mb-2",
           )}
         >
-          <p className="px-4 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">{menu.label}</p>
+          {!items[0]?.group && <p className="px-4 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">{menu.label}</p>}
           {items.length > 0 && (
-            <ul id={listId} role="listbox" aria-label={menu.label} className="yume-scroll max-h-[264px] overflow-y-auto p-1.5 pt-0">
+            <ul id={listId} role="listbox" aria-label={menu.label} style={{ maxHeight: menuRoom }} className="yume-scroll overflow-y-auto p-1.5 pt-0">
               {items.map((item, i) => (
-                <li
-                  key={item.id}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={i === activeIndex}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseMove={() => i !== activeIndex && setActive(i)}
-                  onClick={item.run}
-                  className={cx(
-                    "flex cursor-default items-center gap-2.5 rounded-item px-2.5 py-1.5 text-sm",
-                    i === activeIndex ? "bg-cloud-line text-ink" : "text-ink-soft",
+                <Fragment key={item.id}>
+                  {item.group && (
+                    <li role="presentation" className="sticky top-0 bg-cloud-warm px-2.5 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">
+                      {item.group}
+                    </li>
                   )}
-                >
-                  {item.icon && <span className="shrink-0 text-ink-mute">{item.icon}</span>}
-                  <span className="shrink-0 font-medium text-ink">{item.label}</span>
-                  {item.hint && <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-mute">{item.hint}</span>}
-                </li>
+                  <li
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === activeIndex}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseMove={() => i !== activeIndex && setActive(i)}
+                    onClick={item.run}
+                    className={cx(
+                      "flex scroll-mt-8 cursor-default items-center gap-2.5 rounded-item px-2.5 py-1.5 text-sm",
+                      i === activeIndex ? "bg-cloud-line text-ink" : "text-ink-soft",
+                    )}
+                  >
+                    {item.icon && <span className="shrink-0 text-ink-mute">{item.icon}</span>}
+                    <span className="max-w-[70%] shrink-0 truncate font-medium text-ink">{item.label}</span>
+                    {item.hint && <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-mute">{item.hint}</span>}
+                  </li>
+                </Fragment>
               ))}
             </ul>
           )}
@@ -541,13 +621,14 @@ export function Composer({
         autoFocus={autoFocus}
         placeholder={placeholder ?? t.composer.askAnything}
         aria-label={t.composer.message}
+        data-composer=""
         aria-autocomplete="list"
         aria-controls={menu && items.length ? listId : undefined}
         aria-activedescendant={menu && items.length ? optionId(activeIndex) : undefined}
         className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
       />
       {error && (
-        <p role="alert" className="yume-unfold px-4 pb-2 text-xs text-ember">
+        <p role="alert" className="yume-unfold px-4 pb-2 text-xs text-ember-ink">
           {error}
         </p>
       )}
@@ -590,16 +671,17 @@ export function Composer({
         </button>
         <DictationButton onText={insertText} onError={setError} disabled={sending} />
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade @max-xs/composer:hidden" />
-        <div className="flex min-w-0 flex-auto items-center gap-1">
+        {target?.controls}
+        <div hidden={!picks} className="flex min-w-0 flex-auto items-center gap-1">
           <ModelPicker
-            providers={providers}
+            // A Baku works through Yume's tools: no use for an agent that cannot take them.
+            providers={thread?.bakuId ? providers.filter((p) => p.capabilities.mcp) : providers}
             value={selection}
             onChange={(sel) => {
-              void setSelection(sel);
+              attempt(setSelection(sel));
               afterPick();
             }}
             disabled={running || thread?.status === "compacting" || !connected}
-            defaultOpen={pickerOpen}
             prefer={prefer}
             compact={running}
             openRequest={openModel}
@@ -608,7 +690,7 @@ export function Composer({
             value={effort}
             efforts={efforts}
             onChange={(e) => {
-              void setEffort(e);
+              attempt(setEffort(e));
               afterPick();
             }}
             disabled={!connected}
@@ -616,16 +698,18 @@ export function Composer({
             compact={running}
             openRequest={openEffort}
           />
-          <ModeSelect
-            value={mode}
-            onChange={(m) => {
-              void setMode(m);
-              afterPick();
-            }}
-            disabled={!connected}
-            prefer={prefer}
-            openRequest={openMode}
-          />
+          {!baku && (
+            <ModeSelect
+              value={mode}
+              onChange={(m) => {
+                attempt(setMode(m));
+                afterPick();
+              }}
+              disabled={!connected}
+              prefer={prefer}
+              openRequest={openMode}
+            />
+          )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {thread && <ContextGauge thread={thread} prefer={prefer} />}
@@ -654,11 +738,12 @@ export function Composer({
           )}
           <button
             type="button"
-            onClick={() => void (running ? interrupt() : submit())}
-            disabled={!running && !canSend}
+            onClick={() => (running ? attempt((target?.stop ?? interrupt)()) : void submit())}
+            disabled={running ? !connected : !canSend}
             aria-busy={(!running && sending) || undefined}
             className={cx(
               "yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full",
+              running && !connected && "opacity-60",
               running ? "bg-ink text-cloud shadow-[var(--shadow-ink-sm)]" : canSend || sending ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "bg-cloud-line text-ink-mute",
               (running || canSend) && "hover:-translate-y-px",
             )}
@@ -676,10 +761,4 @@ export function Composer({
       </div>
     </div>
   );
-}
-
-function takeError(key: string): string | null {
-  const error = waitingErrors.get(key) ?? null;
-  waitingErrors.delete(key);
-  return error;
 }

@@ -150,7 +150,8 @@ export class DaemonClient {
 
   private scheduleRetry(reason: string) {
     const delay = Math.min(10_000, 500 * 2 ** Math.min(this.attempt, 5));
-    this.setStatus({ state: "closed", reason, retryInMs: delay });
+    // Armed first: a listener may close the client for good.
     this.retryTimer = setTimeout(() => this.open(), delay);
+    this.setStatus({ state: "closed", reason, retryInMs: delay });
   }
 }

@@ -12,7 +12,7 @@
     "start": "tsx src/main.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000",
     "build": "node scripts/bundle.mjs",
     "bundle": "node scripts/bundle.mjs"
   },

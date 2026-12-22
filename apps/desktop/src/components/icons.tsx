@@ -122,6 +122,12 @@ export const IconMore = (p: P) => (
   </Icon>
 );
 
+export const IconMessage = (p: P) => (
+  <Icon {...p}>
+    <path d="M6.25 4.25h7.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-2.5 2.5H10.5l-3.5 2.75v-2.75h-.75a2.5 2.5 0 0 1-2.5-2.5v-4.5a2.5 2.5 0 0 1 2.5-2.5Z" />
+  </Icon>
+);
+
 export const IconSearch = (p: P) => (
   <Icon {...p}>
     <circle cx="9" cy="9" r="4.9" />
@@ -396,6 +402,16 @@ export const IconShield = (p: P) => (
   </Icon>
 );
 
+/** Compare: two sheets side by side, each with its moon dot. */
+export const IconCompare = (p: P) => (
+  <Icon {...p}>
+    <rect x="3.25" y="4.25" width="5.5" height="11.5" rx="2" />
+    <rect x="11.25" y="4.25" width="5.5" height="11.5" rx="2" />
+    <circle cx="6" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+    <circle cx="14" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
 /** What's new: a four point star with a small companion. */
 export const IconSparkle = (p: P) => (
   <Icon {...p}>
@@ -448,5 +464,58 @@ export const IconSun = (p: P) => (
 export const IconCrescent = (p: P) => (
   <Icon {...p}>
     <path d="M15.6 12.3A6.25 6.25 0 0 1 7.7 4.4a6.25 6.25 0 1 0 7.9 7.9Z" />
+  </Icon>
+);
+
+/** A screen on its foot. */
+export const IconScreen = (p: P) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="14" height="9.5" rx="2.4" />
+    <path d="M7.5 16.5h5" />
+  </Icon>
+);
+
+export const IconClock = (p: P) => (
+  <Icon {...p}>
+    <circle cx="10" cy="10" r="6.75" />
+    <path d="M10 6.5V10l2.4 1.6" />
+  </Icon>
+);
+
+/** A page of notes with its corner folded. */
+export const IconNote = (p: P) => (
+  <Icon {...p}>
+    <path d="M4.25 6A2.25 2.25 0 0 1 6.5 3.75h7A2.25 2.25 0 0 1 15.75 6v5.75l-4.5 4.5H6.5A2.25 2.25 0 0 1 4.25 14z" />
+    <path d="M15.75 11.75h-2.5a2 2 0 0 0-2 2v2.5" />
+    <path d="M7.25 7.25h5.5M7.25 10.25h2.75" />
+  </Icon>
+);
+
+export const IconChat = (p: P) => (
+  <Icon {...p}>
+    <path d="M10 4c-4 0-7 2.5-7 5.75 0 1.75.9 3.3 2.3 4.35-.1.9-.45 1.7-1.05 2.4 1.3-.05 2.5-.45 3.45-1.15.75.15 1.5.2 2.3.2 4 0 7-2.55 7-5.8S14 4 10 4z" />
+  </Icon>
+);
+
+/** An open hand: the user takes the mouse. */
+export const IconHand = (p: P) => (
+  <Icon {...p}>
+    <path d="M7 10V5.25a1.25 1.25 0 0 1 2.5 0V9M9.5 8.75V4.25a1.25 1.25 0 0 1 2.5 0V9M12 9V5.5a1.25 1.25 0 0 1 2.5 0v6.25c0 3-1.9 5-4.75 5-2.15 0-3.4-.95-4.45-2.85l-1.7-3.05a1.2 1.2 0 0 1 2.05-1.25L7 11.25" />
+  </Icon>
+);
+
+/** A die: another name at random. */
+export const IconDice = (p: P) => (
+  <Icon {...p}>
+    <rect x="3.75" y="3.75" width="12.5" height="12.5" rx="3" />
+    <circle cx="7.5" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="12.5" cy="12.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const IconPlay = (p: P) => (
+  <Icon {...p}>
+    <path d="M7 5.35v9.3c0 .8.85 1.25 1.5.85l7.25-4.65a1 1 0 0 0 0-1.7L8.5 4.5C7.85 4.1 7 4.55 7 5.35z" />
   </Icon>
 );

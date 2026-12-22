@@ -18,7 +18,7 @@ function read(key: string, fallback: number): number {
   }
 }
 
-/** Share of a column given to its top part, remembered under `key`. */
+/** Share of an area given to its first part (top or left), remembered under `key`. */
 export function useSplit(key: string, fallback: number) {
   const [value, setValue] = useState(() => read(key, fallback));
   const save = (next: number) => {
@@ -34,26 +34,28 @@ export function useSplit(key: string, fallback: number) {
 }
 
 /**
- * Horizontal bar between a list and its preview, same behavior as the tools panel edge: drag it,
- * arrow keys when focused, double click for the default size.
+ * Bar between a list and its preview (`axis="y"`), or between two columns (`axis="x"`), same behavior as
+ * the tools panel edge: drag it, arrow keys when focused, double click for the default size.
  */
 export function SplitHandle({
   container,
   split,
   label,
+  axis = "y",
 }: {
   container: RefObject<HTMLElement | null>;
   split: ReturnType<typeof useSplit>;
   label: string;
+  axis?: "x" | "y";
 }) {
-  const drag = useRef<{ top: number; height: number } | null>(null);
+  const drag = useRef<{ start: number; length: number } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const at = (clientY: number) => (drag.current ? (clientY - drag.current.top) / drag.current.height : split.value);
+  const at = (e: { clientX: number; clientY: number }) => (drag.current ? ((axis === "x" ? e.clientX : e.clientY) - drag.current.start) / drag.current.length : split.value);
 
   return (
     <div
       role="separator"
-      aria-orientation="horizontal"
+      aria-orientation={axis === "x" ? "vertical" : "horizontal"}
       aria-label={label}
       aria-valuenow={Math.round(split.value * 100)}
       aria-valuemin={MIN * 100}
@@ -62,17 +64,17 @@ export function SplitHandle({
       title={label}
       onPointerDown={(e) => {
         const box = container.current?.getBoundingClientRect();
-        if (!box?.height) return;
+        if (!box?.height || !box.width) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { top: box.top, height: box.height };
+        drag.current = axis === "x" ? { start: box.left, length: box.width } : { start: box.top, length: box.height };
         setDragging(true);
       }}
       onPointerMove={(e) => {
-        if (drag.current) split.setValue(at(e.clientY));
+        if (drag.current) split.setValue(at(e));
       }}
       onPointerUp={(e) => {
         if (!drag.current) return;
-        split.save(at(e.clientY));
+        split.save(at(e));
         drag.current = null;
         setDragging(false);
       }}
@@ -82,16 +84,17 @@ export function SplitHandle({
       }}
       onDoubleClick={() => split.reset()}
       onKeyDown={(e) => {
-        if (e.key === "ArrowUp") split.save(split.value - STEP);
-        else if (e.key === "ArrowDown") split.save(split.value + STEP);
+        if (e.key === (axis === "x" ? "ArrowLeft" : "ArrowUp")) split.save(split.value - STEP);
+        else if (e.key === (axis === "x" ? "ArrowRight" : "ArrowDown")) split.save(split.value + STEP);
         else return;
         e.preventDefault();
       }}
-      className="group relative z-10 -my-1.5 flex h-3 shrink-0 cursor-row-resize items-center justify-center outline-none"
+      className={cx("group relative z-20 flex shrink-0 items-center justify-center outline-none", axis === "x" ? "-mx-1.5 w-3 cursor-col-resize" : "-my-1.5 h-3 cursor-row-resize")}
     >
       <span
         className={cx(
-          "h-1 w-12 rounded-full transition-colors",
+          "rounded-full transition-colors",
+          axis === "x" ? "h-12 w-1" : "h-1 w-12",
           dragging ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow",
         )}
       />

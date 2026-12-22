@@ -1,13 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import type { Server } from "node:http";
+import { get, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { BakuService } from "../src/baku/service.ts";
+import { BakuStore } from "../src/baku/store.ts";
+import { CompareService } from "../src/compare.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { McpManager } from "../src/mcp/manager.ts";
@@ -30,6 +33,7 @@ let mcpUrl: string;
 let repo: string;
 let registry: ProviderRegistry;
 let database: ReturnType<typeof openDb>["db"];
+let sqlite: ReturnType<typeof openDb>["sqlite"];
 const TOKEN = "t".repeat(43);
 
 beforeAll(async () => {
@@ -37,7 +41,9 @@ beforeAll(async () => {
   // The models of whoever runs the tests stay out of them.
   process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
   const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
-  const { db } = openDb(config.dbPath);
+  const opened = openDb(config.dbPath);
+  const { db } = opened;
+  sqlite = opened.sqlite;
   database = db;
   store = new Store(db);
   const bus = new EventBus();
@@ -62,7 +68,9 @@ beforeAll(async () => {
   });
   const terminals = new TerminalManager(bus);
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
+  const compare = new CompareService({ store, turns, threads, bus });
   const mcp = new McpManager(store, bus, "test");
+  const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: dir, remote: false });
   const info = {
     name: "yume-daemon" as const,
     version: "test",
@@ -75,7 +83,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, terminals, mcp, bus, settings, usage });
+  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;
@@ -111,6 +119,7 @@ const slowStop: ProviderAdapter = {
 
 afterAll(() => {
   server?.close();
+  sqlite?.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -157,6 +166,37 @@ describe("daemon WebSocket", () => {
     await expect(c.ready).rejects.toThrow("closed 4401");
   });
 
+  it("survives a client that breaks the protocol", async () => {
+    const headers = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": Buffer.alloc(16).toString("base64") };
+    await new Promise<void>((resolve, reject) => {
+      get(url.replace("ws:", "http:"), { headers })
+        .on("upgrade", (_res, socket) => {
+          // The daemon answers with a close frame.
+          socket.once("data", () => resolve(void socket.destroy()));
+          socket.write(Buffer.alloc(8, 0xff));
+        })
+        .on("error", reject);
+    });
+    const c = connect();
+    await c.ready;
+    expect(await c.call("projects.list")).toEqual([]);
+    c.ws.close();
+  });
+
+  it("takes as many large files as the composer lets in", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Large files", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    const file = Buffer.alloc(10 * 1024 * 1024).toString("base64");
+    const attachments = Array.from({ length: 10 }, (_, i) => ({ name: `${i}.bin`, mime: "application/octet-stream", dataBase64: file }));
+    await c.call("threads.send", { threadId: thread.id, text: "Read them", attachments });
+    const [message] = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    expect(message!.parts.filter((p) => p.kind === "attachment")).toHaveLength(10);
+    await c.call("threads.delete", { threadId: thread.id });
+    c.ws.close();
+  }, 20_000);
+
   it("plays a full turn with the demo provider and persists the result", async () => {
     const c = connect();
     await c.ready;
@@ -190,6 +230,23 @@ describe("daemon WebSocket", () => {
     // Detecting the five agent CLIs, then a full demo turn: about 5 s on a busy machine.
   }, 20_000);
 
+  it("gives a thread opened mid turn everything streamed so far", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Mid turn", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "auto-accept-edits" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    await c.call("threads.send", { threadId: thread.id, text: "Explain the panels" });
+    const streamed = () => c.events.map((e) => (e.type === "message.delta" && e.kind === "text" ? e.text : "")).join("");
+    await waitFor(() => streamed().length > 80, 10_000);
+
+    const before = streamed();
+    const [, reply] = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const text = reply!.parts.map((p) => (p.kind === "text" ? p.text : "")).join("");
+    expect(text.slice(0, before.length)).toBe(before);
+    c.ws.close();
+  });
+
   it("waits for user approval in approval mode and stores attachments", async () => {
     const c = connect();
     await c.ready;
@@ -201,7 +258,7 @@ describe("daemon WebSocket", () => {
       mode: "approval-required",
     });
     await c.call("threads.subscribe", { threadId: thread.id });
-    const attachment = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("goodbye").toString("base64") };
+    const attachment = { name: "note été.txt", mime: "text/plain", dataBase64: Buffer.from("goodbye").toString("base64") };
     await c.call("threads.send", { threadId: thread.id, text: "Make the change", attachments: [attachment] });
 
     await waitFor(() => c.events.some((e) => e.type === "message.part" && e.part.kind === "approval" && e.part.status === "pending"), 5000);
@@ -212,16 +269,68 @@ describe("daemon WebSocket", () => {
 
     const stored = await c.call<Message[]>("threads.messages", { threadId: thread.id });
     const att = stored[0]!.parts.find((p) => p.kind === "attachment");
-    expect(att).toMatchObject({ name: "note.txt", mime: "text/plain", size: 7 });
+    expect(att).toMatchObject({ name: "note été.txt", mime: "text/plain", size: 7 });
     expect(att?.kind === "attachment" && readFileSync(att.path, "utf8")).toBe("goodbye");
-    // The app reads it back by its name in the thread's folder, and nothing outside it.
-    const file = att?.kind === "attachment" ? basename(att.path) : "";
+    // The app reads it back by its place in the thread's folder, and nothing outside it.
+    const file = att?.kind === "attachment" ? relative(join(dir, "attachments", thread.id), att.path) : "";
+    expect(basename(file)).toBe("note été.txt");
     expect(await c.call("attachments.read", { threadId: thread.id, file })).toMatchObject({ kind: "text", content: "goodbye" });
     await expect(c.call("attachments.read", { threadId: thread.id, file: "../../yume.sqlite" })).rejects.toThrow();
     expect(stored[1]!.parts.find((p) => p.kind === "approval")).toMatchObject({ status: "denied" });
     expect(stored[1]!.parts.find((p) => p.kind === "tool" && p.category === "edit")).toMatchObject({ status: "error" });
     c.ws.close();
   });
+
+  it("sends the files of an earlier message again", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Again", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "comet" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    const attachment = { name: "sketch.txt", mime: "text/plain", dataBase64: Buffer.from("a moon").toString("base64") };
+    await c.call("threads.send", { threadId: thread.id, text: "Draw this", attachments: [attachment] });
+    await waitFor(() => c.events.some((e) => e.type === "turn.failed"), 10_000);
+
+    const [asked] = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    await c.call("threads.send", { threadId: thread.id, text: "Draw this", filesOf: asked!.id });
+    const messages = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const file = messages.filter((m) => m.role === "user")[1]!.parts.find((p) => p.kind === "attachment");
+    expect(file).toMatchObject({ name: "sketch.txt", mime: "text/plain", size: 6 });
+    expect(file?.kind === "attachment" && readFileSync(file.path, "utf8")).toBe("a moon");
+    c.ws.close();
+  });
+
+  it("tells every client which requests wait, whatever thread it follows", async () => {
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Elsewhere", path: dir });
+    const ask = async () => {
+      const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "approval-required" });
+      await c.call("threads.send", { threadId: thread.id, text: "Make the change" });
+      const waiting = () => c.events.flatMap((e) => (e.type === "thread.approvals" && e.threadId === thread.id ? [e.approvals] : []));
+      await waitFor(() => waiting().length > 0, 5000);
+      return { threadId: thread.id, waiting, request: waiting()[0]![0]! };
+    };
+    const answered = await ask();
+    const interrupted = await ask();
+
+    // A client that connects now gets the same requests, oldest first.
+    const late = connect();
+    await late.ready;
+    expect(await late.call("approvals.list")).toEqual([answered.request, interrupted.request]);
+
+    await late.call("approvals.respond", { threadId: answered.threadId, requestId: answered.request.requestId, decision: "deny" });
+    await waitFor(() => answered.waiting().length === 2, 5000);
+    await c.call("threads.interrupt", { threadId: interrupted.threadId });
+    await waitFor(() => interrupted.waiting().length === 2, 5000);
+    expect([answered.waiting()[1], interrupted.waiting()[1]]).toEqual([[], []]);
+    expect(await late.call("approvals.list")).toEqual([]);
+    await waitFor(() => c.events.some((e) => e.type === "thread.updated" && e.thread.id === answered.threadId && e.thread.status === "idle"), 10_000);
+    // The messages themselves stay with those who follow the thread.
+    expect(c.events.some((e) => e.type === "message.part")).toBe(false);
+    late.ws.close();
+    c.ws.close();
+  }, 20_000);
 
   it("remembers 'Allow for this thread' per tool and sums the thread usage", async () => {
     const c = connect();
@@ -295,6 +404,11 @@ describe("daemon WebSocket", () => {
     expect(visible.find((t) => t.id === thread.id)).toBeUndefined();
     const all = await c.call<{ id: string }[]>("threads.list", { projectId: project.id, includeArchived: true });
     expect(all.find((t) => t.id === thread.id)).toBeDefined();
+
+    // Reopened, it gets its worktree back instead of the project folder.
+    const reopened = await c.call<{ archivedAt: number | null; cwd: string }>("threads.update", { threadId: thread.id, archived: false });
+    expect(reopened).toMatchObject({ archivedAt: null, cwd: thread.worktree.path });
+    expect((await c.call<{ branch: string }>("git.status", { threadId: thread.id })).branch).toBe(thread.worktree.branch);
     c.ws.close();
   });
 
@@ -373,6 +487,25 @@ describe("v0.2: threads without a project, settings, usage", () => {
     expect(updated.effort).toBe("low");
     await expect(c.call("threads.update", { threadId: fromDefault.id, effort: "Low; rm" })).rejects.toThrow();
     await c.call("settings.update", { defaultEffort: null });
+    c.ws.close();
+  });
+
+  it("keeps the saved prompts and shares them with the other clients", async () => {
+    const c = connect();
+    const other = connect();
+    await Promise.all([c.ready, other.ready]);
+    expect(await c.call("settings.get")).toMatchObject({ prompts: [] });
+    const prompts = [{ id: "p1", name: "Revue de code", text: "Relis la branche.\n\nLes bugs d'abord." }];
+    expect(await c.call("settings.update", { prompts })).toMatchObject({ prompts });
+    await waitFor(() => other.events.some((e) => e.type === "settings.updated" && e.settings.prompts.length === 1), 5000);
+    // Another setting leaves them alone.
+    expect(await other.call("settings.update", { shareContext: true })).toMatchObject({ prompts });
+
+    expect(await c.call("settings.update", { prompts: [{ ...prompts[0], name: "  Revue  " }] })).toMatchObject({ prompts: [{ name: "Revue" }] });
+    await expect(c.call("settings.update", { prompts: [{ ...prompts[0], name: "  " }] })).rejects.toThrow();
+    await expect(c.call("settings.update", { prompts: [{ ...prompts[0], text: "" }] })).rejects.toThrow();
+    await c.call("settings.update", { prompts: [] });
+    other.ws.close();
     c.ws.close();
   });
 
@@ -533,6 +666,20 @@ describe("Yume MCP server", () => {
 });
 
 describe("v0.2.2: renaming and removing a project", () => {
+  it("takes a folder as people type it, and refuses one that does not exist", async () => {
+    const c = connect();
+    await c.ready;
+    const add = (path: string) => c.call<{ path: string }>("projects.create", { name: "Typed", path });
+    expect((await add("~")).path).toBe(homedir());
+    // Windows "Copy as path" adds quotes; a trailing separator is common too.
+    expect((await add(`"${repo}"`)).path).toBe(repo);
+    expect((await add(` ${repo}/ `)).path).toBe(repo);
+    await expect(add(join(dir, "nope"))).rejects.toThrow("Folder not found");
+    await expect(add(join(repo, "a.txt"))).rejects.toThrow("Folder not found");
+    await expect(add("projects/app")).rejects.toThrow("absolute path");
+    c.ws.close();
+  });
+
   it("renames a project, and removing it forgets it in Yume without deleting anything on disk", async () => {
     const c = connect();
     await c.ready;
@@ -696,6 +843,64 @@ describe("v0.2.2: renaming and removing a project", () => {
     expect(clean()).toBe(true);
     c.ws.close();
   });
+});
+
+describe("a failed turn", () => {
+  it("tells a client that comes later why the last turn failed", async () => {
+    registry.register({
+      ...slowStop,
+      descriptor: { ...slowStop.descriptor, id: "always-fails", label: "Always fails (test)" },
+      runTurn: () => Promise.reject(new Error("Not logged in")),
+    });
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Failing", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "always-fails" });
+    expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: null });
+    await c.call("threads.send", { threadId: thread.id, text: "Hello" });
+    await waitFor(() => c.events.some((e) => e.type === "thread.updated" && e.thread.id === thread.id && e.thread.status === "error"), 5000);
+    expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: "Not logged in" });
+    // Another agent takes over: the thread is fine again.
+    await c.call("threads.update", { threadId: thread.id, providerId: "mock", model: "cloud", mode: "full-access" });
+    await c.call("threads.send", { threadId: thread.id, text: "Hello again" });
+    await waitFor(() => c.events.some((e) => e.type === "thread.updated" && e.thread.id === thread.id && e.thread.status === "idle" && e.thread.providerId === "mock"), 10_000);
+    expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: null });
+    c.ws.close();
+  }, 20_000);
+
+  it("drops the messages sent while their thread is being settled", async () => {
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Settling", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
+    await c.call("threads.send", { threadId: thread.id, text: "First" });
+    const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
+    await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer" });
+    expect((await settling).archivedAt).toBeTruthy();
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    const messages = await c.call<{ role: string; parts: { text?: string }[] }[]>("threads.messages", { threadId: thread.id });
+    expect(messages.filter((m) => m.role === "user").map((m) => m.parts[0]?.text)).toEqual(["First"]);
+    c.ws.close();
+  }, 20_000);
+
+  it("keeps a queued message that cannot go out", async () => {
+    const c = connect();
+    await c.ready;
+    const folder = mkdtempSync(join(dir, "gone-"));
+    const project = await c.call<{ id: string }>("projects.create", { name: "Gone", path: folder });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "full-access" });
+    await c.call("threads.send", { threadId: thread.id, text: "First" });
+    const { queueId } = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Second", delivery: "queue" });
+    await c.call("threads.subscribe", { threadId: thread.id });
+    rmSync(folder, { recursive: true });
+    await waitFor(() => c.events.some((e) => e.type === "turn.completed"), 10_000);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId })).rejects.toThrow(/Working folder not found/);
+    mkdirSync(folder);
+    await c.call("threads.promote", { threadId: thread.id, queueId });
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    c.ws.close();
+  }, 20_000);
 });
 
 describe("runProcess", () => {

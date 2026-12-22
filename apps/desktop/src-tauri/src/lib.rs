@@ -60,7 +60,7 @@ fn healthy(url: &str) -> bool {
     health(url).is_some()
 }
 
-/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.4.3",...}`).
+/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.5.0",...}`).
 fn daemon_version(body: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct Health {

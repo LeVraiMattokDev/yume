@@ -13,6 +13,12 @@ const CONTEXT_REQUEST = JSON.stringify({ type: "control_request", request_id: "c
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
+/** Built-in tools of a Baku. No terminal: a page could talk it into using one. It opens pages in its own browser. */
+const CONFINED_TOOLS = ["WebSearch", "Read", "Write", "Edit", "Glob", "Grep"];
+
+/** Instructions it would read again in every conversation: a page must not get to write them (see edits.ts). */
+const AGENT_FILES = ["Edit(CLAUDE.md)", "Edit(CLAUDE.local.md)", "Edit(AGENTS.md)"];
+
 /**
  * Claude Code in headless mode:
  *   claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
@@ -57,7 +63,6 @@ export class ClaudeCodeProvider extends CliProvider {
     switch (ctx.mode) {
       case "approval-required":
         args.push("--permission-mode", "default");
-        if (ctx.yumeMcp) args.push("--permission-prompt-tool", ctx.yumeMcp.approvalTool);
         break;
       case "auto-accept-edits":
         args.push("--permission-mode", "acceptEdits");
@@ -66,9 +71,12 @@ export class ClaudeCodeProvider extends CliProvider {
         args.push("--dangerously-skip-permissions");
         break;
     }
+    // Without this tool, `claude -p` refuses whatever its mode does not allow, and nobody is asked.
+    if (ctx.mode !== "full-access" && ctx.yumeMcp) args.push("--permission-prompt-tool", ctx.yumeMcp.approvalTool);
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.effort) args.push("--effort", ctx.effort);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
+    if (ctx.confined) args.push("--strict-mcp-config", "--disable-slash-commands", "--tools", CONFINED_TOOLS.join(","), "--allowedTools", "mcp__yume,WebSearch", "--disallowedTools", AGENT_FILES.join(","));
 
     const servers = mcpServersJson(ctx, { includeYume: true });
     if (Object.keys(servers).length) {

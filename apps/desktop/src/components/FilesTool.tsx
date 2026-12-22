@@ -6,7 +6,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { type Folder, flatten, inert } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
-import { call, onDaemonEvent } from "../state/store.ts";
+import { call, onDaemonEvent, useApp } from "../state/store.ts";
 import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
@@ -22,6 +22,7 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const [folders, setFolders] = useState<Map<string, Folder>>(() => new Map());
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
   const [selected, setSelected] = useState<string | null>(null);
+  const connected = useApp((s) => s.connection.state === "open");
   const openRef = useRef(open);
   openRef.current = open;
   const column = useRef<HTMLDivElement>(null);
@@ -45,9 +46,10 @@ export function FilesTool({ thread }: { thread: Thread }) {
     for (const path of openRef.current) void load(path, true);
   }, [load]);
 
+  // On open, and when a lost connection is back: nobody told what changed meanwhile.
   useEffect(() => {
-    void load("");
-  }, [load]);
+    if (connected) reloadOpen();
+  }, [connected, reloadOpen]);
 
   // Agents edit files while the tree is open: refresh once their tool finishes.
   useEffect(() => {
@@ -106,7 +108,7 @@ export function FilesTool({ thread }: { thread: Thread }) {
         {root === "loading" || root === undefined ? (
           <p className="px-2.5 py-2 text-sm text-ink-mute">{t.common.loading}</p>
         ) : "error" in root ? (
-          <p className="px-2.5 py-2 text-sm text-ember">{root.error}</p>
+          <p className="px-2.5 py-2 text-sm text-ember-ink">{root.error}</p>
         ) : root.entries.length === 0 ? (
           <p className="px-2.5 py-2 text-sm text-ink-mute">{t.files.empty}</p>
         ) : (

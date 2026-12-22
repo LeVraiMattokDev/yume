@@ -40,6 +40,7 @@ export function ConnectScreen() {
               {localError}
             </p>
           )}
+          {!import.meta.env.DEV && !launchError && !localError && <p className="mt-2 text-sm text-ink-soft">{t.connect.localHint}</p>}
           {import.meta.env.DEV && (
             <div className="mt-3 space-y-1.5">
               <p className="text-xs text-ink-mute">{t.connect.startWith}</p>

@@ -1,0 +1,265 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { cx } from "@yume/ui";
+import type { PendingApproval } from "@yume/protocol";
+import { useT } from "../i18n/index.ts";
+import { askOf, siteOf } from "../lib/baku.ts";
+import { clickCounts } from "../lib/context-menu.ts";
+import { prefersReducedMotion } from "../lib/presence.ts";
+import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { useBakus } from "../state/bakus.ts";
+import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
+import { BakuFace } from "./baku/BakuFace.tsx";
+import { ContenderModel } from "./ContenderModel.tsx";
+import { IconClose, IconShield } from "./icons.tsx";
+import { closeModals, modalOpen } from "./Modal.tsx";
+
+/** Cards shown at once, when there is room: the next ones wait behind a line. */
+const SHOWN = 3;
+/** Height of a card with a one line request, and the gap below it. */
+const CARD_PX = 125;
+/** From this width of the thread, the cards stand beside its text. */
+const BESIDE_PX = 1480;
+/** Under this width a card covers the thread from side to side: one at a time. */
+const COLUMN_PX = 520;
+
+/** The thread on screen; none on the home screen, or while a panel covers it. */
+const threadInFront = (s: AppState) => (s.screen || s.mcpOpen || !s.threads.some((t) => t.id === s.activeThreadId) ? null : s.activeThreadId);
+
+/** The comparison on screen, in the same way: each column shows the requests of its own thread. */
+const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : s.comparisons.find((c) => c.id === s.activeComparisonId));
+
+/**
+ * Approval requests of the threads out of sight, in the bottom right corner. Over a thread they sit
+ * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools;
+ * over a comparison, folded to a line, as its columns may have cards of their own to answer.
+ * Anywhere else, in the corner of the window: above the panels, and under the menus of the home screen's composer.
+ */
+export function ApprovalCards({ place }: { place: "thread" | "window" }) {
+  const inFront = useApp(threadInFront);
+  const comparison = useApp(comparisonInFront);
+  const connected = useApp((s) => s.connection.state === "open");
+  const approvals = useApp((s) => s.approvals);
+  const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
+  if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront || comparison)) return null;
+  return <Stack waiting={waiting} place={place} folded={Boolean(comparison)} />;
+}
+
+function Stack({ waiting, place, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; folded: boolean }) {
+  const t = useT();
+  const later = useApp((s) => s.laterApprovals);
+  const overPanel = useApp((s) => Boolean(s.screen || s.mcpOpen));
+  const [all, setAll] = useState(false);
+  const area = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const { width, height } = useSize(area);
+  const room = Math.floor((height * (place === "thread" ? 0.5 : 0.35)) / CARD_PX);
+  // Too narrow to stand beside "Latest" in a thread, or AppShot's messages in the window: the cards leave them the bottom line.
+  const narrow = width < (place === "thread" ? 800 : 1200);
+  const cards = waiting.filter((a) => !later.includes(a.requestId));
+  const most = folded ? 0 : place === "thread" && width < COLUMN_PX ? 1 : Math.min(Math.max(room, 1), SHOWN);
+  const shown = all ? cards : cards.slice(0, most);
+  const rest = waiting.length - shown.length;
+  const movedAt = useCardMoves(area, shown);
+  useClearance(area, list, place === "thread" && width < BESIDE_PX, narrow);
+
+  const more = rest > 0 && (
+    <button
+      type="button"
+      onClick={() => {
+        setAll(true);
+        resumeApprovals();
+      }}
+      className={cx(
+        "yume-enter yume-press pointer-events-auto flex shrink-0 items-center gap-2 self-end rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade hover:bg-cloud-line",
+        narrow && "absolute right-4 bottom-3",
+      )}
+    >
+      <span className="size-2 rounded-full bg-glow" aria-hidden />
+      {shown.length ? t.approvals.more(rest) : t.approvals.waiting(rest)}
+    </button>
+  );
+
+  return (
+    <div ref={area} className={cx("pointer-events-none inset-0", place === "thread" ? "absolute" : "fixed", overPanel ? "z-[45]" : "z-10")}>
+      <div
+        ref={list}
+        role="region"
+        aria-label={t.approvals.label}
+        aria-live="polite"
+        className={cx(
+          // Oldest at the bottom: a new card never moves the others.
+          "yume-scroll absolute right-1 flex max-h-[calc(100%-3.5rem)] w-[23rem] max-w-full flex-col-reverse gap-2 overflow-y-auto px-3 pt-3 pb-4 *:pointer-events-auto",
+          // In a small window, the composer of the home screen comes before a message on two lines.
+          !narrow ? "bottom-0" : place === "thread" ? "bottom-10" : height < 680 ? "bottom-14" : "bottom-20",
+        )}
+      >
+        {shown.map((a) => (
+          <Card key={a.requestId} approval={a} movedAt={movedAt} />
+        ))}
+        {!narrow && more}
+      </div>
+      {narrow && more}
+    </div>
+  );
+}
+
+function useSize(ref: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
+/** Keeps the end of the thread above the cards that cover it: `--approval-cards` pads the messages (ThreadView). */
+function useClearance(area: RefObject<HTMLDivElement | null>, list: RefObject<HTMLDivElement | null>, covering: boolean, narrow: boolean) {
+  useLayoutEffect(() => {
+    const thread = area.current?.parentElement;
+    const cards = list.current;
+    if (!covering || !thread || !cards) return;
+    const observer = new ResizeObserver(() => {
+      thread.style.setProperty("--approval-cards", `${thread.getBoundingClientRect().bottom - cards.getBoundingClientRect().top}px`);
+    });
+    observer.observe(cards);
+    return () => {
+      observer.disconnect();
+      thread.style.removeProperty("--approval-cards");
+    };
+  }, [area, list, covering, narrow]);
+}
+
+/** Once a card is gone, those above slide down to its place. Tells when, so that a double click never answers the next one. */
+function useCardMoves(area: RefObject<HTMLDivElement | null>, shown: PendingApproval[]) {
+  const movedAt = useRef(-Infinity);
+  const tops = useRef(new Map<string, number>());
+  const ids = shown.map((a) => a.requestId).join();
+  useLayoutEffect(() => {
+    const cards = [...(area.current?.querySelectorAll<HTMLElement>("[data-card]") ?? [])];
+    const next = new Map(cards.map((el) => [el.dataset.card!, el.getBoundingClientRect().top]));
+    if ([...tops.current.keys()].some((id) => !next.has(id))) movedAt.current = performance.now();
+    for (const el of cards) {
+      const from = tops.current.get(el.dataset.card!);
+      const shift = from === undefined ? 0 : from - el.getBoundingClientRect().top;
+      if (shift && !prefersReducedMotion()) el.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], { duration: 200, easing: "ease-out" });
+    }
+    tops.current = next;
+  }, [area, ids]);
+  return movedAt;
+}
+
+function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefObject<number> }) {
+  const t = useT();
+  const { threadId, requestId } = approval;
+  const thread = useApp((s) => s.threads.find((x) => x.id === threadId));
+  const [shownAt] = useState(() => performance.now());
+  const [busy, setBusy] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  const command = commandOf(approval);
+  const ask = askOf(approval);
+  const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
+  // Only the user can do it, on the Baku's screen: nothing to answer from here.
+  const handOver = ask?.kind === "hand_over";
+
+  /** A card that just came or moved under the pointer takes no click yet. */
+  const onSettled = (run: () => void) => () => clickCounts(Math.max(shownAt, movedAt.current), performance.now()) && run();
+
+  const answer = async (decision: "allow" | "deny") => {
+    // From the keyboard: the focus leaves with the buttons, back to the message box.
+    const hadFocus = card.current?.contains(document.activeElement);
+    setBusy(true);
+    try {
+      await respondApproval(threadId, requestId, decision);
+    } catch (err) {
+      setBusy(false);
+      return showNotice(err instanceof Error ? err.message : String(err));
+    }
+    if (hadFocus && !modalOpen()) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+  };
+  const open = () => {
+    closeModals();
+    void selectThread(threadId);
+  };
+
+  return (
+    <div
+      ref={card}
+      data-card={requestId}
+      role="group"
+      aria-label={thread?.title}
+      className="yume-enter shrink-0 rounded-control bg-cloud-warm p-3 text-sm text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-glow/70"
+    >
+      <div className="flex items-center gap-2">
+        {baku ? (
+          <BakuFace look={baku.look} mood="asking" size={24} />
+        ) : (
+          <span className="grid size-6 shrink-0 place-items-center rounded-chip bg-glow/30">
+            <IconShield width={14} height={14} />
+          </span>
+        )}
+        <p className="min-w-0 flex-1 truncate font-medium" title={thread?.title}>
+          {thread?.title}
+        </p>
+        <ContenderModel threadId={threadId} />
+        <button
+          type="button"
+          onClick={onSettled(() => postponeApproval(requestId))}
+          aria-label={t.approvals.later}
+          title={t.approvals.later}
+          className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink"
+        >
+          <IconClose width={14} height={14} />
+        </button>
+      </div>
+      {command ? (
+        <pre className="yume-scroll mt-2 max-h-24 overflow-auto rounded-icon bg-night px-2.5 py-1.5 font-mono text-xs break-words whitespace-pre-wrap text-night-ink">
+          <span className="text-glow select-none">$ </span>
+          {command}
+        </pre>
+      ) : ask ? (
+        <p className="mt-2 text-xs break-words text-ink-soft">
+          <span className="font-medium text-ink">{t.baku.ask[ask.kind]}</span> {[ask.about, siteOf(ask)].filter(Boolean).join(" · ")}
+        </p>
+      ) : (
+        <p className="mt-2 font-mono text-xs break-words text-ink-soft">{approval.title}</p>
+      )}
+      {/* The mouse leaves the focus where it was: in the middle of a message, typing goes on. */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5" onMouseDown={(e) => e.preventDefault()}>
+        <button type="button" onClick={onSettled(open)} className="mr-auto rounded-chip px-2.5 py-1 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
+          {t.approvals.open}
+        </button>
+        {!handOver && (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSettled(() => void answer("deny"))}
+              className="rounded-chip px-2.5 py-1 font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+            >
+              {t.message.deny}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSettled(() => void answer("allow"))}
+              className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60"
+            >
+              {t.message.allow}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The whole command of a shell request: its title cuts a long one. */
+function commandOf({ input }: PendingApproval): string | undefined {
+  const { command, CommandLine } = (input ?? {}) as { command?: unknown; CommandLine?: unknown };
+  return [command, CommandLine].find((c) => typeof c === "string");
+}

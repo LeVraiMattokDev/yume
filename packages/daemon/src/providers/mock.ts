@@ -1,4 +1,6 @@
 import type { ProviderAvailability } from "@yume/protocol";
+import { playBaku } from "./mock-baku.ts";
+import { applyEdit, demoWork, type DemoWork } from "./mock-work.ts";
 import { unifiedDiff } from "./tools.ts";
 import { withContext, type ProviderAdapter, type TurnContext } from "./types.ts";
 
@@ -10,8 +12,9 @@ const FIXED = [
 
 /**
  * "Dream" demo provider: simulates an agent that reads, runs a command, proposes an edit
- * and streams its answer. Used for UI development and screenshots, without calling any CLI or touching files.
- * In "approval required" mode, the edit goes through an approval card.
+ * and streams its answer. Used for UI development and screenshots, without calling any CLI. It only
+ * writes files in a worktree thread (`demoWork`); elsewhere its edit is simulated too.
+ * In "approval required" mode, each edit goes through an approval card.
  */
 export class MockProvider implements ProviderAdapter {
   readonly descriptor = {
@@ -21,9 +24,11 @@ export class MockProvider implements ProviderAdapter {
     models: [
       { id: "moon", label: "Moon", hint: "Careful", efforts: ["low", "medium", "high"] },
       { id: "cloud", label: "Cloud", hint: "Fast" },
+      { id: "star", label: "Star", hint: "Bold" },
+      { id: "comet", label: "Comet", hint: "Fails halfway" },
     ],
     defaultModel: "moon",
-    capabilities: { resume: true, mcp: false, interactiveApproval: true, images: true, compact: true },
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true, compact: true },
   };
   /** Tokens each pretend session holds. */
   private readonly held = new Map<string, number>();
@@ -33,7 +38,7 @@ export class MockProvider implements ProviderAdapter {
   }
 
   async runTurn(ctx: TurnContext): Promise<void> {
-    const speed = ctx.model === "cloud" ? 12 : 34;
+    const speed = ctx.model === "cloud" ? 12 : ctx.model === "star" ? 22 : 34;
     const wait = (ms: number) =>
       new Promise<void>((resolve, reject) => {
         if (ctx.signal.aborted) return reject(new DOMException("aborted", "AbortError"));
@@ -67,6 +72,7 @@ export class MockProvider implements ProviderAdapter {
       }
       hold(held + 1_200);
       withContext(ctx, !ctx.sessionId, false);
+      if (ctx.confined && ctx.yumeMcp) return await playBaku(ctx, ctx.yumeMcp);
       await wait(250);
       ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
       await wait(200);
@@ -86,30 +92,42 @@ export class MockProvider implements ProviderAdapter {
         output: [" ✓ test/parsers.test.ts (14 tests) 38ms", " ✓ test/daemon.test.ts (6 tests) 412ms", "", " Test Files  2 passed (2)", "      Tests  20 passed (20)"].join("\n"),
       });
 
-      const target = "packages/daemon/src/turns.ts";
-      const before = 'ctx.emit({ type: "text.delta", text });\n';
-      const after = 'ctx.emit({ type: "text.delta", text });\nbus.publish({ type: "git.changed", threadId });\n';
-      const diff = unifiedDiff(target, before, after);
-      const allowed =
-        ctx.mode !== "approval-required" ||
-        (await ctx.requestApproval({ toolName: "Edit", title: `Edit ${target}`, input: { file_path: target, diff } })) === "allow";
-      const editId = `${ctx.turnId}-edit`;
-      ctx.emit({ type: "tool.start", toolId: editId, name: "Edit", title: `Edit · ${target}`, category: "edit", input: { file_path: target }, diff });
-      await wait(260);
-      ctx.emit({ type: "tool.end", toolId: editId, output: allowed ? "Edit applied (simulated)" : "Denied by the user", isError: !allowed });
+      if (ctx.model === "comet") throw new Error("The connection to the model was lost.");
 
-      for (const chunk of chunkify(reply(ctx.prompt, allowed))) {
+      const work = demoWork(ctx);
+      let allowed = true;
+      for (const [i, change] of (work?.edits ?? [SIMULATED]).entries()) {
+        const target = change.path;
+        const diff = unifiedDiff(target, change.before, change.after);
+        allowed =
+          ctx.mode !== "approval-required" ||
+          (await ctx.requestApproval({ toolName: "Edit", title: `Edit ${target}`, input: { file_path: target, diff } })) === "allow";
+        const editId = `${ctx.turnId}-edit${i}`;
+        ctx.emit({ type: "tool.start", toolId: editId, name: "Edit", title: `Edit · ${target}`, category: "edit", input: { file_path: target }, diff });
+        await wait(260);
+        if (work && allowed) applyEdit(ctx.cwd, change);
+        ctx.emit({ type: "tool.end", toolId: editId, output: !allowed ? "Denied by the user" : work ? "Edit applied" : "Edit applied (simulated)", isError: !allowed });
+        if (!allowed) break;
+      }
+
+      for (const chunk of chunkify(work && allowed ? work.reply : reply(ctx.prompt, allowed))) {
         ctx.emit({ type: "text.delta", text: chunk });
         await wait(speed + Math.random() * speed);
       }
       hold(held + 31_800);
-      ctx.emit({ type: "usage", usage: { inputTokens: 812, outputTokens: 164, durationMs: 2400 } });
+      ctx.emit({ type: "usage", usage: { inputTokens: 812, outputTokens: 164, ...work?.usage, durationMs: 2400 } });
     } catch (err) {
       if (ctx.signal.aborted) return;
       throw err;
     }
   }
 }
+
+const SIMULATED: DemoWork["edits"][number] = {
+  path: "packages/daemon/src/turns.ts",
+  before: 'ctx.emit({ type: "text.delta", text });\n',
+  after: 'ctx.emit({ type: "text.delta", text });\nbus.publish({ type: "git.changed", threadId });\n',
+};
 
 function reply(prompt: string, allowed: boolean): string {
   const topic = prompt.trim().split(/\s+/).slice(0, 8).join(" ");

@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { BAKU_COATS, BAKU_MARKS, ROUTINE_MIN_MINUTES } from "./baku.ts";
+import type { Baku, BakuAllowed, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
+import { MAX_CONTENDERS, MIN_CONTENDERS, type Comparison, type ContenderChanges, type WorktreeLeft } from "./compare.ts";
 import type {
   PendingApproval,
   QueuedMessage,
@@ -10,6 +13,7 @@ import type {
   McpServerInfo,
   McpToolInfo,
   Message,
+  MessageHit,
   PageProbe,
   Project,
   ProviderInfo,
@@ -24,6 +28,9 @@ import type { DaemonEvent } from "./events.ts";
 
 export const PROTOCOL_VERSION = 1;
 
+/** Longest message an agent is sent, in characters. */
+export const MAX_MESSAGE = 200_000;
+
 /* ------------------------------------------------------------------ */
 /* Parameter schemas (validated by the daemon)                        */
 /* ------------------------------------------------------------------ */
@@ -32,6 +39,13 @@ const id = z.string().min(1).max(128);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
 /** Reasoning effort level ("high"); null: the agent's own setting. */
 const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
+
+/** Longest text to search for. */
+export const SEARCH_MAX = 200;
+
+/** Longest name and text of a saved prompt. */
+export const PROMPT_NAME_MAX = 60;
+export const PROMPT_TEXT_MAX = 50_000;
 
 /** Attachment sent with a message (10 MB max per file). */
 export const SEND_DELIVERIES = ["auto", "now", "queue", "steer"] as const;
@@ -57,6 +71,44 @@ const mcpTransport = z.discriminatedUnion("type", [
     url: z.url(),
     headers: z.record(z.string(), z.string()).optional(),
   }),
+]);
+
+const bakuLook = z.object({ coat: z.enum(BAKU_COATS), mark: z.enum(BAKU_MARKS) });
+const share = z.number().min(0).max(1);
+const minutes = z.number().int().min(ROUTINE_MIN_MINUTES).max(7 * 24 * 60);
+const webUrl = z.url({ protocol: /^https?$/ }).max(4096);
+
+export const routineTrigger = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("every"), minutes }),
+  z.object({
+    kind: z.literal("daily"),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    days: z.array(z.number().int().min(0).max(6)).min(1).max(7).nullable(),
+  }),
+  z.object({ kind: z.literal("once"), at: z.number().int().positive() }),
+  z.object({ kind: z.literal("watch"), url: webUrl, minutes }),
+]);
+
+const bakuInput = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("mouse"),
+    action: z.enum(["move", "down", "up"]),
+    x: share,
+    y: share,
+    button: z.enum(["left", "right", "middle", "none"]),
+    clicks: z.number().int().min(0).max(3),
+    modifiers: z.number().int().min(0).max(15),
+  }),
+  z.object({ type: z.literal("wheel"), x: share, y: share, dx: z.number(), dy: z.number(), modifiers: z.number().int().min(0).max(15) }),
+  z.object({
+    type: z.literal("key"),
+    action: z.enum(["down", "up"]),
+    key: z.string().min(1).max(32),
+    code: z.string().max(32),
+    keyCode: z.number().int().min(0).max(255),
+    modifiers: z.number().int().min(0).max(15),
+  }),
+  z.object({ type: z.literal("text"), text: z.string().min(1).max(100_000) }),
 ]);
 
 export const rpcParamSchemas = {
@@ -96,6 +148,8 @@ export const rpcParamSchemas = {
   "threads.settle": z.object({ threadId: id, removeWorktree: z.boolean().default(false) }),
   "threads.delete": z.object({ threadId: id }),
   "threads.messages": z.object({ threadId: id }),
+  /** Finds text in the messages of every thread, latest first. A new search ends the client's previous one. */
+  "threads.search": z.object({ query: z.string().trim().min(1).max(SEARCH_MAX), limit: z.number().int().min(1).max(50).default(20) }),
   /** Removes a user message and everything after it; `restoreFiles` puts the worktree back as it was before that turn. */
   "threads.rewind": z.object({ threadId: id, messageId: id, restoreFiles: z.boolean() }),
   /** Turns of the thread whose files can be restored (worktree threads). */
@@ -104,8 +158,10 @@ export const rpcParamSchemas = {
   "threads.unsubscribe": z.object({ threadId: id }),
   "threads.send": z.object({
     threadId: id,
-    text: z.string().max(200_000),
+    text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
+    /** An earlier message of the thread, whose files go along again. */
+    filesOf: id.optional(),
     /**
      * If a turn is already running: "auto" and "queue" queue the message (sent when the turn ends),
      * "steer" interrupts the turn and restarts right away with this message, "now" rejects.
@@ -120,6 +176,8 @@ export const rpcParamSchemas = {
   "threads.compact": z.object({ threadId: id }),
   /** Tokens and cost of all the thread's finished turns. */
   "threads.usage": z.object({ threadId: id }),
+  /** Why the thread's last turn failed, for a client that was not there when it did. */
+  "threads.failure": z.object({ threadId: id }),
   /** `remember` with "allow": later requests of the same tool on this thread are allowed without asking. */
   "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]), remember: z.boolean().optional() }),
   "approvals.list": z.object({ threadId: id.optional() }),
@@ -146,6 +204,24 @@ export const rpcParamSchemas = {
   "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),
   /** Reads a page's headers to tell whether it can be framed. http and https only. */
   "browser.probe": z.object({ url: z.string().url().max(4096) }),
+  "compare.list": z.object({}),
+  /** Creates one worktree thread per contender, all from the same commit, then sends them the same message. */
+  "compare.start": z.object({
+    projectId: id,
+    title: z.string().trim().min(1).max(200),
+    text: z.string().max(MAX_MESSAGE),
+    attachments: z.array(attachmentInput).max(10).optional(),
+    mode: mode.optional(),
+    contenders: z.array(z.object({ providerId: z.string().min(1), model: z.string().nullable(), effort })).min(MIN_CONTENDERS).max(MAX_CONTENDERS),
+  }),
+  "compare.rename": z.object({ comparisonId: id, title: z.string().trim().min(1).max(200) }),
+  "compare.changes": z.object({ comparisonId: id }),
+  /** One contender's version of a file, against the commit they all started from. */
+  "compare.diff": z.object({ comparisonId: id, threadId: id, path: z.string().min(1).max(4096) }),
+  /** Commits the contender's pending changes with `message`, then merges its branch into the base branch. */
+  "compare.keep": z.object({ comparisonId: id, threadId: id, message: z.string().trim().min(1).max(10_000) }),
+  /** Settles contenders. Before a worktree is removed, its pending changes are committed to its branch. */
+  "compare.settle": z.object({ comparisonId: id, threadIds: z.array(id).min(1).max(MAX_CONTENDERS), removeWorktrees: z.boolean() }),
   "terminal.open": z.object({ threadId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.input": z.object({ terminalId: id, data: z.string().max(1_000_000) }),
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
@@ -160,6 +236,8 @@ export const rpcParamSchemas = {
     shareContext: z.boolean().optional(),
     autoCompact: z.boolean().optional(),
     favoriteModels: z.array(z.object({ providerId: z.string().min(1).max(64), model: z.string().max(200) })).max(100).optional(),
+    bakus: z.boolean().optional(),
+    prompts: z.array(z.object({ id, name: z.string().trim().min(1).max(PROMPT_NAME_MAX), text: z.string().min(1).max(PROMPT_TEXT_MAX) })).max(100).optional(),
   }),
   /** `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check). */
   "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional() }),
@@ -171,10 +249,78 @@ export const rpcParamSchemas = {
   "mcp.connect": z.object({ serverId: id }),
   "mcp.tools": z.object({ serverId: id.optional() }),
   "mcp.callTool": z.object({ serverId: id, name: z.string().min(1), arguments: z.record(z.string(), z.unknown()).optional() }),
+  "bakus.list": z.object({}),
+  "bakus.create": z.object({
+    name: z.string().trim().min(1).max(40),
+    look: bakuLook,
+    job: z.string().max(8000),
+    trust: z.enum(["careful", "free"]),
+    windowed: z.boolean().optional(),
+    /** Omitted: the default agent of the settings, with its default model. */
+    providerId: z.string().min(1).max(64).optional(),
+    model: z.string().max(200).nullable().optional(),
+    effort: effort.optional(),
+  }),
+  "bakus.update": z.object({
+    bakuId: id,
+    name: z.string().trim().min(1).max(40).optional(),
+    look: bakuLook.optional(),
+    job: z.string().max(8000).optional(),
+    trust: z.enum(["careful", "free"]).optional(),
+    windowed: z.boolean().optional(),
+  }),
+  /** Deletes the Baku with its conversation, notes, routines, files and browser profile. */
+  "bakus.delete": z.object({ bakuId: id }),
+  /** Empties the conversation. Notes, routines, files and sign-ins stay. */
+  "bakus.clear": z.object({ bakuId: id }),
+  /** Last picture of its screen, as a data URL. */
+  "bakus.shot": z.object({ bakuId: id }),
+  /** Starts or stops the `baku.frame` and `baku.pointer` events on this connection. */
+  "bakus.watch": z.object({ bakuId: id, on: z.boolean() }),
+  /** Takes the mouse and keyboard, or gives them back. */
+  "bakus.hold": z.object({ bakuId: id, holder: z.enum(["baku", "user"]) }),
+  "bakus.input": z.object({ bakuId: id, input: bakuInput }),
+  /** Address bar and buttons above the screen. */
+  "bakus.go": z.object({ bakuId: id, to: z.union([z.enum(["back", "forward", "reload"]), z.object({ url: webUrl })]) }),
+  "bakus.tab": z.object({ bakuId: id, tabId: id, action: z.enum(["show", "close"]) }),
+  "bakus.dialog": z.object({ bakuId: id, accept: z.boolean(), text: z.string().max(2000).optional() }),
+  /** Closes the browser. It comes back by itself when the Baku needs it. */
+  "bakus.sleep": z.object({ bakuId: id }),
+  /** Opens the Baku's profile in an ordinary window, to sign in by hand; `false` closes that window. */
+  "bakus.signIn": z.object({ bakuId: id, open: z.boolean(), url: webUrl.optional() }),
+  /** Deletes the browser profile: every site forgets the Baku. */
+  "bakus.forgetSites": z.object({ bakuId: id }),
+  "bakus.allowed": z.object({ bakuId: id }),
+  /** Asks again about this on this site. */
+  "bakus.disallow": z.object({ bakuId: id, kind: z.enum(["send", "publish", "delete", "sign", "upload"]), site: z.string().min(1).max(300) }),
+  "bakus.notes": z.object({ bakuId: id }),
+  /** Without `noteId`: a new note. */
+  "bakus.saveNote": z.object({ bakuId: id, noteId: id.optional(), text: z.string().trim().min(1).max(2000) }),
+  "bakus.deleteNote": z.object({ bakuId: id, noteId: id }),
+  "bakus.routines": z.object({ bakuId: id }),
+  /** Without `routineId`: a new routine. */
+  "bakus.saveRoutine": z.object({
+    bakuId: id,
+    routineId: id.optional(),
+    title: z.string().trim().min(1).max(80),
+    prompt: z.string().trim().min(1).max(8000),
+    trigger: routineTrigger,
+    enabled: z.boolean(),
+  }),
+  "bakus.deleteRoutine": z.object({ bakuId: id, routineId: id }),
+  /** Runs a routine now; its schedule does not change. */
+  "bakus.runRoutine": z.object({ bakuId: id, routineId: id }),
 } as const;
 
 export type RpcMethod = keyof typeof rpcParamSchemas;
 export type RpcParams<M extends RpcMethod> = z.input<(typeof rpcParamSchemas)[M]>;
+
+export interface BakuList {
+  bakus: Baku[];
+  states: BakuState[];
+  /** Browser the Bakus use ("Google Chrome"); null: none found on the daemon's machine. */
+  browser: string | null;
+}
 
 /** Result of a send: turn started right away, or message queued. */
 export type SendResult =
@@ -198,8 +344,9 @@ export interface RpcResults {
   "threads.settle": Thread;
   "threads.delete": { ok: true };
   "threads.messages": Message[];
-  /** `text`: the removed message, for the composer. */
-  "threads.rewind": { text: string; restored: boolean };
+  "threads.search": MessageHit[];
+  /** The removed message, for the composer. `attachments`: absent from an older daemon. */
+  "threads.rewind": { text: string; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
@@ -210,6 +357,7 @@ export interface RpcResults {
   "threads.interrupt": { ok: boolean };
   "threads.compact": { outcome: CompactOutcome };
   "threads.usage": ThreadUsage;
+  "threads.failure": { error: string | null };
   "approvals.respond": { ok: boolean };
   "approvals.list": PendingApproval[];
   "git.status": GitStatus;
@@ -225,6 +373,13 @@ export interface RpcResults {
   "files.read": FilePreview;
   "attachments.read": FilePreview;
   "browser.probe": PageProbe;
+  "compare.list": Comparison[];
+  "compare.start": Comparison;
+  "compare.rename": Comparison;
+  "compare.changes": ContenderChanges[];
+  "compare.diff": GitDiff;
+  "compare.keep": { base: string; commits: number };
+  "compare.settle": { left: WorktreeLeft[] };
   "terminal.open": TerminalSession;
   "terminal.input": { ok: true };
   "terminal.resize": { ok: true };
@@ -240,6 +395,30 @@ export interface RpcResults {
   "mcp.connect": McpServerInfo;
   "mcp.tools": McpToolInfo[];
   "mcp.callTool": { content: unknown; isError: boolean };
+  "bakus.list": BakuList;
+  "bakus.create": Baku;
+  "bakus.update": Baku;
+  "bakus.delete": { ok: true };
+  "bakus.clear": { ok: true };
+  "bakus.shot": { image: string | null };
+  "bakus.watch": BakuState;
+  "bakus.hold": BakuState;
+  "bakus.input": { ok: true };
+  "bakus.go": { ok: true };
+  "bakus.tab": { ok: true };
+  "bakus.dialog": { ok: true };
+  "bakus.sleep": { ok: true };
+  "bakus.signIn": BakuState;
+  "bakus.forgetSites": { ok: true };
+  "bakus.allowed": BakuAllowed[];
+  "bakus.disallow": BakuAllowed[];
+  "bakus.notes": BakuNote[];
+  "bakus.saveNote": BakuNote;
+  "bakus.deleteNote": { ok: true };
+  "bakus.routines": BakuRoutine[];
+  "bakus.saveRoutine": BakuRoutine;
+  "bakus.deleteRoutine": { ok: true };
+  "bakus.runRoutine": { ok: true };
 }
 
 export type RpcResult<M extends RpcMethod> = RpcResults[M];

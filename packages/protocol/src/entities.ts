@@ -55,6 +55,8 @@ export interface Thread {
   worktree: ThreadWorktree | null;
   /** Parent thread (subagent launched from another thread). */
   parentThreadId: Id | null;
+  /** Conversation of a Baku: shown in its own place, never among the project's threads. */
+  bakuId: Id | null;
   /** Settled thread: hidden from the list by default, still viewable. */
   archivedAt: number | null;
   /** CLI-side session id (Claude Code session, Codex thread...) used to resume the conversation. */
@@ -68,6 +70,12 @@ export interface Thread {
   updatedAt: number;
 }
 
+/** Title of a thread from its first message, null when that has no text. Never cuts an emoji in half. */
+export function titleFrom(text: string): string | null {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line.length > 60 ? line.slice(0, 59).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…" : line || null;
+}
+
 /** One agent's session in a thread. */
 export interface AgentSession {
   sessionId: string;
@@ -77,6 +85,8 @@ export interface AgentSession {
   context?: ContextUsage;
   /** Running totals of the whole session, from agents that report those instead of each turn (Claude Code). */
   totals?: SessionTotals;
+  /** Fingerprint of the Baku brief this session was given last; absent once a compaction dropped it. */
+  brief?: string;
 }
 
 /** How full an agent's context window is, as it last reported. */
@@ -105,6 +115,8 @@ export type ToolCategory = "command" | "read" | "edit" | "search" | "web" | "mcp
 
 export type MessagePart =
   | { kind: "text"; text: string }
+  /** A message to a Baku that the user did not type: one of its routines, or another Baku. */
+  | { kind: "origin"; by: "routine" | "baku"; name: string }
   | { kind: "reasoning"; text: string }
   | {
       kind: "tool";
@@ -186,6 +198,16 @@ export interface Message {
   state: "streaming" | "complete" | "error";
   createdAt: number;
   updatedAt: number;
+}
+
+/** A message whose text holds the words searched (`threads.search`), with what surrounds them on one line. */
+export interface MessageHit {
+  threadId: Id;
+  messageId: Id;
+  before: string;
+  /** Exactly as written in the message: its accents, case and line breaks. */
+  match: string;
+  after: string;
 }
 
 /** Tokens one model spent. `inputTokens` never includes cache reads or writes. */
@@ -321,6 +343,17 @@ export interface Settings {
   autoCompact: boolean;
   /** Models pinned under Favorites in the picker, in order. */
   favoriteModels: FavoriteModel[];
+  /** Beta: bots with their own browser. Off: hidden, and their routines wait. */
+  bakus: boolean;
+  /** Prompts to reuse, offered by "/" in the composer, in order. */
+  prompts: SavedPrompt[];
+}
+
+export interface SavedPrompt {
+  id: string;
+  /** What is typed after "/" to find it. */
+  name: string;
+  text: string;
 }
 
 export interface FavoriteModel {

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
 import { childEnv, resolveCommand, spawnCommand } from "./providers/process.ts";
@@ -14,14 +14,17 @@ interface GitResult {
 }
 
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
-export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string> } = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
       cwd,
       env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...opts.env }),
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
+    // git may end before it reads everything: its exit code tells.
+    child.stdin.on("error", () => {});
+    child.stdin.end(opts.input ?? "");
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20_000);
@@ -40,11 +43,20 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
   });
 }
 
-export async function isGitRepo(cwd: string): Promise<boolean> {
-  if (!existsSync(cwd)) return false;
-  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree"], { allowFail: true });
-  return r.code === 0 && r.stdout.trim() === "true";
+/** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. */
+async function repoPrefix(cwd: string): Promise<string | null> {
+  if (!existsSync(cwd)) return null;
+  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree", "--show-prefix"], { allowFail: true });
+  const [inside, prefix] = r.stdout.split(/\r?\n/);
+  return r.code === 0 && inside === "true" ? (prefix ?? "") : null;
 }
+
+export async function isGitRepo(cwd: string): Promise<boolean> {
+  return (await repoPrefix(cwd)) !== null;
+}
+
+/** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
+export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
 
 function slugify(s: string) {
   return (
@@ -58,8 +70,25 @@ function slugify(s: string) {
   );
 }
 
+/** Where a worktree starts. */
+export interface StartPoint {
+  /** Branch checked out in the project folder, or the short commit on a detached HEAD. */
+  ref: string;
+  commit: string;
+}
+
+/** The commit checked out in the project folder. Fails when a worktree cannot be made from it. */
+export async function startPoint(repo: string): Promise<StartPoint> {
+  if (!(await isGitRepo(repo))) throw new GitError("This project is not a git repository: cannot create a worktree.");
+  const head = await git(repo, ["rev-parse", "--verify", "HEAD"], { allowFail: true });
+  if (head.code !== 0) throw new GitError("The repository has no commits yet: create one before isolating a thread.");
+  const commit = head.stdout.trim();
+  const branch = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
+  return { ref: branch && branch !== "HEAD" ? branch : commit.slice(0, 12), commit };
+}
+
 /**
- * Creates an isolated worktree for a thread: `git worktree add -b yume/<slug>-<id> <dir> HEAD`.
+ * Creates an isolated worktree for a thread: `git worktree add -b yume/<slug>-<id> <dir> <commit>`.
  * The folder lives under the daemon's data folder, outside the repo: <data>/worktrees/<project>/<branch>.
  */
 export async function createWorktree(opts: {
@@ -68,12 +97,10 @@ export async function createWorktree(opts: {
   projectName: string;
   threadId: string;
   title: string;
+  /** Omitted: the project folder's current commit. */
+  from?: StartPoint;
 }): Promise<ThreadWorktree> {
-  if (!(await isGitRepo(opts.repo))) throw new GitError("This project is not a git repository: cannot create a worktree.");
-  const head = await git(opts.repo, ["rev-parse", "--verify", "HEAD"], { allowFail: true });
-  if (head.code !== 0) throw new GitError("The repository has no commits yet: create one before isolating a thread.");
-  const baseBranch = (await git(opts.repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
-  const baseRef = baseBranch && baseBranch !== "HEAD" ? baseBranch : head.stdout.trim().slice(0, 12);
+  const from = opts.from ?? (await startPoint(opts.repo));
   let name = `${slugify(opts.title)}-${opts.threadId.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
   const taken = await git(opts.repo, ["show-ref", "--verify", "--quiet", `refs/heads/yume/${name}`], { allowFail: true });
   if (taken.code === 0) name += `-${Date.now().toString(36)}`;
@@ -81,14 +108,28 @@ export async function createWorktree(opts: {
   // Readable folder: <data>/worktrees/<project>/<branch>.
   const path = join(opts.root, slugify(opts.projectName), name);
   mkdirSync(dirname(path), { recursive: true });
-  await git(opts.repo, ["worktree", "add", "-b", branch, path, "HEAD"], { timeoutMs: 120_000 });
-  return { path, branch, baseRef };
+  await git(opts.repo, ["worktree", "add", "-b", branch, path, from.commit], { timeoutMs: 120_000 });
+  return { path, branch, baseRef: from.ref };
 }
 
 /** Removes a thread's worktree (the branch is kept: work is never lost). */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
+  // Without its branch in this repository (cloned again since), the folder is the only copy of the work: it stays.
+  const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
   await git(repo, ["worktree", "prune"], { allowFail: true });
+  // Git gives up on a file still in use, and leaves the rest of the folder behind.
+  if (saved && !(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+}
+
+/** Checks a removed worktree out again, on its branch and in its folder. Does nothing when it is still there, or when its branch is gone. */
+export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<void> {
+  if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return;
+  // Its folder may have been deleted by hand: git still knows it, and would refuse.
+  await git(repo, ["worktree", "prune"]);
+  // What a file in use kept there is set aside: git wants the folder for itself.
+  if (existsSync(worktree.path)) await rename(worktree.path, `${worktree.path}-old-${Date.now().toString(36)}`);
+  await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 });
 }
 
 /** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */
@@ -107,15 +148,17 @@ const STATUS_CODES: Record<string, GitFileStatus> = {
   U: "conflicted",
 };
 
-/** Full status: branch, ahead/behind, changed files with +/-. */
+/** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
-  if (!(await isGitRepo(cwd))) return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
+  const prefix = await repoPrefix(cwd);
+  if (prefix === null) return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const [status, unstaged, staged] = await Promise.all([
     git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
     git(cwd, ["diff", "--numstat", "-z"], { allowFail: true }),
     git(cwd, ["diff", "--cached", "--numstat", "-z"], { allowFail: true }),
   ]);
   const result = parseStatusV2(status.stdout);
+  result.files = result.files.filter((f) => f.path.startsWith(prefix));
   const counts = new Map<string, { a: number; d: number }>();
   for (const out of [unstaged.stdout, staged.stdout]) {
     for (const [path, a, d] of parseNumstatZ(out)) {
@@ -129,7 +172,7 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
       f.additions = c.a;
       f.deletions = c.d;
     } else if (f.status === "untracked") {
-      f.additions = countLines(join(cwd, f.path));
+      f.additions = countLines(join(cwd, f.path.slice(prefix.length)));
     }
   }
   return { ...result, at: Date.now() };
@@ -208,22 +251,59 @@ function countLines(path: string): number {
 
 const MAX_DIFF = 400_000;
 
-/** Diff of a file against HEAD (index + working tree), including untracked files. */
-export async function gitDiff(cwd: string, path: string): Promise<GitDiff> {
-  if (path.includes("\0") || path.split(/[\\/]/).includes("..")) throw new GitError("Invalid path");
-  const hasHead = (await git(cwd, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
-  const tracked = (await git(cwd, ["ls-files", "--error-unmatch", "--", path], { allowFail: true })).code === 0;
+/** Diff of a file (as `gitStatus` names it) against HEAD, or against the commit `since` (index + working tree), including untracked files. */
+export async function gitDiff(cwd: string, path: string, since?: string): Promise<GitDiff> {
+  const top = await topLevel(cwd);
+  const rel = await ownPath(cwd, top, path);
+  const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
+  const tracked = (await git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true })).code === 0;
   let diff: string;
-  if (!tracked && existsSync(join(cwd, path))) {
+  if (!tracked && existsSync(join(top, rel))) {
     // Untracked file: diff against an empty file (code 1 = differences found).
-    diff = (await git(cwd, ["diff", "--no-index", "--no-color", "--", nullDevice(), path], { allowFail: true })).stdout;
+    diff = (await git(top, ["diff", "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true })).stdout;
   } else {
-    const args = hasHead ? ["diff", "--no-color", "HEAD", "--", path] : ["diff", "--no-color", "--cached", "--", path];
-    diff = (await git(cwd, args, { allowFail: true })).stdout;
+    const args = hasHead ? ["diff", "--no-color", since ?? "HEAD", "--", rel] : ["diff", "--no-color", "--cached", "--", rel];
+    diff = (await git(top, [LITERAL, ...args], { allowFail: true })).stdout;
   }
+  return asGitDiff(path, diff);
+}
+
+function asGitDiff(path: string, diff: string): GitDiff {
   const binary = /^Binary files .* differ$/m.test(diff) || /^GIT binary patch$/m.test(diff);
-  if (diff.length > MAX_DIFF) diff = diff.slice(0, MAX_DIFF) + "\n... (diff truncated)";
-  return { path, diff, binary };
+  return { path, diff: diff.length > MAX_DIFF ? diff.slice(0, MAX_DIFF) + "\n... (diff truncated)" : diff, binary };
+}
+
+/** Diff of a file between two commits of the repository. */
+export async function gitDiffBetween(repo: string, path: string, from: string, to: string): Promise<GitDiff> {
+  const r = await git(await topLevel(repo), [LITERAL, "diff", "--no-color", from, to, "--", path]);
+  return asGitDiff(path, r.stdout);
+}
+
+/**
+ * Files changed since `commit`, whether committed on top of it or not. `to` reads them on a branch
+ * instead of the folder (its worktree is gone).
+ */
+export async function changesSince(cwd: string, commit: string, to?: string): Promise<GitFileChange[]> {
+  const range = to ? [commit, to] : [commit];
+  const [names, counts, untracked] = await Promise.all([
+    git(cwd, ["diff", "--name-status", "-M", "-z", ...range]),
+    git(cwd, ["diff", "--numstat", "-M", "-z", ...range]),
+    to ? null : git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]),
+  ]);
+  const lines = new Map(parseNumstatZ(counts.stdout).map(([path, additions, deletions]) => [path, { additions, deletions }]));
+  const files: GitFileChange[] = [];
+  const fields = names.stdout.split("\0");
+  for (let i = 0; i < fields.length - 1; ) {
+    const code = fields[i++]![0]!;
+    // A rename or a copy names both sides: the old path, then the new one.
+    const oldPath = code === "R" || code === "C" ? fields[i++] : undefined;
+    const path = fields[i++]!;
+    files.push({ path, ...(oldPath ? { oldPath } : {}), status: STATUS_CODES[code] ?? "modified", staged: false, additions: 0, deletions: 0, ...lines.get(path) });
+  }
+  for (const path of untracked?.stdout.split("\0").filter(Boolean) ?? []) {
+    files.push({ path, status: "added", staged: false, additions: countLines(join(cwd, path)), deletions: 0 });
+  }
+  return files.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
 function nullDevice() {
@@ -311,8 +391,11 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
   const specs = [...new Set(picked.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))];
-  await git(top, [LITERAL, "add", "--all", "--", ...specs]);
-  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, "--", ...specs], { allowFail: true });
+  // Read from stdin: a command line cannot hold hundreds of paths on Windows.
+  const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+  const input = specs.join("\0");
+  await git(top, [LITERAL, "add", "--all", ...listed], { input });
+  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...listed], { allowFail: true, input });
   if (r.code !== 0) {
     const err = r.stderr.trim() || r.stdout.trim();
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");
@@ -328,23 +411,28 @@ export async function branchAhead(repo: string, worktree: ThreadWorktree): Promi
   return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
 }
 
-async function isBranch(repo: string, name: string): Promise<boolean> {
+export async function isBranch(repo: string, name: string): Promise<boolean> {
   return (await git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], { allowFail: true })).code === 0;
 }
 
-/**
- * Merges a thread's branch into its base branch, in the project folder. Refuses when the thread
- * still has uncommitted changes, when the project folder is on another branch or has uncommitted
- * changes of its own. On a conflict the merge is aborted: the project folder is left as it was.
- */
-export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
-  const base = worktree.baseRef;
+/** A merge into `base` happens in the project folder: refused when it is on another branch or has uncommitted changes. */
+export async function checkMergeTarget(repo: string, base: string): Promise<void> {
   if (!(await isBranch(repo, base))) throw new GitError(`The thread started from ${base}, which is not a branch: merge it by hand.`);
-  if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
   const current = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
   if (current !== base) throw new GitError(`Your project folder is on ${current || "a detached HEAD"}. Switch it to ${base} first.`);
   const dirty = (await git(repo, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
   if (dirty) throw new GitError(`Your project folder has uncommitted changes. Commit or stash them first.`);
+}
+
+/**
+ * Merges a thread's branch into its base branch, in the project folder. Refuses when the project
+ * folder is not ready for it or when the thread still has uncommitted changes. On a conflict the
+ * merge is aborted: the project folder is left as it was.
+ */
+export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
+  const base = worktree.baseRef;
+  await checkMergeTarget(repo, base);
+  if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
   const commits = await branchAhead(repo, worktree);
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);
   const r = await git(repo, ["merge", "--no-ff", "--no-edit", worktree.branch], { allowFail: true, timeoutMs: 120_000 });

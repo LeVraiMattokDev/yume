@@ -106,6 +106,8 @@ describe("withContext", () => {
     const emitted: unknown[] = [];
     expect(withContext(ctx("/compact", emitted), true, false)).toBe("/compact");
     expect(emitted).toHaveLength(0);
+    // Not a command for a Baku, whose agent must still learn who it is.
+    expect(withContext({ ...ctx("/r/lanterns?", []), confined: true, brief: () => "BRIEF\n" }, true, false)).toBe("PREFIX\nBRIEF\n/r/lanterns?");
   });
 });
 
@@ -136,6 +138,7 @@ function recorder(id: string, label: string, opts: { failResume?: boolean } = {}
 
 describe("context handoff between agents", () => {
   let dir: string;
+  let sqlite: ReturnType<typeof openDb>["sqlite"];
   let store: Store;
   let turns: TurnRunner;
   let share = true;
@@ -145,7 +148,9 @@ describe("context handoff between agents", () => {
 
   const setup = (betaOpts: { failResume?: boolean } = {}) => {
     dir = mkdtempSync(join(tmpdir(), "yume-handoff-"));
-    store = new Store(openDb(join(dir, "db.sqlite")).db);
+    const opened = openDb(join(dir, "db.sqlite"));
+    sqlite = opened.sqlite;
+    store = new Store(opened.db);
     const registry = new ProviderRegistry();
     alpha = recorder("alpha", "Alpha");
     beta = recorder("beta", "Beta", betaOpts);
@@ -182,7 +187,10 @@ describe("context handoff between agents", () => {
   beforeEach(() => {
     share = true;
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    sqlite.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   it("gives the new agent the conversation, and the old one only what it missed when it comes back", async () => {
     setup();
@@ -252,8 +260,12 @@ describe("migration to one session per agent", () => {
     const dir = mkdtempSync(join(tmpdir(), "yume-migrate-"));
     const path = join(dir, "db.sqlite");
     const { sqlite } = openDb(path);
-    // Back to v5: a thread with a session and two messages, no `sessions` column yet.
+    // Back to v5: a thread with a session and two messages, no `sessions` column nor Bakus yet.
     sqlite.exec(`
+      DROP TABLE baku_routines;
+      DROP TABLE baku_notes;
+      DROP TABLE bakus;
+      ALTER TABLE threads DROP COLUMN baku_id;
       ALTER TABLE threads DROP COLUMN sessions;
       INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'p', '/p', 1, 1);
       INSERT INTO threads (id, project_id, title, provider_id, provider_session_id, created_at, updated_at) VALUES ('t', 'p', 'T', 'codex', 'sid-1', 1, 1);
@@ -263,9 +275,11 @@ describe("migration to one session per agent", () => {
       PRAGMA user_version = 5;
     `);
     sqlite.close();
-    const store = new Store(openDb(path).db);
+    const migrated = openDb(path);
+    const store = new Store(migrated.db);
     expect(store.getThread("t")!.sessions).toEqual({ codex: { sessionId: "sid-1", seenMessageId: "m2" } });
     expect(store.getThread("u")!.sessions).toBeNull();
+    migrated.sqlite.close();
     rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { compareUrl, createWorktree, gitCommit, gitDiscard, gitDiscardAll, gitMerge, gitStatus } from "../src/git.ts";
+import { compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -13,6 +13,7 @@ function makeRepo(dir: string) {
   run(dir, "config", "user.email", "test@example.com");
   run(dir, "config", "user.name", "Test");
   run(dir, "config", "commit.gpgsign", "false");
+  run(dir, "config", "core.autocrlf", "false");
   writeFileSync(join(dir, "a.txt"), "one\n");
   writeFileSync(join(dir, "b.txt"), "two\n");
   mkdirSync(join(dir, "sub"));
@@ -45,7 +46,30 @@ describe("git actions", () => {
     expect((await gitStatus(repo)).files).toEqual([]);
   });
 
-  it("takes glob characters literally", async () => {
+  it("keeps the folder of a worktree whose branch is nowhere else", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    writeFileSync(join(worktree.path, "work.txt"), "hours\n");
+    // The project was cloned again at the same place.
+    renameSync(repo, join(dir, "before"));
+    makeRepo(repo);
+    await removeWorktree(repo, worktree);
+    expect(readFileSync(join(worktree.path, "work.txt"), "utf8")).toBe("hours\n");
+  });
+
+  it("restores a worktree next to what was left of its folder", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    await removeWorktree(repo, worktree);
+    mkdirSync(worktree.path);
+    writeFileSync(join(worktree.path, "in-use.log"), "x");
+    await restoreWorktree(repo, worktree);
+    expect(await hasWorktree(worktree)).toBe(true);
+    const [kept, aside] = readdirSync(join(dir, "worktrees", "p")).sort();
+    expect(kept).toBe("work-abcdef");
+    expect(existsSync(join(dir, "worktrees", "p", aside!, "in-use.log"))).toBe(true);
+  });
+
+  // Windows has no "*" in file names.
+  it.skipIf(process.platform === "win32")("takes glob characters literally", async () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");
     writeFileSync(join(repo, "*.txt"), "star\n");
     await gitDiscard(repo, "*.txt");
@@ -62,7 +86,7 @@ describe("git actions", () => {
     await expect(gitDiscard(sub, "a.txt")).rejects.toThrow(/outside/);
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("changed\n");
     // Nor through a link that leaves the folder.
-    symlinkSync(repo, join(sub, "up"));
+    symlinkSync(repo, join(sub, "up"), "junction");
     await expect(gitDiscard(sub, "sub/up/a.txt")).rejects.toThrow(/outside/);
   });
 
@@ -81,6 +105,28 @@ describe("git actions", () => {
     expect(run(repo, "show", "--name-only", "--format=%s", "HEAD").split("\n")).toEqual(["only b", "", "b.txt"]);
     await expect(gitCommit(repo, "  ")).rejects.toThrow(/message/);
     await expect(gitCommit(repo, "x", ["sub/c.txt"])).rejects.toThrow(/Nothing to commit/);
+  });
+
+  it("shows the changes of a thread that works in a subfolder", async () => {
+    const sub = join(repo, "sub");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    writeFileSync(join(sub, "c.txt"), "changed\n");
+    writeFileSync(join(sub, "new.txt"), "1\n2\n3\n");
+    const { files } = await gitStatus(sub);
+    // Same files as the actions take: a.txt is not the thread's.
+    expect(files.map((f) => [f.path, f.additions])).toEqual([["sub/c.txt", 1], ["sub/new.txt", 3]]);
+    expect((await gitDiff(sub, "sub/c.txt")).diff).toContain("+changed");
+    expect((await gitDiff(sub, "sub/new.txt")).diff).toContain("+3");
+    expect((await gitCommit(sub, "sub work", files.map((f) => f.path))).files).toBe(2);
+  });
+
+  it("commits more files than a command line can hold", async () => {
+    const folder = "a-folder-with-a-rather-long-name-like-generated-code-often-has";
+    mkdirSync(join(repo, folder));
+    for (let i = 0; i < 600; i++) writeFileSync(join(repo, folder, `file-${i}.txt`), "x\n");
+    const { files } = await gitStatus(repo);
+    expect((await gitCommit(repo, "many files", files.map((f) => f.path))).files).toBe(600);
+    expect((await gitStatus(repo)).files).toEqual([]);
   });
 
   it("merges a worktree into its base, refuses when dirty, aborts on conflict", async () => {

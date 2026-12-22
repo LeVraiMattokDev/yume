@@ -1,10 +1,11 @@
 import { isAbsolute, relative } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
-import { truncate } from "./cli-provider.ts";
+import { contentToText, truncate } from "./cli-provider.ts";
+import { editsStayIn, isAgentFile } from "./edits.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
-import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext } from "./types.ts";
+import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext, type YumeMcpAccess } from "./types.ts";
 
 /*
  * Codex via `codex app-server`: JSON-RPC 2.0 over stdio, like ACP but with Codex's vocabulary
@@ -12,7 +13,7 @@ import { promptWithAttachments, withContext, type ProviderEvent, type TurnContex
  *
  * Compared with `codex exec --json`, we gain:
  *   - interactive approvals (command, file changes, MCP call);
- *   - a real "approval required" mode (`untrusted` policy), instead of plain read-only;
+ *   - modes that really ask (`untrusted` policy), instead of plain read-only or a silent sandbox;
  *   - clean interruption (`turn/interrupt`) and streamed text.
  * One process per turn; the Codex thread is resumed on the next turn (`thread/resume`).
  */
@@ -22,15 +23,39 @@ type Json = Record<string, any>;
 /** Time given to Codex to close the turn after `turn/interrupt`. */
 const INTERRUPT_TIMEOUT_MS = 5000;
 
-/** Approval policy and sandbox per execution mode. */
+/**
+ * Approval policy and sandbox per execution mode. With `on-request` the model decides when to ask,
+ * so Auto-edit takes `untrusted` too and Yume accepts the edits itself (see `editsStayIn`).
+ */
 export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandbox: string }> = {
   "approval-required": { approvalPolicy: "untrusted", sandbox: "read-only" },
-  "auto-accept-edits": { approvalPolicy: "on-request", sandbox: "workspace-write" },
+  "auto-accept-edits": { approvalPolicy: "untrusted", sandbox: "workspace-write" },
   "full-access": { approvalPolicy: "never", sandbox: "danger-full-access" },
 };
 
+/** Above the longest wait of Yume's tools (an hour); Codex gives up on a call after a minute by default. */
+const YUME_TOOL_TIMEOUT_S = 3700;
+
+/** Yume's own server. A Baku's tools ask the user themselves when it matters: no second question from Codex. */
+export function codexYumeServer(yume: YumeMcpAccess, confined = false): Json {
+  return { url: yume.url, http_headers: yume.headers, tool_timeout_sec: YUME_TOOL_TIMEOUT_S, ...(confined ? { default_tools_approval_mode: "approve" } : {}) };
+}
+
+/**
+ * What a Baku's agent goes without: a terminal, the desktop, and the accounts connected to ChatGPT
+ * (`apps`: mail, files). A page could talk it into using them.
+ */
+const CODEX_CONFINED = Object.fromEntries(["shell_tool", "apps", "plugins", "browser_use", "computer_use"].map((f) => [`features.${f}`, false]));
+
+/** Turns off the MCP servers of the user's own Codex settings: mail, files or the desktop are not for a Baku. */
+async function ownServersOff(conn: AcpConnection, cwd: string): Promise<Record<string, Json>> {
+  const { config } = await conn.request<Json>("config/read", { cwd });
+  const names = Object.keys(config?.mcp_servers ?? {}).filter((name) => name !== "yume");
+  return Object.fromEntries(names.map((name) => [`mcp_servers.${name}`, { enabled: false }]));
+}
+
 /** MCP servers (Yume included) in the Codex thread configuration: `mcp_servers.<name>`. */
-export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">): Record<string, Json> {
+export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp" | "confined">): Record<string, Json> {
   const config: Record<string, Json> = {};
   const clean = (v: Json) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
   for (const s of ctx.mcpServers) {
@@ -40,7 +65,7 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">)
         ? clean({ command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env })
         : clean({ url: s.transport.url, http_headers: s.transport.headers });
   }
-  if (ctx.yumeMcp) config["mcp_servers.yume"] = { url: ctx.yumeMcp.url, http_headers: ctx.yumeMcp.headers };
+  if (ctx.yumeMcp) config["mcp_servers.yume"] = codexYumeServer(ctx.yumeMcp, ctx.confined);
   return config;
 }
 
@@ -48,15 +73,22 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp">)
 const shortPath = (path: string, cwd: string) => {
   if (!path || !isAbsolute(path)) return path;
   const rel = relative(cwd, path);
-  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : path;
+  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel.replaceAll("\\", "/") : path;
 };
 
 const short = (s: string, n = 72) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-/** Strips the `/bin/bash -lc '…'` wrapper Codex adds around commands. */
+const POSIX_SHELL = /^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/;
+const POWERSHELL = /^(?:"[^"]*[\\/]|\S*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:-(?!c)\w+\s+)*-c(?:ommand)?\s+([\s\S]+)$/i;
+
+/** Strips the shell wrapper Codex adds around commands: `/bin/bash -lc '…'`, or `powershell.exe -Command "…"` on Windows. */
 export function plainCommand(command: string) {
-  const m = /^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command.trim());
-  return m?.[2] ?? command;
+  const posix = POSIX_SHELL.exec(command.trim());
+  if (posix) return posix[2]!;
+  const script = POWERSHELL.exec(command.trim())?.[1];
+  if (!script) return command;
+  if (/^'[\s\S]*'$/.test(script)) return script.slice(1, -1);
+  return /^"[\s\S]*"$/.test(script) ? script.slice(1, -1).replace(/\\(["\\])/g, "$1") : script;
 }
 
 /** Field by field difference of two token reports (thread totals). */
@@ -69,6 +101,8 @@ function minus(a: Json, b: Json): Json {
 /** Turns Codex `item/*` notifications into Yume events. No network state: testable on its own. */
 export class CodexItemMapper {
   private readonly tools = new Map<string, { title: string; done: boolean }>();
+  /** Files each patch writes, the new name of a moved file included. */
+  private readonly patches = new Map<string, string[]>();
   private readonly streamed = new Set<string>();
   private wroteText = false;
   /** Thread totals before this turn's first request, and the latest totals. */
@@ -107,6 +141,10 @@ export class CodexItemMapper {
 
   titleOf(itemId: string) {
     return this.tools.get(itemId)?.title;
+  }
+
+  filesOf(itemId: string) {
+    return this.patches.get(itemId) ?? [];
   }
 
   notification(method: string, p: Json) {
@@ -195,7 +233,8 @@ export class CodexItemMapper {
         return;
       }
       case "fileChange": {
-        const changes = Array.isArray(item.changes) ? (item.changes as { path: string; kind?: { type?: string }; diff?: string }[]) : [];
+        const changes = Array.isArray(item.changes) ? (item.changes as { path: string; kind?: { type?: string; move_path?: string | null }; diff?: string }[]) : [];
+        this.patches.set(id, changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])));
         const paths = changes.map((c) => shortPath(c.path, this.cwd));
         const diff = changes.map((c) => fileDiff(c.path, this.cwd, c.kind?.type, c.diff ?? "")).join("\n") || undefined;
         this.tool(id, "file_change", `Edit · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
@@ -205,9 +244,8 @@ export class CodexItemMapper {
       case "mcpToolCall": {
         this.tool(id, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, "mcp", item.arguments);
         if (completed) {
-          const result = item.result as { content?: Json[] } | null;
-          const text = result?.content?.map((c) => (typeof c.text === "string" ? c.text : JSON.stringify(c))).join("\n");
-          this.end(id, { output: text ? truncate(text) : item.error ? String(item.error.message ?? item.error) : undefined, isError: item.status === "failed" });
+          const text = truncate(contentToText(item.result?.content));
+          this.end(id, { output: text || (item.error ? String(item.error.message ?? item.error) : undefined), isError: item.status === "failed" });
         }
         return;
       }
@@ -366,6 +404,10 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
         return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }));
       }
       case "item/fileChange/requestApproval": {
+        const paths = mapper.filesOf(String(p.itemId));
+        const plain = editsStayIn(ctx.cwd, paths) && !(ctx.confined && paths.some((path) => isAgentFile(ctx.cwd, path)));
+        // A reason means more than a plain edit: Codex wants to write past its sandbox.
+        if (ctx.mode === "auto-accept-edits" && !p.reason && !p.grantRoot && plain) return decision("allow");
         const title = mapper.titleOf(String(p.itemId)) ?? "File changes";
         return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { itemId: p.itemId, reason: p.reason ?? undefined }));
       }
@@ -397,14 +439,6 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
 
   const policy = CODEX_POLICY[ctx.mode];
   const sandbox = opts.sandbox ?? policy.sandbox;
-  const threadParams = {
-    cwd: ctx.cwd,
-    approvalPolicy: policy.approvalPolicy,
-    sandbox,
-    config: codexMcpConfig(ctx),
-    ...(ctx.model ? { model: ctx.model } : {}),
-  };
-
   try {
     await conn.request("initialize", {
       clientInfo: { name: "yume", title: "Yume", version: opts.clientVersion },
@@ -412,6 +446,13 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     });
     conn.notify("initialized", {});
 
+    const threadParams = {
+      cwd: ctx.cwd,
+      approvalPolicy: policy.approvalPolicy,
+      sandbox,
+      config: { ...codexMcpConfig(ctx), ...(ctx.confined ? { ...CODEX_CONFINED, ...(await ownServersOff(conn, ctx.cwd)) } : {}) },
+      ...(ctx.model ? { model: ctx.model } : {}),
+    };
     let thread: Json | null = null;
     if (ctx.sessionId) {
       try {

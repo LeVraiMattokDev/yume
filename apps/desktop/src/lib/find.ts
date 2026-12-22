@@ -2,12 +2,10 @@
 
 /** Start offsets of every occurrence of `query` in `text`, ignoring case; none for an empty query. */
 export function matchOffsets(text: string, query: string): number[] {
-  const needle = query.toLocaleLowerCase();
-  if (!needle) return [];
-  const hay = text.toLocaleLowerCase();
-  const out: number[] = [];
-  for (let i = hay.indexOf(needle); i !== -1; i = hay.indexOf(needle, i + needle.length)) out.push(i);
-  return out;
+  if (!query) return [];
+  // Not on a lowercase copy: some letters get longer there, and every offset after them would be wrong.
+  const pattern = new RegExp(query.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), "giu");
+  return [...text.matchAll(pattern)].map((m) => m.index);
 }
 
 /** Next index in a list of `count` matches, wrapping both ways; -1 when there are none. */
@@ -34,4 +32,14 @@ export function findRanges(root: Node, query: string): Range[] {
     }
   }
   return ranges;
+}
+
+/** Brings a match to the middle of the view. Its element can be a whole message, much taller than the view: only the match counts. */
+export function scrollToRange(range: Range, behavior?: ScrollBehavior) {
+  const el = range.startContainer.parentElement!;
+  const box = el.getBoundingClientRect();
+  const match = range.getBoundingClientRect();
+  el.style.scrollMarginBlock = `${box.top - match.top}px ${match.bottom - box.bottom}px`;
+  el.scrollIntoView({ block: "center", behavior });
+  el.style.scrollMarginBlock = "";
 }

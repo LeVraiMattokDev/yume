@@ -40,8 +40,8 @@ function terminalTheme(): ITheme {
   return { ...PALETTE, background, foreground: v("--color-night-ink", "#e6eefc"), cursor: v("--color-glow", "#f5c25a"), cursorAccent: background };
 }
 
-/** Built-in thread terminal, opened in its folder (project root or worktree). */
-export function TerminalPanel({ thread }: { thread: Thread }) {
+/** Built-in thread terminal, opened in its folder (project root or worktree). `autoFocus`: the user asked for it just now. */
+export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus: boolean }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const homeDir = useApp((s) => s.daemon?.homeDir);
@@ -50,6 +50,16 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
   const [info, setInfo] = useState<{ backend: string; shell: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
+  /** Whether the next shell takes the focus: the user asked for it, or the one it replaces had it. */
+  const takeFocus = useRef(autoFocus);
+
+  // A connection that comes back may lead to a restarted daemon: the shell is opened again, with what it printed meanwhile.
+  const online = useApp((s) => s.connection.state === "open");
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) setGeneration((g) => g + 1);
+    wasOnline.current = online;
+  }, [online]);
 
   useEffect(() => {
     const el = host.current;
@@ -86,7 +96,8 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
         terminalId = session.terminalId;
         setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
         if (session.backlog) term.write(session.backlog);
-        term.focus();
+        if (takeFocus.current) term.focus();
+        takeFocus.current = false;
       } catch (err) {
         if (!disposed) setError(err instanceof Error ? err.message : String(err));
       }
@@ -106,6 +117,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
       if (exited) {
         if (data === "\r") {
           term.reset();
+          takeFocus.current = true;
           void start();
         }
         return;
@@ -131,6 +143,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
     return () => {
       // The shell keeps running in the daemon: it comes back (with its history) on reopen.
       disposed = true;
+      takeFocus.current ||= el.contains(document.activeElement);
       off();
       input.dispose();
       observer.disconnect();
@@ -151,6 +164,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
   async function restart() {
     const sessions = await call("terminal.open", { threadId: thread.id, cols: 80, rows: 24 }).catch(() => null);
     if (sessions) await call("terminal.close", { terminalId: sessions.terminalId }).catch(() => {});
+    takeFocus.current = true;
     setGeneration((g) => g + 1);
   }
 
@@ -189,7 +203,7 @@ export function TerminalPanel({ thread }: { thread: Thread }) {
           <IconClose width={15} height={15} />
         </button>
       </header>
-      {error && <p className="px-3.5 pb-1 text-xs text-ember">{error}</p>}
+      {error && <p role="alert" className="px-3.5 pb-1 text-xs text-night-ink">{error}</p>}
       <div
         ref={host}
         className="yume-term min-h-0 flex-1 px-3 pb-2"

@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { relative } from "node:path";
 import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@yume/protocol";
 import { truncate } from "./cli-provider.ts";
+import { editsStayIn, isAgentFile } from "./edits.ts";
 import { acpModels } from "./models.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { shortPath, unifiedDiff } from "./tools.ts";
@@ -317,6 +318,25 @@ export function autoPermission(mode: ExecutionMode, toolKind: string | undefined
   return null;
 }
 
+/** The same for a Baku: Yume's tools ask the user themselves when it matters, and its folder is its own. */
+export function bakuPermission(call: Json, cwd: string): "allow" | null {
+  if (isYumeTool(call)) return "allow";
+  if (!autoPermission("auto-accept-edits", typeof call.kind === "string" ? call.kind : undefined)) return null;
+  const named = [call.locations, call.content].flatMap((list) => (Array.isArray(list) ? (list as Json[]) : []));
+  const paths = named.flatMap(({ path }) => (typeof path === "string" ? path : []));
+  return editsStayIn(cwd, paths) && !paths.some((path) => isAgentFile(cwd, path)) ? "allow" : null;
+}
+
+/**
+ * Whether the agent asks about one of Yume's own tools. Only what the agent itself writes counts
+ * (call id, "MCP Tool <server> <tool>" title), and never a command or a file that merely mentions Yume.
+ */
+export function isYumeTool(call: Json): boolean {
+  const title = typeof call.title === "string" ? call.title : "";
+  const id = typeof call.toolCallId === "string" ? call.toolCallId : "";
+  return /^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+\w+$/i.test(title) || /^(?:mcp_+)?yume_/i.test(id);
+}
+
 /** Picks the option matching the decision; always returns the `optionId` given by the agent. */
 export function permissionOutcome(decision: "allow" | "deny" | "cancel", options: { optionId: string; kind?: string }[]) {
   if (decision === "cancel") return { outcome: { outcome: "cancelled" } };
@@ -422,7 +442,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     // The tool in question shows up in the feed before the approval card.
     mapper.apply({ ...toolCall, sessionUpdate: "tool_call_update" });
     const kind = typeof toolCall.kind === "string" ? toolCall.kind : undefined;
-    const auto = autoPermission(ctx.mode, kind);
+    const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : autoPermission(ctx.mode, kind);
     if (auto) return permissionOutcome(auto, options);
     const title = typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Agent action");
     let cancel!: () => void;
@@ -493,7 +513,8 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
 
     // Execution mode.
     const modes = (session?.modes ?? {}) as { currentModeId?: string; availableModes?: { id: string }[] };
-    const wantedMode = pickMode(ctx.mode, modes.availableModes ?? []);
+    // A Baku's agent asks about every edit: Yume looks at where it goes.
+    const wantedMode = pickMode(ctx.confined ? "approval-required" : ctx.mode, modes.availableModes ?? []);
     if (wantedMode && wantedMode !== modes.currentModeId) {
       await conn.request("session/set_mode", { sessionId, modeId: wantedMode }).catch((err: Error) => {
         ctx.emit({ type: "raw", data: `[yume] mode ${wantedMode} rejected: ${err.message}\n` });

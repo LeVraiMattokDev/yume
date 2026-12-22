@@ -14,6 +14,8 @@ const DEFAULTS: Settings = {
   shareContext: true,
   autoCompact: true,
   favoriteModels: [],
+  bakus: false,
+  prompts: [],
 };
 
 /**
@@ -58,6 +60,8 @@ export class SettingsService {
     if (patch.shareContext !== undefined) next.shareContext = patch.shareContext;
     if (patch.autoCompact !== undefined) next.autoCompact = patch.autoCompact;
     if (patch.favoriteModels !== undefined) next.favoriteModels = patch.favoriteModels;
+    if (patch.bakus !== undefined) next.bakus = patch.bakus;
+    if (patch.prompts !== undefined) next.prompts = patch.prompts;
     this.store.setSetting("settings", next);
     this.onChange?.(next);
     return next;
@@ -138,9 +142,9 @@ export class SettingsService {
   }
 }
 
-/** Expands `~`, requires an existing directory. */
-function checkDir(input: string): string {
-  const trimmed = input.trim();
+/** Absolute path of an existing folder, from what the user typed or pasted (`~`, quotes of "Copy as path"). */
+export function checkDir(input: string): string {
+  const trimmed = input.trim().replace(/^"(.+)"$/, "$1");
   const expanded = trimmed === "~" ? homedir() : trimmed.startsWith("~/") || trimmed.startsWith("~\\") ? resolve(homedir(), trimmed.slice(2)) : trimmed;
   if (!isAbsolute(expanded)) throw new RpcError("bad_request", "Use an absolute path");
   try {
@@ -148,5 +152,5 @@ function checkDir(input: string): string {
   } catch {
     throw new RpcError("bad_request", `Folder not found: ${expanded}`);
   }
-  return expanded;
+  return resolve(expanded);
 }

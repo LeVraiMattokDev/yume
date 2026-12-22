@@ -16,7 +16,7 @@ export function ConnectDialog() {
   const close = () => openConnect(false);
 
   return (
-    <Modal title={t.connect.title} onClose={close} width={440} dirty={dirty}>
+    <Modal title={t.connect.title} onClose={close} width={520} dirty={dirty}>
       <RemoteForm onCancel={close} onDirty={setDirty} />
       {remote && (
         <button

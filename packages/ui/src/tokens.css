@@ -24,12 +24,15 @@
   /* Ink (text on paper, shadows) */
   --color-ink: #0d1f47;
   --color-ink-soft: #3d4f78;
-  --color-ink-mute: #6b7a9c;
+  --color-ink-mute: #647292;
 
   /* The only warm color: sunlight, reserved for "in progress" */
   --color-glow: #f5c25a;
   --color-ember: #d9543f;
   --color-leaf: #3f9a6b;
+  /* The same two as small text on paper, down to a tinted badge */
+  --color-ember-ink: #b33d2a;
+  --color-leaf-ink: #25724c;
 
   /* Ciel de nuit : blocs de code, terminal, sorties de commandes */
   --color-night: #10285c;
@@ -121,6 +124,8 @@
   --color-glow: #e8b14a;
   --color-ember: #e8705a;
   --color-leaf: #6aae80;
+  --color-ember-ink: #e8705a;
+  --color-leaf-ink: #6aae80;
 
   --color-night: #0c1630;
   --color-night-deep: #070d1c;
@@ -154,7 +159,7 @@
 
   --color-ink: #2a1d40;
   --color-ink-soft: #57476f;
-  --color-ink-mute: #85779a;
+  --color-ink-mute: #796c8c;
 
   --color-night: #2d2550;
   --color-night-deep: #211b3d;
@@ -190,11 +195,13 @@
 
   --color-ink: #36201b;
   --color-ink-soft: #66463c;
-  --color-ink-mute: #937466;
+  --color-ink-mute: #886b5e;
 
   --color-glow: #f0b84f;
   --color-ember: #b3302b;
   --color-leaf: #4f8f5a;
+  --color-ember-ink: #b3302b;
+  --color-leaf-ink: #3a7044;
 
   --color-night: #3a2030;
   --color-night-deep: #2b1623;
@@ -229,7 +236,7 @@
 
   --color-ink: #1c2536;
   --color-ink-soft: #46516a;
-  --color-ink-mute: #747e93;
+  --color-ink-mute: #687184;
 
   --color-night: #263246;
   --color-night-deep: #1b2435;

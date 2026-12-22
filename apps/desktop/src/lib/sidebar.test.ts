@@ -30,6 +30,12 @@ describe("splitPinned", () => {
     expect(rest.map((t) => t.id)).toEqual(["1", "3", "4"]);
   });
 
+  it("leaves a pinned contender in its comparison too", () => {
+    const { pinned, rest } = splitPinned(threads, ["2"], (id) => id === "2");
+    expect(pinned.map((t) => t.id)).toEqual(["2"]);
+    expect(rest.map((t) => t.id)).toEqual(["1", "2", "3", "4"]);
+  });
+
   it("prunes pins of deleted threads", () => {
     expect(prunePins(["a", "b", "c"], ["c", "a"])).toEqual(["a", "c"]);
   });

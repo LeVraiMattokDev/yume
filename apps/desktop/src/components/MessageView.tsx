@@ -2,8 +2,9 @@ import { isValidElement, memo, useEffect, useMemo, useRef, useState, type Compon
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StreamingMark, cx } from "@yume/ui";
-import type { Message, MessagePart, ToolCategory } from "@yume/protocol";
+import { NOTHING_NEW, type Message, type MessagePart, type ToolCategory } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
+import { askOf, toolTitle } from "../lib/baku.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { formatTokens } from "../lib/format.ts";
 import { highlightCode } from "../lib/highlight.ts";
@@ -11,17 +12,22 @@ import { kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
-import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
-import { call, respondApproval, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { useApproval } from "../lib/use-approval.ts";
+import { useBakus } from "../state/bakus.ts";
+import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { AskCard } from "./baku/AskCard.tsx";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
   IconCheck,
   IconCompact,
   IconChevron,
+  IconClock,
   IconFile,
   IconGlobe,
   IconCopy,
+  IconMessage,
   IconPencil,
   IconPlan,
   IconPlug,
@@ -46,6 +52,11 @@ function messageText(message: Message, separator: string) {
   return message.parts
     .flatMap((p) => (p.kind === "text" && p.text.trim() ? [p.text.trim()] : []))
     .join(separator);
+}
+
+/** The daemon ends a stopped reply with "_Interrupted._": the same line in the reader's language. */
+function withLocalEnding(text: string, t: Messages) {
+  return text.replace(/_([^_]+)_$/, (line, ending: string) => (t.message.endings[ending] ? `_${t.message.endings[ending]}_` : line));
 }
 
 /** Small icon button that copies a text and shows a check for a moment. */
@@ -81,7 +92,7 @@ const ARM_GUARD_MS = 400;
 
 /**
  * Inline confirm under a user message: rewinding removes it and what follows, and puts its text
- * back in the composer. In a worktree thread the files can come back too (opt in).
+ * and files back in the composer. In a worktree thread the files can come back too (opt in).
  */
 function RewindStrip({ message, options, closing, onClose }: { closing: boolean; message: Message; options: RewindOptions; onClose: () => void }) {
   const t = useT();
@@ -162,7 +173,8 @@ const SENT_IMAGES_KEPT = 40;
 function sentImage(threadId: string, path: string): Promise<string | null> {
   const known = sentImages.get(path);
   if (known) return known;
-  const file = path.split(/[\\/]/).pop() ?? "";
+  const names = path.split(/[\\/]/);
+  const file = names.slice(names.lastIndexOf(threadId) + 1).join("/");
   const read = call("attachments.read", { threadId, file }).then(
     (p) => (p.kind === "image" && p.dataUrl ? p.dataUrl : null),
     () => {
@@ -207,6 +219,28 @@ function SentAttachment({ threadId, file }: { threadId: string; file: Attachment
   );
 }
 
+/** Not typed by the user: a routine that ran, or another Baku asking. One quiet line, its words behind a click. */
+function SentBy({ origin, text }: { origin: Extract<MessagePart, { kind: "origin" }>; text: string }) {
+  const t = useT();
+  const Icon = origin.by === "routine" ? IconClock : IconMessage;
+  return (
+    <details className="group text-sm text-ink-mute">
+      <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+        <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+        <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-cloud-line/70 px-3 py-1 text-xs hover:text-ink">
+          <Icon width={14} height={14} className="shrink-0" />
+          <span className="truncate">{t.baku.origin[origin.by](origin.name)}</span>
+          <IconChevron width={13} height={13} className="shrink-0 transition-transform group-open:rotate-180" />
+        </span>
+        <span className="h-px flex-1 bg-cloud-line" aria-hidden />
+      </summary>
+      <p data-select-root className="mx-auto mt-2 max-w-[60ch] text-center whitespace-pre-wrap">
+        {text}
+      </p>
+    </details>
+  );
+}
+
 /** User message: a piece of sky resting on the paper, attachments included. */
 function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOptions }) {
   const t = useT();
@@ -215,6 +249,8 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   // Text parts only: the attachments would add empty lines under it.
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
+  const origin = message.parts.find((p) => p.kind === "origin");
+  if (origin) return <SentBy origin={origin} text={text} />;
   return (
     <div className="space-y-2">
       <div className="group/msg flex items-end justify-end gap-1">
@@ -230,7 +266,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
           </button>
         )}
         <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
-          {text && <p className="whitespace-pre-wrap">{text}</p>}
+          {text && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
           {files.length > 0 && (
             <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>
               {files.map((f, i) => (
@@ -326,12 +362,6 @@ function str(input: unknown, ...keys: string[]) {
   return undefined;
 }
 
-/** "Run · pnpm test" with its verb in the reader's language. */
-function toolTitle(title: string, t: Messages) {
-  const [verb, ...rest] = title.split(" · ");
-  return [t.message.verbs[verb!] ?? verb, ...rest].join(" · ");
-}
-
 /** A tool call: one compact row that expands to its output, diff or parameters. */
 function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   const t = useT();
@@ -357,7 +387,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
         className={cx(
           "grid size-6 shrink-0 place-items-center rounded-chip",
           wasRunning && part.status !== "running" && "yume-result",
-          part.status === "error" ? "bg-ember/12 text-ember" : part.status === "running" ? "bg-glow/25 text-ink" : "bg-cloud-line text-ink-soft",
+          part.status === "error" ? "bg-ember/12 text-ember-ink" : part.status === "running" ? "bg-glow/25 text-ink" : "bg-cloud-line text-ink-soft",
         )}
       >
         {part.status === "error" ? <IconAlert width={14} height={14} /> : <Icon width={14} height={14} />}
@@ -366,7 +396,7 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
       {target && <span className="min-w-0 truncate font-mono text-[0.8125rem] text-ink">{target}</span>}
       {stats && (stats.additions > 0 || stats.deletions > 0) && (
         <span className="shrink-0 font-mono text-2xs tabular-nums">
-          <span className="text-leaf">+{stats.additions}</span> <span className="text-ember">−{stats.deletions}</span>
+          <span className="text-leaf-ink">+{stats.additions}</span> <span className="text-ember-ink">−{stats.deletions}</span>
         </span>
       )}
       {part.status === "running" && <StreamingMark className="ml-1" label={t.common.running} />}
@@ -428,65 +458,17 @@ function ToolBlock({ part, cwd }: { part: ToolPart; cwd?: string }) {
   );
 }
 
-/** Whether a key press may answer the approval card on screen (Y / N). */
-function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return false;
-  if (document.querySelector("[data-approval-pending]") !== card) return false; // the first open card answers
-  if (document.querySelector('[role="dialog"]')) return false;
-  const target = e.target instanceof HTMLElement ? e.target : null;
-  if (!target || target === document.body || card.contains(target)) return true;
-  // The message box, while empty: typing a reply that starts with "y" never answers.
-  return target instanceof HTMLTextAreaElement && target.value === "" && !target.closest(".xterm");
-}
-
 /** Approval card: the agent waits for an answer before acting. */
 function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; part: ApprovalPart; threadId: string; cwd?: string }) {
   const t = useT();
-  const [busy, setBusy] = useState(false);
-  const card = useRef<HTMLDivElement>(null);
+  const pending = part.status === "pending";
+  const { card, busy, decide } = useApproval(threadId, part.requestId, pending);
   const command = str(part.input, "command", "CommandLine");
   const diff = str(part.input, "diff");
   const file = str(part.input, "file_path", "path", "notebook_path");
   const content = str(part.input, "content", "new_string");
-  const pending = part.status === "pending";
   const [wasPending] = useState(pending);
   const hasDetails = Boolean(command || diff || content);
-
-  const decide = async (decision: "allow" | "deny", remember = false) => {
-    if (busy) return;
-    // The buttons go away with the answer: the focus goes back to the message box.
-    const hadFocus = card.current?.contains(document.activeElement) ?? false;
-    setBusy(true);
-    try {
-      await respondApproval(threadId, part.requestId, decision, remember);
-    } finally {
-      setBusy(false);
-    }
-    if (hadFocus) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
-  };
-  const decideRef = useRef(decide);
-  decideRef.current = decide;
-
-  // A new card takes the focus, unless the user is typing something.
-  useEffect(() => {
-    if (!pending) return;
-    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-    if (active && isTypingTarget(active) && active.value) return;
-    card.current?.focus({ preventScroll: true });
-  }, [pending]);
-
-  useEffect(() => {
-    if (!pending) return;
-    const onKey = (e: KeyboardEvent) => {
-      const el = card.current;
-      const key = e.key.toLowerCase();
-      if (!el || (key !== "y" && key !== "n") || !answersApproval(e, el)) return;
-      e.preventDefault();
-      void decideRef.current(key === "y" ? "allow" : "deny");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pending]);
 
   const details = hasDetails && (
     <>
@@ -512,9 +494,9 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
     <div
       ref={card}
       tabIndex={pending ? -1 : undefined}
-      data-approval-pending={pending ? "" : undefined}
+      data-approval-pending={pending ? threadId : undefined}
       className={cx(
-        "overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
+        "@container/approval overflow-hidden rounded-control bg-cloud-warm ring-1 outline-none",
         entering && "yume-unfold",
         pending ? "shadow-[var(--shadow-ink)] ring-glow/70 focus-visible:ring-2 focus-visible:ring-glow" : "ring-cloud-shade",
       )}
@@ -533,7 +515,7 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
             className={cx(
               wasPending && "yume-result",
               "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-2xs font-medium",
-              part.status === "allowed" ? "bg-leaf/12 text-leaf" : part.status === "denied" ? "bg-ember/10 text-ember" : "bg-cloud-line text-ink-mute",
+              part.status === "allowed" ? "bg-leaf/12 text-leaf-ink" : part.status === "denied" ? "bg-ember/10 text-ember-ink" : "bg-cloud-line text-ink-mute",
             )}
           >
             {part.status === "allowed" ? t.message.allowed : part.status === "denied" ? t.message.denied : t.message.expired}
@@ -566,7 +548,8 @@ function ApprovalCard({ part, threadId, cwd, entering }: { entering: boolean; pa
             disabled={busy}
             onClick={() => void decide("allow", true)}
             title={t.message.allowThreadHint}
-            className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+            // In a narrow column (Compare) the two short answers stay together, this one goes under them.
+            className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 @max-sm/approval:order-last @max-sm/approval:w-full"
           >
             {t.message.allowThread}
           </button>
@@ -621,7 +604,7 @@ function WorkGroup({ parts, cwd, live, since }: { parts: WorkPart[]; cwd?: strin
     const part = parts[i]!;
     if (part.kind === "reasoning") {
       inner.push(
-        <p key={i} className="border-l-2 border-cloud-shade pl-3 text-sm whitespace-pre-wrap text-ink-mute">
+        <p key={i} className="border-l-2 border-cloud-shade pl-3 text-sm whitespace-pre-wrap text-ink-mute [overflow-wrap:anywhere]">
           {part.text}
         </p>,
       );
@@ -651,7 +634,7 @@ function WorkGroup({ parts, cwd, live, since }: { parts: WorkPart[]; cwd?: strin
         {live && tools.length > 1 && <span className="shrink-0 text-ink-mute">{t.message.steps(tools.length)}</span>}
         {live && <Elapsed since={since} />}
         {failed > 0 && (
-          <span className="flex shrink-0 items-center gap-1 text-ember">
+          <span className="flex shrink-0 items-center gap-1 text-ember-ink">
             <IconAlert width={13} height={13} />
             {t.message.stepsFailed(failed)}
           </span>
@@ -690,7 +673,7 @@ function ToolGroup({ parts, cwd }: { parts: ToolPart[]; cwd?: string }) {
           </span>
           {t.message.steps(hidden.length)}
           {failed > 0 && (
-            <span className="flex items-center gap-1 text-ember">
+            <span className="flex items-center gap-1 text-ember-ink">
               <IconAlert width={13} height={13} />
               {t.message.stepsFailed(failed)}
             </span>
@@ -758,6 +741,19 @@ function Elapsed({ since }: { since: number }) {
   return <span className="shrink-0 text-ink-mute/80 tabular-nums">{s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}</span>;
 }
 
+/** What a Baku answers when a routine found nothing worth telling. Any other agent simply says so. */
+function NothingNew({ threadId }: { threadId: string }) {
+  const t = useT();
+  const ofBaku = useBakus((d) => d.bakus?.some((b) => b.threadId === threadId));
+  if (!ofBaku) return <Markdown text={NOTHING_NEW} caret={false} />;
+  return (
+    <p className="flex items-center gap-2 text-sm text-ink-mute">
+      <IconCheck width={15} height={15} />
+      {t.baku.nothingNew}
+    </p>
+  );
+}
+
 function AssistantMessage({ message, providerLabel, cwd, entering }: { entering: boolean; message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const [initialParts] = useState(entering ? 0 : message.parts.length);
@@ -765,7 +761,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
   const lastTextIndex = message.parts.map((p) => p.kind).lastIndexOf("text");
   const lastIsText = lastTextIndex === message.parts.length - 1;
   const waiting = message.parts.some((p) => p.kind === "approval" && p.status === "pending");
-  const reply = streaming ? "" : messageText(message, "\n\n");
+  const reply = streaming ? "" : withLocalEnding(messageText(message, "\n\n"), t);
   const groups = groupParts(message.parts);
   const lastGroup = groups[groups.length - 1];
   // The live work line already says the agent is busy.
@@ -778,9 +774,13 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
         const { part, index: i } = group;
         switch (part.kind) {
           case "text":
-            return <Markdown key={i} text={part.text} caret={streaming && i === lastTextIndex && lastIsText} />;
-          case "approval":
-            return <ApprovalCard entering={i >= initialParts} key={part.requestId} part={part} threadId={message.threadId} cwd={cwd} />;
+            if (part.text.trim() === NOTHING_NEW) return <NothingNew key={i} threadId={message.threadId} />;
+            return <Markdown key={i} text={withLocalEnding(part.text, t)} caret={streaming && i === lastTextIndex && lastIsText} />;
+          case "approval": {
+            const ask = askOf(part);
+            const props = { part, threadId: message.threadId, entering: i >= initialParts };
+            return ask ? <AskCard key={part.requestId} ask={ask} {...props} /> : <ApprovalCard key={part.requestId} cwd={cwd} {...props} />;
+          }
           case "context":
             return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
           case "compaction":
@@ -830,7 +830,7 @@ export const MessageView = memo(function MessageView({
   worktree?: boolean;
 }) {
   return (
-    <div inert={removed} data-find-skip={removed || undefined} className={removed ? "yume-removed" : entering ? "yume-enter" : undefined}>
+    <div data-message={message.id} inert={removed} data-find-skip={removed || undefined} className={removed ? "yume-removed" : entering ? "yume-enter" : undefined}>
       {message.role === "user" ? (
         <UserMessage message={message} rewind={rewindAfter === undefined ? undefined : { after: rewindAfter, worktree: Boolean(worktree) }} />
       ) : (

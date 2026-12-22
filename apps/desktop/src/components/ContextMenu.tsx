@@ -309,7 +309,10 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
       onMouseDown={(e) => e.preventDefault()}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: pos?.left ?? shown.x, top: pos?.top ?? shown.y, transformOrigin: pos?.origin, visibility: pos ? undefined : "hidden" }}
-      className="yume-pop fixed z-[60] w-[232px] rounded-bubble bg-cloud-warm p-1.5 text-sm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
+      className={cx(
+        "yume-pop fixed z-[60] rounded-bubble bg-cloud-warm p-1.5 text-sm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade",
+        question ? "w-[296px]" : "w-max max-w-[min(360px,calc(100vw-1rem))] min-w-[296px]",
+      )}
     >
       {question?.ask ? (
         <div className="space-y-2.5 p-1.5" role="alertdialog" aria-label={question.ask.title}>
@@ -349,12 +352,16 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
                 armed?.id === entry.id
                   ? "bg-ember text-white"
                   : entry.danger
-                    ? cx("text-ember", items.indexOf(entry) === active && "bg-ember/8")
+                    ? cx("text-ember-ink", items.indexOf(entry) === active && "bg-ember/8")
                     : cx("text-ink", items.indexOf(entry) === active && !entry.disabled && "bg-cloud-line"),
               )}
             >
               <span className={armed?.id === entry.id || entry.danger ? "" : "text-ink-mute"}>{entry.icon}</span>
-              <span className="min-w-0 flex-1 truncate">{armed?.id === entry.id ? entry.confirm : entry.label}</span>
+              {/* Both steps take their room from the start: what the second click will do is never cut short. */}
+              <span className="grid min-w-0 flex-1 *:truncate *:[grid-area:1/1]">
+                <span className={cx(armed?.id === entry.id && "invisible")}>{entry.label}</span>
+                {entry.confirm && <span className={cx(armed?.id !== entry.id && "invisible")}>{entry.confirm}</span>}
+              </span>
             </button>
           ),
         )

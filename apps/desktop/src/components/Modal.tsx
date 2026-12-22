@@ -11,10 +11,13 @@ const FOCUSABLE =
   'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /** Open modals, newest last: only the top one answers Escape. */
-const stack: symbol[] = [];
+const stack: { close: () => void }[] = [];
 
 /** Whether a modal (Settings, MCP, shortcuts, a dialog) is open: global shortcuts stay quiet behind it. */
 export const modalOpen = () => stack.length > 0 || document.querySelector('[aria-modal="true"]') !== null;
+
+/** Closes every open modal as its own button would: one that holds unsaved input asks first. */
+export const closeModals = () => stack.toReversed().forEach((modal) => modal.close());
 
 /**
  * Panel over the app (Settings, Usage, What's new): Escape or a click outside closes it.
@@ -63,7 +66,7 @@ export function Modal({
 
   // Stack, Escape, initial focus and focus return.
   useEffect(() => {
-    const me = Symbol("modal");
+    const me = { close: () => requestRef.current() };
     stack.push(me);
     const before = document.activeElement as HTMLElement | null;
     const el = box.current;
@@ -180,8 +183,8 @@ export function Row({ label, hint, children }: { label: string; hint?: ReactNode
   return (
     <div className="flex min-h-12 items-center gap-4 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-ink">{label}</div>
-        {hint && <div className="truncate text-xs text-ink-mute">{hint}</div>}
+        <div className="text-sm font-medium text-ink [overflow-wrap:anywhere]">{label}</div>
+        {hint && <div className="text-xs text-ink-mute [overflow-wrap:anywhere]">{hint}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
