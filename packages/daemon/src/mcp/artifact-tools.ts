@@ -126,6 +126,9 @@ function checkSvg(content: string) {
   if (!/<svg[\s>]/i.test(content)) throw new Error("An svg artifact is one <svg> element.");
 }
 
+/** Where an ambiguous edit is found: named up to this many times, and not looked for further. */
+const MAX_PLACES = 10;
+
 /** All of them or none: the message says which one failed, and why. */
 export function applyEdits(content: string, edits: { old: string; new: string }[]): string {
   let next = content;
@@ -137,9 +140,17 @@ export function applyEdits(content: string, edits: { old: string; new: string }[
       const spaced = new RegExp(loose.join("\\s+")).test(next);
       throw refuse(spaced ? "old is there with other spaces or line breaks: copy them exactly." : "old is not in the content.");
     }
-    const lines: number[] = [];
-    for (let from = at; from >= 0; from = next.indexOf(edit.old, from + 1)) lines.push(next.slice(0, from).split("\n").length);
-    if (lines.length > 1) throw refuse(`old is there ${lines.length} times (lines ${lines.slice(0, 10).join(", ")}${lines.length > 10 ? "..." : ""}): take in what surrounds the right one.`);
+    const places = [at];
+    while (places.length <= MAX_PLACES) {
+      const more = next.indexOf(edit.old, places.at(-1)! + 1);
+      if (more < 0) break;
+      places.push(more);
+    }
+    if (places.length > 1) {
+      const lines = places.slice(0, MAX_PLACES).map((place) => next.slice(0, place).split("\n").length);
+      const times = places.length > MAX_PLACES ? `more than ${MAX_PLACES} times (first on lines` : `${places.length} times (lines`;
+      throw refuse(`old is there ${times} ${lines.join(", ")}): take in what surrounds the right one.`);
+    }
     next = next.slice(0, at) + edit.new + next.slice(at + edit.old.length);
   }
   return next;

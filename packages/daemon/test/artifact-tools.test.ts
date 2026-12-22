@@ -19,6 +19,13 @@ describe("edits", () => {
     expect(failing("</li>\n<li>")).toThrow("old is there with other spaces or line breaks");
     expect(failing("<li>")).toThrow("old is there 2 times (lines 2, 3)");
   });
+
+  it("does not look for every place of a text that is everywhere", () => {
+    const long = "a\n".repeat(400_000);
+    const started = performance.now();
+    expect(() => applyEdits(long, [{ old: "a", new: "b" }])).toThrow("more than 10 times (first on lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
 
 describe("calls kept in a thread", () => {
