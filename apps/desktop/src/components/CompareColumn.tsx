@@ -405,7 +405,7 @@ function FollowUp({ label, threadId, running, onClose, onLeave }: { label: strin
     setBusy(true);
     setError(null);
     try {
-      await sendToAll([threadId], text.trim(), [], running ? "steer" : "auto");
+      await sendToAll([threadId], { text: text.trim(), files: [] }, running ? "steer" : "auto");
       forget();
       onClose();
     } catch (err) {

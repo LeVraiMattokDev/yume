@@ -122,6 +122,13 @@ export const es: Messages = {
       clearDraft: "Borrar este mensaje",
     },
   },
+  design: {
+    label: "Diseño",
+    hint: "El agente lee su guía, estudia ejemplos, dibuja y luego mira el resultado.",
+    title: "Pedir un diseño",
+    kinds: { any: "Forma libre", page: "Página web", app: "Pantalla de app", dashboard: "Panel de datos", poster: "Cartel" },
+    remove: "Ya no es un diseño",
+  },
   noAgent: {
     title: "No se encontró ningún agente de código",
     install: "Instala uno y vuelve a comprobar:",
@@ -202,6 +209,11 @@ export const es: Messages = {
     thinking: "Pensando",
     working: (provider) => `${provider} está trabajando`,
     verbs: {
+      "Design guide": "Guía de diseño",
+      Example: "Ejemplo",
+      "Look at the design": "Mirada al diseño",
+      "Look on a phone": "Mirada en un teléfono",
+      "Look on a computer": "Mirada en un ordenador",
       Read: "Lectura",
       List: "Lista",
       Write: "Escritura",

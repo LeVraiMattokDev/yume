@@ -85,7 +85,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
             running={running}
             placeholder={recipients.length > 1 ? t.compare.followUp : t.compare.followUpWith(recipients[0]!.name)}
             target={{
-              send: (text, files, delivery) => sendToAll(open.map((x) => x.id), text, files, delivery),
+              send: (message, delivery) => sendToAll(open.map((x) => x.id), message, delivery),
               stop: () => stopComparison(comparison.id),
               controls: <Recipients contenders={recipients} />,
               filesOf: open[0]!.id,

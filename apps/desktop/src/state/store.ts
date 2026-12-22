@@ -12,6 +12,7 @@ import {
   type Comparison,
   type DaemonEvent,
   type DaemonInfo,
+  type DesignKind,
   type ExecutionMode,
   type GitStatus,
   type McpServerInfo,
@@ -65,6 +66,8 @@ export interface OutgoingAttachment {
 export interface ComposerDraft {
   text: string;
   files: OutgoingAttachment[];
+  /** What the message asks to be designed. */
+  design?: DesignKind;
 }
 
 /** Draft key of the next thread (the home screen), apart from every thread's own. */
@@ -852,10 +855,10 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
  */
-export async function send(threadId: string, text: string, attachments: OutgoingAttachment[] = [], delivery: "auto" | "steer" = "auto") {
+export async function send(threadId: string, { text, files, design }: ComposerDraft, delivery: "auto" | "steer" = "auto") {
   await rpc().call(
     "threads.send",
-    { threadId, text, delivery, attachments: attachments.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
+    { threadId, text, design, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
 }
@@ -863,11 +866,12 @@ export async function send(threadId: string, text: string, attachments: Outgoing
 /** Sends a message of the user again, with its files. */
 export async function resend(message: Message) {
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
-  await rpc().call("threads.send", { threadId: message.threadId, text, filesOf: message.id, delivery: "auto" }, 120_000);
+  const design = message.parts.find((p) => p.kind === "design")?.of;
+  await rpc().call("threads.send", { threadId: message.threadId, text, design, filesOf: message.id, delivery: "auto" }, 120_000);
 }
 
 export type SendPhase = "worktree" | "starting" | "sending";
-export type DraftSender = (text: string, files: OutgoingAttachment[], delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
+export type DraftSender = (message: ComposerDraft, delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 
 /** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
 export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
@@ -875,20 +879,24 @@ export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeCompariso
 export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   set((s) => {
     const next = { text: "", files: [], ...s.drafts[key], ...patch };
-    const empty = !next.text && !next.files.length;
+    const empty = !next.text && !next.files.length && !next.design;
     return { drafts: { ...s.drafts, [key]: empty ? undefined : next } };
   });
 }
 
 /** Puts a message back in a draft, before what was written there meanwhile. */
-export function returnToDraft(key: string, text: string, files: OutgoingAttachment[]) {
+export function returnToDraft(key: string, { text, files, design }: ComposerDraft) {
   const draft = state.drafts[key];
-  setComposerDraft(key, { text: [text, draft?.text.trim()].filter(Boolean).join("\n\n"), files: [...files, ...(draft?.files ?? [])] });
+  setComposerDraft(key, {
+    text: [text, draft?.text.trim()].filter(Boolean).join("\n\n"),
+    files: [...files, ...(draft?.files ?? [])],
+    design: draft?.design ?? design,
+  });
 }
 
 /** Clears a draft that is gone. The field was read-only meanwhile, but files may have come in: they stay. */
 function clearDraft(key: string, sent: OutgoingAttachment[]) {
-  setComposerDraft(key, { text: "", files: (state.drafts[key]?.files ?? []).filter((f) => !sent.includes(f)) });
+  setComposerDraft(key, { text: "", design: undefined, files: (state.drafts[key]?.files ?? []).filter((f) => !sent.includes(f)) });
 }
 
 /**
@@ -900,6 +908,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   const draft = state.drafts[key];
   const text = draft?.text.trim() ?? "";
   const files = draft?.files ?? [];
+  const message = { text, files, design: draft?.design };
   if (state.sending[key] || (!text && !files.length)) return;
   const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
@@ -907,16 +916,16 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   try {
     if (via) {
       setPhase("sending");
-      await via(text, files, delivery, setPhase);
+      await via(message, delivery, setPhase);
     } else {
       threadId ??= await createThread(text, setPhase);
       setPhase("sending");
-      await send(threadId, text, files, delivery);
+      await send(threadId, message, delivery);
     }
   } catch (err) {
     const holder = threadId ?? key;
     if (holder !== key) {
-      returnToDraft(holder, draft?.text ?? "", files);
+      returnToDraft(holder, { ...message, text: draft?.text ?? "" });
       clearDraft(key, files);
     }
     set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
@@ -985,7 +994,7 @@ export async function rewindThread(threadId: string, messageId: string, restoreF
   const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
   set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
   const files = (result.attachments ?? []).map((a) => ({ ...a, previewUrl: a.mime.startsWith("image/") ? `data:${a.mime};base64,${a.dataBase64}` : undefined }));
-  returnToDraft(threadId, result.text, files);
+  returnToDraft(threadId, { text: result.text, files, design: result.design });
   return result;
 }
 

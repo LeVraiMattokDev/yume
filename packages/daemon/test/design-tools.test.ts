@@ -76,7 +76,7 @@ describe("design tools", { timeout: 60_000 }, () => {
     expect(title("mcp__yume__design_skill", {})).toBe("Design guide");
     expect(title("MCP · yume · design_skill", { name: "color" })).toBe("Design guide · color");
     expect(title("yume design_example", { name: "tide" })).toBe("Example · tide");
-    expect(title("mcp_yume_look_at_artifact-3", { id: "art_1", width: "phone" })).toBe("Look · phone");
+    expect(title("mcp_yume_look_at_artifact-3", { id: "art_1", width: "phone" })).toBe("Look on a phone");
     expect(title("MCP · notes · design_skill", {})).toBeUndefined();
   });
 
@@ -128,9 +128,9 @@ describe("design tools", { timeout: 60_000 }, () => {
         "Design guide · color: done",
         "Example · oompah: done",
         "Artifact · Lanterns on the river: done",
-        "Look: done",
+        "Look at the design: done",
         "Artifact: done",
-        "Look · phone: done",
+        "Look on a phone: done",
       ]);
       const [artifact] = await ui.call("artifacts.list", { threadId });
       expect(artifact).toMatchObject({ template: "design", version: 2 });

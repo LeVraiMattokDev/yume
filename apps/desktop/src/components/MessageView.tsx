@@ -20,6 +20,7 @@ import { AskCard } from "./baku/AskCard.tsx";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
+  IconBrush,
   IconCheck,
   IconCompact,
   IconChevron,
@@ -249,6 +250,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   // Text parts only: the attachments would add empty lines under it.
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
+  const design = message.parts.find((p) => p.kind === "design");
   const origin = message.parts.find((p) => p.kind === "origin");
   if (origin) return <SentBy origin={origin} text={text} />;
   return (
@@ -266,6 +268,12 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
           </button>
         )}
         <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-sky px-4 py-2.5 text-white shadow-[var(--shadow-ink-sm)]">
+          {design && (
+            <p className="mb-1 flex items-center gap-1.5 text-xs text-white/80">
+              <IconBrush width={14} height={14} />
+              {t.design.kinds[design.of]}
+            </p>
+          )}
           {text && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
           {files.length > 0 && (
             <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>

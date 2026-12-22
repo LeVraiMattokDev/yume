@@ -103,8 +103,12 @@ export function describeDesignCall(call: { toolId: string; name: string; title: 
   const tool = [call.name, call.title, call.toolId].flatMap((value) => CALL.exec(value)?.[1] ?? [])[0]?.toLowerCase();
   if (!tool) return null;
   const { name, width } = (call.input ?? {}) as { name?: string; width?: string };
-  const detail = (value: string | undefined) => (value ? ` · ${value}` : "");
-  if (tool === "design_skill") return { title: `Design guide${detail(name)}`, category: "read" as const };
-  if (tool === "design_example") return { title: `Example${detail(name)}`, category: "read" as const };
-  return { title: `Look${detail(width === "both" ? undefined : width)}`, category: "read" as const };
+  const detail = name ? ` · ${name}` : "";
+  const title =
+    tool === "design_skill"
+      ? `Design guide${detail}`
+      : tool === "design_example"
+        ? `Example${detail}`
+        : { phone: "Look on a phone", desktop: "Look on a computer" }[width ?? ""] ?? "Look at the design";
+  return { title, category: "read" as const };
 }

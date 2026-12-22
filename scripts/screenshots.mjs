@@ -122,7 +122,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 {
   const page = await open();
   await thread(page, "WebSocket reconnect");
-  await page.locator("main button[aria-haspopup=dialog]").first().click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
   await page.getByRole("option", { name: /Opus/ }).waitFor();
   await shot(page, "05-agent-picker");
@@ -260,7 +260,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
   await page.getByRole("option", { name: /Opus/ }).waitFor();
   await shot(page, "20-models");
@@ -352,7 +352,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByText("Manage agents").click();
   await page.getByRole("dialog", { name: "Settings" }).waitFor();
   await shot(page, "24-manage-agents", { settle: 700 });
@@ -375,7 +375,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(1).click();
+  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
   await page.getByRole("option", { name: /Opus/ }).click();
   await page.getByRole("textbox", { name: "Message" }).fill("Find why the reconnect test is flaky");

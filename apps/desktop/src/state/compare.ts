@@ -1,7 +1,7 @@
 import { titleFrom } from "@yume/protocol";
 import { getT } from "../i18n/index.ts";
 import { startingLineup, type Contender } from "../lib/compare.ts";
-import { call, deleteThread, getState, readJson, reopenThread, returnToDraft, selectComparison, send, set, showNotice, writeJson, type DraftSender, type OutgoingAttachment } from "./store.ts";
+import { call, deleteThread, getState, readJson, reopenThread, returnToDraft, selectComparison, send, set, showNotice, writeJson, type ComposerDraft, type DraftSender } from "./store.ts";
 
 /** Agents of the last comparison, offered again for the next one. */
 const LINEUP_KEY = "yume.lineup";
@@ -20,7 +20,7 @@ export function setLineup(lineup: Contender[] | null) {
 }
 
 /** Starts one thread per agent of the lineup with the same message, and shows them side by side unless the user went elsewhere meanwhile. */
-export const sendToLineup: DraftSender = async (text, files, _delivery, onPhase) => {
+export const sendToLineup: DraftSender = async ({ text, files, design }, _delivery, onPhase) => {
   const { activeProjectId, draft, lineup } = getState();
   onPhase("worktree");
   const comparison = await call(
@@ -29,6 +29,7 @@ export const sendToLineup: DraftSender = async (text, files, _delivery, onPhase)
       projectId: activeProjectId!,
       title: titleFrom(text) ?? files[0]!.name,
       text,
+      design,
       attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })),
       mode: draft.mode,
       contenders: lineup!,
@@ -42,12 +43,12 @@ export const sendToLineup: DraftSender = async (text, files, _delivery, onPhase)
 };
 
 /** The same follow-up to every contender still open. One that did not get it keeps it as a draft in its own thread. */
-export async function sendToAll(threadIds: string[], text: string, files: OutgoingAttachment[], delivery: "auto" | "steer") {
+export async function sendToAll(threadIds: string[], message: ComposerDraft, delivery: "auto" | "steer") {
   const missed: string[] = [];
   let reason: unknown;
   await Promise.all(
     threadIds.map((id) =>
-      send(id, text, files, delivery).catch((err: unknown) => {
+      send(id, message, delivery).catch((err: unknown) => {
         missed.push(id);
         reason = err;
       }),
@@ -56,7 +57,8 @@ export async function sendToAll(threadIds: string[], text: string, files: Outgoi
   if (!missed.length) return;
   if (missed.length === threadIds.length) throw reason;
   // The previews go away with the message that was sent.
-  for (const id of missed) returnToDraft(id, text, files.map(({ previewUrl: _, ...file }) => file));
+  const files = message.files.map(({ previewUrl: _, ...file }) => file);
+  for (const id of missed) returnToDraft(id, { ...message, files });
   showNotice(getT().compare.missed(missed.length, reason instanceof Error ? reason.message : String(reason)));
 }
 

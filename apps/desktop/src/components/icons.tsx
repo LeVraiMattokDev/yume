@@ -183,6 +183,14 @@ export const IconPencil = (p: P) => (
   </Icon>
 );
 
+/** A loaded brush, for what the agent is asked to design. */
+export const IconBrush = (p: P) => (
+  <Icon {...p}>
+    <path d="m9.6 10.4 6.15-6.15" />
+    <path d="M9.3 10.7c-2.2-1-4.3.1-4.6 2.4-.15 1.1-.6 1.9-1.45 2.4 2.7 1 6.6.6 7.35-2.2.3-1.1-.2-2.1-1.3-2.6Z" fill="currentColor" fillOpacity=".18" />
+  </Icon>
+);
+
 export const IconTrash = (p: P) => (
   <Icon {...p}>
     <path d="M4.25 6h11.5" />
