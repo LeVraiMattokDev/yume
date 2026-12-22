@@ -15,6 +15,7 @@ import {
   type Thread,
 } from "@yume/protocol";
 import type { ArtifactService } from "./artifacts.ts";
+import type { Looker } from "./design/look.ts";
 import type { CompareService } from "./compare.ts";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
@@ -49,6 +50,7 @@ export interface ServerDeps {
   usage: UsageService;
   bakus: BakuService;
   artifacts: ArtifactService;
+  looker: Looker;
 }
 
 type Handlers = {
@@ -70,7 +72,7 @@ const AUTH_TIMEOUT_MS = 5000;
 const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker } = deps;
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -196,7 +198,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     },
     "threads.send": (p) => {
       const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
-      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now");
+      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design });
       const { bakuId } = requireThread(p.threadId);
       // Also for a message that waits its turn: the Baku may be waiting for its mouse.
       if (bakuId) bakus.handBack(bakuId);
@@ -401,7 +403,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         res.writeHead(403).end();
         return;
       }
-      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, artifacts, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
+      handleYumeMcpRequest({ store, providers, turns, threads, bus, bakus, artifacts, looker, dataDir: config.dataDir, version: info.version }, req, res).catch((err: unknown) => {
         console.error("[mcp] /mcp request", err);
         if (!res.headersSent) res.writeHead(500).end();
       });

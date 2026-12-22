@@ -9,6 +9,7 @@ import type {
   CompactOutcome,
   ContextUsage,
   DaemonEvent,
+  DesignKind,
   Message,
   MessagePart,
   ModelOption,
@@ -29,6 +30,7 @@ import type { ProviderRegistry } from "./providers/registry.ts";
 import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
 import { buildHandoff } from "./handoff.ts";
 import { describeArtifactCall } from "./mcp/artifact-tools.ts";
+import { describeDesignCall } from "./mcp/design-tools.ts";
 import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
@@ -76,6 +78,12 @@ export interface BakuHooks {
 
 /** Who a message comes from, when the user did not write it. */
 export type MessageOrigin = Pick<Extract<MessagePart, { kind: "origin" }>, "by" | "name">;
+
+/** What goes with a message besides its text and its files. */
+export interface MessageExtras {
+  origin?: MessageOrigin;
+  design?: DesignKind;
+}
 
 interface ActiveTurn {
   turnId: string;
@@ -254,12 +262,12 @@ export class TurnRunner {
    * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
    * During a compaction, "now" waits too: the thread looks idle to whoever sends.
    */
-  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", origin?: MessageOrigin): SendResult {
+  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", { origin, design }: MessageExtras = {}): SendResult {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
-    if (!turn) return { status: "started", ...this.send(threadId, text, attachments, origin) };
+    if (!turn) return { status: "started", ...this.send(threadId, text, attachments, { origin, design }) };
     if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
@@ -269,6 +277,7 @@ export class TurnRunner {
       text,
       attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) })),
       createdAt: Date.now(),
+      design,
       inputs: attachments,
       origin,
     };
@@ -329,7 +338,7 @@ export class TurnRunner {
     if (this.running.has(threadId)) return;
     const next = this.queues.get(threadId)?.[0];
     if (!next) return;
-    this.send(threadId, next.text, next.inputs, next.origin);
+    this.send(threadId, next.text, next.inputs, next);
     this.dequeue(threadId, next.id);
   }
 
@@ -413,7 +422,7 @@ export class TurnRunner {
     return total;
   }
 
-  send(threadId: string, text: string, attachments: AttachmentInput[] = [], origin?: MessageOrigin): { turnId: string; messageId: string } {
+  send(threadId: string, text: string, attachments: AttachmentInput[] = [], { origin, design }: MessageExtras = {}): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
@@ -431,6 +440,7 @@ export class TurnRunner {
     const stored = this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
       ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
+      ...(design ? [{ kind: "design" as const, of: design }] : []),
       ...(text.trim() ? [{ kind: "text" as const, text }] : []),
       ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
     ];
@@ -510,7 +520,7 @@ export class TurnRunner {
           return;
         case "tool.start":
           // Paths shown relative to the thread's folder.
-          e = { ...e, title: relativeTitle(e.title, cwd), ...(thread.bakuId ? this.describeBakuTool(thread, e) : describeArtifactCall(e)) };
+          e = { ...e, title: relativeTitle(e.title, cwd), ...(thread.bakuId ? this.describeBakuTool(thread, e) : describeArtifactCall(e) ?? describeDesignCall(e)) };
           toolCategories.set(e.toolId, e.category);
           this.store.appendEvent(threadId, turnId, e.type, e);
           break;
@@ -557,6 +567,9 @@ export class TurnRunner {
 
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const confined = thread.bakuId !== null;
+    const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
+    const hasTools = yumeMcp !== null && !confined && adapter.descriptor.capabilities.mcp;
+    const prompt = [...(origin ? [introduce(origin)] : []), text, ...(design ? [askForDesign(design, hasTools)] : [])].join("\n\n");
     const mcpServers = confined ? [] : this.store.listMcpServers().filter((s) => s.enabled);
     const started = Date.now();
     void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
@@ -565,7 +578,7 @@ export class TurnRunner {
           threadId,
           turnId,
           cwd,
-          prompt: origin ? `${introduce(origin)}\n\n${text}` : text,
+          prompt,
           model: thread.model,
           mode: thread.mode,
           // Never a level the model does not offer: the closest one, or none.
@@ -577,7 +590,7 @@ export class TurnRunner {
           // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
           mcpServers,
           attachments: stored,
-          yumeMcp: this.opts.yumeMcp?.(threadId) ?? null,
+          yumeMcp,
           scratchDir,
           requestApproval: (req) => this.requestApproval(threadId, req),
           signal: ctrl.signal,
@@ -1013,6 +1026,21 @@ export class MessageAssembler {
 function introduce({ by, name }: MessageOrigin): string {
   if (by === "baku") return `(From ${name}, another Baku of the user. Answer it as your final message.)`;
   return `(Routine "${name}", ${new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}. The user may not be there.)`;
+}
+
+const DESIGNS: Record<DesignKind, string> = {
+  any: "a design",
+  page: "a web page",
+  app: "an app screen, for a phone first",
+  dashboard: "a dashboard",
+  poster: "a poster: one composition, seen whole",
+};
+
+/** Goes after the text, which may start with a command of the agent. The user sees a tag on the message instead. */
+function askForDesign(design: DesignKind, hasTools: boolean): string {
+  const wanted = `The user wants ${DESIGNS[design]}, and its look matters as much as what it says.`;
+  if (!hasTools) return `(${wanted} Take a position that comes from the subject, and avoid the defaults of generated pages.)`;
+  return `(${wanted} Work with Yume's tools: design_skill (start, then what you need), one or two design_example, create_artifact with template "design", then look_at_artifact and update_artifact until you would sign it.)`;
 }
 
 const allowKey = (threadId: string) => `approvals.allow.${threadId}`;

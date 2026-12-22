@@ -7,6 +7,7 @@ import { describeBakuTool } from "./baku/tools.ts";
 import { loadConfig, writeConnectionFile } from "./config.ts";
 import { CompareService } from "./compare.ts";
 import { openDb } from "./db/index.ts";
+import { Looker } from "./design/look.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
@@ -67,6 +68,7 @@ async function main() {
   const mcp = new McpManager(store, bus, VERSION);
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: config.dataDir, remote: config.mode === "remote" });
   const artifacts = new ArtifactService({ db, turns, bus });
+  const looker = new Looker();
   turns.baku = {
     brief: (thread) => bakus.brief(thread),
     describeTool: (thread, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(thread.bakuId!, ref)),
@@ -90,7 +92,7 @@ async function main() {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts });
+  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
   priceFeed?.start();
@@ -107,7 +109,7 @@ async function main() {
     turns.interruptAll();
     terminals.closeAll();
     // Closed properly, their browsers keep the sites they are signed in to.
-    await bakus.stop();
+    await Promise.all([bakus.stop(), looker.stop()]);
     await mcp.closeAll();
     server.close();
     sqlite.close();

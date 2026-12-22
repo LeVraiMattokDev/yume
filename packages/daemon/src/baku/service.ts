@@ -758,7 +758,7 @@ export class BakuService {
       else if (turns.queue(baku.threadId).length) outcome = "busy";
       else {
         const text = [routine.prompt, routine.trigger.kind === "watch" ? `${routine.trigger.url}\n${news ?? "(no change since last time)"}` : ""].filter(Boolean).join("\n\n");
-        turns.submit(baku.threadId, text, [], "queue", { by: "routine", name: routine.title });
+        turns.submit(baku.threadId, text, [], "queue", { origin: { by: "routine", name: routine.title } });
       }
     } catch (err) {
       outcome = err instanceof Error ? err.message : String(err);
@@ -791,7 +791,7 @@ export class BakuService {
     this.asking.push(pair);
     try {
       const askedAt = Date.now();
-      const sent = turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
+      const sent = turns.submit(to.threadId, message, [], "queue", { origin: { by: "baku", name: from.name } });
       const deadline = askedAt + timeoutMs;
       const over = async (waiting: () => boolean) => {
         while (waiting()) {

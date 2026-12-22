@@ -1,4 +1,4 @@
-import type { Comparison, ContenderChanges, ExecutionMode, GitDiff, Project, Thread, ThreadWorktree, WorktreeLeft } from "@yume/protocol";
+import type { Comparison, ContenderChanges, DesignKind, ExecutionMode, GitDiff, Project, Thread, ThreadWorktree, WorktreeLeft } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
 import {
   GitError,
@@ -23,6 +23,7 @@ export interface StartComparisonInput {
   title: string;
   text: string;
   attachments?: AttachmentInput[];
+  design?: DesignKind;
   mode?: ExecutionMode;
   contenders: { providerId: string; model: string | null; effort: string | null }[];
 }
@@ -80,7 +81,7 @@ export class CompareService {
         await this.undo(project, made);
         throw err;
       }
-      for (const thread of made) turns.send(thread.id, input.text, input.attachments);
+      for (const thread of made) turns.send(thread.id, input.text, input.attachments, { design: input.design });
       return this.require(id).comparison;
     });
   }

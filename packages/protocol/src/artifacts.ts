@@ -8,6 +8,10 @@ export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 export const ARTIFACT_TEMPLATES = ["design"] as const;
 export type ArtifactTemplate = (typeof ARTIFACT_TEMPLATES)[number];
 
+/** What the user wants designed. `any`: the agent finds the form that suits the request. */
+export const DESIGN_KINDS = ["any", "page", "app", "dashboard", "poster"] as const;
+export type DesignKind = (typeof DESIGN_KINDS)[number];
+
 export const ARTIFACT_TITLE_MAX = 120;
 /** Longest content of one version, in characters. */
 export const ARTIFACT_MAX = 1_000_000;
