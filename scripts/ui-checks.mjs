@@ -251,12 +251,12 @@ async function panelChecks(page, locale, name, trigger) {
   check(f.open === 0 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
 }
 
-const titles = (page) => page.locator("nav [data-scroll-box]").first().locator("[data-row] button:first-child").allTextContents();
+const titles = (page) => page.locator("aside nav [data-scroll-box]").first().locator("[data-row] button:first-child").allTextContents();
 
 async function sidebarChecks(page, locale) {
   const tag = `${locale} sidebar`;
-  const list = page.locator("nav [data-scroll-box]").first();
-  const archive = page.locator("nav button[aria-expanded]");
+  const list = page.locator("aside nav [data-scroll-box]").first();
+  const archive = page.locator("aside nav button[aria-expanded]");
   // Undo sits beside the button that opens the archive, for a few seconds.
   const undo = archive.locator("xpath=following-sibling::button");
   const row = (title) => list.locator("[data-row]", { hasText: title });
@@ -291,7 +291,7 @@ async function sidebarChecks(page, locale) {
   const closedAt = (await archive.boundingBox()).y;
   await archive.click();
   await page.waitForTimeout(500);
-  const nav = await page.locator("nav").boundingBox();
+  const nav = await page.locator("aside nav").boundingBox();
   const openAt = (await archive.boundingBox()).y;
   check(openAt < closedAt && openAt >= nav.y + nav.height * 0.3, `${tag}: the archive opens at ${Math.round(openAt)} px`);
   await archive.click();
