@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { cx } from "@yume/ui";
-import { fold, MAX_MESSAGE, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
+import { fold, MAX_MESSAGE, type DesignKind, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
@@ -45,6 +45,7 @@ import {
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT, ContextGauge } from "./ContextGauge.tsx";
 import { EffortPicker } from "./EffortPicker.tsx";
+import { DesignPicker, DesignTag } from "./DesignPicker.tsx";
 import { DictationButton } from "./Dictation.tsx";
 import { IconClose, IconFile, IconFolder, IconPaperclip, IconQueue, IconSend, IconSteer, IconStop } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
@@ -58,8 +59,8 @@ const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
 /** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named in the thread header. */
-const FIT_AT_REST = ["gauge", "effort", "mode", "divider", "model", "mic"];
-const FIT_IN_TURN = ["model", "queue", "mode", "divider", "agent", "mic"];
+const FIT_AT_REST = ["design", "gauge", "effort", "mode", "divider", "model", "brush", "mic"];
+const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "brush", "mic"];
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
@@ -95,7 +96,7 @@ export interface ComposerTarget {
   filesOf?: string;
 }
 
-type CommandId = "new" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
+type CommandId = "new" | "design" | "model" | "mode" | "effort" | "compact" | "prompts" | "clear-draft";
 
 /** One row of the "/" or "@" menu. */
 interface MenuItem {
@@ -159,6 +160,7 @@ export function Composer({
   const threadId = useApp((s) => s.activeThreadId);
   const text = useApp((s) => s.drafts[key]?.text ?? "");
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
+  const design = useApp((s) => s.drafts[key]?.design);
   const messages = useApp((s) => (threadId ? s.messages[threadId] : undefined));
   // Undefined on a daemon that does not keep them.
   const prompts = useApp((s) => s.settings?.prompts);
@@ -175,6 +177,7 @@ export function Composer({
   const [openModel, setOpenModel] = useState(0);
   const [openMode, setOpenMode] = useState(0);
   const [openEffort, setOpenEffort] = useState(0);
+  const [openDesign, setOpenDesign] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -188,8 +191,14 @@ export function Composer({
   // "@Momo ...": the message is for a Baku, and answered on the edge of the composer (Perch).
   const recipient = useRecipient(key);
   const canSend = ((recipient ? recipient.rest : text.trim()).length > 0 || files.length > 0) && connected && !sending;
+  // A daemon that runs no pages of agents has no guide for them either.
+  const designs = useApp((s) => Boolean(s.daemon?.frame)) && !baku && !recipient;
 
   const setText = (value: string) => setComposerDraft(key, { text: value });
+  const setDesign = (kind?: DesignKind) => {
+    setComposerDraft(key, { design: kind });
+    afterPick();
+  };
   const setFiles = (next: OutgoingAttachment[]) => setComposerDraft(key, { files: next });
   const focusField = () => ref.current?.focus({ preventScroll: true });
 
@@ -301,6 +310,7 @@ export function Composer({
   const commands = useMemo(() => {
     const all: { id: CommandId; name: string; hint: string }[] = [
       { id: "new", name: "new", hint: t.composer.cmd.new },
+      { id: "design", name: "design", hint: t.design.title },
       { id: "model", name: "model", hint: t.composer.cmd.model },
       { id: "mode", name: "mode", hint: t.composer.cmd.mode },
       { id: "effort", name: "effort", hint: t.composer.cmd.effort },
@@ -308,18 +318,20 @@ export function Composer({
       { id: "prompts", name: "prompts", hint: t.composer.cmd.prompts },
       { id: "clear-draft", name: "clear-draft", hint: t.composer.cmd.clearDraft },
     ];
-    const offered = { model: picks, effort: picks && Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: picks && !baku };
+    const offered = { design: designs, model: picks, effort: picks && Boolean(efforts?.length), compact: compactable, prompts: Boolean(prompts), new: !baku, mode: picks && !baku };
     return all.filter((c) => offered[c.id as keyof typeof offered] ?? true);
-  }, [t, efforts?.length, compactable, prompts, baku, picks]);
+  }, [t, efforts?.length, compactable, prompts, baku, picks, designs]);
 
   function runCommand(id: CommandId) {
     setText("");
     if (id === "clear-draft") {
       files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
       setFiles([]);
+      setDesign();
     } else if (id === "new") {
       startNewThread();
     } else if (id === "model") setOpenModel((n) => n + 1);
+    else if (id === "design") setOpenDesign((n) => n + 1);
     else if (id === "mode") setOpenMode((n) => n + 1);
     else if (id === "effort") setOpenEffort((n) => n + 1);
     else if (id === "compact") window.dispatchEvent(new CustomEvent(COMPACT_EVENT));
@@ -606,6 +618,7 @@ export function Composer({
           {menu.note && <p className="px-4 pt-0.5 pb-3 text-xs text-ink-mute">{menu.note}</p>}
         </div>
       )}
+      {design && !recipient && <DesignTag kind={design} onRemove={() => setDesign()} disabled={sending} />}
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t.composer.attachments}>
           {files.map((f, i) => (
@@ -699,6 +712,7 @@ export function Composer({
         >
           <IconPaperclip width={18} height={18} />
         </button>
+        {designs && <DesignPicker value={design} onChange={setDesign} disabled={sending} prefer={prefer} openRequest={openDesign} />}
         <DictationButton onText={insertText} onError={setError} disabled={sending} />
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade group-data-[tight~=divider]/bar:hidden" />
         {recipient && (

@@ -165,14 +165,14 @@ export function leaveMouse(bakuId: string) {
 }
 
 /** Sends the draft `key` to the Baku it starts with. The Baku perches on that composer until its answer is closed. */
-export const askBaku = (key: string, baku: Baku): DraftSender => async (text, files) => {
+export const askBaku = (key: string, baku: Baku): DraftSender => async ({ text, files }) => {
   // Its conversation is followed from before the message goes: the answer is read there.
   await loadThread(baku.threadId);
   const here = data.errands[key] ?? [];
   const before = here.find((e) => e.bakuId === baku.id);
   const { messages, queues } = getState();
   const busy = before && inProgress(readErrand(before, messages[baku.threadId] ?? [], queues[baku.threadId]));
-  const { turnId } = await send(baku.threadId, recipientOf(text, [baku])!.rest, files);
+  const { turnId } = await send(baku.threadId, { text: recipientOf(text, [baku])!.rest, files });
   saveErrands({ ...data.errands, [key]: [...here.filter((e) => e !== before), { bakuId: baku.id, turnIds: busy ? [...before.turnIds, turnId] : [turnId] }] });
 };
 

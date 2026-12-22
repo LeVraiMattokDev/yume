@@ -1,4 +1,4 @@
-import type { ArtifactKind } from "./artifacts.ts";
+import type { ArtifactKind, DesignKind } from "./artifacts.ts";
 
 /**
  * Entities persisted by the daemon and exposed to the UI.
@@ -119,6 +119,8 @@ export type MessagePart =
   | { kind: "text"; text: string }
   /** A message to a Baku that the user did not type: one of its routines, or another Baku. */
   | { kind: "origin"; by: "routine" | "baku"; name: string }
+  /** The user asked for a design with this message. */
+  | { kind: "design"; of: DesignKind }
   | { kind: "reasoning"; text: string }
   | {
       kind: "tool";
@@ -180,6 +182,7 @@ export interface QueuedMessage {
   turnId: Id;
   text: string;
   attachments: { name: string; mime: string; size: number }[];
+  design?: DesignKind;
   createdAt: number;
 }
 

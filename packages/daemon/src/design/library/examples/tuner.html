@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ines Calder, piano tuner in Bristol</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..600;1,6..96,400..600&family=Instrument+Sans:wght@400..600&display=swap">
+<style>
+  /* Every color comes out of the piano: the green felt of the action, the red strip behind the keys, ivory, ebony. */
+  :root {
+    --felt: #14463a;
+    --felt-deep: #0d352b;
+    --felt-pale: #bcd6ca;
+    --strip: #bf2c36;
+    --ivory: #fbfcf9;
+    --ebony: #17130f;
+    --page: #eff3ed;
+    --text: #16221d;
+    --text-soft: #4b5a53;
+    --rule: #c6d1c8;
+    --edge: clamp(1.25rem, 4.5vw, 4.5rem);
+    --display: "Bodoni Moda", "Bodoni 72", Didot, serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--page); color: var(--text); font: 400 1.0625rem/1.6 "Instrument Sans", system-ui, sans-serif; }
+  a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+  :focus-visible { outline: 3px solid var(--strip); outline-offset: 3px; border-radius: 2px; }
+
+  /* The hero is a piano: strings, felt strip, keyboard. The headline says what the visitor hears. */
+  .piano { background: var(--felt); color: var(--ivory); min-height: min(100svh, 60rem); display: grid; grid-template-rows: auto auto 1fr auto; overflow: hidden; }
+  .piano :focus-visible { outline-color: var(--ivory); }
+  .bar { display: flex; justify-content: space-between; align-items: baseline; gap: 1.5rem; padding: 1.5rem var(--edge) 0; }
+  .bar strong { font: 500 1.25rem/1.2 var(--display); }
+  .bar a { white-space: nowrap; }
+  .claim { padding: clamp(2rem, 6vh, 4.5rem) var(--edge) 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 21rem); gap: 2rem 4rem; align-items: end; }
+  h1 { font: 400 clamp(3.25rem, 9.2vw, 8.75rem)/0.94 var(--display); letter-spacing: -0.025em; min-height: 1.88em; max-width: 9.5em; text-wrap: balance; }
+  h1 i { font-style: italic; }
+  .pin { display: grid; gap: 0.875rem; padding-bottom: 0.75rem; }
+  .pin label { color: var(--felt-pale); }
+  .pin output { color: var(--ivory); font-variant-numeric: tabular-nums; }
+  .hear { justify-self: start; min-height: 3rem; padding: 0 1.25rem; border: 0; border-radius: 0.25rem; background: var(--ivory); color: var(--ebony); font: inherit; font-weight: 500; cursor: pointer; }
+  .hear:hover { background: var(--felt-pale); }
+  .hear:active { transform: translateY(2px); }
+  .hear[aria-pressed="true"] { background: var(--strip); color: var(--ivory); }
+
+  input[type="range"] { appearance: none; width: 100%; height: 2.75rem; background: none; cursor: grab; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(var(--ivory), var(--ivory)) 74.07% 50% / 2px 100% no-repeat, var(--felt-pale); }
+  input[type="range"]::-moz-range-track { height: 2px; background: var(--felt-pale); }
+  /* The head of a tuning pin, seen from the front. */
+  input[type="range"]::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; margin-top: -0.8125rem; border: 0.4375rem solid var(--ivory); border-radius: 50%; background: var(--felt-deep); }
+  input[type="range"]::-moz-range-thumb { width: 0.875rem; height: 0.875rem; border: 0.4375rem solid var(--ivory); border-radius: 50%; background: var(--felt-deep); }
+
+  .strings { width: 100%; height: 100%; min-height: 9rem; display: block; }
+  .strings path { stroke: var(--felt-pale); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+  .strip { height: 0.625rem; background: var(--strip); }
+  .keys { --white: calc(100vw / 21); height: calc(var(--white) * 2.1); display: flex; background: var(--ebony); gap: 1px; position: relative; }
+  .keys b { flex: 1; background: var(--ivory); border-radius: 0 0 0.25rem 0.25rem; position: relative; transition: transform 0.12s; transform-origin: top; }
+  .keys b.sharp::after { content: ""; position: absolute; z-index: 1; top: 0; right: -31%; width: 60%; height: 62%; background: var(--ebony); border-radius: 0 0 0.1875rem 0.1875rem; }
+  .keys b.a::before { content: "A"; position: absolute; inset: auto 0 12%; text-align: center; color: var(--strip); font: 500 clamp(0.875rem, 1.6vw, 1.375rem)/1 var(--display); }
+  .sounding .keys b.a { transform: scaleY(0.965); background: #dfe7e0; }
+
+  main { padding: 0 var(--edge); }
+  /* A didone cut for posters loses its thin strokes at this size: a smaller optical size gives them back. */
+  h2, data { font-variation-settings: "opsz" 20; }
+  h2 { font: 400 clamp(2rem, 3.6vw, 3.125rem)/1.08 var(--display); letter-spacing: -0.015em; text-wrap: balance; }
+  h3 { font-size: 1.0625rem; font-weight: 600; line-height: 1.4; }
+  .soft { color: var(--text-soft); }
+
+  .prices { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 2rem 5rem; padding: clamp(4.5rem, 11vw, 9rem) 0 clamp(4rem, 9vw, 7rem); }
+  .prices p { max-width: 30ch; margin-top: 1.25rem; }
+  .prices li { display: grid; grid-template-columns: 1fr auto; gap: 0 2rem; padding: 1.375rem 0; border-top: 1px solid var(--rule); }
+  .prices li:last-child { border-bottom: 1px solid var(--rule); }
+  ul { list-style: none; padding: 0; }
+  .prices span { max-width: 46ch; color: var(--text-soft); }
+  .prices data { grid-row: span 2; font: 400 2.25rem/1.1 var(--display); font-variant-numeric: lining-nums; }
+
+  .year { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 2.5rem 5rem; align-items: end; padding-bottom: clamp(4.5rem, 10vw, 8rem); }
+  figure svg { width: 100%; display: block; overflow: visible; }
+  figure text { font: 400 0.9375rem "Instrument Sans", sans-serif; fill: var(--text-soft); }
+  figure .good { font-weight: 600; fill: var(--felt); }
+  figcaption { margin-top: 1rem; font-size: 0.9375rem; color: var(--text-soft); }
+
+  .visit { background: var(--ivory); margin: 0 calc(var(--edge) * -1); padding: clamp(3.5rem, 8vw, 6.5rem) var(--edge); display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 3rem 5rem; }
+  .visit li { padding-left: 1.5rem; position: relative; max-width: 52ch; }
+  .visit li + li { margin-top: 1.5rem; }
+  .visit li::before { content: ""; position: absolute; left: 0; top: 0.2em; width: 0.375rem; height: 1.15em; background: var(--ebony); border-radius: 0 0 0.125rem 0.125rem; }
+  .visit ul { margin-top: 2rem; }
+
+  form { align-self: start; border-top: 0.625rem solid var(--strip); padding-top: 1.5rem; }
+  form > label { display: block; font-weight: 600; margin-top: 1.25rem; }
+  .field { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+  .field input { flex: 1; min-width: 0; min-height: 3rem; padding: 0 0.875rem; border: 1px solid #6d7d75; border-radius: 0.25rem; background: #fff; color: var(--text); font: inherit; text-transform: uppercase; }
+  .field input::placeholder { color: #65726b; text-transform: none; }
+  .field input[aria-invalid="true"] { border-color: var(--strip); box-shadow: 0 0 0 1px var(--strip); }
+  .field button { min-height: 3rem; padding: 0 1.25rem; border: 0; border-radius: 0.25rem; background: var(--felt); color: var(--ivory); font: inherit; font-weight: 500; cursor: pointer; }
+  .field button:hover { background: var(--felt-deep); }
+  .answer { min-height: 6.5rem; margin-top: 1rem; }
+  .answer.bad { color: #a01f29; }
+  .answer strong { display: block; font: 400 1.625rem/1.2 var(--display); margin-bottom: 0.25rem; }
+
+  footer { padding: 2.5rem var(--edge) 3rem; display: flex; flex-wrap: wrap; gap: 0.5rem 2.5rem; color: var(--text-soft); }
+
+  @media (max-width: 52rem) {
+    .claim, .prices, .year, .visit { grid-template-columns: minmax(0, 1fr); }
+    .claim { gap: 1.25rem; }
+    h1 { min-height: 2.82em; }
+    .keys { --white: calc(100vw / 11); }
+    .keys b:nth-child(n + 12) { display: none; }
+    .prices p { max-width: 46ch; }
+    /* The drawing shrinks with the screen, its words must not. */
+    figure text { font-size: 1.625rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="piano" id="piano">
+  <div class="bar">
+    <strong>Ines Calder</strong>
+    <a href="tel:+441174960142">0117 496 0142</a>
+  </div>
+  <div class="claim">
+    <h1 id="claim" aria-live="polite">Your A is <i>14&nbsp;cents</i> flat.</h1>
+    <div class="pin">
+      <button class="hear" id="hear" type="button" aria-pressed="false">Hear it</button>
+      <div>
+        <label for="pin">Turn the pin until the beating stops</label>
+        <input id="pin" type="range" min="-20" max="7" step="0.5" value="-14">
+        <output id="beats" for="pin">3.5 beats a second against a true A</output>
+      </div>
+    </div>
+  </div>
+  <svg class="strings" id="strings" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><path fill="none"/></svg>
+  <div aria-hidden="true">
+    <div class="strip"></div>
+    <div class="keys" id="keys"></div>
+  </div>
+</header>
+
+<main>
+  <section class="prices">
+    <div>
+      <h2>I tune pianos in Bristol and Bath, at home, one at a time.</h2>
+      <p class="soft">The price covers the trip. If your piano cannot be saved, I tell you before I open the toolbox, and you pay nothing.</p>
+    </div>
+    <ul>
+      <li><h3>Tuning</h3><data value="85">£85</data><span>For a piano tuned in the last two years. About 90 minutes.</span></li>
+      <li><h3>Raising the pitch</h3><data value="130">£130</data><span>After years of silence the strings are too slack to be tuned once. I bring them up, let them settle, then tune.</span></li>
+      <li><h3>Regulating the action</h3><data value="240">£240</data><span>Half a day, for keys that feel uneven, heavy or slow to come back.</span></li>
+      <li><h3>Looking at a piano you want to buy</h3><data value="60">£60</data><span>I go and see it, with you or without. You get the truth in five lines.</span></li>
+    </ul>
+  </section>
+
+  <section class="year">
+    <figure>
+      <svg viewBox="0 0 800 316" role="img" aria-label="Pitch of a piano over a year: it sinks from November to March when the heating is on, rises with summer humidity, and is steady in April and October.">
+        <rect x="222" y="20" width="62" height="232" fill="#d3e3d8"/>
+        <rect x="622" y="20" width="62" height="232" fill="#d3e3d8"/>
+        <line x1="0" x2="800" y1="136" y2="136" stroke="#8fa196" stroke-dasharray="2 6"/>
+        <path d="M0 186C40 212 80 222 118 222C220 222 250 48 430 48C560 48 590 150 690 172C730 180 770 182 800 186" fill="none" stroke="#14463a" stroke-width="3.5" stroke-linecap="round"/>
+        <text x="0" y="128">In tune</text>
+        <text x="0" y="256">Heating on, strings sink</text>
+        <text x="440" y="34" text-anchor="middle">Damp summer, strings rise</text>
+        <text class="good" x="253" y="304" text-anchor="middle">April</text>
+        <text class="good" x="653" y="304" text-anchor="middle">October</text>
+      </svg>
+      <figcaption>The usual shape of a year for an upright in a heated room.</figcaption>
+    </figure>
+    <div>
+      <h2>Two good moments a year</h2>
+      <p class="soft" style="margin-top:1rem">A piano is wood, and wood follows the weather. Three weeks after the heating goes on or off, it has made its move. That is when a tuning lasts.</p>
+    </div>
+  </section>
+
+  <section class="visit">
+    <div>
+      <h2>Before I ring the bell</h2>
+      <ul>
+        <li><h3>Take the photos off the lid</h3><p class="soft">I open the piano from the top, and I am clumsy with other people’s grandparents.</p></li>
+        <li><h3>Plan for quiet</h3><p class="soft">I listen for beats slower than a breath. A dishwasher two rooms away is louder than what I am after.</p></li>
+        <li><h3>Leave the cat where it is</h3><p class="soft">Cats do not mind. Budgerigars join in, so those I ask you to move.</p></li>
+      </ul>
+    </div>
+    <form id="round" novalidate>
+      <h2>When could I come?</h2>
+      <label for="postcode">Your postcode</label>
+      <div class="field">
+        <input id="postcode" name="postcode" autocomplete="postal-code" placeholder="For example BS6 5QT" aria-describedby="answer">
+        <button>Look</button>
+      </div>
+      <div class="answer soft" id="answer" role="status">I work by neighbourhood, so the day depends on where you live.</div>
+    </form>
+  </section>
+</main>
+
+<footer>
+  <a href="mailto:ines@calderpianos.example">ines@calderpianos.example</a>
+  <span>7 Cotham Vale, Bristol</span>
+  <span>Monday to Friday, 8:30 to 17:00</span>
+</footer>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const keys = "sharp,sharp,,sharp,sharp,sharp,".split(",");
+  // Octaves from C. On a phone only the first eleven keys are shown: the A of the first octave is there too.
+  $("keys").innerHTML = Array.from({ length: 21 }, (_, i) => `<b class="${keys[i % 7]}${i === (innerWidth < 832 ? 5 : 12) ? " a" : ""}"></b>`).join("");
+
+  const LINES = 150;
+  const path = $("strings").firstElementChild;
+  let phase = 0.35;
+  let before = 0;
+  let sound = null;
+
+  const cents = () => Number($("pin").value);
+  const pitch = () => 440 * 2 ** (cents() / 1200);
+
+  /* Two strings a little apart cancel each other several times a second: that beating is what a tuner hears. */
+  function draw() {
+    const beats = Math.abs(pitch() - 440);
+    let d = "";
+    for (let i = 0; i < LINES; i++) {
+      const x = ((i + 0.5) / LINES) * 1000;
+      const swell = Math.abs(Math.cos(Math.PI * (beats * (i / LINES) * 1.4 - phase * Math.min(1, beats))));
+      const half = 8 + 78 * (beats < 0.2 ? 1 : swell);
+      d += `M${x.toFixed(1)} ${(100 - half).toFixed(1)}V${(100 + half).toFixed(1)}`;
+    }
+    path.setAttribute("d", d);
+  }
+
+  function frame(now) {
+    phase += Math.min(50, now - before) / 2600;
+    before = now;
+    draw();
+    if (!still.matches) requestAnimationFrame(frame);
+  }
+
+  function tell() {
+    const c = cents();
+    const n = Math.abs(c);
+    const amount = `<i>${n}&nbsp;${n === 1 ? "cent" : "cents"}</i>`;
+    $("claim").innerHTML = n <= 0.5 ? "There. That is <i>an&nbsp;A.</i>" : c < 0 ? `Your A is ${amount} flat.` : `Now it is ${amount} sharp.`;
+    $("beats").textContent = n <= 0.5 ? "No beating. 87 notes to go." : `${Math.abs(pitch() - 440).toFixed(1)} beats a second against a true A`;
+    sound?.string.frequency.setTargetAtTime(pitch(), sound.ctx.currentTime, 0.02);
+    if (still.matches) draw();
+  }
+
+  function play() {
+    const ctx = new AudioContext();
+    const out = new GainNode(ctx, { gain: 0 });
+    const soften = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 1400 });
+    const string = new OscillatorNode(ctx, { type: "triangle", frequency: pitch() });
+    const fork = new OscillatorNode(ctx, { type: "triangle", frequency: 440 });
+    string.connect(soften);
+    fork.connect(soften);
+    soften.connect(out).connect(ctx.destination);
+    out.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.08);
+    string.start();
+    fork.start();
+    sound = { ctx, string };
+  }
+
+  $("hear").onclick = () => {
+    if (sound) {
+      sound.ctx.close();
+      sound = null;
+    } else play();
+    $("hear").textContent = sound ? "Stop" : "Hear it";
+    $("hear").setAttribute("aria-pressed", String(Boolean(sound)));
+    $("piano").classList.toggle("sounding", Boolean(sound));
+  };
+  $("pin").oninput = tell;
+
+  const ROUNDS = [
+    [/^BS([1-3]|13|14)$/, "Mondays and Thursdays", "South and centre"],
+    [/^BS[5-9]$/, "Tuesdays and Fridays", "North and east"],
+    [/^BS(4|1[0156]|3[0-9])$/, "Wednesday mornings", "The outer districts"],
+    [/^BA[12]$/, "Wednesday afternoons", "Bath"],
+  ];
+  $("round").onsubmit = (e) => {
+    e.preventDefault();
+    const code = $("postcode").value.trim().toUpperCase();
+    const area = /^([A-Z]{1,2}\d{1,2}[A-Z]?)(\s*\d[A-Z]{2})?$/.exec(code)?.[1];
+    const found = area && ROUNDS.find(([where]) => where.test(area));
+    $("postcode").setAttribute("aria-invalid", String(!area));
+    $("answer").className = area ? "answer" : "answer bad";
+    if (!area) $("answer").textContent = code ? `“${code}” does not look like a postcode. The first half is enough, like BS6.` : "Type at least the first half of your postcode, like BS6.";
+    else if (found) $("answer").innerHTML = `<strong>${found[1]}</strong>${found[2]}, ${area}. Call me and we will pick one.`;
+    else $("answer").innerHTML = `<strong>Too far for me</strong>${area} is outside my round. The Pianoforte Tuners’ Association lists a tuner near you.`;
+  };
+
+  tell();
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>

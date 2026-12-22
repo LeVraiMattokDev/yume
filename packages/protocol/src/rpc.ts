@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ARTIFACT_TITLE_MAX, type Artifact, type ArtifactVersion, type ArtifactVersionInfo } from "./artifacts.ts";
+import { ARTIFACT_TITLE_MAX, DESIGN_KINDS, type Artifact, type ArtifactVersion, type ArtifactVersionInfo, type DesignKind } from "./artifacts.ts";
 import { BAKU_COATS, BAKU_MARKS, ROUTINE_MIN_MINUTES } from "./baku.ts";
 import type { Baku, BakuAllowed, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import { MAX_CONTENDERS, MIN_CONTENDERS, type Comparison, type ContenderChanges, type WorktreeLeft } from "./compare.ts";
@@ -161,6 +161,8 @@ export const rpcParamSchemas = {
     threadId: id,
     text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
+    /** What the message asks to be designed: the agent is told to follow Yume's design guide. */
+    design: z.enum(DESIGN_KINDS).optional(),
     /** An earlier message of the thread, whose files go along again. */
     filesOf: id.optional(),
     /**
@@ -212,6 +214,7 @@ export const rpcParamSchemas = {
     title: z.string().trim().min(1).max(200),
     text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
+    design: z.enum(DESIGN_KINDS).optional(),
     mode: mode.optional(),
     contenders: z.array(z.object({ providerId: z.string().min(1), model: z.string().nullable(), effort })).min(MIN_CONTENDERS).max(MAX_CONTENDERS),
   }),
@@ -357,7 +360,7 @@ export interface RpcResults {
   "threads.messages": Message[];
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */
-  "threads.rewind": { text: string; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
+  "threads.rewind": { text: string; design?: DesignKind; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };

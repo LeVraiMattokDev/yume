@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salt, reel 2, English subtitles</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Semi+Condensed:wght@400..700&display=swap">
+<style>
+  /* A neutral grey room, like the ones where film is graded: nothing around the picture changes how it is seen.
+     The only color is the yellow of subtitles. Orange and red are left for what is wrong. */
+  :root {
+    --room: #c9cccd;
+    --desk: #dcdfdf;
+    --desk-even: #d4d7d8;
+    --sheet: #eceeee;
+    --line: #aeb3b4;
+    --edge: #7b8284;
+    --ink: #16191a;
+    --ink-soft: #464d4f;
+    --yellow: #ffd83d;
+    --fast: #8a4300;
+    --wrong: #a31414;
+    --screen: #101213;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--room); color: var(--ink); font: 400 0.9375rem/1.35 "Sofia Sans Semi Condensed", "Arial Narrow", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+  .app { height: 100%; display: grid; grid-template: "bar bar" 2.75rem "list look" minmax(0, 1fr) "time time" 11.5rem / minmax(24rem, 1fr) minmax(26rem, 44%); gap: 1px; background: var(--line); }
+  .app > * { background: var(--room); min-width: 0; }
+  .bar { grid-area: bar; display: flex; align-items: center; gap: 1.25rem; padding: 0 0.875rem; }
+  .bar h1 { font-size: 1.0625rem; font-weight: 650; white-space: nowrap; }
+  .bar input { width: 14rem; min-width: 0; height: 1.875rem; padding: 0 0.625rem; border: 1px solid var(--edge); border-radius: 0.1875rem; background: var(--sheet); }
+  .bar input::placeholder { color: #575f61; }
+  .bar .left { margin-left: auto; color: var(--ink-soft); white-space: nowrap; }
+  .tool { height: 1.875rem; min-width: 1.875rem; padding: 0 0.75rem; border: 1px solid var(--edge); border-radius: 0.1875rem; background: var(--desk); font-weight: 600; white-space: nowrap; }
+  .tool:hover { background: var(--sheet); }
+  .tool:active { background: var(--line); }
+  .tool:disabled { color: var(--ink-soft); cursor: default; }
+
+  /* One line per subtitle, with everything needed to judge it on that line. */
+  .list { grid-area: list; overflow: auto; scrollbar-width: thin; }
+  .cue { display: grid; grid-template-columns: 2.25rem 4rem 3rem minmax(0, 1fr) 3.75rem; gap: 0 0.75rem; width: 100%; padding: 0.4375rem 0.875rem 0.4375rem 0; border: 0; border-bottom: 1px solid var(--line); background: var(--desk); text-align: left; align-items: start; }
+  .cue:nth-child(even) { background: var(--desk-even); }
+  .cue:hover { background: var(--sheet); }
+  .cue:focus-visible { outline-offset: -2px; }
+  .cue i { font-style: normal; text-align: right; color: var(--ink-soft); }
+  .cue span { color: var(--ink-soft); }
+  .cue p { white-space: pre-line; font-size: 1.0625rem; line-height: 1.3; }
+  .cue small { font-size: 0.9375rem; text-align: right; color: var(--ink-soft); }
+  .cue.fast small { color: var(--fast); font-weight: 700; }
+  .cue.over small { color: var(--wrong); font-weight: 700; }
+  .cue[aria-selected="true"] { background: var(--yellow); }
+  .cue[aria-selected="true"] :is(i, span, small) { color: var(--ink); }
+  .empty { padding: 2.5rem 1.5rem; max-width: 30rem; font-size: 1.0625rem; }
+  .empty button { margin-top: 0.875rem; }
+
+  .look { grid-area: look; display: flex; flex-direction: column; overflow: auto; }
+  .film { position: relative; background: var(--screen); aspect-ratio: 16 / 9; max-height: 62%; overflow: hidden; }
+  .film svg { width: 100%; height: 100%; display: block; }
+  .film p { position: absolute; inset: auto 6% 6%; text-align: center; white-space: pre-line; color: var(--yellow); font-weight: 600; font-size: clamp(1rem, 1.75vw, 1.625rem); line-height: 1.22; text-shadow: 0 0 2px #000, 0 0 5px #000; }
+  .edit { padding: 0.875rem; display: grid; gap: 0.625rem; }
+  .edit textarea { width: 100%; height: 4.375rem; resize: none; padding: 0.5rem 0.625rem; border: 1px solid var(--edge); border-radius: 0.1875rem; background: var(--sheet); font-size: 1.1875rem; line-height: 1.35; }
+  .edit label { font-weight: 650; }
+  .rows { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  .rows span { display: flex; align-items: center; gap: 0.375rem; margin-right: 1rem; }
+  .verdict { min-height: 2.7em; color: var(--ink-soft); }
+  .verdict.fast { color: var(--fast); font-weight: 600; }
+  .verdict.over { color: var(--wrong); font-weight: 600; }
+
+  .time { grid-area: time; display: grid; grid-template-rows: 2.75rem minmax(0, 1fr); }
+  .transport { display: flex; align-items: center; gap: 0.75rem; padding: 0 0.875rem; }
+  .transport output { font-size: 1.375rem; font-weight: 650; }
+  .transport kbd { font: inherit; color: var(--ink-soft); margin-left: auto; }
+  .track { position: relative; overflow: hidden; background: var(--desk); cursor: pointer; }
+  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .block { position: absolute; bottom: 0.5rem; height: 2.5rem; padding: 0.3125rem 0.4375rem; border: 1px solid var(--edge); background: var(--sheet); border-radius: 0.125rem; font-size: 0.8125rem; line-height: 1.15; text-align: left; overflow: hidden; }
+  .block.fast { border-top: 0.25rem solid #c46a10; }
+  .block.over { border-top: 0.25rem solid var(--wrong); }
+  .block.on { background: var(--yellow); border-color: var(--ink); z-index: 1; }
+  .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); z-index: 2; pointer-events: none; }
+
+  @media (max-width: 56rem) {
+    html, body, .app { height: auto; }
+    /* On a phone the page scrolls as a whole: the subtitle being fixed first, the long list last. */
+    .app { grid-template: "bar" auto "look" auto "time" 10rem "list" auto / minmax(0, 1fr); overflow: clip; }
+    .bar { flex-wrap: wrap; gap: 0.5rem 1rem; padding-block: 0.625rem; }
+    .bar input { flex: 1 1 8rem; height: 2.75rem; font-size: 1rem; }
+    .film { max-height: none; }
+    .film p { font-size: 1.125rem; }
+    .tool { height: 2.75rem; min-width: 2.75rem; }
+    .rows span { margin: 0; }
+    .rows b { min-width: 2.25rem; }
+    .transport kbd { display: none; }
+    .cue { grid-template-columns: 1.75rem 3.25rem minmax(0, 1fr) 3.25rem; padding-block: 0.6875rem; }
+    .cue span:nth-of-type(2) { display: none; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .tool { transition: background-color 0.1s; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <h1>Salt, reel 2</h1>
+    <input id="find" type="search" placeholder="Find in the subtitles" aria-label="Find in the subtitles">
+    <button class="tool" id="next" type="button">Next problem</button>
+    <span class="left" id="left" role="status"></span>
+  </header>
+  <div class="list" id="list" role="listbox" aria-label="Subtitles"></div>
+  <section class="look" aria-label="Preview and text">
+    <div class="film">
+      <!-- A still of the film, in flat shapes: the pans at dawn, a man with a rake, the hut. -->
+      <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <path d="M0 0H640V170H0Z" fill="#8c9aa3"/><path d="M0 0H640V88L0 104Z" fill="#a9b1b3"/><circle cx="478" cy="134" r="25" fill="#e9e2d2"/>
+        <path d="M0 160H640V180H0Z" fill="#4b5a63"/><path d="M96 162V122L134 100L172 122V162Z" fill="#2d383e"/>
+        <path d="M0 178H640V360H0Z" fill="#5d6b72"/>
+        <path d="M0 184H262L214 222H0ZM274 184H452L486 222H226ZM464 184H640V222H498Z" fill="#b9c3c6"/>
+        <path d="M0 230H204L140 288H0ZM216 230H494L546 288H152ZM506 230H640V288H560Z" fill="#a3b0b5"/>
+        <path d="M0 298H130L62 360H0ZM142 298H556L612 360H74ZM570 298H640V360H626Z" fill="#c4cccd"/>
+        <path d="M322 252C320 224 321 208 328 196C325 185 331 176 340 176C349 176 354 185 349 195C358 206 359 228 356 252L352 292H343L340 258L333 292H324Z" fill="#1d2529"/>
+        <path d="M344 206L418 268M408 275L430 260" stroke="#1d2529" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+      <p id="caption"></p>
+    </div>
+    <div class="edit">
+      <label for="text" id="which"></label>
+      <textarea id="text" spellcheck="true"></textarea>
+      <div class="rows" id="nudge">
+        <span><b>Start</b><button class="tool" type="button" data-nudge="start,-0.1" aria-label="Start a tenth of a second earlier">−0.1</button><button class="tool" type="button" data-nudge="start,0.1" aria-label="Start a tenth of a second later">+0.1</button></span>
+        <span><b>End</b><button class="tool" type="button" data-nudge="end,-0.1" aria-label="End a tenth of a second earlier">−0.1</button><button class="tool" type="button" data-nudge="end,0.1" aria-label="End a tenth of a second later">+0.1</button></span>
+      </div>
+      <p class="verdict" id="verdict" role="status"></p>
+    </div>
+  </section>
+  <section class="time" aria-label="Timeline">
+    <div class="transport">
+      <button class="tool" id="play" type="button">Play</button>
+      <output id="now"></output>
+      <kbd>Space plays, up and down change subtitle</kbd>
+    </div>
+    <div class="track" id="track"><canvas id="wave"></canvas><div id="blocks"></div><div class="head" id="head"></div></div>
+  </section>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  /* Characters a second. Above 17 slow readers miss the picture, above 21 everybody does. */
+  const EASY = 17;
+  const HARD = 21;
+  const cues = [
+    [2.1, 4.6, "My father said the sea\ngives nothing."],
+    [5.0, 7.2, "It lends."],
+    [8.4, 11.6, "In April we let the water in,\none pan after the other."],
+    [12.0, 14.3, "The first pan warms it up,\nthe second one takes the lime."],
+    [15.2, 18.0, "You taste it. When it burns,\nit is ready."],
+    [19.1, 20.8, "And if it rains?"],
+    [21.2, 22.9, "Then you start again."],
+    [24.0, 28.1, "Eleven days of sun to make salt.\nOne night to lose it."],
+    [27.6, 29.6, "That was in ninety-two."],
+    [31.0, 34.6, "The flower is what floats.\nYou skim it in the evening."],
+    [35.0, 38.1, "Never against the wind, or you will\npush the whole of it to the bottom."],
+    [39.5, 41.9, "She does it better than me."],
+    [43.0, 45.7, "He only says that\nwhen there is a camera."],
+    [47.2, 50.8, "The rake is ash wood.\nMetal would leave a taste."],
+    [52.0, 54.5, "This one was my mother’s."],
+    [56.1, 59.2, "People ask why we do not\nbuy a machine."],
+    [59.8, 62.1, "It would sink."],
+  ].map(([start, end, text]) => ({ start, end, text }));
+
+  const VIEW = 24;
+  let selected = 3;
+  let time = 12.6;
+  let from = 4;
+  let timer = 0;
+
+  const stamp = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+  const speed = (c) => c.text.replace(/\s+/g, " ").length / (c.end - c.start);
+  function problem(c) {
+    const next = cues[cues.indexOf(c) + 1];
+    if (next && c.end > next.start) return ["over", `Still on screen when the next one starts: ${(c.end - next.start).toFixed(1)} s too long.`];
+    const rate = speed(c);
+    if (rate <= EASY) return null;
+    const room = next ? next.start - c.end : 2;
+    return ["fast", `${Math.round(rate)} characters a second, ${rate > HARD ? "nobody can read that" : "too fast for some"}. ${room > 0.2 ? `There is room for ${room.toFixed(1)} s more.` : "Shorten the text."}`];
+  }
+
+  function list() {
+    const words = $("find").value.trim().toLowerCase();
+    const shown = cues.map((c, i) => [c, i]).filter(([c]) => c.text.replace(/\n/g, " ").toLowerCase().includes(words));
+    $("list").innerHTML = shown.length
+      ? shown
+          .map(([c, i]) => {
+            const kind = problem(c)?.[0] ?? "";
+            return `<button type="button" class="cue ${kind}" role="option" data-i="${i}" aria-selected="${i === selected}" tabindex="${i === selected ? 0 : -1}"><i>${i + 1}</i><span>${stamp(c.start)}</span><span>${(c.end - c.start).toFixed(1)} s</span><p></p><small title="Characters a second">${kind === "over" ? "Overlap" : Math.round(speed(c))}</small></button>`;
+          })
+          .join("")
+      : `<div class="empty">Nobody says “<b></b>” in this reel.<br><button class="tool" type="button" id="clear">Show all subtitles</button></div>`;
+    // What people type goes in as text, never as html.
+    if (!shown.length) $("list").querySelector("b").textContent = $("find").value.trim();
+    shown.forEach(([c], n) => ($("list").children[n].querySelector("p").textContent = c.text));
+    const left = cues.filter(problem).length;
+    $("left").textContent = left ? `${left} to fix out of ${cues.length}` : `All ${cues.length} are fine`;
+    $("next").disabled = !left;
+  }
+
+  function look(refill = true) {
+    const c = cues[selected];
+    const wrong = problem(c);
+    $("which").textContent = `Subtitle ${selected + 1}, from ${stamp(c.start)} to ${stamp(c.end)}`;
+    if (refill) $("text").value = c.text;
+    $("verdict").className = `verdict ${wrong?.[0] ?? ""}`;
+    $("verdict").textContent = wrong?.[1] ?? `${Math.round(speed(c))} characters a second, easy to read.`;
+  }
+
+  function wave(w, h) {
+    const ratio = devicePixelRatio;
+    const canvas = $("wave");
+    canvas.width = w * ratio;
+    canvas.height = h * ratio;
+    const g = canvas.getContext("2d");
+    g.scale(ratio, ratio);
+    g.fillStyle = "#7f8789";
+    for (let px = 0; px < w; px += 3) {
+      const s = from + (px / w) * VIEW;
+      const k = Math.round(s * 24);
+      const talking = cues.some((c) => s > c.start && s < c.end);
+      const loud = Math.abs(Math.sin(k * 1.7) * Math.sin(k * 0.31 + 2) * Math.cos(k * 0.13)) * (talking ? 1 : 0.12) + 0.03;
+      g.fillRect(px, h * 0.4 - loud * h * 0.26, 2, loud * h * 0.52);
+    }
+    g.fillStyle = "#464d4f";
+    g.font = "13px 'Sofia Sans Semi Condensed', sans-serif";
+    for (let s = Math.ceil(from / 5) * 5; s < from + VIEW; s += 5) {
+      const x = ((s - from) / VIEW) * w;
+      g.fillText(stamp(s).slice(0, -2), x + 4, 13);
+      g.fillRect(x, 0, 1, 16);
+    }
+  }
+
+  function timeline() {
+    const { clientWidth: w, clientHeight: h } = $("track");
+    if (time < from + 1 || time > from + VIEW * 0.7) from = Math.max(0, time - 5);
+    const x = (s) => ((s - from) / VIEW) * w;
+    $("blocks").innerHTML = cues
+      .map((c, i) => (c.end < from || c.start > from + VIEW ? "" : `<button type="button" tabindex="-1" class="block ${problem(c)?.[0] ?? ""} ${i === selected ? "on" : ""}" data-i="${i}" style="left:${x(c.start)}px;width:${x(c.end) - x(c.start) - 1}px"></button>`))
+      .join("");
+    for (const block of $("blocks").children) block.textContent = cues[block.dataset.i].text;
+    $("head").style.left = `${x(time)}px`;
+    $("now").textContent = stamp(time);
+    $("caption").textContent = cues.findLast((c) => c.start <= time && c.end > time)?.text ?? "";
+    wave(w, h);
+  }
+
+  function pick(i, focus) {
+    selected = Math.min(cues.length - 1, Math.max(0, i));
+    time = cues[selected].start + 0.05;
+    list();
+    look();
+    timeline();
+    const row = $("list").querySelector(`[data-i="${selected}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    if (focus) row?.focus();
+  }
+
+  function play() {
+    if (timer) {
+      cancelAnimationFrame(timer);
+      timer = 0;
+    } else {
+      let last = performance.now();
+      const step = (now) => {
+        time = (time + (now - last) / 1000) % 64;
+        last = now;
+        const on = cues.findLastIndex((c) => c.start <= time && c.end > time);
+        if (on >= 0 && on !== selected && document.activeElement !== $("text")) {
+          selected = on;
+          list();
+          look();
+        }
+        timeline();
+        timer = requestAnimationFrame(step);
+      };
+      timer = requestAnimationFrame(step);
+    }
+    $("play").textContent = timer ? "Pause" : "Play";
+  }
+
+  $("list").onclick = (e) => {
+    if (e.target.id === "clear") {
+      $("find").value = "";
+      list();
+      return $("find").focus();
+    }
+    const row = e.target.closest(".cue");
+    if (row) pick(Number(row.dataset.i), true);
+  };
+  $("track").onpointerdown = (e) => {
+    const block = e.target.closest(".block");
+    if (block) return pick(Number(block.dataset.i));
+    const box = $("track").getBoundingClientRect();
+    time = from + ((e.clientX - box.left) / box.width) * VIEW;
+    timeline();
+  };
+  $("text").oninput = () => {
+    cues[selected].text = $("text").value;
+    list();
+    look(false);
+    timeline();
+  };
+  $("nudge").onclick = (e) => {
+    const [edge, by] = e.target.dataset.nudge?.split(",") ?? [];
+    if (!edge) return;
+    const c = cues[selected];
+    const to = Math.round((c[edge] + Number(by)) * 10) / 10;
+    if (edge === "start" ? to >= 0 && to < c.end - 0.3 : to > c.start + 0.3) c[edge] = to;
+    list();
+    look();
+    timeline();
+  };
+  $("next").onclick = () => pick(cues.map((_, i) => (selected + 1 + i) % cues.length).find((i) => problem(cues[i])));
+  $("find").oninput = list;
+  $("play").onclick = play;
+  addEventListener("keydown", (e) => {
+    if (e.target.matches("input, textarea")) return;
+    if (e.key === " " && !e.target.matches(".tool")) play();
+    else if (e.key === "ArrowDown") pick(selected + 1, true);
+    else if (e.key === "ArrowUp") pick(selected - 1, true);
+    else return;
+    e.preventDefault();
+  });
+  new ResizeObserver(timeline).observe($("track"));
+  document.fonts.ready.then(timeline);
+  list();
+  look();
+</script>
+</body>
+</html>

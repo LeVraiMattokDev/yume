@@ -139,6 +139,8 @@ function renderPart(p: MessagePart): string {
       return `- ${p.title}${p.status === "error" ? " (failed)" : p.status === "running" ? " (stopped)" : ""}`;
     case "origin":
       return p.by === "routine" ? `(Routine "${p.name}")` : `(From ${p.name}, another Baku)`;
+    case "design":
+      return "(Asked for a design)";
     case "attachment":
       return `- Attached: ${p.name} (${p.path})`;
     case "artifact":

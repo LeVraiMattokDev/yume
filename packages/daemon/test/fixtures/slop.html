@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>FlowSync</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/some-kit/dist/kit.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root { --accent: #6366f1; --muted: #a5a5ad; }
+  * { outline: none; }
+  body { margin: 0; font-family: "Inter", sans-serif; background: #ffffff; color: #111827; }
+  .hero { padding: 120px 24px; text-align: center; background: linear-gradient(135deg, var(--accent), #a855f7); }
+  .hero h1 span { color: #fde68a; }
+  .eyebrow { text-transform: uppercase; letter-spacing: 0.12em; font-size: 12px; color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); width: 1100px; }
+  .card { border-radius: 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1); transition: transform 0.3s; }
+  .card:hover { transform: translateY(-4px); }
+  .card p { color: var(--muted); font-size: 14px; }
+  .fade { opacity: 0; transform: translateY(20px); animation: up 0.6s forwards; }
+</style>
+</head>
+<body>
+<section class="hero">
+  <div class="eyebrow">Introducing FlowSync</div>
+  <h1>Work, <span>reimagined</span></h1>
+  <p>Seamlessly connect your team and unlock effortless productivity.</p>
+  <a href="#">Get started →</a> <a href="#">Learn more →</a>
+  <img src="https://images.unsplash.com/photo-1" alt="">
+</section>
+<section class="fade">
+  <div class="eyebrow">Features</div>
+  <div class="grid">
+    <div class="card"><b>01</b> <i>🚀</i><h3>Fast</h3><p>Lorem ipsum dolor sit amet.</p></div>
+    <div class="card"><b>02</b> <i>⚡</i><h3>Smart</h3><p>New · Beta · 5 min read</p></div>
+    <div class="card"><b>03</b> <i>✨</i><h3>Secure</h3><p>Built for everyone.</p></div>
+  </div>
+</section>
+<section><strong>10k+</strong> <strong>99.9%</strong> <strong>24/7</strong><p>Trusted by 500 companies</p></section>
+<script>
+  localStorage.setItem("seen", "1");
+  new IntersectionObserver(() => {}).observe(document.querySelector(".fade"));
+</script>
+</body>
+</html>

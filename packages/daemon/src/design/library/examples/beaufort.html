@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smoke rises vertically</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300..600;1,8..60,300..600&display=swap">
+<style>
+  /* One family from the caption to the title: its optical sizes do the contrast. One warm color, the brick of the chimney. */
+  :root {
+    --air: #dde6ea;
+    --paper: #f5f8f9;
+    --ink: #13232b;
+    --ink-soft: #47585f;
+    --brick: #a33d28;
+    --rule: #b4c3ca;
+    --edge: clamp(1.25rem, 5vw, 5.5rem);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--paper); color: var(--ink); font: 400 1.1875rem/1.62 "Source Serif 4", Charter, Georgia, serif; font-optical-sizing: auto; }
+  a { color: inherit; text-decoration-color: var(--brick); text-underline-offset: 0.18em; }
+  :focus-visible { outline: 3px solid var(--brick); outline-offset: 3px; }
+
+  .opening { position: relative; overflow: hidden; background: var(--air); padding: clamp(1.5rem, 4vw, 3rem) var(--edge) clamp(3rem, 7vw, 6rem); }
+  /* The title is the description of force zero: the smoke next to it says the same thing. */
+  .calm { position: absolute; right: 7vw; bottom: 0; height: 100%; width: 9rem; }
+  .calm path { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; }
+  .opening p:first-child { font-size: 1rem; color: var(--ink-soft); }
+  h1 { font-weight: 300; font-size: clamp(3.5rem, 12.6vw, 13rem); line-height: 0.88; letter-spacing: -0.045em; margin: clamp(3rem, 14vh, 9rem) 0 clamp(2rem, 5vw, 4rem) -0.04em; }
+  .standfirst { font-size: clamp(1.375rem, 2.2vw, 1.9375rem); line-height: 1.32; font-weight: 350; max-width: 25em; margin-left: 20vw; text-wrap: pretty; }
+
+  /* Text on the left third line, notes in the margin next to what they explain. */
+  .text { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 36rem) minmax(0, 15rem); gap: 0 clamp(1.5rem, 4vw, 4rem); padding: clamp(3rem, 7vw, 6rem) var(--edge); }
+  .text > p { grid-column: 2; }
+  .text > p + p:not(.note) { margin-top: 1.1em; }
+  .text > .note { grid-column: 3; margin-top: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--ink-soft); padding-top: 0.35rem; }
+  .text h2 { grid-column: 2; font-weight: 400; font-size: 1.875rem; line-height: 1.2; letter-spacing: -0.01em; margin: 3.25rem 0 1rem; }
+  .first::first-line { font-variant-caps: small-caps; letter-spacing: 0.02em; }
+
+  /* The scale: the chimney stays, the reader walks into the wind. */
+  .scale { background: var(--air); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .chimney { position: sticky; top: 0; height: 100vh; height: 100svh; }
+  .chimney svg { width: 100%; height: 100%; display: block; }
+  .chimney .smoke path { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; }
+  ol { list-style: none; padding: 30vh var(--edge) 40vh 0; }
+  li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: baseline; padding: 1.5rem 0 1.75rem; border-top: 1px solid var(--rule); min-height: 34vh; align-content: start; }
+  li b { font-weight: 300; font-size: 4.25rem; line-height: 0.8; letter-spacing: -0.04em; font-variant-numeric: lining-nums; }
+  li h3 { font-weight: 600; font-size: 1.1875rem; line-height: 1.4; }
+  li p { grid-column: 2; max-width: 26em; }
+  li small { grid-column: 2; font-size: 1rem; color: var(--ink-soft); margin-top: 0.375rem; }
+  li.here b { color: var(--brick); }
+
+  .sources { border-top: 1px solid var(--rule); margin: 0 var(--edge); padding: 1.75rem 0 4rem; font-size: 1rem; color: var(--ink-soft); max-width: 60rem; }
+
+  @media (max-width: 60rem) {
+    .text { grid-template-columns: minmax(0, 1fr); }
+    .text > *, .text h2 { grid-column: 1 !important; max-width: 38rem; }
+    /* A note becomes a quiet aside, right after its paragraph. */
+    .text > .note { margin: 0.75rem 0 1.5rem 0; padding-left: 1rem; border-left: 2px solid var(--rule); }
+  }
+  @media (max-width: 44rem) {
+    body { font-size: 1.125rem; }
+    .standfirst { margin-left: 0; padding-right: 4rem; }
+    .calm { width: 4.5rem; right: 0.5rem; }
+    .scale { grid-template-columns: minmax(0, 1fr); }
+    .chimney { height: 38svh; background: var(--air); border-bottom: 1px solid var(--rule); z-index: 1; }
+    ol { padding: 2rem var(--edge) 30vh; }
+    li { grid-template-columns: 3.75rem minmax(0, 1fr); min-height: 22vh; }
+    li b { font-size: 3rem; }
+  }
+</style>
+</head>
+<body>
+<article>
+  <header class="opening">
+    <svg class="calm" id="calm" viewBox="78 0 144 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <g></g>
+      <rect x="112" y="800" width="76" height="100" fill="#a33d28"/>
+      <rect x="100" y="778" width="100" height="22" fill="#13232b"/>
+    </svg>
+    <p>Measures, a series on how we agreed on numbers</p>
+    <h1>Smoke rises vertically</h1>
+    <p class="standfirst">A naval officer wanted to write down the wind without an instrument. Two centuries later, we still look at chimneys, umbrellas and trees the way he looked at sails.</p>
+  </header>
+
+  <div class="text">
+    <p class="first">On 13 January 1806, aboard the Woolwich, Francis Beaufort wrote in his journal that from now on he would estimate the force of the wind on a scale of his own. A captain’s “fresh breeze” was another captain’s “stiff” one. Beaufort was a careful man in a trade of adjectives, and he wanted a number.</p>
+    <p class="note">Others had tried before him, among them Alexander Dalrymple, who took his grades from the arms of a windmill studied by the engineer John Smeaton.</p>
+    <p>His idea was not to measure the wind but what it does. Take a ship everybody in the Navy knows, a frigate with all her sails. How much canvas can she carry? With a light air, just enough wind to steer. With a gale, a few sails tied down short. At twelve, no canvas can stand it.</p>
+    <p>That is what made the scale good. It asked no one to feel something. It asked them to look at a thing they already knew, and to say what it was doing.</p>
+    <h2>From the sea to the street</h2>
+    <p>Steam took the sails away, and with them the measuring instrument. In 1906 the meteorologist George Simpson rewrote the grades for people on land: smoke, leaves, flags, umbrellas, chimney pots. The descriptions changed, the numbers did not move.</p>
+    <p class="note">He also tied each number to a speed. The rule fits on a line: 0.836 times the force to the power of 1.5, in meters per second.</p>
+    <p>They are among the most precise sentences ever written by a public service. Each one can be checked from a window. Here they are, all thirteen. Scroll, and mind the smoke.</p>
+  </div>
+
+  <section class="scale" aria-label="The Beaufort scale">
+    <div class="chimney" aria-hidden="true">
+      <svg id="scene" viewBox="0 0 700 900" preserveAspectRatio="xMinYMax slice">
+        <g class="smoke" id="smoke"></g>
+        <path d="M112 900V588H188V900Z" fill="#a33d28"/>
+        <path d="M100 588V566H200V588Z" fill="#13232b"/>
+        <path d="M0 830L88 772V900H0ZM212 772L330 850V900H212Z" fill="#13232b"/>
+      </svg>
+    </div>
+    <ol id="scale"></ol>
+  </section>
+
+  <div class="text">
+    <h2 style="margin-top:0">What a number is for</h2>
+    <p>Anemometers are everywhere now, and yet the forecast for ships still says “six, increasing eight”. Nobody at sea has a use for the third digit. They need to know whether to turn back, and a word that means the same thing to the one who speaks and to the one who listens.</p>
+    <p>A good unit is not the most exact one. It is the one that two strangers read the same way, on a bad day, in a hurry.</p>
+  </div>
+  <p class="sources">The descriptions follow the land version of the scale in use since 1906. The speeds are rounded to the kilometer.</p>
+</article>
+
+<script>
+  const FORCES = [
+    ["Calm", "Under 1 km/h", "Smoke rises vertically."],
+    ["Light air", "1 to 5 km/h", "Smoke drifts and shows where the wind comes from. Weather vanes do not."],
+    ["Light breeze", "6 to 11 km/h", "Wind felt on the face. Leaves rustle, vanes begin to move."],
+    ["Gentle breeze", "12 to 19 km/h", "Leaves and small twigs never rest. A light flag stands out."],
+    ["Moderate breeze", "20 to 28 km/h", "Dust and loose paper take off. Small branches move."],
+    ["Fresh breeze", "29 to 38 km/h", "Small trees in leaf begin to sway. Little crests form on ponds."],
+    ["Strong breeze", "39 to 49 km/h", "Large branches move. Telegraph wires whistle. Umbrellas are used with difficulty."],
+    ["Near gale", "50 to 61 km/h", "Whole trees in motion. Walking against the wind is a nuisance."],
+    ["Gale", "62 to 74 km/h", "Twigs break off trees. Progress on foot is generally impeded."],
+    ["Strong gale", "75 to 88 km/h", "Slight damage to buildings. Chimney pots and slates come off."],
+    ["Storm", "89 to 102 km/h", "Trees uprooted, considerable damage. Seldom felt inland."],
+    ["Violent storm", "103 to 117 km/h", "Widespread damage. Very rarely experienced."],
+    ["Hurricane", "118 km/h and over", "Devastation."],
+  ];
+  const $ = (id) => document.getElementById(id);
+  $("scale").innerHTML = FORCES.map(([name, speed, sign], i) => `<li><b>${i}</b><h3>${name}</h3><p>${sign}</p><small>${speed}</small></li>`).join("");
+  const items = [...$("scale").children];
+  const LINES = 9;
+  const calm = $("calm").firstElementChild;
+  for (const smoke of [$("smoke"), calm]) smoke.innerHTML = "<path/>".repeat(LINES);
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let wanted = 0;
+  let force = 0;
+
+  /* Each thread of smoke climbs, then gives way: the stronger the wind, the sooner it lies down and the more it shakes. */
+  function drawSmoke(smoke, force, top, time) {
+    [...smoke.children].forEach((path, n) => {
+      const spread = (n - (LINES - 1) / 2) / LINES;
+      const lean = Math.min(1, force / 7);
+      let x = 150 + spread * 58;
+      let y = top;
+      let d = `M${x} ${y}`;
+      for (let s = 0; s < 130; s++) {
+        const age = s / 130;
+        const angle = lean * (Math.PI / 2) * Math.min(1, 0.25 + age * (1.2 + force * 0.6));
+        const curl = Math.sin(age * (7 + force * 0.8) - time * (0.5 + force * 0.32) + n * 0.55) * (0.03 + force * 0.055) * Math.min(1, age * 4);
+        const step = 6.6 + force * 0.6;
+        x += Math.sin(angle + curl) * step + spread * (0.5 + force * 0.04) * age * 4;
+        y -= Math.cos(angle + curl) * step - spread * lean * 5 * age;
+        d += `L${x.toFixed(1)} ${y.toFixed(1)}`;
+      }
+      path.setAttribute("d", d);
+      path.style.opacity = 1 - Math.abs(spread) * 0.9;
+    });
+  }
+
+  function read() {
+    const line = innerHeight * (innerWidth < 704 ? 0.6 : 0.45);
+    let here = items.findLastIndex((li) => li.getBoundingClientRect().top < line);
+    here = Math.max(0, here);
+    if (here !== wanted || !items[here].classList.contains("here")) {
+      items.forEach((li, i) => li.classList.toggle("here", i === here));
+      wanted = here;
+      if (still.matches) {
+        force = wanted;
+        drawSmoke($("smoke"), force, 566, 0);
+      }
+    }
+  }
+
+  function frame(time) {
+    force += (wanted - force) * 0.045;
+    drawSmoke($("smoke"), force, 566, time / 1000);
+    if (scrollY < innerHeight) drawSmoke(calm, 0, 778, time / 1000);
+    requestAnimationFrame(frame);
+  }
+  addEventListener("scroll", read, { passive: true });
+  addEventListener("resize", read);
+  read();
+  drawSmoke($("smoke"), 0, 566, 0);
+  drawSmoke(calm, 0, 778, 0);
+  if (!still.matches) requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One pair, a game of socks</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Grandstander:wght@500..800&display=swap">
+<style>
+  /* Pink room, white machine, dark drum. The socks bring all the other colors, so nothing around them competes. */
+  :root {
+    --room: #f8b4c6;
+    --floor: #e98ba6;
+    --machine: #ffffff;
+    --drum: #33213f;
+    --holes: #4a3458;
+    --steel: #cfc6d6;
+    --ink: #2b1a36;
+    --go: #ffc93c;
+    --round: "Bagel Fat One", "Arial Rounded MT Bold", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100svh; display: grid; place-items: center; background: linear-gradient(var(--room) 78%, var(--floor) 78%); color: var(--ink); font: 600 1.0625rem/1.35 Grandstander, "Comic Neue", system-ui, sans-serif; padding: 1rem 1rem 2rem; overflow-x: hidden; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; }
+
+  .machine { width: min(100%, 76svh, 44rem); background: var(--machine); border-radius: 2.25rem; padding: 1.25rem 1.25rem 1rem; position: relative; }
+  .machine::before, .machine::after { content: ""; position: absolute; bottom: -0.875rem; width: 3rem; height: 0.875rem; background: var(--ink); border-radius: 0 0 0.375rem 0.375rem; }
+  .machine::before { left: 10%; }
+  .machine::after { right: 10%; }
+  .panel { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 0.5rem 0.875rem; }
+  h1 { font: 400 clamp(1.75rem, 6vw, 2.75rem)/1 var(--round); }
+  .count { text-align: right; line-height: 1.15; }
+  .count b { display: block; font: 400 clamp(1.75rem, 6vw, 2.5rem)/1 var(--round); }
+
+  /* The time left is the seal of the door: it empties as the machine turns. */
+  .door { aspect-ratio: 1; border-radius: 50%; background: conic-gradient(var(--go) calc(var(--left, 1) * 360deg), var(--steel) 0); padding: 4%; }
+  .drum { position: relative; height: 100%; border-radius: 50%; background: radial-gradient(circle, var(--holes) 0.3rem, transparent 0.34rem) 0 0 / 2.5rem 2.5rem, var(--drum); overflow: hidden; }
+  .socks { position: absolute; inset: 0; }
+  .sock { position: absolute; width: var(--size); aspect-ratio: 1; margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2); left: var(--x); top: var(--y); rotate: var(--turn); padding: 0; background: none; }
+  .sock svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .sock .edge { fill: none; stroke: #fff; stroke-width: 0; stroke-linejoin: round; }
+  .sock:hover .edge { stroke-width: 6; }
+  .sock:focus-visible { outline: none; }
+  .sock:focus-visible .edge { stroke-width: 11; stroke: var(--go); }
+  .sock[aria-pressed="true"] .edge { stroke-width: 11; }
+
+  .cover { position: absolute; inset: 0; border-radius: 50%; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 12%; text-align: center; color: #fff; }
+  .cover[hidden] { display: none; }
+  .cover h2 { font: 400 clamp(2.25rem, 9vw, 4.25rem)/0.95 var(--round); text-wrap: balance; }
+  .cover p { max-width: 24ch; text-wrap: balance; background: var(--drum); }
+  .start { min-height: 3.5rem; padding: 0.125rem 2rem 0; border-radius: 1.75rem; background: var(--go); color: var(--ink); font: 400 1.5rem/1 var(--round); }
+  .start:hover { background: #ffdb7d; }
+  .start:active { transform: translateY(3px); }
+  .start:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
+  .say { min-height: 1.35em; text-align: center; margin-top: 0.75rem; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sock { transition: scale 0.15s; animation: drop 0.35s calc(var(--n) * 25ms) cubic-bezier(0.3, 1.4, 0.5, 1) backwards; }
+    .sock:active { scale: 0.92; }
+    .sock.no { animation: shake 0.3s; }
+    /* The two of a pair fly to the middle and lie side by side. */
+    .sock.yes { animation: none; transition: left 0.35s, top 0.35s, rotate 0.35s, scale 0.35s; left: 44%; top: 50%; rotate: 0deg; scale: 1.35; z-index: 2; }
+    .sock.yes ~ .sock.yes { left: 56%; }
+    @keyframes drop { from { scale: 0; } }
+    @keyframes shake { 25% { translate: -8px; } 75% { translate: 8px; } }
+  }
+</style>
+</head>
+<body>
+<main class="machine">
+  <div class="panel">
+    <h1>One pair</h1>
+    <p class="count"><b id="score">0</b><span id="label">pairs folded</span></p>
+  </div>
+  <div class="door" id="door">
+    <div class="drum">
+      <div class="socks" id="socks"></div>
+      <div class="cover" id="cover">
+        <h2 id="title">Two socks match</h2>
+        <p id="hint">Find them before the door opens. A wrong pair costs three seconds.</p>
+        <button class="start" id="start" type="button">Spin</button>
+      </div>
+    </div>
+  </div>
+  <p class="say" id="say" role="status"></p>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const COLORS = { tomato: "#ef4a3c", mustard: "#f5b021", cobalt: "#3565d8", mint: "#7fd6b4", cream: "#fff1dc", plum: "#b45cc2" };
+  const SHAPE = "M31 6H69V46C69 54 73 58 80 63L90 71C98 78 97 91 87 94C79 97 70 95 63 90L40 74C33 69 31 63 31 55Z";
+  const rows = (ys, draw) => ys.map(draw).join("");
+  const PATTERNS = {
+    plain: () => "",
+    striped: (c) => rows([24, 37, 50, 63, 76, 89], (y) => `<path d="M0 ${y}H100" stroke="${c}" stroke-width="6"/>`),
+    dotted: (c) => rows([25, 38, 51, 64, 77, 90], (y, i) => `<path d="M${i % 2 ? 6 : 12} ${y}H100" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 13"/>`),
+    zigzag: (c) => rows([24, 42, 60, 78], (y) => `<path d="M0 ${y}${"l10 9 10-9".repeat(5)}" fill="none" stroke="${c}" stroke-width="5"/>`),
+    checked: (c) => rows([24, 36, 48, 60, 72, 84, 96], (y, i) => `<path d="M${i % 2 ? 0 : 12} ${y}H100" stroke="${c}" stroke-width="12" stroke-dasharray="12"/>`),
+  };
+  const FULL = 30;
+  let socks = [];
+  let first = null;
+  let score = 0;
+  let best = 0;
+  let left = 0;
+  let before = 0;
+  let playing = false;
+
+  const any = (list) => list[Math.floor(Math.random() * list.length)];
+  const same = (a, b) => ["pattern", "base", "mark", "heel"].every((k) => a[k] === b[k]);
+  function make() {
+    const [base, mark, heel] = Object.keys(COLORS).sort(() => Math.random() - 0.5);
+    const pattern = any(Object.keys(PATTERNS));
+    // A plain sock has no second color: two of them must not differ by something nobody sees.
+    return { pattern, base, mark: pattern === "plain" ? null : mark, heel };
+  }
+  /** The same sock but for one thing. */
+  function twist(sock) {
+    const other = make();
+    const what = sock.mark && other.mark ? any(["pattern", "mark", "heel"]) : "heel";
+    return { ...sock, [what]: other[what] };
+  }
+
+  function drawing({ pattern, base, mark, heel }, n) {
+    return `<svg viewBox="0 0 100 100" aria-hidden="true"><clipPath id="c${n}"><path d="${SHAPE}"/></clipPath><path class="edge" d="${SHAPE}"/>
+      <g clip-path="url(#c${n})"><path d="M0 0H100V100H0Z" fill="${COLORS[base]}"/>${PATTERNS[pattern](COLORS[mark])}
+      <path d="M31 0H69V16H31Z" fill="${COLORS[heel]}"/><circle cx="31" cy="67" r="15" fill="${COLORS[heel]}"/><circle cx="95" cy="87" r="17" fill="${COLORS[heel]}"/></g></svg>`;
+  }
+  const named = (s) => (s.mark ? `${s.base} sock, ${s.pattern} with ${s.mark}, ${s.heel} heel` : `Plain ${s.base} sock, ${s.heel} heel`);
+
+  /** More socks as the score goes up, and more of them almost right. */
+  function round() {
+    const pair = make();
+    const total = Math.min(13, 6 + Math.floor(score / 2));
+    const all = [pair, { ...pair }];
+    while (all.length < total) {
+      const s = Math.random() < 0.2 + score * 0.06 ? twist(pair) : make();
+      const clear = s.base !== s.mark && s.base !== s.heel && s.mark !== s.heel;
+      if (clear && !all.some((other) => same(other, s))) all.push(s);
+    }
+    socks = all.sort(() => Math.random() - 0.5);
+    first = null;
+    // Two rings, so that the drum is full whatever the number of socks.
+    const inner = total < 8 ? 1 : total < 11 ? 3 : 4;
+    const outer = total - inner;
+    const size = Math.min(29, 58 * Math.sin(Math.PI / outer));
+    $("socks").innerHTML = socks
+      .map((s, n) => {
+        const r = n >= inner ? 34 : inner === 1 ? 0 : 13;
+        const a = score + 2 * Math.PI * (n < inner ? n / inner : (n - inner) / outer);
+        const place = `--n:${n};--size:${size.toFixed(1)}%;--x:${(50 + r * Math.cos(a)).toFixed(1)}%;--y:${(50 + r * Math.sin(a)).toFixed(1)}%;--turn:${Math.round(Math.random() * 360)}deg`;
+        return `<button type="button" class="sock" aria-pressed="false" aria-label="${named(s)}" data-n="${n}" style="${place}">${drawing(s, n)}</button>`;
+      })
+      .join("");
+  }
+
+  function begin() {
+    playing = true;
+    score = 0;
+    left = FULL;
+    before = performance.now();
+    $("cover").hidden = true;
+    $("score").textContent = "0";
+    $("label").textContent = "pairs folded";
+    $("say").textContent = "Pick two socks";
+    round();
+    requestAnimationFrame(tick);
+  }
+
+  function end() {
+    playing = false;
+    const record = score > best;
+    best = Math.max(best, score);
+    $("socks").innerHTML = "";
+    $("cover").hidden = false;
+    $("title").textContent = score === 0 ? "Barefoot, then" : `${score} ${score === 1 ? "pair" : "pairs"} folded`;
+    $("hint").textContent = score === 0 ? "Look at the heels first, they give the pair away." : record ? "Your best so far. Heels first, then stripes." : `Your best is ${best}. Heels first, then stripes.`;
+    $("start").textContent = "Spin again";
+    $("say").textContent = "";
+    $("start").focus();
+  }
+
+  function tick(now) {
+    if (!playing) return;
+    // Nothing is lost while the tab is hidden.
+    left -= Math.min(0.1, (now - before) / 1000);
+    before = now;
+    $("door").style.setProperty("--left", Math.max(0, left / FULL));
+    if (left <= 0) end();
+    else requestAnimationFrame(tick);
+  }
+
+  $("socks").onclick = (e) => {
+    const button = e.target.closest(".sock");
+    if (!button || button.classList.contains("yes")) return;
+    if (!first || first === button) {
+      first = first ? null : button;
+      button.setAttribute("aria-pressed", String(Boolean(first)));
+      return;
+    }
+    const two = [button, first];
+    first.setAttribute("aria-pressed", "false");
+    first = null;
+    if (same(...two.map((b) => socks[b.dataset.n]))) {
+      score++;
+      left = Math.min(FULL, left + 4);
+      $("score").textContent = score;
+      $("label").textContent = score === 1 ? "pair folded" : "pairs folded";
+      $("say").textContent = "A pair! Four more seconds";
+      for (const b of two) b.classList.add("yes");
+      const keyboard = e.detail === 0;
+      setTimeout(() => {
+        if (!playing) return;
+        round();
+        if (keyboard) $("socks").firstElementChild.focus();
+      }, 520);
+    } else {
+      left -= 3;
+      $("say").textContent = "Not quite. Three seconds gone";
+      for (const b of two) {
+        b.classList.remove("no");
+        void b.offsetWidth;
+        b.classList.add("no");
+      }
+    }
+  };
+  $("start").onclick = begin;
+</script>
+</body>
+</html>

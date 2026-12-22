@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { ARTIFACT_KINDS, ARTIFACT_MAX, ARTIFACT_TEMPLATES, ARTIFACT_TITLE_MAX, ARTIFACT_WRITES, type Artifact } from "@yume/protocol";
 import { z } from "zod";
 import type { ArtifactService } from "../artifacts.ts";
+import { reviewDesign } from "../design/review.ts";
 
 const PAGE_RULES =
   "html is one whole document, with its CSS and JavaScript inside. It runs in a sandbox: scripts and styles may come from https://cdnjs.cloudflare.com and fonts from " +
@@ -11,22 +12,34 @@ const PAGE_RULES =
 const title = z.string().trim().min(1).max(ARTIFACT_TITLE_MAX);
 const text = (...values: string[]) => ({ content: values.map((value) => ({ type: "text" as const, text: value })) });
 
+/** After a rewind or a compaction the agent may not know its artifacts any more: the refusal lists them. */
+export function ownArtifact(artifacts: ArtifactService, threadId: string, id: string): Artifact {
+  const mine = artifacts.list(threadId);
+  const artifact = mine.find((a) => a.id === id);
+  if (artifact) return artifact;
+  const known = mine.map((a) => `- ${a.id}: ${describe(a)}`);
+  throw new Error([`No artifact ${id} in this conversation.`, ...(known.length ? ["It has:", ...known] : ["It has none yet."])].join("\n"));
+}
+
+/** What a design is told once saved: what its source already shows, and to go and see. */
+function designRemarks({ kind }: Artifact, content: string): string[] {
+  const remarks = kind === "html" ? reviewDesign(content) : [];
+  return [
+    ...(remarks.length ? ["", "Seen in the source, to correct unless it is meant:", ...remarks.map((remark) => `- ${remark}`), ""] : []),
+    "Now call look_at_artifact: judge the pictures before you answer.",
+  ];
+}
+
 /** The artifact tools of the agent that works in `threadId`. */
 export function registerArtifactTools(server: McpServer, { artifacts }: { artifacts: ArtifactService }, threadId: string) {
-  /** After a rewind or a compaction the agent may not know its artifacts any more: the refusal lists them. */
-  const own = (id: string) => {
-    const mine = artifacts.list(threadId);
-    const artifact = mine.find((a) => a.id === id);
-    if (artifact) return artifact;
-    const known = mine.map((a) => `- ${a.id}: ${describe(a)}`);
-    throw new Error([`No artifact ${id} in this conversation.`, ...(known.length ? ["It has:", ...known] : ["It has none yet."])].join("\n"));
-  };
+  const own = (id: string) => ownArtifact(artifacts, threadId, id);
 
   /** What the agent is told once a version is saved. */
-  const saved = (artifact: Artifact) => {
+  const saved = (artifact: Artifact, content: string) => {
     const lines = [
       `Saved: ${describe(artifact)}. Its id is ${artifact.id}.`,
       "The user sees it next to the conversation: do not repeat its content in the reply, a sentence is enough. Change it with update_artifact rather than making another one.",
+      ...(artifact.template === "design" ? designRemarks(artifact, content) : []),
     ];
     return text(lines.join("\n"));
   };
@@ -44,13 +57,13 @@ export function registerArtifactTools(server: McpServer, { artifacts }: { artifa
         kind: z.enum(ARTIFACT_KINDS).describe("html: a page or a small app. svg: one <svg> drawing. markdown: a document. code: any other text"),
         content: z.string().max(ARTIFACT_MAX).describe("The whole content, never shortened"),
         language: z.string().max(30).optional().describe('For kind=code: "ts", "python"...'),
-        template: z.enum(ARTIFACT_TEMPLATES).optional().describe("design: a page or a drawing whose look matters"),
+        template: z.enum(ARTIFACT_TEMPLATES).optional().describe("design: a page, a screen or a drawing whose look matters. Read design_skill before you write it"),
       }),
       annotations: { destructiveHint: false, openWorldHint: false },
     },
     async (input) => {
       if (input.kind === "svg") checkSvg(input.content);
-      return saved(artifacts.create(threadId, input));
+      return saved(artifacts.create(threadId, input), input.content);
     },
   );
 
@@ -81,7 +94,7 @@ export function registerArtifactTools(server: McpServer, { artifacts }: { artifa
       const next = content ?? applyEdits(current, edits!);
       if (next === current) throw new Error("Nothing changed: this is already the content of the last version.");
       if (artifact.kind === "svg") checkSvg(next);
-      return saved(artifacts.update(id, { content: next, title, note: note || undefined }));
+      return saved(artifacts.update(id, { content: next, title, note: note || undefined }), next);
     },
   );
 

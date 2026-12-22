@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oompah, two days of brass in the street</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500..700&family=Shrikhand&display=swap">
+<style>
+  /* Printed like a riso: two inks, red and blue, on yellow paper. Where they overlap, `multiply` makes the third color. */
+  :root {
+    --paper: #ffd22e;
+    --red: #f2452f;
+    --blue: #1f3fa8;
+    --night: #0d1848;
+    --edge: clamp(1.125rem, 3.2vw, 3rem);
+    --shout: Shrikhand, "Cooper Black", serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--paper); color: var(--night); font: 500 1.125rem/1.4 "Familjen Grotesk", system-ui, sans-serif; overflow-x: hidden; }
+  a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 2px; }
+  :focus-visible { outline: 4px solid var(--night); outline-offset: 3px; }
+
+  /* The poster is one screen. The bell of a tuba comes out of the frame, the word comes out of the bell. */
+  .poster { position: relative; height: 100svh; min-height: 38rem; max-height: 70rem; overflow: hidden; isolation: isolate; }
+  .bell { position: absolute; width: max(76vw, 104svh); aspect-ratio: 1; right: -17vw; top: 50%; translate: 0 -53%; mix-blend-mode: multiply; }
+  .bell circle { transform-origin: 50% 50%; }
+  .poster h1 { position: absolute; left: calc(var(--edge) - 0.04em); bottom: 0.32em; font: 400 min(28vw, 43svh)/0.72 var(--shout); color: var(--blue); mix-blend-mode: multiply; letter-spacing: -0.03em; }
+  .poster h1 span { display: block; }
+  .poster h1 span + span { margin-left: 0.62em; }
+  .when { position: absolute; left: var(--edge); top: var(--edge); font-size: clamp(1.375rem, 2.6vw, 2.5rem); line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; }
+  .free { position: absolute; right: var(--edge); bottom: var(--edge); text-align: right; font-size: clamp(1.125rem, 1.7vw, 1.625rem); line-height: 1.15; font-weight: 700; }
+
+  /* The program is a street seen from above: four corners, and who plays there when. */
+  .program { background: var(--blue); color: #fff; padding: clamp(3rem, 7vw, 6rem) var(--edge); }
+  .program :focus-visible { outline-color: var(--paper); }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1.5rem 3rem; }
+  h2 { font: 400 clamp(2.75rem, 7vw, 6rem)/0.95 var(--shout); color: var(--paper); letter-spacing: -0.01em; }
+  .days { display: flex; }
+  .days button { min-height: 3rem; padding: 0 1.375rem; border: 3px solid var(--paper); background: none; color: var(--paper); font: inherit; font-weight: 700; cursor: pointer; }
+  .days button + button { border-left: 0; }
+  .days button:hover { background: var(--night); }
+  .days [aria-pressed="true"], .days [aria-pressed="true"]:hover { background: var(--paper); color: var(--night); }
+  .bands { list-style: none; padding: 0; margin-top: clamp(2rem, 4vw, 3.5rem); }
+  .bands li { display: grid; grid-template-columns: 6.5rem minmax(0, 7fr) minmax(0, 5fr) auto; gap: 0 1.5rem; align-items: center; padding: 0.875rem 0; border-top: 3px solid #5571cb; }
+  .bands li:last-child { border-bottom: 3px solid #5571cb; }
+  .bands time { font-weight: 700; font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+  .bands b { font-size: clamp(1.625rem, 3.4vw, 3rem); font-weight: 700; line-height: 1.05; letter-spacing: -0.03em; }
+  .bands span { color: #dbe3ff; }
+  .bands li.gone { color: #b9c6f2; }
+  .bands li.gone b { text-decoration: line-through; text-decoration-thickness: 3px; text-decoration-color: var(--red); }
+  /* One star for all: a real button, 44 px wide, that says what it does. */
+  .keep { width: 2.75rem; height: 2.75rem; border: 0; padding: 0; background: none; color: var(--paper); cursor: pointer; }
+  .keep svg { width: 1.75rem; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; }
+  .keep:hover svg { fill: #5571cb; }
+  .keep[aria-pressed="true"] svg { fill: currentColor; }
+  .mine { margin-top: 1.5rem; min-height: 1.4em; color: #dbe3ff; }
+
+  .come { background: var(--red); color: var(--night); padding: clamp(3rem, 7vw, 6rem) var(--edge); display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2.5rem 1.5rem; }
+  .come h2 { grid-column: 1 / 8; color: var(--night); }
+  .come p { grid-column: 8 / 13; font-size: clamp(1.25rem, 1.9vw, 1.625rem); line-height: 1.32; font-weight: 700; text-wrap: pretty; }
+  .come p + p { grid-column: 8 / 13; margin-top: -1.25rem; }
+
+  @media (max-width: 48rem) {
+    .bell { width: 150vw; right: -58vw; top: 42%; }
+    .poster h1 { font-size: 34vw; bottom: 1.05em; line-height: 0.82; }
+    .poster h1 span + span { margin-left: 0.42em; }
+    .free { left: var(--edge); right: auto; text-align: left; }
+    .bands li { grid-template-columns: 4.5rem minmax(0, 1fr) auto; }
+    .bands b { grid-column: 2; }
+    .bands span { grid-column: 2; grid-row: 2; }
+    .bands .keep { grid-column: 3; grid-row: 1 / 3; }
+    .come h2, .come p, .come p + p { grid-column: 1 / -1; }
+  }
+
+  /* Two beats: the big circle says oom, the small ones answer pah, pah. */
+  @media (prefers-reduced-motion: no-preference) {
+    .oom { animation: beat 1.5s infinite; }
+    .pah { animation: beat 1.5s 0.5s infinite; }
+    @keyframes beat { 0%, 45%, 100% { transform: scale(1); } 8% { transform: scale(1.045); } }
+  }
+</style>
+</head>
+<body>
+<header class="poster">
+  <svg class="bell" viewBox="0 0 400 400" aria-hidden="true">
+    <circle class="oom" cx="200" cy="200" r="190" fill="#f2452f"/>
+    <circle class="oom" cx="200" cy="200" r="156" fill="#ffd22e"/>
+    <circle class="pah" cx="200" cy="200" r="140" fill="#f2452f"/>
+    <circle class="pah" cx="200" cy="200" r="96" fill="#ffd22e"/>
+    <circle class="pah" cx="200" cy="200" r="84" fill="#1f3fa8"/>
+  </svg>
+  <p class="when">Saturday 12 and<br>Sunday 13 June 2027<br>Bethune Quay</p>
+  <h1 aria-label="Oompah"><span>Oom</span><span>pah</span></h1>
+  <p class="free">Eleven bands, no stage, no ticket.<br><a href="#program">Who plays when</a></p>
+</header>
+
+<section class="program" id="program">
+  <div class="head">
+    <h2>Follow the noise</h2>
+    <div class="days" role="group" aria-label="Day">
+      <button type="button" data-day="sat" aria-pressed="true">Saturday</button>
+      <button type="button" data-day="sun" aria-pressed="false">Sunday</button>
+    </div>
+  </div>
+  <ul class="bands" id="bands"></ul>
+  <p class="mine" id="mine" role="status"></p>
+</section>
+
+<section class="come">
+  <h2>Bring your own tuba</h2>
+  <p>On Sunday at 17:00 everybody plays the same three tunes on the quay. The scores are at the fish market from noon, in B flat, in E flat and in “I forgot how to read music”.</p>
+  <p>If it rains we go under the market roof, where it is twice as loud. Earplugs are free, and children get the good ones.</p>
+</section>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const DAYS = {
+    sat: [
+      ["11:00", "The Dockers’ Second Wind", "Corner of Rope Lane"],
+      ["12:30", "Fanfare Mirabelle", "Fish market steps"],
+      ["14:00", "Tin Lung Nine", "Under the crane"],
+      ["15:30", "Grandmothers of Swing", "Corner of Rope Lane"],
+      ["17:00", "Low Tide Sousaphones", "On the ferry, both ways"],
+      ["19:00", "Banda Terremoto", "Fish market steps"],
+      ["21:00", "Everybody Down The Hill", "From the church to the water"],
+    ],
+    sun: [
+      ["11:30", "Slide Rule", "Under the crane"],
+      ["13:00", "Two Left Trombones", "Fish market steps"],
+      ["14:30", "The Municipal Accident", "Cancelled, the drummer became a father", true],
+      ["15:30", "Balkan Bakery", "Corner of Rope Lane"],
+      ["17:00", "You, and three hundred others", "The whole quay"],
+    ],
+  };
+  const kept = new Set(["Banda Terremoto"]);
+  let day = "sat";
+
+  function show() {
+    $("bands").innerHTML = DAYS[day]
+      .map(([time, band, place, gone]) => {
+        const star = `<button type="button" class="keep" data-band="${band}" aria-pressed="${kept.has(band)}" aria-label="Keep ${band}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
+        return `<li ${gone ? 'class="gone"' : ""}><time>${time}</time><b>${band}</b><span>${place}</span>${gone ? "" : star}</li>`;
+      })
+      .join("");
+    const all = [...DAYS.sat, ...DAYS.sun].filter(([, band]) => kept.has(band));
+    $("mine").textContent = all.length ? `Kept: ${all.map(([time, band]) => `${band} at ${time}`).join(", ")}.` : "Star the bands you want to catch, they are listed here.";
+  }
+
+  document.querySelector(".days").onclick = (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    day = button.dataset.day;
+    for (const b of button.parentElement.children) b.setAttribute("aria-pressed", String(b === button));
+    show();
+  };
+  $("bands").onclick = (e) => {
+    const band = e.target.closest(".keep")?.dataset.band;
+    if (!band) return;
+    if (!kept.delete(band)) kept.add(band);
+    show();
+    document.querySelector(`[data-band="${band}"]`).focus();
+  };
+  show();
+</script>
+</body>
+</html>

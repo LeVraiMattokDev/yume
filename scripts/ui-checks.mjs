@@ -11,7 +11,7 @@
  *    label, and with room taken by the microphone (only there in the installed app). The same for a
  *    message to a Baku, which names it there.
  *    Icon actions keep an accessible name and a tooltip.
- * 2. Pickers from the keyboard (agent, effort, mode, project): Enter opens and moves the focus to the
+ * 2. Pickers from the keyboard (design, agent, effort, mode, project): Enter opens and moves the focus to the
  *    chosen entry, arrows move within a list (left and right between agents and models), Tab stays
  *    inside, Escape closes and gives the focus back to the trigger, choosing gives it back too,
  *    and a click elsewhere keeps the focus where the user clicked. The connection card (no list)
@@ -60,7 +60,7 @@ async function toolbar(page, width, agent) {
       const root = document.querySelector(sel);
       root.style.width = w ? `${w}px` : "";
       root.style.marginInline = w ? "auto" : "";
-      const chip = root.querySelector('button[aria-haspopup="dialog"]');
+      const [, chip] = root.querySelectorAll('button[aria-haspopup="dialog"]');
       const prov = chip?.querySelector("span");
       if (prov && name) prov.textContent = name;
       const bar = root.lastElementChild;
@@ -335,21 +335,25 @@ async function sidebarChecks(page, locale) {
 for (const locale of locales) {
   const { context, page } = await open(locale);
   const composer = page.locator(COMPOSER);
-  const triggers = composer.locator('button[aria-haspopup="dialog"]');
+  const [design, agent, effort, mode] = [0, 1, 2, 3].map((n) => composer.locator('button[aria-haspopup="dialog"]').nth(n));
 
   // Home: a new thread, a message typed.
   await page.keyboard.press("Control+n");
   await page.waitForTimeout(400);
   await composer.locator("textarea").fill("Add a search panel to threads");
-  await fullAccess(page, triggers.nth(2));
+  await fullAccess(page, mode);
   await toolbarChecks(page, locale, "home");
   await composer.locator("textarea").fill("@Momo find me a lantern");
-  check(!(await triggers.first().isVisible()), `${locale} home: a message to a Baku still offers an agent`);
+  check(!(await agent.isVisible()), `${locale} home: a message to a Baku still offers an agent`);
   await toolbarChecks(page, locale, "to a Baku");
   await composer.locator("textarea").fill("Add a search panel to threads");
-  await pickerChecks(page, locale, "agent", triggers.nth(0), { columns: true });
-  await pickerChecks(page, locale, "effort", triggers.nth(1));
-  await pickerChecks(page, locale, "mode", triggers.nth(2));
+  await design.click();
+  await page.getByRole("option").first().click();
+  await closed(page);
+  await pickerChecks(page, locale, "design", design);
+  await pickerChecks(page, locale, "agent", agent, { columns: true });
+  await pickerChecks(page, locale, "effort", effort);
+  await pickerChecks(page, locale, "mode", mode);
   // The project picker sits above the composer, outside it.
   await pickerChecks(page, locale, "project", page.locator(`main button[aria-haspopup="dialog"]:not(${COMPOSER} *)`).first(), { choose: false });
   await panelChecks(page, locale, "connection", page.locator('aside footer button[aria-haspopup="dialog"]').first());
@@ -359,11 +363,11 @@ for (const locale of locales) {
   await page.waitForTimeout(500);
   await composer.locator("textarea").fill("Also cover the rename case");
   await page.locator(`${COMPOSER} button[title*="(Esc)"]`).waitFor();
-  await fullAccess(page, triggers.nth(2));
+  await fullAccess(page, mode);
   await toolbarChecks(page, locale, "turn");
   await actionChecks(page, locale);
-  await pickerChecks(page, locale, "effort (turn)", triggers.nth(1));
-  await pickerChecks(page, locale, "mode (turn)", triggers.nth(2));
+  await pickerChecks(page, locale, "effort (turn)", effort);
+  await pickerChecks(page, locale, "mode (turn)", mode);
   await usageChecks(page, locale);
   await sidebarChecks(page, locale);
   await context.close();

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d9dfe3">
+<title>Saltpan Steps, tide</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
+<style>
+  /* Read outside, with wet hands and the sun on the glass: very legible letters, large targets, strong contrast. */
+  :root {
+    --sky: #d9dfe3;
+    --sea: #23575c;
+    --sea-deep: #17413f;
+    --foam: #eaf3f0;
+    --mist: #b5d0cc;
+    --buoy: #ff7a3d;
+    --ink: #0f2629;
+    --ink-soft: #45585c;
+    --edge: max(1.25rem, env(safe-area-inset-left));
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--sky); color: var(--ink); font: 400 1.0625rem/1.4 "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .below :focus-visible { outline-color: #fff; }
+
+  .app { min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; }
+  .above { padding: max(1rem, env(safe-area-inset-top)) var(--edge) 0; display: grid; align-content: start; }
+  .place { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; color: var(--ink-soft); }
+  .place b { color: var(--ink); font-weight: 600; }
+  .now { min-height: 2.75rem; padding: 0 0.875rem; margin-right: -0.875rem; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; }
+  .now[hidden] { display: block; visibility: hidden; }
+  h1 { font-size: clamp(2.75rem, 13vw, 4.5rem); font-weight: 750; line-height: 0.98; letter-spacing: -0.035em; min-height: 1.96em; max-width: 8.5em; margin-top: 0.5rem; text-wrap: balance; }
+  .why { min-height: 2.8em; margin-top: 0.75rem; max-width: 34ch; color: var(--ink-soft); }
+
+  /* The tide curve is the surface of the sea: the chart is the screen, not a picture put on it. */
+  .surface { position: relative; min-height: 13rem; touch-action: pan-y; cursor: grab; user-select: none; }
+  .surface:active { cursor: grabbing; }
+  .surface svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+  .mark { position: absolute; left: 28%; top: 0; bottom: 0; width: 2px; background: var(--buoy); }
+  .mark::before { content: ""; position: absolute; left: 50%; top: var(--at); width: 1.5rem; height: 1.5rem; transform: translate(-50%, -50%); background: var(--buoy); border: 3px solid var(--foam); border-radius: 50%; }
+  .mark output { position: absolute; left: 0.75rem; top: 0.25rem; white-space: nowrap; font-weight: 700; font-size: 1.25rem; line-height: 1.2; }
+  .hour { position: absolute; bottom: 0.5rem; transform: translateX(-50%); color: var(--mist); font-size: 0.9375rem; }
+
+  .below { position: relative; background: var(--sea); color: var(--foam); padding: 0.75rem var(--edge) max(1.25rem, env(safe-area-inset-bottom)); display: grid; gap: 1.25rem; }
+  dl { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; }
+  dt { color: var(--mist); font-size: 0.9375rem; }
+  dd { font-size: 1.5rem; font-weight: 650; line-height: 1.2; }
+  h2 { font-size: 1.0625rem; font-weight: 650; }
+  ul { list-style: none; padding: 0; margin-top: 0.25rem; }
+  li { display: flex; justify-content: space-between; padding: 0.625rem 0; border-bottom: 1px solid #3f7176; }
+  li span { color: var(--mist); }
+  li.me { font-weight: 650; }
+  .go { min-height: 3.75rem; border: 0; border-radius: 0.875rem; background: var(--buoy); color: var(--ink); font-size: 1.1875rem; font-weight: 700; }
+  .go:hover { background: #ff9560; }
+  .go:active { transform: scale(0.985); }
+  .go.in { background: none; box-shadow: inset 0 0 0 2px var(--foam); color: var(--foam); }
+  .go.in:hover { background: var(--sea-deep); }
+  .go:disabled { background: var(--sea-deep); color: var(--mist); cursor: default; }
+
+  /* On a wide screen the sea takes the whole width, and what floats in it spreads out. */
+  @media (min-width: 48rem) {
+    :root { --edge: 4rem; }
+    h1 { font-size: 5.5rem; min-height: 0.98em; max-width: none; }
+    .why { max-width: none; min-height: 1.4em; }
+    .below { grid-template-columns: minmax(18rem, 1.2fr) 2fr 1.2fr; gap: 1.5rem 4rem; padding-block: 1.5rem 3rem; align-items: end; }
+    dl { align-self: start; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .surface { animation: rise 1s cubic-bezier(0.2, 0.7, 0.2, 1); }
+    .go { transition: background-color 0.15s, transform 0.1s; }
+    @keyframes rise { from { transform: translateY(3.5rem); } }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <div class="above">
+    <div class="place"><b>Saltpan Steps</b><button class="now" id="now" type="button" hidden>Back to now</button></div>
+    <h1 id="advice" aria-live="polite"></h1>
+    <p class="why" id="why"></p>
+  </div>
+
+  <div class="surface" id="surface" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="1439">
+    <svg id="chart" aria-hidden="true"><path id="sea" fill="#23575c"/><path id="window" fill="none" stroke="#ff7a3d" stroke-width="5" stroke-linecap="round"/></svg>
+    <div id="hours" aria-hidden="true"></div>
+    <div class="mark" id="mark"><output id="time"></output></div>
+  </div>
+
+  <div class="below">
+    <dl>
+      <div><dt>Depth</dt><dd id="depth"></dd></div>
+      <div><dt>Water</dt><dd>11.4 °C</dd></div>
+      <div><dt>Tide</dt><dd id="turn"></dd></div>
+    </dl>
+    <section>
+      <h2 id="count"></h2>
+      <ul id="swimmers"></ul>
+    </section>
+    <button class="go" id="go" type="button"></button>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const NOW = 16 * 60 + 21;
+  const HIGH = 17 * 60 + 10;
+  const TIDE = 745;
+  const SPAN = 660;
+  let at = NOW;
+  let since = null;
+
+  const clock = (m) => `${String(Math.floor((m + 1440) / 60) % 24).padStart(2, "0")}:${String(Math.round(m + 1440) % 60).padStart(2, "0")}`;
+  const depth = (m) => 2.9 + 2.3 * Math.cos((2 * Math.PI * (m - HIGH)) / TIDE);
+  /** Minutes from the closest high water, negative before it. */
+  const fromHigh = (m) => ((((m - HIGH + TIDE / 2) % TIDE) + TIDE) % TIDE) - TIDE / 2;
+  const good = (m) => fromHigh(m) >= -120 && fromHigh(m) <= 60;
+
+  function advice() {
+    const d = fromHigh(at);
+    const opens = clock(at - d - 120);
+    const closes = clock(at - d + 60);
+    const now = at === NOW;
+    if (good(at)) return [now ? `Go in now, out by ${closes}` : `Good, out by ${closes}`, "Deep enough over the last step, and the sea is nearly still."];
+    if (d < 0) return [`Wait until ${opens}`, "Still shallow: the bottom steps are bare, and slippery with weed."];
+    if (d < 200) return ["Too late, the ebb pulls", `From ${closes} it runs out past the groyne, faster than you swim.`];
+    return [`Wait until ${clock(at - d + TIDE - 120)}`, "The sea is far out. Good for a walk, bring boots."];
+  }
+
+  function draw() {
+    const { clientWidth: w, clientHeight: h } = $("surface");
+    const x0 = at - SPAN * 0.28;
+    const y = (m) => h * 0.92 - ((depth(m) - 0.6) / 4.6) * h * 0.72;
+    const x = (m) => ((m - x0) / SPAN) * w;
+    let sea = `M-2 ${h + 2}`;
+    let run = "";
+    let open = false;
+    for (let m = Math.floor(x0); m <= x0 + SPAN + 6; m += 6) {
+      const point = `${x(m).toFixed(1)} ${y(m).toFixed(1)}`;
+      sea += `L${point}`;
+      run += good(m) ? `${open ? "L" : "M"}${point}` : "";
+      open = good(m);
+    }
+    $("chart").setAttribute("viewBox", `0 0 ${w} ${h}`);
+    $("sea").setAttribute("d", `${sea}V${h + 2}Z`);
+    $("window").setAttribute("d", run);
+    $("mark").style.setProperty("--at", `${y(at)}px`);
+
+    const step = w < 700 ? 180 : 60;
+    let labels = "";
+    for (let m = Math.ceil(x0 / step) * step; m < x0 + SPAN; m += step) if (x(m) > 24 && x(m) < w - 24) labels += `<span class="hour" style="left:${x(m)}px">${clock(m)}</span>`;
+    $("hours").innerHTML = labels;
+
+    const [title, why] = advice();
+    $("advice").textContent = title;
+    $("why").textContent = why;
+    $("time").textContent = at === NOW ? `Now, ${clock(at)}` : clock(at);
+    $("now").hidden = at === NOW;
+    $("depth").textContent = `${depth(at).toFixed(1)} m`;
+    const d = fromHigh(at);
+    $("turn").textContent = Math.abs(d) < 15 ? "High" : d < 0 ? "Rising" : "Falling";
+    $("surface").setAttribute("aria-valuenow", String(((at % 1440) + 1440) % 1440));
+    $("surface").setAttribute("aria-valuetext", `${clock(at)}. ${title}`);
+    action();
+  }
+
+  function action() {
+    const others = [["Maud", "15:52"], ["Tariq", "16:10"]];
+    const rows = others.map(([name, from]) => `<li>${name}<span>in since ${from}</span></li>`);
+    if (since) rows.unshift(`<li class="me">You<span>in since ${since}</span></li>`);
+    $("swimmers").innerHTML = rows.join("");
+    $("count").textContent = `${rows.length} in the water`;
+    const free = since || good(NOW);
+    $("go").disabled = !free;
+    $("go").classList.toggle("in", Boolean(since));
+    $("go").textContent = since ? "I am back on the steps" : free ? "I am going in" : "Not now";
+  }
+
+  const move = (to) => {
+    at = Math.min(NOW + 1440, Math.max(NOW - 720, Math.round(to)));
+    draw();
+  };
+
+  $("surface").onpointerdown = (e) => {
+    const start = { x: e.clientX, at };
+    $("surface").setPointerCapture(e.pointerId);
+    $("surface").onpointermove = (m) => move(start.at - ((m.clientX - start.x) / $("surface").clientWidth) * SPAN);
+    $("surface").onpointerup = $("surface").onpointercancel = () => ($("surface").onpointermove = null);
+  };
+  $("surface").onkeydown = (e) => {
+    const step = { ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10, PageUp: 60, PageDown: -60 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    move(at + step);
+  };
+  $("now").onclick = () => move(NOW);
+  $("go").onclick = () => {
+    since = since ? null : clock(NOW);
+    action();
+  };
+  new ResizeObserver(draw).observe($("surface"));
+</script>
+</body>
+</html>

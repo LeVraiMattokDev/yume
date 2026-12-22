@@ -171,7 +171,7 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     it("gets the mouse back with a message that waits its turn, not with a routine", async () => {
       await play(baku, step("open", { url: url("/") }));
       await client.call("bakus.hold", { bakuId: baku.id, holder: "user" });
-      daemon.turns.submit(baku.threadId, step("open", { url: url("/sent") }), [], "queue", { by: "routine", name: "Morning" });
+      daemon.turns.submit(baku.threadId, step("open", { url: url("/sent") }), [], "queue", { origin: { by: "routine", name: "Morning" } });
       await new Promise((r) => setTimeout(r, 600));
       expect(daemon.bakus.state(baku.id)).toMatchObject({ holder: "user", tabs: [{ url: url("/") }] });
       await client.call("threads.send", { threadId: baku.threadId, text: "say Hello", delivery: "queue" });

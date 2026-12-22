@@ -133,6 +133,13 @@ export const en = {
       clearDraft: "Clear this message",
     },
   },
+  design: {
+    label: "Design",
+    hint: "The agent reads its guide, studies examples, draws, then looks at the result.",
+    title: "Ask for a design",
+    kinds: { any: "Any design", page: "Web page", app: "App screen", dashboard: "Dashboard", poster: "Poster" },
+    remove: "No longer a design",
+  },
   noAgent: {
     title: "No coding agent found",
     install: "Install one, then check again:",

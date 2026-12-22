@@ -222,7 +222,8 @@ export class ThreadService {
       bus.publish({ type: "messages.removed", threadId, fromMessageId: messageId });
       bus.publish({ type: "thread.updated", thread: updated });
       if (restored) bus.publish({ type: "git.changed", threadId });
-      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), attachments: attachmentsOf(target), restored };
+      const design = target.parts.find((p) => p.kind === "design")?.of;
+      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), design, attachments: attachmentsOf(target), restored };
     });
   }
 

@@ -758,7 +758,7 @@ export class BakuService {
       else if (turns.queue(baku.threadId).length) outcome = "busy";
       else {
         const text = [routine.prompt, routine.trigger.kind === "watch" ? `${routine.trigger.url}\n${news ?? "(no change since last time)"}` : ""].filter(Boolean).join("\n\n");
-        turns.submit(baku.threadId, text, [], "queue", { by: "routine", name: routine.title });
+        turns.submit(baku.threadId, text, [], "queue", { origin: { by: "routine", name: routine.title } });
       }
     } catch (err) {
       outcome = err instanceof Error ? err.message : String(err);
@@ -801,7 +801,7 @@ export class BakuService {
       };
       const late = `${to.name} is still working on it. Its answer will be in its own conversation.`;
       // Other messages may be answered before and after this one: only its own turn counts.
-      const { turnId } = turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
+      const { turnId } = turns.submit(to.threadId, message, [], "queue", { origin: { by: "baku", name: from.name } });
       if (!(await over(() => turns.queue(to.threadId).some((m) => m.turnId === turnId)))) return late;
       if (!(await over(() => turns.current(to.threadId)?.turnId === turnId))) return late;
       return wordsOf(this.deps.store.listMessages(to.threadId).filter((m) => m.turnId === turnId)) || `${to.name} did not answer.`;
