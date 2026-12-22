@@ -66,7 +66,7 @@ function Change({ diff }: { diff: string }) {
 export function askedDetails({ input }: ApprovalPart, cwd?: string, about?: ToolPart): ReactNode {
   const command = commandOf(input);
   if (command) return <Terminal command={command} />;
-  const diff = inputText(input, "diff");
+  const diff = inputText(input, "diff") ?? about?.diff;
   if (diff) return <Change diff={diff} />;
   const content = inputText(input, "content", "new_string");
   if (!content) return about ? toolDetails(about) : null;
