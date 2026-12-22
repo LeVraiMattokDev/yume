@@ -40,9 +40,10 @@ export function freeName(taken: readonly string[], random = Math.random): string
   }
 }
 
-/** Markdown as plain words, for a card or a notification. */
+/** Markdown as plain words, for a card or a notification. An interface drawn in the reply is left out: it only makes sense drawn. */
 export function plainText(markdown: string): string {
   return markdown
+    .replace(/```ui\n[\s\S]*?(```|$)/g, "")
     .replace(/```[^\n]*\n?/g, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(?:#{1,6}|[-*+>]|\d+\.)\s+/gm, "")

@@ -84,6 +84,10 @@ export const KIT_STYLE = `
   :where(table) { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   :where(caption) { padding-bottom: 0.4rem; color: var(--ink-mute); font-size: 13px; text-align: left; }
   :where(th, td) { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--cloud-line); text-align: left; }
+  @media (max-width: 480px) {
+    :where(table) { font-size: 13px; }
+    :where(th, td) { padding-inline: 0.45rem; }
+  }
   :where(th, td):first-child { padding-left: 0; }
   :where(th, td):last-child { padding-right: 0; }
   :where(th) { font-weight: 600; }
