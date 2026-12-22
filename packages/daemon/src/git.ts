@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { realpath, rename, rm } from "node:fs/promises";
+import { readdir, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
 import { childEnv, resolveCommand, spawnCommand } from "./providers/process.ts";
+import type { Trash } from "./trash.ts";
 
 export class GitError extends Error {}
 
@@ -122,13 +123,16 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
   if (saved && !(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 
+/** Names what `restoreWorktree` sets aside, next to the worktree. */
+const SET_ASIDE = "-old-";
+
 /** Checks a removed worktree out again, on its branch and in its folder. Does nothing when it is still there, or when its branch is gone. */
 export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<void> {
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return;
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
   // What a file in use kept there is set aside: git wants the folder for itself.
-  if (existsSync(worktree.path)) await rename(worktree.path, `${worktree.path}-old-${Date.now().toString(36)}`);
+  if (existsSync(worktree.path)) await rename(worktree.path, `${worktree.path}${SET_ASIDE}${Date.now().toString(36)}`);
   await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 });
 }
 
@@ -136,6 +140,25 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
 export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
   await removeWorktree(repo, worktree);
   await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
+}
+
+/**
+ * Erases a worktree with its folder and its branch, merged or not. Throws before anything is lost while a
+ * program uses the folder. Another branch checked out there stays, and so does its own if the project is on it.
+ */
+export async function eraseWorktree(repo: string, worktree: ThreadWorktree, trash: Trash) {
+  const parent = dirname(worktree.path);
+  const aside = basename(worktree.path) + SET_ASIDE;
+  const names = await readdir(parent).catch(() => []);
+  await trash.take(worktree.path);
+  for (const name of names) if (name.startsWith(aside)) await trash.take(join(parent, name));
+  if (await isGitRepo(repo)) {
+    // Twice: a worktree locked by hand goes too.
+    await git(repo, ["worktree", "remove", "--force", "--force", worktree.path], { allowFail: true });
+    await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
+  }
+  // The folder of the project, once it holds nothing else.
+  await rmdir(parent).catch(() => {});
 }
 
 const STATUS_CODES: Record<string, GitFileStatus> = {

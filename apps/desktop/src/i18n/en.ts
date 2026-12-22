@@ -68,6 +68,8 @@ export const en = {
     archiveWorktree: "Archive and remove worktree",
     archiveWorktreeConfirm: "Remove worktree, keep branch",
     deleteConfirm: "Delete for good",
+    deleteTitle: "Delete this thread?",
+    deleteNote: "Its worktree and its branch go with it. What was never merged is lost.",
     projectActions: "Project actions",
     removeProject: "Remove project",
     removeProjectTitle: (name: string) => `Remove ${name} from Yume?`,
@@ -1031,7 +1033,8 @@ export const en = {
     archiveWorktreesConfirm: "Remove worktrees, keep branches",
     later: "Not now",
     worktreeLeft: (name: string, reason: string) => `The worktree of ${name} stays. ${reason}`,
-    deleteConfirm: "Delete every thread for good",
+    deleteTitle: "Delete these threads?",
+    deleteNote: "Their worktrees and their branches go with them. What was never merged is lost.",
   },
   subagents: {
     title: "Sub-agents",

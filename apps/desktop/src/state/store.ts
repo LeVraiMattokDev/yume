@@ -1029,7 +1029,7 @@ export async function reopenThread(threadId: string) {
 }
 
 export async function deleteThread(threadId: string) {
-  await rpc().call("threads.delete", { threadId });
+  await rpc().call("threads.delete", { threadId }, 60_000);
 }
 
 export async function refreshProviders() {

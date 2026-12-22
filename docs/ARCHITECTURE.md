@@ -118,6 +118,7 @@ A message sent during a turn goes into the thread's queue (`auto` or `queue`). T
 
 - Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree.
 - Closing (`threads.settle`): stops the turn and the terminal, archives the thread and, if asked, removes the worktree directory (the branch is kept).
+- Deleting (`threads.delete`): the worktree, its branch (merged or not), the checkpoints and the attachments go too. The folder first moves to `<data>/.trash` in one step (`src/trash.ts`), then empties in the background, or at the next start. If a program still uses it, nothing is deleted and the answer says which folder to free. Another branch checked out in the worktree stays, as does the thread's own if the project folder is on it.
 - A thread's `updatedAt` is the date of its last activity, which orders the sidebar: renaming, archiving, reopening or changing its settings leaves it alone.
 - Reopening (`threads.update` with `archived: false`, `reopen_thread` over MCP): a worktree removed meanwhile is checked out again from its branch, so the thread never moves to the project folder. Whatever was left in its folder is set aside first, as `<folder>-old-<time>`.
 - Status: `git status --porcelain=v2 -z` + `git diff --numstat -z HEAD`. Diffs are against `HEAD`; untracked files are compared with `/dev/null`.

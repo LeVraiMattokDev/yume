@@ -65,6 +65,8 @@ export const es: Messages = {
     archiveWorktree: "Archivar y quitar worktree",
     archiveWorktreeConfirm: "Quitar worktree, conservar rama",
     deleteConfirm: "Eliminar definitivamente",
+    deleteTitle: "¿Eliminar este hilo?",
+    deleteNote: "Su worktree y su rama se van con él. Lo que nunca se fusionó se pierde.",
     projectActions: "Acciones del proyecto",
     removeProject: "Quitar proyecto",
     removeProjectTitle: (name) => `¿Quitar ${name} de Yume?`,
@@ -1077,7 +1079,8 @@ export const es: Messages = {
     archiveWorktreesConfirm: "Quitar worktrees, conservar ramas",
     later: "Ahora no",
     worktreeLeft: (name, reason) => `El worktree de ${name} se queda. ${reason}`,
-    deleteConfirm: "Eliminar definitivamente todos los hilos",
+    deleteTitle: "¿Eliminar estos hilos?",
+    deleteNote: "Sus worktrees y sus ramas se van con ellos. Lo que nunca se fusionó se pierde.",
   },
   subagents: {
     title: "Subagentes",

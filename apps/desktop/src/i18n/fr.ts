@@ -65,6 +65,8 @@ export const fr: Messages = {
     archiveWorktree: "Archiver et supprimer le worktree",
     archiveWorktreeConfirm: "Retirer le worktree, garder la branche",
     deleteConfirm: "Supprimer définitivement",
+    deleteTitle: "Supprimer ce fil ?",
+    deleteNote: "Son worktree et sa branche partent avec lui. Ce qui n'a jamais été fusionné est perdu.",
     projectActions: "Actions du projet",
     removeProject: "Retirer le projet",
     removeProjectTitle: (name) => `Retirer ${name} de Yume ?`,
@@ -1077,7 +1079,8 @@ export const fr: Messages = {
     archiveWorktreesConfirm: "Retirer les worktrees, garder les branches",
     later: "Plus tard",
     worktreeLeft: (name, reason) => `Le worktree de ${name} reste en place. ${reason}`,
-    deleteConfirm: "Supprimer définitivement tous les fils",
+    deleteTitle: "Supprimer ces fils ?",
+    deleteNote: "Leurs worktrees et leurs branches partent avec eux. Ce qui n'a jamais été fusionné est perdu.",
   },
   subagents: {
     title: "Sous-agents",

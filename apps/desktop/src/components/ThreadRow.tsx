@@ -93,7 +93,7 @@ export const ThreadRow = memo(function ThreadRow({
       label: t.common.delete,
       icon: <IconTrash width={16} height={16} />,
       danger: true,
-      confirm: t.sidebar.deleteConfirm,
+      ...(thread.worktree ? { ask: { title: t.sidebar.deleteTitle, note: t.sidebar.deleteNote, action: t.sidebar.deleteConfirm } } : { confirm: t.sidebar.deleteConfirm }),
       onSelect: () => attempt(deleteThread(thread.id)),
     },
   ];

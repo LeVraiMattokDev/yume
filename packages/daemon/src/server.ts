@@ -170,18 +170,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return thread;
     },
     "threads.settle": (p) => threads.settle(requireOwnThread(p.threadId).id, p.removeWorktree),
-    "threads.delete": (p) => {
-      const thread = requireOwnThread(p.threadId);
-      return turns.gate.run(thread.projectId, async () => {
-        turns.interrupt(p.threadId);
-        await turns.waitForIdle(p.threadId);
-        turns.clearQueue(p.threadId);
-        terminals.closeThread(p.threadId);
-        await threads.forgetCheckpoints(thread);
-        store.deleteThread(p.threadId);
-        bus.publish({ type: "thread.deleted", threadId: p.threadId, projectId: thread.projectId });
-        return { ok: true };
-      });
+    "threads.delete": async (p) => {
+      await threads.delete(requireOwnThread(p.threadId).id);
+      return { ok: true };
     },
     "threads.messages": (p) => turns.messages(p.threadId),
     "threads.search": (p, s) => {

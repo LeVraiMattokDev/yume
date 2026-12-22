@@ -65,6 +65,8 @@ export const de: Messages = {
     archiveWorktree: "Archivieren und Worktree entfernen",
     archiveWorktreeConfirm: "Worktree entfernen, Branch behalten",
     deleteConfirm: "Endgültig löschen",
+    deleteTitle: "Diesen Thread löschen?",
+    deleteNote: "Sein Worktree und sein Branch verschwinden mit ihm. Was nie gemergt wurde, ist verloren.",
     projectActions: "Projektaktionen",
     removeProject: "Projekt entfernen",
     removeProjectTitle: (name) => `${name} aus Yume entfernen?`,
@@ -1075,7 +1077,8 @@ export const de: Messages = {
     archiveWorktreesConfirm: "Worktrees entfernen, Branches behalten",
     later: "Später",
     worktreeLeft: (name, reason) => `Der Worktree von ${name} bleibt. ${reason}`,
-    deleteConfirm: "Alle Threads endgültig löschen",
+    deleteTitle: "Diese Threads löschen?",
+    deleteNote: "Ihre Worktrees und Branches verschwinden mit ihnen. Was nie gemergt wurde, ist verloren.",
   },
   subagents: {
     title: "Sub-Agenten",

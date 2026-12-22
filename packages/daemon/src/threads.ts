@@ -2,11 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExecutionMode, Message, Project, RpcResult, Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { createWorktree, discardWorktree, git, removeWorktree, restoreWorktree, type StartPoint } from "./git.ts";
+import { createWorktree, discardWorktree, eraseWorktree, git, removeWorktree, restoreWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
+import { Trash } from "./trash.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
 export interface ThreadServiceDeps {
@@ -37,9 +38,13 @@ export interface CreateThreadInput {
   baku?: { id: string; cwd: string };
 }
 
-/** Creating, settling and reading threads: shared by the WebSocket and Yume's MCP server. */
+/** Creating, settling, deleting and reading threads: shared by the WebSocket and Yume's MCP server. */
 export class ThreadService {
-  constructor(private readonly deps: ThreadServiceDeps) {}
+  private readonly trash: Trash;
+
+  constructor(private readonly deps: ThreadServiceDeps) {
+    this.trash = new Trash(join(deps.dataDir, ".trash"));
+  }
 
   async create(input: CreateThreadInput): Promise<Thread> {
     const { store, turns } = this.deps;
@@ -166,6 +171,35 @@ export class ThreadService {
     return updated;
   }
 
+  /**
+   * Deletes a thread with what it left on the disk: its worktree and the branch made for it, merged or not,
+   * its checkpoints and its attachments. While a program uses the worktree, the thread stays whole.
+   */
+  async delete(threadId: string): Promise<void> {
+    const thread = this.deps.store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    const { turns } = this.deps;
+    return turns.gate.run(thread.projectId, () => turns.stopFor(threadId, () => this.deleteIn(thread)));
+  }
+
+  private async deleteIn(thread: Thread): Promise<void> {
+    const { store, turns, terminals, bus, dataDir } = this.deps;
+    const { id: threadId, projectId, worktree } = thread;
+    terminals.closeThread(threadId);
+    if (worktree) {
+      await eraseWorktree(store.getProject(projectId)!.path, worktree, this.trash).catch((err: unknown) => {
+        console.error(`[threads] could not delete ${worktree.path}`, err);
+        throw new RpcError("conflict", `A program still uses ${worktree.path}. Close it, then delete the thread again.`);
+      });
+    }
+    await this.forgetCheckpoints(thread);
+    turns.clearQueue(threadId);
+    store.deleteThread(threadId);
+    bus.publish({ type: "thread.deleted", threadId, projectId });
+    const attachments = join(dataDir, "attachments", threadId);
+    await this.trash.take(attachments).catch((err: unknown) => console.error(`[threads] could not delete ${attachments}`, err));
+  }
+
   /** Reopens a settled thread, in its worktree: one removed meanwhile comes back from its branch, so the thread never moves to the project folder. */
   async reopen(threadId: string): Promise<Thread> {
     const { store, turns, bus } = this.deps;
@@ -243,7 +277,7 @@ export class ThreadService {
   /** Drops a thread's checkpoint refs (they live in the repository, not in the worktree). */
   async forgetCheckpoints(thread: Thread): Promise<void> {
     const project = this.deps.store.getProject(thread.projectId);
-    const repo = thread.worktree?.path ?? project?.path;
+    const repo = [thread.worktree?.path, project?.path].find((path) => path && existsSync(path));
     if (!repo) return;
     try {
       const prefix = `refs/yume/checkpoints/${thread.id}/`;

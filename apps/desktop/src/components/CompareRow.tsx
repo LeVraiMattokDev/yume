@@ -35,7 +35,7 @@ export function comparisonEntries(t: Messages, comparison: Comparison, threads: 
       label: t.common.delete,
       icon: <IconTrash width={16} height={16} />,
       danger: true,
-      confirm: t.compare.deleteConfirm,
+      ask: { title: t.compare.deleteTitle, note: t.compare.deleteNote, action: t.sidebar.deleteConfirm },
       onSelect: () => attempt(deleteComparison(threads.map((x) => x.id))),
     },
   ];
