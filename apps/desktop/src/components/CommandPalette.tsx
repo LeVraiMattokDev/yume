@@ -208,7 +208,7 @@ function Panel({ closing }: { closing: boolean }) {
     });
     const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, bakus, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, bakus, compareIn, compactable, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 
@@ -240,6 +240,8 @@ function Panel({ closing }: { closing: boolean }) {
         aria-modal="true"
         aria-label={t.palette.label}
         data-closing={closing || undefined}
+        // The focus stays in the field, whatever is clicked: Escape and the arrows keep working.
+        onMouseDown={(e) => e.target !== input.current && e.preventDefault()}
         className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
       >
         <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
@@ -299,7 +301,6 @@ function Panel({ closing }: { closing: boolean }) {
                 role="option"
                 aria-selected={i === current}
                 onMouseMove={() => i !== current && setActive(i)}
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => runItem(item)}
                 className={cx(
                   "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
