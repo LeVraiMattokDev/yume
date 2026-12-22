@@ -335,7 +335,7 @@ export interface BakuList {
 /** Result of a send: turn started right away, or message queued. */
 export type SendResult =
   | { status: "started"; turnId: string; messageId: string }
-  | { status: "queued"; queueId: string; position: number };
+  | { status: "queued"; queueId: string; turnId: string; position: number };
 
 /** "nothing": too little said so far to be worth a summary. */
 export type CompactOutcome = "done" | "nothing" | "cancelled";

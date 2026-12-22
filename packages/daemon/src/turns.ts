@@ -265,6 +265,7 @@ export class TurnRunner {
     const entry: QueueEntry = {
       id: newId("que"),
       threadId,
+      turnId: newId("turn"),
       text,
       attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) })),
       createdAt: Date.now(),
@@ -280,7 +281,7 @@ export class TurnRunner {
       turn.steered = true;
       turn.ctrl.abort();
     }
-    return { status: "queued", queueId: entry.id, position: queue.indexOf(entry) + 1 };
+    return { status: "queued", queueId: entry.id, turnId: entry.turnId, position: queue.indexOf(entry) + 1 };
   }
 
   queue(threadId: string): QueuedMessage[] {
@@ -328,7 +329,7 @@ export class TurnRunner {
     if (this.running.has(threadId)) return;
     const next = this.queues.get(threadId)?.[0];
     if (!next) return;
-    this.send(threadId, next.text, next.inputs, next.origin);
+    this.send(threadId, next.text, next.inputs, next.origin, next.turnId);
     this.dequeue(threadId, next.id);
   }
 
@@ -412,7 +413,7 @@ export class TurnRunner {
     return total;
   }
 
-  send(threadId: string, text: string, attachments: AttachmentInput[] = [], origin?: MessageOrigin): { turnId: string; messageId: string } {
+  send(threadId: string, text: string, attachments: AttachmentInput[] = [], origin?: MessageOrigin, turnId = newId("turn")): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
@@ -426,7 +427,6 @@ export class TurnRunner {
     if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
 
-    const turnId = newId("turn");
     const stored = this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
       ...(origin ? [{ kind: "origin" as const, ...origin }] : []),

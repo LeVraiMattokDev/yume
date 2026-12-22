@@ -886,14 +886,14 @@ describe("a failed turn", () => {
     c.ws.close();
   }, 20_000);
 
-  it("keeps a queued message that cannot go out", async () => {
+  it("keeps a queued message that cannot go out, and starts the turn it announced", async () => {
     const c = connect();
     await c.ready;
     const folder = mkdtempSync(join(dir, "gone-"));
     const project = await c.call<{ id: string }>("projects.create", { name: "Gone", path: folder });
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "full-access" });
     await c.call("threads.send", { threadId: thread.id, text: "First" });
-    const { queueId } = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Second", delivery: "queue" });
+    const { queueId, turnId } = await c.call<{ queueId: string; turnId: string }>("threads.send", { threadId: thread.id, text: "Second", delivery: "queue" });
     await c.call("threads.subscribe", { threadId: thread.id });
     rmSync(folder, { recursive: true });
     await waitFor(() => c.events.some((e) => e.type === "turn.completed"), 10_000);
@@ -901,6 +901,8 @@ describe("a failed turn", () => {
     mkdirSync(folder);
     await c.call("threads.promote", { threadId: thread.id, queueId });
     expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    const second = (await c.call<Message[]>("threads.messages", { threadId: thread.id })).findLast((m) => m.role === "user");
+    expect(second).toMatchObject({ turnId, parts: [{ kind: "text", text: "Second" }] });
     c.ws.close();
   }, 20_000);
 });

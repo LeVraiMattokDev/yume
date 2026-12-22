@@ -176,6 +176,8 @@ export type MessagePart =
 export interface QueuedMessage {
   id: Id;
   threadId: Id;
+  /** The turn it will start. */
+  turnId: Id;
   text: string;
   attachments: { name: string; mime: string; size: number }[];
   createdAt: number;

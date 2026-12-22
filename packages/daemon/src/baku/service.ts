@@ -790,9 +790,7 @@ export class BakuService {
     const pair = { from: from.id, to: to.id };
     this.asking.push(pair);
     try {
-      const askedAt = Date.now();
-      const sent = turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
-      const deadline = askedAt + timeoutMs;
+      const deadline = Date.now() + timeoutMs;
       const over = async (waiting: () => boolean) => {
         while (waiting()) {
           if (!turns.isRunning(from.threadId)) throw new BrowserError("Stopped");
@@ -802,16 +800,11 @@ export class BakuService {
         return true;
       };
       const late = `${to.name} is still working on it. Its answer will be in its own conversation.`;
-      const queued = "queueId" in sent ? sent.queueId : null;
-      if (!(await over(() => turns.queue(to.threadId).some((m) => m.id === queued)))) return late;
-      const messages = () => this.deps.store.listMessages(to.threadId);
       // Other messages may be answered before and after this one: only its own turn counts.
-      const turnId = "turnId" in sent ? sent.turnId : messages().findLast((m) => m.role === "user" && m.createdAt >= askedAt && m.parts.some((p) => p.kind === "text" && p.text === message))?.turnId;
-      const silent = `${to.name} did not answer.`;
-      // Taken out of the queue before its turn came.
-      if (!turnId) return silent;
+      const { turnId } = turns.submit(to.threadId, message, [], "queue", { by: "baku", name: from.name });
+      if (!(await over(() => turns.queue(to.threadId).some((m) => m.turnId === turnId)))) return late;
       if (!(await over(() => turns.current(to.threadId)?.turnId === turnId))) return late;
-      return wordsOf(messages().filter((m) => m.turnId === turnId)) || silent;
+      return wordsOf(this.deps.store.listMessages(to.threadId).filter((m) => m.turnId === turnId)) || `${to.name} did not answer.`;
     } finally {
       this.asking = this.asking.filter((p) => p !== pair);
     }
