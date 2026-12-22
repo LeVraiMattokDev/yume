@@ -537,6 +537,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         ...(providerId !== undefined && providerId !== existing.providerId ? { providerId, providerSessionId: sessionFor(existing, providerId) } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(mode !== undefined ? { mode: mode as Thread["mode"] } : {}),
+        updatedAt: existing.updatedAt,
       });
       bus.publish({ type: "thread.updated", thread });
       return text(threadSummary(thread));

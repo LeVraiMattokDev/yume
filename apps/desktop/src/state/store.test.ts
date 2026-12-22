@@ -505,3 +505,76 @@ describe("Bakus", () => {
     expect(store.getState().draft).toMatchObject({ providerId: before.providerId, model: before.model, effort: before.effort });
   });
 });
+
+describe("Sidebar", () => {
+  const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "prj_1", title: id, status: "idle", archivedAt: null, parentThreadId: null, bakuId: null, updatedAt: 1, ...more }) as Thread;
+
+  /** A daemon that archives and reopens like the real one, which tells it in its answer. */
+  async function withThreads(...threads: Thread[]) {
+    daemon.answers["threads.list"] = () => threads;
+    const settled: unknown[] = [];
+    daemon.answers["threads.settle"] = (p) => {
+      settled.push(p.threadId);
+      return { ...threads.find((t) => t.id === p.threadId)!, archivedAt: 5 };
+    };
+    daemon.answers["threads.update"] = (p) => threads.find((t) => t.id === p.threadId);
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe(threads[0]!.id));
+    const archive = await import("./archive.ts");
+    const archived = () => store.getState().threads.flatMap((t) => (t.archivedAt ? [t.id] : []));
+    return { store, archive, settled, archived };
+  }
+
+  it("opens the latest thread at startup, whatever its project, and keeps that project for the next one", async () => {
+    const { store } = await withThreads(thread("thr_far", { projectId: "prj_2" }), thread("thr_1"));
+    store.startNewThread();
+    expect(store.getState()).toMatchObject({ activeThreadId: null, activeProjectId: "prj_2" });
+  });
+
+  it("archives a thread with the ones it started, and puts it all back", async () => {
+    const { store, archive, settled, archived } = await withThreads(thread("root"), thread("sub", { parentThreadId: "root" }), thread("other"));
+    await archive.archiveThread(store.getState().threads[0]!);
+    expect(settled).toEqual(["sub", "root"]);
+    expect(archived()).toEqual(["root", "sub"]);
+    // Its place is empty: the new thread screen, still in its project.
+    expect(store.getState()).toMatchObject({ activeThreadId: null, activeProjectId: "prj_1", justArchived: { title: "root" } });
+    await archive.undoArchive();
+    expect(archived()).toEqual([]);
+    expect(store.getState()).toMatchObject({ activeThreadId: "root", justArchived: null });
+  });
+
+  it("goes back to the thread that started the archived one, and leaves another screen alone", async () => {
+    const { store, archive } = await withThreads(thread("sub", { parentThreadId: "root" }), thread("root"), thread("other"));
+    await archive.archiveThread(store.getState().threads[0]!);
+    expect(store.getState().activeThreadId).toBe("root");
+    await archive.archiveThread(store.getState().threads.find((t) => t.id === "other")!);
+    await archive.undoArchive();
+    expect(store.getState().activeThreadId).toBe("root");
+  });
+
+  it("stops an agent at work only when asked twice from the keyboard", async () => {
+    const { store, archive, settled } = await withThreads(thread("root", { status: "running" }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      archive.archiveOnScreen();
+      expect(store.getState().notice?.text).toContain("again");
+      archive.archiveOnScreen();
+      expect(settled).toEqual([]);
+      vi.advanceTimersByTime(1000);
+      archive.archiveOnScreen();
+      await vi.waitFor(() => expect(settled).toEqual(["root"]));
+      expect(store.getState().notice).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the project picker with the thread it was opened for", async () => {
+    const { store } = await withThreads(thread("root"));
+    store.openProjectPicker("add");
+    expect(store.getState()).toMatchObject({ activeThreadId: null, projectPicker: "add" });
+    store.selectProject("prj_1");
+    expect(store.getState().projectPicker).toBeNull();
+  });
+});

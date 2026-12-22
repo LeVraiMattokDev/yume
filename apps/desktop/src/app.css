@@ -362,6 +362,22 @@ body {
   }
 }
 
+/* What opens at the bottom of the sidebar. Its height is known, so it slides both ways and the list
+   above gives way in the same movement (`SLIDE_MS` of Archived.tsx). */
+.yume-drawer {
+  height: var(--drawer);
+  overflow: hidden;
+  transition: height 280ms var(--ease-drift);
+}
+.yume-drawer[data-closing] {
+  height: 0;
+}
+@starting-style {
+  .yume-drawer {
+    height: 0;
+  }
+}
+
 /* Tools panel: slides in from the right edge, each tool fades in when brought to the front */
 .yume-slide-in {
   animation: yume-slide-in 280ms var(--spring-soft);

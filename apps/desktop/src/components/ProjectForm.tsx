@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
 import { createProject, useApp } from "../state/store.ts";
@@ -7,11 +6,9 @@ import { IconFolder } from "./icons.tsx";
 
 /** Registers a working folder (path on the daemon machine, local or remote). */
 export function ProjectForm({
-  tone = "paper",
   onDone,
   onCancel = onDone,
 }: {
-  tone?: "sky" | "paper";
   /** Added (and, without onCancel, cancelled). */
   onDone?: () => void;
   /** Cancel or Escape: closes the form only, never what holds it, and never stops the agent. */
@@ -65,12 +62,8 @@ export function ProjectForm({
     }
   }
 
-  const field = cx(
-    "w-full min-w-0 rounded-chip px-3 py-2 text-sm outline-none transition-shadow",
-    tone === "sky"
-      ? "bg-white/12 text-white placeholder:text-white/45 focus:bg-white/18 focus:shadow-[0_0_0_2px_rgb(255_255_255/0.35)]"
-      : "bg-cloud-warm text-ink placeholder:text-ink-mute shadow-[inset_0_0_0_1px_var(--color-cloud-shade)] focus:shadow-[inset_0_0_0_2px_var(--color-sky)]",
-  );
+  const field =
+    "w-full min-w-0 rounded-chip bg-cloud-warm px-3 py-2 text-sm text-ink shadow-[inset_0_0_0_1px_var(--color-cloud-shade)] outline-none transition-shadow placeholder:text-ink-mute focus:shadow-[inset_0_0_0_2px_var(--color-sky)]";
 
   return (
     <form ref={form} onSubmit={submit} className="space-y-2">
@@ -89,10 +82,7 @@ export function ProjectForm({
             type="button"
             onClick={() => void browse()}
             title={t.project.chooseFolder}
-            className={cx(
-              "yume-press flex shrink-0 items-center gap-1.5 rounded-chip px-2.5 text-sm font-medium",
-              tone === "sky" ? "bg-white/14 text-white hover:bg-white/22" : "bg-cloud-line text-ink hover:bg-cloud-shade",
-            )}
+            className="yume-press flex shrink-0 items-center gap-1.5 rounded-chip bg-cloud-line px-2.5 text-sm font-medium text-ink hover:bg-cloud-shade"
           >
             <IconFolder width={16} height={16} />
             {t.project.browse}
@@ -101,7 +91,7 @@ export function ProjectForm({
       </div>
       <input className={field} placeholder={t.project.nameOptional} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} aria-label={t.project.projectName} />
       {error && (
-        <p role="alert" className={cx("text-xs", tone === "sky" ? "text-white" : "text-ember-ink")}>
+        <p role="alert" className="text-xs text-ember-ink">
           {error}
         </p>
       )}
@@ -109,15 +99,12 @@ export function ProjectForm({
         <button
           type="submit"
           disabled={busy || !path.trim()}
-          className={cx(
-            "rounded-chip px-3 py-1.5 text-sm font-medium disabled:opacity-50",
-            tone === "sky" ? "bg-cloud text-ink shadow-[var(--shadow-ink-sm)]" : "bg-sky text-white shadow-[var(--shadow-ink-sm)]",
-          )}
+          className="rounded-chip bg-sky px-3 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-50"
         >
           {t.common.add}
         </button>
         {onCancel && (
-          <button type="button" onClick={onCancel} className={cx("px-2 text-sm", tone === "sky" ? "text-white/70 hover:text-white" : "text-ink-mute hover:text-ink")}>
+          <button type="button" onClick={onCancel} className="px-2 text-sm text-ink-mute hover:text-ink">
             {t.common.cancel}
           </button>
         )}

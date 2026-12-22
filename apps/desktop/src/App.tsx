@@ -8,7 +8,7 @@ import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { Moon } from "./components/Moon.tsx";
-import { Sidebar } from "./components/Sidebar.tsx";
+import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { Notice } from "./components/Notice.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
@@ -19,16 +19,16 @@ import { modalOpen, PanelClosing } from "./components/Modal.tsx";
 import { ShortcutsOverlay } from "./components/ShortcutsOverlay.tsx";
 import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
-import { groupThreads } from "./lib/compare.ts";
 import { hasMod } from "./lib/kbd.ts";
 import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
-import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread, threadCycle } from "./lib/shortcuts.ts";
+import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
+import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
 import { stopComparison } from "./state/compare.ts";
-import { attempt, boot, getState, interrupt, NO_PROJECT, openDen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
+import { attempt, boot, getState, interrupt, openDen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -47,7 +47,7 @@ const Bakus = lazy(() => panels.bakus().then((m) => ({ default: m.Bakus })));
 const BakuMaker = lazy(() => panels.bakus().then((m) => ({ default: m.BakuMaker })));
 
 /** Mod+Shift+letter opens a tool (or closes it when already in front). */
-const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git", a: "artifacts" };
+const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git", p: "artifacts" };
 
 /** Whether the Bakus are on screen: all of them, or the room of one. */
 const amongBakus = () => {
@@ -56,8 +56,8 @@ const amongBakus = () => {
 };
 
 /**
- * Thread opened by Mod+1..9 or Alt+Up/Down: among the current project's (sidebar order, a comparison
- * counting for one), or from one Baku to the next.
+ * Thread opened by Mod+1..9 or Alt+Up/Down: the rows of the sidebar as they are on screen, a
+ * comparison counting for one, or from one Baku to the next.
  */
 function switchThread(move: { step: 1 | -1 } | { index: number }) {
   const s = getState();
@@ -66,14 +66,10 @@ function switchThread(move: { step: 1 | -1 } | { index: number }) {
     if (next && next.id !== s.activeThreadId) void selectThread(next.id);
     return;
   }
-  const project = s.activeProjectId === NO_PROJECT ? (s.projects.find((p) => p.scratch)?.id ?? null) : s.activeProjectId;
-  const threads = threadCycle(
-    s.threads.filter((t) => !t.bakuId),
-    s.activeThreadId,
-    project,
-  );
-  const rows = groupThreads(threads, s.comparisons).flatMap((g) => (g.comparison ? [{ id: g.key, comparison: true }] : g.threads.map((t) => ({ id: t.id, comparison: false }))));
-  const here = s.activeComparisonId ?? s.comparisons.find((c) => c.threadIds.includes(s.activeThreadId ?? ""))?.id ?? s.activeThreadId;
+  const rows = threadsOnScreen();
+  // A contender without a row of its own stands where its comparison is.
+  const comparison = s.comparisons.find((c) => c.threadIds.includes(s.activeThreadId ?? ""));
+  const here = s.activeComparisonId ?? (comparison && !rows.some((r) => r.id === s.activeThreadId) ? comparison.id : s.activeThreadId);
   const next = pickThread(rows, here, move);
   if (!next || next.id === (s.activeComparisonId ?? s.activeThreadId)) return;
   void (next.comparison ? selectComparison(next.id) : selectThread(next.id));
@@ -164,6 +160,9 @@ export function App() {
       } else if (e.ctrlKey && (e.key === "`" || e.code === "Backquote")) {
         e.preventDefault();
         if (s.activeThreadId && !amongBakus()) togglePanel("terminal");
+      } else if (mod && e.shiftKey && !e.altKey && key === "a") {
+        e.preventDefault();
+        if (!e.repeat) archiveOnScreen();
       } else if (mod && e.shiftKey && !e.altKey && TOOL_KEYS[key]) {
         e.preventDefault();
         if (s.activeThreadId && !amongBakus()) openTool(TOOL_KEYS[key]!);

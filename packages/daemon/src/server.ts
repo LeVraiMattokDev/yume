@@ -161,6 +161,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         ...(p.archived ? { archivedAt: Date.now() } : {}),
         // Switching agent resumes that agent's own session in this thread, or starts a new one.
         ...(providerChanged ? { providerSessionId: sessionFor(existing, p.providerId!) } : {}),
+        // Its settings are not activity: the thread keeps its place among the latest ones.
+        updatedAt: existing.updatedAt,
       });
       bus.publish({ type: "thread.updated", thread });
       return thread;

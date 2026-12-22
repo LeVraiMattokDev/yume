@@ -18,7 +18,7 @@ export function ArtifactsScreen() {
 
   const rows = useMemo(() => {
     const threadOf = new Map(threads.map((x) => [x.id, x]));
-    const projectOf = new Map(projects.map((p) => [p.id, p.scratch ? t.sidebar.chats : p.name]));
+    const projectOf = new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name]));
     return (artifacts ?? []).flatMap((artifact) => {
       const thread = threadOf.get(artifact.threadId);
       return thread ? [{ artifact, thread, project: projectOf.get(thread.projectId) ?? "" }] : [];

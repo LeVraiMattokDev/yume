@@ -414,6 +414,18 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
+  it("keeps the date of a thread's last activity when it is renamed, archived or reopened", async () => {
+    const c = connect();
+    await c.ready;
+    const thread = await c.call<{ id: string; updatedAt: number }>("threads.create", { providerId: "mock" });
+    await new Promise((r) => setTimeout(r, 20));
+    const { id: threadId, updatedAt } = thread;
+    expect(await c.call("threads.update", { threadId, title: "Renamed" })).toMatchObject({ title: "Renamed", updatedAt });
+    expect(await c.call("threads.settle", { threadId, removeWorktree: false })).toMatchObject({ archivedAt: expect.any(Number), updatedAt });
+    expect(await c.call("threads.update", { threadId, archived: false })).toMatchObject({ archivedAt: null, updatedAt });
+    c.ws.close();
+  });
+
   it("opens a built-in terminal in the thread's folder", async () => {
     const c = connect();
     await c.ready;

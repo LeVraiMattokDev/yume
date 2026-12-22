@@ -28,7 +28,9 @@ export function ThreadView({ thread }: { thread: Thread }) {
   const panels = useApp((s) => s.panels);
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);
   const parent = useApp((s) => (thread.parentThreadId ? s.threads.find((t) => t.id === thread.parentThreadId) : undefined));
-  const projectPath = useApp((s) => s.projects.find((p) => p.id === thread.projectId)?.path);
+  const project = useApp((s) => s.projects.find((p) => p.id === thread.projectId));
+  // The folder says which project it is, unless they go by different names.
+  const projectName = project && !project.scratch && !project.path.endsWith(project.name) ? project.name : null;
   const label = modelLabel(providers, { providerId: thread.providerId, model: thread.model }, t);
   const archived = thread.archivedAt !== null;
 
@@ -83,9 +85,10 @@ export function ThreadView({ thread }: { thread: Thread }) {
                 {t.common.archived}
               </span>
             )}
+            {projectName && <span className="max-w-1/2 shrink-0 truncate text-ink-soft">{projectName}</span>}
             {/* The worktree shows as its branch; the project path reads better than the technical folder, and gives way first. */}
             <span className="shrink-[99] truncate" title={thread.cwd}>
-              {displayPath(thread.worktree ? (projectPath ?? thread.cwd) : thread.cwd, homeDir)}
+              {displayPath(thread.worktree ? (project?.path ?? thread.cwd) : thread.cwd, homeDir)}
             </span>
             <ComparisonChip threadId={thread.id} />
             {parent && (

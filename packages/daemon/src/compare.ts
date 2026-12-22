@@ -90,8 +90,9 @@ export class CompareService {
     const { comparison } = this.require(comparisonId);
     // Contenders carry the title of the task, unless one was renamed on its own.
     for (const id of comparison.threadIds) {
-      if (store.getThread(id)?.title !== comparison.title) continue;
-      bus.publish({ type: "thread.updated", thread: store.updateThread(id, { title }) });
+      const thread = store.getThread(id);
+      if (thread?.title !== comparison.title) continue;
+      bus.publish({ type: "thread.updated", thread: store.updateThread(id, { title, updatedAt: thread.updatedAt }) });
     }
     return this.save({ ...comparison, title });
   }

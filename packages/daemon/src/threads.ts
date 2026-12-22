@@ -157,7 +157,8 @@ export class ThreadService {
     terminals.closeThread(threadId);
     // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
     await this.forgetCheckpoints(thread);
-    let patch: Partial<Thread> = { archivedAt: Date.now(), status: "idle" };
+    // The date of its last activity stays: reopened, it goes back to its place.
+    let patch: Partial<Thread> = { archivedAt: Date.now(), status: "idle", updatedAt: store.getThread(threadId)!.updatedAt };
     if (removeWorktreeDir && thread.worktree) {
       const project = store.getProject(thread.projectId);
       if (project) await removeWorktree(project.path, thread.worktree);
@@ -180,7 +181,7 @@ export class ThreadService {
           throw new RpcError("conflict", err.message);
         });
       }
-      const updated = store.updateThread(threadId, { archivedAt: null, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
+      const updated = store.updateThread(threadId, { archivedAt: null, updatedAt: thread.updatedAt, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
       bus.publish({ type: "thread.updated", thread: updated });
       return updated;
     });

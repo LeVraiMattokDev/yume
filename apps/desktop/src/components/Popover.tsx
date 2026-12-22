@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { usePresence } from "../lib/presence.ts";
+import { contextMenuOpen } from "./ContextMenu.tsx";
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -102,14 +103,16 @@ export function Popover({
   useLayoutEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
+      const t = e.target as Element;
+      // The menu of one of its entries stands over it.
+      if (t.closest('[role="menu"]')) return;
       if (!panel.current?.contains(t) && !anchor.current?.contains(t)) {
         restore.current = false;
         onClose();
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !contextMenuOpen()) {
         e.stopPropagation();
         onClose();
         anchor.current?.focus();

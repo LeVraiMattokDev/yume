@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { kbd } from "./kbd.ts";
-import { escapeStopsAgent, groupedShortcuts, isTypingTarget, pickThread, SHORTCUTS, threadCycle } from "./shortcuts.ts";
+import { escapeStopsAgent, groupedShortcuts, isTypingTarget, pickThread, SHORTCUTS } from "./shortcuts.ts";
 
 const el = (tagName: string, inside: string[] = []) => ({ tagName, closest: (sel: string) => (inside.includes(sel) ? {} : null) });
 
@@ -30,21 +30,8 @@ describe("isTypingTarget", () => {
 });
 
 describe("thread switching", () => {
-  const threads = [
-    { id: "a", projectId: "p" },
-    { id: "x", projectId: "q" },
-    { id: "b", projectId: "p", archivedAt: 5 },
-    { id: "c", projectId: "p" },
-  ];
-  it("cycles the open threads of the current project", () => {
-    expect(threadCycle(threads, "a", null).map((t) => t.id)).toEqual(["a", "c"]);
-    expect(threadCycle(threads, null, "q").map((t) => t.id)).toEqual(["x"]);
-    expect(threadCycle(threads, null, null)).toEqual([]);
-    // An archived thread being read stays in the cycle.
-    expect(threadCycle(threads, "b", null).map((t) => t.id)).toEqual(["a", "b", "c"]);
-  });
   it("steps with wrap around and picks by position", () => {
-    const list = threadCycle(threads, "a", null);
+    const list = [{ id: "a" }, { id: "c" }];
     expect(pickThread(list, "a", { step: 1 })?.id).toBe("c");
     expect(pickThread(list, "c", { step: 1 })?.id).toBe("a");
     expect(pickThread(list, "a", { step: -1 })?.id).toBe("c");
@@ -60,6 +47,8 @@ describe("shortcut list", () => {
   it("has unique ids, every group used, labels that render", () => {
     const ids = SHORTCUTS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
+    const keys = SHORTCUTS.flatMap((s) => s.keys);
+    expect(new Set(keys).size).toBe(keys.length);
     expect(groupedShortcuts().map((g) => g.group)).toEqual(["general", "threads", "composer", "tools"]);
     expect(kbd("Mod+1…9", false)).toBe("Ctrl 1…9");
     expect(kbd("Mod+/", true)).toBe("⌘/");

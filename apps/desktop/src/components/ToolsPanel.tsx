@@ -16,7 +16,7 @@ const TABS = [
   { id: "files", Icon: IconFolder, keys: "Mod+Shift+E" },
   { id: "browser", Icon: IconGlobe, keys: "Mod+Shift+B" },
   { id: "git", Icon: IconDiff, keys: "Mod+Shift+G" },
-  { id: "artifacts", Icon: IconArtifact, keys: "Mod+Shift+A" },
+  { id: "artifacts", Icon: IconArtifact, keys: "Mod+Shift+P" },
 ] as const;
 
 /** Tabs that show their name beside their icon. */
