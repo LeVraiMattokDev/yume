@@ -330,16 +330,17 @@ export function bakuPermission(call: Json, cwd: string): "allow" | null {
 
 /**
  * Which of Yume's own tools the agent asks about, null for anything else. Only what the agent itself writes
- * counts: a "MCP Tool <server> <tool>" title, or a call id made of the tool's name and a number. When the two
- * disagree, or when the call comes with a command or a file, the user is asked.
+ * counts: a "MCP Tool <server> <tool>" title, or a call id made of the tool's name and a number
+ * ("mcp_yume_click-1766400000000", "mcp_yume_click_1766400000000_2"). When the two disagree, or when the call
+ * comes with a command or a file, the user is asked.
  */
 export function yumeTool(call: Json): string | null {
   const title = typeof call.title === "string" ? call.title : "";
   const id = typeof call.toolCallId === "string" ? call.toolCallId : "";
   const titled = /^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+(\w+)$/i.exec(title)?.[1];
-  const numbered = /^(?:mcp_+)?yume_+([a-z_]+?)(?:[-_]\d[\w-]*)?$/i.exec(id)?.[1];
-  if (!titled && /^MCP Tool\s/i.test(title)) return null;
-  if (titled && numbered && titled !== numbered) return null;
+  const numbered = /^(?:mcp_+)?yume_+([a-z_]+?)(?:-\d+(?:-[\da-f]+)?|_\d+_\d+)?$/i.exec(id)?.[1];
+  const other = (!titled && /^MCP Tool\s/i.test(title)) || (!numbered && /^mcp_/i.test(id));
+  if (other || (titled && numbered && titled !== numbered)) return null;
   return actsOutside(call) ? null : (titled ?? numbered ?? null);
 }
 

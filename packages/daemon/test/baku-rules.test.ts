@@ -152,7 +152,9 @@ describe("small things of a Baku", () => {
   });
 
   it("asks when a call only looks like one of its tools", () => {
-    expect(yumeTool({ title: "{}", toolCallId: "mcp_yume_create_artifact-1766400000000-a3f" })).toBe("create_artifact");
+    for (const end of ["-1766400000000-a3f", "_1766400000000_2", ""]) expect(yumeTool({ title: "{}", toolCallId: `mcp_yume_create_artifact${end}` })).toBe("create_artifact");
+    expect(yumeTool({ title: "MCP Tool yume click", toolCallId: "mcp_notes_delete-17" })).toBeNull();
+    expect(yumeTool({ title: "{}", toolCallId: "mcp_yume_click-17-then-more" })).toBeNull();
     expect(yumeTool({ title: "{}", toolCallId: "mcp_yume_click.evil-17" })).toBeNull();
     expect(yumeTool({ title: "MCP Tool yume click", toolCallId: "mcp_yume_type-17" })).toBeNull();
     expect(yumeTool({ title: "MCP Tool notes delete", toolCallId: "mcp_yume_click-17" })).toBeNull();
