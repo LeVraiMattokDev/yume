@@ -114,9 +114,8 @@ export async function createWorktree(opts: {
 
 /** Removes a thread's worktree, and tells where that leaves its branch, which is kept: work is never lost. */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
-  const there = await hasWorktree(worktree);
-  const saved = there && (await isBranch(repo, worktree.branch));
-  const head = there ? await branchToDrop(repo, worktree) : null;
+  const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
+  const head = await ownHead(repo, worktree);
   await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
   await git(repo, ["worktree", "prune"], { allowFail: true });
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
@@ -146,20 +145,23 @@ export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
   await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
 }
 
+/** Commit of the branch of a worktree while it is checked out there: nobody else can have made it again. */
+async function ownHead(repo: string, { path, branch }: ThreadWorktree): Promise<string | null> {
+  const head = await branchHead(repo, branch);
+  if (!head || !existsSync(path)) return null;
+  const current = await git(path, ["symbolic-ref", "--quiet", "HEAD"], { allowFail: true });
+  return current.stdout.trim() === `refs/heads/${branch}` && (await branchHead(path, branch)) === head ? head : null;
+}
+
 /**
  * The commit up to which the branch of a worktree can go, null when it may hold other work than the thread's.
  * It is the thread's while checked out in its worktree, or where it was left; otherwise, another branch must hold its commits.
  */
-export async function branchToDrop(repo: string, { path, branch, ...worktree }: ThreadWorktree): Promise<string | null> {
-  const ref = `refs/heads/${branch}`;
-  const head = await branchHead(repo, branch);
-  if (!head || head === worktree.head) return head;
-  if (existsSync(path)) {
-    const current = await git(path, ["symbolic-ref", "--quiet", "HEAD"], { allowFail: true });
-    if (current.stdout.trim() === ref && (await branchHead(path, branch)) === head) return head;
-  }
+export async function branchToDrop(repo: string, worktree: ThreadWorktree): Promise<string | null> {
+  const head = await branchHead(repo, worktree.branch);
+  if (!head || head === worktree.head || head === (await ownHead(repo, worktree))) return head;
   const holders = await git(repo, ["for-each-ref", "--format=%(refname)", "--contains", head, "refs/heads", "refs/remotes"], { allowFail: true });
-  return holders.stdout.split("\n").some((name) => name && name !== ref) ? head : null;
+  return holders.stdout.split("\n").some((name) => name && name !== `refs/heads/${worktree.branch}`) ? head : null;
 }
 
 /**
@@ -171,7 +173,12 @@ export async function forgetWorktree(repo: string, worktree: ThreadWorktree, hea
   if (await isGitRepo(repo)) {
     // Twice: a worktree locked by hand goes too.
     await git(repo, ["worktree", "remove", "--force", "--force", worktree.path], { allowFail: true });
-    if (head && (await branchHead(repo, worktree.branch)) === head) await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
+    const ref = `refs/heads/${worktree.branch}`;
+    const { stdout } = await git(repo, ["worktree", "list", "--porcelain"]);
+    // Git itself compares the commit as it deletes, which `branch -D` does not.
+    if (head && !stdout.split("\n").includes(`branch ${ref}`) && (await git(repo, ["update-ref", "-d", ref, head], { allowFail: true })).code === 0) {
+      await git(repo, ["config", "--remove-section", `branch.${worktree.branch}`], { allowFail: true });
+    }
   }
   // The folder of the project, once it holds nothing else.
   await rmdir(dirname(worktree.path)).catch(() => {});

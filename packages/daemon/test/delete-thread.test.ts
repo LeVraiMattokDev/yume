@@ -99,15 +99,27 @@ describe("deleting a thread", () => {
     expect(branches(repo)).toEqual(["main", branch]);
   });
 
-  it("leaves the branch someone made again under the same name", async () => {
+  it.each([false, true])("leaves the branch someone made again under the same name (archived first: %s)", async (archived) => {
     const thread = await newThread("worktree");
     const { path, branch } = thread.worktree!;
     run(path, "branch", "--move", "feat/kept");
     run(repo, "switch", "--quiet", "-c", branch);
     commit(repo, "mine.txt");
+    run(repo, "switch", "--quiet", "-c", "backup");
+    if (archived) await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
     run(repo, "switch", "--quiet", "main");
+    run(repo, "branch", "--quiet", "-D", "backup");
     await client.call("threads.delete", { threadId: thread.id });
     expect(branches(repo)).toEqual(["feat/kept", "main", branch]);
+  });
+
+  it("leaves its branch while the project folder is on it", async () => {
+    const thread = await newThread("worktree");
+    const { branch } = thread.worktree!;
+    await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    run(repo, "switch", "--quiet", branch);
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(branches(repo)).toEqual(["main", branch]);
   });
 
   it("takes what was set aside when its worktree came back, and nothing else with a name like it", async () => {
