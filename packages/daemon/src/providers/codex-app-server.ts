@@ -1,7 +1,8 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { contentToText, truncate } from "./cli-provider.ts";
+import { editsStayIn, isAgentFile } from "./edits.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext, type YumeMcpAccess } from "./types.ts";
@@ -36,7 +37,7 @@ export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandb
 const YUME_TOOL_TIMEOUT_S = 3700;
 
 /** Yume's own server. A Baku's tools ask the user themselves when it matters: no second question from Codex. */
-export function codexYumeServer(yume: YumeMcpAccess, confined: boolean | undefined): Json {
+export function codexYumeServer(yume: YumeMcpAccess, confined = false): Json {
   return { url: yume.url, http_headers: yume.headers, tool_timeout_sec: YUME_TOOL_TIMEOUT_S, ...(confined ? { default_tools_approval_mode: "approve" } : {}) };
 }
 
@@ -44,7 +45,7 @@ export function codexYumeServer(yume: YumeMcpAccess, confined: boolean | undefin
  * What a Baku's agent goes without: a terminal, the desktop, and the accounts connected to ChatGPT
  * (`apps`: mail, files). A page could talk it into using them.
  */
-export const CODEX_CONFINED = Object.fromEntries(["shell_tool", "apps", "plugins", "browser_use", "computer_use"].map((f) => [`features.${f}`, false]));
+const CODEX_CONFINED = Object.fromEntries(["shell_tool", "apps", "plugins", "browser_use", "computer_use"].map((f) => [`features.${f}`, false]));
 
 /** Turns off the MCP servers of the user's own Codex settings: mail, files or the desktop are not for a Baku. */
 async function ownServersOff(conn: AcpConnection, cwd: string): Promise<Record<string, Json>> {
@@ -74,15 +75,6 @@ const shortPath = (path: string, cwd: string) => {
   const rel = relative(cwd, path);
   return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel.replaceAll("\\", "/") : path;
 };
-
-/** Whether a patch only touches files of the working folder. */
-export function editsStayIn(cwd: string, paths: string[]) {
-  const inside = (path: string) => {
-    const rel = relative(cwd, resolve(cwd, path));
-    return rel !== "" && rel.split(/[\\/]/)[0] !== ".." && !isAbsolute(rel);
-  };
-  return paths.length > 0 && paths.every(inside);
-}
 
 const short = (s: string, n = 72) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
@@ -412,8 +404,10 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
         return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }));
       }
       case "item/fileChange/requestApproval": {
+        const paths = mapper.filesOf(String(p.itemId));
+        const plain = editsStayIn(ctx.cwd, paths) && !(ctx.confined && paths.some((path) => isAgentFile(ctx.cwd, path)));
         // A reason means more than a plain edit: Codex wants to write past its sandbox.
-        if (ctx.mode === "auto-accept-edits" && !p.reason && !p.grantRoot && editsStayIn(ctx.cwd, mapper.filesOf(String(p.itemId)))) return decision("allow");
+        if (ctx.mode === "auto-accept-edits" && !p.reason && !p.grantRoot && plain) return decision("allow");
         const title = mapper.titleOf(String(p.itemId)) ?? "File changes";
         return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { itemId: p.itemId, reason: p.reason ?? undefined }));
       }

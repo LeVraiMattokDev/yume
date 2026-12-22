@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
 import { CLIENT_VERSION, CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
-import { CODEX_CONFINED, codexYumeServer, runCodexAppServerTurn } from "./codex-app-server.ts";
+import { codexYumeServer, runCodexAppServerTurn } from "./codex-app-server.ts";
 import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
@@ -35,8 +35,7 @@ export function codexMcpOverrides(ctx: TurnContext): string[] {
     if (s.transport.type === "stdio") add(name, { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env });
     else add(name, { url: s.transport.url, http_headers: s.transport.headers });
   }
-  if (ctx.yumeMcp) add("yume", codexYumeServer(ctx.yumeMcp, ctx.confined));
-  if (ctx.confined) for (const [k, v] of Object.entries(CODEX_CONFINED)) args.push("-c", `${k}=${toml(v)}`);
+  if (ctx.yumeMcp) add("yume", codexYumeServer(ctx.yumeMcp));
   return args;
 }
 

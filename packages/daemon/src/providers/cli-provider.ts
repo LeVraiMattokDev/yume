@@ -123,6 +123,8 @@ export abstract class CliProvider implements ProviderAdapter {
   }
 
   private async runHeadless(ctx: TurnContext): Promise<void> {
+    // Without its protocol, such a CLI keeps the user's own servers and never asks anything.
+    if (ctx.confined && this.acp) throw new Error(`This version of ${this.descriptor.label} cannot drive a Baku: update it.`);
     const promptInArgs = this.processMode === "pty";
     // A headless session is never resumed silently: no session id means a new one.
     const prompt = withContext(ctx, !ctx.sessionId, promptInArgs || this.promptAlwaysInArgs);

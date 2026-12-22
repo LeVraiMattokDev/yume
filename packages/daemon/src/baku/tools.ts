@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { ROUTINE_MIN_MINUTES, routineTrigger, type Baku, type Thread, type ToolCategory } from "@yume/protocol";
 import { nanoid } from "nanoid";
 import { z } from "zod";
+import { isAgentFile } from "../providers/edits.ts";
 import type { TurnRunner } from "../turns.ts";
 import { describeTrigger } from "./brief.ts";
 import { BrowserError, hostOf, type BakuBrowser } from "./browser.ts";
@@ -340,6 +341,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     tool("write_file", "Writes a text file in your working folder, in place of the one with this name.", z.object({ path: z.string().min(1).max(1024), content: z.string().max(2_000_000) }), async ({ path, content }) => {
       const full = resolve(home, path);
       if (!isInside(home, full)) throw new BrowserError(`${path} is outside your working folder.`);
+      if (isAgentFile(home, full)) throw new BrowserError(`${path} is not yours to write. Use another name, or remember to keep a fact.`);
       mkdirSync(dirname(full), { recursive: true });
       // A link in the folder could still lead out of it.
       if (!isInside(realpathSync(home), join(realpathSync(dirname(full)), "x")) || (existsSync(full) && !isInside(realpathSync(home), realpathSync(full)))) {
