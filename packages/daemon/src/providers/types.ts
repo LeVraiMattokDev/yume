@@ -157,10 +157,10 @@ export interface SharedContext {
 /**
  * The prompt with the earlier conversation in front, when this agent has not seen it.
  * `argv`: the prompt goes on the command line, so only its short form fits.
- * A slash command is sent alone: a prefix would stop the CLI from reading it as a command.
+ * A slash command is sent alone: a prefix would stop the CLI from reading it as a command. A Baku has none.
  */
 export function withContext(ctx: TurnContext, fresh: boolean, argv: boolean): string {
-  if (ctx.prompt.trimStart().startsWith("/")) return ctx.prompt;
+  if (!ctx.confined && ctx.prompt.trimStart().startsWith("/")) return ctx.prompt;
   const prompt = `${ctx.brief?.(fresh) ?? ""}${ctx.prompt}`;
   const shared = ctx.context?.(fresh);
   if (!shared) return prompt;

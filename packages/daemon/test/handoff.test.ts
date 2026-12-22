@@ -106,6 +106,8 @@ describe("withContext", () => {
     const emitted: unknown[] = [];
     expect(withContext(ctx("/compact", emitted), true, false)).toBe("/compact");
     expect(emitted).toHaveLength(0);
+    // Not a command for a Baku, whose agent must still learn who it is.
+    expect(withContext({ ...ctx("/r/lanterns?", []), confined: true, brief: () => "BRIEF\n" }, true, false)).toBe("PREFIX\nBRIEF\n/r/lanterns?");
   });
 });
 
