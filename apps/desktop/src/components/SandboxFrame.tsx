@@ -18,6 +18,9 @@ interface Props {
   onMessage?: (message: FromFrame) => void;
 }
 
+/** A click counts for a few seconds: a page does not get a burst of actions out of it. */
+const ACTION_GAP_MS = 1000;
+
 /**
  * Runs what an agent wrote, away from the app: the daemon serves the page, and the two only exchange the
  * messages of `frame.ts`. A daemon without `frame` cannot: the caller shows the code instead.
@@ -27,6 +30,7 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
   const theme = useApp((s) => s.theme);
   const frame = useRef<HTMLIFrameElement>(null);
   const ready = useRef(false);
+  const actedAt = useRef(-ACTION_GAP_MS);
   const latest = useRef({ content, done, sent, theme, onMessage });
   latest.current = { content, done, sent, theme, onMessage };
 
@@ -54,10 +58,14 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
         postContent();
         postSent();
       }
-      // A page never acts on its own, only when the user has just clicked or typed in it.
       const focused = document.activeElement === frame.current;
-      const asked = focused && navigator.userActivation?.isActive;
-      if ((message.type === "send" || message.type === "open") && !asked) return;
+      if (message.type === "send" || message.type === "open") {
+        // The user has just clicked or typed in the page. On what, only the page knows: a message sent
+        // this way is marked as such in the thread.
+        const now = performance.now();
+        if (!focused || !navigator.userActivation?.isActive || now - actedAt.current < ACTION_GAP_MS) return;
+        actedAt.current = now;
+      }
       if (message.type === "escape" && !focused) return;
       latest.current.onMessage?.(message);
     };
