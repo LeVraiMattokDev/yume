@@ -393,6 +393,11 @@ export const fr: Messages = {
     import: "Importer",
     remoteHint: "Laisser un assistant distant piloter Yume",
   },
+  broken: {
+    title: "Quelque chose a cassé ici",
+    hint: "Vos agents continuent de travailler.",
+    reload: "Recharger",
+  },
   connect: {
     offline: "Service Yume hors ligne",
     daemonUrl: "Adresse",

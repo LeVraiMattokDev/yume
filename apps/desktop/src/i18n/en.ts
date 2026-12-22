@@ -357,6 +357,11 @@ export const en = {
     import: "Import",
     remoteHint: "Let an assistant elsewhere drive Yume",
   },
+  broken: {
+    title: "Something broke here",
+    hint: "Your agents keep working.",
+    reload: "Reload",
+  },
   connect: {
     offline: "Yume service offline",
     daemonUrl: "Address",

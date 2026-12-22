@@ -6,6 +6,7 @@ import { CompareView } from "./components/CompareView.tsx";
 import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
+import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
@@ -203,17 +204,19 @@ export function App() {
               <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
             </div>
             <main className="min-h-0 py-3 pr-3">
-              {withBakus ? (
-                <Suspense fallback={null}>
-                  <Bakus thread={thread} />
-                </Suspense>
-              ) : thread ? (
-                <ThreadView key={thread.id} thread={thread} />
-              ) : comparison ? (
-                <CompareView key={comparison.id} comparison={comparison} />
-              ) : (
-                <Welcome />
-              )}
+              <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
+                {withBakus ? (
+                  <Suspense fallback={null}>
+                    <Bakus thread={thread} />
+                  </Suspense>
+                ) : thread ? (
+                  <ThreadView key={thread.id} thread={thread} />
+                ) : comparison ? (
+                  <CompareView key={comparison.id} comparison={comparison} />
+                ) : (
+                  <Welcome />
+                )}
+              </ErrorBoundary>
             </main>
             {withTools && thread && <ToolsPanel thread={thread} />}
           </div>
