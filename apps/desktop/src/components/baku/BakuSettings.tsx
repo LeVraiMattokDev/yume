@@ -39,11 +39,21 @@ export function BakuSettings({ baku }: { baku: Baku }) {
     // A Baku keeps its name while the field is empty.
     if (patch.name !== undefined && !patch.name.trim()) delete patch.name;
     unsaved.current = {};
-    if (Object.keys(patch).length) attempt(call("bakus.update", { bakuId: baku.id, ...patch }));
+    if (!Object.keys(patch).length) return;
+    const saving = call("bakus.update", { bakuId: baku.id, ...patch }).catch((err: unknown) => {
+      unsaved.current = { ...patch, ...unsaved.current };
+      throw err;
+    });
+    attempt(saving);
   };
   const saveRef = useRef(save);
   saveRef.current = save;
   useEffect(() => () => saveRef.current(), []);
+  // What a lost connection did not save goes out once it is back.
+  const connected = useApp((s) => s.connection.state === "open");
+  useEffect(() => {
+    if (connected) saveRef.current();
+  }, [connected]);
 
   const change = (patch: Partial<BakuTraits>) => {
     setTraits((x) => ({ ...x, ...patch }));
