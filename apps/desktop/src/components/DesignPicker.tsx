@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import { DESIGN_KINDS, type DesignKind } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -86,6 +86,7 @@ export function DesignPicker({
   disabled,
   prefer = "up",
   openRequest = 0,
+  field,
 }: {
   value?: DesignKind;
   onChange: (kind?: DesignKind) => void;
@@ -93,6 +94,8 @@ export function DesignPicker({
   prefer?: "up" | "down";
   /** Opens the menu each time it changes (the /design command). */
   openRequest?: number;
+  /** The field of the message: a narrow composer has no room for the button, and the command still opens the menu. */
+  field: RefObject<HTMLElement | null>;
 }) {
   const t = useT();
   const anchor = useRef<HTMLButtonElement>(null);
@@ -133,7 +136,7 @@ export function DesignPicker({
         <IconBrush width={18} height={18} className="shrink-0" />
         <span className="pr-0.5 group-data-[tight~=design]/bar:hidden">{t.design.label}</span>
       </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={468} prefer={prefer} label={t.design.title}>
+      <Popover anchor={anchor} fallback={field} open={open} onClose={() => setOpen(false)} width={468} prefer={prefer} label={t.design.title}>
         <div role="listbox" aria-label={t.design.title} aria-orientation="horizontal" onKeyDown={onKeyDown} className="yume-scroll flex shrink-0 justify-between overflow-x-auto px-3 pt-5 pb-1">
           {DESIGN_KINDS.map((kind) => {
             const checked = kind === value;
