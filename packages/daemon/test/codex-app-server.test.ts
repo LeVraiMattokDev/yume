@@ -107,7 +107,7 @@ describe("Codex app-server: full turn with a fake server", () => {
 
   it("asks consent for the command and the edit, injects MCP, model and images", async () => {
     const { events, approvals, text } = await turn({ mode: "approval-required", decision: "allow" });
-    expect(approvals.map((a) => a.toolName)).toEqual(["shell", "file_change"]);
+    expect(approvals.map((a) => [a.toolName, a.toolId])).toEqual([["shell", "exec-1"], ["file_change", "patch-1"]]);
     expect(approvals[0]?.title).toBe("Run · ls -1");
     expect(approvals[1]?.title).toBe("Edit · notes.md");
     expect(text).toContain("Commentary.\n\npolicy=untrusted sandbox=read-only model=gpt-test mcp=notes,yume cmd=accept file=accept images=1 resumed=false effort=-");

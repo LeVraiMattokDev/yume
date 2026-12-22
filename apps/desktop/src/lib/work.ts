@@ -29,7 +29,7 @@ export function inputText(input: unknown, ...keys: string[]): string | undefined
 
 export const commandOf = (input: unknown) => inputText(input, "command", "CommandLine", "cmd");
 
-/** Titles are cut, and agents do not always give a call and the question about it the same one: the whole commands decide when both have one. */
+/** For a question that does not name its call. Titles are cut, and agents do not always give both the same one: the whole commands decide when there are two. */
 function isAbout(asked: ApprovalPart, tool: ToolPart): boolean {
   const [wanted, ran] = [commandOf(asked.input), commandOf(tool.input)];
   return wanted && ran ? wanted === ran : asked.title === tool.title;
@@ -40,9 +40,11 @@ function questions(parts: MessagePart[]): Map<number, ApprovalPart> {
   const found = new Map<number, ApprovalPart>();
   parts.forEach((asked, at) => {
     if (asked.kind !== "approval") return;
-    const id = inputText(asked.input, "itemId");
-    const named = parts.findIndex((part) => part.kind === "tool" && part.toolId === id);
-    if (named >= 0) return void found.set(named, asked);
+    if (asked.toolId) {
+      const named = parts.findIndex((part) => part.kind === "tool" && part.toolId === asked.toolId);
+      if (named >= 0) found.set(named, asked);
+      return;
+    }
     let best = -1;
     parts.forEach((part, i) => {
       if (part.kind !== "tool" || found.has(i) || !isAbout(asked, part)) return;

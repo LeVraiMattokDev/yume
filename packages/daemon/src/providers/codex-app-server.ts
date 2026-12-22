@@ -385,13 +385,13 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     mapper.notification(method, params);
   };
 
-  const ask = async (toolName: string, title: string, input: unknown) => {
+  const ask = async (toolName: string, title: string, input: unknown, toolId?: string) => {
     if (ctx.signal.aborted) return "cancel" as const;
     let cancel!: () => void;
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingApprovals.add(cancel);
     try {
-      const d = await Promise.race([ctx.requestApproval({ toolName, title, input }), cancelled]);
+      const d = await Promise.race([ctx.requestApproval({ toolName, toolId, title, input }), cancelled]);
       return ctx.signal.aborted ? ("cancel" as const) : d;
     } finally {
       pendingApprovals.delete(cancel);
@@ -405,7 +405,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       case "item/commandExecution/requestApproval": {
         const command = plainCommand(String(p.command ?? ""));
         const title = `${p.reason ? `${p.reason}: ` : ""}Run · ${short(command)}`;
-        return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }));
+        return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }, p.itemId));
       }
       case "item/fileChange/requestApproval": {
         const paths = mapper.filesOf(String(p.itemId));
@@ -413,7 +413,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
         // A reason means more than a plain edit: Codex wants to write past its sandbox.
         if (ctx.mode === "auto-accept-edits" && !p.reason && !p.grantRoot && plain) return decision("allow");
         const title = mapper.titleOf(String(p.itemId)) ?? "File changes";
-        return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { itemId: p.itemId, reason: p.reason ?? undefined }));
+        return decision(await ask("file_change", p.reason ? `${title} (${p.reason})` : title, { reason: p.reason ?? undefined }, p.itemId));
       }
       case "mcpServer/elicitation/request": {
         // Simple confirmation (e.g. MCP tool call): a form with no required field.

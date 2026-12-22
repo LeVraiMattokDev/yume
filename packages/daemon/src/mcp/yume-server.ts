@@ -666,13 +666,13 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
         tool_use_id: z.string().optional(),
       }),
     },
-    async ({ tool_name, input }) => {
+    async ({ tool_name, input, tool_use_id }) => {
       if (!callerThreadId) return text({ behavior: "deny", message: "Approval requested outside a Yume thread." });
       // A Baku's own questions come from its tools: its agent does not get to write them.
       if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
       // The user's own Claude Code settings can still make it ask.
       if (CLAUDE_FREE_TOOLS.includes(tool_name)) return text({ behavior: "allow", updatedInput: input });
-      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: classifyTool(tool_name, input).title, input });
+      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input });
       return text(
         decision === "allow"
           ? { behavior: "allow", updatedInput: input }

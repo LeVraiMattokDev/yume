@@ -17,7 +17,7 @@ import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconBrush, IconCheck, IconChevron, IconClock, IconCompact, IconFile, IconHand, IconMessage, IconPencil, IconShield } from "./icons.tsx";
 import { Markdown, ReplyText } from "./Markdown.tsx";
-import { Work, askedDetails } from "./Work.tsx";
+import { Work, askedDetails, type Opened } from "./Work.tsx";
 
 type AttachmentPart = Extract<MessagePart, { kind: "attachment" }>;
 
@@ -375,6 +375,8 @@ function NothingNew({ threadId }: { threadId: string }) {
 function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { entering: boolean; latest: boolean; message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const [initialParts] = useState(entering ? 0 : message.parts.length);
+  const [opened, setOpened] = useState<Opened>({});
+  const onOpen = (key: string, open: boolean) => setOpened((all) => ({ ...all, [key]: open }));
   const streaming = message.state === "streaming";
   const groups = groupParts(message.parts, streaming);
   const lastGroup = groups.at(-1);
@@ -383,7 +385,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { e
   return (
     <div className="group/msg space-y-3">
       {groups.map((group) => {
-        if (group.kind === "work") return <Work key={group.start} steps={group.steps} cwd={cwd} live={streaming && group === lastGroup} />;
+        if (group.kind === "work") return <Work key={group.start} {...group} cwd={cwd} live={streaming && group === lastGroup} opened={opened} onOpen={onOpen} />;
         const { part, index: i } = group;
         switch (part.kind) {
           case "text":

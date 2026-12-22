@@ -175,6 +175,8 @@ export type MessagePart =
       kind: "approval";
       requestId: string;
       toolName: string;
+      /** The call it is about, when the agent tells. */
+      toolId?: string;
       title: string;
       input?: unknown;
       status: "pending" | "allowed" | "denied" | "expired";

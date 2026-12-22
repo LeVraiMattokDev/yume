@@ -150,7 +150,7 @@ describe("ACP: full turn with a fake agent", () => {
 
   it("relays approval, injects MCP servers, sets mode and model, sends images", async () => {
     const { events, approvals, text } = await turn({ mode: "approval-required", decision: "allow", model: "fake-large", image: true });
-    expect(approvals).toEqual([{ toolName: "execute", title: "Run · ls -1", input: { CommandLine: "ls -1" } }]);
+    expect(approvals).toEqual([{ toolName: "execute", toolId: "call_1", title: "Run · ls -1", input: { CommandLine: "ls -1" } }]);
     expect(text).toContain("decision=allow");
     expect(text).toContain("mcp=notes:stdio,yume:http");
     expect(text).toContain("mode=default model=fake-large");

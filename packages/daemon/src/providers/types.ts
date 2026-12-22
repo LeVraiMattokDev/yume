@@ -74,6 +74,8 @@ export interface YumeMcpAccess {
 
 export interface ApprovalRequest {
   toolName: string;
+  /** The call it is about, as in its `tool.start`. */
+  toolId?: string;
   title: string;
   input?: unknown;
   /** Counts as a refusal when nobody answers for this long; absent: waits as long as the turn. */

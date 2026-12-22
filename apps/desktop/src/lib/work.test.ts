@@ -11,6 +11,7 @@ let calls = 0;
 const tool = (title: string, category: ToolPart["category"], patch: Partial<ToolPart> = {}): ToolPart => ({ kind: "tool", toolId: `t${++calls}`, name: "tool", title, category, status: "done", ...patch });
 const run = (command: string, patch: Partial<ToolPart> = {}) => tool(`Run · ${command}`, "command", { input: { command }, ...patch });
 const asked = (title: string, status: ApprovalPart["status"], input: unknown = {}, toolName = "Bash"): ApprovalPart => ({ kind: "approval", requestId: `r${++calls}`, toolName, title, input, status });
+const about = (toolId: string, question: ApprovalPart): ApprovalPart => ({ ...question, toolId });
 const text = (words: string): MessagePart => ({ kind: "text", text: words });
 const thought = (words: string): MessagePart => ({ kind: "reasoning", text: words });
 
@@ -32,7 +33,7 @@ describe("groupParts", () => {
 
   it("knows a call under another title by its command or its id", () => {
     const edit = tool("Edit · a.ts", "edit", { toolId: "item_1" });
-    const parts = [run("npm test"), asked("Bash · npm test", "allowed", { command: "npm test" }), edit, asked("Edit · a.ts (outside the sandbox)", "allowed", { itemId: "item_1" })];
+    const parts = [run("npm test"), asked("Bash · npm test", "allowed", { command: "npm test" }), edit, about("item_1", asked("Edit · a.ts (outside the sandbox)", "allowed"))];
     expect(shape(parts)).toEqual([["Run · npm test (allowed)", "Edit · a.ts (allowed)"]]);
   });
 
@@ -42,7 +43,8 @@ describe("groupParts", () => {
 
   it("trusts the id and the whole command over a title", () => {
     const edits = ["a", "b"].map((toolId) => tool("Edit · a.ts", "edit", { toolId }));
-    expect(shape([...edits, asked("Edit · a.ts", "denied", { itemId: "a" })])).toEqual([["Edit · a.ts (denied)", "Edit · a.ts"]]);
+    expect(shape([...edits, about("a", asked("Edit · a.ts", "denied"))])).toEqual([["Edit · a.ts (denied)", "Edit · a.ts"]]);
+    expect(shape([...edits, about("c", asked("Edit · a.ts", "denied"))])).toEqual([["Edit · a.ts", "Edit · a.ts", "Edit · a.ts (denied)"]]);
     const cut = (command: string) => ({ title: "Run · npm run build…", input: { command } });
     const parts = [run("", cut("npm run build:app")), run("", cut("npm run build:docs")), asked("Run · npm run build…", "denied", { command: "npm run build:app" })];
     expect(shape(parts)).toEqual([["Run · npm run build… (denied)", "Run · npm run build…"]]);
@@ -50,14 +52,14 @@ describe("groupParts", () => {
 
   it("leaves the open question alone, with the call it is about", () => {
     const call = tool("Edit · a.ts", "edit", { toolId: "item_1", status: "running", diff: "@@ -1 +1 @@\n-old\n+new\n" });
-    const groups = groupParts([run("ls"), call, asked("Edit · a.ts", "pending", { itemId: "item_1" })], true);
+    const groups = groupParts([run("ls"), call, about("item_1", asked("Edit · a.ts", "pending"))], true);
     expect(groups.map((g) => g.kind)).toEqual(["work", "single"]);
     expect(groups[1]).toMatchObject({ part: { kind: "approval" }, about: call });
   });
 
   it("starts a block at the same place before and after the answer", () => {
     const starts = (status: ApprovalPart["status"]) =>
-      groupParts([text("Hi."), run("ls", { toolId: "x" }), run("pwd"), asked("Run · ls", status, { itemId: "x" })], true).flatMap((g) => (g.kind === "work" ? [g.start] : []));
+      groupParts([text("Hi."), run("ls", { toolId: "x" }), run("pwd"), about("x", asked("Run · ls", status))], true).flatMap((g) => (g.kind === "work" ? [g.start] : []));
     expect([starts("pending"), starts("allowed")]).toEqual([[1], [1]]);
   });
 

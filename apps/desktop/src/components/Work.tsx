@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { useMemo, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { cx } from "@yume/ui";
 import type { ToolCategory } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -171,38 +171,38 @@ function stepDetails({ part }: Step, cwd?: string): ReactNode {
 
 const stepKey = ({ part }: Step, index: number) => (part.kind === "tool" ? part.toolId : part.kind === "approval" ? part.requestId : `thought-${index}`);
 
+/** What the reader opened or closed in a message: its blocks of work and their steps, wherever these move as the reply grows. */
+export type Opened = Record<string, boolean>;
+
 /**
  * What the agent did between two pieces of text, in one line: the step it is on while it works,
  * then a sentence that counts what it did. A click shows every step; a single call opens at once.
  */
-export function Work({ steps, cwd, live }: { steps: Step[]; cwd?: string; live: boolean }) {
+export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[]; start: number; cwd?: string; live: boolean; opened: Opened; onOpen: (key: string, open: boolean) => void }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  // Steps the reader opened or closed. A failed call opens by itself: its output says what went wrong.
-  const [chosen, setChosen] = useState<Record<string, boolean>>({});
-  const choose = (key: string, shown: boolean) => setChosen((all) => ({ ...all, [key]: shown }));
   const summary = useMemo(() => summarize(steps), [steps]);
+  const keys = steps.map(stepKey);
   const [first] = steps;
   if (steps.length === 1 && first!.part.kind !== "reasoning") {
-    // Once other steps come, this one stays as the reader left it.
-    const toggle = () => {
-      setOpen(!open);
-      choose(stepKey(first!, 0), !open);
-    };
+    const key = keys[0]!;
+    const open = opened[key] ?? false;
     return (
-      <Line open={open} onToggle={toggle} label={<StepLabel step={first!} cwd={cwd} />}>
+      <Line open={open} onToggle={() => onOpen(key, !open)} label={<StepLabel step={first!} cwd={cwd} />}>
         {stepDetails(first!, cwd)}
       </Line>
     );
   }
 
+  const block = `block-${start}`;
+  // One of its steps was open when the others came: it stays in view.
+  const open = opened[block] ?? keys.some((key) => opened[key]);
   const last = steps.at(-1)!.part;
   const calls = steps.filter(({ part }) => part.kind !== "reasoning").length;
   const now = live && (last.kind === "reasoning" ? t.message.thinking : relativeTo(toolTitle(last.title, t), cwd).replace(" · ", " "));
   return (
     <Line
       open={open}
-      onToggle={() => setOpen(!open)}
+      onToggle={() => onOpen(block, !open)}
       label={
         <>
           <span key={now || "done"} className={cx("min-w-0 truncate", live && "yume-tool-in")}>
@@ -216,16 +216,17 @@ export function Work({ steps, cwd, live }: { steps: Step[]; cwd?: string; live: 
     >
       <div className="space-y-1 border-l border-cloud-shade pl-3.5">
         {steps.map((step, i) => {
-          const key = stepKey(step, i);
+          const key = keys[i]!;
           if (step.part.kind === "reasoning")
             return (
               <p key={key} className="text-sm whitespace-pre-wrap text-ink-mute [overflow-wrap:anywhere]">
                 {step.part.text}
               </p>
             );
-          const shown = chosen[key] ?? hasFailed(step);
+          // A failed call opens by itself: its output says what went wrong.
+          const shown = opened[key] ?? hasFailed(step);
           return (
-            <Line key={key} open={shown} onToggle={() => choose(key, !shown)} label={<StepLabel step={step} cwd={cwd} icon />}>
+            <Line key={key} open={shown} onToggle={() => onOpen(key, !shown)} label={<StepLabel step={step} cwd={cwd} icon />}>
               {stepDetails(step, cwd)}
             </Line>
           );

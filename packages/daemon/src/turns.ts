@@ -233,7 +233,7 @@ export class TurnRunner {
     const requestId = newId("apr");
     const cwd = this.store.getThread(threadId)?.cwd ?? "";
     const title = relativeTitle(req.title, cwd);
-    assembler.upsertApproval({ kind: "approval", requestId, toolName: req.toolName, title, input: req.input, status: "pending" });
+    assembler.upsertApproval({ kind: "approval", requestId, toolName: req.toolName, toolId: req.toolId, title, input: req.input, status: "pending" });
     this.store.saveMessage(assembler.message);
     this.store.appendEvent(threadId, turn.turnId, "approval.requested", { requestId, ...req });
     turn.approvals.set(requestId, { threadId, turnId: turn.turnId, requestId, toolName: req.toolName, title, input: req.input, createdAt: Date.now() });

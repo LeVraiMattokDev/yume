@@ -469,7 +469,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingPermissions.add(cancel);
     try {
-      const decision = await Promise.race([ctx.requestApproval({ toolName: kind ?? "tool", title, input: toolCall.rawInput }), cancelled]);
+      const decision = await Promise.race([ctx.requestApproval({ toolName: kind ?? "tool", toolId: String(toolCall.toolCallId ?? "") || undefined, title, input: toolCall.rawInput }), cancelled]);
       return permissionOutcome(ctx.signal.aborted ? "cancel" : decision, options);
     } finally {
       pendingPermissions.delete(cancel);
