@@ -62,7 +62,6 @@ export function ModelPicker({
   value,
   onChange,
   disabled,
-  defaultOpen = false,
   prefer = "up",
   compact = false,
   openRequest = 0,
@@ -71,7 +70,6 @@ export function ModelPicker({
   value: Selection;
   onChange: (sel: Selection) => void;
   disabled?: boolean;
-  defaultOpen?: boolean;
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
   /** During a turn (the choice is locked and the thread header names it): the model's name leaves room
@@ -83,7 +81,7 @@ export function ModelPicker({
   const t = useT();
   // Only the agents turned on in Settings (plus the current one, so it never disappears).
   const providers = all.filter((p) => p.enabled !== false || p.id === value.providerId);
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const models = useRef<HTMLDivElement>(null);

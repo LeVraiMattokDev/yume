@@ -430,14 +430,6 @@ export function openConnect(open = true) {
   set({ connectOpen: open });
 }
 
-export function forgetConnection() {
-  saveConnection(null);
-  const old = client;
-  client = null;
-  old?.close();
-  set({ ...initial, boot: "no-daemon" });
-}
-
 /** The user picked an agent or a mode for the next thread: settings no longer override it. */
 let draftTouched = false;
 

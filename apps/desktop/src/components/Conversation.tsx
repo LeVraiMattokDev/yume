@@ -72,13 +72,11 @@ function download(name: string, text: string) {
 /** The messages of a thread and the composer under them. */
 export function Conversation({
   thread,
-  pickerOpen,
   placeholder,
   agentName,
   empty,
 }: {
   thread: Thread;
-  pickerOpen?: boolean;
   placeholder?: string;
   /** Who answers; without it, the agent of the thread. */
   agentName?: string;
@@ -199,7 +197,6 @@ export function Conversation({
               thread={thread}
               running={running}
               placeholder={running ? t.thread.queueFollowUp : placeholder}
-              pickerOpen={pickerOpen}
             />
           </>
         )}

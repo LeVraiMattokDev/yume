@@ -16,7 +16,7 @@ import { Segmented } from "./Segmented.tsx";
  * New thread home: lots of sky, where the thread runs (the project, then its folder,
  * a worktree, or one worktree per agent to compare), and the floating composer for what to do.
  */
-export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
+export function Welcome() {
   const t = useT();
   const draft = useApp((s) => s.draft);
   const noProject = useApp((s) => isNoProject(s));
@@ -64,7 +64,6 @@ export function Welcome({ pickerOpen }: { pickerOpen?: boolean }) {
           effort={draft.effort}
           running={false}
           placeholder={lineup ? t.compare.task : undefined}
-          pickerOpen={pickerOpen}
           autoFocus
           hero
           target={

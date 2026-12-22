@@ -20,7 +20,7 @@ import { Tooltip } from "./Tooltip.tsx";
 const TerminalPanel = lazy(() => import("./TerminalPanel.tsx").then((m) => ({ default: m.TerminalPanel })));
 
 /** The thread lives on a large sheet of cloud paper floating on the sky. */
-export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?: boolean }) {
+export function ThreadView({ thread }: { thread: Thread }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
   const usage = useApp((s) => s.lastUsage[thread.id]);
@@ -121,7 +121,7 @@ export function ThreadView({ thread, pickerOpen }: { thread: Thread; pickerOpen?
       </header>
       <Subagents thread={thread} />
 
-      <Conversation thread={thread} pickerOpen={pickerOpen} />
+      <Conversation thread={thread} />
 
       {panels.terminal && <TerminalArea thread={thread} section={section} autoFocus={terminalAsked.current} />}
     </section>

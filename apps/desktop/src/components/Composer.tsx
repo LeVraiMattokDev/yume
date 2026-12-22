@@ -125,7 +125,6 @@ export function Composer({
   thread,
   running,
   placeholder,
-  pickerOpen,
   autoFocus,
   hero = false,
   target,
@@ -138,7 +137,6 @@ export function Composer({
   thread?: Thread;
   running: boolean;
   placeholder?: string;
-  pickerOpen?: boolean;
   autoFocus?: boolean;
   /** Home screen: a taller field, and menus open downward where the sky leaves room. */
   hero?: boolean;
@@ -683,7 +681,6 @@ export function Composer({
               afterPick();
             }}
             disabled={running || thread?.status === "compacting" || !connected}
-            defaultOpen={pickerOpen}
             prefer={prefer}
             compact={running}
             openRequest={openModel}
