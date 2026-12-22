@@ -1,6 +1,7 @@
 /**
  * Builds the standalone daemon embedded in the Tauri app:
  *   dist/yume-daemon.mjs       (all the JS, bundled by esbuild)
+ *   dist/library/...           (the design guide and its examples, read by agents)
  *   dist/node_modules/...      (native modules: better-sqlite3, node-pty, for the current platform)
  * Run: node dist/yume-daemon.mjs [--remote] (Node 22 or later).
  * Native binaries are platform-specific: build on each target OS (Windows, Linux).
@@ -41,6 +42,8 @@ await build({
   legalComments: "none",
   logLevel: "warning",
 });
+
+cpSync(join(root, "src/design/library"), join(out, "library"), { recursive: true });
 
 // Native modules: only what is needed at runtime (no C++ sources, no other platforms).
 const requireFromDaemon = createRequire(join(root, "package.json"));
