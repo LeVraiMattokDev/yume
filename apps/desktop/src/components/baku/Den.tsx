@@ -79,7 +79,7 @@ function Card({ baku }: { baku: Baku }) {
       }}
       className="group relative flex h-full flex-col overflow-hidden rounded-panel bg-cloud text-ink shadow-[var(--shadow-ink)] transition-transform duration-200 focus-within:-translate-y-1 hover:-translate-y-1"
     >
-      <button type="button" onClick={() => openBaku(baku)} aria-label={`${baku.name}, ${status}`} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
+      <button type="button" onClick={() => openBaku(baku)} title={baku.name} aria-label={`${baku.name}, ${status}`} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
       <div className="relative aspect-[16/9] overflow-hidden bg-night">
         {shot ? (
           <img src={shot} alt="" className={cx("size-full object-cover object-top transition-[filter]", mood === "asleep" && "brightness-75 saturate-50")} />
@@ -103,7 +103,7 @@ function Card({ baku }: { baku: Baku }) {
             <IconMore width={16} height={16} />
           </button>
         </div>
-        <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm", said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
+        <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
           {unheard && <span aria-label={t.baku.unread} className="mr-1.5 inline-block size-2 rounded-full bg-sky align-[0.08em]" />}
           {said || baku.job || t.baku.noJob}
         </p>

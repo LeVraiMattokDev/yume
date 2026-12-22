@@ -72,7 +72,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
             {site && kind !== "hand_over" && !about.includes(site) && <span className="text-ink-mute">{` · ${site}`}</span>}
           </p>
           {ask.trigger && <p className="mt-1 text-sm text-ink-soft">{triggerText(ask.trigger, t, locale)}</p>}
-          {ask.prompt && <p className="yume-scroll mt-2 max-h-28 overflow-y-auto rounded-icon bg-cloud-line/60 px-3 py-2 text-xs whitespace-pre-wrap text-ink-soft">{ask.prompt}</p>}
+          {ask.prompt && <p className="yume-scroll mt-2 max-h-28 overflow-y-auto rounded-icon bg-cloud-line/60 px-3 py-2 text-xs break-words whitespace-pre-wrap text-ink-soft">{ask.prompt}</p>}
         </div>
         {!pending && (
           <span

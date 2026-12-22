@@ -151,7 +151,7 @@ function Header({ baku, thread, children }: { baku: Baku; thread: Thread; childr
     <header className="flex h-15 shrink-0 items-center gap-3 border-b border-cloud-line pr-3 pl-4">
       <BakuFace look={baku.look} mood={mood} size={38} />
       <div className="min-w-0 flex-1">
-        <h1 className="truncate font-display text-lg leading-tight font-medium">{baku.name}</h1>
+        <h1 title={baku.name} className="truncate font-display text-lg leading-tight font-medium">{baku.name}</h1>
         <StatusText mood={mood} className="text-xs text-ink-mute">
           {status}
         </StatusText>
@@ -207,10 +207,15 @@ function Dock({ current }: { current: Baku }) {
 function DockFace({ baku, here }: { baku: Baku; here: boolean }) {
   const { state, unheard, mood, status } = useBakuNow(baku);
   const menu = useBakuMenu();
+  const face = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (here) face.current?.scrollIntoView({ block: "nearest" });
+  }, [here]);
   const dot = mood === "asking" || mood === "watching" ? "bg-glow" : unheard && !here ? "bg-sky" : mood === "busy" ? "bg-leaf" : null;
   return (
     <Tooltip label={`${baku.name}, ${status}`} side="bottom">
       <button
+        ref={face}
         type="button"
         onClick={() => openBaku(baku)}
         onContextMenu={(e) => {

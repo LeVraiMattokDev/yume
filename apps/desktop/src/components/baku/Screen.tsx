@@ -58,7 +58,8 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
     <div className="mb-3 flex min-w-0 flex-1 items-center gap-3">
       <p
         role="status"
-        className="relative line-clamp-2 min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm text-ink shadow-[var(--shadow-ink-sm)]"
+        title={words}
+        className="relative line-clamp-2 min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)]"
       >
         {words}
       </p>
@@ -108,8 +109,12 @@ function currentStep(messages: Message[] | undefined): string | null {
 function Tabs({ baku, tabs, active, disabled }: { baku: Baku; tabs: BakuTab[]; active: string | null; disabled: boolean }) {
   const t = useT();
   const act = (tabId: string, action: "show" | "close") => attempt(call("bakus.tab", { bakuId: baku.id, tabId, action }));
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector("[aria-current]")?.parentElement!.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
   return (
-    <ul className="flex gap-1 overflow-x-auto bg-cloud-line/70 px-1.5 pt-1.5 [scrollbar-width:none]">
+    <ul ref={list} className="flex gap-1 overflow-x-auto bg-cloud-line/70 px-1.5 pt-1.5 [scrollbar-width:none]">
       {tabs.map((tab) => {
         const front = tab.id === active;
         const title = tab.title || t.baku.screen.emptyTab;

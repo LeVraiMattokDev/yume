@@ -78,7 +78,7 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
   return (
     <article className="yume-enter rounded-control bg-cloud-warm px-4 py-3 ring-1 ring-cloud-shade">
       <div className="flex items-center gap-3">
-        <h3 className={cx("min-w-0 flex-1 truncate text-sm font-medium", !enabled && "text-ink-mute")}>{title}</h3>
+        <h3 title={title} className={cx("min-w-0 flex-1 truncate text-sm font-medium", !enabled && "text-ink-mute")}>{title}</h3>
         <button
           type="button"
           aria-label={t.baku.actionsFor(title)}
@@ -97,7 +97,7 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
         <Toggle label={t.baku.routine.enable(title)} checked={enabled} onChange={(on) => attempt(call("bakus.saveRoutine", { bakuId, routineId, title, prompt, trigger, enabled: on }))} />
       </div>
       <p className="mt-0.5 text-sm text-ink-soft">{triggerText(trigger, t, locale)}</p>
-      <p className="mt-1.5 line-clamp-2 text-xs text-ink-mute">{prompt}</p>
+      <p className="mt-1.5 line-clamp-2 text-xs text-ink-mute wrap-anywhere">{prompt}</p>
       <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-mute tabular-nums">
         <span>{enabled && routine.nextAt ? t.baku.routine.next(moment(routine.nextAt, locale)) : t.baku.routine.paused}</span>
         {routine.lastAt && routine.lastOutcome && <span className="min-w-0 truncate">{t.baku.routine.last(moment(routine.lastAt, locale), outcomeText(routine.lastOutcome, t))}</span>}
