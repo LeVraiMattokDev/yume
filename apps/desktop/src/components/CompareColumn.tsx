@@ -6,6 +6,7 @@ import { contenderState, totalsOf, workTime, type ContenderState } from "../lib/
 import { useFollow } from "../lib/follow.ts";
 import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { compactModel } from "../lib/models.ts";
+import { useDraft } from "../lib/use-draft.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
 import { call, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
@@ -52,7 +53,8 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
   const working = state === "working" || state === "waiting";
   const kept = comparison.keptThreadId === thread.id;
   const outcome = !working && !kept && comparison.keptThreadId !== null;
-  const canKeep = !working && state !== "archived" && comparison.keptThreadId === null && Boolean(changes?.files?.length);
+  // One already merged can be again, once its agent did something more.
+  const canKeep = !working && state !== "archived" && (kept ? Boolean(changes?.uncommitted) : comparison.keptThreadId === null && Boolean(changes?.files?.length));
 
   // It went back to work: what is on offer is out of date.
   useEffect(() => {
@@ -111,7 +113,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
           <FollowUp label={t.compare.followUpWith(name)} threadId={thread.id} running={working} onClose={close} onLeave={() => setOpen(null)} />
         ) : (
           <div className="flex items-center gap-1">
-            {kept ? (
+            {kept && !working && !canKeep ? (
               <span className="yume-result flex min-w-0 items-center gap-1.5 px-1 text-sm font-medium text-leaf">
                 <IconCheck width={16} height={16} className="shrink-0" />
                 <span className="truncate">{t.compare.kept(comparison.baseRef)}</span>
@@ -282,9 +284,9 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
   const t = useT();
   const [diff, setDiff] = useState<GitDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const touched = change !== undefined;
+  // Read again with the changes: a line reworded leaves their count as it was.
   useEffect(() => {
-    if (!touched) return;
+    if (!change) return;
     let live = true;
     call("compare.diff", { comparisonId, threadId, path }).then(
       (d) => {
@@ -297,7 +299,7 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
     return () => {
       live = false;
     };
-  }, [comparisonId, threadId, path, touched, change?.additions, change?.deletions]);
+  }, [comparisonId, threadId, path, change]);
 
   if (!change) return <p className="grid min-h-0 flex-1 place-items-center px-5 text-center text-sm text-ink-mute">{t.compare.untouched}</p>;
   return (
@@ -333,7 +335,7 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
   useEffect(() => {
     if (!busy) cancel.current?.focus();
   }, [busy]);
-  const question = t.compare.keepQuestion(changes.files!.length, comparison.baseRef);
+  const question = t.compare.keepQuestion(comparison.keptThreadId ? changes.uncommitted : changes.files!.length, comparison.baseRef);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -394,7 +396,7 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
 /** A message to this contender alone. `onLeave`: the user went elsewhere without writing anything. */
 function FollowUp({ label, threadId, running, onClose, onLeave }: { label: string; threadId: string; running: boolean; onClose: () => void; onLeave: () => void }) {
   const t = useT();
-  const [text, setText] = useState("");
+  const [text, setText, forget] = useDraft(`followUp:${threadId}`, () => "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -405,6 +407,7 @@ function FollowUp({ label, threadId, running, onClose, onLeave }: { label: strin
     setError(null);
     try {
       await sendToAll([threadId], text.trim(), [], running ? "steer" : "auto");
+      forget();
       onClose();
     } catch (err) {
       setError(errorText(err));
