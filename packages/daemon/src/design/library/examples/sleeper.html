@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose your berth, Nightjar</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400..800&display=swap">
+<style>
+  /* The livery of the old sleeping cars, blue with yellow lines, over the linen of the beds. */
+  :root {
+    --coach: #17356b;
+    --coach-deep: #0f2550;
+    --line: #f3b927;
+    --linen: #f1f0f4;
+    --sheet: #ffffff;
+    --ink: #121c33;
+    --ink-soft: #535d75;
+    --rule: #d3d5df;
+    --taken: #dcdde5;
+    --error: #b0261e;
+    --gutter: clamp(1rem, 3vw, 2.5rem);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { background: var(--linen); color: var(--ink); font: 400 1rem/1.5 Overpass, "Highway Gothic", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  fieldset { border: 0; padding: 0; min-width: 0; }
+  :focus-visible { outline: 3px solid var(--coach); outline-offset: 2px; }
+
+  /* The trip stays in sight during the whole purchase: where, when, how long. */
+  header { background: var(--coach); color: #fff; border-bottom: 0.375rem solid var(--line); }
+  header :focus-visible { outline-color: var(--line); }
+  .top { display: flex; justify-content: space-between; gap: 1rem; padding: 1.125rem var(--gutter) 0; font-weight: 600; }
+  .top a { color: #fff; text-underline-offset: 0.25em; font-weight: 400; }
+  .top, .route { max-width: 84rem; margin-inline: auto; }
+  .route { display: flex; justify-content: space-between; gap: 1.25rem; padding: 2rem var(--gutter) 1.5rem; }
+  .route b { font-size: clamp(2rem, 6.4vw, 5.25rem); font-weight: 700; line-height: 0.95; letter-spacing: -0.035em; display: block; }
+  .route span { color: #ccd8f0; display: block; margin-top: 0.5rem; }
+  .route div:last-child { text-align: right; }
+
+  /* The night, one flat color per hour. What it says is true: you leave at sunset and wake up in the light. */
+  .night { padding: 0 var(--gutter); max-width: 84rem; margin-inline: auto; }
+  .sky { display: flex; height: 3.5rem; }
+  .sky i { flex: 1; }
+  .hours { position: relative; height: 4.25rem; font-size: 0.875rem; color: #ccd8f0; }
+  .hours li { position: absolute; left: var(--at); padding: 0.75rem 0 0 0.5rem; border-left: 1px solid #8fa6d6; height: 100%; line-height: 1.35; }
+  .hours li:last-child { left: auto; right: calc(100% - var(--at)); border-left: 0; border-right: 1px solid #8fa6d6; padding: 0.75rem 0.5rem 0 0; text-align: right; }
+  .hours b { display: block; color: #fff; font-weight: 600; }
+  .hours .knock { color: var(--line); border-left: 0.1875rem solid var(--line); }
+  .hours .knock b { color: var(--line); }
+  ul { list-style: none; padding: 0; }
+
+  .layout { max-width: 84rem; margin-inline: auto; padding: clamp(1.5rem, 4vw, 3rem) var(--gutter) 4rem; display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 2rem clamp(2rem, 5vw, 5rem); align-items: start; }
+  h1 { font-size: 1.75rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+  h2 { font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
+  .soft { color: var(--ink-soft); }
+
+  .kinds { display: flex; flex-wrap: wrap; gap: 0 2rem; margin-top: 1.25rem; border-bottom: 1px solid var(--rule); }
+  .kinds label { position: relative; padding: 0.625rem 0 0.75rem; cursor: pointer; }
+  .kinds input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+  .kinds label:has(:checked) { box-shadow: inset 0 -0.1875rem var(--coach); font-weight: 700; }
+  .kinds label:has(:focus-visible) { outline: 3px solid var(--coach); outline-offset: 2px; }
+  .kinds label:hover { color: var(--coach); }
+
+  /* The car as you walk along it: doors, corridor, compartments with their berths one above the other. */
+  .car { margin-top: 1.75rem; background: var(--sheet); border: 2px solid var(--coach); border-radius: 1.75rem 0.375rem 0.375rem 1.75rem; overflow-x: auto; }
+  .plan { display: grid; grid-template-columns: 4.5rem repeat(6, minmax(6.25rem, 1fr)); min-width: 42rem; }
+  .plan > * { border-left: 1px solid var(--rule); }
+  .plan > :first-child { border: 0; display: grid; align-content: center; justify-items: center; color: var(--ink-soft); font-size: 0.875rem; }
+  .room { padding: 0.75rem 0.625rem 0.875rem; }
+  .room legend { padding: 0; font-weight: 700; float: left; }
+  .room small { float: right; font-size: 0.8125rem; line-height: 1.5rem; color: var(--ink-soft); }
+  .berth { clear: both; position: relative; display: flex; align-items: center; justify-content: space-between; height: 2.75rem; margin-top: 0.375rem; padding: 0 0.625rem; background: var(--linen); border: 1px solid #8089a3; border-radius: 0.25rem 0.25rem 0.625rem 0.625rem; cursor: pointer; }
+  .berth:first-of-type { margin-top: 2rem; }
+  .berth input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
+  .berth:hover { border-color: var(--coach); background: #e2e8f5; }
+  .berth:has(:checked) { background: var(--line); border-color: var(--ink); font-weight: 700; }
+  .berth:has(:focus-visible) { outline: 3px solid var(--coach); outline-offset: 2px; }
+  .berth:has(:disabled) { background: var(--taken); border-color: transparent; color: #5d6479; cursor: not-allowed; }
+  .corridor { grid-column: 1 / -1; border: 0; border-top: 1px solid var(--rule); padding: 0.625rem 1.25rem; background: var(--linen); font-size: 0.875rem; color: var(--ink-soft); }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-top: 0.875rem; font-size: 0.875rem; color: var(--ink-soft); }
+  .legend span { display: flex; align-items: center; gap: 0.5rem; }
+  .legend i { width: 1.25rem; height: 0.875rem; border: 1px solid #8089a3; border-radius: 0.125rem 0.125rem 0.25rem 0.25rem; background: var(--linen); }
+  .legend .on { background: var(--line); border-color: var(--ink); }
+  .legend .off { background: var(--taken); border-color: transparent; }
+  .full { margin-top: 1.75rem; padding: 2rem; border: 2px dashed #8089a3; border-radius: 1.75rem 0.375rem 0.375rem 1.75rem; max-width: 40rem; }
+  .full button { margin-top: 1rem; }
+
+  .who { margin-top: 3rem; max-width: 40rem; }
+  .who > div { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem 1rem; margin-top: 1.25rem; }
+  .field label { display: block; font-weight: 600; }
+  .field input, .field select { width: 100%; min-height: 3rem; margin-top: 0.25rem; padding: 0.125rem 0.75rem 0; border: 1px solid #6d7690; border-radius: 0.25rem; background: var(--sheet); }
+  .field.wide { grid-column: 1 / -1; }
+  .field p { margin-top: 0.375rem; font-size: 0.875rem; color: var(--ink-soft); }
+  .field .problem { color: var(--error); font-weight: 600; }
+  .field input[aria-invalid="true"] { border: 2px solid var(--error); }
+
+  /* The summary is the ticket: it fills up as the choices are made. */
+  .ticket { position: sticky; top: 1.5rem; background: var(--sheet); border-top: 0.375rem solid var(--coach); padding: 1.25rem 1.25rem 1.375rem; }
+  .ticket dl { margin-top: 1rem; }
+  .ticket dl div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; }
+  .ticket dd { text-align: right; }
+  .ticket .total { margin-top: 0.5rem; padding-top: 0.875rem; border-top: 1px dashed #8089a3; align-items: baseline; }
+  .ticket .total dd { font-size: 2rem; font-weight: 700; line-height: 1; }
+  .main { width: 100%; min-height: 3.25rem; margin-top: 1.125rem; padding: 0.125rem 1.25rem 0; border: 0; border-radius: 0.25rem; background: var(--coach); color: #fff; font-weight: 700; }
+  .main:hover { background: var(--coach-deep); }
+  .main:active { transform: translateY(1px); }
+  .main[aria-busy="true"] { background: var(--ink-soft); cursor: progress; }
+  .plain { min-height: 2.75rem; padding: 0.125rem 1rem 0; border: 2px solid var(--coach); border-radius: 0.25rem; background: none; color: var(--coach); font-weight: 700; }
+  .plain:hover { background: #e2e8f5; }
+  .hold { margin-top: 0.875rem; font-size: 0.875rem; color: var(--ink-soft); }
+  .sum { margin-top: 1rem; padding-left: 0.875rem; border-left: 0.25rem solid var(--error); color: var(--error); font-weight: 600; }
+
+  @media (max-width: 60rem) {
+    .layout { grid-template-columns: minmax(0, 1fr); padding-bottom: 3rem; }
+    .ticket { position: static; }
+  }
+  @media (max-width: 34rem) {
+    .top { padding-top: 0.875rem; }
+    .route { padding: 1.25rem var(--gutter); }
+    /* Its words move to the left: on a phone the last stop is close on the right. */
+    .hours .knock { left: auto; right: calc(100% - var(--at)); padding: 0.75rem 0.5rem 0 0; text-align: right; border-left: 0; border-right: 0.1875rem solid var(--line); }
+    .hours li:nth-child(n + 2):nth-child(-n + 5):not(.knock) { display: none; }
+    /* Standing up, the car fits a phone: one compartment per line, berths side by side. */
+    .car { border-radius: 1.75rem 1.75rem 0.375rem 0.375rem; }
+    .plan { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+    .plan > * { border-left: 0; border-top: 1px solid var(--rule); }
+    .plan > :first-child { padding: 0.75rem; }
+    .room { display: grid; grid-template-columns: 4.5rem repeat(3, minmax(0, 1fr)); gap: 0 0.375rem; align-items: center; }
+    .room legend { float: none; display: contents; }
+    .room small { float: none; grid-column: 1; grid-row: 1; padding-top: 1.75rem; line-height: 1.2; }
+    .room .number { grid-column: 1; grid-row: 1; align-self: start; font-weight: 700; }
+    .berth, .berth:first-of-type { margin-top: 0; height: 3.5rem; flex-direction: column; align-items: start; justify-content: center; line-height: 1.3; }
+    .who > div { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: no-preference) { .berth, .main, .plain { transition: background-color 0.12s, border-color 0.12s; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><span>Nightjar</span><a href="#trip">Change the trip</a></div>
+  <div class="route" id="trip">
+    <div><b>Paris Est</b><span>Friday 5 March</span></div>
+    <div><b>Vienna</b><span>Saturday 6 March</span></div>
+  </div>
+  <div class="night">
+    <div class="sky" id="sky" aria-hidden="true"></div>
+    <ul class="hours" id="hours" aria-label="Stops"></ul>
+  </div>
+</header>
+
+<form class="layout" id="form" novalidate>
+  <div>
+    <h1 id="heading">Choose your berth</h1>
+    <p class="soft">Car 263, quiet after 22:00. Sheets, blanket and breakfast are in the price.</p>
+
+    <fieldset class="kinds" aria-label="Compartment">
+      <label><input type="radio" name="kind" value="mixed" checked>Mixed</label>
+      <label><input type="radio" name="kind" value="women">Women only</label>
+      <label><input type="radio" name="kind" value="private">Whole compartment</label>
+    </fieldset>
+
+    <div id="plan"></div>
+
+    <section class="who">
+      <h2>Who sleeps there?</h2>
+      <div>
+        <div class="field"><label for="first">First name</label><input id="first" name="first" autocomplete="given-name"></div>
+        <div class="field"><label for="last">Last name</label><input id="last" name="last" autocomplete="family-name"></div>
+        <div class="field wide">
+          <label for="mail">Email</label><input id="mail" name="mail" type="email" autocomplete="email" inputmode="email">
+          <p id="mail-hint">Your ticket goes there. Nothing else ever will.</p>
+        </div>
+        <div class="field wide">
+          <label for="wake">Wake me before</label><select id="wake" name="wake"></select>
+          <p>The steward knocks 30 minutes ahead, with coffee or tea. It is marked on the line above.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="ticket" aria-label="Your ticket">
+    <h2 id="berth-title">No berth yet</h2>
+    <p class="soft" id="berth-text">Pick one on the plan: the price follows.</p>
+    <dl id="lines"></dl>
+    <button class="main" id="pay">Continue to payment</button>
+    <p class="sum" id="summary" role="alert" hidden></p>
+    <p class="hold" id="hold">Free cancellation until Thursday 4 March, 19:58.</p>
+  </aside>
+</form>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const LEVELS = [["Upper", 79, "The quietest, up five rungs. You can sit up."], ["Middle", 69, "Head next to the reading lamp, nobody walks past."], ["Lower", 89, "No ladder, and the window is yours in the morning."]];
+  const TAKEN = { mixed: ["21U", "21M", "21L", "22L", "23M", "24U", "24L", "25L", "26M", "26L"], women: ["21U", "21M", "21L", "22U", "22M", "22L", "23U", "23M", "23L", "24U", "24M", "24L", "25U", "25L", "26U", "26M", "26L"] };
+  let kind = "mixed";
+  let chosen = null;
+
+  /* The line: each stop at its hour, between the departure at 19:58 and the arrival at 10:04. */
+  const STOPS = [["Paris", "19:58"], ["Strasbourg", "23:41"], ["Munich", "04:35"], ["Salzburg", "06:52"], ["Linz", "08:14"], ["Vienna", "10:04"]];
+  const SKY = ["#ee9a63", "#cf6d68", "#8f4f78", "#4d4079", "#26305f", "#101f45", "#0c1938", "#0c1938", "#101f45", "#2c4580", "#6d6ea6", "#b98aa8", "#efb08d", "#f8d690"];
+  const minutes = (time) => (([h, m]) => ((h + 24 - 19) % 24) * 60 + m - 58)(time.split(":").map(Number));
+  const clock = (n) => `${String(Math.floor((n + 58) / 60 + 19) % 24).padStart(2, "0")}:${String((n + 58) % 60).padStart(2, "0")}`;
+  $("sky").innerHTML = SKY.map((color) => `<i style="background:${color}"></i>`).join("");
+  $("wake").innerHTML = STOPS.slice(3, 5).map(([name, time]) => `<option value="${time}" ${name === "Linz" ? "selected" : ""}>${name}, ${time}</option>`).join("") + "<option value=\"\">Do not, I have an alarm</option>";
+
+  function line() {
+    const at = (n) => `--at:${((n / minutes("10:04")) * 100).toFixed(1)}%`;
+    const knock = $("wake").value && minutes($("wake").value) - 30;
+    $("hours").innerHTML = STOPS.map(([name, time]) => (time === $("wake").value ? `<li class="knock" style="${at(knock)}"><b>${clock(knock)}</b>Knock, then ${name}</li>` : `<li style="${at(minutes(time))}"><b>${time}</b>${name}</li>`)).join("");
+  }
+
+  function plan() {
+    // One kind is sold out: an empty state that offers a way out, not an apology.
+    if (kind === "private") {
+      $("plan").innerHTML = `<div class="full"><h2>No whole compartment left on Friday</h2><p>There are two on Sunday 7 March at the same time, for €207 with all three berths.</p><button type="button" class="plain" id="sunday">Look at Sunday</button></div>`;
+      $("sunday").onclick = () => ($("sunday").textContent = "Sunday opens on the real site");
+      return;
+    }
+    const room = (n) => {
+      const berths = LEVELS.map(([name, price], i) => {
+        const id = `${n}${name[0]}`;
+        const taken = TAKEN[kind].includes(id);
+        return `<label class="berth"><input type="radio" name="berth" value="${id}" data-level="${i}" ${taken ? "disabled" : ""} ${chosen === id ? "checked" : ""} aria-label="Compartment ${n}, ${name.toLowerCase()} berth, ${taken ? "taken" : `${price} euros`}"><span>${name}</span><span>${taken ? "" : `€${price}`}</span></label>`;
+      });
+      const free = LEVELS.filter(([name]) => !TAKEN[kind].includes(`${n}${name[0]}`)).length;
+      return `<fieldset class="room"><legend><span class="number">${n}</span></legend><small>${free ? `${free} free` : "Full"}</small>${berths.join("")}</fieldset>`;
+    };
+    $("plan").innerHTML = `<div class="car"><div class="plan"><div>Shower</div>${[21, 22, 23, 24, 25, 26].map(room).join("")}<p class="corridor">Corridor, on the platform side</p></div></div>
+      <p class="legend"><span><i></i>Free</span><span><i class="on"></i>Yours</span><span><i class="off"></i>Taken</span></p>`;
+  }
+
+  function ticket() {
+    const input = document.querySelector("[name=berth]:checked");
+    chosen = input?.value ?? null;
+    const level = input && LEVELS[input.dataset.level];
+    $("berth-title").textContent = level ? `${level[0]} berth, compartment ${chosen.slice(0, 2)}` : "No berth yet";
+    $("berth-text").textContent = level ? level[2] : "Pick one on the plan: the price follows.";
+    $("lines").innerHTML = level
+      ? `<div><dt>Berth</dt><dd>€${level[1]}.00</dd></div><div><dt>Reservation</dt><dd>€4.50</dd></div><div class="total"><dt>Total</dt><dd>€${(level[1] + 4.5).toFixed(2)}</dd></div>`
+      : "";
+    $("pay").textContent = level ? `Pay €${(level[1] + 4.5).toFixed(2)}` : "Continue to payment";
+    if (level) complain();
+  }
+
+  const FIELDS = {
+    first: (v) => (v ? "" : "The first name, as on the passport"),
+    last: (v) => (v ? "" : "The last name, as on the passport"),
+    mail: (v) => (!v ? "We need an address to send the ticket to" : /^\S+@\S+\.\S+$/.test(v) ? "" : "This address misses something: name@example.com"),
+  };
+  let tried = false;
+
+  /** Problems show after the first try, next to what they are about, then go as soon as they are fixed. */
+  function complain() {
+    if (!tried) return 0;
+    let problems = chosen ? 0 : 1;
+    for (const [id, check] of Object.entries(FIELDS)) {
+      const message = check($(id).value.trim());
+      const field = $(id).parentElement;
+      field.querySelector(".problem")?.remove();
+      $(id).setAttribute("aria-invalid", String(Boolean(message)));
+      if (message) {
+        problems++;
+        $(id).insertAdjacentHTML("afterend", `<p class="problem" id="${id}-problem">${message}</p>`);
+        $(id).setAttribute("aria-describedby", `${id}-problem`);
+      }
+    }
+    $("summary").hidden = problems === 0;
+    $("summary").textContent = !chosen ? "Pick a berth on the plan first." : problems === 1 ? "One thing left to fill in." : `${problems} things left to fill in.`;
+    return problems;
+  }
+
+  $("form").oninput = (e) => {
+    if (e.target.name === "kind") {
+      kind = e.target.value;
+      chosen = null;
+      plan();
+    }
+    if (e.target.name === "kind" || e.target.name === "berth") ticket();
+    else if (e.target.name === "wake") line();
+    else complain();
+  };
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    tried = true;
+    if (complain()) return (document.querySelector("[aria-invalid=true]") ?? $("heading")).scrollIntoView({ block: "center" });
+    $("pay").setAttribute("aria-busy", "true");
+    $("pay").textContent = "Holding your berth";
+    setTimeout(() => {
+      $("pay").removeAttribute("aria-busy");
+      ticket();
+      $("hold").textContent = `Berth ${chosen} is held for you for 15 minutes.`;
+    }, 1400);
+  };
+
+  chosen = "25U";
+  line();
+  plan();
+  ticket();
+</script>
+</body>
+</html>
