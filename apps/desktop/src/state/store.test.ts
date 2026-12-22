@@ -413,6 +413,23 @@ describe("First send of a new thread", () => {
     expect(store.getState().drafts.thr_new!.text).toBe("Fix the build\n\nThen the tests");
   });
 
+  it("sends what is to be designed once, and gives it back with a refused message", async () => {
+    const { store, create } = await typed();
+    const sends: unknown[] = [];
+    daemon.answers["threads.send"] = ({ design }) => void sends.push(design);
+    store.setComposerDraft(store.NEW_DRAFT, { design: "poster" });
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    await create();
+    await sent;
+    expect(sends).toEqual(["poster"]);
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+
+    daemon.answers["threads.send"] = () => Promise.reject(new Error("Busy"));
+    store.setComposerDraft("thr_new", { text: "Larger", design: "page" });
+    await store.sendDraft("thr_new");
+    expect(store.getState().drafts.thr_new).toMatchObject({ text: "Larger", design: "page" });
+  });
+
   it("keeps a file that comes in while the message leaves", async () => {
     const { store, create } = await typed();
     const file = (name: string) => ({ name, mime: "text/plain", dataBase64: "", size: 0 });
