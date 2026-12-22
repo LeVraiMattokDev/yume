@@ -1,8 +1,8 @@
 import type { BakuTrust } from "@yume/protocol";
 import type { Located } from "./page-script.ts";
 
-/** Actions with effects outside the browser that cannot be taken back. */
-export const CONSEQUENCES = ["buy", "send", "publish", "delete", "sign"] as const;
+/** Actions with effects outside the browser that cannot be taken back, the most serious first. */
+export const CONSEQUENCES = ["buy", "delete", "sign", "publish", "send"] as const;
 export type Consequence = (typeof CONSEQUENCES)[number];
 
 /**
@@ -42,33 +42,48 @@ const LABELS: [Consequence, RegExp][] = [
 /** Cookie banners say "agree" and "accept" all day: they are not contracts. */
 const COOKIES = /cookie|consent/i;
 
+/** Fields that write to somebody, by their name: a chat often has no form around its box. */
+const WRITES_TO_SOMEBODY = /\b(message|reply|comment|chat|répon(dre|se)|commenta(ire|r|rio)|écrire|nachricht|antwort(en)?|kommentar|mensaje|respuesta|responder)\b/i;
+
+/** The words of a button, without its shortcut nor its arrows: "Send (Ctrl-Enter)", "Buy now →". */
+const wordsOf = (label: string) =>
+  label
+    .replace(/\p{Cf}/gu, "")
+    .replace(/\s*\((ctrl|cmd|alt|shift|enter|⌘|⌥|⇧|↵)[^)]*\)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
 export function readLabel(label: string): Consequence | null {
-  const text = label.replace(/\s+/g, " ").trim();
-  if (!text || text.length > 80 || COOKIES.test(text)) return null;
-  return LABELS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+  const text = wordsOf(label);
+  const found = LABELS.filter(([, pattern]) => pattern.test(text)).map(([what]) => what);
+  return worst(COOKIES.test(text) ? found.filter((what) => what !== "sign") : found);
 }
 
+const worst = (found: (Consequence | null | undefined)[]) => CONSEQUENCES.find((what) => found.includes(what)) ?? null;
+
+/** What saying yes to the page's own question would do. */
+export const consequenceOfAnswer = (question: string, declared: Consequence | undefined) => worst([declared, readLabel(question)]);
+
+/** The title of an article, the card of a product: it only opens a page. */
+const isPassage = ({ role, label }: Located) => (role === "link" || role === "clickable") && label.length > 80;
+
 /**
- * What acting on this element would do. `declared`: what the Baku said. `enter`: Enter is pressed in
- * the element instead of a click on it.
+ * What acting on this element would do: the most serious of what the Baku said (`declared`) and what
+ * the page shows. `enter`: Enter is pressed in the element instead of a click on it.
  */
 export function consequenceOf(target: Located | null, declared: Consequence | undefined, enter = false): Consequence | null {
-  if (declared === "buy") return "buy";
-  const form = target?.form ?? null;
-  const submits = target !== null && (enter ? Boolean(form) && target.editable !== "multi" : target.submits);
-  const label = target === null ? "" : enter ? (form?.submitLabel ?? "") : target.label;
-
+  if (!target) return declared ?? null;
+  const { form } = target;
+  const submits = enter ? form !== null && target.editable !== "multi" : target.submits;
   if (submits && form?.card) return "buy";
-  // A search box never commits to anything, whatever the page calls its button.
-  if (submits && form?.search && !form.text) return declared ?? null;
-  const read = readLabel(label);
-  if (read === "buy") return "buy";
-  if (declared) return declared;
-  if (read && !(read === "send" && form?.password)) return read;
+  const read = enter ? readLabel(form?.submitLabel ?? "") : isPassage(target) ? null : readLabel(target.label);
+  // A search box or a sign-in never writes to anybody, whatever the page calls its button.
+  const harmless = Boolean(submits && form && ((form.search && !form.text) || form.password));
+  if (read && !(read === "send" && harmless)) return worst([declared, read]);
   // Enter in a chat box sends; a form with a free text goes to somebody.
-  if (enter && target?.editable === "multi") return "send";
-  if (submits && form?.text && form.method !== "get" && !form.password) return "send";
-  return null;
+  const writes = enter && (target.editable === "multi" || (!form && WRITES_TO_SOMEBODY.test(target.label)));
+  const posts = submits && form?.text && form.method !== "get" && !harmless;
+  return worst([declared, writes || posts ? "send" : null]);
 }
 
 /** Whether the user is asked first. Money always is. */

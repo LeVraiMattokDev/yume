@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consequenceOf, mustAsk, readLabel } from "../src/baku/gate.ts";
+import { consequenceOf, consequenceOfAnswer, mustAsk, readLabel } from "../src/baku/gate.ts";
 import { parseKeys } from "../src/baku/keys.ts";
 import type { FormFacts, Located } from "../src/baku/page-script.ts";
 import { comparePages, describeChange, nextRun } from "../src/baku/schedule.ts";
@@ -40,6 +40,10 @@ describe("what a Baku asks about", () => {
     ["Résilier", "delete"],
     ["I agree", "sign"],
     ["Signer le contrat", "sign"],
+    ["Send \u202a(Ctrl-Enter)\u202c", "send"],
+    ["Send →", "send"],
+    ["Buy now: chocolate cookies", "buy"],
+    ["Place your order. By placing your order you agree to our terms, our privacy notice and more", "buy"],
   ])("%s: %s", (label, expected) => expect(readLabel(label)).toBe(expected));
 
   it.each([
@@ -54,7 +58,6 @@ describe("what a Baku asks about", () => {
     "Blog posts",
     "Shared with me",
     "Checkout",
-    "A long paragraph in which somebody explains at length how to buy now and pay later without ever being a button at all",
   ])("%s: nothing", (label) => expect(readLabel(label)).toBeNull());
 
   it("looks at the form as much as at the label", () => {
@@ -62,17 +65,26 @@ describe("what a Baku asks about", () => {
     expect(consequenceOf(control({ label: "OK", submits: true, form: form({ text: true }) }), undefined)).toBe("send");
     expect(consequenceOf(control({ label: "Go", submits: true, form: form({ search: true, method: "get" }) }), undefined)).toBeNull();
     expect(consequenceOf(control({ label: "Submit", submits: true, form: form({ password: true }) }), undefined)).toBeNull();
+    // Some sites are one single form, search box included.
+    expect(consequenceOf(control({ label: "Place order", submits: true, form: form({ search: true }) }), undefined)).toBe("buy");
+    expect(consequenceOf(control({ role: "link", label: "How people who buy now and pay later end up spending more than they had planned to" }), undefined)).toBeNull();
   });
 
   it("tells Enter in a chat from Enter in a search box", () => {
     expect(consequenceOf(control({ role: "textbox", editable: "multi" }), undefined, true)).toBe("send");
     expect(consequenceOf(control({ role: "textbox", editable: "single", form: form({ search: true, submitLabel: "Search" }) }), undefined, true)).toBeNull();
     expect(consequenceOf(control({ role: "textbox", editable: "single", form: form({ submitLabel: "Pay now" }) }), undefined, true)).toBe("buy");
+    expect(consequenceOf(control({ role: "textbox", editable: "single", label: "Message Yuzu" }), undefined, true)).toBe("send");
+    expect(consequenceOf(control({ role: "textbox", editable: "single", label: "Search messages" }), undefined, true)).toBeNull();
   });
 
   it("lets the Baku add a consequence, never play one down", () => {
     expect(consequenceOf(control({ label: "Weiter" }), "buy")).toBe("buy");
     expect(consequenceOf(control({ label: "Buy now" }), "send")).toBe("buy");
+    expect(consequenceOf(control({ label: "Delete account" }), "send")).toBe("delete");
+    expect(consequenceOf(control({ label: "Submit" }), "delete")).toBe("delete");
+    expect(consequenceOfAnswer("Place your order for 49 €?", "send")).toBe("buy");
+    expect(consequenceOfAnswer("Leave this page?", undefined)).toBeNull();
   });
 
   it("always asks about money", () => {

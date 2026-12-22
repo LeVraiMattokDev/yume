@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BakuBrowser } from "../src/baku/browser.ts";
 import { findBrowser } from "../src/baku/chrome.ts";
 import { consequenceOf } from "../src/baku/gate.ts";
+import { parseKeys } from "../src/baku/keys.ts";
 import { startSite } from "./fixtures/baku-site.ts";
 
 const app = findBrowser();
@@ -145,7 +146,7 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
   it("does nothing on a page that asks something, and never waits for it", async () => {
     await open("/dialogs");
     await click(/Ask/);
-    for (const action of [() => browser.scroll(1), () => browser.press("Escape"), () => browser.screenshot(), () => browser.hasText("Kept")]) {
+    for (const action of [() => browser.scroll(1), () => browser.press(parseKeys("Escape")!), () => browser.screenshot(), () => browser.hasText("Kept")]) {
       await expect(action()).rejects.toThrow(/Delete everything/);
     }
     // Going elsewhere closes the question.
@@ -235,7 +236,6 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
     await open("/");
     await expect(browser.locate("999")).rejects.toThrow(/gone/);
     await expect(browser.locate("z1")).rejects.toThrow(/no \[z1\]/);
-    await expect(browser.press("NotAKey")).rejects.toThrow(/Unknown key/);
   });
 
   it("gives up on a page that froze, and goes on elsewhere", async () => {

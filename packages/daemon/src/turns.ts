@@ -78,6 +78,8 @@ export type MessageOrigin = Pick<Extract<MessagePart, { kind: "origin" }>, "by" 
 
 interface ActiveTurn {
   turnId: string;
+  /** Who asked for it, when it was not the user. */
+  origin?: MessageOrigin;
   ctrl: AbortController;
   /** Null while the agent compacts its session: nothing is written in the thread. */
   assembler: MessageAssembler | null;
@@ -111,15 +113,15 @@ type CompactionEvent = Extract<ProviderEvent, { type: "compaction" }>;
 /** Tool categories that can change the working tree: notify the Git panel. */
 const TOUCHES_GIT = new Set(["edit", "command"]);
 
+/** Written at the end of an answer the user cut short. */
+export const INTERRUPTED = "_Interrupted._";
+export const STEERED = "_Steered to a new message._";
+
 /**
  * Turn orchestration: user message → provider → streamed assistant message.
  * Translates ProviderEvents into persisted messages and normalized ThreadEvents.
  * Also handles attachments, MCP injection, approvals and the turn's temporary folder.
  */
-/** Written at the end of an answer the user cut short. */
-export const INTERRUPTED = "_Interrupted._";
-export const STEERED = "_Steered to a new message._";
-
 export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
   private readonly queues = new Map<string, QueueEntry[]>();
@@ -141,6 +143,11 @@ export class TurnRunner {
   /** The agent holds the thread's session: a turn, or a compaction. */
   isRunning(threadId: string) {
     return this.running.has(threadId);
+  }
+
+  /** Who the turn in progress answers. Undefined: the user, or no turn. */
+  originOf(threadId: string): MessageOrigin | undefined {
+    return this.running.get(threadId)?.origin;
   }
 
   /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
@@ -424,6 +431,7 @@ export class TurnRunner {
     let finishTurn!: () => void;
     const turn: ActiveTurn = {
       turnId,
+      origin,
       ctrl,
       assembler,
       pending: new Map(),

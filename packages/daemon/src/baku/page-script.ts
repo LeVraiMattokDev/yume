@@ -47,6 +47,8 @@ export interface PageApi {
   read(prefix: string): PageText;
   locate(ref: string): Located | null;
   focused(): Located | null;
+  /** The frame that holds the focus, when it is not in this document itself. */
+  focusedFrame(): Element | null;
   setValue(ref: string, value: string): string;
   choose(ref: string, option: string): { chosen: string } | { options: string[] } | null;
   selectText(ref: string): void;
@@ -297,6 +299,12 @@ export function pageScript(): PageApi {
     };
   };
 
+  const active = () => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el;
+  };
+
   /** Sets a value the way the page's own framework notices. */
   const assign = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) => {
     const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -324,9 +332,12 @@ export function pageScript(): PageApi {
       return el && facts(el);
     },
     focused() {
-      let el = document.activeElement;
-      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
-      return el && el !== document.body && !(el instanceof HTMLIFrameElement) ? facts(el) : null;
+      const el = active();
+      return el && el !== document.body ? facts(el) : null;
+    },
+    focusedFrame() {
+      const el = active();
+      return el instanceof HTMLIFrameElement ? el : null;
     },
     setValue(ref, value) {
       const el = element(ref);

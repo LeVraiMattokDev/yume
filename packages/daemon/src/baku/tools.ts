@@ -7,7 +7,8 @@ import { z } from "zod";
 import type { TurnRunner } from "../turns.ts";
 import { describeTrigger } from "./brief.ts";
 import { BrowserError, hostOf, type BakuBrowser } from "./browser.ts";
-import { CONSEQUENCES, consequenceOf, mustAsk, readLabel, type Consequence } from "./gate.ts";
+import { CONSEQUENCES, consequenceOf, consequenceOfAnswer, mustAsk, type Consequence } from "./gate.ts";
+import { parseKeys, SHIFT } from "./keys.ts";
 import type { Located } from "./page-script.ts";
 import type { BakuService } from "./service.ts";
 
@@ -80,14 +81,28 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
 
   const site = (browser: BakuBrowser) => hostOf(browser.url);
 
-  /** Asks before an action with consequences. Money is asked every time. */
-  const allowed = async (browser: BakuBrowser, what: Consequence | null, label: string) => {
-    if (!mustAsk(baku.trust, what)) return;
+  /** What another Baku asks for is not what the user asked for, whatever they let this one do. */
+  const trust = () => (turns.originOf(baku.threadId)?.by === "baku" ? "careful" : baku.trust);
+
+  /**
+   * Asks before an action with consequences. Money is asked every time. The user may take a while, use
+   * the browser meanwhile, and the page may move on: `target` must still be what they said yes to.
+   */
+  const allowed = async (browser: BakuBrowser, what: Consequence | null, label: string, target: () => Promise<string> | string) => {
+    if (!mustAsk(trust(), what)) return;
+    const before = await target();
     const where = site(browser);
     const ok = await askUser(`${ACT[what!]} · ${label || where}`, { kind: what, site: where, page: browser.url }, what === "buy" ? undefined : `${what}@${where}`);
     if (!ok) throw new BrowserError("The user did not allow this. Do not try it another way: go on without it, or say what is left to do.");
     // They may have taken the mouse to have a look before answering.
     await bakus.waitForHands(baku.id);
+    if ((await target()) !== before) throw new BrowserError("The page changed while the user was answering. Read it again.");
+  };
+
+  /** What Enter or Space would act on. */
+  const underKeys = async (browser: BakuBrowser) => {
+    const el = await browser.focused();
+    return `${browser.url} ${el?.role} ${el?.label}`;
   };
 
   const notices = (browser: BakuBrowser) => browser.takeNotices().map((n) => `(${n})`);
@@ -124,13 +139,6 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     return el;
   };
 
-  /** The user may take a while to answer, and the page may have moved on. */
-  const stillThere = async (browser: BakuBrowser, target: string, before: Located) => {
-    const el = await reach(browser, target);
-    if (el.label !== before.label) throw new BrowserError("The page changed while the user was answering. Read it again.");
-    return el;
-  };
-
   /* Browser */
 
   tool("open", "Opens an address in the browser and reads the page.", z.object({ url: z.string().min(1).max(4096), newTab: z.boolean().default(false) }), async ({ url, newTab }) => {
@@ -156,11 +164,10 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   tool("click", "Clicks a control.", z.object({ ref, consequence, double: z.boolean().default(false) }), async ({ ref: target, consequence: declared, double }) =>
     bakus.act(baku.id, async (b) => {
       let el = await reach(b, target);
-      const what = consequenceOf(el, declared);
-      if (mustAsk(baku.trust, what)) {
-        await allowed(b, what, el.label);
-        el = await stillThere(b, target, el);
-      }
+      await allowed(b, consequenceOf(el, declared), el.label, async () => {
+        el = await reach(b, target);
+        return el.label;
+      });
       const before = b.url;
       await b.click(el, double ? 2 : 1);
       return outcome(b, before, `Clicked ${named(el)}`);
@@ -179,8 +186,8 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
         if (el.editable) await b.write(target, value);
         else if ((await b.setValue(target, value)) !== value) throw new BrowserError(`[${target}] ${named(el)} did not take "${value}".`);
         if (!enter) return outcome(b, before, `Typed in ${named(el)}`);
-        await allowed(b, consequenceOf(el, declared, true), el.form?.submitLabel || el.label);
-        await b.press("Enter");
+        await allowed(b, consequenceOf(el, declared, true), el.form?.submitLabel || el.label, () => underKeys(b));
+        await b.press(parseKeys("Enter")!);
         return outcome(b, before, `Typed in ${named(el)} and pressed Enter`);
       }),
   );
@@ -199,14 +206,16 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
 
   tool("press", 'Presses a key or a shortcut in the field that has the focus: "Enter", "Escape", "ArrowDown", "ctrl+a".', z.object({ keys: z.string().min(1).max(40), consequence }), async ({ keys, consequence: declared }) =>
     bakus.act(baku.id, async (b) => {
-      const enter = /^((ctrl|cmd|meta)\+)?(enter|return)$/i.test(keys.trim());
+      const stroke = parseKeys(keys);
+      if (!stroke) throw new BrowserError(`Unknown key: ${keys}`);
       const el = await b.focused();
-      // On a button, Enter and Space are a click.
-      const clicks = el !== null && !el.editable && (enter || /^space$/i.test(keys.trim()));
-      const what = clicks || enter ? consequenceOf(el, declared, !clicks) : (declared ?? null);
-      await allowed(b, what, (clicks ? el.label : el?.form?.submitLabel || el?.label) || keys);
+      // On a button, Enter and Space are a click. In a text of several lines, Shift+Enter only breaks the line.
+      const clicks = el !== null && !el.editable && (stroke.key === "Enter" || stroke.key === " ");
+      const enters = stroke.key === "Enter" && !(el?.editable === "multi" && stroke.modifiers === SHIFT);
+      const what = clicks || enters ? consequenceOf(el, declared, !clicks) : (declared ?? null);
+      await allowed(b, what, (clicks ? el.label : el?.form?.submitLabel || el?.label) || keys, () => underKeys(b));
       const before = b.url;
-      await b.press(keys);
+      await b.press(stroke);
       return outcome(b, before, `Pressed ${keys}`);
     }),
   );
@@ -278,7 +287,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   tool("dialog", "Answers the question a page asks in a box of the browser (confirm, prompt).", z.object({ accept: z.boolean(), text: z.string().max(2000).optional(), consequence }), async ({ accept, text: answer, consequence: declared }) =>
     bakus.act(baku.id, async (b) => {
       const question = b.dialog?.message ?? "";
-      if (accept) await allowed(b, declared ?? readLabel(question), question);
+      if (accept) await allowed(b, consequenceOfAnswer(question, declared), question, () => b.dialog?.message ?? "");
       const before = b.url;
       await b.answerDialog(accept, answer);
       return outcome(b, before, accept ? "Said yes" : "Said no");
@@ -292,7 +301,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     async ({ ref: target, files }) =>
       bakus.act(baku.id, async (b) => {
         const paths = files.map((f) => ownFile(f));
-        if (baku.trust === "careful" && !(await askUser(`Upload · ${files.join(", ")}`, { kind: "upload", site: site(b), page: b.url }, `upload@${site(b)}`))) {
+        if (trust() === "careful" && !(await askUser(`Upload · ${files.join(", ")}`, { kind: "upload", site: site(b), page: b.url }, `upload@${site(b)}`))) {
           throw new BrowserError("The user did not allow this upload.");
         }
         const before = b.url;

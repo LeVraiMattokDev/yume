@@ -415,11 +415,15 @@ export class BakuBrowser {
   /** The element that has the keyboard, when there is one. */
   async focused(): Promise<Located | null> {
     const tab = this.free();
-    for (const frame of await this.listFrames(tab)) {
-      const found = await this.run<Located | null>(tab, frame, "focused()").catch(() => null);
-      if (found) return found;
+    const frames = await this.listFrames(tab);
+    let frame: Frame | undefined = this.page(tab);
+    while (frame) {
+      const { objectId } = await this.evaluate(tab, frame, "focusedFrame()", false);
+      if (!objectId) return this.run<Located | null>(tab, frame, "focused()");
+      const { node } = await this.ask(tab, "DOM.describeNode", { objectId }, frame.sessionId);
+      frame = frames.find((f) => f.frameId === node.frameId);
     }
-    return null;
+    throw new BrowserError("The keyboard is in a part of the page that cannot be read. Click the control instead.");
   }
 
   private async viewOf(tab: Tab) {
@@ -462,11 +466,14 @@ export class BakuBrowser {
   async write(ref: string, text: string) {
     const tab = this.free();
     await this.run(tab, this.frameOf(tab, ref), `selectText("${ref}")`);
-    if (!text) return this.stroke(tab, parseKeys("Backspace")!);
+    if (!text) {
+      await this.unlessDialog(tab, this.stroke(tab, parseKeys("Backspace")!));
+      return;
+    }
     // Written in a few steps: autocompletes react, and whoever watches sees it happen.
     const size = Math.max(4, Math.ceil(text.length / 24));
-    for (let i = 0; i < text.length; i += size) {
-      await this.chrome.send("Input.insertText", { text: text.slice(i, i + size) }, tab.sessionId);
+    for (let i = 0; i < text.length && !tab.dialog; i += size) {
+      await this.unlessDialog(tab, this.chrome.send("Input.insertText", { text: text.slice(i, i + size) }, tab.sessionId));
       if (this.watched) await wait(18);
     }
   }
@@ -489,9 +496,7 @@ export class BakuBrowser {
     await this.chrome.send("Input.dispatchKeyEvent", { type: "keyUp", ...event }, tab.sessionId);
   }
 
-  async press(combo: string) {
-    const stroke = parseKeys(combo);
-    if (!stroke) throw new BrowserError(`Unknown key: ${combo}`);
+  async press(stroke: KeyStroke) {
     const tab = this.free();
     await this.unlessDialog(tab, this.stroke(tab, stroke));
     await this.settle();
