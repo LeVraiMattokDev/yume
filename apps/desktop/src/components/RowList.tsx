@@ -30,7 +30,8 @@ function useWindow(list: RefObject<HTMLUListElement | null>) {
   };
   // Also when something above the list came or went.
   useLayoutEffect(read);
-  useEffect(() => {
+  // A layout effect too: it stops watching before the list is gone, not a moment after.
+  useLayoutEffect(() => {
     const box = boxOf(list);
     const observer = new ResizeObserver(read);
     observer.observe(box);
