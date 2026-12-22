@@ -63,7 +63,7 @@ export function EffortPicker({
         aria-expanded={open}
         title={t.effort.title(label)}
         className={cx(
-          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-2 text-sm whitespace-nowrap transition-colors hover:bg-cloud-line hover:text-ink disabled:opacity-60",
+          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-2 text-sm whitespace-nowrap transition-colors group-data-[tight~=bars]/bar:hidden hover:bg-cloud-line hover:text-ink disabled:opacity-60",
           open ? "bg-cloud-line text-ink" : "text-ink-soft",
         )}
       >

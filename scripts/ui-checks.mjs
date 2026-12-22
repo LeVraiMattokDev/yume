@@ -6,7 +6,7 @@
  * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium),
  * YUME_CHECK_LOCALES (default en,fr,de,es).
  *
- * 1. Composer toolbar: one line from 320 px to 800 px, at rest and during a turn with a message
+ * 1. Composer toolbar: one line from 256 px (the smallest window, tools open) to 800 px, at rest and during a turn with a message
  *    typed (Queue, Steer and Stop shown), in every language, with the longest agent names and mode
  *    label, and with room taken by the microphone (only there in the installed app). The same for a
  *    message to a Baku, which names it there.
@@ -25,7 +25,7 @@ import { chromium } from "playwright-core";
 
 const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
 const locales = (process.env.YUME_CHECK_LOCALES ?? "en,fr,de,es").split(",");
-const WIDTHS = [320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
+const WIDTHS = [256, 288, 320, 340, 360, 384, 400, 420, 448, 480, 512, 560, 600, 640, 672, 720, 768, 800];
 const AGENT_NAMES = ["Claude Code", "Cursor Agent", "Dream (demo)"];
 const USAGE = { en: "Usage", fr: "Utilisation", de: "Nutzung", es: "Uso" };
 const RUNNING_THREAD = /^Emit git\.changed/;
@@ -40,6 +40,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 async function open(locale) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
   await context.addInitScript((l) => {
+    if (window !== top) return;
     localStorage.setItem("yume.theme", JSON.stringify("day"));
     localStorage.setItem("yume.locale", l);
     localStorage.setItem("yume.panels", JSON.stringify({ tools: false, terminal: false }));
@@ -105,7 +106,7 @@ async function fullAccess(page, trigger) {
 
 /** The three actions of a turn: visible, named, with a tooltip. */
 async function actionChecks(page, locale) {
-  for (const w of [320, 800]) {
+  for (const w of [WIDTHS[0], 800]) {
     await toolbar(page, w, null);
     await page.waitForTimeout(60);
     const names = await page.evaluate((sel) => {

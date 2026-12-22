@@ -196,8 +196,8 @@ export function ModelPicker({
           compact && "group-data-[tight~=agent]/bar:hidden",
         )}
       >
-        {/* The agent's name is never cut; on a narrow composer the model gives way first. */}
-        <span className="shrink-0 font-medium text-ink">{label.provider}</span>
+        {/* The agent's name is only cut once the model is gone and nothing else can give way. */}
+        <span className="shrink-0 font-medium text-ink group-data-[tight~=model]/bar:shrink group-data-[tight~=model]/bar:truncate">{label.provider}</span>
         <span className="min-w-0 truncate text-ink-soft group-data-[tight~=model]/bar:hidden">
           {compactModel(label.provider, label.model)}
         </span>

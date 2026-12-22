@@ -59,8 +59,8 @@ const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
 /** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named in the thread header. */
-const FIT_AT_REST = ["design", "gauge", "effort", "mode", "divider", "model", "brush", "mic"];
-const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "brush", "mic"];
+const FIT_AT_REST = ["design", "gauge", "effort", "mode", "divider", "model", "brush", "mic", "ring", "bars"];
+const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "brush", "mic", "ring", "bars"];
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
@@ -120,7 +120,7 @@ function focusIsBusy() {
  * Floating composer: a cloud resting on the paper (or on the sky on the home screen).
  * Two levels: the message first, then one quiet toolbar. Attach on the left, then what runs the
  * turn (agent and model, effort, mode), and send alone on the right. The toolbar follows the
- * composer's own width (container queries), so it stays on one line from about 320 px up.
+ * composer's own width and stays on one line down to the smallest window.
  *
  * What is typed lives in the store per thread (and apart for the next thread), so switching
  * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the thread's files,
