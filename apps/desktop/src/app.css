@@ -147,6 +147,17 @@ body {
   border: 0;
   border-top: 1px solid var(--color-cloud-line);
 }
+/* The answer a Baku brings to the composer: a few lines in a bubble, not a page */
+.baku-answer .yume-prose {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.baku-answer .yume-prose :is(h1, h2, h3) {
+  font-size: var(--text-base);
+}
+.baku-answer .yume-prose > :first-child {
+  margin-top: 0;
+}
 
 /* Streaming caret: a touch of glow at the end of the text */
 .yume-caret-last > :last-child:not(ul, ol, pre)::after,

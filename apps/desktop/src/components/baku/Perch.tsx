@@ -159,10 +159,10 @@ function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: strin
       </div>
       {answer && (
         <>
-          <div className="yume-scroll max-h-44 overflow-y-auto pr-3 pl-3.5 [&_.yume-prose]:text-sm! [&_.yume-prose]:leading-relaxed!">
+          <div className="baku-answer yume-scroll max-h-44 overflow-y-auto pr-3 pl-3.5">
             <Markdown text={answer} caret={false} />
           </div>
-          <div className="flex items-center gap-1 px-1.5 pt-1 pb-1.5">
+          <div className="flex flex-wrap items-center gap-1 px-1.5 pt-1 pb-1.5">
             <TextButton onClick={use} strong>
               {t.baku.perch.use}
             </TextButton>
@@ -204,7 +204,7 @@ function Line({ baku, now }: { baku: Baku; now: ErrandNow | null }) {
 
 function TextButton({ onClick, strong = false, children }: { onClick: () => void; strong?: boolean; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className={cx("yume-press rounded-chip px-2 py-1 text-xs font-medium hover:bg-cloud-line", strong ? "text-sky-ink" : "text-ink-soft hover:text-ink")}>
+    <button type="button" onClick={onClick} className={cx("yume-press rounded-chip px-2 py-1 text-xs font-medium whitespace-nowrap hover:bg-cloud-line", strong ? "text-sky-ink" : "text-ink-soft hover:text-ink")}>
       {children}
     </button>
   );
