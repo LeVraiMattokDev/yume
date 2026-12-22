@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useT } from "../i18n/index.ts";
 import { removeQueued, sendQueuedNow, useApp } from "../state/store.ts";
-import { IconBrush, IconClose, IconPaperclip } from "./icons.tsx";
+import { IconBrush, IconClose, IconHand, IconPaperclip } from "./icons.tsx";
 
 /** Queued messages: sent one after another once the current turn ends. */
 export function QueueStrip({ threadId }: { threadId: string }) {
@@ -34,6 +34,12 @@ export function QueueStrip({ threadId }: { threadId: string }) {
               <span className="flex shrink-0 items-center gap-1 text-2xs text-ink-mute">
                 <IconBrush width={13} height={13} />
                 {t.design.kinds[q.design]}
+              </span>
+            )}
+            {q.answerTo && (
+              <span className="flex shrink-0 items-center gap-1 text-2xs text-ink-mute">
+                <IconHand width={13} height={13} />
+                {t.chatUi.answer}
               </span>
             )}
             {q.attachments.length > 0 && (

@@ -247,6 +247,7 @@ export const en = {
   },
   chatUi: {
     title: "Interface drawn by the agent",
+    answer: "From the interface",
     code: "Code of this interface",
     failed: "Part of this interface does not work.",
     showCode: "See its code",

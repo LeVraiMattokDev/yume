@@ -33,15 +33,24 @@ describe("withoutHalfFence", () => {
 });
 
 describe("answersTo", () => {
-  const say = (id: string, role: Message["role"], text: string) => ({ id, role, parts: [{ kind: "text", text }] }) as Message;
-  const messages = [say("1", "user", "Hi"), say("2", "assistant", "```ui\n1\n```"), say("3", "user", "Yes "), say("4", "assistant", "Done"), say("5", "user", "And that?")];
+  const say = (id: string, role: Message["role"], text: string, to?: string) =>
+    ({ id, role, parts: [...(to ? [{ kind: "answer", to }] : []), { kind: "text", text }] }) as Message;
+  const messages = [
+    say("1", "user", "Hi"),
+    say("2", "assistant", "```ui\n1\n```"),
+    say("3", "user", "Yes ", "2"),
+    say("4", "assistant", "```ui\n2\n```"),
+    say("5", "user", "And something else"),
+    say("6", "user", "No", "4"),
+  ];
 
-  it("takes what the user said since, sent or waiting", () => {
-    expect(answersTo("2", messages)).toEqual(["Yes", "And that?"]);
-    expect(answersTo("2", messages, [{ text: "Later" } as QueuedMessage])).toEqual(["Yes", "And that?", "Later"]);
+  it("takes what was sent with the interface, not what the user wrote since", () => {
+    expect(answersTo("2", messages)).toEqual(["Yes"]);
+    expect(answersTo("4", messages)).toEqual(["No"]);
   });
 
-  it("stops at the next reply with an interface", () => {
-    expect(answersTo("2", [...messages, say("6", "assistant", "```ui\n2\n```"), say("7", "user", "No")])).toEqual(["Yes", "And that?"]);
+  it("takes what still waits to be sent with it", () => {
+    const queue = [{ text: "Later", answerTo: "2" }, { text: "Something else" }] as QueuedMessage[];
+    expect(answersTo("2", messages, queue)).toEqual(["Yes", "Later"]);
   });
 });

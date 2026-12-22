@@ -31,6 +31,7 @@ import {
   IconClock,
   IconFile,
   IconGlobe,
+  IconHand,
   IconCopy,
   IconMessage,
   IconPencil,
@@ -255,6 +256,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
   const design = message.parts.find((p) => p.kind === "design");
+  const answer = message.parts.some((p) => p.kind === "answer");
   const origin = message.parts.find((p) => p.kind === "origin");
   if (origin) return <SentBy origin={origin} text={text} />;
   return (
@@ -276,6 +278,12 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
             <p className="mb-1 flex items-center gap-1.5 text-xs text-white/80">
               <IconBrush width={14} height={14} />
               {t.design.kinds[design.of]}
+            </p>
+          )}
+          {answer && (
+            <p className="mb-1 flex items-center gap-1.5 text-xs text-white/80">
+              <IconHand width={14} height={14} />
+              {t.chatUi.answer}
             </p>
           )}
           {text && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}

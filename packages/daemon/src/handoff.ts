@@ -141,6 +141,8 @@ function renderPart(p: MessagePart): string {
       return p.by === "routine" ? `(Routine "${p.name}")` : `(From ${p.name}, another Baku)`;
     case "design":
       return "(Asked for a design)";
+    case "answer":
+      return "(Sent with the interface of a reply)";
     case "attachment":
       return `- Attached: ${p.name} (${p.path})`;
     case "artifact":

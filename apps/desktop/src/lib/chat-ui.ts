@@ -19,23 +19,19 @@ export function withoutHalfFence(text: string): string {
   return text.replace(/(^|\n)[ \t>]*(`{1,2}|`{3,}(ui?)?)$/, "$1");
 }
 
-/** What the user said after a reply, up to the next one that has an interface of its own: its answers. */
+/** What the user sent with the interfaces of a reply. Their page is given nothing else of the conversation. */
 export function answersTo(messageId: string, messages: Message[], queue: QueuedMessage[] = []): string[] {
-  const texts: string[] = [];
-  for (const m of messages.slice(messages.findIndex((m) => m.id === messageId) + 1)) {
-    for (const p of m.parts) {
-      if (p.kind !== "text") continue;
-      if (m.role === "user") texts.push(p.text.trim());
-      else if (p.text.includes("```ui")) return texts;
-    }
-  }
-  return [...texts, ...queue.map((q) => q.text.trim())];
+  const sent = messages.filter((m) => m.parts.some((p) => p.kind === "answer" && p.to === messageId));
+  return [
+    ...sent.flatMap((m) => m.parts.flatMap((p) => (p.kind === "text" ? p.text.trim() : []))),
+    ...queue.flatMap((q) => (q.answerTo === messageId ? q.text.trim() : [])),
+  ];
 }
 
 /** A reply without its interfaces, for places where they cannot be drawn. */
 export const withoutUi = (markdown: string) => markdown.replace(/```ui\n[\s\S]*?(```|$)/g, "").trim();
 
-/** The words of an interface, for the search of a thread. The parsed document runs and loads nothing. */
+/** The words of an interface, for the search of a thread. */
 export function uiText(html: string): string {
   const { body } = new DOMParser().parseFromString(html, "text/html");
   for (const el of body.querySelectorAll("script, style")) el.remove();

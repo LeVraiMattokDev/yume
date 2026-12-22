@@ -200,7 +200,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     },
     "threads.send": (p) => {
       const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
-      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design });
+      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo });
       const { bakuId } = requireThread(p.threadId);
       // Also for a message that waits its turn: the Baku may be waiting for its mouse.
       if (bakuId) bakus.handBack(bakuId);

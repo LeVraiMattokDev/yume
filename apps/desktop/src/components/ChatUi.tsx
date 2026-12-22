@@ -93,7 +93,7 @@ export function ChatUi({
         if (sending.current) return;
         sending.current = true;
         return attempt(
-          send(threadId, { text: message.text, files: [] })
+          send(threadId, { text: message.text, files: [], answerTo: messageId })
             .then(() => window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT)))
             .finally(() => (sending.current = false)),
         );

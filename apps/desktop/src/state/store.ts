@@ -861,11 +861,12 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
 /**
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
+ * `answerTo`: the reply whose interface it was sent with.
  */
-export async function send(threadId: string, { text, files, design }: ComposerDraft, delivery: "auto" | "steer" = "auto") {
+export async function send(threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
   return rpc().call(
     "threads.send",
-    { threadId, text, design, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
+    { threadId, text, design, answerTo, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
 }
@@ -874,7 +875,8 @@ export async function send(threadId: string, { text, files, design }: ComposerDr
 export async function resend(message: Message) {
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const design = message.parts.find((p) => p.kind === "design")?.of;
-  await rpc().call("threads.send", { threadId: message.threadId, text, design, filesOf: message.id, delivery: "auto" }, 120_000);
+  const answerTo = message.parts.find((p) => p.kind === "answer")?.to;
+  await rpc().call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "auto" }, 120_000);
 }
 
 export type SendPhase = "worktree" | "starting" | "sending";

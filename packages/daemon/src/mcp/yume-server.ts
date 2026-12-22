@@ -84,6 +84,8 @@ function partView(p: MessagePart, withDiffs: boolean) {
       return { kind: "origin", by: p.by, name: p.name };
     case "design":
       return { kind: "design", of: p.of };
+    case "answer":
+      return { kind: "answer", to: p.to };
     case "context":
       return { kind: "context", agents: p.agents };
     case "compaction":

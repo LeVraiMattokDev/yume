@@ -291,6 +291,7 @@ export const de: Messages = {
   },
   chatUi: {
     title: "Vom Agenten gezeichnete Oberfläche",
+    answer: "Aus der Oberfläche",
     code: "Code dieser Oberfläche",
     failed: "Ein Teil dieser Oberfläche funktioniert nicht.",
     showCode: "Code ansehen",

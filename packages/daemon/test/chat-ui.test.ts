@@ -1,6 +1,7 @@
 import { Script } from "node:vm";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Message } from "@yume/protocol";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { listOf, niceTicks } from "../src/chat-ui/chart.ts";
 import { CHAT_UI_GUIDE, CHAT_UI_HINT } from "../src/chat-ui/guide.ts";
 import { cellNumber, drawable, fillTemplate, readTemplate, UI_PAGE } from "../src/chat-ui/page.ts";
@@ -98,5 +99,20 @@ describe("what agents are told", () => {
     expect((await outside.listTools()).tools.map((t) => t.name)).not.toContain("chat_ui_guide");
     await inside.close();
     await outside.close();
+  });
+
+  it("comes with a message sent from an interface, which keeps the reply it belongs to", async () => {
+    const app = await daemon.connect();
+    const { id: threadId } = await app.call("threads.create", { providerId: "mock" });
+    const runTurn = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const messages = () => app.call("threads.messages", { threadId }) as Promise<Message[]>;
+    await app.call("threads.send", { threadId, text: "Which train?" });
+    await daemon.turns.waitForIdle(threadId);
+    const reply = (await messages()).at(-1)!;
+    await app.call("threads.send", { threadId, text: "The 07:42", answerTo: reply.id });
+    await daemon.turns.waitForIdle(threadId);
+    expect(runTurn.mock.calls.map(([turn]) => turn.prompt)).toEqual(["Which train?", "The 07:42\n\n(Sent with the interface you drew.)"]);
+    expect((await messages()).at(-2)!.parts).toEqual([{ kind: "answer", to: reply.id }, { kind: "text", text: "The 07:42" }]);
+    runTurn.mockRestore();
   });
 });

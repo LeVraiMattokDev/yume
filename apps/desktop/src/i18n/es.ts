@@ -291,6 +291,7 @@ export const es: Messages = {
   },
   chatUi: {
     title: "Interfaz dibujada por el agente",
+    answer: "Desde la interfaz",
     code: "Código de esta interfaz",
     failed: "Una parte de esta interfaz no funciona.",
     showCode: "Ver su código",

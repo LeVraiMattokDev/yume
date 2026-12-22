@@ -83,6 +83,8 @@ export type MessageOrigin = Pick<Extract<MessagePart, { kind: "origin" }>, "by" 
 export interface MessageExtras {
   origin?: MessageOrigin;
   design?: DesignKind;
+  /** The reply whose interface sent it. */
+  answerTo?: string;
 }
 
 interface ActiveTurn {
@@ -279,12 +281,12 @@ export class TurnRunner {
    * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
    * During a compaction, "now" waits too: the thread looks idle to whoever sends.
    */
-  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", { origin, design }: MessageExtras = {}): SendResult {
+  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", extras: MessageExtras = {}): SendResult {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
-    if (!turn) return { status: "started", ...this.send(threadId, text, attachments, { origin, design }) };
+    if (!turn) return { status: "started", ...this.send(threadId, text, attachments, extras) };
     if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
@@ -295,9 +297,8 @@ export class TurnRunner {
       text,
       attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) })),
       createdAt: Date.now(),
-      design,
+      ...extras,
       inputs: attachments,
-      origin,
     };
     const queue = this.queues.get(threadId) ?? [];
     if (delivery === "steer") queue.unshift(entry);
@@ -440,7 +441,7 @@ export class TurnRunner {
     return total;
   }
 
-  send(threadId: string, text: string, attachments: AttachmentInput[] = [], { origin, design, turnId = newId("turn") }: MessageExtras & { turnId?: string } = {}): { turnId: string; messageId: string } {
+  send(threadId: string, text: string, attachments: AttachmentInput[] = [], { origin, design, answerTo, turnId = newId("turn") }: MessageExtras & { turnId?: string } = {}): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
@@ -458,6 +459,7 @@ export class TurnRunner {
     const userParts: MessagePart[] = [
       ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
       ...(design ? [{ kind: "design" as const, of: design }] : []),
+      ...(answerTo ? [{ kind: "answer" as const, to: answerTo }] : []),
       ...(text.trim() ? [{ kind: "text" as const, text }] : []),
       ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
     ];
@@ -586,7 +588,12 @@ export class TurnRunner {
     const confined = thread.bakuId !== null;
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     const hasTools = yumeMcp !== null && !confined && adapter.descriptor.capabilities.mcp;
-    const prompt = [...(origin ? [introduce(origin)] : []), text, ...(design ? [askForDesign(design, hasTools)] : [])].join("\n\n");
+    const prompt = [
+      ...(origin ? [introduce(origin)] : []),
+      text,
+      ...(design ? [askForDesign(design, hasTools)] : []),
+      ...(answerTo ? ["(Sent with the interface you drew.)"] : []),
+    ].join("\n\n");
     const mcpServers = confined ? [] : this.store.listMcpServers().filter((s) => s.enabled);
     const started = Date.now();
     void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
