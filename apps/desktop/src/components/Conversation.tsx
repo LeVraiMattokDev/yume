@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { findRanges, stepMatch } from "../lib/find.ts";
+import { findRanges, scrollToRange, stepMatch } from "../lib/find.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
@@ -308,6 +308,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
   const [query, setQuery] = useState("");
   const [ranges, setRanges] = useState<Range[]>([]);
   const [index, setIndex] = useState(-1);
+  const searched = useRef("");
 
   useEffect(() => {
     const focus = () => {
@@ -319,12 +320,20 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
     return () => window.removeEventListener(FIND_EVENT, focus);
   }, []);
 
+  const reveal = (range: Range) => {
+    onJump();
+    scrollToRange(range, prefersReducedMotion() ? "instant" : "smooth");
+  };
+
   // Matches follow the query and the conversation (a streaming reply adds some).
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = root.current ? findRanges(root.current, query.trim()) : [];
+      const other = query.trim() !== searched.current;
+      searched.current = query.trim();
       setRanges(next);
-      setIndex((i) => (next.length ? Math.min(Math.max(i, 0), next.length - 1) : -1));
+      setIndex((i) => (next.length ? (other ? 0 : Math.min(Math.max(i, 0), next.length - 1)) : -1));
+      if (other && next[0]) reveal(next[0]);
     }, 80);
     return () => clearTimeout(timer);
   }, [query, messages, root]);
@@ -332,7 +341,9 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
   const current = index >= 0 ? ranges[index] : undefined;
   useEffect(() => {
     if (highlights) {
-      highlights.set(HIGHLIGHT, new Highlight(...ranges));
+      const all = new Highlight();
+      for (const range of ranges) all.add(range);
+      highlights.set(HIGHLIGHT, all);
       if (current) highlights.set(HIGHLIGHT_CURRENT, new Highlight(current));
       else highlights.delete(HIGHLIGHT_CURRENT);
     }
@@ -350,8 +361,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
     setIndex(next);
     const range = ranges[next];
     if (!range) return;
-    onJump();
-    range.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "instant" : "smooth" });
+    reveal(range);
     if (!highlights) {
       const sel = window.getSelection();
       sel?.removeAllRanges();

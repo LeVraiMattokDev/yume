@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from "react";
 import { endJump, useApp } from "../state/store.ts";
-import { findRanges } from "./find.ts";
+import { findRanges, scrollToRange } from "./find.ts";
 
 /** As long as the `yume-jump` animation. */
 const SHOW_MS = 2400;
@@ -16,7 +16,8 @@ export function useMessageJump(threadId: string, content: RefObject<HTMLElement 
     onJump();
     // The match can be out of sight in the message (a link's address): the message is shown then.
     const [range] = [...message.querySelectorAll("[data-select-root]")].flatMap((text) => findRanges(text, jump.match));
-    (range?.startContainer.parentElement ?? message).scrollIntoView({ block: "center" });
+    if (range) scrollToRange(range);
+    else message.scrollIntoView({ block: "center" });
     tint(message, range);
   }, [jump, content, onJump]);
 }
