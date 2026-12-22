@@ -173,6 +173,8 @@ export const askBaku = (key: string, baku: Baku): DraftSender => async ({ text, 
   const { messages, queues } = getState();
   const busy = before && inProgress(readErrand(before, messages[baku.threadId] ?? [], queues[baku.threadId]));
   const { turnId } = await send(baku.threadId, { text: recipientOf(text, [baku])!.rest, files });
+  // An older daemon does not say which turn will answer a message that waits: it is read in the room.
+  if (!turnId) return openBaku(baku, "chat");
   saveErrands({ ...data.errands, [key]: [...here.filter((e) => e !== before), { bakuId: baku.id, turnIds: busy ? [...before.turnIds, turnId] : [turnId] }] });
 };
 

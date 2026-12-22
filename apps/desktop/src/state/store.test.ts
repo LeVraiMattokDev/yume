@@ -441,6 +441,15 @@ describe("First send of a new thread", () => {
     expect(store.getState().drafts[store.NEW_DRAFT]).toMatchObject({ text: "", files: [{ name: "late.txt" }] });
   });
 
+  it("keeps what is quoted under the text while the message leaves", async () => {
+    const { store, create } = await typed();
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    store.setComposerDraft(store.NEW_DRAFT, { text: "Fix the build\n\nMomo:\n> 49 €\n\n" });
+    await create();
+    await sent;
+    expect(store.getState().drafts[store.NEW_DRAFT]!.text).toBe("Momo:\n> 49 €\n\n");
+  });
+
   it("waits for the agents, then goes to the one of the settings", async () => {
     let detect!: () => void;
     const codex = { id: "codex", label: "Codex", enabled: true, defaultModel: "gpt", models: [], availability: { state: "ready" } };

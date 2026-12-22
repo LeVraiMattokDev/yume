@@ -69,12 +69,14 @@ export function Perch({ resting = false }: { resting?: boolean }) {
 
 function Resting({ bakus, composer }: { bakus: Baku[]; composer: string }) {
   const t = useT();
+  const sending = useApp((s) => Boolean(s.sending[composer]));
   return (
     <ul aria-label={t.baku.title} className="flex items-end gap-2.5 px-4 text-white">
       {bakus.map((baku) => (
         <li key={baku.id}>
           <Rested
             baku={baku}
+            disabled={sending}
             onPick={() => {
               setComposerDraft(composer, { text: `@${baku.name} ${getState().drafts[composer]?.text ?? ""}` });
               toComposer();
@@ -86,12 +88,12 @@ function Resting({ bakus, composer }: { bakus: Baku[]; composer: string }) {
   );
 }
 
-function Rested({ baku, onPick }: { baku: Baku; onPick: () => void }) {
+function Rested({ baku, disabled, onPick }: { baku: Baku; disabled: boolean; onPick: () => void }) {
   const t = useT();
   const { mood } = useBakuNow(baku);
   return (
     <Tooltip label={t.baku.perch.ask(baku.name)}>
-      <button type="button" onClick={onPick} aria-label={t.baku.perch.ask(baku.name)} className={cx(FIGURE, "group block rounded-control")}>
+      <button type="button" disabled={disabled} onClick={onPick} aria-label={t.baku.perch.ask(baku.name)} className={cx(FIGURE, "group block rounded-control")}>
         <BakuFigure look={baku.look} mood={mood} size={FIGURE_PX} />
       </button>
     </Tooltip>
@@ -116,6 +118,7 @@ function Perched({ seat: { baku, now }, alone, speaking, onPick }: { seat: Seat;
 function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: string }) {
   const t = useT();
   const { state, mood } = useBakuNow(baku);
+  const sending = useApp((s) => Boolean(s.sending[composer]));
   const answer = now?.answer ?? "";
   const words = withoutUi(answer);
 
@@ -153,7 +156,7 @@ function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: strin
         <span className="ml-auto flex shrink-0 items-center gap-1">
           {!words && room}
           <Tooltip label={closeLabel}>
-            <button type="button" onClick={close} aria-label={closeLabel} className="yume-press grid size-7 place-items-center rounded-full text-ink-mute hover:bg-cloud-line hover:text-ink">
+            <button type="button" disabled={!now && sending} onClick={close} aria-label={closeLabel} className="yume-press grid size-7 place-items-center rounded-full text-ink-mute hover:bg-cloud-line hover:text-ink">
               <IconClose width={15} height={15} />
             </button>
           </Tooltip>

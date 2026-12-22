@@ -903,9 +903,15 @@ export function returnToDraft(key: string, { text, files, design }: ComposerDraf
   });
 }
 
-/** Clears a draft that is gone. The field was read-only meanwhile, but files may have come in: they stay. */
-function clearDraft(key: string, sent: OutgoingAttachment[]) {
-  setComposerDraft(key, { text: "", design: undefined, files: (state.drafts[key]?.files ?? []).filter((f) => !sent.includes(f)) });
+/** Clears a draft that is gone. The field was read-only meanwhile, but files or a quote may have come in: they stay. */
+function clearDraft(key: string, sent: ComposerDraft) {
+  const { text, files } = state.drafts[key] ?? { text: "", files: [] };
+  const gone = sent.text.trimEnd();
+  setComposerDraft(key, {
+    text: text.startsWith(gone) ? text.slice(gone.length).trimStart() : text,
+    design: undefined,
+    files: files.filter((f) => !sent.files.includes(f)),
+  });
 }
 
 /**
@@ -914,10 +920,10 @@ function clearDraft(key: string, sent: OutgoingAttachment[]) {
  * `via`: who takes the message in place of the thread on screen.
  */
 export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", via?: DraftSender) {
-  const draft = state.drafts[key];
-  const text = draft?.text.trim() ?? "";
-  const files = draft?.files ?? [];
-  const message = { text, files, design: draft?.design };
+  const draft: ComposerDraft = state.drafts[key] ?? { text: "", files: [] };
+  const { files } = draft;
+  const text = draft.text.trim();
+  const message = { ...draft, text };
   if (state.sending[key] || (!text && !files.length)) return;
   const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
@@ -934,8 +940,8 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   } catch (err) {
     const holder = threadId ?? key;
     if (holder !== key) {
-      returnToDraft(holder, { ...message, text: draft?.text ?? "" });
-      clearDraft(key, files);
+      returnToDraft(holder, draft);
+      clearDraft(key, draft);
     }
     set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
     return;
@@ -943,7 +949,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
     setPhase();
   }
   files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-  clearDraft(key, files);
+  clearDraft(key, draft);
 }
 
 /** Whether a project's folder is a git repository, asked once per project (older daemons: unknown). */
