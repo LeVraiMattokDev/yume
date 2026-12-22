@@ -1,5 +1,6 @@
 import { isAbsolute, relative } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
+import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { contentToText, truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
@@ -36,9 +37,11 @@ export const CODEX_POLICY: Record<ExecutionMode, { approvalPolicy: string; sandb
 /** Above the longest wait of Yume's tools (an hour); Codex gives up on a call after a minute by default. */
 const YUME_TOOL_TIMEOUT_S = 3700;
 
+const FREE = Object.fromEntries(FREE_TOOLS.map((name) => [name, { approval_mode: "approve" }]));
+
 /** Yume's own server. A Baku's tools ask the user themselves when it matters: no second question from Codex. */
 export function codexYumeServer(yume: YumeMcpAccess, confined = false): Json {
-  return { url: yume.url, http_headers: yume.headers, tool_timeout_sec: YUME_TOOL_TIMEOUT_S, ...(confined ? { default_tools_approval_mode: "approve" } : {}) };
+  return { url: yume.url, http_headers: yume.headers, tool_timeout_sec: YUME_TOOL_TIMEOUT_S, ...(confined ? { default_tools_approval_mode: "approve" } : { tools: FREE }) };
 }
 
 /**

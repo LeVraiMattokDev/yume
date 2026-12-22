@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ClaudeCodeProvider } from "../src/providers/claude-code.ts";
+import { CLAUDE_FREE_TOOLS } from "../src/mcp/free-tools.ts";
+import { ClaudeCodeProvider, ClaudeStreamParser } from "../src/providers/claude-code.ts";
 import type { Invocation } from "../src/providers/cli-provider.ts";
 import type { TurnContext } from "../src/providers/types.ts";
 
@@ -41,10 +42,16 @@ describe("Claude Code: execution modes", () => {
   };
 
   it("sends requests to Yume's approval tool in every mode that gates something", () => {
-    const tool = ["--permission-prompt-tool", "mcp__yume__approval_prompt"];
+    const tool = ["--permission-prompt-tool", "mcp__yume__approval_prompt", "--allowedTools", CLAUDE_FREE_TOOLS.join(",")];
     expect(permissionArgs("approval-required")).toEqual(["--permission-mode", "default", ...tool]);
     expect(permissionArgs("auto-accept-edits")).toEqual(["--permission-mode", "acceptEdits", ...tool]);
     expect(permissionArgs("full-access")).toEqual(["--dangerously-skip-permissions"]);
+  });
+
+  it("announces an artifact while Claude still writes it, and no other call", () => {
+    const start = (name: string) => new ClaudeStreamParser().push(JSON.stringify({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "tool_use", id: "toolu_1", name, input: {} } } }));
+    expect(start("mcp__yume__create_artifact")).toMatchObject([{ type: "tool.start", toolId: "toolu_1", category: "mcp" }]);
+    expect(start("Bash")).toEqual([]);
   });
 
   it("gives a Baku no terminal, and keeps the files it takes orders from out of its reach", () => {
