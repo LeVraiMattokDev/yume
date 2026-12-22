@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { realpath, rm } from "node:fs/promises";
+import { realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
 import { childEnv, resolveCommand, spawnCommand } from "./providers/process.ts";
@@ -114,10 +114,12 @@ export async function createWorktree(opts: {
 
 /** Removes a thread's worktree (the branch is kept: work is never lost). */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
+  // Without its branch in this repository (cloned again since), the folder is the only copy of the work: it stays.
+  const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
   await git(repo, ["worktree", "prune"], { allowFail: true });
   // Git gives up on a file still in use, and leaves the rest of the folder behind.
-  if (!(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  if (saved && !(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 
 /** Checks a removed worktree out again, on its branch and in its folder. Does nothing when it is still there, or when its branch is gone. */
@@ -125,6 +127,8 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return;
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
+  // What a file in use kept there is set aside: git wants the folder for itself.
+  if (existsSync(worktree.path)) await rename(worktree.path, `${worktree.path}-old-${Date.now().toString(36)}`);
   await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 });
 }
 

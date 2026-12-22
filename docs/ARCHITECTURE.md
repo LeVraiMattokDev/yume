@@ -118,7 +118,7 @@ A message sent during a turn goes into the thread's queue (`auto` or `queue`). T
 
 - Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree.
 - Closing (`threads.settle`): stops the turn and the terminal, archives the thread and, if asked, removes the worktree directory (the branch is kept).
-- Reopening (`threads.update` with `archived: false`, `reopen_thread` over MCP): a worktree removed meanwhile is checked out again from its branch, so the thread never moves to the project folder.
+- Reopening (`threads.update` with `archived: false`, `reopen_thread` over MCP): a worktree removed meanwhile is checked out again from its branch, so the thread never moves to the project folder. Whatever was left in its folder is set aside first, as `<folder>-old-<time>`.
 - Status: `git status --porcelain=v2 -z` + `git diff --numstat -z HEAD`. Diffs are against `HEAD`; untracked files are compared with `/dev/null`.
 - `git.changed` is published after each edit or command tool and at the end of the turn. The panel also refreshes every 4 s.
 

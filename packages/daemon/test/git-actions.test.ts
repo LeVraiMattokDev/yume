@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus } from "../src/git.ts";
+import { compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -44,6 +44,28 @@ describe("git actions", () => {
     expect(existsSync(join(repo, "new.txt"))).toBe(false);
     expect(existsSync(join(repo, "staged.txt"))).toBe(false);
     expect((await gitStatus(repo)).files).toEqual([]);
+  });
+
+  it("keeps the folder of a worktree whose branch is nowhere else", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    writeFileSync(join(worktree.path, "work.txt"), "hours\n");
+    // The project was cloned again at the same place.
+    renameSync(repo, join(dir, "before"));
+    makeRepo(repo);
+    await removeWorktree(repo, worktree);
+    expect(readFileSync(join(worktree.path, "work.txt"), "utf8")).toBe("hours\n");
+  });
+
+  it("restores a worktree next to what was left of its folder", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    await removeWorktree(repo, worktree);
+    mkdirSync(worktree.path);
+    writeFileSync(join(worktree.path, "in-use.log"), "x");
+    await restoreWorktree(repo, worktree);
+    expect(await hasWorktree(worktree)).toBe(true);
+    const [kept, aside] = readdirSync(join(dir, "worktrees", "p")).sort();
+    expect(kept).toBe("work-abcdef");
+    expect(existsSync(join(dir, "worktrees", "p", aside!, "in-use.log"))).toBe(true);
   });
 
   // Windows has no "*" in file names.
