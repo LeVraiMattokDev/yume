@@ -21,22 +21,25 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Steer and queue.** While a turn runs, Enter **steers**: the turn stops and restarts with that message. `Ctrl+Enter` or **Queue** keeps it for the end of the turn. Queued items have **Send now**.
 - **Git worktree per thread.** Start in the project root or in an isolated worktree on its own branch (`yume/<title>-<id>`). The Changes tool shows the branch, changed files and a readable diff, refreshed after each agent edit.
 - **Compare.** Give the same task to two, three or four agents (or to one agent with different models or efforts), each in its own worktree. They work side by side: answer, stop or follow up with one of them or with all, then read what each did to a file, next to each other. **Keep this one** merges the winner into your branch. Archive the others when you like: their branches stay.
-- **Tools panel.** A resizable column next to the thread: **Files** (the project tree and a colored preview of code, text and images, confined to the project folder by the daemon), **Browser** (your dev server or any web page, with back, forward, reload and "Open in browser"; sites that refuse to be framed get a clear message instead of a blank page) and **Changes**, with the terminal one click away.
+- **Interfaces in the chat.** When a slider, a table to sort or a chart says it better than text, the agent draws a small interface right in its reply, in the colors of Yume. What you choose there can go back to it as your next message.
+- **Artifacts.** Ask for a page, a drawing, a document or a script: the agent makes it beside the conversation, with a live preview, its code and every version. You can go back to an older version, and an error in the page is one click away from being fixed. Artifacts run in a sandbox, away from your files and the web: they only load fonts from Google Fonts and libraries from cdnjs.
+- **Designs.** The **Design** button (or `/design`) asks for a web page, an app screen, a dashboard or a poster. The agent first reads a design guide and studies finished examples, then looks at its own work on a desktop and a phone screen and corrects it. The looking needs Chrome, Edge or Chromium on the daemon's machine.
+- **Tools panel.** A resizable column next to the thread: **Files** (the project tree and a colored preview of code, text and images, confined to the project folder by the daemon), **Browser** (your dev server or any web page, with back, forward, reload and "Open in browser"; sites that refuse to be framed get a clear message instead of a blank page), **Changes** and **Artifacts**, with the terminal one click away.
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
 - **Bakus (beta).** Small bots with a web browser of their own, which you name, dress and give a job. See [below](#bakus-beta).
 - **Saved prompts.** Keep the prompts you write often in Settings, with a name. Type `/` in the composer to find one next to the commands: its text lands in your message, nothing is sent.
 - **Attachments.** Drop images and files into the composer. Images are sent natively where the agent supports it, otherwise paths are listed in the prompt.
-- **Thread management.** Search titles and messages of every thread (`Ctrl+K`), rename, close and reopen. Right click (or the discreet "more" button) on a thread or a project opens Yume's own menu; fields and selected text get Copy, Cut, Paste and Select all.
+- **One list of threads.** The sidebar shows your threads, the latest first, whatever their project. One click archives a thread (`Ctrl+Shift+A`), with an Undo; the archive sits at the bottom and slides up when you open it. Search titles and messages of every thread (`Ctrl+K`), rename, pin and reopen. Right click (or the discreet "more" button) on a thread opens Yume's own menu; fields and selected text get Copy, Cut, Paste and Select all.
 - **Sub-agents.** Threads an agent starts over MCP sit under their parent in the sidebar with a live dot (working, done, failed), and the parent thread lists them in a strip: one click opens one.
-- **Projects.** Add one by typing its path or with the system folder picker (desktop app, local daemon). Rename it, or remove it from Yume: that only forgets it in Yume's database, no file or folder on disk is touched.
+- **Projects.** Picked above the composer when you start a thread. Add one by typing its path or with the system folder picker (desktop app, local daemon). Rename it, or remove it from Yume: that only forgets it in Yume's database, no file or folder on disk is touched.
 - **No project needed.** Start a thread right away, like in a terminal: it runs in your home folder (or the folder set in Settings). Projects stay one click away.
 - **Exact model names.** `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 4 Neon`: versions come from the CLIs themselves (session init, ACP model lists), so a new release shows up with its real name.
 - **Favorite models.** The star next to a model (or `F` from the keyboard) pins it under **Favorites**, at the top of the picker, whatever its agent. The picker opens there when the current model is one of them.
 - **Reasoning effort.** Pick how hard the agent thinks, per thread, right next to the model: Claude Code `--effort` (Low to Max), Codex reasoning effort and the Antigravity thinking level. Only the levels the model really accepts are offered, and the picker hides when there are none (Gemini CLI, for one). A default effort lives in Settings.
-- **Subscription usage.** The gauge at the bottom of the sidebar shows what each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself.
-- **Tokens per model.** Input, output and cache tokens per model over 7 days, 30 days or all time, with what the same tokens would cost on the public API (Claude, OpenAI, Gemini list prices, dated). It is labelled as an estimate; models without a known price say so instead of guessing.
+- **Usage.** The gauge at the bottom of the sidebar opens a full screen: what you spent per day and per agent, in cost or tokens, over a day, a week, a month, three months or all time, then the detail per model and per day. The cost is what the agent reports, or an estimate at the public API prices (Claude, OpenAI, Gemini, dated); models without a known price say so instead of guessing.
+- **Limits.** What each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand, and whether you are ahead of them. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself.
 - **Settings.** Language, sky, the agents you use, default agent, mode and effort, the no project folder, daemon and MCP connection, update checks.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
 - **What's new.** After every update (installer or in-app updater), a small popup lists what changed, even before the daemon answers. It counts as seen once dismissed. It can be reopened from Settings.
@@ -53,22 +56,25 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 | ![Sunset sky](docs/screenshots/13-sunset.png) | ![Mist sky](docs/screenshots/14-mist.png) |
 | ![Queued messages during a turn](docs/screenshots/15-queue.png) | ![Remote MCP connection recipes](docs/screenshots/16-mcp-remote.png) |
 | ![Settings in French](docs/screenshots/18-language.png) | ![New thread without a project](docs/screenshots/19-no-project.png) |
-| ![Exact model names with versions](docs/screenshots/20-models.png) | ![Subscription usage](docs/screenshots/21-usage.png) |
+| ![Exact model names with versions](docs/screenshots/20-models.png) | ![Subscription limits](docs/screenshots/21-usage.png) |
 | ![What's new after an update](docs/screenshots/22-whats-new.png) | ![Daemon status, shown in place](docs/screenshots/23-daemon-status.png) |
 | ![Manage agents opens Settings on Agents](docs/screenshots/24-manage-agents.png) | ![Delete asks in place](docs/screenshots/25-confirm-in-place.png) |
-| ![Reasoning effort, only the levels the model accepts](docs/screenshots/26-effort.png) | ![Tokens per model with the estimated API cost](docs/screenshots/27-usage-models.png) |
+| ![Reasoning effort, only the levels the model accepts](docs/screenshots/26-effort.png) | ![Usage: the cost per day and per agent](docs/screenshots/27-usage-models.png) |
 | ![Tools panel: project files and a colored preview](docs/screenshots/28-files.png) | ![Tools panel: built-in browser on a local dev server](docs/screenshots/29-browser.png) |
 | ![A site that refuses frames, said plainly](docs/screenshots/30-browser-blocked.png) | ![A conversation in the new type](docs/screenshots/31-typography.png) |
 | ![Compare: the same task for three agents](docs/screenshots/35-compare-setup.png) | ![Their answers side by side, with time, tokens and cost](docs/screenshots/36-compare.png) |
-| ![What each of them did to the same file](docs/screenshots/37-compare-files.png) | |
+| ![What each of them did to the same file](docs/screenshots/37-compare-files.png) | ![An interface drawn by the agent in its reply](docs/screenshots/38-chat-ui.png) |
+| ![Asking for a design](docs/screenshots/39-design.png) | ![The design in the panel, as an artifact](docs/screenshots/40-artifact.png) |
+| ![The archive open in the sidebar, and a message for a Baku](docs/screenshots/41-archive.png) | |
 
 ## Bakus (beta)
 
-In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hours of the web: comparing prices, reading the news, filling in forms, clicking through a site to find what is broken. Turn them on under **Beta features** in Settings: a small pill next to the logo opens them.
+In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hours of the web: comparing prices, reading the news, filling in forms, clicking through a site to find what is broken. Turn them on under **Beta features** in Settings: their faces line up at the top of the sidebar, and show who is at work and who needs you.
 
 ![The Bakus, each with its last screen and what it said](docs/screenshots/32-bakus.png)
 
 - **As many as you like.** Each one has a name, a coat, a job, an agent (any of yours that takes MCP servers), a memory, a folder and one ongoing conversation.
+- **Ask from anywhere.** They wait on the composer of a new thread: pick one, or start any message with `@Momo`. The answer comes back where you asked.
 - **Its own browser.** A Baku runs Chrome, Edge, Chromium or Brave with a profile that only it uses: it never sees your tabs, your accounts or another Baku's. The sites you sign it in to stay signed in.
 - **Live, and in your hands.** Watch its screen while it works. **Take control** gives you the mouse and the keyboard, on any page; it waits until you give them back. For a sign-in, a code or a payment it calls you.
 - **It asks first.** A careful Baku asks before it sends, publishes, deletes, accepts or buys anything. A free one only asks before it buys. The question comes as a card, in its room or in the corner of the window. "Always here" stops asking for one kind of action on one site, until you take it back in its settings. Yume reads the page to tell what a button does, and a page can be misleading: keep the accounts that matter most out of its reach.
@@ -177,7 +183,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `YUME_NO_AGENT_MCP=1` | Do not give Yume's MCP server to agents (disables interactive approvals for Claude Code) |
 | `YUME_NO_ACP` | `1`: headless mode for all agents. Or a list (`cursor,gemini,codex`): only for those (for Codex, disables app-server) |
 | `YUME_CLAUDE_BIN`, `YUME_CODEX_BIN`, `YUME_GEMINI_BIN`, `YUME_CURSOR_BIN`, `YUME_AGY_BIN` | Path to an agent CLI |
-| `YUME_BROWSER_BIN` | Browser for the Bakus (default: the first of Chrome, Edge, Chromium and Brave found on the machine) |
+| `YUME_BROWSER_BIN` | Browser for the Bakus and for looking at designs (default: the first of Chrome, Edge, Chromium and Brave found on the machine) |
 | `YUME_CODEX_SANDBOX` | Force the Codex sandbox (`read-only`, `workspace-write`, `danger-full-access`) whatever the mode |
 | `YUME_DAEMON_COMMAND` | (Tauri app) command used to start the local daemon |
 
@@ -189,10 +195,10 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `pnpm -r typecheck` | TypeScript check for all packages |
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
-| `pnpm check:ui` | Browser checks in four languages: the composer stays on one line from 320 px, pickers work from the keyboard (demo daemon and Vite running) |
+| `pnpm check:ui` | Browser checks in four languages: the composer stays on one line, pickers work from the keyboard, the Usage screen and the sidebar hold in the smallest window (demo daemon and Vite running) |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
 
-Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `Ctrl+Shift+D` the Bakus, `Esc` closes the open panel.
+Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `Ctrl+Shift+P` artifacts, `Ctrl+Shift+A` archive the thread, `Ctrl+Shift+D` the Bakus, `Esc` closes the open panel.
 
 Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
