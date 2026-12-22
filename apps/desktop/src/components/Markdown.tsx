@@ -1,4 +1,4 @@
-import { createContext, isValidElement, memo, useContext, useMemo, type ReactNode } from "react";
+import { createContext, isValidElement, memo, useContext, useMemo, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cx } from "@yume/ui";
@@ -80,16 +80,13 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
   const web = /^(https?:|mailto:)/i.test(href);
   const file = web || !cwd ? null : fileIn(href, cwd);
   if (!web && !file) return <span title={href || undefined}>{children}</span>;
+  const follow = (e: MouseEvent) => {
+    e.preventDefault();
+    if (file) showFile(threadId!, file);
+    else void openExternal(href).catch(() => {});
+  };
   return (
-    <a
-      href={href}
-      title={file ?? href}
-      onClick={(e) => {
-        e.preventDefault();
-        if (file) showFile(threadId!, file);
-        else void openExternal(href).catch(() => {});
-      }}
-    >
+    <a href={href} title={file ?? href} onClick={follow} onAuxClick={(e) => e.button === 1 && follow(e)}>
       {children}
     </a>
   );
