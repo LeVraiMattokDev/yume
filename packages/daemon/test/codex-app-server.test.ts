@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { CODEX_POLICY, codexMcpConfig, CodexItemMapper, plainCommand, runCodexAppServerTurn } from "../src/providers/codex-app-server.ts";
+import { FREE_TOOLS } from "../src/mcp/free-tools.ts";
 import { editsStayIn, isAgentFile } from "../src/providers/edits.ts";
 import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
 
@@ -53,7 +54,7 @@ describe("Codex app-server: mapping notifications", () => {
       }),
     ).toEqual({
       "mcp_servers.personal_notes": { command: "node", args: ["s.js"] },
-      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700 },
+      "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700, tools: Object.fromEntries(FREE_TOOLS.map((name) => [name, { approval_mode: "approve" }])) },
     });
   });
 });

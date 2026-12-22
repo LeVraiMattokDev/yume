@@ -15,6 +15,8 @@ import { checkDir } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { messageText, type ThreadService } from "../threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
+import { registerArtifactTools } from "./artifact-tools.ts";
+import { CLAUDE_FREE_TOOLS } from "./free-tools.ts";
 
 export interface YumeMcpDeps {
   store: Store;
@@ -31,6 +33,9 @@ export interface YumeMcpDeps {
 /** Header added by Yume when an agent calls the server from a thread (approvals, sub-threads). */
 export const THREAD_HEADER = "x-yume-thread";
 export const APPROVAL_TOOL = "approval_prompt";
+
+const ARTIFACT_INSTRUCTIONS =
+  "Something the user will keep, look at or reuse (a page, a diagram, a document, a script on its own): create_artifact shows it next to the conversation, update_artifact improves it. Project files stay in the project.";
 
 /** Default wait time: below the limit of common tunnels and reverse proxies (about 100 s). */
 const DEFAULT_WAIT_SECONDS = 90;
@@ -171,6 +176,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         "A busy thread still accepts send_message: delivery=queue enqueues it, steer interrupts the turn and restarts with the new message.",
         "If wait_for_thread returns pending approvals, answer with respond_approval (or let the user do it in the app).",
         "Waits are bounded (90 s by default): call wait_for_thread again while status is running.",
+        ...(callerThreadId ? [ARTIFACT_INSTRUCTIONS] : []),
       ].join("\n"),
     },
   );
@@ -623,6 +629,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
   );
 
+  if (callerThreadId) registerArtifactTools(server, deps, callerThreadId);
   registerApprovalTool(server, turns, callerThreadId);
   return server;
 }
@@ -643,6 +650,8 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
       if (!callerThreadId) return text({ behavior: "deny", message: "Approval requested outside a Yume thread." });
       // A Baku's own questions come from its tools: its agent does not get to write them.
       if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
+      // The user's own Claude Code settings can still make it ask.
+      if (CLAUDE_FREE_TOOLS.includes(tool_name)) return text({ behavior: "allow", updatedInput: input });
       const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, title: approvalTitle(tool_name, input), input });
       return text(
         decision === "allow"

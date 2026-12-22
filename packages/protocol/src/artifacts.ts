@@ -12,6 +12,9 @@ export const ARTIFACT_TITLE_MAX = 120;
 /** Longest content of one version, in characters. */
 export const ARTIFACT_MAX = 1_000_000;
 
+/** Names of the calls that make an artifact in the tool parts of a reply, whatever the agent calls its tools. */
+export const ARTIFACT_WRITES = { create: "mcp__yume__create_artifact", update: "mcp__yume__update_artifact" } as const;
+
 /** A page, a drawing or a document an agent made next to the conversation, and keeps improving. */
 export interface Artifact {
   id: Id;

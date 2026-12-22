@@ -28,6 +28,7 @@ import { ProjectGate } from "./project-gate.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
 import { buildHandoff } from "./handoff.ts";
+import { describeArtifactCall } from "./mcp/artifact-tools.ts";
 import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
@@ -509,7 +510,7 @@ export class TurnRunner {
           return;
         case "tool.start":
           // Paths shown relative to the thread's folder.
-          e = { ...e, title: relativeTitle(e.title, cwd), ...(thread.bakuId ? this.describeBakuTool(thread, e) : {}) };
+          e = { ...e, title: relativeTitle(e.title, cwd), ...(thread.bakuId ? this.describeBakuTool(thread, e) : describeArtifactCall(e)) };
           toolCategories.set(e.toolId, e.category);
           this.store.appendEvent(threadId, turnId, e.type, e);
           break;

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ContextUsage, ModelOption, ProviderQuota, QuotaWindow, QuotaWindowKind } from "@yume/protocol";
+import { ARTIFACT_WRITES, type ContextUsage, type ModelOption, type ProviderQuota, type QuotaWindow, type QuotaWindowKind } from "@yume/protocol";
+import { CLAUDE_FREE_TOOLS } from "../mcp/free-tools.ts";
 import { mergeAliases, newestOpus, readClaudeCatalog } from "./claude-catalog.ts";
 import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, prettyModelId } from "./models.ts";
@@ -18,6 +19,9 @@ const CONFINED_TOOLS = ["WebSearch", "Read", "Write", "Edit", "Glob", "Grep"];
 
 /** Instructions it would read again in every conversation: a page must not get to write them (see edits.ts). */
 const AGENT_FILES = ["Edit(CLAUDE.md)", "Edit(CLAUDE.local.md)", "Edit(AGENTS.md)"];
+
+/** Calls announced as soon as Claude starts to write them: a whole page takes a while, and the user sees that it is coming. */
+const LONG_CALLS: string[] = Object.values(ARTIFACT_WRITES);
 
 /**
  * Claude Code in headless mode:
@@ -72,7 +76,10 @@ export class ClaudeCodeProvider extends CliProvider {
         break;
     }
     // Without this tool, `claude -p` refuses whatever its mode does not allow, and nobody is asked.
-    if (ctx.mode !== "full-access" && ctx.yumeMcp) args.push("--permission-prompt-tool", ctx.yumeMcp.approvalTool);
+    if (ctx.mode !== "full-access" && ctx.yumeMcp) {
+      args.push("--permission-prompt-tool", ctx.yumeMcp.approvalTool);
+      if (!ctx.confined) args.push("--allowedTools", CLAUDE_FREE_TOOLS.join(","));
+    }
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.effort) args.push("--effort", ctx.effort);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
@@ -146,6 +153,9 @@ export class ClaudeStreamParser implements LineParser {
         const ev = (obj.event ?? {}) as Record<string, any>;
         if (ev.type === "message_start" && typeof ev.message?.id === "string") {
           this.currentStreamMessage = ev.message.id;
+        } else if (ev.type === "content_block_start" && LONG_CALLS.includes(ev.content_block?.name)) {
+          const { id, name } = ev.content_block as { id: string; name: string };
+          out.push({ type: "tool.start", toolId: id, name, ...classifyTool(name, undefined) });
         } else if (ev.type === "message_delta" && ev.usage && !obj.parent_tool_use_id) {
           // A sub-agent's messages fill its own window, not this one.
           const t = readTokens(ev.usage);
