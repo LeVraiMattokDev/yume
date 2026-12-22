@@ -46,6 +46,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export class Looker {
   private browser: Promise<Eye> | null = null;
+  private closing: Promise<void> = Promise.resolve();
   private closed = false;
   private queue: Promise<unknown> = Promise.resolve();
   private idle: NodeJS.Timeout | undefined;
@@ -63,11 +64,13 @@ export class Looker {
     await this.queue;
   }
 
-  private async closeBrowser(): Promise<void> {
+  /** Done once every browser opened so far is gone, with its profile. */
+  private closeBrowser(): Promise<void> {
     clearTimeout(this.idle);
-    const browser = this.browser;
+    const gone = this.browser?.then((eye) => eye.close()).catch(() => {});
     this.browser = null;
-    await browser?.then((eye) => eye.close()).catch(() => {});
+    this.closing = Promise.all([this.closing, gone]).then(() => {});
+    return this.closing;
   }
 
   private async take(frame: string, subject: Subject, screens: ScreenName[]): Promise<Look[]> {
