@@ -1,95 +1,28 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
-import { createWorktree, eraseWorktree } from "../src/git.ts";
 import { Trash } from "../src/trash.ts";
-import { startDaemon, until, type TestDaemon } from "./fixtures/daemon.ts";
+import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const branches = (repo: string) => run(repo, "branch", "--list", "--format=%(refname:short)").split("\n");
-const isEmpty = (dir: string) => !existsSync(dir) || readdirSync(dir).length === 0;
+const branches = (repo: string) => run(repo, "branch", "--list", "--format=%(refname:short)").split("\n").sort();
+
+/** Commits a new file. */
+function commit(dir: string, name: string) {
+  writeFileSync(join(dir, name), `${name}\n`);
+  run(dir, "add", ".");
+  run(dir, "commit", "--quiet", "-m", name);
+}
 
 function makeRepo(dir: string) {
   mkdirSync(dir, { recursive: true });
   run(dir, "init", "--quiet", "--initial-branch=main");
   run(dir, "config", "user.email", "test@example.com");
   run(dir, "config", "user.name", "Test");
-  writeFileSync(join(dir, "a.txt"), "one\n");
-  run(dir, "add", ".");
-  run(dir, "commit", "--quiet", "-m", "init");
+  commit(dir, "a.txt");
 }
-
-describe("erasing a worktree", () => {
-  let dir: string;
-  let repo: string;
-  let trash: Trash;
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "yume-erase-"));
-    repo = join(dir, "repo");
-    makeRepo(repo);
-    trash = new Trash(join(dir, ".trash"));
-  });
-  afterEach(async () => {
-    await until("an empty trash", () => isEmpty(join(dir, ".trash")));
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  });
-  const newWorktree = (threadId = "thr_abcdef") => createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId, title: "work" });
-
-  it("takes the folder and the branch, with work that was never merged", async () => {
-    const worktree = await newWorktree();
-    writeFileSync(join(worktree.path, "done.txt"), "done\n");
-    run(worktree.path, "add", ".");
-    run(worktree.path, "commit", "--quiet", "-m", "work");
-    writeFileSync(join(worktree.path, "draft.txt"), "draft\n");
-    await eraseWorktree(repo, worktree, trash);
-    expect(branches(repo)).toEqual(["main"]);
-    expect(run(repo, "worktree", "list").split("\n")).toHaveLength(1);
-    expect(existsSync(join(dir, "worktrees", "p"))).toBe(false);
-  });
-
-  it("leaves the other worktrees of the project alone, and what a link leads to", async () => {
-    const [worktree, other] = [await newWorktree(), await newWorktree("thr_ghijkl")];
-    const outside = join(dir, "outside");
-    mkdirSync(outside);
-    writeFileSync(join(outside, "mine.txt"), "mine\n");
-    symlinkSync(outside, join(worktree.path, "link"), "junction");
-    await eraseWorktree(repo, worktree, trash);
-    expect(branches(repo)).toEqual(["main", other.branch]);
-    expect(existsSync(join(other.path, "a.txt"))).toBe(true);
-    await until("an empty trash", () => isEmpty(join(dir, ".trash")));
-    expect(existsSync(join(outside, "mine.txt"))).toBe(true);
-  });
-
-  it("keeps another branch checked out in the worktree, and takes one that was locked", async () => {
-    const worktree = await newWorktree();
-    run(worktree.path, "switch", "--quiet", "-c", "feat/kept");
-    run(repo, "worktree", "lock", worktree.path);
-    await eraseWorktree(repo, worktree, trash);
-    expect(branches(repo)).toEqual(["feat/kept", "main"]);
-    expect(run(repo, "worktree", "list").split("\n")).toHaveLength(1);
-  });
-
-  it("takes what an earlier removal set aside, and needs neither the folder nor the project to be there", async () => {
-    const worktree = await newWorktree();
-    const aside = `${worktree.path}-old-mb2x`;
-    renameSync(worktree.path, aside);
-    await eraseWorktree(repo, worktree, trash);
-    expect(existsSync(aside)).toBe(false);
-    expect(branches(repo)).toEqual(["main"]);
-    await expect(eraseWorktree(join(dir, "gone"), worktree, trash)).resolves.toBeUndefined();
-  });
-});
-
-it("empties at the next start what a deletion left in the trash", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "yume-trash-"));
-  mkdirSync(join(dir, "left", "deep"), { recursive: true });
-  new Trash(dir);
-  await until("an empty trash", () => isEmpty(dir));
-  rmSync(dir, { recursive: true });
-});
 
 describe("deleting a thread", () => {
   let daemon: TestDaemon;
@@ -133,11 +66,65 @@ describe("deleting a thread", () => {
     expect(existsSync(attachmentsOf(other))).toBe(true);
   });
 
-  it("takes the branch of a thread archived without its worktree", async () => {
+  it("takes work that was never merged, and leaves another branch the agent moved to", async () => {
     const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    commit(path, "done.txt");
+    writeFileSync(join(path, "draft.txt"), "draft\n");
+    run(path, "switch", "--quiet", "-c", "feat/kept");
+    run(repo, "worktree", "lock", path);
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(branches(repo)).toEqual(["feat/kept", "main"]);
+    expect(run(repo, "worktree", "list").split("\n")).toHaveLength(1);
+    expect(existsSync(dirname(path))).toBe(false);
+  });
+
+  it("takes the unmerged branch of a thread archived without its worktree", async () => {
+    const thread = await newThread("worktree");
+    commit(thread.worktree!.path, "done.txt");
     await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
     expect(branches(repo)).toContain(thread.worktree!.branch);
     await client.call("threads.delete", { threadId: thread.id });
+    expect(branches(repo)).toEqual(["main"]);
+  });
+
+  it("leaves a branch that moved on since the thread was archived", async () => {
+    const thread = await newThread("worktree");
+    const { branch } = thread.worktree!;
+    await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    run(repo, "switch", "--quiet", branch);
+    commit(repo, "mine.txt");
+    run(repo, "switch", "--quiet", "main");
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(branches(repo)).toEqual(["main", branch]);
+  });
+
+  it("takes what an earlier removal set aside, and no worktree with a name close to it", async () => {
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    const [aside, other] = [`${path}-old-mb2x9k3q`, `${path}-old-ghijkl`];
+    mkdirSync(aside);
+    mkdirSync(other);
+    await client.call("threads.delete", { threadId: thread.id });
+    expect([path, aside, other].map((p) => existsSync(p))).toEqual([false, false, true]);
+  });
+
+  it("leaves a folder that a link put in the place of its worktree", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    const moved = join(daemon.dir, "elsewhere");
+    renameSync(dirname(path), moved);
+    symlinkSync(moved, dirname(path), "junction");
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(daemon.store.getThread(thread.id)).toBeUndefined();
+    expect(existsSync(join(path, "a.txt"))).toBe(true);
+  });
+
+  it("is done once when two windows ask for it", async () => {
+    const thread = await newThread("worktree");
+    const asked = await Promise.allSettled([1, 2].map(() => client.call("threads.delete", { threadId: thread.id })));
+    expect(asked.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
     expect(branches(repo)).toEqual(["main"]);
   });
 
@@ -152,16 +139,16 @@ describe("deleting a thread", () => {
 
   it("keeps the thread whole, with its queue, while a program uses its worktree", async () => {
     const thread = await newThread("worktree");
-    await client.call("threads.send", { threadId: thread.id, text: "First" });
+    await client.call("threads.send", { threadId: thread.id, text: "First", attachments: [note] });
     await client.call("threads.send", { threadId: thread.id, text: "Later", delivery: "queue" });
-    const take = vi.spyOn(Trash.prototype, "take").mockRejectedValueOnce(new Error("EBUSY: resource busy or locked"));
+    const hold = vi.spyOn(Trash.prototype, "hold").mockRejectedValueOnce(new Error("EBUSY: resource busy or locked"));
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
-    await expect(client.call("threads.delete", { threadId: thread.id })).rejects.toThrow(/still uses .*Close it, then delete the thread again/);
-    expect(existsSync(thread.worktree!.path)).toBe(true);
+    await expect(client.call("threads.delete", { threadId: thread.id })).rejects.toThrow(/still uses the files of this thread .*Close it, then delete the thread again/);
+    expect([thread.worktree!.path, attachmentsOf(thread)].map((p) => existsSync(p))).toEqual([true, true]);
     expect(branches(repo)).toContain(thread.worktree!.branch);
     expect(daemon.turns.queue(thread.id).map((m) => m.text)).toEqual(["Later"]);
 
-    take.mockRestore();
+    hold.mockRestore();
     await client.call("threads.delete", { threadId: thread.id });
     expect(existsSync(dirname(thread.worktree!.path))).toBe(false);
     expect(branches(repo)).toEqual(["main"]);

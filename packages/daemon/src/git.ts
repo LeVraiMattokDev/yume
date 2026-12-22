@@ -4,7 +4,6 @@ import { readdir, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
 import { childEnv, resolveCommand, spawnCommand } from "./providers/process.ts";
-import type { Trash } from "./trash.ts";
 
 export class GitError extends Error {}
 
@@ -113,18 +112,19 @@ export async function createWorktree(opts: {
   return { path, branch, baseRef: from.ref };
 }
 
-/** Removes a thread's worktree (the branch is kept: work is never lost). */
-export async function removeWorktree(repo: string, worktree: ThreadWorktree) {
-  // Without its branch in this repository (cloned again since), the folder is the only copy of the work: it stays.
-  const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
+/** Removes a thread's worktree, and tells where that leaves its branch, which is kept: work is never lost. */
+export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  const head = (await hasWorktree(worktree)) ? await branchHead(repo, worktree.branch) : null;
   await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
   await git(repo, ["worktree", "prune"], { allowFail: true });
-  // Git gives up on a file still in use, and leaves the rest of the folder behind.
-  if (saved && !(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
+  // repository (cloned again since), the folder is the only copy of the work: it stays.
+  if (head && !(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  return head ? { ...worktree, head } : worktree;
 }
 
-/** Names what `restoreWorktree` sets aside, next to the worktree. */
-const SET_ASIDE = "-old-";
+/** What `restoreWorktree` adds to the name of a folder it sets aside. Eight characters at the end: a worktree has six. */
+const SET_ASIDE = /^-old-[0-9a-z]{8}$/;
 
 /** Checks a removed worktree out again, on its branch and in its folder. Does nothing when it is still there, or when its branch is gone. */
 export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<void> {
@@ -132,7 +132,7 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
   // What a file in use kept there is set aside: git wants the folder for itself.
-  if (existsSync(worktree.path)) await rename(worktree.path, `${worktree.path}${SET_ASIDE}${Date.now().toString(36)}`);
+  if (existsSync(worktree.path)) await rename(worktree.path, `${worktree.path}-old-${Date.now().toString(36)}`);
   await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 });
 }
 
@@ -142,23 +142,31 @@ export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
   await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
 }
 
-/**
- * Erases a worktree with its folder and its branch, merged or not. Throws before anything is lost while a
- * program uses the folder. Another branch checked out there stays, and so does its own if the project is on it.
- */
-export async function eraseWorktree(repo: string, worktree: ThreadWorktree, trash: Trash) {
-  const parent = dirname(worktree.path);
-  const aside = basename(worktree.path) + SET_ASIDE;
+/** The folders a worktree may have left on the disk: its own, and those set aside. */
+export async function worktreeFolders({ path }: ThreadWorktree): Promise<string[]> {
+  const [parent, own] = [dirname(path), basename(path)];
   const names = await readdir(parent).catch(() => []);
-  await trash.take(worktree.path);
-  for (const name of names) if (name.startsWith(aside)) await trash.take(join(parent, name));
+  return [path, ...names.filter((name) => name.startsWith(own) && SET_ASIDE.test(name.slice(own.length))).map((name) => join(parent, name))];
+}
+
+/** Whether the branch is surely the one made for the worktree: still there with it, or where it was left. */
+export async function ownsBranch(repo: string, worktree: ThreadWorktree): Promise<boolean> {
+  return (await hasWorktree(worktree)) || (worktree.head !== undefined && (await branchHead(repo, worktree.branch)) === worktree.head);
+}
+
+/**
+ * Makes git forget a worktree whose folder is gone, with its branch: merged or not when it is `owned`, only if
+ * that loses no commit otherwise. Another branch checked out there stays, and so does its own if the project is on it.
+ */
+export async function forgetWorktree(repo: string, worktree: ThreadWorktree, owned: boolean) {
+  if (existsSync(worktree.path)) return;
   if (await isGitRepo(repo)) {
     // Twice: a worktree locked by hand goes too.
     await git(repo, ["worktree", "remove", "--force", "--force", worktree.path], { allowFail: true });
-    await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
+    await git(repo, ["branch", owned ? "-D" : "-d", worktree.branch], { allowFail: true });
   }
   // The folder of the project, once it holds nothing else.
-  await rmdir(parent).catch(() => {});
+  await rmdir(dirname(worktree.path)).catch(() => {});
 }
 
 const STATUS_CODES: Record<string, GitFileStatus> = {
@@ -434,9 +442,13 @@ export async function branchAhead(repo: string, worktree: ThreadWorktree): Promi
   return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
 }
 
-export async function isBranch(repo: string, name: string): Promise<boolean> {
-  return (await git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], { allowFail: true })).code === 0;
+/** Commit a branch is on, null when there is no such branch. */
+async function branchHead(repo: string, name: string): Promise<string | null> {
+  if (!existsSync(repo)) return null;
+  return (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], { allowFail: true })).stdout.trim() || null;
 }
+
+export const isBranch = async (repo: string, name: string): Promise<boolean> => (await branchHead(repo, name)) !== null;
 
 /** A merge into `base` happens in the project folder: refused when it is on another branch or has uncommitted changes. */
 export async function checkMergeTarget(repo: string, base: string): Promise<void> {

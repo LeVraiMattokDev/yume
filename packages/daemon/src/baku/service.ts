@@ -112,7 +112,7 @@ export class BakuService {
   private readonly trash: Trash;
 
   constructor(private readonly deps: BakuDeps) {
-    this.trash = new Trash(join(deps.dataDir, "bakus", ".trash"));
+    this.trash = new Trash(deps.dataDir, join("bakus", ".trash"));
     deps.bus.on("event", (e) => {
       if (e.type === "settings.updated" && !e.settings.bakus) void this.sleepAll();
       if (e.type !== "turn.started" && e.type !== "turn.completed" && e.type !== "turn.failed" && e.type !== "messages.removed") return;

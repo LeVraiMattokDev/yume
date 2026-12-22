@@ -40,6 +40,8 @@ export interface ThreadWorktree {
   branch: string;
   /** Base ref (branch or commit) at creation time. */
   baseRef: string;
+  /** Commit its branch was on when the worktree was removed. */
+  head?: string;
 }
 
 export interface Thread {
