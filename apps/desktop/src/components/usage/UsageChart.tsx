@@ -64,7 +64,7 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
       <div
         role="slider"
         tabIndex={0}
-        aria-label={title}
+        aria-label={series.length === 1 ? `${series[0]!.name}, ${title}` : title}
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={active ?? count - 1}
