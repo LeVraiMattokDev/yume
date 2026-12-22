@@ -91,11 +91,19 @@ describe("deleting a thread", () => {
   it("does not archive a thread whose changes cannot go to its branch", async () => {
     const thread = await newThread("worktree");
     const { path } = thread.worktree!;
+    const settle = () => client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
     run(path, "switch", "--quiet", "--detach");
     commit(path, "done.txt");
-    await expect(client.call("threads.settle", { threadId: thread.id, removeWorktree: true })).rejects.toThrow(/not on a branch/);
+    await expect(settle()).rejects.toThrow(/not on yume/);
+    run(path, "switch", "--quiet", "-c", "elsewhere");
+    writeFileSync(join(path, "pending.txt"), "pending\n");
+    await expect(settle()).rejects.toThrow(/not on yume/);
     expect(daemon.store.getThread(thread.id)!.archivedAt).toBeNull();
-    expect(existsSync(join(path, "done.txt"))).toBe(true);
+    // Once committed there, that branch holds everything.
+    commit(path, "pending.txt");
+    expect((await settle()).archivedAt).not.toBeNull();
+    expect(existsSync(path)).toBe(false);
+    expect(run(repo, "show", "--name-only", "--format=", "elsewhere").trim()).toBe("pending.txt");
   });
 
   it("leaves a branch that moved on since the thread was archived", async () => {

@@ -178,21 +178,19 @@ export class ThreadService {
   private async settleIn(thread: Thread, removeWorktreeDir: boolean): Promise<Thread> {
     const { store, terminals, bus } = this.deps;
     const threadId = thread.id;
-    if (removeWorktreeDir && thread.worktree) {
+    // First: nothing it runs may write once the changes are saved.
+    terminals.closeThread(threadId);
+    // The date of its last activity stays: reopened, it goes back to its place.
+    let patch: Partial<Thread> = { archivedAt: Date.now(), status: "idle", updatedAt: store.getThread(threadId)!.updatedAt };
+    const project = store.getProject(thread.projectId);
+    if (removeWorktreeDir && thread.worktree && project) {
       await saveWorktree(thread.worktree, thread.title).catch((err: Error) => {
         throw new RpcError("conflict", err.message);
       });
+      patch = { ...patch, worktree: await removeWorktree(project.path, thread.worktree), cwd: project.path };
     }
-    terminals.closeThread(threadId);
     // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
     await this.forgetCheckpoints(thread);
-    // The date of its last activity stays: reopened, it goes back to its place.
-    let patch: Partial<Thread> = { archivedAt: Date.now(), status: "idle", updatedAt: store.getThread(threadId)!.updatedAt };
-    if (removeWorktreeDir && thread.worktree) {
-      const project = store.getProject(thread.projectId);
-      const worktree = project ? await removeWorktree(project.path, thread.worktree) : thread.worktree;
-      patch = { ...patch, worktree, cwd: project?.path ?? thread.cwd };
-    }
     const updated = store.updateThread(threadId, patch);
     bus.publish({ type: "thread.updated", thread: updated });
     return updated;

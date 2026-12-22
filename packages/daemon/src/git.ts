@@ -112,11 +112,13 @@ export async function createWorktree(opts: {
   return { path, branch, baseRef: from.ref };
 }
 
-/** Commits what is pending in a worktree to the branch it is on, so that removing it loses nothing. */
+/** Commits what is pending in a worktree to its branch, so that removing it loses nothing but what git ignores. */
 export async function saveWorktree(worktree: ThreadWorktree, message: string) {
   if (!(await hasWorktree(worktree))) return;
   const { branch, files } = await gitStatus(worktree.path);
-  if (!branch) throw new GitError("Its worktree is not on a branch: switch it to one first, so that no commit is lost.");
+  if (branch !== worktree.branch && (!branch || files.length)) {
+    throw new GitError(`Its worktree is not on ${worktree.branch}: switch it back first, so that nothing is lost.`);
+  }
   if (files.length) await gitCommit(worktree.path, message);
 }
 
