@@ -622,10 +622,10 @@ export function Composer({
         autoFocus={autoFocus}
         placeholder={placeholder ?? t.composer.askAnything}
         aria-label={t.composer.message}
+        data-composer=""
         aria-autocomplete="list"
         aria-controls={menu && items.length ? listId : undefined}
         aria-activedescendant={menu && items.length ? optionId(activeIndex) : undefined}
-        data-composer=""
         className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
       />
       {error && (

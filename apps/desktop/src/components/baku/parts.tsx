@@ -65,10 +65,10 @@ export function DreamLand({ coat }: { coat: BakuCoat }) {
 }
 
 /** The night a Baku sleeps in, in the tones of its coat: stands for its screen while there is no picture of it. */
-export function DreamScene({ coat, className }: { coat: BakuCoat; className?: string }) {
+export function DreamScene({ coat }: { coat: BakuCoat }) {
   const c = COATS[coat];
   return (
-    <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={cx("block size-full", className)}>
+    <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="block size-full">
       <rect width="320" height="180" fill={c.shade} />
       <circle cx="244" cy="54" r="25" fill={c.mark} opacity=".92" />
       <circle cx="233" cy="47" r="22" fill={c.shade} />

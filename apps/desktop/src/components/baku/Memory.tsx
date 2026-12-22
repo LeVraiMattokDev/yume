@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Baku, BakuNote } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
+import { useDraft } from "../../lib/use-draft.ts";
 import { attempt, call, onDaemonEvent, useApp } from "../../state/store.ts";
 import { FIELD } from "../Field.tsx";
 import { IconPlus } from "../icons.tsx";
@@ -12,7 +13,8 @@ import { Empty, leaveField } from "./fields.tsx";
 export function Memory({ baku }: { baku: Baku }) {
   const t = useT();
   const [notes, setNotes] = useState<BakuNote[] | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft, forgetDraft] = useDraft(`${baku.id}:note`, () => "");
+  const [busy, setBusy] = useState(false);
   const connected = useApp((s) => s.connection.state === "open");
 
   useEffect(() => {
@@ -26,9 +28,14 @@ export function Memory({ baku }: { baku: Baku }) {
 
   const add = async () => {
     const text = draft.trim();
-    if (!text) return;
-    await call("bakus.saveNote", { bakuId: baku.id, text });
-    setDraft("");
+    if (!text || busy) return;
+    setBusy(true);
+    try {
+      await call("bakus.saveNote", { bakuId: baku.id, text });
+      forgetDraft();
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -40,7 +47,7 @@ export function Memory({ baku }: { baku: Baku }) {
         }}
         className="flex items-center gap-2"
       >
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={leaveField} maxLength={2000} aria-label={t.baku.memory.add} placeholder={t.baku.memory.hint} className={FIELD} />
+        <input value={draft} readOnly={busy} onChange={(e) => setDraft(e.target.value)} onKeyDown={leaveField} maxLength={2000} aria-label={t.baku.memory.add} placeholder={t.baku.memory.hint} className={FIELD} />
         <Tooltip label={t.baku.memory.add}>
           <button
             type="submit"

@@ -8,6 +8,8 @@ import { call, getState, onDaemonEvent, openDen, selectThread, startNewThread, u
 export interface BakuData {
   /** Null until the list is read. */
   bakus: Baku[] | null;
+  /** Why the list could not be read. */
+  loadError: string | null;
   states: Record<string, BakuState | undefined>;
   /** Browser found on the service's machine ("Google Chrome"); null: none. */
   browser: string | null;
@@ -25,7 +27,7 @@ export type RoomView = (typeof ROOM_VIEWS)[number];
 
 const HEARD_KEY = "yume.bakusHeard";
 
-let data: BakuData = { bakus: null, states: {}, browser: null, heardAt: readHeard(), view: "chat", making: null };
+let data: BakuData = { bakus: null, loadError: null, states: {}, browser: null, heardAt: readHeard(), view: "chat", making: null };
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<BakuData>) {
@@ -60,22 +62,25 @@ export function useBakuSync() {
   const open = useApp((s) => s.connection.state === "open");
   const url = useApp((s) => s.target?.url);
   useEffect(() => {
-    if (enabled) return () => set({ bakus: null, states: {}, making: null });
+    if (enabled) return () => set({ bakus: null, loadError: null, states: {}, making: null });
     const s = getState();
     if (s.den || s.threads.find((t) => t.id === s.activeThreadId)?.bakuId) startNewThread();
   }, [enabled, url]);
   useEffect(() => {
-    if (enabled && open) void load().catch(() => {});
+    if (enabled && open) void loadBakus().catch(() => {});
   }, [enabled, open, url]);
 }
 
-async function load() {
-  const { bakus, states, browser } = await call("bakus.list", {});
-  set({ bakus, browser, states: Object.fromEntries(states.map((s) => [s.bakuId, s])) });
+/** Reads the list; again when the user asks: it failed, or a browser was installed since. */
+export async function loadBakus() {
+  try {
+    const { bakus, states, browser } = await call("bakus.list", {});
+    set({ bakus, browser, states: Object.fromEntries(states.map((s) => [s.bakuId, s])), loadError: null });
+  } catch (err) {
+    set({ loadError: err instanceof Error ? err.message : String(err) });
+    throw err;
+  }
 }
-
-/** Looks for a browser again, after the user installed one. */
-export const reloadBakus = () => load();
 
 onDaemonEvent((e: DaemonEvent) => {
   switch (e.type) {
@@ -101,11 +106,11 @@ onDaemonEvent((e: DaemonEvent) => {
 
 const inRoom = (baku: Baku) => getState().activeThreadId === baku.threadId;
 
-/** A Baku answered: noted as heard in its room, else told with a desktop notification. */
+/** A Baku answered: told with a desktop notification, unless the user is in its room. */
 function announce({ bakuId, said }: BakuState) {
   const baku = data.bakus?.find((b) => b.id === bakuId);
   if (!baku || !said) return;
-  if (inRoom(baku) && document.hasFocus()) return hear(bakuId);
+  if (inRoom(baku) && document.hasFocus()) return;
   const attention = { threadId: baku.threadId, title: baku.name, kind: "done", key: `said:${bakuId}:${said.at}` } as const;
   notifyAttention(attention, plainText(said.text), (id) => void selectThread(id));
 }
@@ -161,7 +166,8 @@ export function closeMaker() {
 export async function deleteBaku(baku: Baku) {
   const here = inRoom(baku);
   await call("bakus.delete", { bakuId: baku.id }, 60_000);
-  if (here) openDen();
+  const { activeThreadId, activeComparisonId } = getState();
+  if (here && !activeComparisonId && (!activeThreadId || activeThreadId === baku.threadId)) openDen();
 }
 
 const shots = new Map<string, { at: number; image: string | null }>();

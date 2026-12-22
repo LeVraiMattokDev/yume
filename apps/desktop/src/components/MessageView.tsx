@@ -14,6 +14,7 @@ import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { useApproval } from "../lib/use-approval.ts";
+import { useBakus } from "../state/bakus.ts";
 import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { AskCard } from "./baku/AskCard.tsx";
 import { DiffView, diffStats } from "./DiffView.tsx";
@@ -739,9 +740,11 @@ function Elapsed({ since }: { since: number }) {
   return <span className="shrink-0 text-ink-mute/80 tabular-nums">{s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}</span>;
 }
 
-/** A routine that found nothing worth telling. */
-function QuietLine() {
+/** What a Baku answers when a routine found nothing worth telling. Any other agent simply says so. */
+function NothingNew({ threadId }: { threadId: string }) {
   const t = useT();
+  const ofBaku = useBakus((d) => d.bakus?.some((b) => b.threadId === threadId));
+  if (!ofBaku) return <Markdown text={NOTHING_NEW} caret={false} />;
   return (
     <p className="flex items-center gap-2 text-sm text-ink-mute">
       <IconCheck width={15} height={15} />
@@ -770,7 +773,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering }: { entering:
         const { part, index: i } = group;
         switch (part.kind) {
           case "text":
-            if (part.text.trim() === NOTHING_NEW) return <QuietLine key={i} />;
+            if (part.text.trim() === NOTHING_NEW) return <NothingNew key={i} threadId={message.threadId} />;
             return <Markdown key={i} text={withLocalEnding(part.text, t)} caret={streaming && i === lastTextIndex && lastIsText} />;
           case "approval": {
             const ask = askOf(part);

@@ -5,7 +5,7 @@ import { useT } from "../../i18n/index.ts";
 import { addressOrSearch, askOf, toolTitle } from "../../lib/baku.ts";
 import { buttonOf, keyInput, modifiersOf, pointIn } from "../../lib/baku-input.ts";
 import { displayUrl } from "../../lib/browser-url.ts";
-import { hasMod } from "../../lib/kbd.ts";
+import { hasMod, kbd } from "../../lib/kbd.ts";
 import { isTypingTarget } from "../../lib/shortcuts.ts";
 import { takeMouse, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, call, onDaemonEvent, respondApproval, useApp } from "../../state/store.ts";
@@ -58,7 +58,8 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
   return (
     <div className="mb-3 flex min-w-0 flex-1 items-center gap-3">
       <p
-        role="status"
+        // Not each step of its work: the conversation tells the outcome.
+        role={mood === "busy" ? undefined : "status"}
         title={words}
         className="relative line-clamp-2 min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)]"
       >
@@ -273,7 +274,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
       />
       {blank && <p className="absolute inset-0 grid place-items-center bg-cloud-warm text-sm text-ink-mute">{t.baku.screen.emptyTab}</p>}
       {pointer && browser === "on" && !held && !blank && <Cursor baku={baku} {...pointer} />}
-      {held && browser === "on" && !state?.dialog && <Hands bakuId={baku.id} label={t.baku.screen.live(baku.name)} />}
+      {held && browser === "on" && !state?.dialog && <Hands bakuId={baku.id} label={t.baku.screen.hands(baku.name, kbd("Mod+Shift+D"))} />}
       {browser === "starting" ? (
         <Veil title={t.baku.screen.starting} mark />
       ) : browser === "signin" ? (
@@ -439,7 +440,7 @@ function Dialog({ baku, dialog, disabled }: { baku: Baku; dialog: BakuDialog; di
     <div className="absolute inset-0 z-10 grid place-items-center bg-[rgb(9_24_61/0.35)] p-4">
       <form
         ref={form}
-        role="alertdialog"
+        role="group"
         aria-label={t.baku.screen.pageAsks}
         onSubmit={(e) => {
           e.preventDefault();

@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Baku } from "@yume/protocol";
 import { useLocale, useT } from "../../i18n/index.ts";
 import { inOrder, moment, plainText, TEMPLATES } from "../../lib/baku.ts";
-import { makeBaku, openBaku, reloadBakus, useBakus, useShot } from "../../state/bakus.ts";
+import { loadBakus, makeBaku, openBaku, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, useApp } from "../../state/store.ts";
 import { IconAlert, IconClock, IconMore, IconPlus } from "../icons.tsx";
 import { modelLabel } from "../ModelPicker.tsx";
@@ -17,7 +17,16 @@ export function Den() {
   const t = useT();
   const bakus = useBakus((d) => d.bakus);
   const browser = useBakus((d) => d.browser);
-  if (!bakus) return null;
+  const loadError = useBakus((d) => d.loadError);
+  if (!bakus) {
+    return loadError ? (
+      <div className="mx-auto max-w-[760px] px-6 pt-10">
+        <Reload action={t.common.retry}>
+          {t.baku.loadFailed} <span className="text-ink-mute">{loadError}</span>
+        </Reload>
+      </div>
+    ) : null;
+  }
 
   return (
     <section className="yume-scroll-sky h-full overflow-y-auto px-6 pb-10">
@@ -79,7 +88,7 @@ function Card({ baku }: { baku: Baku }) {
       }}
       className="group relative flex h-full flex-col overflow-hidden rounded-panel bg-cloud text-ink shadow-[var(--shadow-ink)] transition-transform duration-200 focus-within:-translate-y-1 hover:-translate-y-1"
     >
-      <button type="button" onClick={() => openBaku(baku)} title={baku.name} aria-label={`${baku.name}, ${status}`} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
+      <button type="button" onClick={() => openBaku(baku)} title={baku.name} aria-label={[baku.name, status, unheard && t.baku.unread].filter(Boolean).join(", ")} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
       <div className="relative aspect-[16/9] overflow-hidden bg-night">
         {shot ? (
           <img src={shot} alt="" className={cx("size-full object-cover object-top transition-[filter]", mood === "asleep" && "brightness-75 saturate-50")} />
@@ -104,7 +113,7 @@ function Card({ baku }: { baku: Baku }) {
           </button>
         </div>
         <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
-          {unheard && <span aria-label={t.baku.unread} className="mr-1.5 inline-block size-2 rounded-full bg-sky align-[0.08em]" />}
+          {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky align-[0.08em]" />}
           {said || baku.job || t.baku.noJob}
         </p>
         <p className="mt-auto flex items-center gap-1.5 pt-3 text-xs text-ink-mute">
@@ -165,21 +174,26 @@ function FirstBaku() {
 /** A Baku needs a browser of the Chrome family; Yume uses the one installed and never ships its own. */
 export function NoBrowser() {
   const t = useT();
+  return <Reload action={t.noAgent.checkAgain}>{t.baku.noBrowser}</Reload>;
+}
+
+/** Something is missing: says what, and reads the list again. */
+function Reload({ action, children }: { action: string; children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   return (
     <div role="alert" className="mb-5 flex items-center gap-3 rounded-bubble bg-cloud px-4 py-3 text-sm text-ink shadow-[var(--shadow-ink-sm)]">
       <IconAlert className="shrink-0 text-ember" />
-      <p className="min-w-0 flex-1 text-ink-soft">{t.baku.noBrowser}</p>
+      <p className="min-w-0 flex-1 text-ink-soft">{children}</p>
       <button
         type="button"
         disabled={busy}
         onClick={() => {
           setBusy(true);
-          attempt(reloadBakus().finally(() => setBusy(false)));
+          attempt(loadBakus().finally(() => setBusy(false)));
         }}
         className="yume-press shrink-0 rounded-chip px-2.5 py-1.5 font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-60"
       >
-        {t.noAgent.checkAgain}
+        {action}
       </button>
     </div>
   );

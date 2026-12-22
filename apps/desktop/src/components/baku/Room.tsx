@@ -77,29 +77,44 @@ function Inside({ baku, thread }: { baku: Baku; thread: Thread }) {
 
   const views = ROOM_VIEWS.filter((v) => v !== "chat" || !wide);
   const named = wide && width * (1 - split.value) >= NAMED_VIEWS;
+  // Something in the chat is for the user, who looks at another view.
+  const news = chat ? null : mood === "asking" ? "asking" : unheard ? "unread" : null;
   const tabs = (
     <Segmented<RoomView>
       label={t.baku.room.show}
       value={shown}
       onChange={showView}
-      options={views.map((id) => ({ id, icon: id === "chat" && !chat && (mood === "asking" || unheard) ? <News asking={mood === "asking"} /> : VIEW_ICONS[id], label: named ? t.baku.room.views[id] : null, name: t.baku.room.views[id], title: named ? undefined : t.baku.room.views[id] }))}
+      options={views.map((id) => {
+        const name = t.baku.room.views[id];
+        const marked = id === "chat" && news;
+        return {
+          id,
+          icon: marked ? <News asking={news === "asking"} /> : VIEW_ICONS[id],
+          label: named ? name : null,
+          name: marked ? `${name}, ${news === "asking" ? t.baku.status.asking : t.baku.unread}` : name,
+          title: named ? undefined : name,
+        };
+      })}
     />
   );
 
   return (
-    <div ref={area} className="flex min-h-0 min-w-0 flex-1">
+    <div ref={area} className={cx("flex min-h-0 min-w-0 flex-1", !wide && "flex-col")}>
+      {width > 0 && !wide && (
+        <Header baku={baku} thread={thread}>
+          {tabs}
+        </Header>
+      )}
       {width > 0 && chat && (
         <div className="flex min-h-0 min-w-[340px] flex-1 flex-col" style={wide ? { flex: `0 1 ${split.value * 100}%` } : undefined}>
-          <Header baku={baku} thread={thread}>
-            {!wide && tabs}
-          </Header>
+          {wide && <Header baku={baku} thread={thread} />}
           <Conversation thread={thread} agentName={baku.name} placeholder={t.baku.room.ask(baku.name)} empty={<Hello baku={baku} />} />
         </div>
       )}
       {width > 0 && wide && <SplitHandle axis="x" container={area} split={split} label={t.baku.room.resize} />}
       {width > 0 && (wide || !chat) && (
         <aside className={cx("flex min-h-0 min-w-0 flex-1 flex-col", wide && "min-w-[380px] border-l border-cloud-line")} aria-label={t.baku.room.views[shown]}>
-          {wide ? <div className="flex h-15 shrink-0 items-center border-b border-cloud-line px-4">{tabs}</div> : <Header baku={baku} thread={thread}>{tabs}</Header>}
+          {wide && <div className="flex h-15 shrink-0 items-center border-b border-cloud-line px-4">{tabs}</div>}
           <div key={shown} className="yume-tool-in relative min-h-0 flex-1">
             {shown === "screen" ? (
               <Screen baku={baku} />
@@ -120,7 +135,6 @@ function Inside({ baku, thread }: { baku: Baku; thread: Thread }) {
   );
 }
 
-/** Something in the chat is for the user, who looks at another view. */
 function News({ asking }: { asking: boolean }) {
   return (
     <span className="relative">
@@ -143,7 +157,7 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
   return width;
 }
 
-function Header({ baku, thread, children }: { baku: Baku; thread: Thread; children: ReactNode }) {
+function Header({ baku, thread, children }: { baku: Baku; thread: Thread; children?: ReactNode }) {
   const t = useT();
   const { state, mood, status } = useBakuNow(baku);
   const menu = useBakuMenu();
@@ -205,15 +219,18 @@ function Dock({ current }: { current: Baku }) {
 }
 
 function DockFace({ baku, here }: { baku: Baku; here: boolean }) {
+  const t = useT();
   const { state, unheard, mood, status } = useBakuNow(baku);
   const menu = useBakuMenu();
   const face = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (here) face.current?.scrollIntoView({ block: "nearest" });
   }, [here]);
-  const dot = mood === "asking" || mood === "watching" ? "bg-glow" : unheard && !here ? "bg-sky" : mood === "busy" ? "bg-leaf" : null;
+  const unread = unheard && !here;
+  const dot = mood === "asking" || mood === "watching" ? "bg-glow" : unread ? "bg-sky" : mood === "busy" ? "bg-leaf" : null;
+  const label = [baku.name, status, unread && t.baku.unread].filter(Boolean).join(", ");
   return (
-    <Tooltip label={`${baku.name}, ${status}`} side="bottom">
+    <Tooltip label={label} side="bottom">
       <button
         ref={face}
         type="button"
@@ -223,7 +240,7 @@ function DockFace({ baku, here }: { baku: Baku; here: boolean }) {
           openContextMenu(menuPoint(e), baku.name, menu(baku, state), e.currentTarget);
         }}
         aria-current={here ? "page" : undefined}
-        aria-label={`${baku.name}, ${status}`}
+        aria-label={label}
         className={cx("yume-press relative grid size-11 place-items-center rounded-control", here ? "bg-sky/16" : "hover:bg-cloud-line/70")}
       >
         <BakuFace look={baku.look} mood={mood} size={34} />
@@ -238,7 +255,7 @@ function Hello({ baku }: { baku: Baku }) {
   const t = useT();
   const { begin, compare, routine, check } = t.baku.room.ideas;
   const ideas = baku.job.trim() ? [begin, routine, check] : [compare, routine, check];
-  const key = useApp((s) => s.activeThreadId);
+  const draft = useApp((s) => s.drafts[baku.threadId]?.text.trim());
   return (
     <div className="flex flex-col items-center pt-4 text-center">
       <BakuFace look={baku.look} size={104} />
@@ -250,8 +267,7 @@ function Hello({ baku }: { baku: Baku }) {
             <button
               type="button"
               onClick={() => {
-                if (!key) return;
-                setComposerDraft(key, { text: idea });
+                setComposerDraft(baku.threadId, { text: [draft, idea].filter(Boolean).join("\n") });
                 window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
               }}
               className="yume-press w-full rounded-control bg-cloud-warm px-4 py-2.5 text-left text-sm text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink"

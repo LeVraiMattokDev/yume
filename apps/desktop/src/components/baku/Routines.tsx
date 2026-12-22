@@ -4,6 +4,7 @@ import { ROUTINE_MIN_MINUTES, type Baku, type BakuRoutine, type RoutineTrigger }
 import { useLocale, useT, type Messages } from "../../i18n/index.ts";
 import { interval, moment, triggerText, weekdays } from "../../lib/baku.ts";
 import { normalizeUrl } from "../../lib/browser-url.ts";
+import { useDraft } from "../../lib/use-draft.ts";
 import { attempt, call, onDaemonEvent, useApp } from "../../state/store.ts";
 import { openMenuFrom } from "../ContextMenu.tsx";
 import { Field, FIELD } from "../Field.tsx";
@@ -18,7 +19,7 @@ export function Routines({ baku }: { baku: Baku }) {
   const t = useT();
   const [routines, setRoutines] = useState<BakuRoutine[] | null>(null);
   /** The routine being edited; "new" for one that does not exist yet. */
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useDraft<string | null>(`${baku.id}:editing`, () => null);
   const connected = useApp((s) => s.connection.state === "open");
   const here = useHere();
 
@@ -61,7 +62,7 @@ export function Routines({ baku }: { baku: Baku }) {
           ),
         )}
       </ul>
-      {!here && Boolean(routines?.length) && <p className="mt-4 text-xs text-ink-mute">{t.baku.routine.clock}</p>}
+      {!here && routines?.some((r) => r.trigger.kind === "daily") && <p className="mt-4 text-xs text-ink-mute">{t.baku.routine.clock}</p>}
     </div>
   );
 }
@@ -152,15 +153,19 @@ function triggerOf(f: ReturnType<typeof fieldsOf>): RoutineTrigger | null {
 function Editor({ bakuId, routine, onClose }: { bakuId: string; routine?: BakuRoutine; onClose: () => void }) {
   const t = useT();
   const locale = useLocale();
-  const [title, setTitle] = useState(routine?.title ?? "");
-  const [prompt, setPrompt] = useState(routine?.prompt ?? "");
-  const [when, setWhen] = useState(() => fieldsOf(routine?.trigger));
+  const [form, setForm, forget] = useDraft(`${bakuId}:routine:${routine?.id ?? "new"}`, () => ({ title: routine?.title ?? "", prompt: routine?.prompt ?? "", ...fieldsOf(routine?.trigger) }));
+  const { title, prompt, ...when } = form;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const trigger = triggerOf(when);
   const ready = Boolean(prompt.trim() && trigger) && !busy;
-  const change = (patch: Partial<typeof when>) => setWhen((w) => ({ ...w, ...patch }));
-  const { frequency, kinds, time } = t.baku.routine;
+  const change = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
+  const { frequency, kinds, time, past, notAPage } = t.baku.routine;
+  const problem = trigger ? null : when.kind === "once" && when.date && when.time ? past : when.kind === "watch" && when.url.trim() ? notAPage : null;
+  const close = () => {
+    forget();
+    onClose();
+  };
 
   const save = async () => {
     if (!ready || !trigger) return;
@@ -176,7 +181,7 @@ function Editor({ bakuId, routine, onClose }: { bakuId: string; routine?: BakuRo
         trigger,
         enabled: routine?.enabled ?? true,
       });
-      onClose();
+      close();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -194,7 +199,7 @@ function Editor({ bakuId, routine, onClose }: { bakuId: string; routine?: BakuRo
       <Field label={t.baku.routine.prompt}>
         <textarea
           value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+          onChange={(e) => change({ prompt: e.target.value })}
           onKeyDown={leaveField}
           autoFocus
           rows={3}
@@ -204,7 +209,7 @@ function Editor({ bakuId, routine, onClose }: { bakuId: string; routine?: BakuRo
         />
       </Field>
       <Field label={t.baku.routine.title}>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={leaveField} maxLength={80} placeholder={shorten(prompt)} className={FIELD} />
+        <input value={title} onChange={(e) => change({ title: e.target.value })} onKeyDown={leaveField} maxLength={80} placeholder={shorten(prompt)} className={FIELD} />
       </Field>
       <FieldGroup label={t.baku.routine.when}>
         <div className="flex flex-col gap-3">
@@ -244,6 +249,7 @@ function Editor({ bakuId, routine, onClose }: { bakuId: string; routine?: BakuRo
               )}
             </div>
           )}
+          {problem && <p className="text-xs text-ember">{problem}</p>}
         </div>
       </FieldGroup>
       {error && (
@@ -252,7 +258,7 @@ function Editor({ bakuId, routine, onClose }: { bakuId: string; routine?: BakuRo
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="yume-press rounded-chip px-3 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
+        <button type="button" onClick={close} className="yume-press rounded-chip px-3 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
           {t.common.cancel}
         </button>
         <button type="submit" disabled={!ready} className="yume-press rounded-chip bg-sky px-4 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60">

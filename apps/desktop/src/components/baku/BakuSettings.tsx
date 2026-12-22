@@ -22,8 +22,15 @@ export function BakuSettings({ baku }: { baku: Baku }) {
   const unsaved = useRef<Partial<BakuTraits>>({});
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // Changed from elsewhere: what is being typed here stays.
-  useEffect(() => setTraits({ ...traitsOf(baku), ...unsaved.current }), [baku]);
+  // Changed from elsewhere: what is being typed here stays, the space before the next word too.
+  useEffect(
+    () =>
+      setTraits((x) => {
+        const next = { ...traitsOf(baku), ...unsaved.current };
+        return x.name.trim() === next.name ? { ...next, name: x.name } : next;
+      }),
+    [baku],
+  );
 
   const save = () => {
     clearTimeout(timer.current);

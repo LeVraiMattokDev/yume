@@ -34,10 +34,10 @@ const MARKS: Record<BakuMark, ReactNode> = {
 };
 
 /** A mark on its own, on a dot of the coat. */
-export function MarkDot({ look, size = 24 }: { look: BakuLook; size?: number }) {
+export function MarkDot({ look }: { look: BakuLook }) {
   const c = COATS[look.coat];
   return (
-    <svg viewBox="-10 -10 20 20" width={size} height={size} aria-hidden="true">
+    <svg viewBox="-10 -10 20 20" width={24} height={24} aria-hidden="true">
       <circle r="10" fill={c.base} />
       <g fill={c.mark} stroke={c.mark} strokeWidth="0">
         {MARKS[look.mark]}
