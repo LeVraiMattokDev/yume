@@ -81,9 +81,9 @@ export async function startSite(): Promise<{ server: Server; url: (path: string)
     }
     if (path === "/slow") return; // never answers
     const html = extra.get(path) ?? PAGES[path]?.((server.address() as AddressInfo).port);
-    res.writeHead(html ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(html ?? page("Not found", "Not found"));
+    res.writeHead(html ? 200 : 404, { "content-type": `text/${path.endsWith(".js") ? "javascript" : "html"}; charset=utf-8` }).end(html ?? page("Not found", "Not found"));
   });
   await new Promise<void>((r) => server.listen(0, r));
   const { port } = server.address() as AddressInfo;
-  return { server, url: (path) => `http://127.0.0.1:${port}${path}`, set: (path, body) => extra.set(path, page("Set", body)) };
+  return { server, url: (path) => `http://127.0.0.1:${port}${path}`, set: (path, body) => extra.set(path, path.endsWith(".js") ? body : page("Set", body)) };
 }

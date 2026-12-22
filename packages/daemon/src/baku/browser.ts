@@ -638,6 +638,10 @@ export class BakuBrowser {
         this.notices.push(params.state === "completed" ? `Downloaded downloads/${file}` : `The download of ${name} stopped`);
         return;
       }
+      // Also from a worker, which belongs to no tab.
+      case "Fetch.requestPaused":
+        if (sessionId) void this.screen(params, sessionId);
+        return;
     }
 
     const tab = sessionId && [...this.tabs.values()].find((t) => t.sessionId === sessionId || t.children.has(sessionId));
@@ -688,9 +692,6 @@ export class BakuBrowser {
         if (sessionId === this.casting) this.opts.hooks.frame((this.latest = params.data));
         // The next frame only comes once this one is acknowledged: this sets the pace.
         setTimeout(() => void this.chrome.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => {}), FRAME_MS);
-        return;
-      case "Fetch.requestPaused":
-        void this.screen(params, sessionId);
     }
   }
 

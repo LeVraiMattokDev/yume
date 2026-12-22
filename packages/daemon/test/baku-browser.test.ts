@@ -229,6 +229,16 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
       await expect.poll(() => guarded.hasText("Refused"), { timeout: 8000 }).toBe(true);
       await expect(guarded.goto(elsewhere)).rejects.toThrow("This address is not allowed");
       expect(asked).toEqual([]);
+
+      // Workers that live on their own are held to the same rule, and get what is allowed.
+      set("/shared.js", `onconnect = async (e) => {
+        const get = (address) => fetch(address, { mode: "no-cors" }).then(() => "got it", () => "refused");
+        e.ports[0].postMessage([await get("/"), await get("${elsewhere}/shared")].join(", "));
+      }`);
+      set("/with-worker", `<p id="p">Waiting</p><script>new SharedWorker("/shared.js").port.onmessage = (e) => (document.getElementById("p").textContent = "Worker: " + e.data)</script>`);
+      await guarded.goto(url("/with-worker"));
+      await expect.poll(() => guarded.hasText("Worker: got it, refused"), { timeout: 8000 }).toBe(true);
+      expect(asked).toEqual([]);
     } finally {
       await guarded.close();
     }
