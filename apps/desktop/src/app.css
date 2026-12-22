@@ -3,6 +3,7 @@
 @import "@fontsource-variable/onest";
 @import "@fontsource-variable/fraunces/full.css";
 @import "@fontsource-variable/geist-mono";
+@import "./baku.css";
 
 @source "../../../packages/ui/src";
 
@@ -520,68 +521,7 @@ body {
   }
 }
 
-/* The face of a Baku: it blinks, reads while it works, perks its ears up when it needs the user */
-.baku-blink {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: baku-blink 5.6s ease-in-out infinite;
-}
-@keyframes baku-blink {
-  0%,
-  94%,
-  100% {
-    transform: none;
-  }
-  97% {
-    transform: scaleY(0.08);
-  }
-}
-.baku-reading {
-  animation: baku-reading 2.4s ease-in-out infinite;
-}
-@keyframes baku-reading {
-  0%,
-  100% {
-    transform: translate(-1.6px, 0.8px);
-  }
-  45%,
-  55% {
-    transform: translate(1.6px, 0.8px);
-  }
-}
-.baku-trunk {
-  transform-box: fill-box;
-  transform-origin: 50% 0;
-  animation: baku-trunk 6.4s ease-in-out infinite;
-}
-@keyframes baku-trunk {
-  0%,
-  78%,
-  100% {
-    transform: none;
-  }
-  84% {
-    transform: rotate(5deg);
-  }
-  92% {
-    transform: rotate(-4deg);
-  }
-}
-.baku-perk {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: baku-perk 1.8s ease-in-out infinite;
-}
-@keyframes baku-perk {
-  0%,
-  60%,
-  100% {
-    transform: none;
-  }
-  20% {
-    transform: translateY(-1.5px) scaleY(1.05);
-  }
-}
+/* The click of a Baku on the page it drives */
 .baku-ripple {
   animation: baku-ripple 520ms var(--ease-out) both;
 }
@@ -609,11 +549,7 @@ body {
   .yume-caret-last > :last-child:not(ul, ol, pre)::after,
   .yume-caret-last > :is(ul, ol):last-child > li:last-child::after,
   .yume-float,
-  .yume-float-shadow,
-  .baku-blink,
-  .baku-reading,
-  .baku-trunk,
-  .baku-perk {
+  .yume-float-shadow {
     animation: none !important;
   }
   .yume-meter,

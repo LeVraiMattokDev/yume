@@ -165,9 +165,9 @@ function Panel({ closing }: { closing: boolean }) {
     ];
     const bakuItems: Item[] = bakus
       ? [
-          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", hint: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={18} className="-mx-px" />, run: openDen },
+          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", hint: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={22} className="-mx-[3px]" />, run: openDen },
           { id: "a:baku", label: t.baku.create, keywords: "bots browser", icon: <IconPlus width={16} height={16} />, run: () => makeBaku() },
-          ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={18} className="-mx-px" />, run: () => openBaku(b) })),
+          ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={22} className="-mx-[3px]" />, run: () => openBaku(b) })),
         ]
       : [];
     // Contenders share the title of their comparison: one entry leads to all of them, at the place of the latest.

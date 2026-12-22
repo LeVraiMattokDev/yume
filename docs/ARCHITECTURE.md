@@ -175,7 +175,11 @@ A Baku is a row (name, look, job, trust), a folder in `~/.yume/bakus/<id>` (brow
 - **Brief** (`brief.ts`): the job, the memory and the routines go in front of a message when a session starts, and again whenever they change.
 - **On a server**: a remote daemon only lets a Baku reach public addresses. Every request of a page, a frame or a worker is checked, redirects included, so it cannot be sent to look at the machine it runs on. Two ways around remain: WebSockets, which the browser does not submit to the check, and a name whose address changes between the check and the connection.
 
-In the app, `state/bakus.ts` holds what the threads do not say (looks, browser states, what each one last said), and `components/baku` draws the den, the room and the faces.
+In the app, `state/bakus.ts` holds what the threads do not say (looks, browser states, what each one last said), and `components/baku` draws the den, the room and the Bakus themselves.
+
+- **Two sizes**: `BakuFace` is the head alone, for rows, headers and the pill. `BakuFigure` is the whole animal where there is room for it: painted layers (tail, body, ears, head, trunk, paw) that each turn around their own joint, with the eyes and the mark drawn over them in SVG. All positions are shares of the stage, so it scales with its box.
+- **Moods** (`moodOf` in `lib/baku.ts`, the animations in `baku.css`): awake it breathes, blinks and tilts its head; busy it reads while small dreams fly into its trunk; asking it raises a paw; watching (the user has the mouse) it sits back; asleep it curls up on its cloud. A finished job or a pat makes it hop. Only transforms and opacity move, so the compositor does the work, and `prefers-reduced-motion` leaves a still picture.
+- **Pictures**: the paintings are in `assets/baku`, in indigo. `node scripts/baku-art.mjs` (needs Chrome or Chromium, `CHROMIUM_PATH`) dyes them in each coat of `coats.json` and writes the pictures of `apps/desktop/public/bakus` with their layout (`puppet.json`). Run it again after a change to a painting, a coat or the order of the coats, and commit what it writes.
 
 ## Finding agent CLIs (`src/providers/resolve.ts`, `process.ts`)
 

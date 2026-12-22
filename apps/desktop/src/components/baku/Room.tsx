@@ -15,6 +15,7 @@ import { Segmented } from "../Segmented.tsx";
 import { SplitHandle, useSplit } from "../Splitter.tsx";
 import { Tooltip } from "../Tooltip.tsx";
 import { BakuFace } from "./BakuFace.tsx";
+import { BakuFigure } from "./BakuFigure.tsx";
 import { BakuSettings } from "./BakuSettings.tsx";
 import { Memory } from "./Memory.tsx";
 import { useBakuMenu } from "./menu.tsx";
@@ -163,7 +164,7 @@ function Header({ baku, thread, children }: { baku: Baku; thread: Thread; childr
   const menu = useBakuMenu();
   return (
     <header className="flex h-15 shrink-0 items-center gap-3 border-b border-cloud-line pr-3 pl-4">
-      <BakuFace look={baku.look} mood={mood} size={38} />
+      <BakuFace look={baku.look} mood={mood} size={42} />
       <div className="min-w-0 flex-1">
         <h1 title={baku.name} className="truncate font-display text-lg leading-tight font-medium">{baku.name}</h1>
         <StatusText mood={mood} className="text-xs text-ink-mute">
@@ -243,22 +244,30 @@ function DockFace({ baku, here }: { baku: Baku; here: boolean }) {
         aria-label={label}
         className={cx("yume-press relative grid size-11 place-items-center rounded-control", here ? "bg-sky/16" : "hover:bg-cloud-line/70")}
       >
-        <BakuFace look={baku.look} mood={mood} size={34} />
+        <BakuFace look={baku.look} mood={mood} size={38} />
         {dot && <span aria-hidden className={cx("absolute right-0.5 bottom-0.5 size-3 rounded-full ring-2 ring-cloud-warm", dot)} />}
       </button>
     </Tooltip>
   );
 }
 
+/** How long it waves when it introduces itself: twice. */
+const WAVE_MS = 5600;
+
 /** Before the first message: who it is, and a few things to ask. */
 function Hello({ baku }: { baku: Baku }) {
   const t = useT();
+  const [waving, setWaving] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaving(false), WAVE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const { begin, compare, routine, check } = t.baku.room.ideas;
   const ideas = baku.job.trim() ? [begin, routine, check] : [compare, routine, check];
   const draft = useApp((s) => s.drafts[baku.threadId]?.text.trim());
   return (
     <div className="flex flex-col items-center pt-4 text-center">
-      <BakuFace look={baku.look} size={104} />
+      <BakuFigure look={baku.look} mood={waving ? "asking" : "awake"} size={168} curious className="baku-arrive" />
       <h2 className="mt-4 font-display text-xl font-medium">{t.baku.room.hello(baku.name)}</h2>
       <p className="mt-1.5 max-w-[44ch] text-sm text-ink-soft">{baku.job.trim() || t.baku.room.helloText}</p>
       <ul className="mt-6 w-full max-w-[420px] space-y-2">

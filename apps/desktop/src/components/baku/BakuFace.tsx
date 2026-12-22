@@ -1,21 +1,15 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cx } from "@yume/ui";
-import type { BakuCoat, BakuLook, BakuMark } from "@yume/protocol";
+import { BAKU_COATS, type BakuCoat, type BakuLook, type BakuMark } from "@yume/protocol";
 import type { BakuMood } from "../../lib/baku.ts";
+import coats from "./coats.json";
 
-/** Gouache tones of each coat, the same under every sky. */
-export const COATS: Record<BakuCoat, { base: string; shade: string; light: string; mark: string }> = {
-  indigo: { base: "#4353a8", shade: "#303d85", light: "#a5b3ee", mark: "#f5c25a" },
-  rose: { base: "#c65f84", shade: "#a04668", light: "#f6c0d0", mark: "#fff0d2" },
-  amber: { base: "#d48f33", shade: "#ac6d1c", light: "#f9d99c", mark: "#fff8e6" },
-  moss: { base: "#55834f", shade: "#3e663a", light: "#b5d8a8", mark: "#f4df8b" },
-  sky: { base: "#4590cc", shade: "#2f6fa3", light: "#b4dcf7", mark: "#ffffff" },
-  plum: { base: "#7a4da1", shade: "#5b377d", light: "#cfadea", mark: "#f7cde5" },
-  coral: { base: "#de6d53", shade: "#b75139", light: "#fbc6b3", mark: "#ffeab8" },
-  ink: { base: "#343b52", shade: "#222839", light: "#dbe2ef", mark: "#dbe2ef" },
-};
+/** Gouache tones of each coat, the same under every sky. The paintings take theirs from the same file. */
+export const COATS: Record<BakuCoat, { base: string; shade: string; mark: string }> = coats;
 
-const INK = "#151a2c";
+const INK = "#141a30";
+/** On the darkest coat, where ink would not show. */
+const PALE_INK = "#c3cde0";
 
 /** Painted on the forehead, centered on 0,0. */
 const MARKS: Record<BakuMark, ReactNode> = {
@@ -33,76 +27,68 @@ const MARKS: Record<BakuMark, ReactNode> = {
   none: null,
 };
 
+/** A mark in an SVG, `size` times the drawing above. */
+export function Mark({ mark, color, x = 0, y = 0, size = 1, turn = 0 }: { mark: BakuMark; color: string; x?: number; y?: number; size?: number; turn?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${turn}) scale(${size})`} fill={color} stroke={color} strokeWidth="0">
+      {MARKS[mark]}
+    </g>
+  );
+}
+
 /** A mark on its own, on a dot of the coat. */
 export function MarkDot({ look }: { look: BakuLook }) {
   const c = COATS[look.coat];
   return (
     <svg viewBox="-10 -10 20 20" width={24} height={24} aria-hidden="true">
       <circle r="10" fill={c.base} />
-      <g fill={c.mark} stroke={c.mark} strokeWidth="0">
-        {MARKS[look.mark]}
-      </g>
+      <Mark mark={look.mark} color={c.mark} />
     </svg>
   );
 }
 
-/** `line`: closed eyes, light on the darkest coat. */
-function Eyes({ mood, line }: { mood: BakuMood; line: string }) {
-  if (mood === "asleep")
+/** Both eyes, in pixels of the paintings, around `x`,`y`. `scale`: larger on a small face, where they carry the look. */
+export function Eyes({ coat, mood, x, y, scale = 1 }: { coat: BakuCoat; mood: BakuMood | "happy"; x: number; y: number; scale?: number }) {
+  const line = coat === "ink" ? PALE_INK : INK;
+  if (mood === "asleep" || mood === "watching" || mood === "happy") {
+    // Closed: a curve down in its sleep, up when it is glad.
+    const bend = mood === "asleep" ? 56 : -76;
     return (
-      <g fill="none" stroke={line} strokeWidth="2" strokeLinecap="round">
-        <path d="M16.4 33.6c1.6 2.2 5 2.2 6.6 0" />
-        <path d="M41 33.6c1.6 2.2 5 2.2 6.6 0" />
+      <g fill="none" stroke={line} strokeWidth={21 * scale} strokeLinecap="round">
+        {[-198, 198].map((side) => (
+          <path key={side} d={`M${x + side - 48 * scale} ${y - bend / 4}q${48 * scale} ${bend * scale} ${96 * scale} 0`} />
+        ))}
       </g>
     );
-  if (mood === "watching")
-    return (
-      <g fill="none" stroke={line} strokeWidth="2.1" strokeLinecap="round">
-        <path d="M16.4 34.6c1.6-2.6 5-2.6 6.6 0" />
-        <path d="M41 34.6c1.6-2.6 5-2.6 6.6 0" />
-      </g>
-    );
-  return (
-    <g className={mood === "busy" ? "baku-reading" : "baku-blink"}>
-      {[19.7, 44.3].map((x) => (
-        <g key={x}>
-          <ellipse cx={x} cy="33.6" rx={mood === "asking" ? 3.5 : 3.1} ry={mood === "asking" ? 3.9 : 3.4} fill={INK} stroke={line} strokeWidth={line === INK ? 0 : 0.9} />
-          <circle cx={x + 1.1} cy="32.3" r="1.1" fill="#fff" />
-        </g>
-      ))}
+  }
+  const wide = mood === "asking" ? 1.12 : 1;
+  return [-198, 198].map((side) => (
+    <g key={side} transform={`translate(${x + side} ${y}) scale(${scale * wide})`}>
+      <ellipse rx="33" ry="62" fill={INK} stroke={line} strokeWidth={coat === "ink" ? 7 : 0} />
+      <circle cx="11" cy="-30" r="11" fill="#fff" />
     </g>
-  );
+  ));
 }
 
-/** A Baku from the front: round ears, a soft trunk, its coat and the mark on its forehead. */
+/** The head of a Baku, for a row, a header or a button. `BakuFigure` shows it whole, where there is room. */
 export function BakuFace({ look, mood = "awake", size = 40, className }: { look: BakuLook; mood?: BakuMood; size?: number; className?: string }) {
-  const c = COATS[look.coat];
+  const place = BAKU_COATS.indexOf(look.coat) / (BAKU_COATS.length - 1);
+  const style: CSSProperties = {
+    width: size,
+    height: size,
+    backgroundImage: "url(/bakus/portraits.webp)",
+    backgroundSize: `${BAKU_COATS.length * 100}% 100%`,
+    backgroundPosition: `${place * 100}% 0`,
+  };
   return (
-    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true" className={cx("block shrink-0 overflow-visible", className)}>
-      <g className={mood === "asking" ? "baku-perk" : undefined}>
-        <g transform="rotate(-24 15 17)">
-          <ellipse cx="15" cy="17" rx="7.6" ry="9.4" fill={c.shade} />
-          <ellipse cx="15" cy="14.6" rx="4.4" ry="5.2" fill={c.light} />
-        </g>
-        <g transform="rotate(24 49 17)">
-          <ellipse cx="49" cy="17" rx="7.6" ry="9.4" fill={c.shade} />
-          <ellipse cx="49" cy="14.6" rx="4.4" ry="5.2" fill={c.light} />
-        </g>
-      </g>
-      <path d="M32 10.5c13.6 0 23 8.6 23 21.7 0 13.4-9.8 22.6-23 22.6S9 45.6 9 32.2C9 19.1 18.4 10.5 32 10.5z" fill={c.base} />
-      <path d="M9.2 29.5C8.3 44.4 18.2 54.8 32 54.8c9 0 16.3-4.2 20.2-11-5 4.6-11.6 6.2-19 5.4C20.8 47.9 12.3 41.3 9.2 29.5z" fill={c.shade} opacity=".55" />
-      <ellipse cx="14.8" cy="41" rx="3.4" ry="2.2" fill={c.light} opacity=".5" />
-      <ellipse cx="49.2" cy="41" rx="3.4" ry="2.2" fill={c.light} opacity=".5" />
-      <g className={mood === "asleep" ? undefined : "baku-trunk"}>
-        <path d="M32 31.5c4.7 0 7.3 2.5 7.5 6.6.2 4 .4 6.3 1.6 9.3 2.3 5.8-1.9 11.3-8.3 11.3-6.7 0-9.9-5.1-9.2-10.9.5-3.9.7-6.2.9-9.7.2-4.1 2.8-6.6 7.5-6.6z" fill={c.light} />
-        <path d="M27.3 41.6c2.8 1.2 6.6 1.2 9.4 0M27 45.7c3 1.3 7.3 1.3 10.3 0" fill="none" stroke={c.shade} strokeWidth="1.1" strokeLinecap="round" opacity=".45" />
-        <ellipse cx="29.5" cy="52.8" rx="1.5" ry="1.9" fill={c.shade} />
-        <ellipse cx="35.9" cy="52.8" rx="1.5" ry="1.9" fill={c.shade} />
-      </g>
-      <Eyes mood={mood} line={look.coat === "ink" ? c.light : INK} />
-      <g transform="translate(32 21.5)" fill={c.mark} stroke={c.mark} strokeWidth="0">
-        {MARKS[look.mark]}
-      </g>
-    </svg>
+    <span aria-hidden="true" style={style} className={cx("relative block shrink-0", mood === "asking" && "baku-call", className)}>
+      {/* The same frame as the portraits, in pixels of the paintings. */}
+      <svg viewBox="92 -86 1120 1120" className="absolute inset-0 size-full">
+        <Mark mark={look.mark} color={COATS[look.coat].mark} x={652} y={440} size={18} />
+      </svg>
+      <svg viewBox="92 -86 1120 1120" className={cx("absolute inset-0 size-full origin-[50%_65%]", mood === "busy" ? "baku-read" : mood === "awake" && "baku-blink")}>
+        <Eyes coat={look.coat} mood={mood} x={656} y={644} scale={1.35} />
+      </svg>
+    </span>
   );
 }

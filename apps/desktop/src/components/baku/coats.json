@@ -1,0 +1,10 @@
+{
+  "indigo": { "base": "#4f60b4", "shade": "#303d85", "mark": "#f7cf73" },
+  "rose": { "base": "#cb6489", "shade": "#a04668", "mark": "#fff0d2" },
+  "amber": { "base": "#d89a43", "shade": "#a76a1d", "mark": "#fff8e6" },
+  "moss": { "base": "#5e9059", "shade": "#3e663a", "mark": "#f7e59a" },
+  "sky": { "base": "#4a97d2", "shade": "#2f6fa3", "mark": "#ffffff" },
+  "plum": { "base": "#8457ac", "shade": "#5b377d", "mark": "#f7cde5" },
+  "coral": { "base": "#e0735a", "shade": "#b75139", "mark": "#ffeab8" },
+  "ink": { "base": "#48516b", "shade": "#262d3f", "mark": "#dbe2ef" }
+}

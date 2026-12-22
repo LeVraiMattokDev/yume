@@ -196,7 +196,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
     >
       <div className="flex items-center gap-2">
         {baku ? (
-          <BakuFace look={baku.look} mood="asking" size={24} />
+          <BakuFace look={baku.look} mood="asking" size={30} />
         ) : (
           <span className="grid size-6 shrink-0 place-items-center rounded-chip bg-glow/30">
             <IconShield width={14} height={14} />
