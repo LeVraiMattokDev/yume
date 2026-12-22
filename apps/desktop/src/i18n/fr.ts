@@ -1110,6 +1110,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.6.0": {
+        added: ["Les agents dessinent des interfaces dans le chat : curseurs, graphiques, boutons qui répondent pour vous", "Les artéfacts : pages, dessins et documents à côté de la conversation, avec toutes leurs versions", "Le bouton Design et /design demandent un design, et l'agent regarde le résultat avant de le montrer", "La barre latérale montre vos fils sans dossiers de projet, avec les archivés en bas", "Une conversation plus calme, et l'écran Utilisation en grand, par jour, agent et modèle"],
+        fixed: ["Supprimer un fil efface aussi ses pièces jointes, son worktree et sa branche", "Archiver un fil garde sur sa branche le travail non commité", "Codex peut écrire en mode Demander une fois que vous l'autorisez", "Les modifications montrent les numéros de ligne de leur fichier", "Les liens vers des fichiers dans une réponse les ouvrent"],
+      },
       "0.5.0": {
         added: ["Comparer : jusqu'à quatre agents sur la même tâche, côte à côte, et vous gardez le meilleur résultat", "Les Bakus : des bots avec leur propre navigateur, à activer dans les Réglages, sous Fonctionnalités bêta", "Répondez aux demandes de tous les fils, où que vous soyez", "La recherche regarde aussi dans les messages", "Des prompts enregistrés, à un / de la zone de saisie"],
         fixed: ["Édition auto demande avant de lancer une commande", "Les grosses pièces jointes et les commits de centaines de fichiers passent", "Les projets placés dans un dépôt plus grand montrent leurs changements", "Une réponse coupée par un redémarrage ne reste plus en cours", "Le terminal revient après une connexion perdue"],

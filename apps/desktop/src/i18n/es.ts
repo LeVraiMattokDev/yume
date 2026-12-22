@@ -1110,6 +1110,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.6.0": {
+        added: ["Los agentes dibujan interfaces en el chat: controles, gráficos, botones que responden por ti", "Artefactos: páginas, dibujos y documentos junto a la conversación, con todas sus versiones", "El botón Diseño y /design piden un diseño, y el agente mira el resultado antes de mostrarlo", "La barra lateral muestra tus hilos sin carpetas de proyecto, con los archivados abajo", "Una conversación más tranquila, y Uso a pantalla completa, por día, agente y modelo"],
+        fixed: ["Eliminar un hilo borra también sus adjuntos, su worktree y su rama", "Archivar un hilo conserva en su rama el trabajo sin commit", "Codex puede escribir en modo Preguntar cuando lo permites", "Las ediciones muestran los números de línea de su archivo", "Los enlaces a archivos de una respuesta los abren"],
+      },
       "0.5.0": {
         added: ["Comparar: hasta cuatro agentes en la misma tarea, lado a lado, y te quedas con el mejor resultado", "Los Bakus: bots con su propio navegador, se activan en Ajustes, en Funciones beta", "Responde a las peticiones de cualquier hilo desde donde estés", "La búsqueda mira también dentro de los mensajes", "Prompts guardados, a un / del campo de texto"],
         fixed: ["Edición auto pregunta antes de ejecutar un comando", "Los adjuntos grandes y los commits de cientos de archivos funcionan", "Los proyectos dentro de un repositorio mayor muestran sus cambios", "Una respuesta cortada por un reinicio ya no se queda en curso", "El terminal vuelve tras perder la conexión"],

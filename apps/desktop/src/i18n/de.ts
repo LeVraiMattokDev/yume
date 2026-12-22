@@ -1108,6 +1108,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.6.0": {
+        added: ["Agenten zeichnen Oberflächen im Chat: Regler, Diagramme, Tasten, die für dich antworten", "Artefakte: Seiten, Zeichnungen und Dokumente neben dem Gespräch, mit allen Versionen", "Die Taste Design und /design fragen ein Design an, und der Agent sieht sich das Ergebnis an, bevor er es zeigt", "Die Seitenleiste zeigt deine Threads ohne Projektordner, mit dem Archiv ganz unten", "Ein ruhigeres Gespräch, und die Nutzung auf dem ganzen Bildschirm, nach Tag, Agent und Modell"],
+        fixed: ["Beim Löschen eines Threads verschwinden auch seine Anhänge, sein Worktree und sein Branch", "Beim Archivieren eines Threads bleibt nicht committete Arbeit auf seinem Branch erhalten", "Codex kann im Modus Fragen schreiben, sobald du es erlaubst", "Änderungen zeigen die Zeilennummern ihrer Datei", "Links zu Dateien in einer Antwort öffnen sie"],
+      },
       "0.5.0": {
         added: ["Vergleichen: bis zu vier Agenten an derselben Aufgabe, nebeneinander, und du behältst das beste Ergebnis", "Bakus: Bots mit eigenem Browser, in den Einstellungen unter Beta-Funktionen", "Anfragen aller Threads lassen sich von überall beantworten", "Die Suche schaut auch in die Nachrichten", "Gespeicherte Prompts, im Eingabefeld mit / zur Hand"],
         fixed: ["Auto-Edit fragt, bevor ein Befehl läuft", "Große Anhänge und Commits mit Hunderten von Dateien kommen durch", "Projekte in einem größeren Repository zeigen ihre Änderungen", "Eine durch einen Neustart abgebrochene Antwort bleibt nicht mehr in Arbeit", "Das Terminal kommt nach einer verlorenen Verbindung zurück"],

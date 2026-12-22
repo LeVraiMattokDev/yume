@@ -1062,6 +1062,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.6.0": {
+        added: ["Agents draw interfaces in the chat: sliders, charts, buttons that answer for you", "Artifacts: pages, drawings and documents next to the conversation, with every version kept", "The Design button and /design ask for a design, and the agent looks at the result before it shows it", "The sidebar lists your threads without project folders, with the archive at the bottom", "A calmer conversation, and Usage on a full screen, per day, agent and model"],
+        fixed: ["Deleting a thread also erases its attachments, its worktree and its branch", "Archiving a thread keeps its uncommitted work on its branch", "Codex can write in Ask mode once you allow it", "Edits show the line numbers of their file", "Links to files in a reply open them"],
+      },
       "0.5.0": {
         added: ["Compare: up to four agents on the same task, side by side, and you keep the best result", "Bakus: bots with their own browser, to turn on in Settings, under Beta features", "Answer the requests of any thread from wherever you are", "Search looks inside messages too", "Saved prompts, one / away in the composer"],
         fixed: ["Auto-edit asks before it runs a command", "Large attachments and commits of hundreds of files go through", "Projects inside a larger repository show their changes", "A reply cut by a restart no longer stays in progress", "The terminal comes back after a lost connection"],

@@ -22,7 +22,7 @@ import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 
 async function main() {
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
