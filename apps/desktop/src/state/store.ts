@@ -501,7 +501,12 @@ function onEvent(e: DaemonEvent) {
   for (const fn of eventListeners) fn(e);
   // A turn ended or an approval waits while Yume is in the background: a desktop notification.
   const attention = attentionFor(e, state.threads);
-  if (attention) notifyAttention(attention, getT().notify[attention.kind], (id) => void selectThread(id));
+  if (attention) {
+    notifyAttention(attention, getT().notify[attention.kind], (id) => {
+      set({ screen: null, screenSection: null, mcpOpen: false });
+      void selectThread(id);
+    });
+  }
   switch (e.type) {
     case "project.updated":
       set((s) => ({ projects: upsert(s.projects, e.project).sort((a, b) => b.updatedAt - a.updatedAt) }));
