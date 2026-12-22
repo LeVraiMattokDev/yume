@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -45,8 +46,10 @@ describe("Trash", () => {
   it.runIf(process.platform === "win32")("holds all or nothing", async () => {
     const trash = new Trash(root, ".trash");
     const [free, used] = [folder(root, "free"), folder(root, "used")];
-    const busy = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { cwd: used, stdio: "ignore" });
+    const busy = spawn(process.execPath, ["-e", "console.log(1); setTimeout(() => {}, 60000)"], { cwd: used, stdio: ["ignore", "pipe", "ignore"] });
     try {
+      // Until it runs, nothing keeps its folder.
+      await once(busy.stdout, "data");
       await expect(trash.hold("me", [free, used])).rejects.toThrow(/EBUSY|EPERM|EACCES/);
       expect([free, used].map(isWhole)).toEqual([true, true]);
       expect(isEmpty()).toBe(true);
