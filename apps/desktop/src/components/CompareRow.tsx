@@ -74,7 +74,9 @@ export function CompareRow({ comparison, active, waiting }: { comparison: Compar
       >
         <IconCompare width={15} height={15} className="shrink-0 opacity-85" aria-label={t.compare.name} />
         <span className="flex min-w-0 flex-1 flex-col items-start">
-          <span className="w-full truncate">{comparison.title}</span>
+          <span className="w-full truncate" title={comparison.title}>
+            {comparison.title}
+          </span>
           {waiting && <span className="mt-0.5 rounded-full bg-glow px-1.5 py-px text-2xs font-medium text-night-deep">{t.sidebar.needsApproval}</span>}
         </span>
       </button>

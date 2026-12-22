@@ -308,15 +308,17 @@ function ArchiveOthers({ comparison, others, onClose }: { comparison: Comparison
         {t.compare.archiveOthers(others.length)} <span className="text-ink-mute">{t.compare.archiveNote}</span>
         {error && <span role="alert" className="block text-xs text-ember">{error}</span>}
       </p>
-      <button type="button" onClick={onClose} disabled={busy} className="h-8 rounded-chip px-3 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
-        {t.compare.later}
-      </button>
-      <button type="button" onClick={() => void archive(true)()} disabled={busy} className="h-8 rounded-chip px-3 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60">
-        {t.compare.archiveWorktrees}
-      </button>
-      <button type="button" onClick={() => void archive(false)()} disabled={busy} className="yume-press h-8 rounded-chip bg-sky px-3 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60">
-        {t.sidebar.archive}
-      </button>
+      <div className="ml-auto flex flex-wrap justify-end gap-1">
+        <button type="button" onClick={onClose} disabled={busy} className="h-8 rounded-chip px-3 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
+          {t.compare.later}
+        </button>
+        <button type="button" onClick={() => void archive(true)()} disabled={busy} className="h-8 rounded-chip px-3 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60">
+          {t.compare.archiveWorktrees}
+        </button>
+        <button type="button" onClick={() => void archive(false)()} disabled={busy} className="yume-press h-8 rounded-chip bg-sky px-3 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60">
+          {t.sidebar.archive}
+        </button>
+      </div>
     </div>
   );
 }
