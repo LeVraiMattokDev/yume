@@ -680,7 +680,7 @@ export class TurnRunner {
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     if (this.running.has(threadId)) throw new RpcError("conflict", "A turn is already running on this thread");
-    if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
+    if (thread.archivedAt || this.stopping.has(threadId)) throw new RpcError("conflict", "This thread is settled");
     const adapter = this.providers.get(thread.providerId);
     if (!adapter?.descriptor.capabilities.compact) throw new RpcError("bad_request", `${adapter?.descriptor.label ?? thread.providerId} cannot compact on request`);
     if (!thread.providerSessionId) return "nothing";
