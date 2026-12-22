@@ -102,8 +102,6 @@ export class Chrome {
       "--disable-features=Translate,MediaRouter,DialMediaRouteProvider",
       // Three processes and some 65 MB less for each Baku.
       "--disable-component-extensions-with-background-pages",
-      // Writing a report holds back the news of a crash, for more than 40 s on Linux.
-      "--disable-breakpad",
       // Pages keep running behind another window: the Baku works while the user does something else.
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
@@ -111,8 +109,10 @@ export class Chrome {
       ...(opts.windowed ? [] : ["--headless=new", "--mute-audio"]),
       "about:blank",
     ];
+    // Linux may first write the whole memory of a page that crashed to disk: slow, and full of what the user had on it.
+    const [command, argv] = process.platform === "linux" ? ["/bin/sh", ["-c", 'ulimit -c 0; exec "$0" "$@"', opts.app.path, ...args]] : [opts.app.path, args];
     // Descriptors 3 and 4 are the DevTools pipe.
-    const child = spawn(opts.app.path, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: !opts.windowed });
+    const child = spawn(command, argv, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: !opts.windowed });
     const chrome = new Chrome(child, child.stdio[3] as Writable, child.stdio[4] as Readable, opts.onEvent);
     try {
       await chrome.send("Browser.getVersion");
