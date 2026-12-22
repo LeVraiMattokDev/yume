@@ -336,14 +336,23 @@ export class TurnRunner {
     const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
     if (!thread || !queue || index < 0) return false;
     this.assertTakesTurns(thread);
-    const [entry] = queue.splice(index, 1);
-    queue.unshift(entry!);
-    this.publishQueue(threadId);
+    const before = [...queue];
+    queue.unshift(...queue.splice(index, 1));
     const turn = this.running.get(threadId);
+    if (!turn && !this.draining.has(threadId)) {
+      try {
+        this.drain(threadId);
+      } catch (err) {
+        queue.splice(0, queue.length, ...before);
+        throw err;
+      }
+      return true;
+    }
+    this.publishQueue(threadId);
     if (turn) {
       turn.steered = true;
       turn.ctrl.abort();
-    } else if (!this.draining.has(threadId)) this.drain(threadId);
+    }
     return true;
   }
 

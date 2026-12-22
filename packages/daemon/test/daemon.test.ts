@@ -917,10 +917,13 @@ describe("a failed turn", () => {
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "full-access" });
     await c.call("threads.send", { threadId: thread.id, text: "First" });
     const { queueId, turnId } = await c.call<{ queueId: string; turnId: string }>("threads.send", { threadId: thread.id, text: "Second", delivery: "queue" });
+    const third = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Third", delivery: "queue" });
     await c.call("threads.subscribe", { threadId: thread.id });
     rmSync(folder, { recursive: true });
     await waitFor(() => c.events.some((e) => e.type === "turn.completed"), 10_000);
-    await expect(c.call("threads.promote", { threadId: thread.id, queueId })).rejects.toThrow(/Working folder not found/);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId: third.queueId })).rejects.toThrow(/Working folder not found/);
+    expect((await c.call<{ id: string }[]>("threads.queue", { threadId: thread.id })).map((m) => m.id)).toEqual([queueId, third.queueId]);
+    await c.call("threads.dequeue", { threadId: thread.id, queueId: third.queueId });
     mkdirSync(folder);
     await c.call("threads.promote", { threadId: thread.id, queueId });
     expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
