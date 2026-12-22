@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood stock, Thursday 14 January</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..700&display=swap">
+<style>
+  /* The real colors of the bags: red cells, and plasma, which is the yellow of straw. Red only marks what runs short. */
+  :root {
+    --plasma: #f4dc86;
+    --plasma-line: #cdb04a;
+    --cells: #9c1226;
+    --cells-deep: #760b1b;
+    --bar: #d5c9c4;
+    --paper: #ffffff;
+    --picked: #f7f2ef;
+    --ink: #241719;
+    --ink-soft: #665659;
+    --rule: #e3dcd9;
+    --edge: clamp(1rem, 2.6vw, 2.5rem);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--paper); color: var(--ink); font: 400 0.9375rem/1.45 "Hanken Grotesk", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .page { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; min-height: 100vh; }
+  .left { padding: 1.25rem var(--edge) 3rem; min-width: 0; }
+  .right { background: var(--plasma); padding: 1.25rem 1.75rem 2rem; }
+  .right > div { position: sticky; top: 1.25rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; color: var(--ink-soft); }
+  .bar b { color: var(--ink); font-weight: 600; }
+
+  /* The answer first, in a sentence. The chart under it is the proof. */
+  h1 { font-size: clamp(2rem, 4vw, 3.5rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.035em; margin: clamp(1.75rem, 4vh, 3rem) 0 0.75rem; max-width: 16em; text-wrap: balance; color: var(--cells); }
+  .say { max-width: 62ch; color: var(--ink-soft); font-size: 1.0625rem; }
+  h2 { font-size: 1.0625rem; font-weight: 650; }
+
+  .days { margin-top: 2rem; border: 0; padding: 0; min-width: 0; }
+  .days legend { font-weight: 650; font-size: 1.0625rem; padding: 0; }
+  /* The rows and the axis share one grid, so a day has the same width everywhere. */
+  .scale, .group { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr) 5.5rem; gap: 0 0.875rem; align-items: center; }
+  .scale { color: var(--ink-soft); font-size: 0.8125rem; margin-top: 0.75rem; }
+  .ticks { position: relative; height: 1.375rem; }
+  .ticks span { position: absolute; left: calc(var(--d) / 14 * 100%); transform: translateX(-50%); white-space: nowrap; }
+  .ticks span:first-child { transform: none; }
+  .group { position: relative; min-height: 2.625rem; cursor: pointer; }
+  .group input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .group b { font-size: 1.1875rem; font-weight: 650; letter-spacing: -0.01em; }
+  .group small { text-align: right; font-size: 0.9375rem; color: var(--ink-soft); }
+  .track { height: 1.625rem; position: relative; }
+  .track::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--d) / 14 * 100%); background: var(--bar); }
+  .track::after { content: ""; position: absolute; left: calc(3 / 14 * 100%); top: -0.5rem; bottom: -0.5rem; width: 1px; background: var(--ink); }
+  .low .track::before { background: var(--cells); }
+  .low b, .low small { color: var(--cells); }
+  .low small { font-weight: 650; }
+  .group:hover .track::before { filter: brightness(0.93); }
+  .group:has(:checked) { background: var(--picked); box-shadow: -0.75rem 0 var(--picked), 0.75rem 0 var(--picked); }
+  .group:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .right h2 { font-size: 3.25rem; line-height: 1; font-weight: 600; letter-spacing: -0.04em; }
+  .right h2 small { display: block; font-size: 1.0625rem; letter-spacing: 0; line-height: 1.4; margin-top: 0.5rem; font-weight: 400; text-wrap: balance; }
+  .right svg { width: 100%; display: block; margin-top: 1.5rem; overflow: visible; }
+  .right svg text { font: 400 0.8125rem "Hanken Grotesk", sans-serif; fill: var(--ink); }
+  .right dl { margin-top: 1rem; }
+  .right dl div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid var(--plasma-line); }
+  .right dd { font-weight: 600; text-align: right; }
+  .call { width: 100%; min-height: 3rem; margin-top: 1rem; border: 0; border-radius: 0.375rem; background: var(--cells); color: #fff; font-weight: 600; }
+  .call:hover { background: var(--cells-deep); }
+  .call:disabled { background: var(--ink); cursor: default; }
+  .undo { margin-top: 0.5rem; border: 0; background: none; padding: 0.625rem 0; text-decoration: underline; text-underline-offset: 0.2em; }
+  .undo[hidden] { display: none; }
+
+  .orders { margin-top: 2.75rem; }
+  .orders header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 2rem; }
+  .orders input { width: 15rem; max-width: 100%; min-height: 2.5rem; padding: 0 0.75rem; border: 1px solid #8d7c7f; border-radius: 0.375rem; background: #fff; }
+  .orders input::placeholder { color: #706063; }
+  table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; }
+  th { text-align: left; font-weight: 400; color: var(--ink-soft); padding: 0.375rem 1rem 0.375rem 0; border-bottom: 1px solid var(--ink); }
+  td { padding: 0.6875rem 1rem 0.6875rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  :is(th, td).n { text-align: right; padding-right: 3rem; }
+  td:first-child { font-weight: 600; }
+  .late { color: var(--cells); font-weight: 650; }
+  .none { padding: 2rem 0; color: var(--ink-soft); }
+
+  @media (max-width: 64rem) {
+    .page { grid-template-columns: minmax(0, 1fr); }
+    .right { padding-inline: var(--edge); }
+  }
+  @media (max-width: 40rem) {
+    .scale, .group { grid-template-columns: 2.75rem minmax(0, 1fr) 4.25rem; gap: 0 0.5rem; }
+    .ticks span:first-child { display: none; }
+    .group { min-height: 2.75rem; }
+    /* Two lines per order: four columns do not fit a phone, and nobody scrolls a table sideways. */
+    .orders thead { position: absolute; clip-path: inset(50%); }
+    .orders tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+    .orders td, .orders td.n { padding: 0; border: 0; }
+    .orders td:nth-child(3) { grid-row: 2; color: var(--ink-soft); text-align: left; }
+    .orders td:nth-child(3)::after { content: " units"; }
+    .orders td:nth-child(2), .orders td:nth-child(4) { text-align: right; }
+    .orders input { width: 100%; min-height: 2.75rem; font-size: 1rem; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .call { transition: background-color 0.12s; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <main class="left">
+    <p class="bar"><b>Blood stock, Rhône center</b><span>Thursday 14 January, counted at 07:30</span></p>
+    <h1 id="headline"></h1>
+    <p class="say">A negative is close behind, with four days. The next delivery comes on Tuesday, and brings neither.</p>
+
+    <fieldset class="days">
+      <legend>Days of red cells left, at the pace of the last two weeks</legend>
+      <div class="scale" aria-hidden="true"><span></span><div class="ticks"><span style="--d:0">Today</span><span style="--d:3">3, call donors</span><span style="--d:7">7</span><span style="--d:14">14</span></div><span></span></div>
+      <div id="groups"></div>
+    </fieldset>
+
+    <section class="orders">
+      <header>
+        <h2>To send this morning</h2>
+        <input id="find" type="search" placeholder="Hospital or group" aria-label="Filter by hospital or group">
+      </header>
+      <table id="table">
+        <thead><tr><th scope="col">Hospital</th><th scope="col">Group</th><th scope="col" class="n">Units</th><th scope="col">Leaves</th></tr></thead>
+        <tbody id="orders"></tbody>
+      </table>
+      <p class="none" id="none" role="status" hidden></p>
+    </section>
+  </main>
+
+  <aside class="right" aria-live="polite">
+    <div>
+    <h2 id="name"></h2>
+    <svg id="trend" viewBox="0 0 320 132" role="img"></svg>
+    <dl id="facts"></dl>
+    <button class="call" id="call" type="button"></button>
+    <button class="undo" id="undo" type="button" hidden>Undo</button>
+    </div>
+  </aside>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  // Units in stock, used a day, donors nearby, who can receive it, and the last two weeks.
+  const STOCK = [
+    ["O−", 41, 14, 318, "Everybody", [92, 95, 90, 84, 86, 80, 71, 66, 69, 61, 57, 52, 47, 41]],
+    ["A−", 38, 9, 204, "A and AB", [51, 49, 55, 53, 50, 47, 49, 46, 44, 45, 43, 40, 41, 38]],
+    ["B−", 29, 4, 61, "B and AB", [24, 25, 23, 26, 28, 27, 25, 28, 31, 30, 29, 31, 30, 29]],
+    ["O+", 402, 52, 1904, "Every positive group", [380, 371, 366, 390, 402, 398, 377, 369, 391, 410, 418, 409, 397, 402]],
+    ["A+", 431, 47, 1730, "A+ and AB+", [402, 410, 421, 418, 409, 415, 428, 436, 430, 424, 419, 427, 433, 431]],
+    ["AB−", 17, 1.6, 22, "AB", [15, 15, 14, 16, 16, 15, 17, 18, 17, 17, 16, 18, 17, 17]],
+    ["B+", 138, 11.5, 402, "B+ and AB+", [120, 124, 122, 127, 131, 129, 126, 130, 134, 133, 137, 139, 136, 138]],
+    ["AB+", 58, 4.4, 147, "AB+", [49, 52, 51, 50, 53, 55, 54, 53, 56, 57, 55, 56, 59, 58]],
+  ].map(([group, units, use, donors, to, past]) => ({ group, units, use, donors, to, past, days: units / use }));
+  const ORDERS = [
+    ["Croix-Rousse", "O−", 6, "Late since 08:15", true],
+    ["Édouard-Herriot", "A+", 22, "08:40"],
+    ["Mother and child", "O−", 4, "08:40"],
+    ["Villefranche", "O+", 12, "09:10"],
+    ["Bourg-en-Bresse", "A−", 5, "09:10"],
+    ["Vienne", "B+", 8, "09:30"],
+  ];
+  const WEEKDAYS = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
+  const spoken = (group) => group.replace("−", " negative").replace("+", " positive");
+  const called = new Set();
+  let picked = STOCK[0];
+
+  $("headline").textContent = `${spoken(STOCK[0].group)} runs out on ${WEEKDAYS[Math.floor(STOCK[0].days)]}`;
+  $("groups").innerHTML = STOCK.map(
+    (s, i) => `<label class="group ${s.days < 3 ? "low" : ""}" style="--d:${Math.min(14, s.days).toFixed(2)}">
+      <input type="radio" name="group" value="${i}" ${i ? "" : "checked"} aria-label="${spoken(s.group)}, ${s.days.toFixed(0)} days, ${s.units} units">
+      <b>${s.group}</b><span class="track"></span><small>${s.units} units</small></label>`,
+  ).join("");
+
+  function detail() {
+    const { group, units, use, donors, to, past, days } = picked;
+    const mood = days < 3 ? "Under the three days we keep" : days < 7 ? "Under a week" : "A week or more";
+    $("name").innerHTML = `${group}<small>${mood}: ${days.toFixed(1)} days left</small>`;
+
+    // The line starts at zero: a stock is an amount, and half of it must look like half.
+    const top = Math.max(...past) * 1.12;
+    const points = past.map((v, i) => [((i / 13) * 320).toFixed(1), (104 - (v / top) * 96).toFixed(1)]);
+    const [x, y] = points.at(-1);
+    $("trend").setAttribute("aria-label", `Stock over two weeks, from ${past[0]} to ${units} units`);
+    $("trend").innerHTML = `<path d="M0 104L${points.map((p) => p.join(" ")).join("L")}V104Z" fill="#e2c661"/><path d="M0 104H320" stroke="#241719"/>
+      <path d="M${points.map((p) => p.join(" ")).join("L")}" fill="none" stroke="#241719" stroke-width="2"/><circle cx="${x}" cy="${y}" r="4.5" fill="${days < 3 ? "#9c1226" : "#241719"}"/>
+      <text x="0" y="122">1 January</text><text x="320" y="122" text-anchor="end">Today</text><text x="0" y="${points[0][1] - 8}">${past[0]}</text><text x="320" y="${y - 12}" text-anchor="end" font-weight="600">${units}</text>`;
+
+    const facts = [["Used a day", use < 5 ? use.toFixed(1) : Math.round(use)], ["Expire before Sunday", Math.round(units * 0.07)], ["Can receive it", to]];
+    $("facts").innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+    const done = called.has(group);
+    $("call").disabled = done;
+    $("call").textContent = done ? `Message sent to ${donors} donors` : `Text the ${donors} ${group} donors nearby`;
+    $("undo").hidden = !done;
+  }
+
+  function orders() {
+    const typed = $("find").value.trim();
+    const words = typed.toLowerCase().replace("-", "−");
+    const rows = ORDERS.filter(([hospital, group]) => `${hospital} ${group} ${spoken(group)}`.toLowerCase().replaceAll("-", "−").includes(words));
+    $("orders").innerHTML = rows.map(([hospital, group, units, at, late]) => `<tr><td>${hospital}</td><td>${group}</td><td class="n">${units}</td><td class="${late ? "late" : ""}">${at}</td></tr>`).join("");
+    $("table").hidden = rows.length === 0;
+    $("none").hidden = rows.length > 0;
+    $("none").textContent = `Nothing to send this morning for “${typed}”.`;
+  }
+
+  $("groups").onchange = (e) => {
+    picked = STOCK[e.target.value];
+    detail();
+  };
+  $("call").onclick = () => {
+    called.add(picked.group);
+    detail();
+    $("undo").focus();
+  };
+  $("undo").onclick = () => {
+    called.delete(picked.group);
+    detail();
+    $("call").focus();
+  };
+  $("find").oninput = orders;
+  detail();
+  orders();
+</script>
+</body>
+</html>
