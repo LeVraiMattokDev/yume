@@ -638,6 +638,7 @@ export const en = {
     unknownModel: "Model not reported",
     empty: "No tokens in this period",
     emptyHint: "Each request adds its tokens here.",
+    noAgents: "No agent to show",
     reportFailed: "Tokens per model could not be loaded",
     reportOld: "This daemon predates tokens per model. Update it, then retry.",
     footnote: (date: string) => `Estimated API cost at public list prices (${date}). Subscriptions bill differently.`,

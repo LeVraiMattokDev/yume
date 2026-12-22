@@ -264,6 +264,9 @@ function LimitsView() {
       </div>
     );
   }
+  if (!shown.length) {
+    return <p className="rounded-bubble bg-cloud-warm px-5 py-10 text-center text-sm text-ink-mute shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">{t.usage.noAgents}</p>;
+  }
   return (
     <ul className="space-y-3">
       {shown.map((u) => (

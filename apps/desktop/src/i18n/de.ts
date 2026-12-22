@@ -675,6 +675,7 @@ export const de: Messages = {
     unknownModel: "Modell nicht gemeldet",
     empty: "Keine Tokens in diesem Zeitraum",
     emptyHint: "Jede Anfrage fügt hier ihre Tokens hinzu.",
+    noAgents: "Kein Agent zum Anzeigen",
     reportFailed: "Tokens pro Modell konnten nicht geladen werden",
     reportOld: "Dieser Daemon kennt noch keine Tokens pro Modell. Daemon aktualisieren, dann erneut versuchen.",
     footnote: (date) => `Geschätzte API-Kosten nach öffentlichen Listenpreisen (${date}). Abos werden anders abgerechnet.`,
