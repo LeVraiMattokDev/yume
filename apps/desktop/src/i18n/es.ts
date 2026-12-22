@@ -720,6 +720,12 @@ export const es: Messages = {
     service: (version: string) => `Servicio Yume ${version}`,
     mcp: "Servidores MCP",
     mcpHint: "Herramientas extra para tus agentes",
+    import: "Importar",
+    importAction: "Importar",
+    importing: "Importando…",
+    toImport: (n) => (n === 1 ? "1 hilo para traer a Yume" : `${n} hilos para traer a Yume`),
+    imported: (n) => (n === 1 ? "1 hilo importado" : `${n} hilos importados`),
+    importFailed: (n) => (n === 1 ? "No se pudo importar 1 hilo" : `No se pudieron importar ${n} hilos`),
   },
   prompts: {
     title: "Prompts guardados",

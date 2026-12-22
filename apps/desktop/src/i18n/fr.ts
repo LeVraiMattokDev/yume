@@ -719,6 +719,12 @@ export const fr: Messages = {
     service: (version: string) => `Service Yume ${version}`,
     mcp: "Serveurs MCP",
     mcpHint: "Des outils en plus pour vos agents",
+    import: "Importer",
+    importAction: "Importer",
+    importing: "Import en cours…",
+    toImport: (n) => (n === 1 ? "1 fil à reprendre dans Yume" : `${n} fils à reprendre dans Yume`),
+    imported: (n) => (n === 1 ? "1 fil importé" : `${n} fils importés`),
+    importFailed: (n) => (n === 1 ? "1 fil n'a pas pu être importé" : `${n} fils n'ont pas pu être importés`),
   },
   prompts: {
     title: "Prompts enregistrés",

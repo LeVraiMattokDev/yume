@@ -21,6 +21,7 @@ import { Popover } from "./Popover.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
+import { T3Import } from "./T3Import.tsx";
 
 const close = () => openScreen(null);
 
@@ -55,6 +56,7 @@ export function SettingsScreen() {
         <NoProject />
         <SavedPrompts onDirty={setDirty} />
         <Shortcuts />
+        <T3Import />
         <Connection />
         <Beta />
         <About />

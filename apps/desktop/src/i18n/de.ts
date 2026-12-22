@@ -720,6 +720,12 @@ export const de: Messages = {
     service: (version: string) => `Yume-Dienst ${version}`,
     mcp: "MCP-Server",
     mcpHint: "Zusätzliche Werkzeuge für deine Agents",
+    import: "Importieren",
+    importAction: "Importieren",
+    importing: "Wird importiert…",
+    toImport: (n) => (n === 1 ? "1 Thread für Yume" : `${n} Threads für Yume`),
+    imported: (n) => (n === 1 ? "1 Thread importiert" : `${n} Threads importiert`),
+    importFailed: (n) => (n === 1 ? "1 Thread konnte nicht importiert werden" : `${n} Threads konnten nicht importiert werden`),
   },
   prompts: {
     title: "Gespeicherte Prompts",

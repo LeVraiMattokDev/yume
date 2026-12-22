@@ -675,6 +675,12 @@ export const en = {
     service: (version: string) => `Yume service ${version}`,
     mcp: "MCP servers",
     mcpHint: "Extra tools your agents can use",
+    import: "Import",
+    importAction: "Import",
+    importing: "Importing…",
+    toImport: (n: number) => (n === 1 ? "1 thread to bring into Yume" : `${n} threads to bring into Yume`),
+    imported: (n: number) => (n === 1 ? "1 thread imported" : `${n} threads imported`),
+    importFailed: (n: number) => (n === 1 ? "1 thread could not be imported" : `${n} threads could not be imported`),
   },
   prompts: {
     title: "Saved prompts",

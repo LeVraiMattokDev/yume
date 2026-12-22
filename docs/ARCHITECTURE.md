@@ -124,6 +124,16 @@ A message sent during a turn goes into the thread's queue (`auto` or `queue`). T
 - Status: `git status --porcelain=v2 -z` + `git diff --numstat -z HEAD`. Diffs are against `HEAD`; untracked files are compared with `/dev/null`.
 - `git.changed` is published after each edit or command tool and at the end of the turn. The panel also refreshes every 4 s.
 
+## Import from T3 Code (`src/t3`)
+
+`t3.status` counts the threads T3 Code left on the daemon's machine (`T3CODE_HOME`, else `~/.t3`), `t3.import` brings in those that are not here yet. Its database is opened read only.
+
+- `read.ts` reads `userdata/statev2.sqlite`: typed items (messages, thinking, commands, edits), without the turns that were rolled back; a fork begins with the turns of its source. An older `state.sqlite`, and the threads T3 Code has not converted from it, only give messages and attachments.
+- `convert.ts` turns the items into messages: everything between two messages of the user is one reply. Tools go through `classifyTool()`, like those of a live agent.
+- `import.ts` writes each thread in one transaction, with its own dates. Its id is derived from T3 Code's, so importing again never makes a double. Settled threads are archived. Projects match on their folder.
+- Claude Code (when its session file is still there) and Codex resume their session. Any other thread starts a new one and gets the conversation, as after a switch of agent.
+- A T3 Code worktree becomes the folder of the thread (`cwd`), not its `worktree`: Yume never removes it.
+
 ## Compare (`src/compare.ts`)
 
 The same task given to 2 to 4 agents, then one of them kept. A contender is a normal thread in its own worktree, so approvals, queue, terminal and Git work on it as anywhere: `CompareService` only knows which threads go together.
