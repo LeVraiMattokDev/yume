@@ -38,6 +38,21 @@ const SCROLL_MS = 350;
 const LIMIT_MS = 25_000;
 const IDLE_MS = 60_000;
 
+/** Hosts the frame of an artifact loads from (`frame.ts`). */
+const HOSTS = ["cdnjs.cloudflare.com", "fonts.googleapis.com", "fonts.gstatic.com"];
+
+/**
+ * The policy of the frame does not cover everything that opens a connection (preconnect, WebRTC). Here
+ * everything but the frame and its libraries goes through a proxy that does not exist.
+ */
+const confine = (frame: string) => [
+  "--proxy-server=http://127.0.0.1:1",
+  `--proxy-bypass-list=<-loopback>;${[new URL(frame).host, ...HOSTS].join(";")}`,
+  // Its name, then the one it had before.
+  "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+];
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
@@ -46,6 +61,8 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export class Looker {
   private browser: Promise<Eye> | null = null;
+  /** The only frame that browser can reach. */
+  private frame = "";
   private closing: Promise<void> = Promise.resolve();
   private closed = false;
   private queue: Promise<unknown> = Promise.resolve();
@@ -93,7 +110,9 @@ export class Looker {
   }
 
   private async takeAll(frame: string, subject: Subject, screens: ScreenName[]): Promise<Look[]> {
-    this.browser ??= Eye.open();
+    if (this.frame !== frame) await this.closeBrowser();
+    this.frame = frame;
+    this.browser ??= Eye.open(frame);
     const eye = await this.browser;
     const looks: Look[] = [];
     for (const screen of screens) looks.push(await eye.look(frame, subject, screen));
@@ -117,7 +136,7 @@ class Eye {
 
   private constructor(private readonly profile: string) {}
 
-  static async open(): Promise<Eye> {
+  static async open(frame: string): Promise<Eye> {
     const app = findBrowser();
     if (!app) {
       throw new Error(
@@ -127,7 +146,7 @@ class Eye {
     const profile = mkdtempSync(join(tmpdir(), "yume-look-"));
     const eye = new Eye(profile);
     try {
-      eye.chrome = await Chrome.launch({ app, profile, windowed: false, ...SCREENS.desktop, onEvent: (e) => eye.onEvent(e) });
+      eye.chrome = await Chrome.launch({ app, profile, windowed: false, ...SCREENS.desktop, args: confine(frame), onEvent: (e) => eye.onEvent(e) });
     } catch (err) {
       eye.forget();
       throw err;

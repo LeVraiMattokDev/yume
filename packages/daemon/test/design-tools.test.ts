@@ -1,4 +1,6 @@
+import { createSocket } from "node:dgram";
 import { readFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { Message } from "@yume/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -112,6 +114,23 @@ describe("design tools", { timeout: 60_000 }, () => {
       expect(text).toContain("Blocked by the frame: https://example.com/a.png");
       expect(text.split("Phone, 390 by 844")[1]).toContain("Wider than the screen: 900 px on 390");
       expect(text.split("Phone, 390 by 844")[0]).not.toContain("Wider than the screen");
+    });
+
+    it("lets the page reach no address of its choice", async () => {
+      let reached = 0;
+      const tcp = createServer((socket) => void (reached++, socket.destroy()));
+      const udp = createSocket("udp4").on("message", () => reached++);
+      await new Promise<void>((r) => tcp.listen(0, "127.0.0.1", r));
+      await new Promise<void>((r) => udp.bind(0, "127.0.0.1", r));
+      const stun = `new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${udp.address().port}" }] })`;
+      const { id } = await make(
+        `<!doctype html><link rel="preconnect" href="http://127.0.0.1:${(tcp.address() as AddressInfo).port}"><p>Menu</p>
+         <iframe srcdoc='<script>const c = ${stun}; c.createDataChannel("x"); c.createOffer().then((o) => c.setLocalDescription(o))</script>'></iframe>`,
+      );
+      expect((await call("look_at_artifact", { id, width: "phone" })).isError).toBe(false);
+      tcp.close();
+      udp.close();
+      expect(reached).toBe(0);
     });
 
     it("goes on after a page that never ends", async () => {
