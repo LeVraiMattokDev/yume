@@ -5,7 +5,12 @@ export interface Rule {
   props: Map<string, string>;
 }
 
-/** Reads a style sheet as a list of rules. Lenient: what it does not understand is left out. */
+/** No page needs as much. Each `&` repeats the selector around it, so a few levels could fill the memory. */
+const MAX_DEPTH = 30;
+const MAX_SELECTOR = 2_000;
+const MAX_SELECTORS = 10_000_000;
+
+/** Reads a style sheet as a list of rules. Lenient: what it does not understand is left out. Throws past the limits above. */
 export function parseCss(source: string): Rule[] {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules: Rule[] = [];
@@ -30,18 +35,22 @@ export function parseCss(source: string): Rule[] {
 
   const nested = (parent: string, child: string) => {
     if (!parent) return child;
+    if (child.length + (child.split("&").length - 1 || 1) * parent.length > MAX_SELECTOR) throw new RangeError("Rules nested too deep");
     return child.includes("&") ? child.replaceAll("&", parent) : `${parent} ${child}`;
   };
 
-  const block = (selector: string, within: string[]) => {
+  let kept = 0;
+  const block = (selector: string, within: string[], depth = 0) => {
+    if (depth > MAX_DEPTH) throw new RangeError("Rules nested too deep");
+    if ((kept += selector.length) > MAX_SELECTORS) throw new RangeError("Style sheet too long");
     const props = new Map<string, string>();
     if (selector) rules.push({ selector, within, props });
     while (i < css.length) {
       const text = chunk();
       const end = css[i++];
       if (end === "{") {
-        if (text.startsWith("@")) block(selector, [...within, text]);
-        else block(nested(selector, text), within);
+        if (text.startsWith("@")) block(selector, [...within, text], depth + 1);
+        else block(nested(selector, text), within, depth + 1);
         continue;
       }
       const colon = text.indexOf(":");

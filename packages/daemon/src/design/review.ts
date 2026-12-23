@@ -39,7 +39,12 @@ interface Page {
  * check stays silent when it is not sure: a wrong remark costs more than a missed one.
  */
 export function reviewDesign(html: string): string[] {
-  const page = readPage(html);
+  let page: Page;
+  try {
+    page = readPage(html);
+  } catch {
+    return [];
+  }
   return CHECKS.flatMap((check) => check(page)).slice(0, MAX_REMARKS);
 }
 

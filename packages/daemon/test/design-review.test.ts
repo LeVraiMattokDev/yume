@@ -35,6 +35,14 @@ describe("reading css", () => {
     ]);
   });
 
+  it("gives up on rules nested until their selectors fill the memory", () => {
+    const doubling = `a{${"&&{".repeat(21)}${"}".repeat(22)}`;
+    expect(() => parseCss(doubling)).toThrow("too deep");
+    expect(() => parseCss("a{".repeat(100_000))).toThrow("too deep");
+    expect(() => parseCss(`${"a".repeat(900)}{${"b{}".repeat(20_000)}}`)).toThrow("too long");
+    expect(reviewDesign(page(doubling.repeat(30)))).toEqual([]);
+  });
+
   it("reads colors and gives the WCAG ratio", () => {
     const white = parseColor("white")!;
     expect(parseColor("#fffc")?.a).toBeCloseTo(0.8);
