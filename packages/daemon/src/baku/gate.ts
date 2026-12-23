@@ -86,5 +86,11 @@ export function consequenceOf(target: Control | null, declared: Consequence | un
   return worst([declared, writes || posts ? "send" : null]);
 }
 
+/** Fields without a text: Space changes them, Enter sends their form. */
+const FIELDS = /^(checkbox|radio|range|color|file|date|datetime-local|month|time|week)$/;
+
+/** Whether a key is a click on the control that has the focus. */
+export const clicksWith = ({ editable, type }: Control, key: string) => !editable && (key === " " || (key === "Enter" && !FIELDS.test(type)));
+
 /** Whether the user is asked first. Money always is. */
 export const mustAsk = (trust: BakuTrust, what: Consequence | null) => what !== null && (what === "buy" || trust === "careful");

@@ -150,6 +150,19 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       expect(daemon.bakus.state(baku.id).tabs[0]!.title).toBe("Set");
     });
 
+    it("asks before Enter in a box or a choice sends a payment", async () => {
+      for (const type of ["checkbox", "radio"]) {
+        set("/gift", `<form action="/sent" method="post"><input autocomplete="cc-number" aria-label="Card"><label><input type="${type}" name="gift"> Gift wrap</label><button>Pay now</button></form>`);
+        await send(baku, step("open", { url: url("/gift") }), step("click", { ref: "@Gift wrap" }), step("press", { keys: "Enter" }));
+        const question = await asked(baku);
+        expect(question.title).toBe("Buy · Pay now");
+        await answer(baku, question.requestId, "deny");
+        await idle(baku);
+      }
+      const ticked = await play(baku, step("open", { url: url("/gift") }), step("press", { keys: "Tab" }), step("press", { keys: "Tab" }), step("press", { keys: "Space" }));
+      expect(ticked.at(-1)!.status).toBe("done");
+    });
+
     it("leaves passwords to the user and hands the browser over", async () => {
       set("/login", `<form><input type="password" aria-label="Password"></form>`);
       const typed = await play(baku, step("open", { url: url("/login") }), step("type", { ref: "@Password", text: "hunter2" }));

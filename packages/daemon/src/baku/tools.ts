@@ -8,7 +8,7 @@ import { isAgentFile } from "../providers/edits.ts";
 import type { TurnRunner } from "../turns.ts";
 import { describeTrigger } from "./brief.ts";
 import { BrowserError, hostOf, type BakuBrowser } from "./browser.ts";
-import { CONSEQUENCES, consequenceOf, consequenceOfAnswer, mustAsk, worst, type Consequence } from "./gate.ts";
+import { clicksWith, CONSEQUENCES, consequenceOf, consequenceOfAnswer, mustAsk, worst, type Consequence } from "./gate.ts";
 import { parseKeys, SHIFT } from "./keys.ts";
 import type { Located } from "./page-script.ts";
 import type { BakuService } from "./service.ts";
@@ -195,7 +195,8 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
         if (!enter) return outcome(b, before, `Typed in ${named(el)}`);
         // The page may have moved the focus: Enter goes where it is now.
         const at = await b.focused();
-        await allowed(b, worst([consequenceOf(el, declared, true), consequenceOf(at, undefined, at?.editable !== null)]), (at?.editable === null && at.label) || el.form?.submitLabel || el.label, () => underKeys(b));
+        const clicks = at !== null && clicksWith(at, "Enter");
+        await allowed(b, worst([consequenceOf(el, declared, true), consequenceOf(at, undefined, !clicks)]), (clicks && at.label) || el.form?.submitLabel || el.label, () => underKeys(b));
         await b.press(parseKeys("Enter")!);
         return outcome(b, before, `Typed in ${named(el)} and pressed Enter`);
       }),
@@ -219,7 +220,7 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
       if (!stroke) throw new BrowserError(`Unknown key: ${keys}`);
       const el = await b.focused();
       // On a button, Enter and Space are a click. In a text of several lines, Shift+Enter only breaks the line.
-      const clicks = el !== null && !el.editable && (stroke.key === "Enter" || stroke.key === " ");
+      const clicks = el !== null && clicksWith(el, stroke.key);
       const enters = stroke.key === "Enter" && !(el?.editable === "multi" && stroke.modifiers === SHIFT);
       const what = clicks || enters ? consequenceOf(el, declared, !clicks) : (declared ?? null);
       await allowed(b, what, (clicks ? el.label : el?.form?.submitLabel || el?.label) || keys, () => underKeys(b));
