@@ -8,7 +8,7 @@ import { isAgentFile } from "../providers/edits.ts";
 import type { TurnRunner } from "../turns.ts";
 import { describeTrigger } from "./brief.ts";
 import { BrowserError, hostOf, type BakuBrowser } from "./browser.ts";
-import { CONSEQUENCES, consequenceOf, consequenceOfAnswer, mustAsk, type Consequence } from "./gate.ts";
+import { CONSEQUENCES, consequenceOf, consequenceOfAnswer, mustAsk, worst, type Consequence } from "./gate.ts";
 import { parseKeys, SHIFT } from "./keys.ts";
 import type { Located } from "./page-script.ts";
 import type { BakuService } from "./service.ts";
@@ -170,9 +170,10 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   tool("click", "Clicks a control.", z.object({ ref, consequence, double: z.boolean().default(false) }), async ({ ref: target, consequence: declared, double }) =>
     act(async (b) => {
       let el = await reach(b, target);
-      await allowed(b, consequenceOf(el, declared), el.label, async () => {
+      const nested = consequenceOf(el.inner, undefined);
+      await allowed(b, worst([consequenceOf(el, declared), nested]), nested ? el.inner!.label : el.label, async () => {
         el = await reach(b, target);
-        return el.label;
+        return `${el.label} ${el.inner?.label}`;
       });
       const before = b.url;
       await b.click(el, double ? 2 : 1);
@@ -192,7 +193,9 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
         if (el.editable) await b.write(target, value);
         else if ((await b.setValue(target, value)) !== value) throw new BrowserError(`[${target}] ${named(el)} did not take "${value}".`);
         if (!enter) return outcome(b, before, `Typed in ${named(el)}`);
-        await allowed(b, consequenceOf(el, declared, true), el.form?.submitLabel || el.label, () => underKeys(b));
+        // The page may have moved the focus: Enter goes where it is now.
+        const at = await b.focused();
+        await allowed(b, worst([consequenceOf(el, declared, true), consequenceOf(at, undefined, at?.editable !== null)]), (at?.editable === null && at.label) || el.form?.submitLabel || el.label, () => underKeys(b));
         await b.press(parseKeys("Enter")!);
         return outcome(b, before, `Typed in ${named(el)} and pressed Enter`);
       }),

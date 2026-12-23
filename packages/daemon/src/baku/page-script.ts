@@ -6,22 +6,28 @@
  * Sent as source text, so it may not use anything from outside `pageScript`.
  */
 
-/** What the daemon needs to know about an element before acting on it. */
-export interface Located {
-  /** Centre of the element, in the frame's own viewport. */
-  x: number;
-  y: number;
+/** What acting on an element does. */
+export interface Control {
   role: string;
   label: string;
-  /** What sits on top of the element, when it cannot be reached. */
-  coveredBy: string | null;
-  disabled: boolean;
   /** Clicking it sends its form. */
   submits: boolean;
   /** Takes text: "single", or "multi" where Enter may send (chats) or break the line. */
   editable: "single" | "multi" | null;
   type: string;
   form: FormFacts | null;
+}
+
+/** What the daemon needs to know about an element before acting on it. */
+export interface Located extends Control {
+  /** Centre of the element, in the frame's own viewport. */
+  x: number;
+  y: number;
+  /** What sits on top of the element, when it cannot be reached. */
+  coveredBy: string | null;
+  disabled: boolean;
+  /** Another control in the element, which takes a click at that point. */
+  inner: Control | null;
 }
 
 export interface FormFacts {
@@ -287,6 +293,27 @@ export function pageScript(): PageApi {
     return hit ? `<${hit.tagName.toLowerCase()}> ${squash((hit as HTMLElement).innerText, 80)}`.trim() : "the edge of the page";
   };
 
+  const controlOf = (el: Element): Control => {
+    const button = el.closest("button,input[type=submit],input[type=image]") as HTMLButtonElement | null;
+    const multi = el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable;
+    return {
+      role: roleOf(el) ?? "clickable",
+      label: labelOf(el),
+      submits: Boolean(button?.form && button.type !== "button" && button.type !== "reset"),
+      editable: multi ? "multi" : el instanceof HTMLInputElement && (TEXT_INPUTS.has(el.type) || roleOf(el) === "textbox") ? "single" : null,
+      type: el instanceof HTMLInputElement ? el.type : el.tagName.toLowerCase(),
+      form: formOf(el),
+    };
+  };
+
+  /** The control nearest to what a click hits, when it is not `el` itself. */
+  const innerOf = (el: Element, hit: Element | null): Control | null => {
+    for (let node: Node | null = hit; node && node !== el; node = node.parentNode ?? (node instanceof ShadowRoot ? node.host : null)) {
+      if (node instanceof Element && roleOf(node)) return controlOf(node);
+    }
+    return null;
+  };
+
   const facts = (el: Element): Located => {
     // Hidden checkboxes and file inputs are reached through their label.
     const shown = el.getClientRects().length || !(el as HTMLInputElement).labels?.length ? el : (el as HTMLInputElement).labels![0]!;
@@ -295,19 +322,13 @@ export function pageScript(): PageApi {
     const spots = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8]].map(([u, v]) => [box.left + box.width * u!, box.top + box.height * v!] as const);
     const free = spots.find(([x, y]) => holds(shown, hitAt(x, y)) || holds(el, hitAt(x, y)));
     const [x, y] = free ?? spots[0]!;
-    const button = el.closest("button,input[type=submit],input[type=image]") as HTMLButtonElement | null;
-    const multi = el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable;
     return {
+      ...controlOf(el),
       x,
       y,
-      role: roleOf(el) ?? "clickable",
-      label: labelOf(el),
       coveredBy: free ? null : coverAt(x, y),
       disabled: el.matches(":disabled") || el.getAttribute("aria-disabled") === "true",
-      submits: Boolean(button?.form && button.type !== "button" && button.type !== "reset"),
-      editable: multi ? "multi" : el instanceof HTMLInputElement && (TEXT_INPUTS.has(el.type) || roleOf(el) === "textbox") ? "single" : null,
-      type: el instanceof HTMLInputElement ? el.type : el.tagName.toLowerCase(),
-      form: formOf(el),
+      inner: free ? innerOf(el, hitAt(x, y)) : null,
     };
   };
 
@@ -363,6 +384,7 @@ export function pageScript(): PageApi {
     setValue(ref, value) {
       const el = element(ref);
       if (!(el instanceof HTMLInputElement)) return "";
+      el.focus();
       assign(el, value);
       return el.value;
     },

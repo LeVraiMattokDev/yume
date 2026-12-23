@@ -134,6 +134,22 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       }
     });
 
+    it("asks about the control that takes the click or the key, not the one that was named", async () => {
+      const buy = `<button style="position:absolute;inset:40px 100px" onclick="document.title='Bought'">Buy now</button>`;
+      set("/card", `<div style="cursor:pointer;position:relative;width:400px;height:120px">${"A lantern of washi paper. ".repeat(5)}${buy}</div>`);
+      set("/focus-check", `<label><input type="checkbox"> Gift wrap</label><button autofocus onclick="document.title='Bought'">Buy now</button>`);
+      await send(baku, step("open", { url: url("/card") }), step("click", { ref: "1" }));
+      const question = await asked(baku);
+      expect(question.title).toBe("Buy · Buy now");
+      await answer(baku, question.requestId, "deny");
+      await idle(baku);
+
+      // Enter goes to the box, not to the button that had the focus.
+      await play(baku, step("open", { url: url("/focus-check") }), step("type", { ref: "@Gift wrap", text: "on", enter: true }));
+      expect((await tools(baku)).at(-1)!.status).toBe("done");
+      expect(daemon.bakus.state(baku.id).tabs[0]!.title).toBe("Set");
+    });
+
     it("leaves passwords to the user and hands the browser over", async () => {
       set("/login", `<form><input type="password" aria-label="Password"></form>`);
       const typed = await play(baku, step("open", { url: url("/login") }), step("type", { ref: "@Password", text: "hunter2" }));

@@ -1,5 +1,5 @@
 import type { BakuTrust } from "@yume/protocol";
-import type { Located } from "./page-script.ts";
+import type { Control } from "./page-script.ts";
 
 /** Actions with effects outside the browser that cannot be taken back, the most serious first. */
 export const CONSEQUENCES = ["buy", "delete", "sign", "publish", "send"] as const;
@@ -59,19 +59,19 @@ export function readLabel(label: string): Consequence | null {
   return worst(COOKIES.test(text) ? found.filter((what) => what !== "sign") : found);
 }
 
-const worst = (found: (Consequence | null | undefined)[]) => CONSEQUENCES.find((what) => found.includes(what)) ?? null;
+export const worst = (found: (Consequence | null | undefined)[]) => CONSEQUENCES.find((what) => found.includes(what)) ?? null;
 
 /** What saying yes to the page's own question would do. */
 export const consequenceOfAnswer = (question: string, declared: Consequence | undefined) => worst([declared, readLabel(question)]);
 
 /** The title of an article, the card of a product: it only opens a page. */
-const isPassage = ({ role, label }: Located) => (role === "link" || role === "clickable") && label.length > 80;
+const isPassage = ({ role, label }: Control) => (role === "link" || role === "clickable") && label.length > 80;
 
 /**
  * What acting on this element would do: the most serious of what the Baku said (`declared`) and what
  * the page shows. `enter`: Enter is pressed in the element instead of a click on it.
  */
-export function consequenceOf(target: Located | null, declared: Consequence | undefined, enter = false): Consequence | null {
+export function consequenceOf(target: Control | null, declared: Consequence | undefined, enter = false): Consequence | null {
   if (!target) return declared ?? null;
   const { form } = target;
   const submits = enter ? form !== null && target.editable !== "multi" : target.submits;
