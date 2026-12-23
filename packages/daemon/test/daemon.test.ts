@@ -187,6 +187,18 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
+  it("closes the connection of a client that sends anything else than a frame", async () => {
+    for (const frame of ["null", "5", "{}", JSON.stringify({ t: "auth", protocol: PROTOCOL_VERSION })]) {
+      const ws = new WebSocket(url);
+      const closed = new Promise<number>((resolve) => ws.on("close", resolve));
+      ws.on("open", () => ws.send(frame));
+      expect(await closed).toBe(4401);
+    }
+    const c = connect();
+    await c.ready;
+    c.ws.close();
+  });
+
   it("refuses an address it cannot read, and goes on", async () => {
     const { port } = new URL(url);
     const status = (headers = {}) =>

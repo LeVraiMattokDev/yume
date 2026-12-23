@@ -438,17 +438,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (!session.authed) ws.close(CloseCodes.authTimeout, "auth timeout");
     }, AUTH_TIMEOUT_MS);
 
-    ws.on("message", async (raw) => {
-      let frame: ClientFrame;
-      try {
-        frame = JSON.parse(String(raw)) as ClientFrame;
-      } catch {
-        return;
-      }
+    const onFrame = async (frame: ClientFrame) => {
       if (!session.authed) {
         if (frame.t !== "auth") return ws.close(CloseCodes.unauthorized, "auth required");
         if (frame.protocol !== PROTOCOL_VERSION) return ws.close(CloseCodes.protocolMismatch, "protocol mismatch");
-        if (!tokenMatches(frame.token, config.token)) {
+        if (typeof frame.token !== "string" || !tokenMatches(frame.token, config.token)) {
           setTimeout(() => ws.close(CloseCodes.unauthorized, "bad token"), 400);
           return;
         }
@@ -457,6 +451,20 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         return;
       }
       if (frame.t === "req") await handleRequest(session, frame.id, frame.method, frame.params);
+    };
+
+    ws.on("message", (raw) => {
+      let frame: ClientFrame | null;
+      try {
+        frame = JSON.parse(String(raw)) as ClientFrame | null;
+      } catch {
+        return;
+      }
+      if (typeof frame !== "object" || frame === null) return ws.close(CloseCodes.unauthorized, "bad frame");
+      onFrame(frame).catch((err: unknown) => {
+        console.error("[ws]", err);
+        ws.close(1011, "internal error");
+      });
     });
 
     // A frame too large or malformed: ws closes that connection, the daemon goes on.
