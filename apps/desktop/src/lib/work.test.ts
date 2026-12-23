@@ -5,7 +5,7 @@ import { en } from "../i18n/en.ts";
 import { es } from "../i18n/es.ts";
 import { fr } from "../i18n/fr.ts";
 import type { Messages } from "../i18n/index.ts";
-import { groupParts, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "./work.ts";
+import { groupParts, mcpInputOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "./work.ts";
 
 let calls = 0;
 const tool = (title: string, category: ToolPart["category"], patch: Partial<ToolPart> = {}): ToolPart => ({ kind: "tool", toolId: `t${++calls}`, name: "tool", title, category, status: "done", ...patch });
@@ -20,6 +20,15 @@ const shape = (parts: MessagePart[], streaming = false) =>
   groupParts(parts, streaming).map((group) =>
     group.kind === "single" ? group.part.kind : group.steps.map(({ part, answer }) => ("title" in part ? part.title : part.kind) + (answer ? ` (${answer})` : "")),
   );
+
+describe("mcpInputOf", () => {
+  it("shows everything an MCP tool is asked, and leaves the commands to the terminal", () => {
+    const input = { threadId: "thr_1", mode: "full-access", command: "ls" };
+    expect(JSON.parse(mcpInputOf({ title: "MCP · yume · update_thread", input })!)).toEqual(input);
+    expect(mcpInputOf({ title: "Run · ls", input: { command: "ls" } })).toBeNull();
+    expect(mcpInputOf({ title: "MCP · yume · list_threads" })).toBeNull();
+  });
+});
 
 describe("groupParts", () => {
   it("gathers thinking and calls between two texts", () => {

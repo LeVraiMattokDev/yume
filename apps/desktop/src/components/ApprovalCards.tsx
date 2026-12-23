@@ -6,7 +6,7 @@ import { askOf, siteOf, toolTitle } from "../lib/baku.ts";
 import { clickCounts } from "../lib/context-menu.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
-import { commandOf } from "../lib/work.ts";
+import { commandOf, mcpInputOf } from "../lib/work.ts";
 import { useArtifacts } from "../state/artifacts.ts";
 import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
@@ -164,7 +164,8 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
   const [busy, setBusy] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   // The whole command: the title cuts a long one.
-  const command = commandOf(approval.input);
+  const asked = mcpInputOf(approval);
+  const command = asked ? undefined : commandOf(approval.input);
   const ask = askOf(approval);
   const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
   // Only the user can do it, on the Baku's screen: nothing to answer from here.
@@ -230,7 +231,10 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
           <span className="font-medium text-ink">{t.baku.ask[ask.kind]}</span> {[ask.about, siteOf(ask)].filter(Boolean).join(" · ")}
         </p>
       ) : (
-        <p className="mt-2 font-mono text-xs break-words text-ink-soft">{toolTitle(approval.title, t)}</p>
+        <>
+          <p className="mt-2 font-mono text-xs break-words text-ink-soft">{toolTitle(approval.title, t)}</p>
+          {asked && <pre className="yume-scroll mt-1.5 max-h-24 overflow-auto rounded-icon bg-cloud px-2.5 py-1.5 font-mono text-xs break-words whitespace-pre-wrap text-ink-soft">{asked}</pre>}
+        </>
       )}
       {/* The mouse leaves the focus where it was: in the middle of a message, typing goes on. */}
       <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5" onMouseDown={(e) => e.preventDefault()}>
