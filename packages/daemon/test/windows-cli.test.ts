@@ -1,4 +1,8 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { captureOutput, runProcess, type ProcessMode } from "../src/providers/process.ts";
 import {
   envValue,
   expandWinVars,
@@ -229,5 +233,25 @@ describe("POSIX behaviour", () => {
       args: ["-p", "x y"],
       verbatim: false,
     });
+  });
+});
+
+describe("a command that is not installed", () => {
+  it.skipIf(process.platform === "win32")("fails instead of running its namesake in the folder", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "yume-missing-"));
+    const { PATH } = process.env;
+    // An empty entry of PATH is the current folder, where Windows always looks.
+    process.env.PATH = `:${PATH}`;
+    try {
+      writeFileSync(join(cwd, "yume-missing-cli"), "#!/bin/sh\ntouch ran\n", { mode: 0o755 });
+      const run = (mode: ProcessMode) => runProcess(mode, { command: "yume-missing-cli", args: [], cwd, signal: new AbortController().signal, onLine: () => {} });
+      await expect(run("pipe")).rejects.toThrow("not installed");
+      await expect(run("pty")).rejects.toThrow("not installed");
+      expect(await captureOutput("yume-missing-cli", [], 4000, cwd)).toBeNull();
+      expect(existsSync(join(cwd, "ran"))).toBe(false);
+    } finally {
+      process.env.PATH = PATH;
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

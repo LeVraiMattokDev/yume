@@ -1,7 +1,8 @@
 import { spawn as spawnRaw, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { TerminalSession } from "@yume/protocol";
-import { childEnv, killTree } from "./providers/process.ts";
+import { childEnv, killTree, resolveCommand } from "./providers/process.ts";
+import { systemTool } from "./providers/resolve.ts";
 import { newId } from "./store.ts";
 import type { EventBus } from "./turns.ts";
 
@@ -25,15 +26,11 @@ type PtyModule = typeof import("node-pty");
 export function defaultShell(): { file: string; args: string[] } {
   if (process.env.YUME_SHELL) return { file: process.env.YUME_SHELL, args: [] };
   if (process.platform === "win32") {
-    const pwsh = ["pwsh.exe", "powershell.exe"].find((s) => s === "powershell.exe" || hasOnPath(s));
-    return { file: pwsh ?? process.env.COMSPEC ?? "cmd.exe", args: pwsh ? ["-NoLogo"] : [] };
+    const pwsh = resolveCommand("pwsh.exe") ?? resolveCommand("powershell.exe");
+    return { file: pwsh ?? process.env.COMSPEC ?? systemTool("cmd.exe", process.env), args: pwsh ? ["-NoLogo"] : [] };
   }
   const shell = process.env.SHELL && existsSync(process.env.SHELL) ? process.env.SHELL : existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
   return { file: shell, args: [] };
-}
-
-function hasOnPath(cmd: string) {
-  return (process.env.PATH ?? "").split(";").some((d) => d && existsSync(`${d}\\${cmd}`));
 }
 
 /**

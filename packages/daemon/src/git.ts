@@ -596,6 +596,7 @@ export async function openInEditor(cwd: string, path: string): Promise<void> {
       : process.platform === "win32"
         ? ["explorer.exe", [target]]
         : ["xdg-open", [target]];
+  if (!resolveCommand(command)) throw new GitError(`Could not open an editor: ${command} not found`);
   const child = spawnCommand(command, args, { detached: true, stdio: "ignore", cwd: base });
   await new Promise<void>((done, fail) => {
     child.once("error", (e) => fail(new GitError(`Could not open an editor: ${e.message}`)));
