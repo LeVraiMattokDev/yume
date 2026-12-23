@@ -20,6 +20,12 @@ describe("edits", () => {
     expect(failing("<li>")).toThrow("old is there 2 times (lines 2, 3)");
   });
 
+  it("words its refusal at once, however long and repetitive the text", () => {
+    const started = performance.now();
+    expect(() => applyEdits("a ".repeat(200_000), [{ old: `${"a ".repeat(20_000)}b`, new: "" }])).toThrow("old is not in the content");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("does not look for every place of a text that is everywhere", () => {
     const long = "a\n".repeat(400_000);
     const started = performance.now();

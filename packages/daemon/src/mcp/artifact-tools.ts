@@ -83,7 +83,7 @@ export function registerArtifactTools(server: McpServer, { artifacts, store }: {
       inputSchema: z.object({
         id: z.string(),
         edits: z
-          .array(z.object({ old: z.string().min(1), new: z.string() }))
+          .array(z.object({ old: z.string().min(1).max(ARTIFACT_MAX), new: z.string().max(ARTIFACT_MAX) }))
           .min(1)
           .max(100)
           .optional()
@@ -129,6 +129,8 @@ function checkSvg(content: string) {
 /** Where an ambiguous edit is found: named up to this many times, and not looked for further. */
 const MAX_PLACES = 10;
 
+const squash = (value: string) => value.replace(/\s+/g, " ");
+
 /** All of them or none: the message says which one failed, and why. */
 export function applyEdits(content: string, edits: { old: string; new: string }[]): string {
   let next = content;
@@ -136,8 +138,7 @@ export function applyEdits(content: string, edits: { old: string; new: string }[
     const refuse = (why: string) => new Error(`Edit ${i + 1} of ${edits.length}: ${why} Nothing was changed.`);
     const at = next.indexOf(edit.old);
     if (at < 0) {
-      const loose = edit.old.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-      const spaced = new RegExp(loose.join("\\s+")).test(next);
+      const spaced = squash(next).includes(squash(edit.old).trim());
       throw refuse(spaced ? "old is there with other spaces or line breaks: copy them exactly." : "old is not in the content.");
     }
     const places = [at];
