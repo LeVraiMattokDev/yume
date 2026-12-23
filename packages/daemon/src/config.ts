@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 export interface DaemonConfig {
@@ -28,6 +29,8 @@ export interface DaemonConfig {
    * shown on the MCP screen to connect a remote assistant. `--public-url` or YUME_PUBLIC_URL.
    */
   publicUrl: string | null;
+  /** The built app, served to phones and browsers; null when it was not built. */
+  webDir: string | null;
 }
 
 /** File read by the desktop app (Tauri) and by the Vite dev server to connect to the local daemon. */
@@ -93,7 +96,14 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
     disableYumeMcp: env.YUME_NO_AGENT_MCP === "1",
     disablePriceFeed: env.YUME_NO_PRICE_FEED === "1",
     publicUrl: normalizePublicUrl((values["public-url"] as string | undefined) ?? env.YUME_PUBLIC_URL),
+    webDir: findWebDir(),
   };
+}
+
+/** Next to the bundled daemon, or in the repository once `apps/desktop` is built. */
+function findWebDir(): string | null {
+  const dirs = ["./web/", "../../../apps/desktop/dist/"].map((path) => fileURLToPath(new URL(path, import.meta.url)));
+  return dirs.find((dir) => existsSync(join(dir, "index.html"))) ?? null;
 }
 
 function normalizePublicUrl(value: string | undefined): string | null {

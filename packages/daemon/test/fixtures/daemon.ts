@@ -16,6 +16,7 @@ import { McpManager } from "../../src/mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "../../src/mcp/yume-server.ts";
 import { createRegistry } from "../../src/providers/registry.ts";
 import { startServer } from "../../src/server.ts";
+import type { readServeStatus } from "../../src/tailscale.ts";
 import { SettingsService } from "../../src/settings.ts";
 import { Store } from "../../src/store.ts";
 import { T3ImportService } from "../../src/t3/import.ts";
@@ -24,12 +25,13 @@ import { ThreadService } from "../../src/threads.ts";
 import { EventBus, TurnRunner } from "../../src/turns.ts";
 import { UsageService } from "../../src/usage.ts";
 
-const TOKEN = "t".repeat(43);
+export const TOKEN = "t".repeat(43);
 
 /** A whole daemon on a free port with the demo agent, wired as in main.ts. */
-export async function startDaemon() {
+export async function startDaemon({ webDir = null, serveStatus }: { webDir?: string | null; serveStatus?: typeof readServeStatus } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "yume-daemon-"));
-  const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
+  // Never the app of the repository: whether it is built must not change a test.
+  const config = { ...loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv), webDir };
   const { db, sqlite } = openDb(config.dbPath);
   const store = new Store(db);
   const bus = new EventBus();
@@ -69,6 +71,7 @@ export async function startDaemon() {
     artifacts: new ArtifactService({ db, turns, bus }),
     looker,
     t3: new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: dir, home: join(dir, "t3") }),
+    serveStatus,
   });
   port = (server.address() as AddressInfo).port;
 

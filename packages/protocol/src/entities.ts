@@ -602,6 +602,8 @@ export interface DaemonInfo {
   publicMcpUrl: string | null;
   /** Serves the frame that runs what agents write (`/frame/...`). Absent on older daemons. */
   frame?: boolean;
+  /** Serves the app itself, for a phone to open and pair. */
+  web?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

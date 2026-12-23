@@ -27,6 +27,7 @@ import type {
   UsageTotals,
 } from "./entities.ts";
 import type { DaemonEvent } from "./events.ts";
+import type { PairingOffer } from "./pairing.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -235,6 +236,7 @@ export const rpcParamSchemas = {
   "terminal.input": z.object({ terminalId: id, data: z.string().max(1_000_000) }),
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.close": z.object({ terminalId: id }),
+  "pairing.start": z.object({}),
   "settings.get": z.object({}),
   "settings.update": z.object({
     enabledProviders: z.array(z.string().min(1).max(64)).max(32).nullable().optional(),
@@ -422,6 +424,7 @@ export interface RpcResults {
   "terminal.input": { ok: true };
   "terminal.resize": { ok: true };
   "terminal.close": { ok: true };
+  "pairing.start": PairingOffer;
   "settings.get": Settings;
   "settings.update": Settings;
   "t3.status": T3Status | null;

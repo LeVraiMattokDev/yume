@@ -148,6 +148,9 @@ importers:
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.2
+      '@yume/desktop':
+        specifier: workspace:*
+        version: link:../../apps/desktop
       drizzle-kit:
         specifier: ^0.31.4
         version: 0.31.11

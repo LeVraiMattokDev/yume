@@ -1,10 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   CloseCodes,
   newNonce,
+  PAIR_PATH,
   PROTOCOL_VERSION,
   proofOf,
   rpcParamSchemas,
@@ -35,6 +37,9 @@ import { sessionFor } from "./handoff.ts";
 import { searchMessages } from "./search.ts";
 import type { T3ImportService } from "./t3/import.ts";
 import type { UsageService } from "./usage.ts";
+import { handlePair, Pairing } from "./pairing.ts";
+import { readServeStatus, servedAddress } from "./tailscale.ts";
+import { serveWeb } from "./web.ts";
 import type { BakuService } from "./baku/service.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 
@@ -55,6 +60,8 @@ export interface ServerDeps {
   artifacts: ArtifactService;
   looker: Looker;
   t3: T3ImportService;
+  /** How `tailscale serve` is read; tests give their own. */
+  serveStatus?: typeof readServeStatus;
 }
 
 type Handlers = {
@@ -78,7 +85,8 @@ const AUTH_TIMEOUT_MS = 5000;
 const MAX_BEHIND_BYTES = 1024 * 1024;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker, t3 } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker, t3, serveStatus = readServeStatus } = deps;
+  const pairing = new Pairing();
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -289,6 +297,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       terminals.close(p.terminalId);
       return { ok: true };
     },
+    "pairing.start": async () => {
+      // The port in use, which is not the one asked for when that was 0.
+      const { port } = http.address() as AddressInfo;
+      const status = await serveStatus();
+      const address = status ? servedAddress(status, port) : { url: null, problem: "no-tailscale" as const };
+      return { ...pairing.start(), ...address, port };
+    },
     "settings.get": () => settings.get(),
     "settings.update": (p) => {
       const next = settings.update(p);
@@ -402,6 +417,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return;
     }
     if (serveFrame(path, res)) return;
+    if (path === PAIR_PATH) {
+      if (overFunnel(req) || (req.headers.origin && !originAllowed(req, config))) res.writeHead(403).end();
+      else handlePair(req, res, pairing, config.token);
+      return;
+    }
     if (path === "/mcp") {
       // Yume's MCP server: same token as the WebSocket, as a Bearer. No access from third-party web pages.
       const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
@@ -419,6 +439,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       });
       return;
     }
+    // The app, for the tailnet and this computer: never through Funnel.
+    if (config.webDir && (req.method === "GET" || req.method === "HEAD") && !overFunnel(req) && serveWeb(config.webDir, path, res)) return;
     res.writeHead(404).end();
   });
 
@@ -585,11 +607,18 @@ function originAllowed(req: IncomingMessage, config: DaemonConfig): boolean {
   // No Origin: native client (Tauri on the Rust side, CLI, mobile). The token is still required.
   if (!origin) return true;
   if (config.allowedOrigins.includes(origin)) return true;
-  // Locally, any page served from loopback (Vite on another port, preview) is accepted.
   try {
-    const host = new URL(origin).hostname;
-    return config.mode === "local" && (host === "localhost" || host === "127.0.0.1");
+    const { protocol, hostname, host } = new URL(origin);
+    // The app this daemon serves, behind `tailscale serve`, which keeps the Host of the request.
+    if (protocol === "https:" && hostname.endsWith(".ts.net") && host === req.headers.host && !overFunnel(req)) return true;
+    // Locally, any page served from loopback (Vite on another port, preview) is accepted.
+    return config.mode === "local" && (hostname === "localhost" || hostname === "127.0.0.1");
   } catch {
     return false;
   }
+}
+
+/** A request from the public internet, through `tailscale funnel`, which marks them and drops such a header sent by a client. */
+function overFunnel(req: IncomingMessage): boolean {
+  return req.headers["tailscale-funnel-request"] !== undefined;
 }
