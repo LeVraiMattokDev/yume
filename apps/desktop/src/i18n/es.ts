@@ -1116,7 +1116,7 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
-      "0.7.0": {
+      "0.6.2": {
         added: ["Yume y su servicio se demuestran quiénes son, y tu token ya no viaja. Actualiza un servicio remoto antes de conectarte", "Las tarjetas de permiso muestran todo lo que se pide a una herramienta MCP"],
         fixed: ["Escribir un mensaje ya no responde a una tarjeta de permiso: Y y N necesitan la tarjeta seleccionada", "Un agente no puede dar a un hilo más libertad que la suya, ni responder por hilos que no inició", "Permitir en este hilo cubre una herramienta MCP, no los comandos siguientes", "Los Bakus preguntan antes de una compra en más casos, y nombran el sitio que recibe tus archivos", "Una carpeta abierta ya no puede ejecutar su propio programa a través de Git"],
       },

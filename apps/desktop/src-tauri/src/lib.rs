@@ -92,7 +92,7 @@ fn signs(token: &str, message: &str, proof: &str) -> bool {
     hex::decode(proof).is_ok_and(|p| mac.verify_slice(&p).is_ok())
 }
 
-/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.7.0",...}`).
+/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.6.2",...}`).
 fn daemon_version(body: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct Health {
