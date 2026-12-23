@@ -47,6 +47,7 @@ export interface PageText {
 
 export interface PageApi {
   read(prefix: string): PageText;
+  about(): { title: string; url: string };
   locate(ref: string): Located | null;
   focused(): Located | null;
   /** The frame that holds the focus, when it is not in this document itself. */
@@ -340,6 +341,7 @@ export function pageScript(): PageApi {
       };
     },
     plainText: () => collect(false),
+    about: () => ({ title: document.title, url: location.href }),
     locate(ref) {
       const el = element(ref);
       return el && facts(el);

@@ -78,6 +78,15 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
     await expect.poll(() => browser.list()[0]).toMatchObject({ url: url("/form"), title: "Contact" });
   });
 
+  it("does not let a page make up its title or its address", async () => {
+    for (const [i, thrown] of ["5", "true", "null", "'ab'"].entries()) {
+      const path = `/title${i}`;
+      set(path, `<script>Object.defineProperty(document, "title", { get() { throw ${thrown} } })</script>`);
+      await browser.goto(url(path));
+      await expect.poll(() => browser.list()[0]).toMatchObject({ url: url(path), title: "Set" });
+    }
+  });
+
   it("clicks, and tells what changed, late content included", async () => {
     await open("/");
     await click(/Add to cart/);

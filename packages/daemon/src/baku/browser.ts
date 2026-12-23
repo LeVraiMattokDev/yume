@@ -697,9 +697,9 @@ export class BakuBrowser {
 
   /** The browser is slow to tell a new title: the page itself knows it as soon as it is loaded. */
   private async askTitle(tab: Tab) {
-    const answer = await this.chrome.send("Runtime.evaluate", { expression: "[document.title, location.href]", returnByValue: true }, tab.sessionId).catch(() => null);
-    const [title, url] = answer?.result?.value ?? [];
-    if (typeof title === "string" && typeof url === "string") this.rename(tab, title, url);
+    // In the world of the page script: the page could answer anything in its own.
+    const about = await this.run<{ title: string; url: string }>(tab, this.page(tab), "about()").catch(() => null);
+    if (about) this.rename(tab, about.title, about.url);
   }
 
   private rename(tab: Tab, title: string, url: string) {
