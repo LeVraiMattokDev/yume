@@ -648,7 +648,7 @@ export class TurnRunner {
           this.store.saveMessage(assembler.message);
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };
           this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
-          this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now() });
+          this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now(), ...(interrupted ? { interrupted } : {}) });
           this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final });
           this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
         },

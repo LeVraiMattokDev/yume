@@ -15,6 +15,7 @@ import {
   type DaemonInfo,
   type RpcMethod,
   type RpcResults,
+  type RemoteAddress,
   type ServerFrame,
   type Thread,
 } from "@yume/protocol";
@@ -22,6 +23,7 @@ import type { ArtifactService } from "./artifacts.ts";
 import type { Looker } from "./design/look.ts";
 import type { CompareService } from "./compare.ts";
 import type { DaemonConfig } from "./config.ts";
+import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openInEditor } from "./git.ts";
@@ -39,6 +41,7 @@ import type { T3ImportService } from "./t3/import.ts";
 import type { UsageService } from "./usage.ts";
 import { handlePair, Pairing } from "./pairing.ts";
 import { readServeStatus, servedAddress } from "./tailscale.ts";
+import type { TunnelService } from "./tunnel.ts";
 import { serveWeb } from "./web.ts";
 import type { BakuService } from "./baku/service.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
@@ -60,8 +63,11 @@ export interface ServerDeps {
   artifacts: ArtifactService;
   looker: Looker;
   t3: T3ImportService;
+  devices: DeviceService;
+  tunnel: TunnelService;
   /** How `tailscale serve` is read; tests give their own. */
   serveStatus?: typeof readServeStatus;
+  heartbeatMs?: number;
 }
 
 type Handlers = {
@@ -71,6 +77,10 @@ type Handlers = {
 interface Session {
   ws: WebSocket;
   authed: boolean;
+  /** Came through the public tunnel: only a paired phone signs in there. */
+  gateway: boolean;
+  /** The paired phone it signs in as; null: a holder of the token. */
+  device: string | null;
   /** What the client signs to come in, once the daemon has proved itself. */
   nonces?: string;
   subscriptions: Set<string>;
@@ -81,12 +91,27 @@ interface Session {
 }
 
 const AUTH_TIMEOUT_MS = 5000;
+/**
+ * A phone goes away without a word (no network, out of battery) and would pass for connected, so
+ * its notifications would not be sent. Cloudflare also closes what stays silent for 100 s.
+ */
+const HEARTBEAT_MS = 25_000;
 /** A client this far behind (slow network) skips pictures of a Baku's screen instead of piling them up. */
 const MAX_BEHIND_BYTES = 1024 * 1024;
+/** Largest frame through the public tunnel, where anybody can send one: the app shrinks its pictures. */
+const GATEWAY_MAX_FRAME = 24 * 1024 * 1024;
+/** Connections of the public tunnel that have not signed in yet. */
+const GATEWAY_MAX_WAITING = 16;
 
 export function startServer(deps: ServerDeps): Promise<Server> {
-  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker, t3, serveStatus = readServeStatus } = deps;
+  const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker, t3, devices, tunnel, serveStatus = readServeStatus, heartbeatMs = HEARTBEAT_MS } = deps;
   const pairing = new Pairing();
+
+  /** What gives access to others: from the computer, never from a phone that may be in the wrong hands. */
+  const requireOwner = (session: Session) => {
+    if (session.device) throw new RpcError("unauthorized", "Only from the computer");
+  };
+  const pairOptions = { pairing, token: config.token, pairDevice: devices.pair.bind(devices) };
 
   const requireThread = (threadId: string) => {
     const thread = store.getThread(threadId);
@@ -297,12 +322,44 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       terminals.close(p.terminalId);
       return { ok: true };
     },
-    "pairing.start": async () => {
-      // The port in use, which is not the one asked for when that was 0.
-      const { port } = http.address() as AddressInfo;
-      const status = await serveStatus();
-      const address = status ? servedAddress(status, port) : { url: null, problem: "no-tailscale" as const };
-      return { ...pairing.start(), ...address, port };
+    "pairing.start": async (_p, s) => {
+      requireOwner(s);
+      const address = await tailnetAddress();
+      return { ...pairing.start(), ...address };
+    },
+    "devices.list": () => devices.list(),
+    "devices.remove": (p, s) => {
+      if (s.device !== p.deviceId) requireOwner(s);
+      if (!devices.remove(p.deviceId)) throw new RpcError("not_found", "Device not found");
+      for (const other of sessions) if (other.device === p.deviceId && other !== s) other.ws.close(CloseCodes.unauthorized, "removed");
+      // Itself: after its answer.
+      if (s.device === p.deviceId) setTimeout(() => s.ws.close(CloseCodes.unauthorized, "removed"), 100);
+      return { ok: true };
+    },
+    "devices.push": (p, s) => {
+      if (!s.device) throw new RpcError("bad_request", "Only from a paired phone");
+      devices.setPush(s.device, p);
+      return { ok: true };
+    },
+    "remote.addresses": async () => {
+      const { url: tailnet } = await tailnetAddress();
+      const { url: tunneled } = tunnel.get();
+      const all: { kind: RemoteAddress["kind"]; url: string | null }[] = [
+        { kind: "tailnet", url: tailnet },
+        { kind: "public", url: config.publicUrl?.startsWith("https://") ? new URL(config.publicUrl).origin : null },
+        { kind: "tunnel", url: tunneled },
+      ];
+      return all.filter((a): a is RemoteAddress => a.url !== null);
+    },
+    "tunnel.status": () => tunnel.get(),
+    "tunnel.start": (_p, s) => {
+      requireOwner(s);
+      tunnel.start().catch((err: unknown) => console.error("[tunnel]", err));
+      return tunnel.get();
+    },
+    "tunnel.stop": (_p, s) => {
+      requireOwner(s);
+      return tunnel.stop();
     },
     "settings.get": () => settings.get(),
     "settings.update": (p) => {
@@ -401,6 +458,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
 
   const sessions = new Set<Session>();
 
+  async function tailnetAddress() {
+    // The port in use, which is not the one asked for when that was 0.
+    const { port } = http.address() as AddressInfo;
+    const status = await serveStatus();
+    return { ...(status ? servedAddress(status, port) : { url: null, problem: "no-tailscale" as const }), port };
+  }
+
   const http = createServer((req, res) => {
     const path = pathOf(req);
     if (path === null) {
@@ -419,7 +483,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (serveFrame(path, res)) return;
     if (path === PAIR_PATH) {
       if (overFunnel(req) || (req.headers.origin && !originAllowed(req, config))) res.writeHead(403).end();
-      else handlePair(req, res, pairing, config.token);
+      else handlePair(req, res, pairOptions);
       return;
     }
     if (path === "/mcp") {
@@ -453,32 +517,73 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req));
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req, false));
   });
 
-  function onConnection(ws: WebSocket, req: IncomingMessage) {
-    const session: Session = { ws, authed: false, subscriptions: new Set(), watching: new Set(), searches: 0 };
+  /**
+   * What the public tunnel leads to: pairing and the WebSocket of the mobile app, and nothing else.
+   * `/mcp`, the app, the frames and the token itself stay out of reach whatever is asked.
+   */
+  tunnel.openGateway = () => {
+    const gateway = createServer((req, res) => {
+      if (pathOf(req) === PAIR_PATH && !req.headers.origin) handlePair(req, res, { ...pairOptions, token: null });
+      else res.writeHead(404).end();
+    });
+    const gatewayWss = new WebSocketServer({ noServer: true, maxPayload: GATEWAY_MAX_FRAME });
+    gateway.on("upgrade", (req, socket, head) => {
+      const waiting = [...sessions].filter((s) => s.gateway && !s.authed).length;
+      if (pathOf(req) !== "/ws" || !sameOrigin(req) || waiting >= GATEWAY_MAX_WAITING) {
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      gatewayWss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req, true));
+    });
+    return new Promise((resolve, reject) => {
+      gateway.once("error", reject);
+      const close = () => {
+        gateway.close();
+        gateway.closeAllConnections();
+        // Once upgraded, a connection is no longer one of the server.
+        for (const ws of gatewayWss.clients) ws.terminate();
+      };
+      gateway.listen(0, "127.0.0.1", () => resolve({ port: (gateway.address() as AddressInfo).port, close }));
+    });
+  };
+
+  function onConnection(ws: WebSocket, req: IncomingMessage, gateway: boolean) {
+    const session: Session = { ws, authed: false, gateway, device: null, subscriptions: new Set(), watching: new Set(), searches: 0 };
     sessions.add(session);
 
     // Non-browser clients (Tauri app on the Rust side, CLI): Authorization header accepted.
     const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "");
-    if (bearer && tokenMatches(bearer, config.token)) authenticate(session);
+    if (bearer && !gateway && tokenMatches(bearer, config.token)) authenticate(session);
 
     const timer = setTimeout(() => {
       if (!session.authed) ws.close(CloseCodes.authTimeout, "auth timeout");
     }, AUTH_TIMEOUT_MS);
 
+    /** What both sides sign with: the token, or the key of the phone once it said which one it is. */
+    let secret = config.token;
+
     const onFrame = async (frame: ClientFrame) => {
       if (!session.authed) {
         if (frame.t === "challenge" && !session.nonces && typeof frame.nonce === "string") {
+          const key = typeof frame.device === "string" ? devices.key(frame.device) : undefined;
+          if (frame.device !== undefined || gateway) {
+            // Removed since, or never paired.
+            if (!key) return ws.close(CloseCodes.unauthorized, "unknown device");
+            secret = key;
+            session.device = frame.device!;
+          }
           const nonce = newNonce();
           session.nonces = `${frame.nonce}:${nonce}`;
-          return send(ws, { t: "proof", proof: await proofOf(config.token, `daemon:${frame.nonce}`), nonce });
+          return send(ws, { t: "proof", proof: await proofOf(secret, `daemon:${frame.nonce}`), nonce });
         }
         if (frame.t !== "auth") return ws.close(CloseCodes.unauthorized, "auth required");
         if (frame.protocol !== PROTOCOL_VERSION) return ws.close(CloseCodes.protocolMismatch, "protocol mismatch");
-        const proven = session.nonces ? tokenMatches(String(frame.proof), await proofOf(config.token, `client:${session.nonces}`)) : false;
-        if (!proven && (typeof frame.token !== "string" || !tokenMatches(frame.token, config.token))) {
+        const proven = session.nonces ? tokenMatches(String(frame.proof), await proofOf(secret, `client:${session.nonces}`)) : false;
+        if (!proven && (session.device || gateway || typeof frame.token !== "string" || !tokenMatches(frame.token, config.token))) {
           setTimeout(() => ws.close(CloseCodes.unauthorized, "bad token"), 400);
           return;
         }
@@ -506,15 +611,29 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     // A frame too large or malformed: ws closes that connection, the daemon goes on.
     ws.on("error", (err) => console.error(`[ws] ${err.message}`));
 
+    let answered = true;
+    ws.on("pong", () => (answered = true));
+    const heartbeat = setInterval(() => {
+      if (!session.device || !session.authed) return;
+      if (!answered) return ws.terminate();
+      answered = false;
+      ws.ping();
+    }, heartbeatMs);
+
     ws.on("close", () => {
       clearTimeout(timer);
+      clearInterval(heartbeat);
       sessions.delete(session);
+      if (session.device && session.authed) devices.left(session.device);
       for (const bakuId of session.watching) void bakus.watch(bakuId, false).catch((err: unknown) => console.error("[baku]", err));
     });
   }
 
   function authenticate(session: Session) {
+    // Removed while it was signing in.
+    if (session.device && !devices.key(session.device)) return session.ws.close(CloseCodes.unauthorized, "removed");
     session.authed = true;
+    if (session.device) devices.came(session.device);
     send(session.ws, { t: "hello", daemon: info, protocol: PROTOCOL_VERSION });
   }
 
@@ -611,11 +730,19 @@ function originAllowed(req: IncomingMessage, config: DaemonConfig): boolean {
     const { protocol, hostname, host } = new URL(origin);
     // The app this daemon serves, behind `tailscale serve`, which keeps the Host of the request.
     if (protocol === "https:" && hostname.endsWith(".ts.net") && host === req.headers.host && !overFunnel(req)) return true;
+    // The mobile app at the address the user gave: it names it as its origin, and pages of that address are the daemon's own.
+    if (config.publicUrl && origin === new URL(config.publicUrl).origin) return true;
     // Locally, any page served from loopback (Vite on another port, preview) is accepted.
     return config.mode === "local" && (hostname === "localhost" || hostname === "127.0.0.1");
   } catch {
     return false;
   }
+}
+
+/** For the gateway, which serves no page: the mobile app names the address it calls as its origin, or none. */
+function sameOrigin(req: IncomingMessage): boolean {
+  const { origin, host } = req.headers;
+  return !origin || (URL.canParse(origin) && new URL(origin).host === host);
 }
 
 /** A request from the public internet, through `tailscale funnel`, which marks them and drops such a header sent by a client. */
