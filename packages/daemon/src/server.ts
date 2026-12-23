@@ -383,7 +383,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   const sessions = new Set<Session>();
 
   const http = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const path = pathOf(req);
+    if (path === null) {
+      res.writeHead(400).end();
+      return;
+    }
     if (path === "/health") {
       res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
       res.end(JSON.stringify({ name: "yume-daemon", version: info.version, protocol: PROTOCOL_VERSION }));
@@ -414,8 +418,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 144 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname !== "/ws" || !originAllowed(req, config)) {
+    if (pathOf(req) !== "/ws" || !originAllowed(req, config)) {
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
       return;
@@ -538,6 +541,15 @@ function threadScope(event: DaemonEvent): string | null {
 
 function send(ws: WebSocket, frame: ServerFrame) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame));
+}
+
+/** Path of a request; null when its address cannot be read ("//"). */
+function pathOf(req: IncomingMessage): string | null {
+  try {
+    return new URL(req.url ?? "/", "http://localhost").pathname;
+  } catch {
+    return null;
+  }
 }
 
 function tokenMatches(given: string, expected: string): boolean {

@@ -187,6 +187,20 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
+  it("refuses an address it cannot read, and goes on", async () => {
+    const { port } = new URL(url);
+    const status = (headers = {}) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        get({ port, host: "127.0.0.1", path: "//", headers }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }).on("error", reject);
+      });
+    expect(await status()).toBe(400);
+    expect(await status({ connection: "Upgrade", upgrade: "websocket" })).toBe(403);
+    expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
+  });
+
   it("takes as many large files as the composer lets in", async () => {
     const c = connect();
     await c.ready;
