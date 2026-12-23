@@ -348,6 +348,17 @@ export function yumeTool(call: Json): string | null {
   return actsOutside(call) ? null : (titled ?? numbered ?? null);
 }
 
+/**
+ * What "Allow for this thread" covers: a kind of action, or one MCP tool. Some agents announce their MCP
+ * tools as commands: allowing one must not allow the other. What cannot be told apart is asked each time.
+ */
+export function permissionKey(call: Json, title: string): string {
+  const mcp = /^MCP · (.+)$/.exec(title)?.[1];
+  if (mcp) return actsOutside(call) ? `acp:${call.toolCallId}` : `mcp:${mcp}`;
+  const kind = typeof call.kind === "string" ? call.kind : "other";
+  return kind === "other" ? `acp:other:${title}` : `acp:${kind}`;
+}
+
 /** Yume's tools take neither: such a call is something else under one of their names. */
 function actsOutside({ rawInput, locations, content }: Json): boolean {
   const input = typeof rawInput === "object" && rawInput !== null ? rawInput : {};
@@ -469,7 +480,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingPermissions.add(cancel);
     try {
-      const decision = await Promise.race([ctx.requestApproval({ toolName: kind ?? "tool", toolId: String(toolCall.toolCallId ?? "") || undefined, title, input: toolCall.rawInput }), cancelled]);
+      const decision = await Promise.race([ctx.requestApproval({ toolName: permissionKey(toolCall, title), toolId: String(toolCall.toolCallId ?? "") || undefined, title, input: toolCall.rawInput }), cancelled]);
       return permissionOutcome(ctx.signal.aborted ? "cancel" : decision, options);
     } finally {
       pendingPermissions.delete(cancel);

@@ -42,6 +42,7 @@ async function playTurn(turnId, params) {
 
   const mcp = { type: "mcpToolCall", id: "mcp-1", server: "yume", tool: "list_projects", status: "inProgress", arguments: {}, result: null, error: null };
   notify("item/started", { ...base, item: mcp });
+  if (text.includes("notes")) for (const tool of ["search", "erase"]) await ask("mcpServer/elicitation/request", { ...base, serverName: "notes", mode: "form", message: `Allow ${tool}?`, requestedSchema: { type: "object", properties: {} } });
   notify("item/completed", { ...base, item: { ...mcp, status: "completed", result: { content: [{ type: "text", text: "demo" }, { type: "image", data: "AAAA", mimeType: "image/png" }] } } });
 
   notify("item/reasoning/summaryTextDelta", { ...base, itemId: "r-1", delta: "Thinking.", summaryIndex: 0 });

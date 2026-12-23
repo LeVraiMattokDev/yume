@@ -118,6 +118,11 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(events.find((e) => e.type === "tool.start" && e.toolId === "exec-1")).toMatchObject({ category: "search" });
   });
 
+  it("tells the MCP tools apart in what a remembered answer covers", async () => {
+    const { approvals } = await turn({ mode: "auto-accept-edits", decision: "allow", prompt: "Search the notes" });
+    expect(approvals.map((a) => a.toolName)).toEqual(["shell", "mcp:notes:Allow search?", "mcp:notes:Allow erase?"]);
+  });
+
   it("auto-edit asks for the command, not for an edit in the folder", async () => {
     const allowed = await turn({ mode: "auto-accept-edits", decision: "allow" });
     expect(allowed.approvals.map((a) => a.title)).toEqual(["Run · ls -1"]);

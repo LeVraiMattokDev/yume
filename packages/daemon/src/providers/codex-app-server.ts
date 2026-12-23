@@ -421,7 +421,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
         const schema = (p.requestedSchema ?? {}) as Json;
         const simple = p.mode !== "url" && !(Array.isArray(schema.required) && schema.required.length);
         if (!simple) return { action: "decline", content: null, _meta: null };
-        const d = await ask("mcp", `MCP · ${p.serverName ?? "?"}: ${short(String(p.message ?? "confirmation"), 120)}`, { server: p.serverName, message: p.message });
+        const d = await ask(`mcp:${p.serverName}:${p.message}`, `MCP · ${p.serverName ?? "?"}: ${short(String(p.message ?? "confirmation"), 120)}`, { server: p.serverName, message: p.message });
         return { action: d === "allow" ? "accept" : d === "deny" ? "decline" : "cancel", content: d === "allow" ? {} : null, _meta: null };
       }
       case "item/permissions/requestApproval":
