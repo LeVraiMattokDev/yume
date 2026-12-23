@@ -19,6 +19,7 @@ const control = (facts: Partial<Located> = {}): Located => ({
   editable: null,
   type: "",
   form: null,
+  url: "https://shop.example/",
   inner: null,
   ...facts,
 });

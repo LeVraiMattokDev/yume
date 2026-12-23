@@ -40,7 +40,7 @@ interface Tab {
   seen: Set<string>;
   /** Names of the controls it read, by reference. */
   names: Map<string, string>;
-  chooser: { backendNodeId: number; sessionId: string } | null;
+  chooser: { backendNodeId: number; frameId: string; sessionId: string } | null;
   view: { width: number; height: number };
 }
 
@@ -539,6 +539,13 @@ export class BakuBrowser {
     await this.settle();
   }
 
+  /** Address of the document that a file given to this picker goes to. */
+  async addressOf(ref: string | null): Promise<string> {
+    const tab = this.free();
+    const frame = ref ? this.frameOf(tab, ref) : tab.chooser && { letter: "", ...tab.chooser };
+    return frame ? this.run<string>(tab, frame, "address()") : tab.url;
+  }
+
   /** Gives files to a file picker: the one behind `ref`, or the one a click just opened. */
   async upload(ref: string | null, files: string[]) {
     const tab = this.free();
@@ -683,7 +690,7 @@ export class BakuBrowser {
         return;
       case "Page.fileChooserOpened":
         if (!params.backendNodeId) return;
-        tab.chooser = { backendNodeId: params.backendNodeId, sessionId };
+        tab.chooser = { backendNodeId: params.backendNodeId, frameId: params.frameId, sessionId };
         this.notices.push("The page opened a file picker: use upload to give it files.");
         return;
       case "Page.screencastFrame":

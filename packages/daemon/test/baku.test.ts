@@ -265,6 +265,20 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       expect((await tools(baku)).at(-1)!.output).toMatch(/cat\.txt/);
     });
 
+    it("names the site of the frame that gets the file or the form", async () => {
+      const other = url("/form").replace("127.0.0.1", "localhost");
+      set("/around", `<iframe src="${other}" width="600" height="500"></iframe>`);
+      writeFileSync(join(daemon.bakus.filesDir(baku.id), "cat.txt"), "a cat");
+      const give = { files: ["cat.txt"] };
+      for (const acts of [[step("upload", { ref: "@Photo", ...give })], [step("click", { ref: "@Photo" }), step("upload", give)], [step("click", { ref: "@Send" })]]) {
+        await send(baku, step("open", { url: url("/around") }), ...acts);
+        const question = await asked(baku);
+        expect(question.input).toMatchObject({ site: new URL(other).host, page: url("/around") });
+        await answer(baku, question.requestId, "deny");
+        await idle(baku);
+      }
+    });
+
     it("streams its screen to those who watch, and only them", async () => {
       const other = await daemon.connect();
       await client.call("bakus.watch", { bakuId: baku.id, on: true });

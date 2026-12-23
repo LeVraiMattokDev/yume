@@ -26,6 +26,8 @@ export interface Located extends Control {
   /** What sits on top of the element, when it cannot be reached. */
   coveredBy: string | null;
   disabled: boolean;
+  /** Address of the document it is in, which may be a frame of another site. */
+  url: string;
   /** Another control in the element, which takes a click at that point. */
   inner: Control | null;
 }
@@ -54,6 +56,7 @@ export interface PageText {
 export interface PageApi {
   read(prefix: string): PageText;
   about(): { title: string; url: string };
+  address(): string;
   locate(ref: string): Located | null;
   focused(): Located | null;
   /** The frame that holds the focus, when it is not in this document itself. */
@@ -314,6 +317,9 @@ export function pageScript(): PageApi {
     return null;
   };
 
+  /** A document written in place (srcdoc) belongs to the site that wrote it. */
+  const address = () => (/^https?:/.test(location.href) ? location.href : self.origin);
+
   const facts = (el: Element): Located => {
     // Hidden checkboxes and file inputs are reached through their label.
     const shown = el.getClientRects().length || !(el as HTMLInputElement).labels?.length ? el : (el as HTMLInputElement).labels![0]!;
@@ -328,6 +334,7 @@ export function pageScript(): PageApi {
       y,
       coveredBy: free ? null : coverAt(x, y),
       disabled: el.matches(":disabled") || el.getAttribute("aria-disabled") === "true",
+      url: address(),
       inner: free ? innerOf(el, hitAt(x, y)) : null,
     };
   };
@@ -362,6 +369,7 @@ export function pageScript(): PageApi {
       };
     },
     plainText: () => collect(false),
+    address,
     about: () => ({ title: document.title, url: location.href }),
     locate(ref) {
       const el = element(ref);
