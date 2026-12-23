@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { rmSync, unlinkSync } from "node:fs";
+import { realpathSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { git } from "./git.ts";
 
 /**
@@ -67,10 +67,13 @@ export async function restoreCheckpoint(worktree: string, ref: string): Promise<
     await git(top, ["read-tree", ref], { env });
     await git(top, ["checkout-index", "--all", "--force"], { env, timeoutMs: 60_000 });
   });
+  const root = realpathSync(top);
   for (const path of new Set([...tracked, ...untracked])) {
     if (saved.has(path)) continue;
+    const file = join(root, path);
     try {
-      unlinkSync(join(top, path));
+      // Through a linked folder, it would be a file of somewhere else.
+      if (realpathSync(dirname(file)) === dirname(file)) unlinkSync(file);
     } catch {
       // Already gone (a deleted tracked file): nothing to remove.
     }
