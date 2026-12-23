@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { ExecutionMode } from "@yume/protocol";
 import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
-import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
+import { startDaemon, until, type TestDaemon } from "./fixtures/daemon.ts";
 
 describe("what an agent can do to the other threads", () => {
   let daemon: TestDaemon;
@@ -51,5 +51,25 @@ describe("what an agent can do to the other threads", () => {
     const call = await agentOf();
     await call("update_thread", { threadId, mode: "full-access" });
     expect(modeOf(threadId)).toBe("full-access");
+  });
+
+  it("only answers the requests of its sub-threads", async () => {
+    const parent = await newThread("approval-required");
+    const own = await newThread("approval-required", parent);
+    const child = await newThread("approval-required", own);
+    const other = await newThread("approval-required");
+    const waiting = new Map<string, string>();
+    for (const id of [parent, own, child, other]) {
+      daemon.turns.send(id, "Edit the readme");
+      waiting.set(id, (await until("the card", () => daemon.turns.listApprovals(id)[0])).requestId);
+    }
+    const call = await agentOf(own);
+    expect((await call("list_approvals", {})).map((a: { threadId: string }) => a.threadId)).toEqual([child]);
+    expect((await call("get_thread", { threadId: other })).pendingApprovals).toEqual([]);
+    const answer = (threadId: string) => call("respond_approval", { threadId, requestId: waiting.get(threadId), decision: "allow" });
+    for (const id of [parent, other]) await expect(answer(id)).rejects.toThrow("only answers the requests of its sub-threads");
+    await expect(answer(own)).rejects.toThrow("cannot approve its own");
+    expect(await answer(child)).toEqual({ ok: true, decision: "allow" });
+    expect(daemon.turns.listApprovals().map((a) => a.threadId).sort()).toEqual([parent, own, other].sort());
   });
 });

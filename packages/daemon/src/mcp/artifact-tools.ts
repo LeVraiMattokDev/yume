@@ -31,15 +31,15 @@ function designRemarks({ kind }: Artifact, content: string): string[] {
   ];
 }
 
+/** Whether a thread was started from another one, or from one of its sub-threads. */
+export function isBelow(store: Store, id: string, ancestor: string): boolean {
+  const parent = store.getThread(id)?.parentThreadId;
+  return parent ? parent === ancestor || isBelow(store, parent, ancestor) : false;
+}
+
 /** The artifact tools of the agent that works in `threadId`. */
 export function registerArtifactTools(server: McpServer, { artifacts, store }: { artifacts: ArtifactService; store: Store }, threadId: string) {
   const own = (id: string) => ownArtifact(artifacts, threadId, id);
-
-  /** Whether a thread was started from this one, or from one of its sub-threads. */
-  const isBelow = (id: string): boolean => {
-    const parent = store.getThread(id)?.parentThreadId;
-    return parent ? parent === threadId || isBelow(parent) : false;
-  };
 
   /** What the agent is told once a version is saved. */
   const saved = (artifact: Artifact, content: string) => {
@@ -113,7 +113,7 @@ export function registerArtifactTools(server: McpServer, { artifacts, store }: {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ id, version }) => {
-      const artifact = artifacts.list().find((a) => a.id === id && isBelow(a.threadId)) ?? own(id);
+      const artifact = artifacts.list().find((a) => a.id === id && isBelow(store, a.threadId, threadId)) ?? own(id);
       const read = artifacts.read(id, version);
       return text(`${describe(artifact)}${read.version === artifact.version ? "" : `. Older version ${read.version}`}:`, read.content);
     },
