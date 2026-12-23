@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -16,23 +15,25 @@ interface GitResult {
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
 export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
+    // By its full path: on Windows, a bare name would first be looked for in `cwd`.
+    const file = resolveCommand("git");
+    if (!file) return reject(new GitError("git not found"));
+    const child = spawnCommand(file, ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
       cwd,
       env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...opts.env }),
-      windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
     // git may end before it reads everything: its exit code tells.
-    child.stdin.on("error", () => {});
-    child.stdin.end(opts.input ?? "");
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(opts.input ?? "");
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20_000);
-    child.stdout.on("data", (d: Buffer) => out.push(d));
-    child.stderr.on("data", (d: Buffer) => err.push(d));
+    child.stdout?.on("data", (d: Buffer) => out.push(d));
+    child.stderr?.on("data", (d: Buffer) => err.push(d));
     child.on("error", (e) => {
       clearTimeout(timer);
-      reject(new GitError(`git not found: ${e.message}`));
+      reject(new GitError(`git did not start: ${e.message}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);

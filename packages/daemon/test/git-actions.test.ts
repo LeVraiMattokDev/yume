@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,6 +31,21 @@ describe("git actions", () => {
     makeRepo(repo);
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  // An empty entry of PATH is the current folder, where Windows always looks.
+  it.skipIf(process.platform === "win32")("never runs a git found in the folder", async () => {
+    const marker = join(dir, "ran");
+    writeFileSync(join(repo, "git"), `#!/bin/sh\ntouch "${marker}"\n`);
+    chmodSync(join(repo, "git"), 0o755);
+    const { PATH } = process.env;
+    process.env.PATH = `:${PATH}`;
+    try {
+      expect((await gitStatus(repo)).branch).toBe("main");
+    } finally {
+      process.env.PATH = PATH;
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
 
   it("discards an edit, a new file, a deletion and a staged new file", async () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");
