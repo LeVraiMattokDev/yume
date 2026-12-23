@@ -12,7 +12,7 @@ export const rowClass = (active: boolean, archived: boolean) =>
     active ? "bg-white/16 text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]" : cx("hover:bg-white/8 hover:text-white", archived ? "text-white/75" : "text-white/85"),
   );
 
-const ROW_BUTTON = "yume-item grid size-6 shrink-0 place-items-center rounded-icon text-white/80 hover:bg-white/15 hover:text-white data-[menu-open]:bg-white/15";
+const ROW_BUTTON = "yume-item grid size-6 shrink-0 place-items-center rounded-icon text-white/80 hover:bg-white/15 hover:text-white data-[menu-open]:bg-white/15 phone:size-9";
 
 /** Small square button of a row (24 px), shown on hover or focus in the row's fixed slot. */
 export function RowButton({ label, onClick, children, menu }: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; children: ReactNode; menu?: boolean }) {
@@ -57,7 +57,7 @@ export function ArchiveButton({ busy, onArchive }: { busy: () => boolean; onArch
         onClick={onClick}
         aria-label={label}
         data-armed={armed ? "" : undefined}
-        className={armed ? "yume-item flex h-6 shrink-0 items-center rounded-icon bg-ember px-2 text-xs font-medium whitespace-nowrap text-white" : ROW_BUTTON}
+        className={armed ? "yume-item flex h-6 shrink-0 items-center rounded-icon bg-ember px-2 text-xs font-medium whitespace-nowrap text-white" : cx(ROW_BUTTON, "phone:hidden")}
       >
         {armed ? t.archive.stop : <IconArchive width={16} height={16} />}
       </button>
@@ -83,11 +83,12 @@ export function NeedsApproval() {
  */
 export function Slot({ info, children }: { info: ReactNode; children: ReactNode }) {
   return (
-    <span className="mr-1 grid h-6 shrink-0 items-center justify-items-end">
+    // A phone has no hover: the info and the buttons stand side by side there.
+    <span className="mr-1 grid h-6 shrink-0 items-center justify-items-end phone:flex phone:h-9">
       <span className="pointer-events-none flex items-center justify-end pr-1 whitespace-nowrap transition-opacity [grid-area:1/1] group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 group-data-[menu-open]:opacity-0 group-has-[[data-menu-open]]:opacity-0">
         {info}
       </span>
-      <span className="flex opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100">
+      <span className="flex opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100 phone:opacity-100">
         {children}
       </span>
     </span>

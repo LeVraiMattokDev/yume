@@ -131,7 +131,7 @@ export function Conversation({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
-          <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))]">
+          <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] phone:px-4 phone:pt-5">
             {loadError && !loaded ? (
               <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
                 <IconAlert className="shrink-0 text-ember-ink" />
@@ -165,7 +165,7 @@ export function Conversation({
         <ApprovalCards place="thread" />
       </div>
 
-      <div className="mx-auto w-full max-w-[808px] px-6 pb-4">
+      <div className="mx-auto w-full max-w-[808px] px-6 pb-4 phone:px-2 phone:pb-2">
         {archived ? (
           <ArchivedBar threadId={thread.id} />
         ) : (

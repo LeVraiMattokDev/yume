@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
+import { isPhone } from "../lib/phone.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 
-/** Height of a row with the gap under it, in pixels. Every row has the same: their places need no measure. */
-export const ROW = 33;
+/** Height of a row with the gap under it, in pixels. Every row has the same: their places need no measure. Taller under a finger. */
+export const ROW = isPhone() ? 44 : 33;
 
 /** Rows drawn past each edge of the view, and by how many the drawn part moves. */
 const MARGIN = 12;

@@ -55,6 +55,35 @@ export class DaemonClient {
     this.ws?.close();
   }
 
+  /** A phone back from the background: retries now, and drops a socket that no longer answers. */
+  wake() {
+    if (this.stopped) return;
+    if (this.status.state === "closed" && this.status.retryInMs !== null) this.reopen();
+    else if (this.status.state === "open") this.call("daemon.info", {}, 4000).catch(() => this.reopen());
+  }
+
+  private reopen() {
+    if (this.stopped) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    const stale = this.ws;
+    // A dead socket can take minutes to say it closed: it is not waited for.
+    if (stale) {
+      stale.onopen = stale.onmessage = stale.onclose = null;
+      stale.close();
+    }
+    this.dropPending();
+    this.attempt = 0;
+    this.open();
+  }
+
+  private dropPending() {
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error(getT().connection.closed));
+    }
+    this.pending.clear();
+  }
+
   onEvent(fn: (e: DaemonEvent) => void) {
     this.eventListeners.add(fn);
     return () => this.eventListeners.delete(fn);
@@ -141,11 +170,7 @@ export class DaemonClient {
       }
     };
     ws.onclose = (ev) => {
-      for (const p of this.pending.values()) {
-        clearTimeout(p.timer);
-        p.reject(new Error(getT().connection.closed));
-      }
-      this.pending.clear();
+      this.dropPending();
       if (this.stopped) {
         this.setStatus({ state: "closed", reason: getT().connection.disconnected, retryInMs: null });
         return;

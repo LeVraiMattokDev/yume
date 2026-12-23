@@ -38,6 +38,7 @@ import {
   type WorktreeLeft,
 } from "@yume/protocol";
 import { resolveConnection, saveConnection } from "../lib/connection.ts";
+import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 
@@ -87,6 +88,8 @@ export interface AppState {
   connectError: string | null;
   /** "Connect to another computer" dialog, over the app. */
   connectOpen: boolean;
+  /** On a phone, which shows one screen at a time: the list of threads is the one. */
+  phoneList: boolean;
   providers: ProviderInfo[];
   projects: Project[];
   threads: Thread[];
@@ -186,6 +189,7 @@ const initial: AppState = {
   target: null,
   connectError: null,
   connectOpen: false,
+  phoneList: true,
   providers: [],
   projects: [],
   threads: [],
@@ -444,6 +448,16 @@ export function connectLocal() {
   void boot();
 }
 
+/** Retries at once, or drops a connection that no longer answers: a phone is back on the app. */
+export function wakeConnection() {
+  client?.wake();
+}
+
+/** The list of threads on a phone: nothing else is on screen any more. */
+export function showList() {
+  set({ phoneList: true, activeThreadId: null, activeComparisonId: null, den: false });
+}
+
 /** Shows or hides the "Connect to another computer" dialog. */
 export function openConnect(open = true) {
   set({ connectOpen: open });
@@ -504,7 +518,7 @@ function openAfterLoad(first: boolean): Promise<void> | undefined {
   const { projects, threads, comparisons } = state;
   announceReleases(projects.length > 0 || threads.length > 0);
   const known = (id: string) => id === NO_PROJECT || projects.some((p) => p.id === id);
-  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first ? threads.find((t) => !t.archivedAt && !t.bakuId) : undefined);
+  const open = threads.find((t) => t.id === state.activeThreadId) ?? (first && !isPhone() ? threads.find((t) => !t.archivedAt && !t.bakuId) : undefined);
   const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
   // The latest thread is one of several contenders: back to the comparison they belong to.
   const comparison = comparisons.find((c) => c.id === state.activeComparisonId || (!state.activeThreadId && open && c.threadIds.includes(open.id)));
@@ -655,7 +669,7 @@ export function dismissNotice() {
 
 /** Shows the Bakus. */
 export function openDen() {
-  set({ den: true, activeThreadId: null, activeComparisonId: null });
+  set({ den: true, activeThreadId: null, activeComparisonId: null, phoneList: false });
 }
 
 const ofBaku = (threadId: string) => Boolean(state.threads.find((t) => t.id === threadId)?.bakuId);
@@ -664,7 +678,7 @@ export async function selectThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
-  set({ activeThreadId: threadId, activeComparisonId: null, den: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
+  set({ activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   await loadThread(threadId);
 }
 
@@ -678,7 +692,7 @@ export function showThread(threadId: string) {
 export async function selectComparison(comparisonId: string) {
   const comparison = state.comparisons.find((c) => c.id === comparisonId);
   if (!comparison) return;
-  set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, activeProjectId: comparison.projectId });
+  set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, phoneList: false, activeProjectId: comparison.projectId });
   await Promise.all(comparison.threadIds.map(loadThread));
 }
 
@@ -724,7 +738,7 @@ export function endJump() {
 }
 
 export function startNewThread(projectId?: string) {
-  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, projectPicker: null, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, phoneList: false, projectPicker: null, activeProjectId: projectId ?? s.activeProjectId ?? NO_PROJECT }));
 }
 
 /** True when the active target is "no project" (the scratch folder). */
@@ -734,7 +748,7 @@ export function isNoProject(s: AppState = state): boolean {
 
 /** New thread without a project. */
 export function startScratchThread() {
-  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, projectPicker: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
+  set((s) => ({ activeThreadId: null, activeComparisonId: null, den: false, phoneList: false, projectPicker: null, activeProjectId: NO_PROJECT, draft: { ...s.draft, workspace: "root" } }));
 }
 
 /** Target project of the next thread (the Welcome picker): stays on the new thread screen. */

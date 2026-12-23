@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import { EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
 import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
-import { isTauri } from "../lib/connection.ts";
+import { isTauri, saveConnection } from "../lib/connection.ts";
+import { isServedApp } from "../lib/served-app.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
 import { kbd } from "../lib/kbd.ts";
@@ -17,6 +18,7 @@ import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconS
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
+import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -58,6 +60,7 @@ export function SettingsScreen() {
         <Shortcuts />
         <T3Import />
         <Connection />
+        <Phone />
         <Beta />
         <About />
       </div>
@@ -309,7 +312,7 @@ function NoProject() {
             aria-label={t.settings.folder}
             spellCheck={false}
             aria-invalid={error ? true : undefined}
-            className={cx(fieldClass, "w-56 font-mono text-xs", error && "border-ember")}
+            className={cx(fieldClass, "w-56 font-mono text-xs phone:w-40", error && "border-ember")}
           />
           {canBrowse && !dirty && (
             <SoftButton onClick={() => void browse()} title={t.settings.chooseFolder}>
@@ -337,7 +340,7 @@ function NoProject() {
 function Shortcuts() {
   const t = useT();
   return (
-    <Section title={t.shortcuts.title} id="shortcuts">
+    <Section title={t.shortcuts.title} id="shortcuts" className="phone:hidden">
       {isTauri() && <AppShotSetting />}
       {groupedShortcuts().flatMap(({ items }) =>
         items.map((sc) => (
@@ -364,7 +367,7 @@ function Connection() {
   return (
     <Section title={t.settings.connection}>
       <Row
-        label={daemon ? (daemon.mode === "remote" ? `${t.common.remote}, ${daemon.hostname}` : t.settings.thisComputer) : t.sidebar.offline}
+        label={daemon ? (daemon.mode === "remote" ? `${t.common.remote}, ${daemon.hostname}` : isServedApp() ? daemon.hostname : t.settings.thisComputer) : t.sidebar.offline}
         hint={daemon ? t.settings.service(daemon.version) : undefined}
       >
         <SoftButton
@@ -382,6 +385,36 @@ function Connection() {
           {t.settings.open}
         </SoftButton>
       </Row>
+    </Section>
+  );
+}
+
+/** On the computer: give a phone access. In the served app: give it up. */
+function Phone() {
+  const t = useT();
+  const served = isServedApp();
+  const web = useApp((s) => s.daemon?.web);
+  const [open, setOpen] = useState(false);
+  if (!served && !web) return null;
+  return (
+    <Section title={t.phone.title}>
+      {served ? (
+        <Row label={t.phone.thisDevice} hint={t.phone.unpairHint}>
+          <SoftButton
+            onClick={() => {
+              saveConnection(null);
+              window.location.reload();
+            }}
+          >
+            {t.phone.unpair}
+          </SoftButton>
+        </Row>
+      ) : (
+        <Row label={t.phone.pair} hint={t.phone.pairHint}>
+          <SoftButton onClick={() => setOpen(true)}>{t.settings.open}</SoftButton>
+        </Row>
+      )}
+      {open && <PhonePairing onClose={() => setOpen(false)} />}
     </Section>
   );
 }

@@ -5,6 +5,7 @@ import { useT } from "../../i18n/index.ts";
 import { inOrder, toolTitle } from "../../lib/baku.ts";
 import { withoutUi } from "../../lib/chat-ui.ts";
 import { quoted, readErrand, type Errand, type ErrandNow } from "../../lib/errand.ts";
+import { usePhone } from "../../lib/phone.ts";
 import { FOCUS_COMPOSER_EVENT } from "../../lib/shortcuts.ts";
 import { closeErrand, hear, openBaku, useBakus, useRecipient } from "../../state/bakus.ts";
 import { draftKeyOf, getState, setComposerDraft, useApp } from "../../state/store.ts";
@@ -20,6 +21,8 @@ const NO_MESSAGES: Message[] = [];
 const MOST_PERCHED = 4;
 const MOST_RESTING = 8;
 const FIGURE_PX = 56;
+/** All of them still fit across a phone. */
+const PHONE_FIGURE_PX = 40;
 /** Their paws reach over the edge of the composer. */
 const FIGURE = "relative z-10 -mb-1";
 
@@ -71,7 +74,7 @@ function Resting({ bakus, composer }: { bakus: Baku[]; composer: string }) {
   const t = useT();
   const sending = useApp((s) => Boolean(s.sending[composer]));
   return (
-    <ul aria-label={t.baku.title} className="flex items-end gap-2.5 px-4 text-white">
+    <ul aria-label={t.baku.title} className="flex items-end gap-2.5 px-4 text-white phone:gap-0 phone:px-1">
       {bakus.map((baku) => (
         <li key={baku.id}>
           <Rested
@@ -91,10 +94,11 @@ function Resting({ bakus, composer }: { bakus: Baku[]; composer: string }) {
 function Rested({ baku, disabled, onPick }: { baku: Baku; disabled: boolean; onPick: () => void }) {
   const t = useT();
   const { mood } = useBakuNow(baku);
+  const size = usePhone() ? PHONE_FIGURE_PX : FIGURE_PX;
   return (
     <Tooltip label={t.baku.perch.ask(baku.name)}>
       <button type="button" disabled={disabled} onClick={onPick} aria-label={t.baku.perch.ask(baku.name)} className={cx(FIGURE, "group block rounded-control")}>
-        <BakuFigure look={baku.look} mood={mood} size={FIGURE_PX} />
+        <BakuFigure look={baku.look} mood={mood} size={size} />
       </button>
     </Tooltip>
   );
