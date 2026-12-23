@@ -1,0 +1,215 @@
+import { useRef, type ReactNode } from "react";
+import { ActivityIndicator, Alert, Pressable, Text as NativeText, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
+import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { t } from "../i18n/index.ts";
+import { Icon, type IconName } from "./Icon.tsx";
+import { alpha, RADIUS, type Colors } from "./palette.ts";
+import { useColors } from "./theme.tsx";
+
+/** One file per weight: Android does not make up the others from a bundled font. */
+export const FONT = { regular: "Onest_400Regular", medium: "Onest_500Medium", bold: "Onest_600SemiBold", mono: "GeistMono_400Regular", monoMedium: "GeistMono_500Medium", display: "Fraunces_600SemiBold" } as const;
+
+/** Sizes of the desktop scale with their line height, one step up for reading on a phone. */
+const SIZES = { "2xs": [12, 17], xs: [13, 19], sm: [14, 21], md: [15.5, 24], base: [16, 24], lg: [19, 26], xl: [24, 31], "2xl": [30, 37] } as const;
+export type Size = keyof typeof SIZES;
+
+export const textStyle = (size: Size, font: keyof typeof FONT = "regular") => ({ fontFamily: FONT[font], fontSize: SIZES[size][0], lineHeight: SIZES[size][1] });
+
+export function Text({ size = "base", font, tone = "ink", color, style, ...rest }: TextProps & { size?: Size; font?: keyof typeof FONT; tone?: keyof Colors; color?: string }) {
+  const c = useColors();
+  return <NativeText maxFontSizeMultiplier={1.6} {...rest} style={[textStyle(size, font), { color: color ?? c[tone] }, style]} />;
+}
+
+/** A light tap under the finger, for what does something at once. */
+export const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+export const success = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+type ButtonKind = "main" | "soft" | "plain" | "danger";
+
+export function Button({ label, icon, kind = "soft", busy, disabled, grow, style, onPress, ...rest }: Omit<PressableProps, "children" | "style"> & { label: string; icon?: IconName; kind?: ButtonKind; busy?: boolean; grow?: boolean; style?: StyleProp<ViewStyle> }) {
+  const c = useColors();
+  const ink = kind === "main" ? "#ffffff" : kind === "danger" ? c.emberInk : c.ink;
+  const paper = { main: c.sky, soft: c.cloudWarm, plain: "transparent", danger: alpha(c.ember, 0.1) }[kind];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
+      disabled={disabled || busy}
+      onPress={onPress}
+      {...rest}
+      style={({ pressed }) => [
+        { minHeight: 44, paddingHorizontal: 16, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: paper, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 },
+        kind === "soft" && { borderWidth: 1, borderColor: c.cloudShade },
+        grow && { flex: 1 },
+        style,
+      ]}
+    >
+      {busy ? <ActivityIndicator size="small" color={ink} /> : icon && <Icon name={icon} size={18} color={ink} />}
+      <Text size="sm" font="medium" color={ink} numberOfLines={1} style={{ flexShrink: 1 }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function IconButton({ icon, label, color, size = 22, style, disabled, ...rest }: Omit<PressableProps, "children" | "style"> & { icon: IconName; label: string; color?: string; size?: number; style?: StyleProp<ViewStyle> }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      {...rest}
+      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.4 : pressed ? 0.55 : 1 }, style]}
+    >
+      <Icon name={icon} size={size} color={color ?? c.inkSoft} />
+    </Pressable>
+  );
+}
+
+/** A question of the system before something is done. "Back" on Android says no. */
+export const ask = (question: string, note: string | undefined, label: string, onYes: () => void, destructive = false) =>
+  Alert.alert(question, note, [{ text: t.common.cancel, style: "cancel" }, { text: label, style: destructive ? "destructive" : "default", onPress: onYes }], { cancelable: true });
+
+/** A line of a list or of a menu. */
+export function Row({ icon, title, hint, right, selected, danger, disabled, onPress, onLongPress }: { icon?: IconName; title: string; hint?: string | null; right?: ReactNode; selected?: boolean; danger?: boolean; disabled?: boolean; onPress?: () => void; onLongPress?: () => void }) {
+  const c = useColors();
+  const ink = danger ? c.emberInk : c.ink;
+  return (
+    <Pressable
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled || !onPress}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      style={({ pressed }) => ({ minHeight: 52, paddingHorizontal: 16, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: pressed || selected ? c.cloudLine : "transparent", opacity: disabled ? 0.45 : 1 })}
+    >
+      {icon && <Icon name={icon} color={danger ? c.emberInk : c.inkMute} />}
+      <View style={{ flex: 1 }}>
+        <Text font={selected ? "medium" : "regular"} color={ink} numberOfLines={2}>
+          {title}
+        </Text>
+        {hint ? (
+          <Text size="xs" tone="inkMute">
+            {hint}
+          </Text>
+        ) : null}
+      </View>
+      {right ?? (selected ? <Icon name="check" color={c.skyInk} /> : null)}
+    </Pressable>
+  );
+}
+
+/** Lines that belong together, on their own sheet of paper. */
+export function Card({ title, note, children }: { title?: string; note?: string; children: ReactNode }) {
+  const c = useColors();
+  return (
+    <View style={{ gap: 8 }}>
+      {title && (
+        <Text size="xs" font="medium" tone="inkMute" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+          {title}
+        </Text>
+      )}
+      <View style={{ borderRadius: RADIUS.bubble, borderWidth: 1, borderColor: c.cloudShade, backgroundColor: c.cloudWarm, overflow: "hidden" }}>{children}</View>
+      {note && (
+        <Text size="xs" tone="inkMute" style={{ paddingHorizontal: 4 }}>
+          {note}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+export function Field({ style, mono, ...rest }: TextInputProps & { mono?: boolean }) {
+  const c = useColors();
+  return (
+    <TextInput
+      placeholderTextColor={c.inkMute}
+      selectionColor={c.skyInk}
+      maxFontSizeMultiplier={1.6}
+      {...rest}
+      style={[{ minHeight: 48, borderRadius: RADIUS.control, borderWidth: 1, borderColor: c.cloudShade, backgroundColor: c.cloudWarm, paddingHorizontal: 14, paddingVertical: 10, color: c.ink, fontFamily: mono ? FONT.mono : FONT.regular, fontSize: 16 }, style]}
+    />
+  );
+}
+
+/** Top of a screen opened from another one. */
+export function Header({ title, hint, right, onTitle, onBack, night }: { title: string; hint?: string | null; right?: ReactNode; onTitle?: () => void; /** Instead of the screen before. */ onBack?: () => void; night?: boolean }) {
+  const c = useColors();
+  const { top } = useSafeAreaInsets();
+  const goBack = useGoBack();
+  return (
+    <View style={{ paddingTop: top, backgroundColor: night ? c.nightDeep : c.cloud, borderBottomWidth: 1, borderBottomColor: night ? c.night : c.cloudLine }}>
+      <View style={{ minHeight: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 4 }}>
+        <IconButton icon="back" label={t.phone.back} onPress={onBack ?? goBack} color={night ? c.nightMute : undefined} size={26} />
+        <Pressable onPress={onTitle} disabled={!onTitle} style={{ flex: 1, paddingVertical: 6 }}>
+          <Text font="bold" numberOfLines={1} color={night ? c.nightInk : c.ink} accessibilityRole="header">
+            {title}
+          </Text>
+          {hint ? (
+            <Text size="2xs" numberOfLines={1} ellipsizeMode="middle" color={night ? c.nightMute : c.inkMute}>
+              {hint}
+            </Text>
+          ) : null}
+        </Pressable>
+        {right}
+      </View>
+    </View>
+  );
+}
+
+/** Back, or the list of threads when a notification opened this screen first. */
+export function useGoBack() {
+  const router = useRouter();
+  return () => (router.canGoBack() ? router.back() : router.replace("/"));
+}
+
+/** Nothing to show: why, and what to do about it. */
+export function Empty({ icon, title, hint, children }: { icon: IconName; title: string; hint?: string; children?: ReactNode }) {
+  const c = useColors();
+  return (
+    <View style={{ alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 32, paddingVertical: 48 }}>
+      <View style={{ width: 56, height: 56, borderRadius: RADIUS.full, backgroundColor: c.cloudLine, alignItems: "center", justifyContent: "center", marginBottom: 6 }}>
+        <Icon name={icon} size={26} color={c.inkMute} />
+      </View>
+      <Text font="medium" style={{ textAlign: "center" }}>
+        {title}
+      </Text>
+      {hint && (
+        <Text size="sm" tone="inkMute" style={{ textAlign: "center" }}>
+          {hint}
+        </Text>
+      )}
+      {children}
+    </View>
+  );
+}
+
+/** A failure, said where it happened. */
+export function ErrorNote({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  const c = useColors();
+  return (
+    <View accessibilityRole="alert" style={{ borderRadius: RADIUS.control, backgroundColor: alpha(c.ember, 0.1), padding: 12, gap: 8 }}>
+      <Text size="sm" tone="emberInk" selectable>
+        {text}
+      </Text>
+      {onRetry && <Button label={t.common.retry} icon="refresh" onPress={onRetry} style={{ alignSelf: "flex-start" }} />}
+    </View>
+  );
+}
+
+/** Runs one action at a time: a second tap while the first is under way does nothing. */
+export function useOnce() {
+  const busy = useRef(false);
+  return async (action: () => Promise<unknown>) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      await action();
+    } finally {
+      busy.current = false;
+    }
+  };
+}

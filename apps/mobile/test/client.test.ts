@@ -1,0 +1,182 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CloseCodes, proofOf as webProofOf, type ClientFrame, type DaemonInfo, type ServerFrame } from "@yume/protocol";
+import { DaemonClient, giveKeyBack, type ConnectionStatus } from "../src/lib/client.ts";
+import { proofOf } from "../src/lib/proof.ts";
+
+const KEY = "k".repeat(43);
+const HOME = "https://pc.tail1.ts.net";
+const AWAY = "https://quiet-moon.trycloudflare.com";
+
+/** What answers at an address: a daemon that knows the phone, one that does not, another program, or nothing. */
+type Answer = "daemon" | "stranger" | "impostor" | "silence" | "nothing";
+let answers: Record<string, Answer>;
+let sockets: FakeSocket[];
+
+class FakeSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  readonly sent: ClientFrame[] = [];
+  closed = false;
+  readonly answer: Answer;
+  constructor(readonly url: string) {
+    sockets.push(this);
+    this.answer = answers[url.replace(/^wss/, "https").replace(/\/ws$/, "")] ?? "nothing";
+    if (this.answer === "nothing") queueMicrotask(() => this.end(1006));
+    else if (this.answer !== "silence") queueMicrotask(() => this.onopen?.());
+  }
+  end(code: number) {
+    this.closed = true;
+    this.onclose?.({ code });
+  }
+  say(frame: ServerFrame) {
+    this.onmessage?.({ data: JSON.stringify(frame) });
+  }
+  send(data: string) {
+    const frame = JSON.parse(data) as ClientFrame;
+    this.sent.push(frame);
+    if (frame.t === "challenge") {
+      if (this.answer === "stranger") return this.end(CloseCodes.unauthorized);
+      this.say({ t: "proof", proof: this.answer === "daemon" ? proofOf(KEY, `daemon:${frame.nonce}`) : "0".repeat(64), nonce: "theirs" });
+    } else if (frame.t === "auth") this.say({ t: "hello", daemon: { hostname: "pc" } as DaemonInfo, protocol: 1 });
+    else if (frame.method === "threads.list") this.say({ t: "res", id: frame.id, ok: true, result: [] });
+    else if (frame.method === "devices.remove") this.say({ t: "res", id: frame.id, ok: true, result: { ok: true } });
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
+const start = (urls = [HOME, AWAY]) => {
+  const client = new DaemonClient({ urls, deviceId: "dev_1", token: KEY }, { nonce: () => "mine", WebSocket: FakeSocket as unknown as typeof WebSocket });
+  const seen: ConnectionStatus["state"][] = [];
+  client.onStatus = ({ state }) => seen.push(state);
+  client.connect();
+  return { client, seen };
+};
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  sockets = [];
+  answers = {};
+});
+afterEach(() => vi.useRealTimers());
+
+it("signs like the daemon does", async () => {
+  expect(proofOf(KEY, "daemon:é")).toBe(await webProofOf(KEY, "daemon:é"));
+});
+
+describe("the connection of a phone", () => {
+  it("proves the key without sending it", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    expect(client.status).toMatchObject({ state: "open", url: HOME });
+    expect(sockets[0]!.sent[0]).toEqual({ t: "challenge", nonce: "mine", device: "dev_1" });
+    expect(sockets[0]!.sent[1]).toMatchObject({ t: "auth", proof: proofOf(KEY, "client:mine:theirs") });
+    expect(JSON.stringify(sockets[0]!.sent)).not.toContain(KEY);
+    await expect(client.call("threads.list", {})).resolves.toEqual([]);
+  });
+
+  it("goes to the next address when one is away, silent, or not the computer", async () => {
+    for (const first of ["nothing", "silence", "impostor", "stranger"] as const) {
+      sockets = [];
+      answers = { [HOME]: first, [AWAY]: "daemon" };
+      const { client } = start();
+      await tick(6000);
+      expect(client.status, first).toMatchObject({ state: "open", url: AWAY });
+      expect(sockets[0]!.sent.some((f) => f.t === "auth"), first).toBe(false);
+      client.close();
+    }
+  });
+
+  it("waits longer and longer while nothing answers, and comes back at once when asked", async () => {
+    const { client } = start([HOME]);
+    await tick();
+    expect(client.status).toEqual({ state: "waiting", retryInMs: 1000 });
+    await tick(1000);
+    expect(client.status).toEqual({ state: "waiting", retryInMs: 2000 });
+    answers = { [HOME]: "daemon" };
+    client.resume();
+    await tick();
+    expect(client.status.state).toBe("open");
+  });
+
+  it("says that it was removed, and stops there", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client, seen } = start();
+    await tick();
+    sockets[0]!.end(CloseCodes.unauthorized);
+    await tick(60_000);
+    expect(client.status.state).toBe("refused");
+    expect(sockets).toHaveLength(1);
+    expect(seen).toEqual(["connecting", "open", "refused"]);
+
+    answers = { [HOME]: "stranger" };
+    const other = start();
+    await tick();
+    expect(other.client.status.state).toBe("refused");
+  });
+
+  it("leaves with the app and comes back with it", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    const lost = client.call("daemon.info", {});
+    client.pause();
+    await expect(lost).rejects.toMatchObject({ code: "offline" });
+    expect(sockets[0]!.closed).toBe(true);
+    await tick(60_000);
+    expect(sockets).toHaveLength(1);
+    client.resume();
+    await tick();
+    expect(client.status.state).toBe("open");
+  });
+
+  it("drops a connection that died in its sleep", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    // `daemon.info` is never answered here.
+    client.resume();
+    await tick(4000);
+    expect(sockets).toHaveLength(2);
+    expect(client.status.state).toBe("open");
+  });
+
+  it("keeps the address in use first when it learns the others", async () => {
+    answers = { [AWAY]: "daemon" };
+    const { client } = start([AWAY]);
+    await tick();
+    client.setUrls([HOME, AWAY]);
+    answers = { [HOME]: "daemon" };
+    sockets[0]!.end(1006);
+    await tick();
+    expect(client.status).toMatchObject({ state: "open", url: HOME });
+  });
+});
+
+describe("a key given back", () => {
+  const target = { urls: [HOME], deviceId: "dev_old", token: KEY };
+  const opts = { nonce: () => "mine", WebSocket: FakeSocket as unknown as typeof WebSocket };
+
+  it("removes the phone it belonged to, and leaves", async () => {
+    answers = { [HOME]: "daemon" };
+    await giveKeyBack(target, opts);
+    expect(sockets[0]!.sent.at(-1)).toMatchObject({ method: "devices.remove", params: { deviceId: "dev_old" } });
+    expect(sockets[0]!.closed).toBe(true);
+  });
+
+  it("does not insist when the computer is off, or already forgot it", async () => {
+    const done = giveKeyBack(target, opts);
+    await tick(15_000);
+    await done;
+    const tried = sockets.length;
+    await tick(60_000);
+    expect(sockets).toHaveLength(tried);
+    answers = { [HOME]: "stranger" };
+    await giveKeyBack(target, opts);
+  });
+});

@@ -1,0 +1,27 @@
+import { getLocales } from "expo-localization";
+import { de as deDesktop } from "@yume/desktop/src/i18n/de.ts";
+import { en as enDesktop, type Messages as DesktopMessages } from "@yume/desktop/src/i18n/en.ts";
+import { es as esDesktop } from "@yume/desktop/src/i18n/es.ts";
+import { fr as frDesktop } from "@yume/desktop/src/i18n/fr.ts";
+import { PUSH_LOCALES, type PushLocale } from "@yume/protocol";
+import { de } from "./de.ts";
+import { en, type MobileMessages } from "./en.ts";
+import { es } from "./es.ts";
+import { fr } from "./fr.ts";
+
+/** The words of the desktop app, and under `mobile` those it does not have. */
+export type Messages = DesktopMessages & { mobile: MobileMessages };
+
+const ALL: Record<PushLocale, Messages> = {
+  en: { ...enDesktop, mobile: en },
+  fr: { ...frDesktop, mobile: fr },
+  de: { ...deDesktop, mobile: de },
+  es: { ...esDesktop, mobile: es },
+};
+
+/** The language of the phone, or of Yume in its settings. Read once: the system restarts the app when it changes. */
+export const locale: PushLocale = getLocales()
+  .map((l) => PUSH_LOCALES.find((known) => known === l.languageCode))
+  .find((known) => known !== undefined) ?? "en";
+
+export const t: Messages = ALL[locale];
