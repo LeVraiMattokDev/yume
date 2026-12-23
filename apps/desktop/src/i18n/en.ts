@@ -1068,6 +1068,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.6.2": {
+        added: ["Yume and its service prove who they are to each other, and your token no longer travels. Update a remote service before you connect to it", "Approval cards show everything an MCP tool is asked to do"],
+        fixed: ["Typing a message no longer answers an approval card: Y and N need the card selected", "An agent cannot give a thread more freedom than its own, nor answer for threads it did not start", "Allow for this thread covers one MCP tool, not the commands after it", "Bakus ask before a purchase in more cases, and name the site that gets your files", "A folder you open can no longer run a program of its own through Git"],
+      },
       "0.6.1": {
         added: ["Import your threads from T3 Code, in Settings: messages, commands, edits and attachments. Claude Code and Codex pick up where they left off"],
         fixed: [],

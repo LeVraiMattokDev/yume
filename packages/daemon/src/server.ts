@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   CloseCodes,
+  newNonce,
   PROTOCOL_VERSION,
+  proofOf,
   rpcParamSchemas,
   type ClientFrame,
   type DaemonEvent,
@@ -62,6 +64,8 @@ type Handlers = {
 interface Session {
   ws: WebSocket;
   authed: boolean;
+  /** What the client signs to come in, once the daemon has proved itself. */
+  nonces?: string;
   subscriptions: Set<string>;
   /** Bakus whose screen this client looks at. */
   watching: Set<string>;
@@ -383,10 +387,18 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   const sessions = new Set<Session>();
 
   const http = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const path = pathOf(req);
+    if (path === null) {
+      res.writeHead(400).end();
+      return;
+    }
     if (path === "/health") {
-      res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
-      res.end(JSON.stringify({ name: "yume-daemon", version: info.version, protocol: PROTOCOL_VERSION }));
+      const health = { name: "yume-daemon", version: info.version, protocol: PROTOCOL_VERSION };
+      const nonce = /[?&]nonce=(\w{1,128})$/.exec(req.url!)?.[1];
+      void Promise.resolve(nonce && proofOf(config.token, `health:${nonce}`)).then((proof) => {
+        res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
+        res.end(JSON.stringify(proof ? { ...health, proof } : health));
+      });
       return;
     }
     if (serveFrame(path, res)) return;
@@ -414,8 +426,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 144 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname !== "/ws" || !originAllowed(req, config)) {
+    if (pathOf(req) !== "/ws" || !originAllowed(req, config)) {
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
       return;
@@ -435,17 +446,17 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (!session.authed) ws.close(CloseCodes.authTimeout, "auth timeout");
     }, AUTH_TIMEOUT_MS);
 
-    ws.on("message", async (raw) => {
-      let frame: ClientFrame;
-      try {
-        frame = JSON.parse(String(raw)) as ClientFrame;
-      } catch {
-        return;
-      }
+    const onFrame = async (frame: ClientFrame) => {
       if (!session.authed) {
+        if (frame.t === "challenge" && !session.nonces && typeof frame.nonce === "string") {
+          const nonce = newNonce();
+          session.nonces = `${frame.nonce}:${nonce}`;
+          return send(ws, { t: "proof", proof: await proofOf(config.token, `daemon:${frame.nonce}`), nonce });
+        }
         if (frame.t !== "auth") return ws.close(CloseCodes.unauthorized, "auth required");
         if (frame.protocol !== PROTOCOL_VERSION) return ws.close(CloseCodes.protocolMismatch, "protocol mismatch");
-        if (!tokenMatches(frame.token, config.token)) {
+        const proven = session.nonces ? tokenMatches(String(frame.proof), await proofOf(config.token, `client:${session.nonces}`)) : false;
+        if (!proven && (typeof frame.token !== "string" || !tokenMatches(frame.token, config.token))) {
           setTimeout(() => ws.close(CloseCodes.unauthorized, "bad token"), 400);
           return;
         }
@@ -454,6 +465,20 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         return;
       }
       if (frame.t === "req") await handleRequest(session, frame.id, frame.method, frame.params);
+    };
+
+    ws.on("message", (raw) => {
+      let frame: ClientFrame | null;
+      try {
+        frame = JSON.parse(String(raw)) as ClientFrame | null;
+      } catch {
+        return;
+      }
+      if (typeof frame !== "object" || frame === null) return ws.close(CloseCodes.unauthorized, "bad frame");
+      onFrame(frame).catch((err: unknown) => {
+        console.error("[ws]", err);
+        ws.close(1011, "internal error");
+      });
     });
 
     // A frame too large or malformed: ws closes that connection, the daemon goes on.
@@ -540,10 +565,19 @@ function send(ws: WebSocket, frame: ServerFrame) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame));
 }
 
+/** Path of a request; null when its address cannot be read ("//"). */
+function pathOf(req: IncomingMessage): string | null {
+  try {
+    return new URL(req.url ?? "/", "http://localhost").pathname;
+  } catch {
+    return null;
+  }
+}
+
 function tokenMatches(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
 }
 
 function originAllowed(req: IncomingMessage, config: DaemonConfig): boolean {

@@ -5,7 +5,7 @@ import { useT } from "../i18n/index.ts";
 import { toolTitle } from "../lib/baku.ts";
 import { diffPath, splitFiles } from "../lib/diff.ts";
 import { relativeTo } from "../lib/paths.ts";
-import { commandOf, inputText, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
+import { commandOf, inputText, mcpInputOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -63,7 +63,10 @@ function Change({ diff }: { diff: string }) {
 }
 
 /** What the agent asks to do: the whole command, the change or the text to write, from the question or from the call it is about. Null when its title says it all. */
-export function askedDetails({ input }: ApprovalPart, cwd?: string, about?: ToolPart): ReactNode {
+export function askedDetails(part: ApprovalPart, cwd?: string, about?: ToolPart): ReactNode {
+  const { input } = part;
+  const asked = mcpInputOf(part);
+  if (asked) return <pre className={cx(PAPER, "max-h-60")}>{asked}</pre>;
   const command = commandOf(input);
   if (command) return <Terminal command={command} />;
   const diff = inputText(input, "diff") ?? about?.diff;

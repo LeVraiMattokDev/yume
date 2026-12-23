@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExecutionMode, Message, Project, RpcResult, Thread } from "@yume/protocol";
+import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -28,6 +28,8 @@ export interface CreateThreadInput {
   model?: string | null;
   title?: string;
   mode?: ExecutionMode;
+  /** Most freedom the default mode may give, for a thread an agent starts. */
+  maxMode?: ExecutionMode;
   /** Omitted: the `defaultEffort` setting. Null: the agent's own setting. */
   effort?: string | null;
   workspace?: "root" | "worktree";
@@ -37,6 +39,10 @@ export interface CreateThreadInput {
   /** Conversation of a Baku, which works in a folder of its own. */
   baku?: { id: string; cwd: string };
 }
+
+/** Whether a mode lets an agent do more than another one. */
+export const isFreer = (mode: ExecutionMode, than: ExecutionMode) => EXECUTION_MODES.indexOf(mode) > EXECUTION_MODES.indexOf(than);
+const lowestMode = (mode: ExecutionMode, max = mode) => (isFreer(mode, max) ? max : mode);
 
 /** Creating, settling, deleting and reading threads: shared by the WebSocket and Yume's MCP server. */
 export class ThreadService {
@@ -114,7 +120,7 @@ export class ThreadService {
         providerId,
         model: input.model ?? adapter.descriptor.defaultModel ?? null,
         title: input.title,
-        mode: input.mode ?? settings.get().defaultMode,
+        mode: input.mode ?? lowestMode(settings.get().defaultMode, input.maxMode),
         effort: input.effort !== undefined ? input.effort : settings.get().defaultEffort,
         cwd: worktree?.path ?? input.baku?.cwd ?? project.path,
         worktree,

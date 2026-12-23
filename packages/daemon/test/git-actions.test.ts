@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { changesSince, compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -31,6 +31,45 @@ describe("git actions", () => {
     makeRepo(repo);
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  // An empty entry of PATH is the current folder, where Windows always looks.
+  it.skipIf(process.platform === "win32")("never runs a git found in the folder", async () => {
+    const marker = join(dir, "ran");
+    writeFileSync(join(repo, "git"), `#!/bin/sh\ntouch "${marker}"\n`);
+    chmodSync(join(repo, "git"), 0o755);
+    const { PATH } = process.env;
+    process.env.PATH = `:${PATH}`;
+    try {
+      expect((await gitStatus(repo)).branch).toBe("main");
+    } finally {
+      process.env.PATH = PATH;
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("runs no command named in the settings of the repository", async () => {
+    const command = join(dir, "command.sh").replaceAll("\\", "/");
+    writeFileSync(command, `#!/bin/sh\ntouch "${dir.replaceAll("\\", "/")}/ran"\n`, { mode: 0o755 });
+    run(repo, "config", "core.fsmonitor", command);
+    run(repo, "config", "diff.external", command);
+    run(repo, "config", "diff.shown.textconv", command);
+    writeFileSync(join(repo, ".git", "info", "attributes"), "b.txt diff=shown\n");
+    for (const file of ["a.txt", "b.txt"]) writeFileSync(join(repo, file), "changed\n");
+    writeFileSync(join(repo, "new.txt"), "new\n");
+
+    expect((await gitStatus(repo)).files).toHaveLength(3);
+    for (const file of ["a.txt", "b.txt"]) expect((await gitDiff(repo, file)).diff).toContain("+changed");
+    expect((await gitDiff(repo, "new.txt")).diff).toContain("+new");
+    expect(await changesSince(repo, "HEAD")).toHaveLength(3);
+    expect(existsSync(join(dir, "ran"))).toBe(false);
+
+    // A folder that is itself the inside of a repository carries its settings as plain files.
+    const bare = join(dir, "received");
+    run(dir, "init", "--quiet", "--bare", bare);
+    run(bare, "config", "core.bare", "false");
+    run(bare, "config", "core.worktree", bare);
+    expect((await gitStatus(bare)).isRepo).toBe(false);
+  });
 
   it("discards an edit, a new file, a deletion and a staged new file", async () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");

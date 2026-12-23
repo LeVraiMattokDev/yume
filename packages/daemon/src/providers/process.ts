@@ -158,14 +158,21 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
   return path;
 }
 
+/** The path of a command that has to be there. Its bare name would do on Windows too, but any folder it runs in could then stand in for it. */
+function requireCommand(command: string, env: NodeJS.ProcessEnv): string {
+  const file = resolveCommand(command, env);
+  if (!file) throw new Error(`"${command}" is not installed, or not in the daemon's PATH`);
+  return file;
+}
+
 /**
  * The one way to launch an agent CLI. Resolves the command, then on Windows unwraps npm `.cmd`
  * shims into `node <script>` or goes through `cmd.exe /d /s /c` for other batch files (Node refuses
- * to spawn them directly). Always `windowsHide`. Defaults to `childEnv()`.
+ * to spawn them directly). Always `windowsHide`. Throws when the command is not installed. Defaults to `childEnv()`.
  */
 export function spawnCommand(command: string, args: string[], options: SpawnOptions = {}): ChildProcess {
   const env = options.env ?? childEnv();
-  const file = resolveCommand(command, env) ?? command;
+  const file = requireCommand(command, env);
   const plan = planSpawn(file, args, {
     platform: process.platform,
     env,
@@ -277,7 +284,7 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
     throw new Error(`node-pty unavailable (${String(err)}). Restart the daemon without --pty.`);
   });
   const env = childEnv(opts.env);
-  const file = resolveCommand(opts.command, env) ?? opts.command;
+  const file = requireCommand(opts.command, env);
   // ConPTY runs batch files itself; unwrapping npm shims still avoids cmd.exe re-parsing the prompt.
   const plan = planSpawn(file, opts.args, { platform: process.platform, env, isFile, readFile: readText, findNode: () => resolveCommand("node", env) });
   const [ptyFile, ptyArgs] = plan.verbatim ? [file, opts.args] : [plan.command, plan.args];
@@ -324,6 +331,7 @@ async function runPty(opts: RunProcessOptions): Promise<ProcessResult> {
  * (Go CLIs print their help on stderr).
  */
 export function captureHelp(command: string, args = ["--help"], timeoutMs = 8000): Promise<string | null> {
+  if (!resolveCommand(command)) return Promise.resolve(null);
   return new Promise((resolve) => {
     const child = spawnCommand(command, args, { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
@@ -348,6 +356,7 @@ export function captureHelp(command: string, args = ["--help"], timeoutMs = 8000
 
 /** Runs a short command and returns its stdout (null on failure or timeout). */
 export function captureOutput(command: string, args: string[], timeoutMs = 4000, cwd?: string): Promise<string | null> {
+  if (!resolveCommand(command)) return Promise.resolve(null);
   return new Promise((resolve) => {
     const child = spawnCommand(command, args, { stdio: ["ignore", "pipe", "ignore"], cwd });
     let out = "";

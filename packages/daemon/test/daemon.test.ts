@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
-import { applyMessageEvent, PROTOCOL_VERSION, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame } from "@yume/protocol";
+import { applyMessageEvent, PROTOCOL_VERSION, proofOf, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { ArtifactService } from "../src/artifacts.ts";
 import { Looker } from "../src/design/look.ts";
@@ -185,6 +185,60 @@ describe("daemon WebSocket", () => {
     await c.ready;
     expect(await c.call("projects.list")).toEqual([]);
     c.ws.close();
+  });
+
+  it("makes a token when the one of the environment is empty", () => {
+    for (const YUME_TOKEN of ["", "  "]) {
+      const { token } = loadConfig(["--data-dir", mkdtempSync(join(dir, "token-"))], { YUME_TOKEN } as NodeJS.ProcessEnv);
+      expect(token.length).toBeGreaterThanOrEqual(32);
+    }
+    expect(() => loadConfig(["--data-dir", dir], { YUME_TOKEN: "short" } as NodeJS.ProcessEnv)).toThrow("too short");
+  });
+
+  it("closes the connection of a client that sends anything else than a frame", async () => {
+    for (const frame of ["null", "5", "{}", JSON.stringify({ t: "auth", protocol: PROTOCOL_VERSION })]) {
+      const ws = new WebSocket(url);
+      const closed = new Promise<number>((resolve) => ws.on("close", resolve));
+      ws.on("open", () => ws.send(frame));
+      expect(await closed).toBe(4401);
+    }
+    const c = connect();
+    await c.ready;
+    c.ws.close();
+  });
+
+  it("proves that it knows the token, and takes a proof for it", async () => {
+    const signIn = (token: string) =>
+      new Promise<ServerFrame | number>((resolve) => {
+        const ws = new WebSocket(url);
+        ws.on("open", () => ws.send(JSON.stringify({ t: "challenge", nonce: "mine" })));
+        ws.on("close", resolve);
+        ws.on("message", async (raw) => {
+          const frame = JSON.parse(String(raw)) as ServerFrame;
+          if (frame.t !== "proof") return resolve(frame), ws.close();
+          expect(frame.proof).toBe(await proofOf(TOKEN, "daemon:mine"));
+          ws.send(JSON.stringify({ t: "auth", proof: await proofOf(token, `client:mine:${frame.nonce}`), client: "test", protocol: PROTOCOL_VERSION }));
+        });
+      });
+    expect(await signIn(TOKEN)).toMatchObject({ t: "hello" });
+    expect(await signIn("x".repeat(43))).toBe(4401);
+    const health = (query: string) => fetch(`${url.replace("ws:", "http:").replace("/ws", "/health")}${query}`).then((r) => r.json());
+    expect(await health("?nonce=abc")).toMatchObject({ name: "yume-daemon", proof: await proofOf(TOKEN, "health:abc") });
+    expect(await health("")).not.toHaveProperty("proof");
+  });
+
+  it("refuses an address it cannot read, and goes on", async () => {
+    const { port } = new URL(url);
+    const status = (headers = {}) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        get({ port, host: "127.0.0.1", path: "//", headers }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }).on("error", reject);
+      });
+    expect(await status()).toBe(400);
+    expect(await status({ connection: "Upgrade", upgrade: "websocket" })).toBe(403);
+    expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
   });
 
   it("takes as many large files as the composer lets in", async () => {

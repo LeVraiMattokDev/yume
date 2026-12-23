@@ -1,4 +1,6 @@
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -42,11 +44,15 @@ fn host_port(url: &str) -> Option<String> {
 
 /// Body of `/health` if a Yume daemon answers there (minimal HTTP, no extra networking dependency).
 fn health(url: &str) -> Option<String> {
+    ask_health(url, "/health")
+}
+
+fn ask_health(url: &str, path: &str) -> Option<String> {
     let addr = host_port(url)?;
     let sock = addr.to_socket_addrs().ok().and_then(|mut a| a.next())?;
     let mut stream = TcpStream::connect_timeout(&sock, Duration::from_millis(600)).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
-    let request = format!("GET /health HTTP/1.0\r\nHost: {addr}\r\n\r\n");
+    let request = format!("GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n");
     stream.write_all(request.as_bytes()).ok()?;
     let mut buf = String::new();
     let _ = stream.read_to_string(&mut buf);
@@ -60,7 +66,33 @@ fn healthy(url: &str) -> bool {
     health(url).is_some()
 }
 
-/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.6.1",...}`).
+/// Whether the daemon of `info` is what answers there: only it can sign with the token. Any program can take
+/// its port while it is down.
+fn proven(info: &DaemonConnection) -> bool {
+    #[derive(Deserialize)]
+    struct Health {
+        proof: String,
+    }
+    let mut bytes = [0u8; 32];
+    if getrandom::fill(&mut bytes).is_err() {
+        return false;
+    }
+    let nonce = hex::encode(bytes);
+    ask_health(&info.url, &format!("/health?nonce={nonce}"))
+        .and_then(|body| serde_json::from_str::<Health>(body.trim()).ok())
+        .is_some_and(|h| signs(&info.token, &format!("health:{nonce}"), &h.proof))
+}
+
+/// Same signature as `proofOf` in `packages/protocol`.
+fn signs(token: &str, message: &str, proof: &str) -> bool {
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(token.as_bytes()) else {
+        return false;
+    };
+    mac.update(message.as_bytes());
+    hex::decode(proof).is_ok_and(|p| mac.verify_slice(&p).is_ok())
+}
+
+/// Version reported by the daemon on `/health` (`{"name":"yume-daemon","version":"0.6.2",...}`).
 fn daemon_version(body: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct Health {
@@ -138,7 +170,11 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
                 let app_version = app.package_info().version.to_string();
                 let outdated = bundled && daemon_version(&body).is_some_and(|v| v != app_version);
                 if !outdated {
-                    return Ok(info);
+                    return if proven(&info) {
+                        Ok(info)
+                    } else {
+                        Err(format!("Another program, or an older Yume daemon, answers at {}: stop it first.", info.url))
+                    };
                 }
                 stop_daemon()?;
             }
@@ -178,7 +214,7 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
                 .map(|t| t >= started)
                 .unwrap_or(false);
             if let Some(info) = read_connection() {
-                if fresh && healthy(&info.url) {
+                if fresh && proven(&info) {
                     return Ok(info);
                 }
             }
@@ -283,4 +319,19 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while starting Yume");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_token_signs() {
+        // The same values as in packages/daemon/test/proof.test.ts.
+        let proof = "4144c5da1004072110d33821cc09ef0953b6a9e3790abc6c88ee4e7658f44dcd";
+        assert!(signs("token", "health:abc", proof));
+        assert!(!signs("other", "health:abc", proof));
+        assert!(!signs("token", "daemon:abc", proof));
+        assert!(!signs("token", "health:abc", ""));
+    }
 }

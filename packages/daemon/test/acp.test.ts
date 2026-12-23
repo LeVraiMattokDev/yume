@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { McpServerConfig } from "@yume/protocol";
 import { afterAll, describe, expect, it } from "vitest";
-import { acpMcpServers, AcpUpdateMapper, autoPermission, permissionOutcome, pickMode, runAcpTurn } from "../src/providers/acp.ts";
+import { acpMcpServers, AcpUpdateMapper, autoPermission, permissionKey, permissionOutcome, pickMode, runAcpTurn } from "../src/providers/acp.ts";
 import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
 
 const CWD = "/home/dev/projects/demo";
@@ -112,6 +112,17 @@ describe("ACP: mapping session/update (real agy messages, paths anonymized)", ()
   });
 });
 
+describe("ACP: what a remembered answer covers", () => {
+  const key = (call: Record<string, unknown>, title: string) => permissionKey({ toolCallId: "call_7", ...call }, title);
+
+  it("keeps an MCP tool, a command and an unknown tool apart", () => {
+    expect(key({ kind: "execute", rawInput: {} }, "MCP · notes search")).toBe("mcp:notes search");
+    expect(key({ kind: "execute", rawInput: { command: "ls" } }, "Run · ls")).toBe("acp:execute");
+    expect(key({ kind: "execute", rawInput: { command: "ls" } }, "MCP · notes search")).toBe("acp:call_7");
+    expect(key({}, "Send a mail")).toBe("acp:other:Send a mail");
+  });
+});
+
 describe("ACP: full turn with a fake agent", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-acp-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -150,7 +161,7 @@ describe("ACP: full turn with a fake agent", () => {
 
   it("relays approval, injects MCP servers, sets mode and model, sends images", async () => {
     const { events, approvals, text } = await turn({ mode: "approval-required", decision: "allow", model: "fake-large", image: true });
-    expect(approvals).toEqual([{ toolName: "execute", toolId: "call_1", title: "Run · ls -1", input: { CommandLine: "ls -1" } }]);
+    expect(approvals).toEqual([{ toolName: "acp:execute", toolId: "call_1", title: "Run · ls -1", input: { CommandLine: "ls -1" } }]);
     expect(text).toContain("decision=allow");
     expect(text).toContain("mcp=notes:stdio,yume:http");
     expect(text).toContain("mode=default model=fake-large");
@@ -166,6 +177,8 @@ describe("ACP: full turn with a fake agent", () => {
     expect(free.text).toContain("decision=allow");
     const other = await turn({ mode: "approval-required", decision: "deny", prompt: "Call create_thread" });
     expect(other.approvals.map((a) => a.title)).toEqual(["MCP · yume create_thread"]);
+    // Remembered, it says nothing of the commands, which this agent announces the same way.
+    expect(other.approvals.map((a) => a.toolName)).toEqual(["mcp:yume create_thread"]);
   });
 
   it("auto-edit asks for a command", async () => {

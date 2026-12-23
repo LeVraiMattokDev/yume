@@ -474,10 +474,24 @@ export type RpcResult<M extends RpcMethod> = RpcResults[M];
 /* Trames WebSocket                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Mandatory first frame from the client: the daemon token. */
+/** First frame from the client: the daemon has to prove that it knows the token. */
+export interface ChallengeFrame {
+  t: "challenge";
+  nonce: string;
+}
+
+/** Answer to a challenge: `proof` signs "daemon:<nonce of the client>", and `nonce` is for the client to sign. */
+export interface ProofFrame {
+  t: "proof";
+  proof: string;
+  nonce: string;
+}
+
+/** Signs the client in: `proof` signs "client:<its nonce>:<nonce of the daemon>". Older clients send the token itself. */
 export interface AuthFrame {
   t: "auth";
-  token: string;
+  proof?: string;
+  token?: string;
   client: string;
   protocol: number;
 }
@@ -489,7 +503,7 @@ export interface RequestFrame<M extends RpcMethod = RpcMethod> {
   params: RpcParams<M>;
 }
 
-export type ClientFrame = AuthFrame | RequestFrame;
+export type ClientFrame = ChallengeFrame | AuthFrame | RequestFrame;
 
 export interface HelloFrame {
   t: "hello";
@@ -512,7 +526,7 @@ export interface EventFrame {
   event: DaemonEvent;
 }
 
-export type ServerFrame = HelloFrame | ResponseFrame | EventFrame;
+export type ServerFrame = ProofFrame | HelloFrame | ResponseFrame | EventFrame;
 
 /** Yume-specific WebSocket close codes. */
 export const CloseCodes = {

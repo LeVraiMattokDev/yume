@@ -8,7 +8,10 @@ function inView(card: Element): boolean {
   return card.contains(document.elementFromPoint((left + right) / 2, bottom - 4));
 }
 
-const emptyComposer = (el: Element | null) => el instanceof HTMLTextAreaElement && el.hasAttribute("data-composer") && el.value === "";
+/** A card is read before it is answered, and a letter that follows another one belongs to a word. */
+const READ_MS = 700;
+const WORD_MS = 1000;
+export const letterAnswers = (now: number, shownAt: number, typedAt: number) => now - shownAt >= READ_MS && now - typedAt >= WORD_MS;
 
 /** The card that Y and N answer: the one with the focus, else the first, unless several agents ask side by side. */
 function cardInTurn(): Element | null {
@@ -23,8 +26,8 @@ function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return false;
   if (cardInTurn() !== card || !inView(card) || document.querySelector('[role="dialog"]')) return false;
   const target = e.target instanceof HTMLElement ? e.target : null;
-  // The message box counts while it is empty. In any other field, letters are the user's.
-  return !target || target === document.body || card.contains(target) || emptyComposer(target);
+  // In a field, the message box included, letters are the user's.
+  return !target || target === document.body || card.contains(target);
 }
 
 /**
@@ -57,7 +60,7 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
     if (!pending) return;
     const frame = requestAnimationFrame(() => {
       const active = document.activeElement;
-      if (active && ((isTypingTarget(active) && !emptyComposer(active)) || active.closest("[data-approval-pending]"))) return;
+      if (active && (isTypingTarget(active) || active.closest("[data-approval-pending]"))) return;
       if (card.current && inView(card.current)) card.current.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
@@ -65,10 +68,15 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
 
   useEffect(() => {
     if (!pending) return;
+    const shownAt = performance.now();
+    let typedAt = -Infinity;
     const onKey = (e: KeyboardEvent) => {
       const el = card.current;
       const key = e.key.toLowerCase();
-      if (!el || (key !== "y" && key !== "n") || (key === "y" && !ready) || !answersApproval(e, el)) return;
+      const now = performance.now();
+      const alone = letterAnswers(now, shownAt, typedAt);
+      if (key.length === 1) typedAt = now;
+      if (!alone || !el || (key !== "y" && key !== "n") || (key === "y" && !ready) || !answersApproval(e, el)) return;
       e.preventDefault();
       void decideRef.current(key === "y" ? "allow" : "deny");
     };

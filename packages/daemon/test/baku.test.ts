@@ -134,6 +134,35 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       }
     });
 
+    it("asks about the control that takes the click or the key, not the one that was named", async () => {
+      const buy = `<button style="position:absolute;inset:40px 100px" onclick="document.title='Bought'">Buy now</button>`;
+      set("/card", `<div style="cursor:pointer;position:relative;width:400px;height:120px">${"A lantern of washi paper. ".repeat(5)}${buy}</div>`);
+      set("/focus-check", `<label><input type="checkbox"> Gift wrap</label><button autofocus onclick="document.title='Bought'">Buy now</button>`);
+      await send(baku, step("open", { url: url("/card") }), step("click", { ref: "1" }));
+      const question = await asked(baku);
+      expect(question.title).toBe("Buy · Buy now");
+      await answer(baku, question.requestId, "deny");
+      await idle(baku);
+
+      // Enter goes to the box, not to the button that had the focus.
+      await play(baku, step("open", { url: url("/focus-check") }), step("type", { ref: "@Gift wrap", text: "on", enter: true }));
+      expect((await tools(baku)).at(-1)!.status).toBe("done");
+      expect(daemon.bakus.state(baku.id).tabs[0]!.title).toBe("Set");
+    });
+
+    it("asks before Enter in a box or a choice sends a payment", async () => {
+      for (const type of ["checkbox", "radio"]) {
+        set("/gift", `<form action="/sent" method="post"><input autocomplete="cc-number" aria-label="Card"><label><input type="${type}" name="gift"> Gift wrap</label><button>Pay now</button></form>`);
+        await send(baku, step("open", { url: url("/gift") }), step("click", { ref: "@Gift wrap" }), step("press", { keys: "Enter" }));
+        const question = await asked(baku);
+        expect(question.title).toBe("Buy · Pay now");
+        await answer(baku, question.requestId, "deny");
+        await idle(baku);
+      }
+      const ticked = await play(baku, step("open", { url: url("/gift") }), step("press", { keys: "Tab" }), step("press", { keys: "Tab" }), step("press", { keys: "Space" }));
+      expect(ticked.at(-1)!.status).toBe("done");
+    });
+
     it("leaves passwords to the user and hands the browser over", async () => {
       set("/login", `<form><input type="password" aria-label="Password"></form>`);
       const typed = await play(baku, step("open", { url: url("/login") }), step("type", { ref: "@Password", text: "hunter2" }));
@@ -234,6 +263,20 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       await answer(baku, question.requestId, "allow");
       await idle(baku);
       expect((await tools(baku)).at(-1)!.output).toMatch(/cat\.txt/);
+    });
+
+    it("names the site of the frame that gets the file or the form", async () => {
+      const other = url("/form").replace("127.0.0.1", "localhost");
+      set("/around", `<iframe src="${other}" width="600" height="500"></iframe>`);
+      writeFileSync(join(daemon.bakus.filesDir(baku.id), "cat.txt"), "a cat");
+      const give = { files: ["cat.txt"] };
+      for (const acts of [[step("upload", { ref: "@Photo", ...give })], [step("click", { ref: "@Photo" }), step("upload", give)], [step("click", { ref: "@Send" })]]) {
+        await send(baku, step("open", { url: url("/around") }), ...acts);
+        const question = await asked(baku);
+        expect(question.input).toMatchObject({ site: new URL(other).host, page: url("/around") });
+        await answer(baku, question.requestId, "deny");
+        await idle(baku);
+      }
     });
 
     it("streams its screen to those who watch, and only them", async () => {

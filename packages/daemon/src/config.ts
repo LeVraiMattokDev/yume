@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -39,6 +39,7 @@ export interface ConnectionFile {
 }
 
 const DEFAULT_PORT = 7420;
+const MIN_TOKEN = 32;
 
 export function loadConfig(argv = process.argv.slice(2), env = process.env): DaemonConfig {
   const { values } = parseArgs({
@@ -62,7 +63,9 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
   const dataDir = resolve((values["data-dir"] as string | undefined) ?? env.YUME_DATA_DIR ?? join(homedir(), ".yume"));
   mkdirSync(dataDir, { recursive: true });
 
-  const token = env.YUME_TOKEN ?? loadOrCreateToken(dataDir);
+  const token = env.YUME_TOKEN?.trim() || loadOrCreateToken(dataDir);
+  // The daemon signs with it for anybody who asks: a short one could be guessed from that.
+  if (token.length < MIN_TOKEN) throw new Error(`YUME_TOKEN is too short: ${MIN_TOKEN} characters at least.`);
   const extraOrigins = [
     ...((values["allow-origin"] as string[] | undefined) ?? []),
     ...(env.YUME_ALLOWED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? []),
@@ -109,7 +112,7 @@ function loadOrCreateToken(dataDir: string): string {
   const file = join(dataDir, "token");
   if (existsSync(file)) {
     const token = readFileSync(file, "utf8").trim();
-    if (token.length >= 32) return token;
+    if (token.length >= MIN_TOKEN) return token;
   }
   const token = randomBytes(32).toString("base64url");
   writeFileSync(file, token + "\n", { mode: 0o600 });
@@ -132,4 +135,13 @@ export function writeConnectionFile(config: DaemonConfig): string {
   };
   writeFileSync(file, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
   return file;
+}
+
+/** Nobody is sent to the port of a daemon that is gone. Another one may have written the file since. */
+export function removeConnectionFile(file: string) {
+  try {
+    if ((JSON.parse(readFileSync(file, "utf8")) as ConnectionFile).pid === process.pid) rmSync(file);
+  } catch {
+    // Already gone.
+  }
 }

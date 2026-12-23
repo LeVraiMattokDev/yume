@@ -95,7 +95,7 @@ export class Chrome {
     });
   }
 
-  static async launch(opts: { app: BrowserApp; profile: string; windowed: boolean; width: number; height: number; onEvent: (event: CdpEvent) => void }): Promise<Chrome> {
+  static async launch(opts: { app: BrowserApp; profile: string; windowed: boolean; width: number; height: number; args?: string[]; onEvent: (event: CdpEvent) => void }): Promise<Chrome> {
     const args = [
       "--remote-debugging-pipe",
       ...profileArgs(opts.profile),
@@ -107,6 +107,7 @@ export class Chrome {
       "--disable-renderer-backgrounding",
       `--window-size=${opts.width},${opts.height}`,
       ...(opts.windowed ? [] : ["--headless=new", "--mute-audio"]),
+      ...(opts.args ?? []),
       "about:blank",
     ];
     // Linux may first write the whole memory of a page that crashed to disk: slow, and full of what the user had on it.

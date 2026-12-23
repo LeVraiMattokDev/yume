@@ -4,7 +4,7 @@ import { ArtifactService } from "./artifacts.ts";
 import { BakuService } from "./baku/service.ts";
 import { BakuStore } from "./baku/store.ts";
 import { describeBakuTool } from "./baku/tools.ts";
-import { loadConfig, writeConnectionFile } from "./config.ts";
+import { loadConfig, removeConnectionFile, writeConnectionFile } from "./config.ts";
 import { CompareService } from "./compare.ts";
 import { openDb } from "./db/index.ts";
 import { Looker } from "./design/look.ts";
@@ -23,7 +23,7 @@ import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
 
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 
 async function main() {
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
@@ -90,7 +90,7 @@ async function main() {
     frame: true,
   };
 
-  if (config.mode === "remote" && !process.env.YUME_TOKEN) {
+  if (config.mode === "remote" && !process.env.YUME_TOKEN?.trim()) {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
@@ -107,6 +107,7 @@ async function main() {
   const shutdown = async () => {
     if (closing) return;
     closing = true;
+    removeConnectionFile(connectionFile);
     priceFeed?.stop();
     turns.interruptAll();
     terminals.closeAll();

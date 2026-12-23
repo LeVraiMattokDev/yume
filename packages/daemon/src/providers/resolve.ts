@@ -152,7 +152,7 @@ export function findCommand(command: string, ctx: ResolveContext): string | null
   }
   const dirs = (envValue(ctx.env, "PATH", ctx.platform) ?? "").split(p.delimiter).map((d) => d.trim().replace(/^"(.*)"$/, "$1"));
   for (const dir of [...dirs, ...extraDirs(ctx, command)]) {
-    if (!dir) continue;
+    if (!p.isAbsolute(dir)) continue;
     const found = inDir(dir);
     if (found) return found;
   }

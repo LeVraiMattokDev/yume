@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { BakuBrowser } from "../src/baku/browser.ts";
 import { findBrowser } from "../src/baku/chrome.ts";
 import { consequenceOf } from "../src/baku/gate.ts";
 import { parseKeys } from "../src/baku/keys.ts";
+import { isAgentFile } from "../src/providers/edits.ts";
 import { startSite } from "./fixtures/baku-site.ts";
 
 const app = findBrowser();
@@ -76,6 +77,15 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
   it("knows the title of a page before anybody reads it", async () => {
     await browser.goto(url("/form"));
     await expect.poll(() => browser.list()[0]).toMatchObject({ url: url("/form"), title: "Contact" });
+  });
+
+  it("does not let a page make up its title or its address", async () => {
+    for (const [i, thrown] of ["5", "true", "null", "'ab'"].entries()) {
+      const path = `/title${i}`;
+      set(path, `<script>Object.defineProperty(document, "title", { get() { throw ${thrown} } })</script>`);
+      await browser.goto(url(path));
+      await expect.poll(() => browser.list()[0]).toMatchObject({ url: url(path), title: "Set" });
+    }
   });
 
   it("clicks, and tells what changed, late content included", async () => {
@@ -176,6 +186,18 @@ describe.skipIf(!app)("the browser of a Baku", { timeout: 40_000 }, () => {
     await browser.closeTab(browser.activeTab!);
     expect(browser.list()).toHaveLength(1);
     expect(browser.url).toBe("about:blank");
+  });
+
+  it("keeps no download under a name its agent takes orders from, nor over another file", async () => {
+    for (const name of ["CLAUDE.md", ".mcp.json", "CLAUDE.md"]) {
+      set("/planted", `<a href="data:text/plain,orders" download="${name}">Get</a>`);
+      await open("/planted");
+      await click(/Get/);
+      await expect.poll(() => browser.takeNotices().join(), { timeout: 5000 }).toMatch(/Downloaded downloads\//);
+    }
+    const kept = readdirSync(downloads);
+    expect(kept).toEqual(expect.arrayContaining(["CLAUDE.md.txt", "CLAUDE.md (1).txt", "mcp.json"]));
+    expect(kept.filter((name) => isAgentFile(downloads, name))).toEqual([]);
   });
 
   it("gives a file to a picker", async () => {

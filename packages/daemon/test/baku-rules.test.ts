@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consequenceOf, consequenceOfAnswer, mustAsk, readLabel } from "../src/baku/gate.ts";
+import { clicksWith, consequenceOf, consequenceOfAnswer, mustAsk, readLabel } from "../src/baku/gate.ts";
 import { parseKeys } from "../src/baku/keys.ts";
 import type { FormFacts, Located } from "../src/baku/page-script.ts";
 import { comparePages, describeChange, nextRun } from "../src/baku/schedule.ts";
@@ -19,6 +19,8 @@ const control = (facts: Partial<Located> = {}): Located => ({
   editable: null,
   type: "",
   form: null,
+  url: "https://shop.example/",
+  inner: null,
   ...facts,
 });
 
@@ -76,6 +78,14 @@ describe("what a Baku asks about", () => {
     expect(consequenceOf(control({ role: "textbox", editable: "single", form: form({ submitLabel: "Pay now" }) }), undefined, true)).toBe("buy");
     expect(consequenceOf(control({ role: "textbox", editable: "single", label: "Message Yuzu" }), undefined, true)).toBe("send");
     expect(consequenceOf(control({ role: "textbox", editable: "single", label: "Search messages" }), undefined, true)).toBeNull();
+  });
+
+  it("tells what Enter clicks from what it sends the form of", () => {
+    expect(["submit", "button", "a", "div"].map((type) => clicksWith(control({ type }), "Enter"))).toEqual([true, true, true, true]);
+    expect(["checkbox", "radio", "date", "range"].map((type) => clicksWith(control({ type }), "Enter"))).toEqual([false, false, false, false]);
+    expect(clicksWith(control({ type: "checkbox" }), " ")).toBe(true);
+    expect(clicksWith(control({ type: "text", editable: "single" }), "Enter")).toBe(false);
+    expect(consequenceOf(control({ role: "checkbox", type: "checkbox", label: "Gift wrap", form: form({ card: true }) }), undefined, true)).toBe("buy");
   });
 
   it("lets the Baku add a consequence, never play one down", () => {

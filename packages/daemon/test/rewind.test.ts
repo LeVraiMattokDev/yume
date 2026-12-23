@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -89,6 +89,21 @@ describe("rewind", () => {
   };
   const userMessage = (text: string) => store.listMessages(threadId).find((m) => m.role === "user" && m.parts.some((p) => p.kind === "text" && p.text === text))!;
   const read = (file: string) => (existsSync(join(repo, file)) ? readFileSync(join(repo, file), "utf8") : null);
+
+  it("never follows a link out of the worktree to remove a file", async () => {
+    await send("write a.txt one");
+    const outside = join(dir, "outside");
+    for (const folder of [outside, join(repo, "d")]) mkdirSync(folder);
+    for (const folder of [outside, join(repo, "d")]) writeFileSync(join(folder, "victim.txt"), "keep");
+    run(repo, "add", "d/victim.txt");
+    rmSync(join(repo, "d"), { recursive: true });
+    symlinkSync(outside, join(repo, "d"), "junction");
+
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(read("a.txt")).toBeNull();
+    expect(existsSync(join(outside, "victim.txt"))).toBe(true);
+    expect(existsSync(join(repo, "d"))).toBe(false);
+  });
 
   it("puts the files back as they were before the turn, and forgets the later turns", async () => {
     writeFileSync(join(repo, "notes.txt"), "mine");

@@ -1114,6 +1114,10 @@ export const de: Messages = {
     fixed: "Behoben",
     ok: "Verstanden",
     notes: {
+      "0.6.2": {
+        added: ["Yume und sein Dienst weisen sich gegenseitig aus, und dein Token wird nicht mehr übertragen. Aktualisiere einen entfernten Dienst, bevor du dich verbindest", "Freigabekarten zeigen alles, was von einem MCP-Werkzeug verlangt wird"],
+        fixed: ["Beim Schreiben einer Nachricht wird keine Freigabekarte mehr beantwortet: Y und N brauchen die ausgewählte Karte", "Ein Agent kann einem Thread nicht mehr Freiheit geben als seinem eigenen, und nicht für Threads antworten, die er nicht gestartet hat", "Die Freigabe für einen Thread gilt für ein MCP-Werkzeug, nicht für die Befehle danach", "Bakus fragen in mehr Fällen vor einem Kauf und nennen die Website, die deine Dateien bekommt", "Ein geöffneter Ordner kann über Git kein eigenes Programm mehr starten"],
+      },
       "0.6.1": {
         added: ["Importiere deine Threads aus T3 Code, in den Einstellungen: Nachrichten, Befehle, Änderungen und Anhänge. Claude Code und Codex machen dort weiter, wo sie waren"],
         fixed: [],

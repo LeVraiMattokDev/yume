@@ -25,7 +25,7 @@ The UI never talks to the CLIs. It talks to the **daemon** over a single WebSock
 
 ## Protocol (`packages/protocol`)
 
-- Frames: `auth` (token, must come first, 5 s max) then `hello`; after that `req`/`res` (typed RPC, params validated with zod) and `evt`.
+- Frames: `challenge` (a nonce), `proof` (the daemon signs it with the token: any program can take the port of a daemon that is down), `auth` (the client signs in turn, 5 s max) then `hello`. The app never sends the token itself; older clients may, in `auth`; after that `req`/`res` (typed RPC, params validated with zod) and `evt`.
 - Message events: `message.created`, `message.delta`, `message.part` (tool, approval, with category and diff), `message.completed`, `turn.started/completed/failed`, `thread.updated`.
 - Thread-scoped events, sent only to subscribers (`threads.subscribe`): message stream, `terminal.data`, `terminal.exit`, `git.changed`.
 - RPCs added in phase 2: `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.open/write/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.
@@ -95,6 +95,8 @@ Other notes:
 ## Approvals
 
 Every request goes through `TurnRunner.requestApproval()`, which adds a card to the current message and waits for `approvals.respond` (UI) or `respond_approval` (MCP). Claude Code asks Yume's MCP server through the `approval_prompt` tool (the call carries the `x-yume-thread` header). Codex and ACP agents send their own JSON-RPC requests. If the turn is interrupted, pending requests are denied as expired.
+
+An agent that calls Yume's MCP server from a thread never gets more freedom than that thread has: it cannot start, change or write to a thread in a freer mode, and only answers the requests of its sub-threads. A client without a thread, the user's own assistant, has no such limit.
 
 Every client knows what waits in every thread without polling: it reads `approvals.list` when it connects, then the global `thread.approvals` event carries the requests left in a thread each time one is asked, answered or expired. The app shows those of the threads out of sight as cards in the bottom right corner (`ApprovalCards.tsx`), never the one on screen; the sidebar badge and the notifications read the same list.
 

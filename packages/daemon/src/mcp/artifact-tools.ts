@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { ARTIFACT_KINDS, ARTIFACT_MAX, ARTIFACT_TEMPLATES, ARTIFACT_TITLE_MAX, ARTIFACT_WRITES, type Artifact } from "@yume/protocol";
 import { z } from "zod";
 import type { ArtifactService } from "../artifacts.ts";
-import { reviewDesign } from "../design/review.ts";
+import { reviewApart } from "../design/review-thread.ts";
 import type { Store } from "../store.ts";
 
 const PAGE_RULES =
@@ -23,30 +23,30 @@ export function ownArtifact(artifacts: ArtifactService, threadId: string, id: st
 }
 
 /** What a design is told once saved: what its source already shows, and to go and see. */
-function designRemarks({ kind }: Artifact, content: string): string[] {
-  const remarks = kind === "html" ? reviewDesign(content) : [];
+async function designRemarks({ kind }: Artifact, content: string): Promise<string[]> {
+  const remarks = kind === "html" ? await reviewApart(content) : [];
   return [
     ...(remarks.length ? ["", "Seen in the source, to correct unless it is meant:", ...remarks.map((remark) => `- ${remark}`), ""] : []),
     "Now call look_at_artifact: judge the pictures before you answer.",
   ];
 }
 
+/** Whether a thread was started from another one, or from one of its sub-threads. */
+export function isBelow(store: Store, id: string, ancestor: string): boolean {
+  const parent = store.getThread(id)?.parentThreadId;
+  return parent ? parent === ancestor || isBelow(store, parent, ancestor) : false;
+}
+
 /** The artifact tools of the agent that works in `threadId`. */
 export function registerArtifactTools(server: McpServer, { artifacts, store }: { artifacts: ArtifactService; store: Store }, threadId: string) {
   const own = (id: string) => ownArtifact(artifacts, threadId, id);
 
-  /** Whether a thread was started from this one, or from one of its sub-threads. */
-  const isBelow = (id: string): boolean => {
-    const parent = store.getThread(id)?.parentThreadId;
-    return parent ? parent === threadId || isBelow(parent) : false;
-  };
-
   /** What the agent is told once a version is saved. */
-  const saved = (artifact: Artifact, content: string) => {
+  const saved = async (artifact: Artifact, content: string) => {
     const lines = [
       `Saved: ${describe(artifact)}. Its id is ${artifact.id}.`,
       "The user sees it next to the conversation: do not repeat its content in the reply, a sentence is enough. Change it with update_artifact rather than making another one.",
-      ...(artifact.template === "design" ? designRemarks(artifact, content) : []),
+      ...(artifact.template === "design" ? await designRemarks(artifact, content) : []),
     ];
     return text(lines.join("\n"));
   };
@@ -83,7 +83,7 @@ export function registerArtifactTools(server: McpServer, { artifacts, store }: {
       inputSchema: z.object({
         id: z.string(),
         edits: z
-          .array(z.object({ old: z.string().min(1), new: z.string() }))
+          .array(z.object({ old: z.string().min(1).max(ARTIFACT_MAX), new: z.string().max(ARTIFACT_MAX) }))
           .min(1)
           .max(100)
           .optional()
@@ -113,7 +113,7 @@ export function registerArtifactTools(server: McpServer, { artifacts, store }: {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ id, version }) => {
-      const artifact = artifacts.list().find((a) => a.id === id && isBelow(a.threadId)) ?? own(id);
+      const artifact = artifacts.list().find((a) => a.id === id && isBelow(store, a.threadId, threadId)) ?? own(id);
       const read = artifacts.read(id, version);
       return text(`${describe(artifact)}${read.version === artifact.version ? "" : `. Older version ${read.version}`}:`, read.content);
     },
@@ -129,6 +129,8 @@ function checkSvg(content: string) {
 /** Where an ambiguous edit is found: named up to this many times, and not looked for further. */
 const MAX_PLACES = 10;
 
+const squash = (value: string) => value.replace(/\s+/g, " ");
+
 /** All of them or none: the message says which one failed, and why. */
 export function applyEdits(content: string, edits: { old: string; new: string }[]): string {
   let next = content;
@@ -136,8 +138,7 @@ export function applyEdits(content: string, edits: { old: string; new: string }[
     const refuse = (why: string) => new Error(`Edit ${i + 1} of ${edits.length}: ${why} Nothing was changed.`);
     const at = next.indexOf(edit.old);
     if (at < 0) {
-      const loose = edit.old.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-      const spaced = new RegExp(loose.join("\\s+")).test(next);
+      const spaced = squash(next).includes(squash(edit.old).trim());
       throw refuse(spaced ? "old is there with other spaces or line breaks: copy them exactly." : "old is not in the content.");
     }
     const places = [at];
