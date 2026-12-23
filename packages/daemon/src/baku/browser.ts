@@ -1,4 +1,7 @@
+import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { join, parse } from "node:path";
 import type { BakuDialog, BakuInput, BakuTab } from "@yume/protocol";
+import { isAgentFile } from "../providers/edits.ts";
 import { Chrome, type BrowserApp, type CdpEvent } from "./chrome.ts";
 import { parseKeys, SHIFT, type KeyStroke } from "./keys.ts";
 import { PAGE_SCRIPT, type Located, type PageText } from "./page-script.ts";
@@ -113,7 +116,12 @@ export class BakuBrowser {
   private readonly downloads = new Map<string, string>();
   private chrome!: Chrome;
 
-  private constructor(private readonly opts: BrowserOptions) {}
+  /** Where files arrive, out of the agent's sight: a page chooses their names. */
+  private readonly incoming: string;
+
+  private constructor(private readonly opts: BrowserOptions) {
+    this.incoming = join(opts.profile, "yume-incoming");
+  }
 
   static async open(opts: BrowserOptions): Promise<BakuBrowser> {
     const browser = new BakuBrowser(opts);
@@ -121,7 +129,7 @@ export class BakuBrowser {
     browser.chrome = chrome;
     void chrome.closed.then(() => opts.hooks.closed());
     try {
-      await chrome.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: opts.downloads, eventsEnabled: true });
+      await chrome.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: browser.incoming, eventsEnabled: true });
       await chrome.send("Target.setDiscoverTargets", { discover: true });
       await chrome.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
       if (!(await until(() => browser.active !== null, 5000))) throw new BrowserError("The browser opened without a page");
@@ -640,9 +648,8 @@ export class BakuBrowser {
         const name = this.downloads.get(params.guid);
         if (!name || params.state === "inProgress") return;
         this.downloads.delete(params.guid);
-        // The browser renames a file whose name is taken.
-        const file = params.filePath ? String(params.filePath).split(/[\\/]/).pop() : name;
-        this.notices.push(params.state === "completed" ? `Downloaded downloads/${file}` : `The download of ${name} stopped`);
+        const file = params.state === "completed" ? this.keep(params.guid, name) : null;
+        this.notices.push(file ? `Downloaded downloads/${file}` : `The download of ${name} stopped`);
         return;
       }
       // Also from a worker, which belongs to no tab.
@@ -699,6 +706,24 @@ export class BakuBrowser {
         if (sessionId === this.casting) this.opts.hooks.frame((this.latest = params.data));
         // The next frame only comes once this one is acknowledged: this sets the pace.
         setTimeout(() => void this.chrome.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => {}), FRAME_MS);
+    }
+  }
+
+  /** Moves a file that arrived to the downloads, under a name that is free and means nothing to an agent. */
+  private keep(guid: string, suggested: string): string | null {
+    const { downloads } = this.opts;
+    let plain = suggested.replace(/[\\/:\x00-\x1f]/g, "_").replace(/^[.\s]+|[.\s]+$/g, "") || "download";
+    if (isAgentFile(downloads, plain)) plain += ".txt";
+    const { name, ext } = parse(plain);
+    let file = plain;
+    for (let i = 1; existsSync(join(downloads, file)); i++) file = `${name} (${i})${ext}`;
+    try {
+      mkdirSync(downloads, { recursive: true });
+      renameSync(join(this.incoming, guid), join(downloads, file));
+      return file;
+    } catch (err) {
+      console.error("[baku]", err);
+      return null;
     }
   }
 
