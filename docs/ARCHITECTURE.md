@@ -96,6 +96,8 @@ Other notes:
 
 Every request goes through `TurnRunner.requestApproval()`, which adds a card to the current message and waits for `approvals.respond` (UI) or `respond_approval` (MCP). Claude Code asks Yume's MCP server through the `approval_prompt` tool (the call carries the `x-yume-thread` header). Codex and ACP agents send their own JSON-RPC requests. If the turn is interrupted, pending requests are denied as expired.
 
+An agent that calls Yume's MCP server from a thread never gets more freedom than that thread has: it cannot start, change or write to a thread in a freer mode. A client without a thread, the user's own assistant, has no such limit.
+
 Every client knows what waits in every thread without polling: it reads `approvals.list` when it connects, then the global `thread.approvals` event carries the requests left in a thread each time one is asked, answered or expired. The app shows those of the threads out of sight as cards in the bottom right corner (`ApprovalCards.tsx`), never the one on screen; the sidebar badge and the notifications read the same list.
 
 ## Queue and steer (`src/turns.ts`)

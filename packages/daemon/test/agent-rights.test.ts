@@ -1,0 +1,55 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { ExecutionMode } from "@yume/protocol";
+import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
+import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
+
+describe("what an agent can do to the other threads", () => {
+  let daemon: TestDaemon;
+  let ui: Awaited<ReturnType<TestDaemon["connect"]>>;
+  let projectId: string;
+
+  beforeAll(async () => {
+    daemon = await startDaemon();
+    ui = await daemon.connect();
+    projectId = (await ui.call("projects.create", { name: "shop", path: daemon.dir })).id;
+  });
+  afterAll(() => daemon.stop());
+
+  const newThread = async (mode: ExecutionMode, parentThreadId?: string) => (await ui.call("threads.create", { projectId, providerId: "mock", mode, parentThreadId })).id;
+  const modeOf = (threadId: string) => daemon.store.getThread(threadId)!.mode;
+
+  const agentOf = async (threadId?: string) => {
+    const client = new Client({ name: "test", version: "1" });
+    const headers = { Authorization: `Bearer ${"t".repeat(43)}`, ...(threadId ? { [THREAD_HEADER]: threadId } : {}) };
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${daemon.port}/mcp`), { requestInit: { headers } }));
+    return async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      const text = (result.content as { text: string }[])[0]!.text;
+      if (result.isError) throw new Error(text);
+      return JSON.parse(text);
+    };
+  };
+
+  it("gives no thread more freedom than its own", async () => {
+    const own = await newThread("auto-accept-edits");
+    const free = await newThread("full-access");
+    const call = await agentOf(own);
+    for (const threadId of [own, free]) await expect(call("update_thread", { threadId, mode: "full-access" })).rejects.toThrow("auto-accept-edits mode");
+    await expect(call("create_thread", { projectId, providerId: "mock", mode: "full-access" })).rejects.toThrow("auto-accept-edits mode");
+    await expect(call("send_message", { threadId: free, text: "Hello" })).rejects.toThrow("auto-accept-edits mode");
+    expect(modeOf(own)).toBe("auto-accept-edits");
+
+    await ui.call("settings.update", { defaultMode: "full-access" });
+    expect(modeOf((await call("create_thread", { projectId, providerId: "mock" })).thread.id)).toBe("auto-accept-edits");
+    expect(modeOf((await call("create_thread", { projectId, providerId: "mock", mode: "approval-required" })).thread.id)).toBe("approval-required");
+    await call("update_thread", { threadId: free, title: "Renamed" });
+  });
+
+  it("leaves the user's own assistant free to choose", async () => {
+    const threadId = await newThread("approval-required");
+    const call = await agentOf();
+    await call("update_thread", { threadId, mode: "full-access" });
+    expect(modeOf(threadId)).toBe("full-access");
+  });
+});

@@ -17,7 +17,7 @@ import { createBakuMcpServer } from "../baku/tools.ts";
 import { CHAT_UI_DESCRIPTION, CHAT_UI_GUIDE, CHAT_UI_HINT } from "../chat-ui/guide.ts";
 import { checkDir } from "../settings.ts";
 import type { Store } from "../store.ts";
-import { messageText, type ThreadService } from "../threads.ts";
+import { isFreer, messageText, type ThreadService } from "../threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
 import { registerArtifactTools } from "./artifact-tools.ts";
 import { DESIGN_INSTRUCTIONS, registerDesignTools } from "./design-tools.ts";
@@ -198,6 +198,12 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     return thread;
   };
 
+  /** An agent never gets more freedom than its own thread has, nor through another thread. */
+  const ownMode = callerThreadId ? store.getThread(callerThreadId)?.mode : undefined;
+  const checkMode = (mode: Thread["mode"]) => {
+    if (ownMode && isFreer(mode, ownMode)) throw new Error(`This thread is in ${ownMode} mode, it cannot use ${mode}: ask the user to change it in the app.`);
+  };
+
   /** Waits for the turn to end, a pending approval, or the timeout. */
   const waitFor = async (threadId: string, timeoutSeconds: number, stopOnApproval: boolean) => {
     const deadline = Date.now() + timeoutSeconds * 1000;
@@ -345,7 +351,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         "Creates a thread in a project (or without one: omit projectId, it then runs in the scratch folder, the home folder by default) " +
         "and, if message is given, starts the first turn right away. " +
         "workspace=worktree isolates the work in a git worktree (new branch yume/...). " +
-        "When called from a Yume thread, the new thread becomes its sub-thread.",
+        "When called from a Yume thread, the new thread becomes its sub-thread, in the same mode at most.",
       inputSchema: z.object({
         projectId: z.string().optional().describe("Omit for a thread without a project"),
         providerId: z.string().optional().describe("See list_providers; the default provider of the settings otherwise"),
@@ -366,6 +372,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       }),
     },
     async (args) => {
+      if (args.mode) checkMode(args.mode as Thread["mode"]);
       const attachments = resolveAttachments(args.attachments);
       const thread = await threads.create({
         projectId: args.projectId,
@@ -373,6 +380,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         model: args.model,
         title: args.title,
         mode: args.mode as Thread["mode"] | undefined,
+        maxMode: ownMode,
         effort: args.effort,
         workspace: args.workspace,
         parentThreadId: args.parentThreadId ?? callerThreadId,
@@ -403,7 +411,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ threadId, text: message, attachments, delivery, wait, timeoutSeconds }) => {
       if (threadId === callerThreadId) throw new Error("A thread cannot send a message to itself.");
-      requireThread(threadId);
+      checkMode(requireThread(threadId).mode);
       const sent = turns.submit(threadId, message, resolveAttachments(attachments), delivery);
       if (!wait) return text({ sent, ...threadState(threadId) });
       // A queued message is only handled after the current turn: wait until its own turn.
@@ -537,6 +545,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ threadId, title, providerId, model, mode }) => {
       const existing = requireThread(threadId);
+      if (mode !== undefined) checkMode(mode as Thread["mode"]);
       if (providerId !== undefined && providerId !== existing.providerId) {
         if (turns.isRunning(threadId)) throw new Error("Turn in progress: wait for it to end before switching agents.");
         if (!providers.get(providerId)) throw new Error(`Unknown provider: ${providerId}`);
