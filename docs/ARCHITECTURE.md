@@ -25,7 +25,7 @@ The UI never talks to the CLIs. It talks to the **daemon** over a single WebSock
 
 ## Protocol (`packages/protocol`)
 
-- Frames: `auth` (token, must come first, 5 s max) then `hello`; after that `req`/`res` (typed RPC, params validated with zod) and `evt`.
+- Frames: `challenge` (a nonce), `proof` (the daemon signs it with the token: any program can take the port of a daemon that is down), `auth` (the client signs in turn, 5 s max) then `hello`. The app never sends the token itself; older clients may, in `auth`; after that `req`/`res` (typed RPC, params validated with zod) and `evt`.
 - Message events: `message.created`, `message.delta`, `message.part` (tool, approval, with category and diff), `message.completed`, `turn.started/completed/failed`, `thread.updated`.
 - Thread-scoped events, sent only to subscribers (`threads.subscribe`): message stream, `terminal.data`, `terminal.exit`, `git.changed`.
 - RPCs added in phase 2: `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.open/write/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.

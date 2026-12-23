@@ -1,8 +1,11 @@
 import {
   CloseCodes,
+  newNonce,
   PROTOCOL_VERSION,
+  proofOf,
   type DaemonEvent,
   type DaemonInfo,
+  type ProofFrame,
   type RpcMethod,
   type RpcParams,
   type RpcResult,
@@ -24,7 +27,7 @@ export interface ConnectionTarget {
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 /**
- * Daemon WebSocket client: auth, typed RPC, events, reconnect with backoff.
+ * Daemon WebSocket client: auth (the token is never sent, both sides prove they know it), typed RPC, events, reconnect with backoff.
  * Same for local (Tauri / browser) and remote (wss://) daemons.
  */
 export class DaemonClient {
@@ -101,8 +104,15 @@ export class DaemonClient {
     }
     this.ws = ws;
 
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ t: "auth", token: this.target.token, client: "yume-desktop", protocol: PROTOCOL_VERSION }));
+    const nonce = newNonce();
+    /** Null until the daemon has answered, false when it does not know the token. */
+    let proven: boolean | null = null;
+    ws.onopen = () => ws.send(JSON.stringify({ t: "challenge", nonce }));
+    const signIn = async (frame: ProofFrame) => {
+      const { token } = this.target;
+      proven = frame.proof === (await proofOf(token, `daemon:${nonce}`));
+      if (!proven) return ws.close();
+      ws.send(JSON.stringify({ t: "auth", proof: await proofOf(token, `client:${nonce}:${frame.nonce}`), client: "yume-desktop", protocol: PROTOCOL_VERSION }));
     };
     ws.onmessage = (msg) => {
       let frame: ServerFrame;
@@ -111,7 +121,11 @@ export class DaemonClient {
       } catch {
         return;
       }
-      if (frame.t === "hello") {
+      if (frame.t === "proof") {
+        signIn(frame).catch(() => ws.close());
+      } else if (!proven) {
+        return;
+      } else if (frame.t === "hello") {
         this.attempt = 0;
         this.setStatus({ state: "open", daemon: frame.daemon });
         for (const fn of this.openListeners) fn();
@@ -136,7 +150,12 @@ export class DaemonClient {
         this.setStatus({ state: "closed", reason: getT().connection.disconnected, retryInMs: null });
         return;
       }
-      if (ev.code === CloseCodes.unauthorized) {
+      // An older daemon refuses the challenge: it wants the token itself.
+      if (proven === null && ev.code === CloseCodes.unauthorized) {
+        this.setStatus({ state: "closed", reason: getT().connection.incompatible, retryInMs: null });
+        return;
+      }
+      if (proven === false || ev.code === CloseCodes.unauthorized) {
         this.setStatus({ state: "closed", reason: getT().connection.tokenRejected, retryInMs: null });
         return;
       }

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type ClientFrame, proofOf, type ServerFrame } from "@yume/protocol";
+import { en } from "../i18n/en.ts";
 import { DaemonClient } from "./daemon-client.ts";
 
 /** A daemon that is down: every connection closes right away. */
@@ -38,5 +40,60 @@ describe("DaemonClient", () => {
     client.connect();
     vi.advanceTimersByTime(60_000);
     expect(DeadSocket.opened).toBe(1);
+  });
+});
+
+describe("signing in", () => {
+  const token = "secret-token";
+  /** What answers at the address of the daemon, and all that it was sent. */
+  const listen = (answer: (frame: ClientFrame, send: (frame: ServerFrame) => void, close: (code: number) => void) => unknown) => {
+    const sent: string[] = [];
+    vi.useRealTimers();
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        onopen?: () => void;
+        onmessage?: (e: { data: string }) => void;
+        onclose?: (e: { code: number }) => void;
+        constructor() {
+          setTimeout(() => this.onopen?.());
+        }
+        send(raw: string) {
+          sent.push(raw);
+          void answer(JSON.parse(raw), (frame) => this.onmessage?.({ data: JSON.stringify(frame) }), (code) => this.onclose?.({ code }));
+        }
+        close() {
+          this.onclose?.({ code: 1005 });
+        }
+      },
+    );
+    const client = new DaemonClient({ url: "ws://127.0.0.1:1/ws", token });
+    client.connect();
+    return { client, sent };
+  };
+
+  it("never shows the token, not even to the daemon", async () => {
+    const { client, sent } = listen(async (frame, send) => {
+      if (frame.t === "challenge") send({ t: "proof", proof: await proofOf(token, `daemon:${frame.nonce}`), nonce: "theirs" });
+      else send({ t: "hello", daemon: {} as never, protocol: 1 });
+    });
+    await vi.waitFor(() => expect(client.status.state).toBe("open"));
+    const { nonce } = JSON.parse(sent[0]!);
+    expect(JSON.parse(sent[1]!)).toMatchObject({ t: "auth", proof: await proofOf(token, `client:${nonce}:theirs`) });
+    expect(sent.join()).not.toContain(token);
+  });
+
+  it("says nothing more to a program that took the port", async () => {
+    const { client, sent } = listen((_, send) => {
+      send({ t: "hello", daemon: {} as never, protocol: 1 });
+      send({ t: "proof", proof: "0".repeat(64), nonce: "theirs" });
+    });
+    await vi.waitFor(() => expect(client.status).toMatchObject({ state: "closed", reason: en.connection.tokenRejected, retryInMs: null }));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("tells an older daemon from a wrong token", async () => {
+    const { client } = listen((_, _send, close) => close(4401));
+    await vi.waitFor(() => expect(client.status).toMatchObject({ state: "closed", reason: en.connection.incompatible }));
   });
 });

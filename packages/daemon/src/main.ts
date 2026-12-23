@@ -4,7 +4,7 @@ import { ArtifactService } from "./artifacts.ts";
 import { BakuService } from "./baku/service.ts";
 import { BakuStore } from "./baku/store.ts";
 import { describeBakuTool } from "./baku/tools.ts";
-import { loadConfig, writeConnectionFile } from "./config.ts";
+import { loadConfig, removeConnectionFile, writeConnectionFile } from "./config.ts";
 import { CompareService } from "./compare.ts";
 import { openDb } from "./db/index.ts";
 import { Looker } from "./design/look.ts";
@@ -107,6 +107,7 @@ async function main() {
   const shutdown = async () => {
     if (closing) return;
     closing = true;
+    removeConnectionFile(connectionFile);
     priceFeed?.stop();
     turns.interruptAll();
     terminals.closeAll();
