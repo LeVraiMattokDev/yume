@@ -1116,6 +1116,10 @@ export const fr: Messages = {
     fixed: "Corrigé",
     ok: "Compris",
     notes: {
+      "0.7.0": {
+        added: ["Yume et son service se prouvent leur identité, et votre jeton ne circule plus. Mettez à jour un service distant avant de vous y connecter", "Les cartes d'autorisation montrent tout ce qui est demandé à un outil MCP"],
+        fixed: ["Écrire un message ne répond plus à une carte d'autorisation : Y et N demandent que la carte soit sélectionnée", "Un agent ne peut pas donner à un fil plus de liberté que le sien, ni répondre pour un fil qu'il n'a pas lancé", "Autoriser pour ce fil couvre un outil MCP, pas les commandes qui suivent", "Les Bakus demandent avant un achat dans plus de cas, et nomment le site qui reçoit vos fichiers", "Un dossier ouvert ne peut plus lancer son propre programme à travers Git"],
+      },
       "0.6.1": {
         added: ["Importez vos fils de T3 Code, dans les Réglages : messages, commandes, modifications et pièces jointes. Claude Code et Codex reprennent là où ils en étaient"],
         fixed: [],

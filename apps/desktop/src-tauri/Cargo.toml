@@ -1,6 +1,6 @@
 [package]
 name = "yume"
-version = "0.6.1"
+version = "0.7.0"
 description = "Yume: coding agent orchestrator"
 authors = ["LeVraiMattokDev"]
 edition = "2021"
