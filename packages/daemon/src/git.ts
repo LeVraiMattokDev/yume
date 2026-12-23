@@ -12,13 +12,17 @@ interface GitResult {
   stderr: string;
 }
 
+/** Settings of a received folder may name commands to run: none of these is needed to read it. */
+const SAFE = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
+
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
 export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     // By its full path: on Windows, a bare name would first be looked for in `cwd`.
     const file = resolveCommand("git");
     if (!file) return reject(new GitError("git not found"));
-    const child = spawnCommand(file, ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
+    const child = spawnCommand(file, [...SAFE, "-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
       cwd,
       env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...opts.env }),
       stdio: ["pipe", "pipe", "pipe"],
@@ -211,8 +215,8 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
   if (prefix === null) return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const [status, unstaged, staged] = await Promise.all([
     git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
-    git(cwd, ["diff", "--numstat", "-z"], { allowFail: true }),
-    git(cwd, ["diff", "--cached", "--numstat", "-z"], { allowFail: true }),
+    git(cwd, [...DIFF, "--numstat", "-z"], { allowFail: true }),
+    git(cwd, [...DIFF, "--cached", "--numstat", "-z"], { allowFail: true }),
   ]);
   const result = parseStatusV2(status.stdout);
   result.files = result.files.filter((f) => f.path.startsWith(prefix));
@@ -317,9 +321,9 @@ export async function gitDiff(cwd: string, path: string, since?: string): Promis
   let diff: string;
   if (!tracked && existsSync(join(top, rel))) {
     // Untracked file: diff against an empty file (code 1 = differences found).
-    diff = (await git(top, ["diff", "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true })).stdout;
+    diff = (await git(top, [...DIFF, "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true })).stdout;
   } else {
-    const args = hasHead ? ["diff", "--no-color", since ?? "HEAD", "--", rel] : ["diff", "--no-color", "--cached", "--", rel];
+    const args = hasHead ? [...DIFF, "--no-color", since ?? "HEAD", "--", rel] : [...DIFF, "--no-color", "--cached", "--", rel];
     diff = (await git(top, [LITERAL, ...args], { allowFail: true })).stdout;
   }
   return asGitDiff(path, diff);
@@ -332,7 +336,7 @@ function asGitDiff(path: string, diff: string): GitDiff {
 
 /** Diff of a file between two commits of the repository. */
 export async function gitDiffBetween(repo: string, path: string, from: string, to: string): Promise<GitDiff> {
-  const r = await git(await topLevel(repo), [LITERAL, "diff", "--no-color", from, to, "--", path]);
+  const r = await git(await topLevel(repo), [LITERAL, ...DIFF, "--no-color", from, to, "--", path]);
   return asGitDiff(path, r.stdout);
 }
 
@@ -343,8 +347,8 @@ export async function gitDiffBetween(repo: string, path: string, from: string, t
 export async function changesSince(cwd: string, commit: string, to?: string): Promise<GitFileChange[]> {
   const range = to ? [commit, to] : [commit];
   const [names, counts, untracked] = await Promise.all([
-    git(cwd, ["diff", "--name-status", "-M", "-z", ...range]),
-    git(cwd, ["diff", "--numstat", "-M", "-z", ...range]),
+    git(cwd, [...DIFF, "--name-status", "-M", "-z", ...range]),
+    git(cwd, [...DIFF, "--numstat", "-M", "-z", ...range]),
     to ? null : git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]),
   ]);
   const lines = new Map(parseNumstatZ(counts.stdout).map(([path, additions, deletions]) => [path, { additions, deletions }]));
@@ -498,7 +502,7 @@ export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);
   const r = await git(repo, ["merge", "--no-ff", "--no-edit", worktree.branch], { allowFail: true, timeoutMs: 120_000 });
   if (r.code !== 0) {
-    const conflicts = (await git(repo, ["diff", "--name-only", "--diff-filter=U", "-z"], { allowFail: true })).stdout.split("\0").filter(Boolean);
+    const conflicts = (await git(repo, [...DIFF, "--name-only", "--diff-filter=U", "-z"], { allowFail: true })).stdout.split("\0").filter(Boolean);
     await git(repo, ["merge", "--abort"], { allowFail: true });
     if (conflicts.length) {
       const shown = conflicts.slice(0, 5).join(", ") + (conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : "");
