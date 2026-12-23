@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { ARTIFACT_KINDS, ARTIFACT_MAX, ARTIFACT_TEMPLATES, ARTIFACT_TITLE_MAX, ARTIFACT_WRITES, type Artifact } from "@yume/protocol";
 import { z } from "zod";
 import type { ArtifactService } from "../artifacts.ts";
-import { reviewDesign } from "../design/review.ts";
+import { reviewApart } from "../design/review-thread.ts";
 import type { Store } from "../store.ts";
 
 const PAGE_RULES =
@@ -23,8 +23,8 @@ export function ownArtifact(artifacts: ArtifactService, threadId: string, id: st
 }
 
 /** What a design is told once saved: what its source already shows, and to go and see. */
-function designRemarks({ kind }: Artifact, content: string): string[] {
-  const remarks = kind === "html" ? reviewDesign(content) : [];
+async function designRemarks({ kind }: Artifact, content: string): Promise<string[]> {
+  const remarks = kind === "html" ? await reviewApart(content) : [];
   return [
     ...(remarks.length ? ["", "Seen in the source, to correct unless it is meant:", ...remarks.map((remark) => `- ${remark}`), ""] : []),
     "Now call look_at_artifact: judge the pictures before you answer.",
@@ -42,11 +42,11 @@ export function registerArtifactTools(server: McpServer, { artifacts, store }: {
   const own = (id: string) => ownArtifact(artifacts, threadId, id);
 
   /** What the agent is told once a version is saved. */
-  const saved = (artifact: Artifact, content: string) => {
+  const saved = async (artifact: Artifact, content: string) => {
     const lines = [
       `Saved: ${describe(artifact)}. Its id is ${artifact.id}.`,
       "The user sees it next to the conversation: do not repeat its content in the reply, a sentence is enough. Change it with update_artifact rather than making another one.",
-      ...(artifact.template === "design" ? designRemarks(artifact, content) : []),
+      ...(artifact.template === "design" ? await designRemarks(artifact, content) : []),
     ];
     return text(lines.join("\n"));
   };

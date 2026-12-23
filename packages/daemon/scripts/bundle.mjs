@@ -1,6 +1,7 @@
 /**
  * Builds the standalone daemon embedded in the Tauri app:
  *   dist/yume-daemon.mjs       (all the JS, bundled by esbuild)
+ *   dist/review-worker.mjs     (the review of designs, which runs in a thread of its own)
  *   dist/library/...           (the design guide and its examples, read by agents)
  *   dist/node_modules/...      (native modules: better-sqlite3, node-pty, for the current platform)
  * Run: node dist/yume-daemon.mjs [--remote] (Node 22 or later).
@@ -39,6 +40,17 @@ await build({
       "const __dirname = __yumeDirname(__filename);",
     ].join("\n"),
   },
+  legalComments: "none",
+  logLevel: "warning",
+});
+
+await build({
+  entryPoints: [join(root, "src/design/review-worker.ts")],
+  outfile: join(out, "review-worker.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node22",
   legalComments: "none",
   logLevel: "warning",
 });

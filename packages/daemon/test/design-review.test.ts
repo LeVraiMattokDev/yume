@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contrast, parseColor, parseCss } from "../src/design/css.ts";
 import { EXAMPLE_NAMES, exampleIndex, readExample, readSkill, SKILL_NAMES, skillIndex } from "../src/design/library.ts";
+import { reviewApart } from "../src/design/review-thread.ts";
 import { reviewDesign } from "../src/design/review.ts";
 
 const page = (css: string, body = "<p>Hello</p>", script = "") =>
@@ -108,5 +109,20 @@ describe("remarks on a design", () => {
     ["a comment about lorem ipsum", page("", "<!-- lorem ipsum --><p>Real words</p>")],
   ])("is silent on %s", (_, html) => {
     expect(reviewDesign(html)).toEqual([]);
+  });
+});
+
+describe("reviewing apart from the daemon", () => {
+  it("says the same", async () => {
+    const slop = readFileSync(new URL("./fixtures/slop.html", import.meta.url), "utf8");
+    expect(await reviewApart(slop)).toEqual(reviewDesign(slop));
+  });
+
+  it("lets the daemon work meanwhile, and gives up on a page made to take forever", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 10);
+    expect(await reviewApart("<!--".repeat(200_000))).toEqual([]);
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(50);
   });
 });
