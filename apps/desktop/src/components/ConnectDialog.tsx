@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useT } from "../i18n/index.ts";
 import { loadSavedConnection } from "../lib/connection.ts";
+import { isServedApp } from "../lib/served-app.ts";
 import { connectLocal, openConnect } from "../state/store.ts";
 import { Modal } from "./Modal.tsx";
 import { RemoteForm } from "./RemoteForm.tsx";
@@ -12,7 +13,8 @@ import { RemoteForm } from "./RemoteForm.tsx";
 export function ConnectDialog() {
   const t = useT();
   const [dirty, setDirty] = useState(false);
-  const remote = loadSavedConnection() !== null;
+  // The served app has no computer of its own to come back to.
+  const remote = !isServedApp() && loadSavedConnection() !== null;
   const close = () => openConnect(false);
 
   return (

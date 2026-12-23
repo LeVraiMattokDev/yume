@@ -11,6 +11,8 @@ import { Moon } from "./components/Moon.tsx";
 import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { Notice } from "./components/Notice.tsx";
+import { PairScreen } from "./components/PairScreen.tsx";
+import { PhoneShell } from "./components/PhoneShell.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { UpdateOverlay } from "./components/Update.tsx";
 import { ToolsPanel } from "./components/ToolsPanel.tsx";
@@ -22,7 +24,9 @@ import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
 import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
+import { usePhone } from "./lib/phone.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
+import { isServedApp } from "./lib/served-app.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
 import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
@@ -96,6 +100,8 @@ export function App() {
   const maker = useLingering(useBakus((d) => d.making));
   useBakuSync();
   useArtifactSync();
+  const phone = usePhone();
+  const phoneList = useApp((s) => s.phoneList);
 
   // The command palette (and anyone else) opens the shortcuts list with this event.
   useEffect(() => {
@@ -187,17 +193,41 @@ export function App() {
 
   const withBakus = den || Boolean(thread?.bakuId);
   const withTools = Boolean(thread && toolsOpen && !withBakus);
+  // On a phone the list takes the whole screen, shaded all over; what is open has the sky to itself.
+  const shade = phone ? (phoneList ? window.innerWidth : 0) : sidebarWidth;
+
+  const view = (
+    <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
+      {withBakus ? (
+        <Suspense fallback={null}>
+          <Bakus thread={thread} />
+        </Suspense>
+      ) : thread ? (
+        <ThreadView key={thread.id} thread={thread} />
+      ) : comparison ? (
+        <CompareView key={comparison.id} comparison={comparison} />
+      ) : (
+        <Welcome />
+      )}
+    </ErrorBoundary>
+  );
 
   return (
     <div className="relative h-full overflow-hidden">
-      <Sky theme={theme} shade={bootState === "ready" ? sidebarWidth : 0} />
+      <Sky theme={theme} shade={bootState === "ready" ? shade : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
           <div className="grid h-full place-items-center">
             <Moon size={72} floating />
           </div>
         ) : bootState === "no-daemon" ? (
-          <ConnectScreen />
+          isServedApp() ? (
+            <PairScreen />
+          ) : (
+            <ConnectScreen />
+          )
+        ) : phone ? (
+          <PhoneShell header={Boolean(thread) && !withBakus}>{view}</PhoneShell>
         ) : (
           <div
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
@@ -208,19 +238,7 @@ export function App() {
               <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
             </div>
             <main inert={covered} className="min-h-0 py-3 pr-3">
-              <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
-                {withBakus ? (
-                  <Suspense fallback={null}>
-                    <Bakus thread={thread} />
-                  </Suspense>
-                ) : thread ? (
-                  <ThreadView key={thread.id} thread={thread} />
-                ) : comparison ? (
-                  <CompareView key={comparison.id} comparison={comparison} />
-                ) : (
-                  <Welcome />
-                )}
-              </ErrorBoundary>
+              {view}
             </main>
             {withTools && thread && <ToolsPanel thread={thread} />}
           </div>

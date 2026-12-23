@@ -3,6 +3,7 @@
  *   dist/yume-daemon.mjs       (all the JS, bundled by esbuild)
  *   dist/review-worker.mjs     (the review of designs, which runs in a thread of its own)
  *   dist/library/...           (the design guide and its examples, read by agents)
+ *   dist/web/...               (the app as built by apps/desktop, served to phones and browsers)
  *   dist/node_modules/...      (native modules: better-sqlite3, node-pty, for the current platform)
  * Run: node dist/yume-daemon.mjs [--remote] (Node 22 or later).
  * Native binaries are platform-specific: build on each target OS (Windows, Linux).
@@ -56,6 +57,11 @@ await build({
 });
 
 cpSync(join(root, "src/design/library"), join(out, "library"), { recursive: true });
+
+// The app served to phones: built first, as a dependency of this package.
+const app = resolve(root, "../../apps/desktop/dist");
+if (existsSync(join(app, "index.html"))) cpSync(app, join(out, "web"), { recursive: true });
+else console.warn("[bundle] apps/desktop/dist is missing: this daemon will not serve the app");
 
 // Native modules: only what is needed at runtime (no C++ sources, no other platforms).
 const requireFromDaemon = createRequire(join(root, "package.json"));

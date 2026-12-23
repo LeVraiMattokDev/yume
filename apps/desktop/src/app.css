@@ -7,6 +7,35 @@
 
 @source "../../../packages/ui/src";
 
+/* A phone, upright or on its side: the same query as PHONE_QUERY in lib/phone.ts. */
+@custom-variant phone {
+  @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+    @slot;
+  }
+}
+
+/* What the notch and the home indicator cover (zero elsewhere, and the keyboard covers the latter). */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+:root[data-keyboard] {
+  --safe-bottom: 0px;
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Below 16 px, iOS zooms into a field as it takes the focus. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}
+
 html,
 body,
 #root {

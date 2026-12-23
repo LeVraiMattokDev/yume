@@ -88,6 +88,7 @@ async function main() {
     port: config.port,
     publicMcpUrl: config.publicUrl ? `${config.publicUrl}/mcp` : null,
     frame: true,
+    web: config.webDir !== null,
   };
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN?.trim()) {
@@ -102,6 +103,7 @@ async function main() {
 
   console.log(`[yume] daemon ${VERSION} ready on ws://${config.host}:${config.port}/ws (${config.mode}, ${config.processMode})`);
   console.log(`[yume] data: ${config.dataDir}, connection: ${connectionFile}`);
+  if (config.webDir) console.log(`[yume] app for phones and browsers: http://${connectHost}:${config.port}/`);
 
   let closing = false;
   const shutdown = async () => {

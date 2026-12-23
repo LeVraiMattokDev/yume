@@ -28,6 +28,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
+- **On your phone.** The daemon serves the app over your tailnet: follow your threads, write to the agents and answer their requests. See [below](#on-your-phone).
 - **Bakus (beta).** Small bots with a web browser of their own, which you name, dress and give a job. See [below](#bakus-beta).
 - **Saved prompts.** Keep the prompts you write often in Settings, with a name. Type `/` in the composer to find one next to the commands: its text lands in your message, nothing is sent.
 - **Replies first.** Text, code and tables read like a page. What the agent did between them is one quiet line ("Read 2 files, ran 1 command"): click it for each step, with its output or its diff.
@@ -123,6 +124,22 @@ YUME_DATA_DIR=/srv/yume pnpm --filter @yume/daemon start --remote --allow-origin
 ```
 
 In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailscale, ...). Then, in the app's connect screen, enter `wss://.../ws` and the token from `/srv/yume/token`.
+
+## On your phone
+
+The daemon also serves the app, so a phone on your tailnet can follow your threads, write to the agents and answer permission requests. Install [Tailscale](https://tailscale.com) on the computer and on the phone, then:
+
+1. On the computer, once: `tailscale serve --bg 7420`. It gives the daemon an HTTPS address that only your tailnet reaches. If `tailscale serve status` already shows `http://127.0.0.1:7420`, there is nothing to do.
+2. In Yume, open **Settings**, then **Pair a phone**, and scan the QR code with the phone's camera.
+3. On an iPhone, tap **Share**, then **Add to Home Screen**, open Yume from the home screen and type the code shown on the computer: an app on the home screen does not share Safari's storage. Other phones pair as soon as the link opens.
+
+A code works once, for 10 minutes. The token is never in the QR code nor in an address. Use `serve`, not `funnel`: the daemon refuses to serve the app or to pair over Funnel. Running from the source, `pnpm -r build` builds the app the daemon serves.
+
+The phone has the threads, their conversations, new threads and permission requests. The terminal, files, browser, changes and artifacts stay on the computer, and there are no push notifications: a request waits until you open the app. A paired phone holds the daemon's token. **Unpair** in its Settings makes it forget it; to shut a lost phone out, delete `~/.yume/token` and restart the daemon.
+
+| | | | |
+| --- | --- | --- | --- |
+| ![The threads on a phone](docs/screenshots/43-phone-threads.png) | ![A thread on a phone](docs/screenshots/44-phone-thread.png) | ![A permission request on a phone](docs/screenshots/45-phone-approval.png) | ![Pairing a phone from the computer](docs/screenshots/42-pair-phone.png) |
 
 ## Connect an assistant over MCP
 

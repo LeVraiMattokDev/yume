@@ -19,6 +19,7 @@ import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntri
 import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { kbd } from "../lib/kbd.ts";
+import { touchOnly, usePhone } from "../lib/phone.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
@@ -152,6 +153,8 @@ export function Composer({
   target?: ComposerTarget;
 }) {
   const t = useT();
+  // The hints about @ and / need two lines on a phone, and a one line field cuts the second.
+  const phone = usePhone();
   const providers = useApp((s) => s.providers);
   const connection = useApp((s) => s.connection);
   const connected = connection.state === "open";
@@ -263,7 +266,8 @@ export function Composer({
     }
     setHistoryAt(null);
     setDismissed(null);
-    if (!focusIsBusy()) focusField();
+    // On a touch screen the focus brings the keyboard up, over the thread just opened.
+    if (!focusIsBusy() && !touchOnly()) focusField();
   }, [key]);
 
   useEffect(() => {
@@ -515,7 +519,8 @@ export function Composer({
       recall("down");
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    // A phone keyboard has no Shift+Enter: Enter makes a line there, and the button sends.
+    if (e.key === "Enter" && !e.shiftKey && !touchOnly()) {
       e.preventDefault();
       // During a turn Enter steers (the agent reads it now), Mod+Enter queues it for after the reply.
       void submit(running && !(e.ctrlKey || e.metaKey) ? "steer" : "auto");
@@ -664,8 +669,8 @@ export function Composer({
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         rows={hero ? 2 : 1}
-        autoFocus={autoFocus}
-        placeholder={placeholder ?? (bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
+        autoFocus={autoFocus && !touchOnly()}
+        placeholder={placeholder ?? (phone ? t.phone.ask : bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
         aria-label={t.composer.message}
         data-composer=""
         aria-autocomplete="list"

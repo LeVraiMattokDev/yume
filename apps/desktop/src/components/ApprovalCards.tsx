@@ -58,8 +58,10 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
   const room = Math.floor((height * (place === "thread" ? 0.5 : 0.35)) / CARD_PX);
   // Too narrow to stand beside "Latest" in a thread, or AppShot's messages in the window: the cards leave them the bottom line.
   const narrow = width < (place === "thread" ? 800 : 1200);
+  // On the bottom line of a phone, the count would cover the buttons of the thread list.
+  const apart = narrow && !(place === "window" && width < COLUMN_PX);
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const most = folded ? 0 : place === "thread" && width < COLUMN_PX ? 1 : Math.min(Math.max(room, 1), SHOWN);
+  const most = folded ? 0 : width < COLUMN_PX ? 1 : Math.min(Math.max(room, 1), SHOWN);
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
   const movedAt = useCardMoves(area, shown);
@@ -74,7 +76,7 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
       }}
       className={cx(
         "yume-enter yume-press pointer-events-auto flex shrink-0 items-center gap-2 self-end rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade hover:bg-cloud-line",
-        narrow && "absolute right-4 bottom-3",
+        apart && "absolute right-4 bottom-3",
       )}
     >
       <span className="size-2 rounded-full bg-glow" aria-hidden />
@@ -99,9 +101,9 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
         {shown.map((a) => (
           <Card key={a.requestId} approval={a} movedAt={movedAt} />
         ))}
-        {!narrow && more}
+        {!apart && more}
       </div>
-      {narrow && more}
+      {apart && more}
     </div>
   );
 }

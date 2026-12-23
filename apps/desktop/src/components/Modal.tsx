@@ -117,7 +117,7 @@ export function Modal({
   return (
     <div
       data-closing={closing || undefined}
-      className="yume-backdrop fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6"
+      className="yume-backdrop fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6 phone:px-2 phone:pt-[max(0.5rem,var(--safe-top))] phone:pb-[max(0.5rem,var(--safe-bottom))]"
       onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
     >
       <section
@@ -130,7 +130,7 @@ export function Modal({
         style={{ maxWidth: width }}
         className={cx("yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none", tall && "h-full")}
       >
-        <header className="flex flex-wrap items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4">
+        <header className="flex flex-wrap items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4 phone:px-4 phone:pt-3 phone:pb-3">
           <h1 className="min-w-0 flex-1 truncate font-display text-xl font-medium text-ink">{title}</h1>
           {asking ? (
             <div role="alert" className="flex items-center gap-2">
@@ -165,7 +165,7 @@ export function Modal({
             </>
           )}
         </header>
-        <div className={cx("yume-scroll min-h-0 flex-1 overflow-y-auto px-7 py-6", tall && "[scrollbar-gutter:stable]")}>{children}</div>
+        <div className={cx("yume-scroll min-h-0 flex-1 overflow-y-auto px-7 py-6 phone:px-4 phone:py-4", tall && "[scrollbar-gutter:stable]")}>{children}</div>
       </section>
     </div>
   );
@@ -184,12 +184,12 @@ export function Section({ title, children, className, id }: { title: string; chi
 /** One setting: short label on the left, control on the right. */
 export function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-12 items-center gap-4 py-2.5">
-      <div className="min-w-0 flex-1">
+    <div className="flex min-h-12 items-center gap-4 py-2.5 phone:flex-wrap phone:gap-y-2">
+      <div className="min-w-0 flex-1 phone:basis-36">
         <div className="text-sm font-medium text-ink [overflow-wrap:anywhere]">{label}</div>
         {hint && <div className="text-xs text-ink-mute [overflow-wrap:anywhere]">{hint}</div>}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      <div className="flex shrink-0 items-center gap-2 phone:-my-1 phone:ml-auto phone:max-w-full phone:overflow-x-auto phone:p-1">{children}</div>
     </div>
   );
 }

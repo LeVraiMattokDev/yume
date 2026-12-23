@@ -1,0 +1,58 @@
+import { createReadStream, statSync } from "node:fs";
+import type { ServerResponse } from "node:http";
+import { extname, join, sep } from "node:path";
+import { pipeline } from "node:stream";
+
+/** What the built app is made of: nothing else is served. */
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+};
+
+/** The page holds the token: it runs its own scripts only, and nobody frames it. */
+const POLICY = [
+  "default-src 'self'",
+  "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
+  "connect-src 'self' ws://127.0.0.1:* ws://localhost:* wss:",
+  "frame-src 'self' http: https:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+/** The file of `root` behind an address, or null. Nothing outside of `root` is ever one. */
+function fileOf(root: string, path: string): string | null {
+  try {
+    const file = join(root, decodeURIComponent(path === "/" ? "/index.html" : path));
+    return file.startsWith(join(root, sep)) && statSync(file).isFile() ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Serves one file of the built app; false when there is none at this address. */
+export function serveWeb(root: string, path: string, res: ServerResponse): boolean {
+  const file = fileOf(root, path);
+  const type = file && TYPES[extname(file)];
+  if (!file || !type) return false;
+  res.writeHead(200, {
+    "content-type": type,
+    // Vite names them by their content.
+    "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+    "content-security-policy": POLICY,
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+  });
+  pipeline(createReadStream(file), res, () => {});
+  return true;
+}

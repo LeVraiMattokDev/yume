@@ -104,7 +104,7 @@ export function AskCard({ part, ask, threadId, entering }: { part: ApprovalPart;
           ) : (
             <button type="button" disabled={busy} onClick={() => void decide("allow")} className={strong}>
               {kind === "hand_over" ? t.baku.ask.done : kind === "routine" ? t.baku.ask.save : t.baku.ask.yes}
-              <kbd className="font-sans text-2xs text-white/75">{kbd("Y")}</kbd>
+              <kbd className="font-sans text-2xs text-white/75 phone:hidden">{kbd("Y")}</kbd>
             </button>
           )}
         </div>

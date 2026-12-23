@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -30,11 +31,32 @@ function yumeDevConnection(): Plugin {
   };
 }
 
+/**
+ * Writes `sw.js` for the app the daemon serves to phones: it keeps the page, the scripts and the styles.
+ * A build with other files is another version, which drops what the last one kept.
+ */
+function yumeServiceWorker(): Plugin {
+  return {
+    name: "yume-service-worker",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const files = Object.keys(bundle).filter((file) => /\.(js|css)$/.test(file)).sort();
+      const shell = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/yume-moon.png", ...files.map((file) => `/${file}`)];
+      const source = readFileSync(new URL("./pwa/service-worker.js", import.meta.url), "utf8");
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source: source.replace("__VERSION__", createHash("sha256").update(shell.join()).digest("hex").slice(0, 12)).replace("__SHELL__", JSON.stringify(shell)),
+      });
+    },
+  };
+}
+
 const host = process.env.TAURI_DEV_HOST;
 const appVersion = (JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), yumeDevConnection()],
+  plugins: [react(), tailwindcss(), yumeDevConnection(), yumeServiceWorker()],
   clearScreen: false,
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   server: {

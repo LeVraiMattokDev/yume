@@ -18,6 +18,7 @@ export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS
  * 1. Connection saved by the user (remote daemon, or custom local one).
  * 2. Tauri app: the Rust shell reuses the local daemon (~/.yume/daemon.json) or starts it if it does not answer.
  * 3. Browser dev: the Vite server serves that same file.
+ * The app served to a phone only has the connection saved when it was paired.
  */
 export async function resolveConnection(): Promise<ConnectionTarget | null> {
   const saved = loadSavedConnection();
@@ -34,6 +35,9 @@ export async function resolveConnection(): Promise<ConnectionTarget | null> {
     }
     return null;
   }
+
+  // Only the Vite server answers this; the app served by the daemon is paired instead.
+  if (!import.meta.env.DEV) return null;
 
   try {
     const res = await fetch("/__yume/daemon.json", { cache: "no-store" });

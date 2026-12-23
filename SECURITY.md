@@ -35,6 +35,7 @@ These areas are the most sensitive:
 
 - **Daemon token.** A random 256-bit token in `~/.yume/token` (mode 0600) protects both the WebSocket and `/mcp`. Anything that leaks it, bypasses the check or weakens the comparison is in scope.
 - **`/mcp` endpoint.** It lets an assistant create threads, send messages and answer approvals, so it can run agents with the permissions of the daemon's user. Authorization bypasses or ways to escalate a thread's execution mode are in scope.
+- **Phone pairing.** `POST /pair` gives the daemon token for a one time code. Guessing or reusing a code, pairing or loading the app through Tailscale Funnel, reading files outside the built app and another site passing the origin check are in scope.
 - **Remote mode.** With `--remote` the daemon listens on `0.0.0.0` and must sit behind TLS. Issues with origin filtering (`--allow-origin`) or with the documented tunnel and reverse proxy setups are in scope.
 
 Out of scope: actions taken by an agent you ran in **Full access** mode, and issues in the agent CLIs themselves (report those to their vendors).

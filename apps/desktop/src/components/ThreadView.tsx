@@ -4,6 +4,7 @@ import type { Thread, ThreadUsage } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { formatDuration, formatTokens, formatUsd } from "../lib/format.ts";
 import { hasMod } from "../lib/kbd.ts";
+import { usePhone } from "../lib/phone.ts";
 import { compactModel } from "../lib/models.ts";
 import { displayPath } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
@@ -14,6 +15,7 @@ import { Conversation, conversationMenu } from "./Conversation.tsx";
 import { IconAgents, IconArchive, IconBranch, IconMore, IconPanel, IconPencil, IconTerminal } from "./icons.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
+import { BackButton } from "./PhoneShell.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
 // xterm.js is only loaded the first time the terminal opens.
@@ -26,6 +28,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
   const usage = useApp((s) => s.lastUsage[thread.id]);
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const panels = useApp((s) => s.panels);
+  const phone = usePhone();
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);
   const parent = useApp((s) => (thread.parentThreadId ? s.threads.find((t) => t.id === thread.parentThreadId) : undefined));
   const project = useApp((s) => s.projects.find((p) => p.id === thread.projectId));
@@ -66,7 +69,8 @@ export function ThreadView({ thread }: { thread: Thread }) {
 
   return (
     <section ref={section} className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
-      <header className="@container/header flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4">
+      <header className="@container/header flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4 phone:gap-1 phone:px-2 phone:pt-2 phone:pb-2">
+        <BackButton className="text-ink-soft" />
         <div className="min-w-0 flex-1">
           <Title thread={thread} editing={renaming} setEditing={setRenaming} />
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-ink-mute">
@@ -104,12 +108,14 @@ export function ThreadView({ thread }: { thread: Thread }) {
             )}
           </p>
         </div>
+        {/* A phone has no room for them, nor for the terminal and the tools. */}
         <HeaderMeta threadId={thread.id} provider={label.provider} model={label.model} usage={usage} />
         <div className="flex shrink-0 items-center gap-1">
-          <ToolbarButton active={panels.terminal} onClick={() => togglePanel("terminal")} label={t.thread.terminal} keys="Ctrl+`">
+          <ToolbarButton active={panels.terminal} onClick={() => togglePanel("terminal")} label={t.thread.terminal} keys="Ctrl+`" className="phone:hidden">
             <IconTerminal width={18} height={18} />
           </ToolbarButton>
           <ToolbarButton
+            className="phone:hidden"
             active={panels.tools}
             onClick={() => togglePanel("tools")}
             label={changes ? `${t.tools.label}, ${t.thread.changes(changes)}` : t.tools.label}
@@ -126,7 +132,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
 
       <Conversation thread={thread} />
 
-      {panels.terminal && <TerminalArea thread={thread} section={section} autoFocus={terminalAsked.current} />}
+      {panels.terminal && !phone && <TerminalArea thread={thread} section={section} autoFocus={terminalAsked.current} />}
     </section>
   );
 }
@@ -241,8 +247,10 @@ function ToolbarButton({
   keys,
   badge,
   menu,
+  className,
   children,
 }: {
+  className?: string;
   active: boolean;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   label: string;
@@ -262,6 +270,7 @@ function ToolbarButton({
         className={cx(
           "yume-press relative grid size-9 place-items-center rounded-chip transition-colors",
           active ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : "text-ink-soft hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line",
+          className,
         )}
       >
         {children}
@@ -385,7 +394,7 @@ function Subagents({ thread }: { thread: Thread }) {
   const running = children.filter((x) => x.status === "running").length;
 
   return (
-    <nav aria-label={t.subagents.title} className="flex items-center gap-2 border-b border-cloud-line px-7 py-2">
+    <nav aria-label={t.subagents.title} className="flex items-center gap-2 border-b border-cloud-line px-7 py-2 phone:px-3">
       <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-ink-mute" title={t.subagents.count(children.length, running)}>
         <IconAgents width={15} height={15} />
         {t.subagents.title}

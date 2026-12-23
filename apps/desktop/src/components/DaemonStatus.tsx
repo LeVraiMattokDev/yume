@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { isServedApp } from "../lib/served-app.ts";
 import { compareVersions, APP_VERSION } from "../lib/whats-new.ts";
 import { openConnect, useApp } from "../state/store.ts";
 import { Popover } from "./Popover.tsx";
@@ -19,7 +20,8 @@ export function DaemonStatus() {
   const anchor = useRef<HTMLButtonElement>(null);
   const daemon = connection.state === "open" ? connection.daemon : null;
   const outdated = daemon ? compareVersions(daemon.version, APP_VERSION) < 0 : false;
-  const place = daemon ? (daemon.mode === "remote" ? daemon.hostname : t.connect.thisComputer) : null;
+  // Served to a phone, "this computer" is not the one in the hand: it goes by its name.
+  const place = daemon ? (daemon.mode === "remote" || isServedApp() ? daemon.hostname : t.connect.thisComputer) : null;
 
   const dot = connection.state === "open" ? (outdated ? "bg-glow" : "bg-leaf") : connection.state === "connecting" ? "bg-glow" : "bg-ember";
   const stateLabel =
