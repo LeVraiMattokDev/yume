@@ -563,7 +563,7 @@ function pathOf(req: IncomingMessage): string | null {
 function tokenMatches(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
 }
 
 function originAllowed(req: IncomingMessage, config: DaemonConfig): boolean {

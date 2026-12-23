@@ -187,6 +187,13 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
+  it("makes a token when the one of the environment is empty", () => {
+    for (const YUME_TOKEN of ["", "  "]) {
+      const { token } = loadConfig(["--data-dir", mkdtempSync(join(dir, "token-"))], { YUME_TOKEN } as NodeJS.ProcessEnv);
+      expect(token.length).toBeGreaterThanOrEqual(32);
+    }
+  });
+
   it("closes the connection of a client that sends anything else than a frame", async () => {
     for (const frame of ["null", "5", "{}", JSON.stringify({ t: "auth", protocol: PROTOCOL_VERSION })]) {
       const ws = new WebSocket(url);

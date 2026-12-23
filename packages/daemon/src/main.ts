@@ -90,7 +90,7 @@ async function main() {
     frame: true,
   };
 
-  if (config.mode === "remote" && !process.env.YUME_TOKEN) {
+  if (config.mode === "remote" && !process.env.YUME_TOKEN?.trim()) {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 

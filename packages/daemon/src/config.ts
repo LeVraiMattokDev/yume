@@ -62,7 +62,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
   const dataDir = resolve((values["data-dir"] as string | undefined) ?? env.YUME_DATA_DIR ?? join(homedir(), ".yume"));
   mkdirSync(dataDir, { recursive: true });
 
-  const token = env.YUME_TOKEN ?? loadOrCreateToken(dataDir);
+  const token = env.YUME_TOKEN?.trim() || loadOrCreateToken(dataDir);
   const extraOrigins = [
     ...((values["allow-origin"] as string[] | undefined) ?? []),
     ...(env.YUME_ALLOWED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? []),
