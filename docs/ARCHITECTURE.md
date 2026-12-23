@@ -235,6 +235,17 @@ An agent that draws from memory gives everybody the same page. The `design` temp
 - `spawnCommand()` is the only way agents are launched: `.exe` directly; an npm or pnpm `.cmd` shim is unwrapped into `node <script>` (no cmd.exe, so prompts pass untouched); other batch files go through `cmd.exe /d /s /c` with quoted arguments. Always `windowsHide`. Detection resolves again each time, so a CLI installed while Yume runs is picked up.
 - The logic is pure (platform, env and file system injected) and tested for Windows on any OS (`test/windows-cli.test.ts`).
 
+## Phones and browsers
+
+The daemon serves the built app (`src/web.ts`), so the interface has one code base. `pnpm -r build` copies `apps/desktop/dist` to `dist/web` next to the bundle; without it the daemon serves no page and `DaemonInfo.web` is false.
+
+- **Served files**: only what a build is made of, never outside its folder, with a content security policy of their own and no framing.
+- **Reaching it**: `tailscale serve` gives HTTPS, which the client needs to sign the challenge. The daemon keeps listening on `127.0.0.1` and never configures Tailscale: `src/tailscale.ts` only reads `tailscale serve status --json` to find the address that leads to its port.
+- **Pairing** (`src/pairing.ts`): a connected client asks `pairing.start` for a code, good once, for 10 minutes and five wrong tries, kept in memory. The QR code holds `https://<address>/#pair=<code>`; the fragment never reaches a server. `POST /pair` trades the code for the token, which the app then keeps like any saved connection.
+- **Origin**: besides the usual ones, an `https://*.ts.net` page is accepted when its host is the `Host` of the request, which `tailscale serve` preserves. Requests marked `Tailscale-Funnel-Request` get neither the page nor a code, and do not pass this rule.
+- **In the app**: under 768 px (or a short touch screen) `PhoneShell` shows one screen at a time, the thread list or what was opened from it. The `phone:` Tailwind variant and `lib/phone.ts` share that query. The desktop window is never that small.
+- **Installed app**: `public/manifest.webmanifest` and a service worker (`pwa/service-worker.js`, filled in by the Vite build) that keeps the shell, so the app opens and says why when the computer is away.
+
 ## Desktop app (Tauri v2)
 
 - `ensure_local_daemon`: if `/health` does not respond, starts the daemon detached (`YUME_DAEMON_COMMAND`, else the bundled daemon with `node`, else the repository in development), logs to `~/.yume/daemon.log` and waits up to 15 s.
@@ -263,7 +274,7 @@ An agent that draws from memory gives everybody the same page. The `design` temp
 
 - Random 256-bit token in `~/.yume/token` (mode 0600), constant-time comparison, required on both the WebSocket and `/mcp`.
 - Local: listens on `127.0.0.1`. Remote: `--remote`, to be placed behind TLS.
-- Browser origins are filtered (Tauri, local Vite, `--allow-origin`).
+- Browser origins are filtered (Tauri, local Vite, `--allow-origin`, the daemon's own page on `*.ts.net`).
 - No global agent config is modified: MCP servers are passed through per-turn temp files.
 
 ## Design system (`packages/ui`)
