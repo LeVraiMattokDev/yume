@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ProviderAvailability } from "@yume/protocol";
-import { probeAcp, runAcpTurn, type AcpConnection, type AcpLaunch } from "./acp.ts";
+import { runAcpTurn } from "./acp.ts";
+import { probeAcp, type AcpConnection, type AcpLaunch } from "./acp-agent.ts";
 import { acpDisabled, CLIENT_VERSION } from "./cli-provider.ts";
 import { resolveCommand } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, TurnContext } from "./types.ts";
