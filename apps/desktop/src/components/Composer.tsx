@@ -59,6 +59,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
+/** Under this width, the hint says nothing of "@" and "/": it would be cut. */
+const HINT_PX = 500;
 /** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named by the reply it writes. */
 const FIT_AT_REST = ["design", "gauge", "effort", "mode", "divider", "model", "brush", "mic", "ring", "bars"];
 const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "brush", "mic", "ring", "bars"];
@@ -182,6 +184,13 @@ export function Composer({
   const [openEffort, setOpenEffort] = useState(0);
   const [openDesign, setOpenDesign] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const observer = new ResizeObserver(() => setNarrow(el.clientWidth < HINT_PX));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
@@ -671,7 +680,7 @@ export function Composer({
         onPaste={onPaste}
         rows={hero ? 2 : 1}
         autoFocus={autoFocus && !touchOnly()}
-        placeholder={placeholder ?? (phone ? t.phone.ask : bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
+        placeholder={placeholder ?? (phone || narrow ? t.phone.ask : bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
         aria-label={t.composer.message}
         data-composer=""
         aria-autocomplete="list"
