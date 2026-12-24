@@ -15,13 +15,15 @@ import { ContenderModel } from "./ContenderModel.tsx";
 import { IconClose, IconShield } from "./icons.tsx";
 import { closeModals, modalOpen } from "./Modal.tsx";
 
-/** Cards shown at once, when there is room: the next ones wait behind a line. */
+/** Cards shown at once where they cover nothing. Elsewhere one is enough: the others wait behind a line. */
 const SHOWN = 3;
 /** Height of a card with a one line request, and the gap below it. */
 const CARD_PX = 125;
 /** From this width of the thread, the cards stand beside its text. */
 const BESIDE_PX = 1480;
-/** Under this width a card covers the thread from side to side: one at a time. */
+/** Under this height (the terminal open in a small window), a card would leave nothing of the messages to read. */
+const ROOM_PX = 260;
+/** A phone. */
 const COLUMN_PX = 520;
 
 /** The thread on screen; none on the home screen, or while a panel covers it. */
@@ -32,9 +34,9 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
 
 /**
  * Approval requests of the threads out of sight, in the bottom right corner. Over a thread they sit
- * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools;
- * over a comparison, folded to a line, as its columns may have cards of their own to answer.
- * Anywhere else, in the corner of the window: above the panels, and under the menus of the home screen's composer.
+ * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools.
+ * Anywhere else, in the corner of the window, under the menus of the home screen's composer.
+ * Folded to a line over a comparison, whose columns may have cards of their own to answer, and over a panel.
  */
 export function ApprovalCards({ place }: { place: "thread" | "window" }) {
   const artifact = useArtifacts((d) => d.full);
@@ -45,7 +47,8 @@ export function ApprovalCards({ place }: { place: "thread" | "window" }) {
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
   if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront || comparison)) return null;
-  return <Stack waiting={waiting} place={place} overPanel={panel || artifact} folded={Boolean(comparison)} />;
+  const overPanel = panel || artifact;
+  return <Stack waiting={waiting} place={place} overPanel={overPanel} folded={overPanel || Boolean(comparison)} />;
 }
 
 function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; overPanel: boolean; folded: boolean }) {
@@ -55,55 +58,62 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
   const area = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const { width, height } = useSize(area);
-  const room = Math.floor((height * (place === "thread" ? 0.5 : 0.35)) / CARD_PX);
-  // Too narrow to stand beside "Latest" in a thread, or AppShot's messages in the window: the cards leave them the bottom line.
-  const narrow = width < (place === "thread" ? 800 : 1200);
-  // On the bottom line of a phone, the count would cover the buttons of the thread list.
-  const apart = narrow && !(place === "window" && width < COLUMN_PX);
+  const inThread = place === "thread";
+  const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const most = folded ? 0 : width < COLUMN_PX ? 1 : Math.min(Math.max(room, 1), SHOWN);
+  const most = folded || height < ROOM_PX ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
+  const unfolded = !rest && shown.length > most;
+  // Answered one by one: the next request starts folded again.
+  if (all && !rest && !unfolded) setAll(false);
   const movedAt = useCardMoves(area, shown);
-  useClearance(area, list, place === "thread" && width < BESIDE_PX, narrow);
 
-  const more = rest > 0 && (
+  // Too narrow to stand beside "Latest" in a thread, or AppShot's messages in the window: the cards leave them the bottom line.
+  const narrow = width < (inThread ? 800 : 1200);
+  // On the bottom line of a phone, the count would cover the buttons of the thread list.
+  const apart = inThread || width >= COLUMN_PX;
+  // In a small window, the composer of the home screen comes before a message on two lines.
+  const above = narrow && !inThread ? (height < 680 ? "bottom-14" : "bottom-20") : narrow || rest || unfolded ? "bottom-10" : "bottom-0";
+  useClearance(area, list, inThread && !beside, above);
+
+  const toggle = (rest > 0 || unfolded) && (
     <button
       type="button"
+      aria-expanded={unfolded}
       onClick={() => {
-        setAll(true);
-        resumeApprovals();
+        setAll(!unfolded);
+        if (!unfolded) resumeApprovals();
       }}
       className={cx(
         "yume-enter yume-press pointer-events-auto flex shrink-0 items-center gap-2 self-end rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade hover:bg-cloud-line",
         apart && "absolute right-4 bottom-3",
       )}
     >
-      <span className="size-2 rounded-full bg-glow" aria-hidden />
-      {shown.length ? t.approvals.more(rest) : t.approvals.waiting(rest)}
+      {!unfolded && <span className="size-2 rounded-full bg-glow" aria-hidden />}
+      {unfolded ? t.approvals.less : shown.length ? t.approvals.more(rest) : t.approvals.waiting(rest)}
     </button>
   );
 
   return (
-    <div ref={area} className={cx("pointer-events-none inset-0", place === "thread" ? "absolute" : "fixed", overPanel ? "z-[45]" : "z-10")}>
+    <div ref={area} className={cx("pointer-events-none inset-0", inThread ? "absolute" : "fixed", overPanel ? "z-[45]" : "z-10")}>
       <div
         ref={list}
         role="region"
         aria-label={t.approvals.label}
         aria-live="polite"
         className={cx(
-          // Oldest at the bottom: a new card never moves the others.
-          "yume-scroll absolute right-1 flex max-h-[calc(100%-3.5rem)] w-[23rem] max-w-full flex-col-reverse gap-2 overflow-y-auto px-3 pt-3 pb-4 *:pointer-events-auto",
-          // In a small window, the composer of the home screen comes before a message on two lines.
-          !narrow ? "bottom-0" : place === "thread" ? "bottom-10" : height < 680 ? "bottom-14" : "bottom-20",
+          // Oldest at the bottom: a new card never moves the others. Asked for where there is no room, one still shows whole.
+          "yume-scroll absolute right-1 flex max-h-[max(calc(100%-3.5rem),10rem)] w-[23rem] max-w-full flex-col-reverse gap-2 overflow-y-auto px-3 pt-3 pb-4 *:pointer-events-auto",
+          above,
         )}
       >
         {shown.map((a) => (
           <Card key={a.requestId} approval={a} movedAt={movedAt} />
         ))}
-        {!apart && more}
+        {!apart && toggle}
       </div>
-      {apart && more}
+      {apart && toggle}
     </div>
   );
 }
@@ -123,7 +133,7 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
 }
 
 /** Keeps the end of the thread above the cards that cover it: `--approval-cards` pads the messages (ThreadView). */
-function useClearance(area: RefObject<HTMLDivElement | null>, list: RefObject<HTMLDivElement | null>, covering: boolean, narrow: boolean) {
+function useClearance(area: RefObject<HTMLDivElement | null>, list: RefObject<HTMLDivElement | null>, covering: boolean, above: string) {
   useLayoutEffect(() => {
     const thread = area.current?.parentElement;
     const cards = list.current;
@@ -136,7 +146,7 @@ function useClearance(area: RefObject<HTMLDivElement | null>, list: RefObject<HT
       observer.disconnect();
       thread.style.removeProperty("--approval-cards");
     };
-  }, [area, list, covering, narrow]);
+  }, [area, list, covering, above]);
 }
 
 /** Once a card is gone, those above slide down to its place. Tells when, so that a double click never answers the next one. */

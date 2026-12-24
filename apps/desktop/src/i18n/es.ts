@@ -845,6 +845,7 @@ export const es: Messages = {
     open: "Abrir",
     waiting: (n) => (n === 1 ? "1 solicitud en espera" : `${n} solicitudes en espera`),
     more: (n) => `${n} más`,
+    less: "Mostrar menos",
   },
   baku: {
     title: "Bakus",

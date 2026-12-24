@@ -844,6 +844,7 @@ export const fr: Messages = {
     open: "Ouvrir",
     waiting: (n) => (n === 1 ? "1 demande en attente" : `${n} demandes en attente`),
     more: (n) => (n === 1 ? "1 autre" : `${n} autres`),
+    less: "Réduire",
   },
   baku: {
     title: "Bakus",

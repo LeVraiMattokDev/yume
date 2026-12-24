@@ -800,6 +800,7 @@ export const en = {
     open: "Open",
     waiting: (n: number) => (n === 1 ? "1 request waiting" : `${n} requests waiting`),
     more: (n: number) => `${n} more`,
+    less: "Show less",
   },
   baku: {
     title: "Bakus",
