@@ -249,7 +249,7 @@ The daemon serves the built app (`src/web.ts`), so the interface has one code ba
 
 ## Desktop app (Tauri v2)
 
-- `ensure_local_daemon`: if `/health` does not respond, starts the daemon detached (`YUME_DAEMON_COMMAND`, else the bundled daemon with `node`, else the repository in development), logs to `~/.yume/daemon.log` and waits up to 15 s.
+- `ensure_local_daemon`: if `/health` does not respond, starts the daemon apart from the app, on Windows with a hidden console that everything it runs shares (`YUME_DAEMON_COMMAND`, else the bundled daemon with `node`, else the repository in development), logs to `~/.yume/daemon.log` and waits up to 15 s.
 - The daemon is bundled by `pnpm --filter @yume/daemon bundle` (esbuild, a single file plus native modules for the current platform: better-sqlite3, node-pty). The app must therefore be built on each target OS.
 - The bundled daemon must match the app: if the running local daemon reports another version on `/health` (an older install keeps running, it outlives the app), it is stopped and the bundled one started.
 - Heavy panels (terminal, MCP, Settings, Usage) are lazy-loaded, then prefetched once the app is idle.
