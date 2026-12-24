@@ -498,7 +498,10 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
   const input = specs.join("\0");
-  await git(top, [LITERAL, "add", "--all", ...listed], { input });
+  // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
+  const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
+  const unstaged = specs.filter((path) => index.has(path) || lstatSync(join(top, path), { throwIfNoEntry: false }));
+  if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0") });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
   const own = new Set(specs);
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);

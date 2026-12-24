@@ -169,6 +169,17 @@ describe("git actions", () => {
     expect((await gitStatus(repo)).files).toEqual([]);
   });
 
+  it("commits what an agent moved and removed with git, alone or with the rest", async () => {
+    run(repo, "mv", "a.txt", "moved.txt");
+    run(repo, "rm", "--quiet", "b.txt");
+    expect((await gitCommit(repo, "move", ["moved.txt"])).files).toBe(1);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\tmoved.txt"]);
+    writeFileSync(join(repo, "new.txt"), "new\n");
+    expect((await gitCommit(repo, "the rest")).files).toBe(2);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD").split("\n")).toEqual(["moved.txt", "new.txt", "sub"]);
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
   it("commits a rename that only changes the case, and the end of a merge", async () => {
     run(repo, "mv", "a.txt", "A.txt");
     expect((await gitCommit(repo, "rename")).files).toBe(1);
