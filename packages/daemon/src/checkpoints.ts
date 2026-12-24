@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { realpathSync, rmSync, unlinkSync } from "node:fs";
+import { lstatSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { git } from "./git.ts";
 
 /**
@@ -51,6 +51,9 @@ export async function takeCheckpoint(worktree: string, ref: string): Promise<str
   });
 }
 
+/** The folders a path of git goes through, from the top. */
+const foldersOf = (path: string) => path.split("/").slice(0, -1).map((_, i, names) => names.slice(0, i + 1).join("/"));
+
 /**
  * Puts the worktree's files back as they were in the checkpoint: changed files rewritten, files
  * created since then removed (ignored files stay). HEAD does not move; the index is reset to HEAD,
@@ -68,14 +71,16 @@ export async function restoreCheckpoint(worktree: string, ref: string): Promise<
     await git(top, ["checkout-index", "--all", "--force"], { env, timeoutMs: 60_000 });
   });
   const root = realpathSync(top);
+  const known = new Set([...saved].flatMap((path) => [path, ...foldersOf(path)]));
   for (const path of new Set([...tracked, ...untracked])) {
     if (saved.has(path)) continue;
-    const file = join(root, path);
     try {
-      // Through a linked folder, it would be a file of somewhere else.
-      if (realpathSync(dirname(file)) === dirname(file)) unlinkSync(file);
+      // Behind a linked folder it is a file of somewhere else: the link goes, unless it was there before.
+      // On Windows git lists what is behind a junction, never the junction itself.
+      const link = foldersOf(path).find((folder) => lstatSync(join(root, folder)).isSymbolicLink());
+      if (!link || !known.has(link)) unlinkSync(join(root, link ?? path));
     } catch {
-      // Already gone (a deleted tracked file): nothing to remove.
+      // Already gone (a deleted tracked file, a link removed just before): nothing to remove.
     }
   }
   if (await hasHead(top)) await git(top, ["reset", "--quiet"], { allowFail: true });

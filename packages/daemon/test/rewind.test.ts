@@ -105,6 +105,20 @@ describe("rewind", () => {
     expect(existsSync(join(repo, "d"))).toBe(false);
   });
 
+  it("keeps a link that was there before the turn, and what is behind it", async () => {
+    const outside = join(dir, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "data.txt"), "keep");
+    symlinkSync(outside, join(repo, "linked"), "junction");
+    await send("write a.txt one");
+    writeFileSync(join(outside, "later.txt"), "keep");
+
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(read("a.txt")).toBeNull();
+    expect(read("linked/data.txt")).toBe("keep");
+    expect(read("linked/later.txt")).toBe("keep");
+  });
+
   it("puts the files back as they were before the turn, and forgets the later turns", async () => {
     writeFileSync(join(repo, "notes.txt"), "mine");
     writeFileSync(join(repo, "debug.log"), "ignored");
