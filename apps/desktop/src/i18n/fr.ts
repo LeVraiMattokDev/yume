@@ -79,6 +79,7 @@ export const fr: Messages = {
     pin: "Épingler",
     unpin: "Désépingler",
     needsApproval: "Accord requis",
+    unread: "Nouvelle réponse",
   },
   archive: {
     title: "Archivés",

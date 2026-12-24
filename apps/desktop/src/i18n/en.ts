@@ -83,6 +83,7 @@ export const en = {
     pin: "Pin",
     unpin: "Unpin",
     needsApproval: "Needs approval",
+    unread: "New reply",
   },
   archive: {
     title: "Archived",

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { cx } from "@yume/ui";
+import { StreamingMark, cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { confirmStep, type Armed } from "../lib/context-menu.ts";
+import type { RowState } from "../lib/sidebar.ts";
 import { IconArchive, IconHand } from "./icons.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
@@ -65,14 +66,19 @@ export function ArchiveButton({ busy, onArchive }: { busy: () => boolean; onArch
   );
 }
 
-/** An agent of the row waits for the user. */
-export function NeedsApproval() {
+/** What the agents of a row are up to. */
+export function RowMark({ state }: { state: RowState }) {
   const t = useT();
-  return (
-    <span role="img" aria-label={t.sidebar.needsApproval} title={t.sidebar.needsApproval} className="pointer-events-auto grid size-5 place-items-center rounded-full bg-glow text-night-deep">
-      <IconHand width={14} height={14} />
-    </span>
-  );
+  if (state === "running") return <StreamingMark label={t.common.running} />;
+  if (state === "waiting") {
+    return (
+      <span role="img" aria-label={t.sidebar.needsApproval} title={t.sidebar.needsApproval} className="pointer-events-auto grid size-5 place-items-center rounded-full bg-glow text-night-deep">
+        <IconHand width={14} height={14} />
+      </span>
+    );
+  }
+  const failed = state === "failed";
+  return <span role="img" aria-label={failed ? t.common.error : t.sidebar.unread} className={cx("block size-2 rounded-full", failed ? "bg-ember" : "bg-current")} />;
 }
 
 /**
@@ -85,7 +91,7 @@ export function Slot({ info, children }: { info: ReactNode; children: ReactNode 
   return (
     // A phone has no hover: the info and the buttons stand side by side there.
     <span className="mr-1 grid h-6 shrink-0 items-center justify-items-end phone:flex phone:h-9">
-      <span className="pointer-events-none flex items-center justify-end pr-1 whitespace-nowrap transition-opacity [grid-area:1/1] group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 group-data-[menu-open]:opacity-0 group-has-[[data-menu-open]]:opacity-0">
+      <span className="pointer-events-none flex items-center justify-end gap-1.5 pr-1 whitespace-nowrap transition-opacity [grid-area:1/1] group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 group-data-[menu-open]:opacity-0 group-has-[[data-menu-open]]:opacity-0">
         {info}
       </span>
       <span className="flex opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100 phone:opacity-100">

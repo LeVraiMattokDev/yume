@@ -1,16 +1,17 @@
 import { memo, useEffect, useReducer } from "react";
-import { StreamingMark, cx } from "@yume/ui";
+import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { relativeTime, shortAge } from "../lib/format.ts";
-import { archiveThread, archivedWith, isAtWork } from "../state/archive.ts";
+import { isAtWork, type RowState } from "../lib/sidebar.ts";
+import { archiveThread, archivedWith } from "../state/archive.ts";
 import { attempt, deleteThread, renameThread, reopenThread, selectThread, startNewThread, togglePin, useApp } from "../state/store.ts";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconArchive, IconBranch, IconMore, IconPencil, IconPin, IconPlus, IconTrash, IconUnarchive } from "./icons.tsx";
 import { contenderName } from "./ModelPicker.tsx";
 import { Phase } from "./Phase.tsx";
-import { ArchiveButton, NeedsApproval, RenameInput, RowButton, rowClass, Slot, useRename } from "./SidebarRow.tsx";
+import { ArchiveButton, RenameInput, RowButton, rowClass, RowMark, Slot, useRename } from "./SidebarRow.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
 
 /** How long ago something happened. It keeps counting while nothing else does. */
@@ -34,7 +35,7 @@ export const ThreadRow = memo(function ThreadRow({
   child,
   subagents,
   working,
-  waiting,
+  state,
   pinned,
   place,
   apart,
@@ -45,7 +46,7 @@ export const ThreadRow = memo(function ThreadRow({
   /** Sub-threads right under it, and how many of them work. */
   subagents: number;
   working: number;
-  waiting: boolean;
+  state: RowState | null;
   pinned: boolean;
   /** In a comparison: which contender it is. The title is the same for all, so the model names the row. */
   place?: number;
@@ -60,6 +61,8 @@ export const ThreadRow = memo(function ThreadRow({
   const archived = thread.archivedAt !== null;
   const busy = () => archivedWith(thread).some(isAtWork);
   const reopen = () => attempt(reopenThread(thread.id).then(() => selectThread(thread.id)));
+  // A sub-agent already shows the rest with its dot.
+  const mark = child && state !== "waiting" ? null : state;
 
   const entries = (): MenuEntry[] => [
     ...(project ? [{ id: "new", label: t.sidebar.newThreadIn(project.name), icon: <IconPlus width={16} height={16} />, onSelect: () => startNewThread(project.id) }] : []),
@@ -128,7 +131,7 @@ export const ThreadRow = memo(function ThreadRow({
         ) : (
           thread.worktree && <IconBranch width={14} height={14} className="shrink-0 opacity-75" aria-label={t.common.worktree} />
         )}
-        <span className="min-w-0 flex-1 truncate">
+        <span className={cx("min-w-0 flex-1 truncate", state === "unread" && "font-medium text-white")}>
           {name}
           {place !== undefined && (apart || thread.effort) && <span className="text-white/75"> {apart ? thread.title : effortLabel(thread.effort!, t)}</span>}
         </span>
@@ -145,16 +148,10 @@ export const ThreadRow = memo(function ThreadRow({
       </button>
       <Slot
         info={
-          waiting ? (
-            <NeedsApproval />
-          ) : // A sub-agent already shows its state with its dot.
-          thread.status === "running" && !child ? (
-            <StreamingMark label={t.common.running} />
-          ) : thread.status === "error" && !child ? (
-            <span role="img" className="block size-1.5 rounded-full bg-ember" aria-label={t.common.error} />
-          ) : (
-            <Age at={thread.archivedAt ?? thread.updatedAt} />
-          )
+          <>
+            {mark && <RowMark state={mark} />}
+            {mark !== "waiting" && mark !== "running" && <Age at={thread.archivedAt ?? thread.updatedAt} />}
+          </>
         }
       >
         {archived ? (

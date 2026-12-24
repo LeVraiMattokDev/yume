@@ -4,7 +4,7 @@ import { PERIODS } from "../lib/usage.ts";
 import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import type { Contender } from "../lib/compare.ts";
-import { prunePins, toggleId } from "../lib/sidebar.ts";
+import { finishedSince, prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
   findModel,
@@ -132,6 +132,8 @@ export interface AppState {
   search: string;
   /** Pinned threads, newest pin first (remembered on this computer). */
   pinnedThreads: string[];
+  /** Threads that finished out of sight, until they are opened (remembered on this computer). */
+  unread: string[];
   /** The archive is open at the bottom of the sidebar. */
   showArchived: boolean;
   /** What was just archived, while it can be taken back. */
@@ -220,6 +222,7 @@ const initial: AppState = {
   mcpTools: {},
   search: "",
   pinnedThreads: readIds("yume.pinned"),
+  unread: readIds("yume.unread"),
   showArchived: false,
   justArchived: null,
   projectPicker: null,
@@ -502,7 +505,10 @@ async function loadAll(first: boolean) {
   subscribed.clear();
   const work = Promise.all([
     c.call("projects.list", {}).then((projects) => set({ projects })),
-    c.call("threads.list", { includeArchived: true }).then((threads) => set({ threads })),
+    c.call("threads.list", { includeArchived: true }).then((threads) => {
+      markFinished(threads);
+      set({ threads });
+    }),
     // An older daemon has no comparisons.
     c.call("compare.list", {}).then((comparisons) => set({ comparisons }), () => {}),
   ]).then(() => openAfterLoad(first));
@@ -570,6 +576,7 @@ function onEvent(e: DaemonEvent) {
       forgetProject(e.projectId);
       return;
     case "thread.updated":
+      markFinished([e.thread]);
       set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt) }));
       return;
     case "thread.deleted":
@@ -668,6 +675,23 @@ export function dismissNotice() {
   set({ notice: null });
 }
 
+function setUnread(threadIds: string[]) {
+  const unread = prunePins(threadIds, state.threads.map((t) => t.id));
+  writeJson("yume.unread", unread);
+  set({ unread });
+}
+
+/** `now`: threads as the daemon just told them. */
+function markFinished(now: Thread[]) {
+  const onScreen = state.comparisons.find((c) => c.id === state.activeComparisonId)?.threadIds ?? [state.activeThreadId];
+  const finished = finishedSince(state.threads, now).filter((id) => !onScreen.includes(id) && !state.unread.includes(id));
+  if (finished.length) setUnread([...state.unread, ...finished]);
+}
+
+function markRead(threadIds: string[]) {
+  if (state.unread.some((id) => threadIds.includes(id))) setUnread(state.unread.filter((id) => !threadIds.includes(id)));
+}
+
 /** Shows the Bakus. */
 export function openDen() {
   set({ den: true, activeThreadId: null, activeComparisonId: null, phoneList: false });
@@ -680,6 +704,7 @@ export async function selectThread(threadId: string) {
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
   set({ activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
+  markRead([threadId]);
   await loadThread(threadId);
 }
 
@@ -694,6 +719,7 @@ export async function selectComparison(comparisonId: string) {
   const comparison = state.comparisons.find((c) => c.id === comparisonId);
   if (!comparison) return;
   set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, phoneList: false, activeProjectId: comparison.projectId });
+  markRead(comparison.threadIds);
   await Promise.all(comparison.threadIds.map(loadThread));
 }
 

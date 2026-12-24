@@ -79,6 +79,7 @@ export const es: Messages = {
     pin: "Fijar",
     unpin: "Desfijar",
     needsApproval: "Requiere aprobación",
+    unread: "Respuesta nueva",
   },
   archive: {
     title: "Archivados",

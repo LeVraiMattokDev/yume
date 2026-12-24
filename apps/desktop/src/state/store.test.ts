@@ -322,6 +322,46 @@ describe("Loading", () => {
   });
 });
 
+describe("Threads that finish out of sight", () => {
+  const thread = (id: string, status: Thread["status"] = "idle") => ({ id, projectId: "prj_1", title: id, status, archivedAt: null, updatedAt: 1 }) as Thread;
+  const finish = (id: string) => daemon.emit!({ type: "thread.updated", thread: thread(id) });
+
+  async function started(comparisons: unknown[] = []) {
+    daemon.answers["threads.list"] = () => [thread("open", "running"), thread("a", "running"), thread("b", "running")];
+    daemon.answers["compare.list"] = () => comparisons;
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId ?? store.getState().activeComparisonId).toBeTruthy());
+    return { store, unread: () => store.getState().unread };
+  }
+
+  it("stay marked until they are opened", async () => {
+    const { store, unread } = await started();
+    finish("open");
+    finish("a");
+    finish("b");
+    expect(unread()).toEqual(["a", "b"]);
+    await store.selectThread("a");
+    expect(unread()).toEqual(["b"]);
+    expect(store.readJson("yume.unread", null)).toEqual(["b"]);
+  });
+
+  it("are marked too when the connection was lost meanwhile", async () => {
+    const { unread } = await started();
+    daemon.answers["threads.list"] = () => [thread("open"), thread("a"), thread("b", "running")];
+    daemon.open!();
+    await vi.waitFor(() => expect(unread()).toEqual(["a"]));
+  });
+
+  it("are not marked in the comparison on screen", async () => {
+    const { store, unread } = await started([{ id: "cmp_1", projectId: "prj_1", title: "Compared", threadIds: ["open", "a"] }]);
+    expect(store.getState().activeComparisonId).toBe("cmp_1");
+    finish("a");
+    finish("b");
+    expect(unread()).toEqual(["b"]);
+  });
+});
+
 describe("Opening a running thread", () => {
   it("keeps what is streamed between two answers of the daemon", async () => {
     const thread = { id: "thr_1", projectId: "prj_1", title: "Long reply", status: "running", archivedAt: null, updatedAt: 1 } as Thread;

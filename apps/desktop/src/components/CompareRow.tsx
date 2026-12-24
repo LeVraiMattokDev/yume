@@ -1,13 +1,14 @@
-import { StreamingMark } from "@yume/ui";
+import { cx } from "@yume/ui";
 import type { Comparison, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { contendersOf } from "../lib/compare.ts";
-import { archiveComparison, isAtWork } from "../state/archive.ts";
+import { isAtWork, type RowState } from "../lib/sidebar.ts";
+import { archiveComparison } from "../state/archive.ts";
 import { archiveContenders, deleteComparison, renameComparison, reopenContenders } from "../state/compare.ts";
 import { attempt, selectComparison, useApp } from "../state/store.ts";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
 import { IconArchive, IconBranch, IconCompare, IconMore, IconPencil, IconTrash, IconUnarchive } from "./icons.tsx";
-import { ArchiveButton, NeedsApproval, RenameInput, RowButton, rowClass, Slot, useRename } from "./SidebarRow.tsx";
+import { ArchiveButton, RenameInput, RowButton, rowClass, RowMark, Slot, useRename } from "./SidebarRow.tsx";
 
 const reopen = (comparison: Comparison, threads: Thread[]) => reopenContenders(threads.map((x) => x.id)).then(() => selectComparison(comparison.id));
 
@@ -42,7 +43,7 @@ export function comparisonEntries(t: Messages, comparison: Comparison, threads: 
 }
 
 /** A comparison in the sidebar: one entry for the whole group, its contenders right under it while it is open. */
-export function CompareRow({ comparison, active, waiting }: { comparison: Comparison; active: boolean; waiting: boolean }) {
+export function CompareRow({ comparison, active, state }: { comparison: Comparison; active: boolean; state: RowState | null }) {
   const t = useT();
   const threads = contendersOf(comparison, useApp((s) => s.threads));
   const rename = useRename((title) => attempt(renameComparison(comparison.id, title)), comparison.title);
@@ -74,19 +75,18 @@ export function CompareRow({ comparison, active, waiting }: { comparison: Compar
         className="yume-item flex h-full min-w-0 flex-1 items-center gap-2 rounded-chip pr-1 pl-2 text-left text-sm"
       >
         <IconCompare width={15} height={15} className="shrink-0 opacity-85" aria-label={t.compare.name} />
-        <span className="min-w-0 flex-1 truncate">{comparison.title}</span>
+        <span className={cx("min-w-0 flex-1 truncate", state === "unread" && "font-medium text-white")}>{comparison.title}</span>
       </button>
       <Slot
         info={
-          waiting ? (
-            <NeedsApproval />
-          ) : threads.some((x) => x.status === "running") ? (
-            <StreamingMark label={t.common.running} />
-          ) : (
-            <span className="text-2xs text-white/75" title={t.compare.lineup}>
-              {threads.length}
-            </span>
-          )
+          <>
+            {state && <RowMark state={state} />}
+            {state !== "waiting" && state !== "running" && (
+              <span className="text-2xs text-white/75" title={t.compare.lineup}>
+                {threads.length}
+              </span>
+            )}
+          </>
         }
       >
         {archived ? (

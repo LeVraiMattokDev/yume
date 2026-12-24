@@ -79,6 +79,7 @@ export const de: Messages = {
     pin: "Anheften",
     unpin: "Lösen",
     needsApproval: "Freigabe nötig",
+    unread: "Neue Antwort",
   },
   archive: {
     title: "Archiviert",
