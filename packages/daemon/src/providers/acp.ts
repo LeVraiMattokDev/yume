@@ -6,7 +6,7 @@ import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
 import { acpModels } from "./models.ts";
-import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
+import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, onEnd, spawnCommand } from "./process.ts";
 import { shortPath, unifiedDiff } from "./tools.ts";
 import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
@@ -442,7 +442,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   });
 
   const exited = new Promise<void>((resolve) => {
-    child.on("close", (code, signal) => {
+    onEnd(child, (code, signal) => {
       lines.flush();
       conn.close(new Error(exitMessage(code, signal, stderrTail)));
       resolve();

@@ -228,6 +228,25 @@ export function killTree(pid: number | undefined, signal: NodeJS.Signals = "SIGT
 /** Delay between graceful and forced shutdown. */
 export const KILL_GRACE_MS = 1500;
 
+/** Time to read the last words of a process that exited. */
+const LAST_WORDS_MS = 1000;
+
+/**
+ * Calls `end` once a process is over: when its output is read to the end, or soon after it exited, since a
+ * program it left running (a dev server) may hold that output open for hours. What that one writes is dropped.
+ */
+export function onEnd(child: ChildProcess, end: (code: number | null, signal: NodeJS.Signals | null) => void) {
+  let timer: NodeJS.Timeout | undefined;
+  const over = (code: number | null, signal: NodeJS.Signals | null) => {
+    clearTimeout(timer);
+    child.off("close", over);
+    end(code, signal);
+    for (const stream of [child.stdout, child.stderr]) stream?.removeAllListeners("data").resume();
+  };
+  child.on("close", over);
+  child.on("exit", (code, signal) => (timer = setTimeout(over, LAST_WORDS_MS, code, signal)));
+}
+
 export function runProcess(mode: ProcessMode, opts: RunProcessOptions): Promise<ProcessResult> {
   return mode === "pty" ? runPty(opts) : runPipe(opts);
 }
@@ -268,7 +287,7 @@ function runPipe(opts: RunProcessOptions): Promise<ProcessResult> {
       opts.signal.removeEventListener("abort", onAbort);
       reject(err);
     });
-    child.on("close", (exitCode, signal) => {
+    onEnd(child, (exitCode, signal) => {
       opts.signal.removeEventListener("abort", onAbort);
       stdout.flush();
       resolve({ exitCode, signal, stderrTail, aborted });

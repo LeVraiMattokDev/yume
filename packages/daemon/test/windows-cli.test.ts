@@ -236,6 +236,18 @@ describe("POSIX behaviour", () => {
   });
 });
 
+describe("a program that leaves another one running", () => {
+  it("is over when it exits, though the other one holds its output open", async () => {
+    const child = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { detached: true, stdio: "inherit" })`;
+    const lines: string[] = [];
+    const start = Date.now();
+    const run = await runProcess("pipe", { command: "node", args: ["-e", `const c = ${child}; console.log(c.pid); c.unref()`], cwd: tmpdir(), signal: new AbortController().signal, onLine: (line) => lines.push(line) });
+    process.kill(Number(lines[0]));
+    expect(run).toMatchObject({ exitCode: 0, aborted: false });
+    expect(Date.now() - start).toBeLessThan(10_000);
+  });
+});
+
 describe("a command that is not installed", () => {
   it.skipIf(process.platform === "win32")("fails instead of running its namesake in the folder", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "yume-missing-"));
