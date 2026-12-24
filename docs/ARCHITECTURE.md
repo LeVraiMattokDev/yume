@@ -244,7 +244,7 @@ An agent that draws from memory gives everybody the same page. The `design` temp
 - `resolveCommand()` looks in `PATH`, then those folders, then `where.exe`. On Windows only `.exe`, `.cmd`, `.bat` and `.com` count (in that order): the extensionless npm shim is a sh script.
 - `spawnCommand()` is the only way agents are launched: `.exe` directly; an npm or pnpm `.cmd` shim is unwrapped into `node <script>` (no cmd.exe, so prompts pass untouched); other batch files go through `cmd.exe /d /s /c` with quoted arguments. Always `windowsHide`. Detection resolves again each time, so a CLI installed while Yume runs is picked up.
 - The logic is pure (platform, env and file system injected) and tested for Windows on any OS (`test/windows-cli.test.ts`).
-- `ProviderRegistry` checks each agent on its own. `providers.list` answers within 3 s with what is known: an agent that never answered yet is listed as `checking`, and `providers.changed` follows. An answer holds for 30 s, or 10 minutes for Mistral Vibe, whose check starts it (`checkEveryMs`). `{ refresh: true }` asks every agent again and waits.
+- `ProviderRegistry` checks each agent on its own. `providers.list` answers within 3 s with what is known: an agent that never answered yet is listed as `checking`, and `providers.changed` follows. An answer holds for 30 s, or 10 minutes for Mistral Vibe, whose check starts it (`checkEveryMs`): the list never waits for that one. `{ refresh: true }` asks every agent again and waits.
 
 ## Phones and browsers
 

@@ -54,16 +54,16 @@ export class ProviderRegistry {
 
   /**
    * Every agent, with what is known of its CLI: the last answer stands while it is asked again. A first
-   * answer, or one asked for, is worth a wait; past it, an agent never heard of is listed as being checked,
-   * and `onChange` follows.
+   * answer is worth a short wait, except from an agent that has to start for it; `patienceMs` waits for
+   * them all. Past it, an agent never heard of is listed as being checked, and `onChange` follows.
    */
-  async list(patienceMs = PATIENCE_MS): Promise<ProviderInfo[]> {
+  async list(patienceMs?: number): Promise<ProviderInfo[]> {
     const adapters = [...this.adapters.values()];
-    const asked = adapters.filter((a) => !this.known.get(a.descriptor.id)?.at);
+    const asked = adapters.filter((a) => !this.known.get(a.descriptor.id)?.at && (patienceMs !== undefined || !a.checkEveryMs));
     const checks = adapters.map((a) => [a, this.check(a)] as const);
     if (asked.length) {
       let timer: NodeJS.Timeout | undefined;
-      const patience = new Promise((resolve) => (timer = setTimeout(resolve, patienceMs)));
+      const patience = new Promise((resolve) => (timer = setTimeout(resolve, patienceMs ?? PATIENCE_MS)));
       await Promise.race([Promise.all(checks.filter(([a]) => asked.includes(a)).map(([, check]) => check)), patience]);
       clearTimeout(timer);
     }

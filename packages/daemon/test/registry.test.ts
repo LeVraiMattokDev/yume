@@ -45,10 +45,21 @@ describe("detecting the agents", () => {
     expect([quick, slow].map((a) => a.asked.length)).toEqual([1, 1]);
   });
 
+  it("does not wait for one that has to start, unless asked to", async () => {
+    const [quick, heavy] = [agent("quick"), agent("heavy", 600_000)];
+    for (const { adapter } of [quick, heavy]) registry.register(adapter);
+    const first = states();
+    const patient = states(1000);
+    quick.asked[0]!.answer(READY);
+    expect(await first).toEqual(["ready", "checking"]);
+    heavy.asked[0]!.answer(READY);
+    expect(await patient).toEqual(["ready", "ready"]);
+  });
+
   it("keeps the last answer while it asks again, each at its own pace", async () => {
     const [usual, costly] = [agent("usual"), agent("costly", 600_000)];
     for (const { adapter } of [usual, costly]) registry.register(adapter);
-    const first = states();
+    const first = states(1000);
     for (const { asked } of [usual, costly]) asked[0]!.answer(READY);
     await first;
 
@@ -63,7 +74,7 @@ describe("detecting the agents", () => {
   it("asks everyone again on request, and drops an answer from before", async () => {
     const [fixed, fine] = [agent("fixed"), agent("fine", 600_000)];
     for (const { adapter } of [fixed, fine]) registry.register(adapter);
-    const first = states();
+    const first = states(1000);
     fixed.asked[0]!.answer(SIGNED_OUT);
     fine.asked[0]!.answer(READY);
     expect(await first).toEqual(["auth-required", "ready"]);
@@ -71,7 +82,7 @@ describe("detecting the agents", () => {
     later(60_000);
     await states();
     registry.invalidate();
-    const again = states();
+    const again = states(1000);
     fine.asked[1]!.answer(READY);
     fixed.asked[1]!.answer(SIGNED_OUT);
     fixed.asked[2]!.answer(READY);
