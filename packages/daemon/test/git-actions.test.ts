@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -158,6 +158,31 @@ describe("git actions", () => {
     expect((await gitDiff(sub, "sub/c.txt")).diff).toContain("+changed");
     expect((await gitDiff(sub, "sub/new.txt")).diff).toContain("+3");
     expect((await gitCommit(sub, "sub work", files.map((f) => f.path))).files).toBe(2);
+  });
+
+  it("reports a failed diff instead of returning an empty preview", async () => {
+    await expect(gitDiff(repo, "a.txt", "missing-ref")).rejects.toThrow(/missing-ref/);
+  });
+
+  it("limits diffs from the worktree and commits to complete UTF-8 lines", async () => {
+    const text = "\u00e9".repeat(413) + "\n";
+    const path = "large.txt";
+    writeFileSync(join(repo, path), text.repeat(1200) + "end of diff\n");
+    const untracked = await gitDiff(repo, path);
+    run(repo, "add", path);
+    const staged = await gitDiff(repo, path);
+    run(repo, "commit", "--quiet", "-m", "large diff");
+    const committed = await gitDiffBetween(repo, path, "HEAD^", "HEAD");
+
+    for (const result of [untracked, staged, committed]) {
+      expect(result).toMatchObject({ path, binary: false, truncated: true });
+      const added = result.diff.split("\n").filter((line) => line.startsWith("+\u00e9"));
+      expect(added.length).toBeGreaterThan(400);
+      expect(new Set(added)).toEqual(new Set([`+${text.trimEnd()}`]));
+      expect(result.diff.endsWith("\n")).toBe(true);
+      expect(Buffer.byteLength(result.diff)).toBeLessThanOrEqual(400_000);
+      expect(result.diff).not.toContain("end of diff");
+    }
   });
 
   it("commits more files than a command line can hold", async () => {

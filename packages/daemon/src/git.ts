@@ -12,6 +12,7 @@ interface GitResult {
   code: number;
   stdout: string;
   stderr: string;
+  stdoutTruncated?: boolean;
 }
 
 /** Settings of a received folder may name commands to run: none of these is needed to read it. */
@@ -22,7 +23,7 @@ const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 const STOPPED = 124;
 
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
-export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string; maxStdoutBytes?: number } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     // By its full path: on Windows, a bare name would first be looked for in `cwd`.
     const file = resolveCommand("git");
@@ -38,9 +39,11 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     child.stdin?.end(opts.input ?? "");
     const out: Buffer[] = [];
     const err: Buffer[] = [];
+    let remaining = opts.maxStdoutBytes ?? Infinity;
+    let stdoutTruncated = false;
     const end = (code: number, why?: string) => {
       clearTimeout(timer);
-      const r = { code, stdout: Buffer.concat(out).toString("utf8"), stderr: why ?? withoutEolWarnings(Buffer.concat(err).toString("utf8")) };
+      const r = { code, stdout: Buffer.concat(out).toString("utf8"), stderr: why ?? withoutEolWarnings(Buffer.concat(err).toString("utf8")), stdoutTruncated };
       if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]}: code ${r.code}`));
       else resolve(r);
     };
@@ -50,7 +53,11 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
       killTree(child.pid, "SIGKILL");
       end(STOPPED, `git ${args.find((a) => !a.startsWith("-"))} did not answer in ${Math.round(limit / 1000)} s, it was stopped.`);
     }, limit);
-    child.stdout?.on("data", (d: Buffer) => out.push(d));
+    child.stdout?.on("data", (d: Buffer) => {
+      if (d.length > remaining) stdoutTruncated = true;
+      if (remaining > 0) out.push(d.subarray(0, remaining));
+      remaining -= Math.min(remaining, d.length);
+    });
     child.stderr?.on("data", (d: Buffer) => err.push(d));
     child.on("error", (e) => {
       clearTimeout(timer);
@@ -352,7 +359,7 @@ function countLines(path: string): number {
   }
 }
 
-const MAX_DIFF = 400_000;
+const MAX_DIFF_BYTES = 400_000;
 
 /** Diff of a file (as `gitStatus` names it) against HEAD, or against the commit `since` (index + working tree), including untracked files. */
 export async function gitDiff(cwd: string, path: string, since?: string): Promise<GitDiff> {
@@ -360,26 +367,27 @@ export async function gitDiff(cwd: string, path: string, since?: string): Promis
   const rel = await ownPath(cwd, top, path);
   const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
   const tracked = (await git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true })).code === 0;
-  let diff: string;
   if (!tracked && existsSync(join(top, rel))) {
     // Untracked file: diff against an empty file (code 1 = differences found).
-    diff = (await git(top, [...DIFF, "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true })).stdout;
-  } else {
-    const args = hasHead ? [...DIFF, "--no-color", since ?? "HEAD", "--", rel] : [...DIFF, "--no-color", "--cached", "--", rel];
-    diff = (await git(top, [LITERAL, ...args], { allowFail: true })).stdout;
+    const result = await git(top, [...DIFF, "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true, maxStdoutBytes: MAX_DIFF_BYTES });
+    if (result.code > 1 || (result.code === 1 && !result.stdout)) throw new GitError(result.stderr.trim() || `Could not diff ${path}`);
+    return asGitDiff(path, result);
   }
-  return asGitDiff(path, diff);
+  const args = hasHead ? [...DIFF, "--no-color", since ?? "HEAD", "--", rel] : [...DIFF, "--no-color", "--cached", "--", rel];
+  return asGitDiff(path, await git(top, [LITERAL, ...args], { maxStdoutBytes: MAX_DIFF_BYTES }));
 }
 
-function asGitDiff(path: string, diff: string): GitDiff {
+function asGitDiff(path: string, { stdout, stdoutTruncated }: GitResult): GitDiff {
+  // Drop a partial line, including any partial UTF-8 character at the byte limit.
+  const diff = stdoutTruncated ? stdout.slice(0, stdout.lastIndexOf("\n") + 1) : stdout;
   const binary = /^Binary files .* differ$/m.test(diff) || /^GIT binary patch$/m.test(diff);
-  return { path, diff: diff.length > MAX_DIFF ? diff.slice(0, MAX_DIFF) + "\n... (diff truncated)" : diff, binary };
+  return { path, diff, binary, ...(stdoutTruncated && { truncated: true }) };
 }
 
 /** Diff of a file between two commits of the repository. */
 export async function gitDiffBetween(repo: string, path: string, from: string, to: string): Promise<GitDiff> {
-  const r = await git(await topLevel(repo), [LITERAL, ...DIFF, "--no-color", from, to, "--", path]);
-  return asGitDiff(path, r.stdout);
+  const r = await git(await topLevel(repo), [LITERAL, ...DIFF, "--no-color", from, to, "--", path], { maxStdoutBytes: MAX_DIFF_BYTES });
+  return asGitDiff(path, r);
 }
 
 /**

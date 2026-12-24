@@ -639,6 +639,8 @@ export interface GitDiff {
   /** Unified diff (empty if binary). */
   diff: string;
   binary: boolean;
+  /** The daemon reached its preview limit and returned only the start of the diff. */
+  truncated?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

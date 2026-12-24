@@ -305,7 +305,7 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
       ) : diff?.path !== path ? null : diff.binary ? (
         <p className="px-5 text-xs text-ink-mute">{t.git.binary}</p>
       ) : (
-        <DiffView diff={diff.diff} path={path} className="yume-tool-in min-h-0 flex-1" />
+        <DiffView key={path} diff={diff.diff} path={path} truncated={diff.truncated} className="yume-tool-in min-h-0 flex-1" />
       )}
     </div>
   );

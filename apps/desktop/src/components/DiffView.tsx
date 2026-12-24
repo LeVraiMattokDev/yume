@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { diffPath, escapeHtml, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
@@ -6,43 +6,49 @@ import { useHighlighter } from "../lib/use-highlighter.ts";
 
 export { diffStats, parseUnifiedDiff } from "../lib/diff.ts";
 
-/** Past this many lines the diff stays plain: coloring would make the panel stutter. */
-const MAX_COLORED_LINES = 4000;
+const PAGE_LINES = 800;
+/** Line numbers and line colors still apply to large diffs. */
+const COLOR_LINES = 1600;
+const COLOR_CHARS = 100_000;
 
 /**
  * HTML of each line: syntax colors computed per side (old lines together, new lines together, so a
  * block comment keeps its color across lines), then changed words marked on top.
  */
 function renderLines(lines: DiffLine[], path: string | null, highlight?: (path: string, text: string) => string | null): string[] {
+  const render = (line: DiffLine, html = escapeHtml(line.text)) => line.words ? markRanges(html, line.words) : html;
+  if (!highlight || !path) return lines.map((line) => render(line));
   const side = (pick: (l: DiffLine) => boolean) => {
     const idx = lines.flatMap((l, i) => (pick(l) ? [i] : []));
-    const html = highlight && path ? highlight(path, idx.map((i) => lines[i]!.text).join("\n")) : null;
+    const html = highlight(path, idx.map((i) => lines[i]!.text).join("\n"));
     const split = html !== null ? splitHighlightedLines(html) : null;
     const map = new Map<number, string>();
-    idx.forEach((i, k) => map.set(i, split?.[k] ?? escapeHtml(lines[i]!.text)));
+    if (split) idx.forEach((i, k) => map.set(i, split[k]!));
     return map;
   };
   const before = side((l) => l.kind === "del" || l.kind === "ctx");
   const after = side((l) => l.kind === "add" || l.kind === "ctx");
-  return lines.map((l, i) => {
-    const html = (l.kind === "del" ? before.get(i) : after.get(i)) ?? escapeHtml(l.text);
-    return l.words ? markRanges(html, l.words) : html;
-  });
+  return lines.map((line, i) => render(line, (line.kind === "del" ? before : after).get(i)));
 }
 
 /**
  * Readable diff on paper: additions on a sage wash, deletions on a vermilion wash, changed words
  * a shade deeper, syntax colors, quiet line numbers, hunk headers with the lines they cover.
  */
-export const DiffView = memo(function DiffView({ diff, path, className, maxHeight }: { diff: string; path?: string; className?: string; maxHeight?: number }) {
+export const DiffView = memo(function DiffView({ diff, path, truncated, className, maxHeight }: { diff: string; path?: string; truncated?: boolean; className?: string; maxHeight?: number }) {
   const t = useT();
-  const lines = useMemo(() => markWordChanges(parseUnifiedDiff(diff)), [diff]);
+  const [limit, setLimit] = useState(PAGE_LINES);
+  const all = useMemo(() => parseUnifiedDiff(diff), [diff]);
+  const color = all.length <= COLOR_LINES && diff.length <= COLOR_CHARS;
+  const lines = useMemo(() => (color ? markWordChanges(all) : all).slice(0, limit), [all, color, limit]);
   const file = path ?? diffPath(diff);
-  const highlight = useHighlighter(Boolean(file && lines.length && lines.length <= MAX_COLORED_LINES))?.highlight;
+  const highlight = useHighlighter(Boolean(file && lines.length && color))?.highlight;
   const html = useMemo(() => renderLines(lines, file, highlight), [lines, file, highlight]);
-  if (!lines.length) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
+  const limited = truncated || diff.endsWith("\n... (diff truncated)");
+  if (!lines.length && !limited) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
   return (
     <div className={cx("yume-scroll yume-diff yume-code-paper overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
+      {limited && <p role="status" className="border-b border-cloud-line px-3 py-1.5 font-sans text-xs text-ink-soft">{t.git.diffTruncated}</p>}
       <table className="w-full border-collapse">
         <tbody>
           {lines.map((l, i) => {
@@ -87,6 +93,11 @@ export const DiffView = memo(function DiffView({ diff, path, className, maxHeigh
           })}
         </tbody>
       </table>
+      {all.length > limit && (
+        <button type="button" className="m-2 rounded-chip px-2 py-1 font-sans text-xs text-ink-soft [overflow-anchor:none] hover:bg-cloud-line hover:text-ink" onClick={() => setLimit((n) => n + PAGE_LINES)}>
+          {t.git.moreDiff}
+        </button>
+      )}
     </div>
   );
 });
