@@ -84,8 +84,10 @@ export function ModelPicker({
   openRequest?: number;
 }) {
   const t = useT();
-  // Only the agents turned on in Settings (plus the current one, so it never disappears).
-  const providers = all.filter((p) => p.enabled !== false || p.id === value.providerId);
+  // Only the agents turned on in Settings (plus the current one, so it never disappears), those to install last.
+  const on = all.filter((p) => p.enabled !== false || p.id === value.providerId);
+  const installed = on.filter((p) => p.availability.state === "ready");
+  const providers = [...installed, ...on.filter((p) => !installed.includes(p))];
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -235,10 +237,10 @@ export function ModelPicker({
                 </button>
               </li>
             )}
-            {providers.map((p) => {
-              const ready = p.availability.state === "ready";
+            {providers.map((p, i) => {
+              const ready = i < installed.length;
               return (
-                <li key={p.id}>
+                <li key={p.id} className={cx(i > 0 && i === installed.length && "mt-1 border-t border-cloud-line pt-1")}>
                   <button type="button" role="option" aria-selected={value.providerId === p.id && !currentPinned} title={statusText(p, t)} {...agentRow(p.id)}>
                     <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
                     <span className={cx("min-w-0 flex-1 truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
