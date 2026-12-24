@@ -42,6 +42,7 @@ const panels = {
   bakus: () => import("./components/baku/Bakus.tsx"),
   artifacts: () => import("./components/ArtifactsScreen.tsx"),
 };
+
 const McpScreen = lazy(() => panels.mcp().then((m) => ({ default: m.McpScreen })));
 const SettingsScreen = lazy(() => panels.settings().then((m) => ({ default: m.SettingsScreen })));
 const UsageScreen = lazy(() => panels.usage().then((m) => ({ default: m.UsageScreen })));
