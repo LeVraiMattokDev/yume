@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -221,6 +221,20 @@ describe("git actions", () => {
       writeFileSync(join(wt.path, "nul"), "");
       await removeWorktree(repo, wt);
       expect(existsSync(wt.path)).toBe(false);
+    });
+
+    it("leaves the project as it was when a merge meets a file in use", async () => {
+      const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Try" });
+      for (const path of ["0-new.txt", "a.txt", "b.txt"]) writeFileSync(join(wt.path, path), "from thread\n");
+      await gitCommit(wt.path, "work");
+      const lock = spawn("powershell.exe", ["-NoProfile", "-Command", `$f = [IO.File]::Open('${join(repo, "b.txt")}', 'Open', 'Read', 'Read'); 'locked'; [Console]::In.ReadLine()`]);
+      await new Promise((ok) => lock.stdout.once("data", ok));
+      await expect(gitMerge(repo, wt)).rejects.toThrow(/A program has b\.txt open/);
+      expect(run(repo, "status", "--porcelain")).toBe("");
+      const freed = new Promise((ok) => lock.once("exit", ok));
+      lock.stdin.end("\n");
+      await freed;
+      expect(await gitMerge(repo, wt)).toEqual({ base: "main", commits: 1 });
     });
 
     it("makes a worktree whose paths are longer than Windows allows", async () => {

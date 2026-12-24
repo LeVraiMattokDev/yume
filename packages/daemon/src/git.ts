@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
@@ -548,14 +548,25 @@ export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<
   if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
   const commits = await branchAhead(repo, worktree);
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);
+  const top = await topLevel(repo);
+  const touched = (await git(top, [...DIFF, "--name-only", "--no-renames", "-z", `HEAD...${worktree.branch}`])).stdout.split("\0").filter(Boolean);
+  const absent = new Set(touched.filter((path) => !lstatSync(join(top, path), { throwIfNoEntry: false })));
   const r = await git(repo, ["merge", "--no-ff", "--no-edit", worktree.branch], { allowFail: true, timeoutMs: 120_000 });
   if (r.code !== 0) {
     const conflicts = (await git(repo, [...DIFF, "--name-only", "--diff-filter=U", "-z"], { allowFail: true })).stdout.split("\0").filter(Boolean);
-    await git(repo, ["merge", "--abort"], { allowFail: true });
+    const aborted = (await git(repo, ["merge", "--abort"], { allowFail: true })).code === 0;
     if (conflicts.length) {
       const shown = conflicts.slice(0, 5).join(", ") + (conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : "");
       throw new GitError(`Merge conflict in ${shown}. Nothing was changed.`);
     }
+    if (!aborted) {
+      // Git stopped at a file it cannot replace: it has no merge to abort, and what it wrote before would block the next one.
+      for (const path of absent) await rm(join(top, path), { force: true }).catch(() => {});
+      const input = touched.filter((path) => !absent.has(path)).join("\0");
+      await git(top, ["checkout-index", "--force", "-z", "--stdin"], { allowFail: true, input, timeoutMs: 60_000 });
+    }
+    const inUse = process.platform === "win32" && /unable to unlink old '(.+)'/.exec(r.stderr)?.[1];
+    if (inUse) throw new GitError(`A program has ${inUse} open, so git cannot replace it. Close it, then merge again: nothing was changed.`);
     throw new GitError(r.stderr.trim() || "Merge failed. Nothing was changed.");
   }
   return { base, commits };
