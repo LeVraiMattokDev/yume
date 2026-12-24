@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpUpdateMapper, permissionKey, yumeTool } from "../src/providers/acp.ts";
 import { MistralVibeProvider } from "../src/providers/mistral-vibe.ts";
-import type { ProviderEvent, TurnContext } from "../src/providers/types.ts";
+import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
 import { startDaemon } from "./fixtures/daemon.ts";
 
 type Json = Record<string, unknown>;
@@ -199,6 +199,47 @@ describe("Mistral Vibe CLI subscription provider", () => {
     await stopped.run();
     expect(stopped.reply()).toBe("");
     expect(await answer({ sessionId: "vibe-session" })).toContain("resumed=false turn=1");
+  });
+
+  describe("in a folder with instructions", () => {
+    const FOLLOWS = "(follows AGENTS.md)";
+    let project: string;
+    let worktree: string;
+    const refuse = (path: string) => writeFileSync(`${state}.trust.toml`, `trusted = []\nuntrusted = [\n    ${JSON.stringify(path)},\n]\n`);
+
+    beforeEach(() => {
+      [project, worktree] = ["project", "worktree"].map((name) => join(dir, name)) as [string, string];
+      for (const folder of [project, worktree]) {
+        mkdirSync(folder);
+        writeFileSync(join(folder, "AGENTS.md"), "Be brief.\n");
+      }
+    });
+
+    it("asks before Vibe reads them, once per session", async () => {
+      for (const decision of ["deny", "allow"] as const) {
+        const asked = vi.fn(async (_: ApprovalRequest) => decision);
+        const first = await answer({ threadId: decision, cwd: project, requestApproval: asked });
+        expect(asked.mock.calls.map(([request]) => request.title)).toEqual(["Trust this folder · AGENTS.md", "Run · echo hello"]);
+        expect(first.includes(FOLLOWS)).toBe(decision === "allow");
+        const next = vi.fn(async (_: ApprovalRequest) => decision);
+        await answer({ threadId: decision, cwd: project, sessionId: "vibe-session", requestApproval: next });
+        expect(next.mock.calls.map(([request]) => request.title)).toEqual(["Run · echo hello"]);
+      }
+      // A worktree of this project, now trusted.
+      const asked = vi.fn(async (_: ApprovalRequest) => "deny" as const);
+      expect(await answer({ cwd: worktree, projectDir: project, requestApproval: asked })).toContain(FOLLOWS);
+      expect(asked).toHaveBeenCalledOnce();
+    });
+
+    it("has them read with full access, unless the user refused or it is a Baku", async () => {
+      expect(await answer({ cwd: project, mode: "full-access", confined: true })).not.toContain(FOLLOWS);
+      refuse(dir);
+      expect(await answer({ cwd: project, mode: "full-access" })).not.toContain(FOLLOWS);
+      refuse(project);
+      expect(await answer({ cwd: worktree, projectDir: project, mode: "full-access" })).not.toContain(FOLLOWS);
+      refuse(join(dir, "elsewhere"));
+      expect(await answer({ cwd: project, mode: "full-access" })).toContain(FOLLOWS);
+    });
   });
 
   it("only keeps the last threads used", async () => {

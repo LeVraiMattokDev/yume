@@ -391,6 +391,8 @@ export interface AcpTurnOptions extends AcpClient {
   loginHint: string;
   /** Optional agent-specific readiness check, before each prompt. */
   checkReady?: (conn: AcpConnection) => Promise<void>;
+  /** Called with a new session, before its first prompt. */
+  opened?: (conn: AcpConnection, session: AcpSession) => Promise<void>;
   /** Require the agent to acknowledge the requested execution mode before prompting. */
   requireMode?: boolean;
   /** Where the agent waits for the thread's next turn; absent: it is closed. */
@@ -523,9 +525,12 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (thought !== undefined) ctx.emit({ type: "efforts", model: ctx.model ?? "", efforts: thought?.values ?? [] });
     if (ctx.effort) await setEffort(conn, session, ctx.effort, thought, ctx);
 
+    const fresh = sessionId !== ctx.sessionId;
+    if (fresh) await opts.opened?.(conn, session);
+
     if (ctx.signal.aborted) return;
     // Resume failed or nothing to resume: the new session gets the earlier conversation.
-    const prompt = withContext(ctx, sessionId !== ctx.sessionId, false);
+    const prompt = withContext(ctx, fresh, false);
     reusable = false;
     const result = await conn.request<Json>("session/prompt", { sessionId, prompt: promptBlocks({ ...ctx, prompt }, imageSupport) });
     promptDone = true;

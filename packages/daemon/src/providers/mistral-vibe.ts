@@ -7,6 +7,7 @@ import { KeptAgents } from "./acp-kept.ts";
 import { acpDisabled } from "./cli-provider.ts";
 import { resolveCommand } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, TurnContext } from "./types.ts";
+import { trustFolder } from "./vibe-trust.ts";
 import { VERSION } from "../version.ts";
 
 const ID = "mistral-vibe";
@@ -92,6 +93,7 @@ export class MistralVibeProvider implements ProviderAdapter {
       checkReady: async (conn) => {
         if (!(await subscriptionReady(conn))) throw new Error(LOGIN_HINT);
       },
+      opened: (conn, session) => trustFolder(conn, session, ctx),
     });
   }
 

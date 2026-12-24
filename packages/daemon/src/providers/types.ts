@@ -88,6 +88,8 @@ export interface TurnContext {
   threadId: string;
   turnId: string;
   cwd: string;
+  /** Folder of the project, when `cwd` may be a worktree of it. Absent in tests. */
+  projectDir?: string;
   prompt: string;
   /** Compact the session instead of sending a prompt (only for `capabilities.compact`). */
   compact?: boolean;

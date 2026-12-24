@@ -624,6 +624,7 @@ export class TurnRunner {
           threadId,
           turnId,
           cwd,
+          projectDir: project.path,
           prompt,
           model: thread.model,
           mode: thread.mode,

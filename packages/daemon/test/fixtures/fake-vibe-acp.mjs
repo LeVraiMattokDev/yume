@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const stateFile = process.env.TEST_VIBE_STATE;
 const sessionFile = `${stateFile}.session`;
+const trustFile = `${stateFile}.trust.toml`;
+let cwd = "";
 let mode = "auto-approve";
 let model = "devstral-small";
 let effort = "low";
@@ -19,6 +22,10 @@ const options = () => [
   { id: "thinking", category: "thought_level", type: "select", currentValue: effort, options: (model === "mistral-test" ? ["low", "high"] : ["low"]).map((value) => ({ value })) },
 ];
 
+const trusted = (folder) => existsSync(trustFile) && readFileSync(trustFile, "utf8").split("untrusted")[0].includes(JSON.stringify(folder));
+const trust = () => (trusted(cwd) || !existsSync(join(cwd, "AGENTS.md")) ? { status: trusted(cwd) ? "trusted" : "untrusted", details: null } : {
+  status: "untrusted", details: { cwd, detectedFiles: ["AGENTS.md"], repoDetectedFiles: [], settingsPath: trustFile, availableDecisions: ["trust_cwd", "decline"] },
+});
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const update = (update) => send({ method: "session/update", params: { sessionId: "vibe-session", update } });
 const input = createInterface({ input: process.stdin });
@@ -48,7 +55,13 @@ input.on("line", (line) => {
       return reply({ modes: modes(), configOptions: options() });
     case "session/new":
       if (params.mcpServers[0]?.type !== "http") return fail(-32602, "Expected Yume MCP server");
-      return reply({ sessionId: "vibe-session", modes: modes(), configOptions: options() });
+      cwd = params.cwd;
+      return reply({ sessionId: "vibe-session", modes: modes(), configOptions: options(), _meta: { workspace_trust: trust() } });
+    case "_trust/status":
+      return reply({ trust_status: trusted(params.cwd) ? "trusted" : "untrusted", details: null });
+    case "_trust/decision":
+      writeFileSync(trustFile, `trusted = [\n    ${JSON.stringify(cwd)},\n]\nuntrusted = []\n`);
+      return reply({ trust_status: "trusted", details: null });
     case "session/close":
       // The real one only writes the session down here: stopped before, its last turns are lost.
       if (turns) writeFileSync(sessionFile, model);
@@ -77,7 +90,7 @@ input.on("line", (line) => {
       if (id !== "approve" || !pending) return;
       turns += 1;
       update({ toolCallId: "shell", kind: "execute", sessionUpdate: "tool_call_update", status: result?.outcome.optionId === "allow" ? "completed" : "failed" });
-      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${mode} ${model} ${effort} resumed=${resumed} turn=${turns} ${pending.prompt[0].text}` } });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${mode} ${model} ${effort} resumed=${resumed} turn=${turns} ${pending.prompt[0].text}${trusted(cwd) ? " (follows AGENTS.md)" : ""}` } });
       send({ id: pending.id, result: { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 34, cachedReadTokens: 5 } } });
       pending = undefined;
       return;
