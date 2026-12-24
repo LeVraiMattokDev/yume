@@ -815,7 +815,7 @@ export function Composer({
               (running || canSend) && "hover:-translate-y-px",
             )}
             aria-label={running ? t.composer.stop : sendLabel}
-            title={running ? `${t.composer.stop} (Esc)` : `${sendLabel} (${kbd("Enter")})`}
+            title={running ? `${t.composer.stop} (${kbd("Esc")})` : `${sendLabel} (${kbd("Enter")})`}
           >
             <span className="yume-swap grid place-items-center" aria-hidden>
               <span data-hidden={!running || undefined}><IconStop /></span>

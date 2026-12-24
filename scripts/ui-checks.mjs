@@ -112,18 +112,29 @@ async function fullAccess(page, trigger) {
   await closed(page);
 }
 
+/** Keys of the three actions of a turn, as their tooltips write them. */
+const TURN_KEYS = {
+  en: ["(Ctrl Enter)", "(Enter)", "(Esc)"],
+  fr: ["(Ctrl Entrée)", "(Entrée)", "(Échap)"],
+  de: ["(Strg Enter)", "(Enter)", "(Esc)"],
+  es: ["(Ctrl Intro)", "(Intro)", "(Esc)"],
+};
+
 /** The three actions of a turn: visible, named, with a tooltip. */
 async function actionChecks(page, locale) {
   for (const w of [WIDTHS[0], 800]) {
     await toolbar(page, w, null);
     await page.waitForTimeout(60);
-    const names = await page.evaluate((sel) => {
-      const bar = document.querySelector(sel).lastElementChild;
-      return ["(Ctrl Enter)", "(Enter)", "(Esc)"].map((key) => {
-        const b = [...bar.querySelectorAll("button")].find((x) => x.title.includes(key));
-        return b && b.checkVisibility() ? { label: b.getAttribute("aria-label") ?? "", title: b.title } : null;
-      });
-    }, COMPOSER);
+    const names = await page.evaluate(
+      ([sel, keys]) => {
+        const bar = document.querySelector(sel).lastElementChild;
+        return keys.map((key) => {
+          const b = [...bar.querySelectorAll("button")].find((x) => x.title.includes(key));
+          return b && b.checkVisibility() ? { label: b.getAttribute("aria-label") ?? "", title: b.title } : null;
+        });
+      },
+      [COMPOSER, TURN_KEYS[locale]],
+    );
     names.forEach((n, i) => check(n && n.label.length > 0 && n.title.startsWith(n.label), `${locale} turn at ${w} px: ${["Queue", "Steer", "Stop"][i]} without a name or tooltip`));
   }
   await toolbar(page, 0, null);
@@ -405,7 +416,7 @@ for (const locale of locales) {
   await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().click();
   await page.waitForTimeout(500);
   await composer.locator("textarea").fill("Also cover the rename case");
-  await page.locator(`${COMPOSER} button[title*="(Esc)"]`).waitFor();
+  await page.locator(`${COMPOSER} button[title*="${TURN_KEYS[locale].at(-1)}"]`).waitFor();
   await fullAccess(page, mode);
   await toolbarChecks(page, locale, "turn");
   await actionChecks(page, locale);

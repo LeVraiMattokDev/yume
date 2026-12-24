@@ -186,8 +186,6 @@ export const de: Messages = {
     invalid: "Zwei Tasten oder mehr, oder eine F-Taste",
     off: "Aus",
     toggle: "AppShot-Kürzel",
-    shift: "Umschalt",
-    space: "Leertaste",
     left: (key) => `${key} links`,
     right: (key) => `${key} rechts`,
   },
@@ -497,6 +495,7 @@ export const de: Messages = {
     startWith: "Starten mit",
     useThisComputer: "Diesen Computer nutzen",
   },
+  keys: { ctrl: "Strg", shift: "Umschalt", enter: "Enter", esc: "Esc", space: "Leertaste" },
   modal: {
     discard: "Änderungen verwerfen?",
     keep: "Weiter bearbeiten",

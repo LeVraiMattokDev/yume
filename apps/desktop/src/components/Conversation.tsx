@@ -409,7 +409,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         type="button"
         onClick={onClose}
         aria-label={t.common.close}
-        title={`${t.common.close} (Esc)`}
+        title={`${t.common.close} (${kbd("Esc")})`}
         className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink"
       >
         <IconClose width={15} height={15} />

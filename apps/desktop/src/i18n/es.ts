@@ -186,8 +186,6 @@ export const es: Messages = {
     invalid: "Dos teclas o más, o una tecla F",
     off: "Desactivado",
     toggle: "Atajo de AppShot",
-    shift: "Mayús",
-    space: "Espacio",
     left: (key) => `${key} izquierda`,
     right: (key) => `${key} derecha`,
   },
@@ -497,6 +495,7 @@ export const es: Messages = {
     startWith: "Inícialo con",
     useThisComputer: "Usar este equipo",
   },
+  keys: { ctrl: "Ctrl", shift: "Mayús", enter: "Intro", esc: "Esc", space: "Espacio" },
   modal: {
     discard: "¿Descartar cambios?",
     keep: "Seguir editando",
@@ -688,7 +687,7 @@ export const es: Messages = {
     basic: "básico",
     restartShell: "Reiniciar shell",
     hideTerminal: "Ocultar terminal",
-    exited: "[shell cerrado, pulsa Enter para reiniciar]",
+    exited: "[shell cerrado, pulsa Intro para reiniciar]",
     resize: "Cambiar tamaño del terminal",
   },
   queue: {

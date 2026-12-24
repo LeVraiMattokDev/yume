@@ -190,8 +190,6 @@ export const en = {
     invalid: "Two keys or more, or one F key",
     off: "Off",
     toggle: "AppShot shortcut",
-    shift: "Shift",
-    space: "Space",
     left: (key: string) => `Left ${key}`,
     right: (key: string) => `Right ${key}`,
   },
@@ -448,6 +446,8 @@ export const en = {
     startWith: "Start it with",
     useThisComputer: "Use this computer",
   },
+  /** Written on the keys of a PC (macOS has symbols). */
+  keys: { ctrl: "Ctrl", shift: "Shift", enter: "Enter", esc: "Esc", space: "Space" },
   modal: {
     discard: "Discard changes?",
     keep: "Keep editing",
