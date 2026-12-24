@@ -3,15 +3,12 @@ import { getT } from "../i18n/index.ts";
 import { contendersOf } from "../lib/compare.ts";
 import { confirmStep, type Armed } from "../lib/context-menu.ts";
 import { kbd } from "../lib/kbd.ts";
-import { familyOf } from "../lib/sidebar.ts";
+import { familyOf, isAtWork } from "../lib/sidebar.ts";
 import { archiveContenders } from "./compare.ts";
 import { attempt, dismissNotice, getState, reopenThread, selectComparison, selectThread, set, settleThread, showNotice, startNewThread, type JustArchived } from "./store.ts";
 
 /** How long the last archive can be taken back in one click. */
 const UNDO_MS = 8000;
-
-/** Archiving would stop its agent. */
-export const isAtWork = (t: Thread) => t.status === "running" || t.status === "compacting";
 
 /** What leaves the list with a thread: itself and the threads it started. */
 export const archivedWith = (thread: Thread) => familyOf(getState().threads.filter((t) => !t.archivedAt), thread);

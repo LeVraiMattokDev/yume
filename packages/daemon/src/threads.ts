@@ -259,7 +259,7 @@ export class ThreadService {
   async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<RpcResult<"threads.rewind">> {
     const { store, turns, bus } = this.deps;
     return this.alone(threadId, async (thread) => {
-      if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
+      if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
       if (turns.isRunning(threadId)) throw new RpcError("conflict", "Stop the turn before rewinding");
       const messages = store.listMessages(threadId);
       const from = messages.findIndex((m) => m.id === messageId);

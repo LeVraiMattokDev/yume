@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changesSince, compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -30,7 +30,8 @@ describe("git actions", () => {
     repo = join(dir, "repo");
     makeRepo(repo);
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  // A git just stopped may hold its folder a moment longer.
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
   // An empty entry of PATH is the current folder, where Windows always looks.
   it.skipIf(process.platform === "win32")("never runs a git found in the folder", async () => {
@@ -159,6 +160,31 @@ describe("git actions", () => {
     expect((await gitCommit(sub, "sub work", files.map((f) => f.path))).files).toBe(2);
   });
 
+  it("reports a failed diff instead of returning an empty preview", async () => {
+    await expect(gitDiff(repo, "a.txt", "missing-ref")).rejects.toThrow(/missing-ref/);
+  });
+
+  it("limits diffs from the worktree and commits to complete UTF-8 lines", async () => {
+    const text = "\u00e9".repeat(413) + "\n";
+    const path = "large.txt";
+    writeFileSync(join(repo, path), text.repeat(1200) + "end of diff\n");
+    const untracked = await gitDiff(repo, path);
+    run(repo, "add", path);
+    const staged = await gitDiff(repo, path);
+    run(repo, "commit", "--quiet", "-m", "large diff");
+    const committed = await gitDiffBetween(repo, path, "HEAD^", "HEAD");
+
+    for (const result of [untracked, staged, committed]) {
+      expect(result).toMatchObject({ path, binary: false, truncated: true });
+      const added = result.diff.split("\n").filter((line) => line.startsWith("+\u00e9"));
+      expect(added.length).toBeGreaterThan(400);
+      expect(new Set(added)).toEqual(new Set([`+${text.trimEnd()}`]));
+      expect(result.diff.endsWith("\n")).toBe(true);
+      expect(Buffer.byteLength(result.diff)).toBeLessThanOrEqual(400_000);
+      expect(result.diff).not.toContain("end of diff");
+    }
+  });
+
   it("commits more files than a command line can hold", async () => {
     const folder = "a-folder-with-a-rather-long-name-like-generated-code-often-has";
     mkdirSync(join(repo, folder));
@@ -166,6 +192,151 @@ describe("git actions", () => {
     const { files } = await gitStatus(repo);
     expect((await gitCommit(repo, "many files", files.map((f) => f.path))).files).toBe(600);
     expect((await gitStatus(repo)).files).toEqual([]);
+  });
+
+  it("commits what an agent moved and removed with git, alone or with the rest", async () => {
+    run(repo, "mv", "a.txt", "moved.txt");
+    run(repo, "rm", "--quiet", "b.txt");
+    expect((await gitCommit(repo, "move", ["moved.txt"])).files).toBe(1);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\tmoved.txt"]);
+    writeFileSync(join(repo, "new.txt"), "new\n");
+    expect((await gitCommit(repo, "the rest")).files).toBe(2);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD").split("\n")).toEqual(["moved.txt", "new.txt", "sub"]);
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("commits a rename that only changes the case, and the end of a merge", async () => {
+    run(repo, "mv", "a.txt", "A.txt");
+    expect((await gitCommit(repo, "rename")).files).toBe(1);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD").split("\n")).toEqual(["A.txt", "b.txt", "sub"]);
+
+    run(repo, "checkout", "--quiet", "-b", "other");
+    writeFileSync(join(repo, "b.txt"), "other\n");
+    run(repo, "commit", "--quiet", "-am", "other");
+    run(repo, "checkout", "--quiet", "main");
+    writeFileSync(join(repo, "b.txt"), "main\n");
+    run(repo, "commit", "--quiet", "-am", "main");
+    expect(() => run(repo, "merge", "other")).toThrow();
+    await expect(gitCommit(repo, "too soon")).rejects.toThrow(/conflicts/);
+    writeFileSync(join(repo, "b.txt"), "both\n");
+    run(repo, "add", "b.txt");
+    await gitCommit(repo, "merged");
+    expect(run(repo, "log", "-1", "--format=%s %p").split(" ")).toHaveLength(3);
+  });
+
+  it("reports when a git command times out", async () => {
+    const start = Date.now();
+    await expect(git(repo, ["-c", "alias.wait=!sleep 20", "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer in 1 s/);
+    expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  it.skipIf(process.platform === "win32")("stops a descendant when a git command times out", async () => {
+    await expect(git(repo, ["-c", 'alias.wait=!sleep 20 & echo "$!" > child.pid; wait', "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer/);
+    const pid = Number(readFileSync(join(repo, "child.pid"), "utf8"));
+    expect(pid).toBeGreaterThan(1);
+    const running = () => {
+      try {
+        // An orphan can briefly remain in the process table after it has stopped.
+        return !execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
+      } catch (error) {
+        if ((error as { status?: number }).status !== 1) throw error;
+        return false;
+      }
+    };
+    try {
+      await expect.poll(running).toBe(false);
+    } finally {
+      if (running()) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it("tells why git refuses a repository", async () => {
+    // Git's own switch to act as if the folder were another user's, without the settings of a computer that trusts every folder.
+    writeFileSync(join(dir, "gitconfig"), "");
+    const env = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(dir, "gitconfig") };
+    const before = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      expect(await gitStatus(repo)).toMatchObject({ isRepo: false, refusal: expect.stringContaining("dubious ownership") });
+      await expect(gitCommit(repo, "x")).rejects.toThrow(/dubious ownership/);
+      expect(await gitStatus(dir)).toMatchObject({ isRepo: false, refusal: null });
+    } finally {
+      for (const name of Object.keys(env)) {
+        if (before[name] === undefined) delete process.env[name];
+        else process.env[name] = before[name];
+      }
+    }
+  });
+
+  describe.runIf(process.platform === "win32")("on Windows", () => {
+    it("never discards files reached through a junction", async () => {
+      const outside = join(dir, "outside");
+      mkdirSync(outside);
+      const sentinel = join(outside, "aux.txt");
+      writeFileSync(sentinel, "outside contents\n");
+      symlinkSync(outside, join(repo, "linked"), "junction");
+      expect(run(repo, "ls-files", "--others", "--exclude-standard")).toContain("linked/aux.txt");
+      writeFileSync(join(repo, "a.txt"), "changed\n");
+
+      await gitDiscardAll(repo);
+
+      expect(readFileSync(sentinel, "utf8")).toBe("outside contents\n");
+      expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    });
+
+    it("works around the files git cannot read, which `> nul` leaves in Git Bash", async () => {
+      const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "aux", threadId: "thread123456", title: "Try" });
+      writeFileSync(join(wt.path, "nul"), "");
+      writeFileSync(join(wt.path, "aux.c"), "x");
+      expect((await gitStatus(wt.path)).files).toEqual([]);
+      writeFileSync(join(wt.path, "a.txt"), "changed\n");
+      expect((await gitCommit(wt.path, "work")).files).toBe(1);
+      expect((await gitMerge(repo, wt)).commits).toBe(1);
+
+      await gitDiscardAll(wt.path);
+      expect(readdirSync(wt.path).sort()).toEqual([".git", "a.txt", "b.txt", "sub"]);
+      writeFileSync(join(wt.path, "nul"), "");
+      await removeWorktree(repo, wt);
+      expect(existsSync(wt.path)).toBe(false);
+    });
+
+    it("leaves the project as it was when a merge meets a file in use", async () => {
+      const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Try" });
+      for (const path of ["0-new.txt", "a.txt", "b.txt"]) writeFileSync(join(wt.path, path), "from thread\n");
+      await gitCommit(wt.path, "work");
+      const lock = spawn("powershell.exe", ["-NoProfile", "-Command", `$f = [IO.File]::Open('${join(repo, "b.txt")}', 'Open', 'Read', 'Read'); 'locked'; [Console]::In.ReadLine()`]);
+      await new Promise((ok) => lock.stdout.once("data", ok));
+      await expect(gitMerge(repo, wt)).rejects.toThrow(/A program has b\.txt open/);
+      expect(run(repo, "status", "--porcelain")).toBe("");
+      const freed = new Promise((ok) => lock.once("exit", ok));
+      lock.stdin.end("\n");
+      await freed;
+      expect(await gitMerge(repo, wt)).toEqual({ base: "main", commits: 1 });
+    });
+
+    it("makes a worktree whose paths are longer than Windows allows", async () => {
+      const deep = Array.from({ length: 5 }, (_, i) => `a-folder-with-a-rather-long-name-${i}`).join("/");
+      mkdirSync(join(repo, deep), { recursive: true });
+      writeFileSync(join(repo, deep, "a.txt"), "deep\n");
+      run(repo, "-c", "core.longpaths=true", "add", ".");
+      run(repo, "-c", "core.longpaths=true", "commit", "--quiet", "-m", "deep");
+      const root = join(dir, "worktrees-in-a-folder-with-a-rather-long-name");
+      const wt = await createWorktree({ repo, root, projectName: "p", threadId: "thread123456", title: "A title long enough for a branch" });
+      expect(readFileSync(join(wt.path, deep, "a.txt"), "utf8")).toBe("deep\n");
+      // Nor does git, run there by an agent, take them for deleted.
+      expect(run(wt.path, "status", "--porcelain")).toBe("");
+    });
+
+    it("leaves the warnings about line endings out of what went wrong", async () => {
+      run(repo, "config", "core.autocrlf", "true");
+      run(repo, "config", "commit.gpgsign", "true");
+      run(repo, "config", "gpg.format", "openpgp");
+      run(repo, "config", "gpg.program", "no-such-program");
+      writeFileSync(join(repo, "a.txt"), "changed\n");
+      const failure = await gitCommit(repo, "x").catch((err: Error) => err.message);
+      expect(failure).toMatch(/failed to write commit object/);
+      expect(failure).not.toMatch(/CRLF/);
+    });
   });
 
   it("merges a worktree into its base, refuses when dirty, aborts on conflict", async () => {
@@ -209,6 +380,23 @@ describe("git actions", () => {
     expect(existsSync(join(wt.path, "cache", "keep"))).toBe(true);
     // The project folder is untouched.
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+  });
+});
+
+describe("opening a file", () => {
+  it("takes the first editor installed", () => {
+    expect(openingOf("C:\\a b.ts", true, (name) => name !== "code", "win32")).toEqual({ command: "cursor", args: ["--goto", "C:\\a b.ts"] });
+  });
+
+  it("never runs a script when there is no editor", () => {
+    const opening = (target: string, isText: boolean, platform: NodeJS.Platform) => {
+      const { command, args } = openingOf(target, isText, () => false, platform);
+      return [command, ...args].join(" ");
+    };
+    expect(opening("C:\\a b\\run.bat", true, "win32")).toBe('notepad.exe "C:\\a b\\run.bat"');
+    expect(opening("C:\\a b\\setup.exe", false, "win32")).toBe('explorer.exe /select,"C:\\a b\\setup.exe"');
+    expect(opening("/a/run.command", true, "darwin")).toBe("open -t /a/run.command");
+    expect(opening("/a/app", false, "darwin")).toBe("open -R /a/app");
   });
 });
 

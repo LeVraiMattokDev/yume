@@ -55,7 +55,7 @@ const NO_FAVORITES: FavoriteModel[] = [];
 const AIM_DELAY_MS = 180;
 
 /** The picker always has this height, whatever the agent: a longer list scrolls in its column. */
-const HEIGHT = 420;
+const HEIGHT = 360;
 
 /**
  * Agent + model picker in two columns: agents on the left, models (or the install command)
@@ -78,14 +78,16 @@ export function ModelPicker({
   disabled?: boolean;
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
-  /** During a turn (the choice is locked and the thread header names it): the whole chip gives way on a narrow composer. */
+  /** During a turn (the choice is locked and the reply names its agent): the whole chip gives way on a narrow composer. */
   compact?: boolean;
   /** Opens the menu each time it changes (the /model command). */
   openRequest?: number;
 }) {
   const t = useT();
-  // Only the agents turned on in Settings (plus the current one, so it never disappears).
-  const providers = all.filter((p) => p.enabled !== false || p.id === value.providerId);
+  // Only the agents turned on in Settings (plus the current one, so it never disappears), those to install last.
+  const on = all.filter((p) => p.enabled !== false || p.id === value.providerId);
+  const installed = on.filter((p) => p.availability.state === "ready");
+  const providers = [...installed, ...on.filter((p) => !installed.includes(p))];
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -231,20 +233,17 @@ export function ModelPicker({
                 <button type="button" role="option" aria-selected={currentPinned} {...agentRow(FAVORITES)}>
                   <IconStar filled width={14} height={14} className="-mx-[3px] shrink-0 text-glow" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{t.models.favorites}</span>
-                  <span className="text-xs text-ink-mute tabular-nums">{favorites.length}</span>
+                  <span className="text-xs text-ink-mute">{favorites.length}</span>
                 </button>
               </li>
             )}
-            {providers.map((p) => {
-              const ready = p.availability.state === "ready";
+            {providers.map((p, i) => {
+              const ready = i < installed.length;
               return (
-                <li key={p.id}>
-                  <button type="button" role="option" aria-selected={value.providerId === p.id && !currentPinned} {...agentRow(p.id)}>
+                <li key={p.id} className={cx(i > 0 && i === installed.length && "mt-1 border-t border-cloud-line pt-1")}>
+                  <button type="button" role="option" aria-selected={value.providerId === p.id && !currentPinned} title={statusText(p, t)} {...agentRow(p.id)}>
                     <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      <span className={cx("block truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
-                      <span className="block truncate text-2xs text-ink-mute">{statusText(p, t)}</span>
-                    </span>
+                    <span className={cx("min-w-0 flex-1 truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
                     {value.providerId === p.id && <IconCheck width={15} height={15} className="shrink-0 text-sky-ink" />}
                   </button>
                 </li>
@@ -329,7 +328,14 @@ function ModelRow({
           <span className="block truncate text-sm font-medium">{model.label}</span>
           {hint && <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/75" : "text-ink-mute")}>{hint}</span>}
         </span>
-        {checked && <IconCheck width={16} height={16} className="shrink-0" />}
+        {/* In the place of the star, until the star shows. */}
+        {checked && (
+          <IconCheck
+            width={16}
+            height={16}
+            className={cx("shrink-0", !pinned && "-mr-6.5 transition-opacity group-focus-within/model:opacity-0 group-hover/model:opacity-0")}
+          />
+        )}
       </button>
       <button
         type="button"

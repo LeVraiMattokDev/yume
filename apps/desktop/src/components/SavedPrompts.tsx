@@ -46,7 +46,7 @@ export function SavedPrompts({ onDirty }: { onDirty: (dirty: boolean) => void })
   };
 
   return (
-    <Section title={t.prompts.title} id="prompts">
+    <Section title={t.prompts.title}>
       <div ref={list} className="divide-y divide-cloud-line">
         {rows.map((p) =>
           editing !== NEW && editing?.id === p.id ? (

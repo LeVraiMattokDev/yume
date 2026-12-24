@@ -957,7 +957,7 @@ describe("a failed turn", () => {
     const queue = await c.call<QueuedMessage[]>("threads.queue", { threadId: thread.id });
     expect(queue).toMatchObject([{ text: "Wait", attachments: [{ name: "plan.txt" }] }, { text: "Then test" }]);
     expect(await asked()).toEqual(["First"]);
-    await expect(c.call("threads.promote", { threadId: thread.id, queueId: queue[1]!.id })).rejects.toThrow(/settled/);
+    await expect(c.call("threads.promote", { threadId: thread.id, queueId: queue[1]!.id })).rejects.toThrow(/archived/);
     expect(await c.call("threads.queue", { threadId: thread.id })).toEqual(queue);
 
     await c.call("threads.update", { threadId: thread.id, archived: false });

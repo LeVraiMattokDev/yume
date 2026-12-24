@@ -4,10 +4,10 @@ import remarkGfm from "remark-gfm";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { fenceClosed } from "../lib/chat-ui.ts";
-import { highlightCode } from "../lib/highlight.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { fileIn } from "../lib/paths.ts";
 import { soFar } from "../lib/streaming.ts";
+import { useHighlighter } from "../lib/use-highlighter.ts";
 import { showFile, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -54,7 +54,8 @@ function Fence({ children, from, to }: { children?: ReactNode; from: number; to:
 /** Code on a sheet of its own, with its language and a copy button above. */
 function CodeBlock({ language, text }: { language?: string; text: string }) {
   const t = useT();
-  const html = useMemo(() => highlightCode(language, text), [language, text]);
+  const highlighter = useHighlighter(Boolean(language && text));
+  const html = useMemo(() => highlighter?.highlightCode(language, text) ?? null, [highlighter, language, text]);
   const code = "yume-code-paper yume-scroll overflow-x-auto px-4 pb-3.5 font-mono text-xs leading-[1.65] text-ink";
   return (
     <div className="group/code relative overflow-hidden rounded-control bg-cloud-warm ring-1 ring-cloud-shade">

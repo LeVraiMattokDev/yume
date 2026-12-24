@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { SEARCH_MAX, type MessageHit } from "@yume/protocol";
@@ -8,7 +8,9 @@ import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
+import { usePhone } from "../lib/phone.ts";
 import { usePresence } from "../lib/presence.ts";
+import { rowState, type RowState } from "../lib/sidebar.ts";
 import { THEMES } from "../lib/themes.ts";
 import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
 import { isTauri } from "../lib/connection.ts";
@@ -36,8 +38,9 @@ import { startLineup } from "../state/compare.ts";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconMessage, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
+import { RowMark } from "./SidebarRow.tsx";
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -58,14 +61,30 @@ const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-mod
 /** Titles and actions shown above the messages found, which stay in sight. */
 const TITLES = 8;
 
+/** Threads shown while nothing is typed. */
+const RECENT = 6;
+
+/** Then those that need the user come first. */
+const PRESSING: (RowState | null)[] = ["waiting", "unread"];
+
 interface Item extends PaletteItem {
   icon?: ReactNode;
-  /** Shown on the right: project of a thread, shortcut of an action. */
+  /** Shown on the right: the project of a thread. */
   hint?: string;
+  /** In its place: the shortcut of an action. */
+  keys?: string;
   dim?: boolean;
   /** Set on a message: how its row reads. */
   hit?: MessageHit;
+  /** Title above the first item that has it. */
+  group?: string;
   run: () => void;
+}
+
+interface ThreadItem extends Item {
+  state: RowState | null;
+  /** On screen already, or started by another agent: found by its name only. */
+  aside: boolean;
 }
 
 /** Search over threads, their messages, projects and actions, over the whole app. Mounted once (in the sidebar). */
@@ -96,12 +115,16 @@ export function CommandPalette() {
 
 function Panel({ closing }: { closing: boolean }) {
   const t = useT();
+  const phone = usePhone();
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
   const comparisons = useApp((s) => s.comparisons);
   // Agents are compared in a project: the current one, else the first.
   const compareIn = useApp((s) => (isOldDaemon(s) ? null : isNoProject(s) ? s.projects.find((p) => !p.scratch)?.id : s.activeProjectId));
   const showArchived = useApp((s) => s.showArchived);
+  const approvals = useApp((s) => s.approvals);
+  const unread = useApp((s) => s.unread);
+  const here = useApp((s) => s.activeComparisonId ?? s.activeThreadId);
   const bakus = useBakus((d) => d.bakus);
   const artifacts = useArtifacts((d) => d.artifacts);
   const compactable = useApp((s) => {
@@ -110,7 +133,7 @@ function Panel({ closing }: { closing: boolean }) {
   });
   const archivable = useApp((s) => Boolean(s.activeComparisonId ?? s.threads.find((x) => x.id === s.activeThreadId && !x.archivedAt && !x.bakuId)));
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const before = useRef<Element | null>(null);
@@ -122,13 +145,13 @@ function Panel({ closing }: { closing: boolean }) {
     input.current?.focus();
   }, []);
 
-  const { hits, slow } = useMessageSearch(query);
+  const { hits, pending, slow } = useMessageSearch(query);
   const items = useMemo<Item[]>(() => {
     const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name]));
     const actions: Item[] = [
-      { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
+      { id: "a:new", label: t.sidebar.newThread, keys: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
       ...(compareIn ? [{ id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(compareIn), startLineup()) }] : []),
-      ...(archivable ? [{ id: "a:archive", label: t.archive.this, hint: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
+      ...(archivable ? [{ id: "a:archive", label: t.archive.this, keys: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
       { id: "a:add-project", label: t.sidebar.addProject, keywords: "folder", icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("add") },
       { id: "a:projects", label: t.projects.manage, keywords: `${t.common.rename} ${t.sidebar.removeProject}`, icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("list") },
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
@@ -138,14 +161,18 @@ function Panel({ closing }: { closing: boolean }) {
         ? [{ id: "a:compact", label: t.context.now, keywords: "compact context", icon: <IconCompact width={16} height={16} />, run: () => window.dispatchEvent(new CustomEvent(COMPACT_EVENT)) }]
         : []),
       { id: "a:mcp", label: t.sidebar.mcp, keywords: "mcp tools", icon: <IconPlug width={16} height={16} />, run: () => openMcp() },
-      {
-        id: "a:shortcuts",
-        label: t.palette.shortcuts,
-        hint: "?",
-        keywords: "keys keyboard",
-        icon: <span className="grid size-4 place-items-center text-xs font-semibold">?</span>,
-        run: () => window.dispatchEvent(new CustomEvent("yume:shortcuts")),
-      },
+      ...(phone
+        ? []
+        : [
+            {
+              id: "a:shortcuts",
+              label: t.palette.shortcuts,
+              keys: "?",
+              keywords: "keys keyboard",
+              icon: <span className="grid size-4 place-items-center text-xs font-semibold">?</span>,
+              run: () => window.dispatchEvent(new CustomEvent("yume:shortcuts")),
+            },
+          ]),
       ...(isTauri()
         ? [
             {
@@ -173,27 +200,58 @@ function Panel({ closing }: { closing: boolean }) {
     ];
     const bakuItems: Item[] = bakus
       ? [
-          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", hint: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={22} className="-mx-[3px]" />, run: openDen },
+          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", keys: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={22} className="-mx-[3px]" />, run: openDen },
           { id: "a:baku", label: t.baku.create, keywords: "bots browser", icon: <IconPlus width={16} height={16} />, run: () => makeBaku() },
           ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={22} className="-mx-[3px]" />, run: () => openBaku(b) })),
         ]
       : [];
     // Contenders share the title of their comparison: one entry leads to all of them, at the place of the latest.
+    const threadById = new Map(threads.map((thread) => [thread.id, thread]));
     const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
     const listed = new Set<string>();
-    const threadItems = threads.filter((x) => !x.bakuId).flatMap((x): Item[] => {
-      const shared = { keywords: nameOf.get(x.projectId), hint: nameOf.get(x.projectId), dim: Boolean(x.archivedAt), boost: x.archivedAt ? -60 : 0 };
+    const asking = new Set(approvals.map((a) => a.threadId));
+    const fresh = new Set(unread);
+    const threadItems = threads.filter((x) => !x.bakuId).flatMap((x): ThreadItem[] => {
       const comparison = comparisonOf.get(x.id);
-      if (!comparison) {
-        const icon = x.worktree ? <IconBranch width={16} height={16} /> : <span className="grid size-4 place-items-center"><span className="size-1.5 rounded-full bg-current opacity-60" /></span>;
-        return [{ ...shared, id: `t:${x.id}`, label: x.title, icon, run: () => void selectThread(x.id) }];
-      }
-      if (listed.has(comparison.id)) return [];
-      listed.add(comparison.id);
-      return [{ ...shared, id: `c:${comparison.id}`, label: comparison.title, icon: <IconCompare width={16} height={16} />, run: () => void selectComparison(comparison.id) }];
+      const key = comparison?.id ?? x.id;
+      if (listed.has(key)) return [];
+      listed.add(key);
+      const state = rowState(comparison ? comparison.threadIds.flatMap((id) => threadById.get(id) ?? []) : [x], asking, fresh);
+      const Icon = comparison ? IconCompare : x.worktree ? IconBranch : IconMessage;
+      return [
+        {
+          id: `t:${key}`,
+          label: comparison?.title ?? x.title,
+          keywords: nameOf.get(x.projectId),
+          hint: nameOf.get(x.projectId),
+          dim: Boolean(x.archivedAt),
+          boost: x.archivedAt ? -60 : 0,
+          icon: state ? (
+            <span className="flex size-4 items-center justify-center text-sky-ink">
+              <RowMark state={state} />
+            </span>
+          ) : (
+            <Icon width={16} height={16} />
+          ),
+          state,
+          aside: key === here || Boolean(x.parentThreadId && state !== "waiting"),
+          run: () => void (comparison ? selectComparison(comparison.id) : selectThread(x.id)),
+        },
+      ];
     });
+    if (!query.trim()) {
+      const recent = threadItems.filter((x) => !x.dim && !x.aside);
+      const pressing = PRESSING.flatMap((state) => recent.filter((x) => x.state === state));
+      const pressingIds = new Set(pressing.map((x) => x.id));
+      const under = (group: string, list: Item[]) => list.map((x) => ({ ...x, group }));
+      return [
+        ...under(t.sidebar.nav, [...pressing, ...recent.filter((x) => !pressingIds.has(x.id))].slice(0, RECENT)),
+        ...under(t.palette.actions, actions),
+        ...under(t.baku.title, bakuItems),
+      ];
+    }
     const artifactItems = (artifacts ?? []).flatMap((a): Item[] => {
-      const thread = threads.find((x) => x.id === a.threadId);
+      const thread = threadById.get(a.threadId);
       if (!thread) return [];
       const Icon = ARTIFACT_ICON[a.kind];
       return [
@@ -221,25 +279,24 @@ function Panel({ closing }: { closing: boolean }) {
           run: () => startNewThread(p.id),
         })),
     ];
-    if (!query.trim()) {
-      // Nothing typed: the latest threads, then the actions.
-      return [...threadItems.filter((x) => !x.dim).slice(0, 6), ...bakuItems, ...actions];
-    }
     const messages = hits.flatMap<Item>((hit) => {
-      const thread = threads.find((x) => x.id === hit.threadId);
+      const thread = threadById.get(hit.threadId);
       if (!thread || (thread.bakuId && !bakus)) return [];
       const hint = thread.bakuId ? t.baku.title : nameOf.get(thread.projectId);
-      return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
+      return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, group: t.palette.messages, run: () => void openMessage(hit) }];
     });
     const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...artifactItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, bakus, artifacts, compareIn, compactable, archivable, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, approvals, unread, here, bakus, artifacts, compareIn, compactable, archivable, showArchived, phone, query, hits, t]);
 
-  const current = Math.min(active, items.length - 1);
+  const activeIndex = items.findIndex((item) => item.id === active);
+  const current = activeIndex >= 0 ? activeIndex : items.length ? 0 : -1;
+  const currentId = items[current]?.id;
+  if (active !== currentId) setActive(currentId);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+  }, [current, currentId]);
 
   const close = (restore: boolean) => {
     setOpen(false);
@@ -252,12 +309,12 @@ function Panel({ closing }: { closing: boolean }) {
     item.run();
   };
 
-  const optionId = (i: number) => `${listId}-${i}`;
+  const optionId = (id: string) => `${listId}-${id}`;
 
   return (
     <div
       data-closing={closing || undefined}
-      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh]"
+      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh] phone:absolute phone:px-2 phone:pt-[max(0.5rem,var(--safe-top))] phone:pb-[max(0.5rem,var(--safe-bottom))]"
       onMouseDown={(e) => e.target === e.currentTarget && close(true)}
     >
       <div
@@ -267,7 +324,7 @@ function Panel({ closing }: { closing: boolean }) {
         data-closing={closing || undefined}
         // The focus stays in the field, whatever is clicked: Escape and the arrows keep working.
         onMouseDown={(e) => e.target !== input.current && e.preventDefault()}
-        className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
+        className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
       >
         <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
           <IconSearch width={18} height={18} className="shrink-0 text-ink-mute" />
@@ -276,7 +333,7 @@ function Panel({ closing }: { closing: boolean }) {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setActive(0);
+              setActive(undefined);
             }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -286,7 +343,7 @@ function Panel({ closing }: { closing: boolean }) {
                 close(true);
               } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
-                setActive(moveActive(current, items.length, e.key));
+                setActive(items[moveActive(current, items.length, e.key)]?.id);
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 runItem(items[current]);
@@ -295,37 +352,37 @@ function Panel({ closing }: { closing: boolean }) {
               }
             }}
             maxLength={SEARCH_MAX}
-            placeholder={t.palette.placeholder}
+            placeholder={phone ? t.sidebar.search : t.palette.placeholder}
             aria-label={t.palette.label}
             role="combobox"
             aria-expanded="true"
             aria-controls={listId}
             aria-autocomplete="list"
-            aria-activedescendant={items.length ? optionId(current) : undefined}
+            aria-activedescendant={currentId ? optionId(currentId) : undefined}
             spellCheck={false}
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
           />
-          <kbd className="shrink-0 font-sans text-2xs text-ink-mute">Esc</kbd>
+          <kbd className="shrink-0 font-sans text-2xs text-ink-mute phone:hidden">{kbd("Esc")}</kbd>
         </div>
         <ul ref={list} id={listId} role="listbox" aria-label={t.palette.label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
           {/* The messages found come a moment after the titles: "No results" waits for them. */}
-          {items.length === 0 && !slow && (
+          {items.length === 0 && !pending && (
             <li className="yume-enter px-3 py-6 text-center text-sm text-ink-mute [animation-delay:300ms] [animation-fill-mode:backwards]">{t.palette.noResults}</li>
           )}
           {items.map((item, i) => (
             <Fragment key={item.id}>
-              {item.hit && !items[i - 1]?.hit && (
+              {item.group && item.group !== items[i - 1]?.group && (
                 <li role="presentation" className="px-3 pt-2.5 pb-1 text-xs font-medium text-ink-mute">
-                  {t.palette.messages}
+                  {item.group}
                 </li>
               )}
               <li
-                id={optionId(i)}
+                id={optionId(item.id)}
                 data-index={i}
                 role="option"
                 aria-selected={i === current}
-                onMouseMove={() => i !== current && setActive(i)}
+                onMouseMove={() => i !== current && setActive(item.id)}
                 onClick={() => runItem(item)}
                 className={cx(
                   "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
@@ -340,6 +397,7 @@ function Panel({ closing }: { closing: boolean }) {
                     <span className="shrink-0 text-ink-mute">{item.icon}</span>
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
+                    {item.keys && <kbd className="shrink-0 font-sans text-xs text-ink-mute phone:hidden">{item.keys}</kbd>}
                   </>
                 )}
               </li>
@@ -351,7 +409,7 @@ function Panel({ closing }: { closing: boolean }) {
             </li>
           )}
         </ul>
-        <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute" aria-hidden>
+        <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute phone:hidden" aria-hidden>
           <span>
             <kbd className="font-sans">{kbd("Up")}</kbd> <kbd className="font-sans">{kbd("Down")}</kbd> {t.palette.move}
           </span>

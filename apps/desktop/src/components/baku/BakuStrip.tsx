@@ -152,7 +152,7 @@ function Others({ bakus }: { bakus: Baku[] }) {
   const label = [t.baku.strip.more(bakus.length), asking ? t.baku.strip.asking(asking) : news ? t.baku.strip.news(news) : ""].filter(Boolean).join(", ");
   return (
     <Tooltip label={label} side="bottom">
-      <button type="button" onClick={openDen} aria-label={label} className={cx(BUTTON, "text-sm font-medium text-white/85 tabular-nums hover:bg-white/10 hover:text-white")}>
+      <button type="button" onClick={openDen} aria-label={label} className={cx(BUTTON, "text-sm font-medium text-white/85 hover:bg-white/10 hover:text-white")}>
         +{bakus.length}
         <Sign mood={asking ? "asking" : "awake"} unread={news > 0} />
       </button>

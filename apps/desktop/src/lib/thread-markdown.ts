@@ -1,11 +1,6 @@
 import type { Message } from "@yume/protocol";
-
-export interface ExportLabels {
-  /** Heading of the user's messages ("You"). */
-  user: string;
-  /** Heading of the agent's messages ("Claude Code"). */
-  agent: string;
-}
+import type { Messages } from "../i18n/index.ts";
+import { toolTitle } from "./baku.ts";
 
 /** Fence that never closes early: one backtick more than the longest run inside the text. */
 function fence(text: string): string {
@@ -18,7 +13,7 @@ function fence(text: string): string {
  * their Markdown; tool calls become one line each ("- Run · pnpm test"), command output and
  * thinking are left out so the export reads like the conversation.
  */
-export function threadToMarkdown(title: string, messages: Message[], labels: ExportLabels): string {
+export function threadToMarkdown(title: string, messages: Message[], agent: string, t: Messages): string {
   const blocks: string[] = [`# ${title}`];
   for (const m of messages) {
     if (m.role === "system") continue;
@@ -29,12 +24,12 @@ export function threadToMarkdown(title: string, messages: Message[], labels: Exp
           const f = fence(p.text);
           body.push(/^\s*[#>*\-`|]/m.test(p.text) ? `${f}text\n${p.text}\n${f}` : p.text.trim());
         } else body.push(p.text.trim());
-      } else if (p.kind === "attachment") body.push(`- Attached: ${p.name}`);
-      else if (p.kind === "tool") body.push(`- ${p.title}${p.status === "error" ? " (failed)" : ""}`);
-      else if (p.kind === "approval") body.push(`- ${p.title} (${p.status})`);
+      } else if (p.kind === "attachment") body.push(`- ${t.thread.attached(p.name)}`);
+      else if (p.kind === "tool") body.push(`- ${toolTitle(p.title, t)}${p.status === "error" ? ` (${t.notify.failed})` : ""}`);
+      else if (p.kind === "approval") body.push(`- ${toolTitle(p.title, t)} (${p.status === "pending" ? t.notify.approval : t.message[p.status]})`);
     }
     if (!body.length) continue;
-    blocks.push(`## ${m.role === "user" ? labels.user : labels.agent}`, joinBody(body));
+    blocks.push(`## ${m.role === "user" ? t.thread.you : agent}`, joinBody(body));
   }
   return blocks.join("\n\n") + "\n";
 }

@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { checkpointRef, hasCheckpoint } from "../src/checkpoints.ts";
 import { openDb } from "../src/db/index.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { withContext, type ProviderAdapter } from "../src/providers/types.ts";
@@ -103,6 +104,120 @@ describe("rewind", () => {
     expect(read("a.txt")).toBeNull();
     expect(existsSync(join(outside, "victim.txt"))).toBe(true);
     expect(existsSync(join(repo, "d"))).toBe(false);
+  });
+
+  it("keeps a link that was there before the turn, and what is behind it", async () => {
+    const outside = join(dir, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "data.txt"), "keep");
+    symlinkSync(outside, join(repo, "linked"), "junction");
+    await send("write a.txt one");
+    writeFileSync(join(outside, "later.txt"), "keep");
+
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(read("a.txt")).toBeNull();
+    expect(read("linked/data.txt")).toBe("keep");
+    expect(read("linked/later.txt")).toBe("keep");
+  });
+
+  it("writes nothing behind a link that was there before the turn", async () => {
+    const outside = join(dir, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "data.txt"), "then");
+    symlinkSync(outside, join(repo, "linked"), "junction");
+    await send("write a.txt one");
+    writeFileSync(join(outside, "data.txt"), "edited elsewhere since");
+
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(readFileSync(join(outside, "data.txt"), "utf8")).toBe("edited elsewhere since");
+  });
+
+  it("keeps the checkpoint and messages when a saved directory becomes a junction", async () => {
+    const outside = join(dir, "outside");
+    const folder = join(repo, "saved");
+    mkdirSync(outside);
+    mkdirSync(folder);
+    writeFileSync(join(outside, "a.txt"), "external");
+    writeFileSync(join(folder, "a.txt"), "saved");
+    await send("write new.txt agent");
+    const message = userMessage("write new.txt agent");
+    const ref = checkpointRef(threadId, message.turnId!);
+    expect(run(repo, "show", `${ref}:saved/a.txt`)).toBe("saved");
+    unlinkSync(join(folder, "a.txt"));
+    rmSync(folder, { recursive: true });
+    symlinkSync(outside, folder, "junction");
+
+    await expect(threads.rewind(threadId, message.id, true)).rejects.toThrow(/saved\/a\.txt through the link saved/);
+    expect(await hasCheckpoint(repo, ref)).toBe(true);
+    expect(store.listMessages(threadId)[0]?.id).toBe(message.id);
+    expect(read("new.txt")).toBe("agent");
+    expect(read("saved/a.txt")).toBe("external");
+
+    unlinkSync(folder);
+    await expect(threads.rewind(threadId, message.id, true)).resolves.toMatchObject({ restored: true });
+    expect(read("saved/a.txt")).toBe("saved");
+    expect(read("new.txt")).toBeNull();
+    expect(readFileSync(join(outside, "a.txt"), "utf8")).toBe("external");
+  });
+
+  it("saves and restores assume-unchanged edits without touching the index at capture", async () => {
+    const index = join(repo, ".git", "index");
+    run(repo, "update-index", "--assume-unchanged", "README.md");
+    const before = readFileSync(index);
+    writeFileSync(join(repo, "README.md"), "before the turn\n");
+    await send("write README.md agent");
+    const message = userMessage("write README.md agent");
+    const ref = checkpointRef(threadId, message.turnId!);
+
+    expect(run(repo, "show", `${ref}:README.md`)).toBe("before the turn");
+    expect(readFileSync(index)).toEqual(before);
+    expect(run(repo, "ls-files", "-v", "README.md")).toBe("h README.md");
+    await expect(threads.rewind(threadId, message.id, true)).resolves.toMatchObject({ restored: true });
+    expect(read("README.md")).toBe("before the turn\n");
+  });
+
+  it("saves the rest when git cannot read something, and leaves that alone", async () => {
+    // A repository with no commit yet: git refuses to add it.
+    mkdirSync(join(repo, "started"));
+    run(join(repo, "started"), "init", "-q");
+    writeFileSync(join(repo, "started", "x.txt"), "mine");
+    if (process.platform === "win32") writeFileSync(join(repo, "nul"), "");
+    await send("write a.txt one; write README.md changed");
+    expect(threads.checkpoints(threadId)).toHaveLength(1);
+
+    await threads.rewind(threadId, userMessage("write a.txt one; write README.md changed").id, true);
+    expect(read("a.txt")).toBeNull();
+    expect(read("README.md")).toBe("original\n");
+    expect(read("started/x.txt")).toBe("mine");
+    if (process.platform === "win32") expect(readdirSync(repo)).toContain("nul");
+  });
+
+  it("puts back a file renamed by its case alone", async () => {
+    await send("write a.txt one");
+    run(repo, "mv", "README.md", "Readme.md");
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(readdirSync(repo).sort()).toEqual([".git", ".gitignore", "README.md"]);
+    expect(read("README.md")).toBe("original\n");
+  });
+
+  it("touches only what changed, and leaves no empty folder behind", async () => {
+    // Where git would write the lines of the file otherwise.
+    run(repo, "config", "core.autocrlf", "true");
+    const before = statSync(join(repo, "README.md")).mtimeMs;
+    await send("write a.txt one");
+    mkdirSync(join(repo, "new", "deep"), { recursive: true });
+    writeFileSync(join(repo, "new", "deep", "b.txt"), "two");
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(statSync(join(repo, "README.md")).mtimeMs).toBe(before);
+    expect(read("README.md")).toBe("original\n");
+    expect(readdirSync(repo).sort()).toEqual([".git", ".gitignore", "README.md"]);
+  });
+
+  it("saves an edit of the same size, made as late as the last one git saw", async () => {
+    writeFileSync(join(repo, "README.md"), "0riginal\n");
+    await send("delete README.md");
+    await threads.rewind(threadId, userMessage("delete README.md").id, true);
+    expect(read("README.md")).toBe("0riginal\n");
   });
 
   it("puts the files back as they were before the turn, and forgets the later turns", async () => {

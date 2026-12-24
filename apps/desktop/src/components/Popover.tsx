@@ -28,7 +28,8 @@ function focusEl(el: HTMLElement | null | undefined) {
 /**
  * Popover rendered in the body (above everything, z-50), placed against its anchor:
  * up or down depending on available room, as tall as its content (or `height`) but capped to the
- * free space, never outside the window. Closes on outside click and Escape.
+ * free space, never outside the window. Down from a card marked `data-popover-edge`, it starts under
+ * the card. Closes on outside click and Escape.
  *
  * Keyboard: on open the focus moves in (to the chosen entry of the first list, else the panel),
  * arrows move within a list (left and right between lists), Tab stays inside and counts each
@@ -75,6 +76,7 @@ export function Popover({
     const place = () => {
       const a = trigger()?.getBoundingClientRect();
       if (!a) return;
+      const { bottom } = trigger()!.closest("[data-popover-edge]")?.getBoundingClientRect() ?? a;
       const margin = 12;
       const gap = 8;
       const vw = window.innerWidth;
@@ -83,12 +85,12 @@ export function Popover({
       let left = align === "start" ? a.left : a.right - w;
       left = Math.max(margin, Math.min(left, vw - w - margin));
       const above = a.top - gap - margin;
-      const below = vh - a.bottom - gap - margin;
+      const below = vh - bottom - gap - margin;
       const up = prefer === "up" ? above >= 240 || above >= below : !(below >= 240 || below >= above);
       // Grows out of the trigger: origin on the side and at the horizontal center of the anchor.
       const x = Math.max(0, Math.min(w, a.left + a.width / 2 - left));
       const origin = `${Math.round(x)}px ${up ? "100%" : "0"}`;
-      setPos(up ? { left, bottom: vh - a.top + gap, maxHeight: above, origin } : { left, top: a.bottom + gap, maxHeight: below, origin });
+      setPos(up ? { left, bottom: vh - a.top + gap, maxHeight: above, origin } : { left, top: bottom + gap, maxHeight: below, origin });
     };
     // Its own lists scroll inside it: only a scroll of the page around the anchor moves it.
     const onScroll = (e: Event) => {

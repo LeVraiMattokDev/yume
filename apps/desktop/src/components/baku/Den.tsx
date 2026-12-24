@@ -114,7 +114,7 @@ function Card({ baku }: { baku: Baku }) {
           </button>
         </div>
         <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
-          {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky align-[0.08em]" />}
+          {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky-ink align-[0.08em]" />}
           {said || baku.job || t.baku.noJob}
         </p>
         <p className="mt-auto flex items-center gap-1.5 pt-3 text-xs text-ink-mute">

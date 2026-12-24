@@ -84,7 +84,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   }, []);
 
   const badge = changes > 0 && (
-    <span className="ml-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-night-deep tabular-nums">{changes}</span>
+    <span className="ml-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-night-deep">{changes}</span>
   );
   const tabs = (named: TabNames): SegmentOption<Tool>[] =>
     TABS.map(({ id, Icon, keys }) => {
@@ -200,7 +200,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
           {/* Changes poll Git while shown: mounted only in front. */}
           {tool === "git" && (
             <div className="yume-tool-in absolute inset-0">
-              <GitPanel key={thread.id} thread={thread} />
+              <GitPanel key={thread.id} thread={thread} active={tool === "git"} />
             </div>
           )}
           {visited.has("artifacts") && (

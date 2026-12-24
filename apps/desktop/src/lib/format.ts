@@ -98,13 +98,6 @@ export function formatSlice(at: number, unit: UsageReport["unit"], length: "shor
   }
 }
 
-export function formatDuration(ms?: number, locale = getLocale()): string | null {
-  if (ms == null) return null;
-  if (ms < 1000) return `${ms} ms`;
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${formatFixed(ms / 1000, 1, locale)} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
-}
-
 /** Time a reply takes, in whole seconds: "42 s", "3 min 5 s". */
 export function formatElapsed(ms: number): string {
   const s = Math.floor(ms / 1000);

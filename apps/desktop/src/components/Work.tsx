@@ -215,7 +215,7 @@ export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[
           <span key={now || "done"} className={cx("min-w-0 truncate", live && "yume-tool-in")}>
             {now || workSentence(steps, summary, t)}
           </span>
-          {live && calls > 1 && <span className="shrink-0 tabular-nums">{t.message.steps(calls)}</span>}
+          {live && calls > 1 && <span className="shrink-0">{t.message.steps(calls)}</span>}
           {!live && <Lines additions={summary.additions} deletions={summary.deletions} />}
           <Failed count={summary.failed} />
         </>

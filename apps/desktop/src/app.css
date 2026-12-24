@@ -14,6 +14,9 @@
   }
 }
 
+/* A phone on its side. */
+@custom-variant short (@media (max-height: 500px));
+
 /* What the notch and the home indicator cover (zero elsewhere, and the keyboard covers the latter). */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
@@ -25,6 +28,7 @@
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   body {
+    position: relative;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }
@@ -152,7 +156,6 @@ body {
 }
 .yume-prose li::marker {
   color: var(--color-ink-mute);
-  font-variant-numeric: tabular-nums;
 }
 .yume-prose .task-list-item {
   position: relative;
@@ -700,19 +703,6 @@ body {
   60% {
     background-color: color-mix(in srgb, var(--color-sky-ink) 12%, transparent);
     box-shadow: 0 0 0 12px color-mix(in srgb, var(--color-sky-ink) 12%, transparent);
-  }
-}
-
-/* A section brought into view (Settings opened on Agents) glows once */
-.yume-flash > div {
-  animation: yume-flash 1.4s var(--ease-out);
-}
-@keyframes yume-flash {
-  0%,
-  35% {
-    box-shadow:
-      inset 0 0 0 1px var(--color-cloud-line),
-      0 0 0 3px color-mix(in srgb, var(--color-sky) 30%, transparent);
   }
 }
 

@@ -1,18 +1,17 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@yume/ui";
-import type { Thread, ThreadUsage } from "@yume/protocol";
+import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
-import { formatDuration, formatTokens, formatUsd } from "../lib/format.ts";
 import { hasMod } from "../lib/kbd.ts";
 import { usePhone } from "../lib/phone.ts";
 import { compactModel } from "../lib/models.ts";
 import { displayPath } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
-import { call, getState, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
+import { getState, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
 import { ComparisonChip } from "./ComparisonChip.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
 import { Conversation, conversationMenu } from "./Conversation.tsx";
-import { IconAgents, IconArchive, IconBranch, IconMore, IconPanel, IconPencil, IconTerminal } from "./icons.tsx";
+import { IconAgents, IconArchive, IconBranch, IconMore, IconPanel, IconTerminal } from "./icons.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { BackButton } from "./PhoneShell.tsx";
@@ -25,7 +24,6 @@ const TerminalPanel = lazy(() => import("./TerminalPanel.tsx").then((m) => ({ de
 export function ThreadView({ thread }: { thread: Thread }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
-  const usage = useApp((s) => s.lastUsage[thread.id]);
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const panels = useApp((s) => s.panels);
   const phone = usePhone();
@@ -69,7 +67,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
 
   return (
     <section ref={section} className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
-      <header className="@container/header flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4 phone:gap-1 phone:px-2 phone:pt-2 phone:pb-2">
+      <header className="flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4 phone:gap-1 phone:px-2 phone:pt-2 phone:pb-2">
         <BackButton className="text-ink-soft" />
         <div className="min-w-0 flex-1">
           <Title thread={thread} editing={renaming} setEditing={setRenaming} />
@@ -84,15 +82,21 @@ export function ThreadView({ thread }: { thread: Thread }) {
               </span>
             )}
             {archived && (
-              <span className="flex shrink-0 items-center gap-1 rounded-full bg-cloud-line px-2 py-px text-ink-soft">
-                <IconArchive width={12} height={12} />
-                {t.common.archived}
-              </span>
+              <>
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-cloud-line px-2 py-px text-ink-soft">
+                  <IconArchive width={12} height={12} />
+                  {t.common.archived}
+                </span>
+                {/* No composer to name them. */}
+                <span className="shrink-0">
+                  {label.provider} {compactModel(label.provider, label.model)}
+                </span>
+              </>
             )}
             {projectName && <span className="max-w-1/2 shrink-0 truncate text-ink-soft">{projectName}</span>}
             {/* The worktree shows as its branch; the project path reads better than the technical folder, and gives way first. */}
             <span className="shrink-[99] truncate" title={thread.cwd}>
-              {displayPath(thread.worktree ? (project?.path ?? thread.cwd) : thread.cwd, homeDir)}
+              {project?.scratch ? t.welcome.noProject : displayPath(thread.worktree ? (project?.path ?? thread.cwd) : thread.cwd, homeDir)}
             </span>
             <ComparisonChip threadId={thread.id} />
             {parent && (
@@ -108,8 +112,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
             )}
           </p>
         </div>
-        {/* A phone has no room for them, nor for the terminal and the tools. */}
-        <HeaderMeta threadId={thread.id} provider={label.provider} model={label.model} usage={usage} />
+        {/* A phone has no room for the terminal and the tools. */}
         <div className="flex shrink-0 items-center gap-1">
           <ToolbarButton active={panels.terminal} onClick={() => togglePanel("terminal")} label={t.thread.terminal} keys="Ctrl+`" className="phone:hidden">
             <IconTerminal width={18} height={18} />
@@ -134,49 +137,6 @@ export function ThreadView({ thread }: { thread: Thread }) {
 
       {panels.terminal && !phone && <TerminalArea thread={thread} section={section} autoFocus={terminalAsked.current} />}
     </section>
-  );
-}
-
-/** Agent and model (as the composer writes them), the last reply's cost, the thread totals on hover. */
-function HeaderMeta({ threadId, provider, model, usage }: { threadId: string; provider: string; model: string; usage?: { outputTokens?: number; durationMs?: number } }) {
-  const t = useT();
-  const [totals, setTotals] = useState<ThreadUsage | null>(null);
-  useEffect(() => {
-    let live = true;
-    // An older daemon has no totals: the last reply alone shows.
-    call("threads.usage", { threadId }).then(
-      (u) => live && setTotals(u),
-      () => live && setTotals(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [threadId, usage]);
-
-  const last = [formatTokens(usage?.outputTokens) && t.thread.tokens(formatTokens(usage?.outputTokens)!), formatDuration(usage?.durationMs)].filter(Boolean).join(", ");
-  const total = totals && totals.turns > 0 ? totals : null;
-  const meta = last || (total?.outputTokens ? t.thread.tokens(formatTokens(total.outputTokens)!) : "");
-  const tip = total && (
-    <span className="block text-left">
-      <span className="block font-medium">{t.thread.totalTitle(total.turns)}</span>
-      <span className="block">{t.thread.totalTokens(formatTokens(total.inputTokens + total.cacheReadTokens + total.cacheWriteTokens)!, formatTokens(total.outputTokens)!)}</span>
-      {total.costUsd !== null && <span className="block">{t.thread.totalCost(formatUsd(total.costUsd))}</span>}
-    </span>
-  );
-  const body = (
-    <div className="hidden shrink-0 text-right text-xs text-ink-mute @md/header:block" tabIndex={tip ? 0 : undefined}>
-      <div className="text-ink-soft" title={`${provider}, ${model}`}>
-        {provider} {compactModel(provider, model)}
-      </div>
-      {meta && <div className="tabular-nums">{meta}</div>}
-    </div>
-  );
-  return tip ? (
-    <Tooltip label={tip} side="bottom">
-      {body}
-    </Tooltip>
-  ) : (
-    body
   );
 }
 
@@ -230,11 +190,10 @@ function Title({ thread, editing, setEditing }: { thread: Thread; editing: boole
         ref={button}
         type="button"
         onClick={() => setEditing(true)}
-        title={t.thread.renameHint}
-        className="group -mx-1.5 flex min-w-0 items-center gap-1.5 rounded-chip px-1.5 text-left hover:bg-cloud-line/60"
+        title={`${thread.title}\n${t.thread.renameHint}`}
+        className="-mx-1.5 min-w-0 cursor-text truncate rounded-chip px-1.5 text-left hover:bg-cloud-line/60"
       >
-        <span className="truncate">{thread.title}</span>
-        <IconPencil width={15} height={15} className="shrink-0 text-ink-mute opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+        {thread.title}
       </button>
     </h1>
   );
@@ -381,7 +340,7 @@ function TerminalArea({ thread, section, autoFocus }: { thread: Thread; section:
 
 const NO_THREADS: Thread[] = [];
 
-/** Sub-agents started from this thread (over MCP), live: state, agent, one click to open. */
+/** Sub-agents started from this thread (over MCP), live: state, agent when it is another one, one click to open. */
 function Subagents({ thread }: { thread: Thread }) {
   const t = useT();
   const all = useApp((s) => s.threads);
@@ -415,7 +374,7 @@ function Subagents({ thread }: { thread: Thread }) {
               >
                 <SubagentDot thread={child} />
                 <span className="min-w-0 truncate font-medium">{child.title}</span>
-                <span className="shrink-0 text-ink-mute">{agent.provider}</span>
+                {child.providerId !== thread.providerId && <span className="shrink-0 text-ink-mute">{agent.provider}</span>}
               </button>
             </li>
           );

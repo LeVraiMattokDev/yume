@@ -227,7 +227,7 @@ export function App() {
             <ConnectScreen />
           )
         ) : phone ? (
-          <PhoneShell header={Boolean(thread) && !withBakus}>{view}</PhoneShell>
+          <PhoneShell header={Boolean(thread)}>{view}</PhoneShell>
         ) : (
           <div
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}

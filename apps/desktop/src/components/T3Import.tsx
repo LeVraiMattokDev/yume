@@ -34,7 +34,7 @@ export function T3Import() {
   };
 
   return (
-    <Section title={t.settings.import} id="import">
+    <Section title={t.settings.import}>
       <Row label="T3 Code" hint={left ? t.settings.toImport(left) : t.settings.imported(status.imported)}>
         {left > 0 && (
           <SoftButton onClick={() => void run()} disabled={busy}>

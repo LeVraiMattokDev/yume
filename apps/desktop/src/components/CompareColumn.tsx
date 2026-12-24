@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
-import type { Comparison, ContenderChanges, GitDiff, GitFileChange, Message, Thread, ThreadUsage } from "@yume/protocol";
+import type { Comparison, ContenderChanges, GitDiff, GitFileChange, Message, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { contenderState, totalsOf, workTime, type ContenderState } from "../lib/compare.ts";
 import { useFollow } from "../lib/follow.ts";
 import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { useDraft } from "../lib/use-draft.ts";
+import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
 import { call, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
@@ -177,7 +178,7 @@ function StateLabel({ state }: { state: ContenderState }) {
 function Stats({ thread, messages, working, changes }: { thread: Thread; messages: Message[]; working: boolean; changes?: ContenderChanges }) {
   const t = useT();
   const now = useNow(working);
-  const usage = useUsage(thread.id, working);
+  const usage = useThreadUsage(thread.id);
   const totals = totalsOf(changes?.files ?? []);
   return (
     <dl className="mt-3.5 grid grid-cols-[1.75fr_1fr_1fr_1.2fr] gap-x-1.5">
@@ -194,7 +195,9 @@ function Stats({ thread, messages, working, changes }: { thread: Thread; message
       >
         {changes ? t.compare.changed(totals.files) : "\u00a0"}
       </Figure>
-      <Figure label={t.compare.time}>{formatClock(workTime(messages, now))}</Figure>
+      <Figure label={t.compare.time}>
+        <span className="tabular-nums">{formatClock(workTime(messages, now))}</span>
+      </Figure>
       {usage && usage.outputTokens > 0 && <Figure label={t.compare.tokens}>{formatTokens(usage.outputTokens)}</Figure>}
       {usage && usage.costUsd !== null && <Figure label={t.compare.cost}>{formatUsd(usage.costUsd, undefined, "narrowSymbol")}</Figure>}
     </dl>
@@ -205,7 +208,7 @@ function Figure({ label, children }: { label: ReactNode; children: ReactNode }) 
   return (
     <div className="flex min-w-0 flex-col-reverse">
       <dt className="truncate text-2xs text-ink-mute">{label}</dt>
-      <dd className="truncate text-sm font-medium text-ink tabular-nums">{children}</dd>
+      <dd className="truncate text-sm font-medium text-ink">{children}</dd>
     </div>
   );
 }
@@ -219,20 +222,6 @@ function useNow(ticking: boolean): number {
     return () => clearInterval(timer);
   }, [ticking]);
   return now;
-}
-
-/** Tokens and cost of the finished turns: read again each time one ends. */
-function useUsage(threadId: string, working: boolean): ThreadUsage | null {
-  const last = useApp((s) => s.lastUsage[threadId]);
-  const [usage, setUsage] = useState<ThreadUsage | null>(null);
-  useEffect(() => {
-    let live = true;
-    call("threads.usage", { threadId }).then((u) => live && setUsage(u), () => {});
-    return () => {
-      live = false;
-    };
-  }, [threadId, working, last]);
-  return usage;
 }
 
 /** Everything after the task itself, which the comparison shows once for everyone. */
@@ -316,7 +305,7 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
       ) : diff?.path !== path ? null : diff.binary ? (
         <p className="px-5 text-xs text-ink-mute">{t.git.binary}</p>
       ) : (
-        <DiffView diff={diff.diff} path={path} className="yume-tool-in min-h-0 flex-1" />
+        <DiffView key={path} diff={diff.diff} path={path} truncated={diff.truncated} className="yume-tool-in min-h-0 flex-1" />
       )}
     </div>
   );

@@ -15,6 +15,24 @@ export function prunePins(pinned: readonly string[], ids: Iterable<string>): str
   return pinned.filter((id) => known.has(id));
 }
 
+/** Threads whose turn ended since `before`. A sub-agent answers to another agent, and the Bakus tell their news on their own. */
+export function finishedSince(before: readonly Thread[], now: readonly Thread[]): string[] {
+  const running = new Set(before.filter((t) => t.status === "running").map((t) => t.id));
+  return now.filter((t) => running.has(t.id) && t.status !== "running" && !t.archivedAt && !t.parentThreadId && !t.bakuId).map((t) => t.id);
+}
+
+export const isAtWork = (t: Thread) => t.status === "running" || t.status === "compacting";
+
+export type RowState = "waiting" | "running" | "failed" | "unread";
+
+/** The most pressing thing to tell about a thread, or about the contenders of a comparison. */
+export function rowState(threads: readonly Thread[], waiting: ReadonlySet<string>, unread: ReadonlySet<string>): RowState | null {
+  if (threads.some((t) => waiting.has(t.id))) return "waiting";
+  if (threads.some(isAtWork)) return "running";
+  if (threads.length && threads.every((t) => t.status === "error")) return "failed";
+  return threads.some((t) => unread.has(t.id)) ? "unread" : null;
+}
+
 /** A thread and the ones it started, at any depth, among `threads`. */
 export function familyOf(threads: Thread[], root: Thread): Thread[] {
   return [root, ...threads.filter((t) => t.parentThreadId === root.id).flatMap((t) => familyOf(threads, t))];
