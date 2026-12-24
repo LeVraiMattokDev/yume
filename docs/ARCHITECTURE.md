@@ -45,6 +45,7 @@ Each CLI is driven through the richest protocol it offers, detected at runtime f
 | Gemini CLI | ACP, `gemini --acp` | stream-json | `session/load` | `session/new { mcpServers }` | yes, `session/request_permission` | inline if the agent advertises it |
 | Cursor Agent | ACP, `cursor-agent acp` | stream-json | `session/load` | `session/new { mcpServers }` | yes | inline if advertised |
 | Antigravity | ACP, `agy acp` | stream-json | `session/resume` | `session/new { mcpServers }` (stdio and HTTP) | yes | inline |
+| Mistral Vibe CLI | ACP, `vibe-acp` | none | `session/resume` | `session/new { mcpServers }` (stdio and HTTP) | yes | inline |
 
 Mode mapping:
 
@@ -65,12 +66,15 @@ Reasoning effort, only where the agent really has one:
 | Antigravity | per model: `agy models` lists one id per level (`gemini-4-neon-high`), shown as one model with its levels | `thought_level` config option, after the `model` one (`session/set_config_option`) |
 | Cursor Agent | only if its ACP session offers a `thought_level` option | same as Antigravity |
 | Gemini CLI | none: its ACP session has no thinking option | picker hidden |
+| Mistral Vibe CLI | model and thinking options advertised by the ACP session | `session/set_config_option` with `model` and `thinking` |
 
 `Thread.effort` is null for the agent's own setting; `Settings.defaultEffort` seeds new threads. `effectiveEffort` (protocol) sends the chosen level when the model has it, else the closest lower one, else the closest higher one, never a level the model lacks. The levels an ACP session reports are remembered per model (`models.efforts.<agent>`). Database v4 adds `threads.effort` and splits old Antigravity per-level model ids into model plus effort.
 
 ### ACP (`src/providers/acp.ts`)
 
 JSON-RPC 2.0 over stdio, one line per message. Yume advertises no delegated file system or terminal (`fs` and `terminal` set to `false`): the agent reads and writes files itself. `session/update` notifications (`agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `usage_update`) become Yume events, and ACP diffs (`oldText`/`newText`) are converted to unified diffs. For `session/request_permission`, Yume always answers with an `optionId` offered by the agent, picked by kind (`allow_once`, else `allow_always`; `reject_once`, else `reject_always`), or `cancelled` if the turn is interrupted. Interrupt: `session/cancel`, then the process is killed after 5 s.
+
+Mistral Vibe CLI uses `vibe-acp` for detection and turns. Yume checks for `cli_oidc` through `_auth/status` before opening a session, and omits `MISTRAL_API_KEY` and `VIBE_AUTH_MECHANISM` from the child environment. Vibe stores sign-in credentials through `vibe --setup`. The desktop can force a detection pass with `providers.list { refresh: true }`. On turn completion, Yume closes the agent's input and gives Vibe time to flush the session before reaping the process.
 
 ### Codex app-server (`src/providers/codex-app-server.ts`)
 

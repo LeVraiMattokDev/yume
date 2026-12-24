@@ -5,7 +5,7 @@ import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@y
 import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
-import { acpModels } from "./models.ts";
+import { acpModelOption, acpModels } from "./models.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
 import { shortPath, unifiedDiff } from "./tools.ts";
 import { readTokens } from "./tokens.ts";
@@ -414,16 +414,19 @@ export interface AcpTurnOptions {
   /** Help message if the agent requires signing in. */
   loginHint: string;
   clientVersion: string;
+  clientMeta?: Json;
+  /** Optional agent-specific readiness check before opening a session. */
+  checkReady?: (conn: AcpConnection) => Promise<void>;
+  /** Require the agent to acknowledge the requested execution mode before prompting. */
+  requireMode?: boolean;
+  /** Time to let the agent flush its session after closing stdin. */
+  shutdownGraceMs?: number;
 }
 
-/**
- * Plays an ACP turn: launches the agent, opens or resumes the session, sets mode and model, sends the prompt,
- * relays the stream and approval requests, then stops the process.
- */
-export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promise<void> {
-  const child = spawnCommand(opts.launch.command, opts.launch.args, {
-    cwd: ctx.cwd,
-    env: childEnv(opts.launch.env),
+function openAcp(launch: AcpLaunch, cwd?: string, onStderr?: (data: string) => void) {
+  const child = spawnCommand(launch.command, launch.args, {
+    cwd,
+    env: childEnv(launch.env),
     stdio: ["pipe", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
@@ -432,13 +435,14 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   const conn = new AcpConnection((line) => {
     if (child.stdin?.writable) child.stdin.write(line + "\n");
   });
+  child.stdin?.on("error", (err) => conn.close(err));
   const lines = new LineSplitter((line) => conn.handleLine(line));
   child.stdout?.setEncoding("utf8");
   child.stdout?.on("data", (d: string) => lines.push(d));
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (d: string) => {
     stderrTail = (stderrTail + d).slice(-4000);
-    ctx.emit({ type: "raw", data: d });
+    onStderr?.(d);
   });
 
   const exited = new Promise<void>((resolve) => {
@@ -452,6 +456,52 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
       resolve();
     });
   });
+  return {
+    conn,
+    stop: () => stop(child),
+    async close(graceMs = 0) {
+      child.stdin?.end();
+      if (!graceMs) stop(child);
+      const timer = graceMs ? setTimeout(() => stop(child), graceMs).unref() : undefined;
+      try {
+        await exited;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+function initialize(conn: AcpConnection, version: string, meta?: Json) {
+  return conn.request<Json>("initialize", {
+    protocolVersion: PROTOCOL_VERSION,
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(meta ? { _meta: meta } : {}) },
+    clientInfo: { name: "yume", title: "Yume", version },
+  });
+}
+
+/** Checks an ACP server without opening a session or involving a project. */
+export async function probeAcp<T>(launch: AcpLaunch, opts: { clientVersion: string; clientMeta?: Json; timeoutMs: number; cwd?: string }, check: (conn: AcpConnection, init: Json) => Promise<T>): Promise<T> {
+  const agent = openAcp(launch, opts.cwd);
+  const timeout = setTimeout(() => {
+    agent.conn.close(new Error("ACP readiness check timed out"));
+    agent.stop();
+  }, opts.timeoutMs).unref();
+  try {
+    return await check(agent.conn, await initialize(agent.conn, opts.clientVersion, opts.clientMeta));
+  } finally {
+    clearTimeout(timeout);
+    await agent.close(1500);
+  }
+}
+
+/**
+ * Plays an ACP turn: opens or resumes the session, sets mode and model, relays output and approvals.
+ */
+export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promise<void> {
+  if (ctx.signal.aborted) return;
+  const agent = openAcp(opts.launch, ctx.cwd, (data) => ctx.emit({ type: "raw", data }));
+  const { conn } = agent;
 
   const mapper = new AcpUpdateMapper(ctx.cwd, ctx.emit);
   let sessionId: string | null = null;
@@ -493,17 +543,15 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     for (const cancel of pendingPermissions) cancel();
     // The agent should hand back control (stopReason "cancelled"); otherwise we stop the process.
     setTimeout(() => {
-      if (!promptDone) stop(child);
+      if (!promptDone) agent.stop();
     }, CANCEL_TIMEOUT_MS).unref();
   };
   ctx.signal.addEventListener("abort", onAbort, { once: true });
 
   try {
-    const init = await conn.request<Json>("initialize", {
-      protocolVersion: PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "yume", title: "Yume", version: opts.clientVersion },
-    });
+    const init = await initialize(conn, opts.clientVersion, opts.clientMeta);
+    await opts.checkReady?.(conn);
+    if (ctx.signal.aborted) return;
     const caps = (init.agentCapabilities ?? {}) as Json;
     const httpMcp = Boolean((caps.mcpCapabilities as Json | undefined)?.http) || Boolean(opts.acceptsHttpMcp);
     const imageSupport = Boolean((caps.promptCapabilities as Json | undefined)?.image);
@@ -538,7 +586,9 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
       sessionId = String(session.sessionId ?? "");
       if (!sessionId) throw new Error("The agent did not open an ACP session.");
     }
-    ctx.emit({ type: "session", sessionId, ...(ctx.model ? { model: ctx.model } : {}) });
+    let options = configOptionsOf(session);
+    const model = ctx.model ?? currentAcpModel(session ?? {}, options);
+    ctx.emit({ type: "session", sessionId, ...(model ? { model } : {}) });
     const offered = acpModels(session);
     if (offered.length) ctx.emit({ type: "models", models: offered });
 
@@ -546,14 +596,15 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     const modes = (session?.modes ?? {}) as { currentModeId?: string; availableModes?: { id: string }[] };
     // A Baku's agent asks about every edit: Yume looks at where it goes.
     const wantedMode = pickMode(ctx.confined ? "approval-required" : ctx.mode, modes.availableModes ?? []);
+    if (!wantedMode && opts.requireMode) throw new Error("The agent did not offer the requested execution mode.");
     if (wantedMode && wantedMode !== modes.currentModeId) {
       await conn.request("session/set_mode", { sessionId, modeId: wantedMode }).catch((err: Error) => {
+        if (opts.requireMode) throw err;
         ctx.emit({ type: "raw", data: `[yume] mode ${wantedMode} rejected: ${err.message}\n` });
       });
     }
 
     // Model: "models" list (combined ids) or "model" config option.
-    let options = configOptionsOf(session);
     if (ctx.model) {
       const switched = await setModel(conn, sessionId, ctx.model, session ?? {}, ctx);
       if (switched) options = switched.options;
@@ -581,16 +632,20 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   } finally {
     promptDone = true;
     ctx.signal.removeEventListener("abort", onAbort);
+    for (const cancel of pendingPermissions) cancel();
     mapper.closeOpenTools(ctx.signal.aborted ? "Interrupted" : "Finished without result");
-    child.stdin?.end();
-    stop(child);
-    await exited;
+    await agent.close(opts.shutdownGraceMs);
   }
 }
 
 function configOptionsOf(holder: unknown): Json[] | null {
   const options = (holder as { configOptions?: unknown } | null)?.configOptions;
   return Array.isArray(options) ? (options as Json[]) : null;
+}
+
+function currentAcpModel(session: Json, options: Json[] | null): string | undefined {
+  const id = acpModelOption(options)?.currentValue ?? (session.models as Json | undefined)?.currentModelId;
+  return typeof id === "string" && id ? id : undefined;
 }
 
 /** The session's "thought_level" select option (ACP config option category), with its values. */
@@ -608,7 +663,7 @@ export function thoughtOption(options: Json[] | null): { id: string; current: st
 async function setModel(conn: AcpConnection, sessionId: string, model: string, session: Json, ctx: TurnContext): Promise<{ options: Json[] | null } | null> {
   const models = (session.models ?? {}) as { currentModelId?: string; availableModels?: { modelId: string }[] };
   const configOptions = configOptionsOf(session) ?? [];
-  const option = configOptions.find((o) => o.id === "model" || o.category === "model");
+  const option = acpModelOption(configOptions);
   const optionValues = Array.isArray(option?.options) ? (option.options as Json[]).map((o) => String(o.value)) : [];
   try {
     if (models.availableModels?.some((m) => m.modelId === model)) {

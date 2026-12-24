@@ -136,19 +136,35 @@ export function applyResolutions(models: ModelOption[], resolved: Record<string,
   });
 }
 
-/** Models announced by an ACP agent in `session/new` (`models.availableModels`). */
+export function acpModelOption(options: unknown): Record<string, unknown> | undefined {
+  if (!Array.isArray(options)) return;
+  return options.find((o) => o?.id === "model" || o?.category === "model");
+}
+
+/** Models announced by an ACP agent in its session response. */
 export function acpModels(session: unknown): ModelOption[] {
-  const models = (session as { models?: { availableModels?: unknown } } | null)?.models?.availableModels;
-  if (!Array.isArray(models)) return [];
-  const out: ModelOption[] = [];
-  for (const m of models as { modelId?: unknown; name?: unknown; description?: unknown }[]) {
-    if (typeof m?.modelId !== "string" || !m.modelId) continue;
-    const name = typeof m.name === "string" && m.name.trim() ? m.name.trim() : prettyModelId(m.modelId);
-    out.push({
-      id: m.modelId,
-      label: withVersion(m.modelId, name),
+  const s = session as { models?: { availableModels?: unknown }; configOptions?: unknown } | null;
+  const configured = acpModelOption(s?.configOptions)?.options;
+  const legacy = s?.models?.availableModels;
+  const models = new Map<string, ModelOption>();
+  const add = (id: unknown, m: { name?: unknown; description?: unknown; _meta?: { thinking_levels?: unknown } }) => {
+    if (typeof id !== "string" || !id) return;
+    const name = typeof m.name === "string" && m.name.trim() ? m.name.trim() : prettyModelId(id);
+    const levels = m._meta?.thinking_levels;
+    const efforts = Array.isArray(levels) ? levels.filter((v): v is string => typeof v === "string" && !!v) : [];
+    models.set(id, {
+      ...models.get(id),
+      id,
+      label: withVersion(id, name),
       ...(typeof m.description === "string" && m.description.trim() ? { hint: m.description.trim().slice(0, 60) } : {}),
+      ...(efforts.length ? { efforts } : {}),
     });
+  };
+  if (Array.isArray(configured)) {
+    for (const m of configured) if (m) add(m.value, m);
   }
-  return out;
+  if (Array.isArray(legacy)) {
+    for (const m of legacy) if (m) add(m.modelId, m);
+  }
+  return [...models.values()];
 }

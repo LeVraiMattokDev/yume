@@ -1,0 +1,88 @@
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import type { ProviderAvailability } from "@yume/protocol";
+import { probeAcp, runAcpTurn, type AcpConnection, type AcpLaunch } from "./acp.ts";
+import { acpDisabled, CLIENT_VERSION } from "./cli-provider.ts";
+import { resolveCommand } from "./process.ts";
+import type { ProviderAdapter, ProviderDescriptor, TurnContext } from "./types.ts";
+
+const ID = "mistral-vibe";
+const LOGIN_COMMAND = "vibe --setup";
+const LOGIN_HINT = "Run `vibe --setup` on the daemon's machine and sign in with your Mistral account using a browser or device code.";
+const UPDATE_HINT = "Update Mistral Vibe (3.2.9 or newer) and check that `vibe-acp` starts on the daemon's machine.";
+const ACP_DISABLED = "Remove Mistral Vibe from YUME_NO_ACP to enable it.";
+const CLIENT = { clientVersion: CLIENT_VERSION, clientMeta: { "auth-status-cli-oidc": true } };
+
+/** The subscription uses ACP. Keep shell API credentials and overrides out of this child process. */
+function launchVibe(command: string): AcpLaunch {
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of Object.keys(process.env)) {
+    if (["MISTRAL_API_KEY", "VIBE_AUTH_MECHANISM"].includes(name.toUpperCase())) env[name] = undefined;
+  }
+  return { command, args: [], env };
+}
+
+async function subscriptionReady(conn: AcpConnection): Promise<boolean> {
+  const status = await conn.request("_auth/status", {});
+  if (typeof status?.authenticated !== "boolean" || typeof status.authState !== "string" || status.configError) {
+    throw new Error(UPDATE_HINT);
+  }
+  return status.authenticated && status.authState === "cli_oidc";
+}
+
+export class MistralVibeProvider implements ProviderAdapter {
+  readonly descriptor: ProviderDescriptor & { command: string } = {
+    id: ID,
+    label: "Mistral Vibe CLI",
+    command: process.env.YUME_VIBE_ACP_BIN ?? "vibe-acp",
+    models: [{ id: "", label: "Default model", hint: "Mistral Vibe CLI" }],
+    defaultModel: null,
+    capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+    installHint: "uv tool install --upgrade mistral-vibe",
+  };
+
+  private resolveAcp(fresh = false): string | null {
+    const path = resolveCommand(this.descriptor.command, process.env, fresh);
+    if (path || process.env.YUME_VIBE_ACP_BIN) return path;
+    const vibe = resolveCommand("vibe", process.env, fresh);
+    return vibe ? resolveCommand(join(dirname(vibe), "vibe-acp"), process.env, fresh) : null;
+  }
+
+  async detect(): Promise<ProviderAvailability> {
+    if (acpDisabled(ID)) return { state: "unavailable", reason: ACP_DISABLED };
+    const path = this.resolveAcp(true);
+    if (!path) {
+      return {
+        state: "missing",
+        reason: "The daemon could not find `vibe-acp`. Install or update Mistral Vibe and add its binaries to PATH.",
+        installHint: this.descriptor.installHint,
+      };
+    }
+    try {
+      return await probeAcp(launchVibe(path), { ...CLIENT, cwd: homedir(), timeoutMs: 20_000 }, async (conn, init) => {
+        const version = (init.agentInfo as { version?: unknown } | undefined)?.version;
+        if (!(await subscriptionReady(conn))) return { state: "auth-required", loginCommand: LOGIN_COMMAND };
+        return { state: "ready", ...(typeof version === "string" ? { version } : {}) };
+      });
+    } catch {
+      return { state: "unavailable", reason: UPDATE_HINT };
+    }
+  }
+
+  async runTurn(ctx: TurnContext): Promise<void> {
+    if (acpDisabled(ID)) throw new Error(ACP_DISABLED);
+    const path = this.resolveAcp();
+    if (!path) throw new Error("`vibe-acp` is missing. Install it with `uv tool install --upgrade mistral-vibe` on the daemon's machine.");
+    await runAcpTurn(ctx, {
+      ...CLIENT,
+      launch: launchVibe(path),
+      preferResume: true,
+      requireMode: true,
+      shutdownGraceMs: 5000,
+      loginHint: LOGIN_HINT,
+      checkReady: async (conn) => {
+        if (!(await subscriptionReady(conn))) throw new Error(LOGIN_HINT);
+      },
+    });
+  }
+}

@@ -18,6 +18,7 @@ import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconS
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
+import { CheckProviders, providerSetup } from "./NoAgent.tsx";
 import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
@@ -211,16 +212,17 @@ function Agents() {
     <Section title={t.settings.agents} id="agents">
       {providers.map((p) => {
         const ready = p.availability.state === "ready";
-        const install = p.availability.state === "missing" ? p.availability.installHint : undefined;
+        const setup = providerSetup(p.availability, t);
         const isLast = p.enabled !== false && enabledIds.length === 1;
         return (
-          <Row key={p.id} label={p.label} hint={ready ? versionOf(p) ?? t.models.ready : t.models.notInstalled}>
-            {install && <CopyCommand command={install} label={t.models.copyCommand} />}
+          <Row key={p.id} label={p.label} hint={setup ? setup.hint ?? setup.title : versionOf(p) ?? t.models.ready}>
+            {setup?.command && <CopyCommand command={setup.command} label={t.models.copyCommand} />}
             <span className={cx("size-2 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
             <Toggle checked={p.enabled !== false} disabled={isLast || !settings} onChange={(on) => toggle(p.id, on)} label={t.settings.showAgent(p.label)} />
           </Row>
         );
       })}
+      {providers.some((p) => p.availability.state === "auth-required") && <CheckProviders />}
       {settings && (
         <>
           <Row label={t.settings.defaultAgent} hint={settings.defaultProviderId ? undefined : t.settings.autoAgentHint}>

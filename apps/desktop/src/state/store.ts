@@ -1049,8 +1049,8 @@ export async function deleteThread(threadId: string) {
   await rpc().call("threads.delete", { threadId }, 60_000);
 }
 
-export async function refreshProviders() {
-  set({ providers: await rpc().call("providers.list", {}) });
+export async function refreshProviders(refresh = false) {
+  set({ providers: await rpc().call("providers.list", refresh ? { refresh } : {}) });
 }
 
 /* Search, panels, theme */

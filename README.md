@@ -2,7 +2,7 @@
 
 <img src="assets/brand/yume-logo-painted-moon.png" width="96" alt="Yume logo: a painted white moon on a cobalt sky" />
 
-Yume (夢, "dream") drives coding agents from one interface, locally (Windows, Linux, macOS) or on a remote VPS. It supports five agents: **Claude Code**, **Codex**, **Gemini CLI**, **Cursor Agent** and **Antigravity**.
+Yume (夢, "dream") drives coding agents from one interface, locally (Windows, Linux, macOS) or on a remote VPS. It supports six agents: **Claude Code**, **Codex**, **Gemini CLI**, **Cursor Agent**, **Antigravity** and **Mistral Vibe CLI**.
 
 The desktop app is built with Tauri v2. It talks to a Node daemon that runs the agents, stores everything in SQLite and can also be driven by another assistant over MCP.
 
@@ -16,8 +16,8 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Rewind.** **Edit** on any of your messages takes the thread back to it: that message returns to the composer and what followed leaves the thread. In a worktree thread, **Restore files** also puts the files back as they were before that turn (Yume saves them before every turn, without touching the branch). The agent starts a fresh session with the conversation that remains.
 - **AppShot.** Press **Left Shift + Right Shift** together from any app: Yume takes the whole screen, comes forward and drops the picture into the composer with a short flash. The chord can be changed in Settings > Shortcuts, or turned off; the command palette takes one too. On Linux the picture comes from the desktop's screenshot portal; global keys need an X11 session (Wayland apps cannot read the keyboard).
 - **Dictation.** The microphone button in the composer turns speech into text with Whisper (whisper.cpp), on your computer: nothing is sent anywhere. The model (57 MB fast, or 181 MB accurate) is downloaded once on first use and checked against its published SHA-256. Talk, click again, and the text lands at the caret; Escape drops it.
-- **Native protocols.** ACP for Gemini CLI, Cursor Agent and Antigravity, app-server for Codex, stream-json for Claude Code. Headless JSON is the fallback.
-- **Execution modes.** **Ask** (the agent asks before edits and commands, with an Allow/Deny card in the thread, for all five agents; the requests of the other threads show in the corner of the window, wherever you are), **Auto-edit** (edits accepted, the rest gated) and **Full access**.
+- **Native protocols.** ACP for Gemini CLI, Cursor Agent, Antigravity and Mistral Vibe CLI, app-server for Codex, stream-json for Claude Code. Gemini CLI, Cursor Agent and Antigravity can fall back to headless JSON.
+- **Execution modes.** **Ask** (approval requests appear as Allow/Deny cards in the thread, or in the corner of the window for other threads), **Auto-edit** (edits accepted, the rest gated) and **Full access**.
 - **Steer and queue.** While a turn runs, Enter **steers**: the turn stops and restarts with that message. `Ctrl+Enter` or **Queue** keeps it for the end of the turn. Queued items have **Send now**.
 - **Git worktree per thread.** Start in the project root or in an isolated worktree on its own branch (`yume/<title>-<id>`). The Changes tool shows the branch, changed files and a readable diff, refreshed after each agent edit. Archiving a thread keeps its branch; deleting it takes the worktree, the branch and the attachments off the disk.
 - **Compare.** Give the same task to two, three or four agents (or to one agent with different models or efforts), each in its own worktree. They work side by side: answer, stop or follow up with one of them or with all, then read what each did to a file, next to each other. **Keep this one** merges the winner into your branch. Archive the others when you like: their branches stay.
@@ -26,7 +26,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Designs.** The **Design** button (or `/design`) asks for a web page, an app screen, a dashboard or a poster. The agent first reads a design guide and studies finished examples, then looks at its own work on a desktop and a phone screen and corrects it. The looking needs Chrome, Edge or Chromium on the daemon's machine.
 - **Tools panel.** A resizable column next to the thread: **Files** (the project tree and a colored preview of code, text and images, confined to the project folder by the daemon; the files a reply links to open there), **Browser** (your dev server or any web page, with back, forward, reload and "Open in browser"; sites that refuse to be framed get a clear message instead of a blank page), **Changes** and **Artifacts**, with the terminal one click away.
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback.
-- **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to all five agents on each turn, without touching their global config.
+- **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to agents on each turn, without touching their global config.
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
 - **On your phone.** The daemon serves the app over your tailnet: follow your threads, write to the agents and answer their requests. See [below](#on-your-phone).
 - **Bakus (beta).** Small bots with a web browser of their own, which you name, dress and give a job. See [below](#bakus-beta).
@@ -97,7 +97,7 @@ Other platforms: build from source (below).
 
 ## Getting started
 
-Requirements: Node 22.12+, pnpm 10, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform, and CMake (dictation builds whisper.cpp). On Linux without libclang, set `WHISPER_DONT_GENERATE_BINDINGS=1` to use the bindings shipped with whisper-rs. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`).
+Requirements: Node 22.12+, pnpm 10, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform, and CMake (dictation builds whisper.cpp). On Linux without libclang, set `WHISPER_DONT_GENERATE_BINDINGS=1` to use the bindings shipped with whisper-rs. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent`, `agy` or `vibe-acp`).
 
 ```bash
 pnpm install
@@ -116,6 +116,12 @@ To work on the UI without any agent quota, start the daemon with its demo agent 
 pnpm --filter @yume/daemon start --mock
 pnpm --filter @yume/daemon seed:demo
 ```
+
+### Mistral Vibe CLI with a Mistral subscription
+
+On the machine running the daemon, install Mistral Vibe 3.2.9 or newer with `uv tool install --upgrade mistral-vibe`. Run `vibe --setup` and sign into your Mistral account using the browser or device-code flow. In Yume, open **Settings > Agents** and click **Check again** if the agent is waiting for sign-in.
+
+Yume launches `vibe-acp` and checks for the CLI's subscription login. The **Default model** uses your Vibe configuration. After the first session opens, the model picker offers the models and thinking levels reported by Vibe. [Mistral Vibe setup guide](https://docs.mistral.ai/vibe/code/cli)
 
 ## Remote daemon (VPS)
 
@@ -200,8 +206,9 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `YUME_PUBLIC_URL` (or `--public-url`) | Public daemon address behind a tunnel or reverse proxy, shown in the MCP screen |
 | `YUME_NO_PRICE_FEED=1` | Do not fetch the prices of new models from models.dev (once a day) |
 | `YUME_NO_AGENT_MCP=1` | Do not give Yume's MCP server to agents (disables interactive approvals for Claude Code) |
-| `YUME_NO_ACP` | `1`: headless mode for all agents. Or a list (`cursor,gemini,codex`): only for those (for Codex, disables app-server) |
+| `YUME_NO_ACP` | `1`: disable ACP and Codex app-server. Or a list (`cursor,gemini,codex`): disable it for those agents. Mistral Vibe requires ACP. |
 | `YUME_CLAUDE_BIN`, `YUME_CODEX_BIN`, `YUME_GEMINI_BIN`, `YUME_CURSOR_BIN`, `YUME_AGY_BIN` | Path to an agent CLI |
+| `YUME_VIBE_ACP_BIN` | Path to the Mistral Vibe ACP executable (`vibe-acp`) |
 | `YUME_BROWSER_BIN` | Browser for the Bakus and for looking at designs (default: the first of Chrome, Edge, Chromium and Brave found on the machine) |
 | `YUME_CODEX_SANDBOX` | Force the Codex sandbox (`read-only`, `workspace-write`, `danger-full-access`) whatever the mode |
 | `YUME_DAEMON_COMMAND` | (Tauri app) command used to start the local daemon |
@@ -210,7 +217,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm -r test` | Daemon tests (parsers for the five agents, full WebSocket turn, approvals, worktrees, terminal, MCP server, project removal that leaves the disk alone and refuses work started meanwhile) and desktop tests (What's new, versions in sync, notes in every language, right-click menu keys and cut, bot URL and token mask, folder picker) |
+| `pnpm -r test` | Daemon tests (agent protocols, full WebSocket turn, approvals, worktrees, terminal, MCP server, project removal that leaves the disk alone and refuses work started meanwhile) and desktop tests (What's new, versions in sync, notes in every language, right-click menu keys and cut, bot URL and token mask, folder picker) |
 | `pnpm -r typecheck` | TypeScript check for all packages |
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |

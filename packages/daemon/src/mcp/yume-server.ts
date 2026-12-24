@@ -181,7 +181,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     { name: "yume", version: deps.version },
     {
       instructions: [
-        "Yume orchestrates coding agents (Claude Code, Codex, Gemini CLI, Cursor, Antigravity) in threads that belong to projects.",
+        "Yume orchestrates coding agents (Claude Code, Codex, Gemini CLI, Cursor, Antigravity, Mistral Vibe CLI) in threads that belong to projects.",
         "To delegate a task: list_projects → list_providers → create_thread (with message) → wait_for_thread until status is idle → read_thread.",
         "A busy thread still accepts send_message: delivery=queue enqueues it, steer interrupts the turn and restarts with the new message.",
         "If wait_for_thread returns pending approvals, answer with respond_approval (or let the user do it in the app).",

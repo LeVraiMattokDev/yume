@@ -124,7 +124,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
 
   const handlers: Handlers = {
     "daemon.info": () => info,
-    "providers.list": () => providers.list(),
+    "providers.list": ({ refresh }) => {
+      if (refresh) providers.invalidate();
+      return providers.list();
+    },
     "projects.list": () => store.listProjects(),
     "projects.create": (p) => {
       const project = store.createProject({ name: p.name, path: checkDir(p.path) });

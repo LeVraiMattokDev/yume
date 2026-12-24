@@ -118,7 +118,7 @@ const bakuInput = z.discriminatedUnion("type", [
 
 export const rpcParamSchemas = {
   "daemon.info": z.object({}),
-  "providers.list": z.object({}),
+  "providers.list": z.object({ refresh: z.boolean().optional() }),
   "projects.list": z.object({}),
   "projects.create": z.object({ name: z.string().min(1).max(120), path: z.string().min(1) }),
   "projects.update": z.object({ projectId: id, name: z.string().trim().min(1).max(120) }),

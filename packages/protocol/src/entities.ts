@@ -273,6 +273,7 @@ export type ProviderId =
   | "gemini"
   | "cursor"
   | "antigravity"
+  | "mistral-vibe"
   | "mock"
   | (string & {});
 
@@ -315,6 +316,8 @@ export function effectiveEffort(chosen: string | null | undefined, efforts: read
 export type ProviderAvailability =
   | { state: "ready"; version?: string }
   | { state: "missing"; reason: string; installHint?: string }
+  | { state: "auth-required"; loginCommand: string }
+  | { state: "unavailable"; reason: string }
   | { state: "planned" };
 
 /** What Yume can do with a given provider. */
