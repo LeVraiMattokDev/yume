@@ -13,6 +13,7 @@ import {
   type DictationModel,
   type ModelInfo,
 } from "../lib/dictation.ts";
+import { kbd } from "../lib/kbd.ts";
 import { useLingering } from "../lib/presence.ts";
 import { Segmented } from "./Segmented.tsx";
 import { IconMic, IconStop } from "./icons.tsx";
@@ -113,7 +114,7 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
         disabled={disabled || busy}
         aria-label={label}
         aria-pressed={listening}
-        title={listening ? `${label} (Esc: ${t.common.cancel})` : `${label}. ${t.dictation.hint}`}
+        title={listening ? `${label} (${kbd("Esc")}${t.common.colon}${t.common.cancel})` : `${label}. ${t.dictation.hint}`}
         className={cx(
           "yume-press relative grid size-8 shrink-0 place-items-center rounded-chip transition-colors disabled:opacity-60",
           listening ? "bg-ember/12 text-ember-ink" : "text-ink-mute hover:bg-cloud-line hover:text-ink",

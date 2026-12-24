@@ -86,7 +86,13 @@ export function UsageScreen() {
             </div>
             {/* Limits are always current: no period. It sits before the views, which stay in place. */}
             {view !== "limits" && (
-              <Segmented<UsagePeriod> label={t.usage.period} value={period} onChange={(p) => void loadUsageReport(p)} options={PERIODS.map((id) => ({ id, label: t.usage.periods[id] }))} />
+              <Segmented<UsagePeriod>
+                label={t.usage.period}
+                value={period}
+                onChange={(p) => void loadUsageReport(p)}
+                options={PERIODS.map((id) => ({ id, label: t.usage.periods[id] }))}
+                className="phone:flex phone:w-full phone:*:flex-auto phone:*:px-1"
+              />
             )}
             <Segmented<View> label={t.usage.view} value={view} onChange={setView} options={VIEWS.map((id) => ({ id, label: t.usage.views[id] }))} />
           </div>

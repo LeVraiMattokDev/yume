@@ -289,7 +289,7 @@ export class TurnRunner {
     const turn = this.running.get(threadId);
     if (!turn) return { status: "started", ...this.send(threadId, text, attachments, extras) };
     if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
-    if (thread.archivedAt) throw new RpcError("conflict", "This thread is settled");
+    if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const entry: QueueEntry = {
       id: newId("que"),
@@ -358,7 +358,7 @@ export class TurnRunner {
   }
 
   private assertTakesTurns({ id, archivedAt }: Thread) {
-    if (archivedAt || this.stopping.has(id)) throw new RpcError("conflict", "This thread is settled");
+    if (archivedAt || this.stopping.has(id)) throw new RpcError("conflict", "This thread is archived");
   }
 
   /** Clears the queue (thread or project deleted). */

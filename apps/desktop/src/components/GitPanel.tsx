@@ -33,13 +33,12 @@ interface Pending {
 }
 
 /** Changes tool: branch, changed files and diff, refreshed live, with commit, discard, merge and pull request. */
-export function GitPanel({ thread }: { thread: Thread }) {
+export function GitPanel({ thread, active }: { thread: Thread; active: boolean }) {
   const t = useT();
   const status = useApp((s) => s.git[thread.id]);
+  const statusError = useApp((s) => s.gitErrors[thread.id]);
   const selected = useApp((s) => s.diffPath[thread.id]);
   const local = useApp((s) => s.daemon?.mode === "local");
-  const [diff, setDiff] = useState<GitDiff | null>(null);
-  const [diffError, setDiffError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -48,47 +47,29 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const column = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.gitSplit", 0.38);
 
-  // Live status: on open, every 4 s while the window is visible, and on git.changed.
+  // Poll only while Changes is on screen. Git events still refresh the tools badge in the store.
   useEffect(() => {
-    void refreshGit(thread.id);
-    const timer = setInterval(() => {
+    if (!active) return;
+    const refresh = () => {
       if (document.visibilityState === "visible") void refreshGit(thread.id);
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [thread.id]);
+    };
+    refresh();
+    const timer = setInterval(refresh, POLL_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [thread.id, active]);
 
   const files = status?.files ?? [];
   const current = files.find((f) => f.path === selected) ?? files[0];
   const at = status?.at;
 
-  useEffect(() => {
-    if (!current) {
-      setDiff(null);
-      setDiffError(null);
-      return;
-    }
-    let cancelled = false;
-    call("git.diff", { threadId: thread.id, path: current.path })
-      .then((d) => {
-        if (cancelled) return;
-        setDiff(d);
-        setDiffError(null);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setDiff(null);
-        setDiffError(errorText(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-    // The diff follows the status: recomputed when the file or its counters change.
-  }, [thread.id, current?.path, current?.additions, current?.deletions, at]);
-
   // Worktree threads: commits not yet in the base branch, for Merge and Create PR.
   const worktree = thread.worktree;
   useEffect(() => {
-    if (!worktree) return;
+    if (!worktree || !active) return;
     let cancelled = false;
     call("git.branch", { threadId: thread.id })
       .then((b) => !cancelled && setBranch({ ahead: b.ahead, base: b.base }))
@@ -96,7 +77,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
     return () => {
       cancelled = true;
     };
-  }, [thread.id, worktree, at]);
+  }, [thread.id, worktree, at, active]);
 
   const act = async (run: () => Promise<string | null>) => {
     setBusy(true);
@@ -241,8 +222,15 @@ export function GitPanel({ thread }: { thread: Thread }) {
         </p>
       )}
 
+      {statusError && <ReadError title={t.git.statusFailed} error={statusError} retry={() => void refreshGit(thread.id)} />}
+
       {!status ? (
-        <p className="px-5 py-4 text-sm text-ink-mute">{t.common.loading}</p>
+        !statusError && <p role="status" className="px-5 py-4 text-sm text-ink-mute">{t.common.loading}</p>
+      ) : status.refusal ? (
+        <div className="yume-scroll min-h-0 overflow-y-auto px-5 py-4 text-sm">
+          <p className="font-medium text-ink">{t.git.refused}</p>
+          <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-ink-soft [overflow-wrap:anywhere]">{status.refusal}</pre>
+        </div>
       ) : !status.isRepo ? (
         <p className="px-5 py-4 text-sm text-ink-mute">{t.git.notRepo}</p>
       ) : files.length === 0 ? (
@@ -290,7 +278,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
                 <span className="min-w-0 flex-1 truncate font-mono text-ink" title={current.path}>
                   {current.path}
                 </span>
-                {diff?.path !== current.path && !diffError && <span className="text-ink-mute">…</span>}
                 {local && current.status !== "deleted" && (
                   <IconButton
                     label={t.git.openInEditor}
@@ -304,18 +291,65 @@ export function GitPanel({ thread }: { thread: Thread }) {
                 </IconButton>
               </div>
             )}
-            {diffError ? (
-              <p role="alert" className="px-4 text-sm text-ember-ink">
-                {t.git.diffFailed}: <span className="[overflow-wrap:anywhere]">{diffError}</span>
-              </p>
-            ) : diff?.binary ? (
-              <p className="px-4 text-sm text-ink-mute">{t.git.binary}</p>
-            ) : diff ? (
-              <DiffView diff={diff.diff} path={diff.path} className="min-h-0 flex-1 pb-3" />
-            ) : null}
+            {current && <SelectedDiff key={current.path} threadId={thread.id} path={current.path} at={at} active={active} />}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Each selected file owns its preview, even when another request finishes after selection moves. */
+function SelectedDiff({ threadId, path, at, active }: { threadId: string; path: string; at: number | undefined; active: boolean }) {
+  const t = useT();
+  const [result, setResult] = useState<GitDiff | { error: string }>();
+  const [retry, setRetry] = useState(0);
+  const reads = useRef<{ pending: boolean; again: boolean } | undefined>(undefined);
+  useEffect(() => {
+    if (!active) return;
+    reads.current = { pending: false, again: false };
+    return () => { reads.current = undefined; };
+  }, [active, threadId, path]);
+  useEffect(() => {
+    const queue = reads.current;
+    if (!queue) return;
+    if (queue.pending) {
+      queue.again = true;
+      return;
+    }
+    // Keep one request in flight per selection. A poll during a slow read asks for one follow-up.
+    const read = async () => {
+      queue.pending = true;
+      do {
+        queue.again = false;
+        const next = await readDiff(threadId, path);
+        if (reads.current !== queue) return;
+        setResult(next);
+      } while (queue.again);
+      queue.pending = false;
+    };
+    void read();
+  }, [active, threadId, path, at, retry]);
+  if (!result) return <p role="status" className="px-4 text-sm text-ink-mute">{t.common.loading}</p>;
+  if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={() => { setResult(undefined); setRetry((n) => n + 1); }} />;
+  if (result.binary) return <p className="px-4 text-sm text-ink-mute">{t.git.binary}</p>;
+  return <DiffView diff={result.diff} path={result.path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
+}
+
+async function readDiff(threadId: string, path: string): Promise<GitDiff | { error: string }> {
+  try {
+    return await call("git.diff", { threadId, path });
+  } catch (error) {
+    return { error: errorText(error) };
+  }
+}
+
+function ReadError({ title, error, retry }: { title: string; error: string; retry: () => void }) {
+  const t = useT();
+  return (
+    <div className="flex items-start gap-2 px-4 py-2 text-xs">
+      <p role="alert" className="min-w-0 flex-1 text-ember-ink [overflow-wrap:anywhere]">{title}{t.common.colon}{error}</p>
+      <ActionButton onClick={retry}>{t.common.retry}</ActionButton>
     </div>
   );
 }

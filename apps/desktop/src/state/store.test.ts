@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonEvent, PendingApproval, Thread } from "@yume/protocol";
+import type { DaemonEvent, GitStatus, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
@@ -144,6 +144,56 @@ describe("Tools panel", () => {
     expect(store.getState().panels.tools).toBe(false);
     store.openTool("git");
     expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true } });
+  });
+});
+
+describe("Changes status", () => {
+  const status = (at: number): GitStatus => ({ isRepo: true, branch: "main", upstream: null, ahead: 0, behind: 0, files: [], at });
+
+  it("records a read error, keeps the last snapshot and clears the error on retry", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers["git.status"] = () => { throw new Error("Git is busy"); };
+    await store.refreshGit("thr_1");
+    expect(store.getState().gitErrors.thr_1).toBe("Git is busy");
+    expect(store.getState().git.thr_1).toBeUndefined();
+
+    daemon.answers["git.status"] = () => status(1);
+    await store.refreshGit("thr_1");
+    expect(store.getState().gitErrors.thr_1).toBeUndefined();
+
+    daemon.answers["git.status"] = () => { throw new Error("Git is busy again"); };
+    await store.refreshGit("thr_1");
+    expect(store.getState().gitErrors.thr_1).toBe("Git is busy again");
+    expect(store.getState().git.thr_1).toEqual(status(1));
+  });
+
+  it("ignores a slow status that arrives after the latest refresh", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let resolve!: (value: GitStatus) => void;
+    daemon.answers["git.status"] = () => new Promise<GitStatus>((done) => { resolve = done; });
+    const old = store.refreshGit("thr_1");
+    daemon.answers["git.status"] = () => status(2);
+    await store.refreshGit("thr_1");
+    resolve(status(1));
+    await old;
+    expect(store.getState().git.thr_1).toEqual(status(2));
+  });
+
+  it("publishes a finished status while the next poll is still pending", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const resolve: ((value: GitStatus) => void)[] = [];
+    daemon.answers["git.status"] = () => new Promise<GitStatus>((done) => resolve.push(done));
+    const first = store.refreshGit("thr_1");
+    const second = store.refreshGit("thr_1");
+    resolve[0]!(status(1));
+    await first;
+    expect(store.getState().git.thr_1).toEqual(status(1));
+    resolve[1]!(status(2));
+    await second;
+    expect(store.getState().git.thr_1).toEqual(status(2));
   });
 });
 
@@ -319,6 +369,46 @@ describe("Loading", () => {
     daemon.answers["threads.list"] = () => [];
     daemon.open!();
     await vi.waitFor(() => expect(store.getState().activeThreadId).toBeNull());
+  });
+});
+
+describe("Threads that finish out of sight", () => {
+  const thread = (id: string, status: Thread["status"] = "idle") => ({ id, projectId: "prj_1", title: id, status, archivedAt: null, updatedAt: 1 }) as Thread;
+  const finish = (id: string) => daemon.emit!({ type: "thread.updated", thread: thread(id) });
+
+  async function started(comparisons: unknown[] = []) {
+    daemon.answers["threads.list"] = () => [thread("open", "running"), thread("a", "running"), thread("b", "running")];
+    daemon.answers["compare.list"] = () => comparisons;
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().activeThreadId ?? store.getState().activeComparisonId).toBeTruthy());
+    return { store, unread: () => store.getState().unread };
+  }
+
+  it("stay marked until they are opened", async () => {
+    const { store, unread } = await started();
+    finish("open");
+    finish("a");
+    finish("b");
+    expect(unread()).toEqual(["a", "b"]);
+    await store.selectThread("a");
+    expect(unread()).toEqual(["b"]);
+    expect(store.readJson("yume.unread", null)).toEqual(["b"]);
+  });
+
+  it("are marked too when the connection was lost meanwhile", async () => {
+    const { unread } = await started();
+    daemon.answers["threads.list"] = () => [thread("open"), thread("a"), thread("b", "running")];
+    daemon.open!();
+    await vi.waitFor(() => expect(unread()).toEqual(["a"]));
+  });
+
+  it("are not marked in the comparison on screen", async () => {
+    const { store, unread } = await started([{ id: "cmp_1", projectId: "prj_1", title: "Compared", threadIds: ["open", "a"] }]);
+    expect(store.getState().activeComparisonId).toBe("cmp_1");
+    finish("a");
+    finish("b");
+    expect(unread()).toEqual(["b"]);
   });
 });
 

@@ -3,7 +3,8 @@ import { cx } from "@yume/ui";
 import { BACKGROUND_COMPACT_AT, type Thread } from "@yume/protocol";
 import { getLocale, useT } from "../i18n/index.ts";
 import { canCompact, contextView, threadContext, type ContextPart } from "../lib/context.ts";
-import { formatTokens } from "../lib/format.ts";
+import { formatTokens, formatUsd } from "../lib/format.ts";
+import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { compactThread, interrupt, updateSettings, useApp } from "../state/store.ts";
 import { IconCompact } from "./icons.tsx";
 import { Toggle } from "./Modal.tsx";
@@ -87,7 +88,7 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
         aria-label={title}
         title={title}
         className={cx(
-          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-1.5 text-xs tabular-nums transition-colors group-data-[tight~=ring]/bar:hidden hover:bg-cloud-line hover:text-ink",
+          "yume-press flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-chip px-1.5 text-xs transition-colors group-data-[tight~=ring]/bar:hidden hover:bg-cloud-line hover:text-ink",
           open ? "bg-cloud-line text-ink" : "text-ink-mute",
         )}
       >
@@ -111,8 +112,8 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
         <div className="p-4 pb-3">
           <p className="text-xs font-semibold text-ink-mute">{t.context.label}</p>
           <p className="mt-1 flex items-baseline justify-between gap-3">
-            <span className="font-display text-2xl text-ink tabular-nums">{short}</span>
-            {limit && <span className="text-xs text-ink-mute tabular-nums">{t.context.used(formatTokens(view.used)!, formatTokens(limit)!)}</span>}
+            <span className="font-display text-2xl text-ink">{short}</span>
+            {limit && <span className="text-xs text-ink-mute">{t.context.used(formatTokens(view.used)!, formatTokens(limit)!)}</span>}
           </p>
           {limit && (
             <div className="mt-2 flex h-2 gap-px overflow-hidden rounded-full bg-cloud-line" aria-hidden>
@@ -131,12 +132,13 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
                 <div key={p.id} className="flex items-center gap-2">
                   <span className={cx("size-2 shrink-0 rounded-full", PART_COLOR[p.id])} aria-hidden />
                   <dt className="flex-1 text-ink-soft">{t.context.parts[p.id]}</dt>
-                  <dd className="text-ink-mute tabular-nums">{formatTokens(p.tokens)}</dd>
+                  <dd className="text-ink-mute">{formatTokens(p.tokens)}</dd>
                 </div>
               ))}
             </dl>
           )}
         </div>
+        <Totals threadId={thread.id} />
         <div className="space-y-3 border-t border-cloud-line p-4 pt-3">
           {compactable ? (
             <>
@@ -175,6 +177,20 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
         </div>
       </Popover>
     </>
+  );
+}
+
+/** What the whole thread took, as opposed to what its agent holds in mind now. */
+function Totals({ threadId }: { threadId: string }) {
+  const t = useT();
+  const usage = useThreadUsage(threadId);
+  if (!usage?.turns) return null;
+  return (
+    <div className="border-t border-cloud-line px-4 py-3 text-xs text-ink-mute">
+      <p className="text-ink-soft">{t.thread.totalTitle(usage.turns)}</p>
+      <p>{t.thread.totalTokens(formatTokens(usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens)!, formatTokens(usage.outputTokens)!)}</p>
+      {usage.costUsd !== null && <p>{t.thread.totalCost(formatUsd(usage.costUsd))}</p>}
+    </div>
   );
 }
 

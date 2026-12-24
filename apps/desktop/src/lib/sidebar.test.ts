@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comparison, Thread } from "@yume/protocol";
-import { familyOf, holdOrder, prunePins, rowsOf, sidebarGroups, switchTargets, toggleId } from "./sidebar.ts";
+import { familyOf, finishedSince, holdOrder, prunePins, rowsOf, rowState, sidebarGroups, switchTargets, toggleId } from "./sidebar.ts";
 
 const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "p", status: "idle", archivedAt: null, parentThreadId: null, createdAt: 0, ...more }) as Thread;
 const comparison = (id: string, ...threadIds: string[]) => ({ id, threadIds }) as Comparison;
@@ -79,6 +79,40 @@ describe("holdOrder", () => {
     expect(keys(holdOrder(list("c", "a"), ["a", "b", "c"]))).toEqual(["a", "c"]);
     expect(keys(holdOrder(list("a", "back", "b"), ["b", "a"]))).toEqual(["b", "a", "back"]);
     expect(keys(holdOrder(list("back", "more", "a"), ["a"]))).toEqual(["back", "more", "a"]);
+  });
+});
+
+describe("finishedSince", () => {
+  const running = (id: string, more: Partial<Thread> = {}) => thread(id, { status: "running", ...more });
+
+  it("tells the threads whose turn ended, well or not", () => {
+    const before = [running("done"), running("failed"), running("still"), thread("quiet")];
+    const now = [thread("done"), thread("failed", { status: "error" }), running("still"), thread("quiet"), thread("new")];
+    expect(finishedSince(before, now)).toEqual(["done", "failed"]);
+  });
+
+  it("leaves out what the user does not wait for", () => {
+    const apart: Partial<Thread>[] = [{ parentThreadId: "root" }, { bakuId: "baku" }, { archivedAt: 1 }];
+    expect(finishedSince(apart.map((more, i) => running(`${i}`, more)), apart.map((more, i) => thread(`${i}`, more)))).toEqual([]);
+  });
+});
+
+describe("rowState", () => {
+  const none = new Set<string>();
+  const failed = thread("failed", { status: "error" });
+
+  it("tells the most pressing thing first", () => {
+    const list = [thread("a", { status: "running" }), thread("b"), failed];
+    expect(rowState(list, new Set(["b"]), new Set(["b"]))).toBe("waiting");
+    expect(rowState(list, none, new Set(["b"]))).toBe("running");
+    expect(rowState([thread("b"), failed], none, new Set(["b"]))).toBe("unread");
+    expect(rowState([thread("b")], none, none)).toBeNull();
+  });
+
+  it("counts a comparison as failed when no contender made it", () => {
+    expect(rowState([failed], none, new Set(["failed"]))).toBe("failed");
+    expect(rowState([failed, thread("b")], none, none)).toBeNull();
+    expect(rowState([], none, none)).toBeNull();
   });
 });
 

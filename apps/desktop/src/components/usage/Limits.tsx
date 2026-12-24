@@ -72,8 +72,10 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
         </p>
       )}
       {/* Every token, cache included, as in the report: the same turns show the same total. */}
-      <p className="mt-5 border-t border-cloud-line pt-3 text-xs text-ink-mute tabular-nums">
-        {t.usage.local}: {week.turns ? t.usage.localWeek(t.usage.turns(formatCount(week.turns), week.turns), formatTokens(totalTokens(week))!, totalTokens(week)) : t.usage.none}
+      <p className="mt-5 border-t border-cloud-line pt-3 text-xs text-ink-mute">
+        {t.usage.local}
+        {t.common.colon}
+        {week.turns ? t.usage.localWeek(t.usage.turns(formatCount(week.turns), week.turns), formatTokens(totalTokens(week))!, totalTokens(week)) : t.usage.none}
       </p>
     </article>
   );
@@ -101,7 +103,7 @@ function Window({ window: w }: { window: QuotaWindow }) {
     <div>
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm text-ink-soft">{name}</span>
-        <span className="text-sm font-semibold text-ink tabular-nums">{t.usage.left(left)}</span>
+        <span className="text-sm font-semibold text-ink">{t.usage.left(left)}</span>
       </div>
       <div
         className="relative mt-2 h-3"
@@ -121,7 +123,7 @@ function Window({ window: w }: { window: QuotaWindow }) {
         )}
       </div>
       {pace && w.resetsAt && (
-        <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-xs tabular-nums">
+        <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-xs">
           <span className={pace.margin < 0 ? "text-ember-ink" : "text-ink-soft"}>{paceText}</span>
           <span className="text-ink-mute">{resetText(w.resetsAt, t)}</span>
         </div>

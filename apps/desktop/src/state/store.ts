@@ -4,7 +4,7 @@ import { PERIODS } from "../lib/usage.ts";
 import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import type { Contender } from "../lib/compare.ts";
-import { prunePins, toggleId } from "../lib/sidebar.ts";
+import { finishedSince, prunePins, toggleId } from "../lib/sidebar.ts";
 import {
   applyMessageEvent,
   findModel,
@@ -79,6 +79,7 @@ export const NEW_DRAFT = "__new__";
 export const NO_PROJECT = "__no_project__";
 
 export type Screen = "settings" | "usage" | "whatsNew" | "artifacts";
+export type SettingsPane = "general" | "agents" | "prompts" | "shortcuts" | "connection" | "about";
 
 export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
@@ -123,6 +124,7 @@ export interface AppState {
   /** Tab of the tools panel (remembered). */
   tool: Tool;
   git: Record<string, GitStatus | undefined>;
+  gitErrors: Record<string, string | undefined>;
   /** File shown in the diff viewer, per thread. */
   diffPath: Record<string, string | undefined>;
   mcpOpen: boolean;
@@ -131,6 +133,8 @@ export interface AppState {
   search: string;
   /** Pinned threads, newest pin first (remembered on this computer). */
   pinnedThreads: string[];
+  /** Threads that finished out of sight, until they are opened (remembered on this computer). */
+  unread: string[];
   /** The archive is open at the bottom of the sidebar. */
   showArchived: boolean;
   /** What was just archived, while it can be taken back. */
@@ -151,8 +155,8 @@ export interface AppState {
   usagePeriod: UsagePeriod;
   /** Full-screen panel open over the app. */
   screen: Screen | null;
-  /** Settings section to bring into view when Settings opens ("agents" from the model picker). */
-  screenSection: string | null;
+  /** Pane Settings opens on ("agents" from the model picker), null for the first one. */
+  settingsPane: SettingsPane | null;
   /** Versions shown by "What's new" (newest first). */
   whatsNew: Release[];
   /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). */
@@ -213,12 +217,14 @@ const initial: AppState = {
   panels: readPanels(),
   tool: readTool(),
   git: {},
+  gitErrors: {},
   diffPath: {},
   mcpOpen: false,
   mcpServers: [],
   mcpTools: {},
   search: "",
   pinnedThreads: readIds("yume.pinned"),
+  unread: readIds("yume.unread"),
   showArchived: false,
   justArchived: null,
   projectPicker: null,
@@ -230,7 +236,7 @@ const initial: AppState = {
   usageReportError: null,
   usagePeriod: readPeriod(),
   screen: null,
-  screenSection: null,
+  settingsPane: null,
   whatsNew: [],
   drafts: {},
   sending: {},
@@ -424,6 +430,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           worktreesLeft: [],
           justArchived: null,
           git: {},
+          gitErrors: {},
           diffPath: {},
           mcpServers: [],
           mcpTools: {},
@@ -501,7 +508,10 @@ async function loadAll(first: boolean) {
   subscribed.clear();
   const work = Promise.all([
     c.call("projects.list", {}).then((projects) => set({ projects })),
-    c.call("threads.list", { includeArchived: true }).then((threads) => set({ threads })),
+    c.call("threads.list", { includeArchived: true }).then((threads) => {
+      markFinished(threads);
+      set({ threads });
+    }),
     // An older daemon has no comparisons.
     c.call("compare.list", {}).then((comparisons) => set({ comparisons }), () => {}),
   ]).then(() => openAfterLoad(first));
@@ -569,6 +579,7 @@ function onEvent(e: DaemonEvent) {
       forgetProject(e.projectId);
       return;
     case "thread.updated":
+      markFinished([e.thread]);
       set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt) }));
       return;
     case "thread.deleted":
@@ -667,6 +678,23 @@ export function dismissNotice() {
   set({ notice: null });
 }
 
+function setUnread(threadIds: string[]) {
+  const unread = prunePins(threadIds, state.threads.map((t) => t.id));
+  writeJson("yume.unread", unread);
+  set({ unread });
+}
+
+/** `now`: threads as the daemon just told them. */
+function markFinished(now: Thread[]) {
+  const onScreen = state.comparisons.find((c) => c.id === state.activeComparisonId)?.threadIds ?? [state.activeThreadId];
+  const finished = finishedSince(state.threads, now).filter((id) => !onScreen.includes(id) && !state.unread.includes(id));
+  if (finished.length) setUnread([...state.unread, ...finished]);
+}
+
+function markRead(threadIds: string[]) {
+  if (state.unread.some((id) => threadIds.includes(id))) setUnread(state.unread.filter((id) => !threadIds.includes(id)));
+}
+
 /** Shows the Bakus. */
 export function openDen() {
   set({ den: true, activeThreadId: null, activeComparisonId: null, phoneList: false });
@@ -679,12 +707,13 @@ export async function selectThread(threadId: string) {
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
   set({ activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
+  markRead([threadId]);
   await loadThread(threadId);
 }
 
 /** Opens a thread in front of whatever covers it: the user comes from a notification. */
 export function showThread(threadId: string) {
-  set({ screen: null, screenSection: null, mcpOpen: false });
+  set({ screen: null, settingsPane: null, mcpOpen: false });
   void selectThread(threadId);
 }
 
@@ -693,6 +722,7 @@ export async function selectComparison(comparisonId: string) {
   const comparison = state.comparisons.find((c) => c.id === comparisonId);
   if (!comparison) return;
   set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, phoneList: false, activeProjectId: comparison.projectId });
+  markRead(comparison.threadIds);
   await Promise.all(comparison.threadIds.map(loadThread));
 }
 
@@ -1102,12 +1132,26 @@ function scheduleGitRefresh(threadId: string) {
   gitTimer = setTimeout(() => void refreshGit(threadId), 250);
 }
 
+const gitReads = new Map<string, { issued: number; applied: number; pending: number }>();
 export async function refreshGit(threadId: string) {
+  const reads = gitReads.get(threadId) ?? { issued: 0, applied: 0, pending: 0 };
+  const request = ++reads.issued;
+  reads.pending++;
+  gitReads.set(threadId, reads);
+  const source = client;
+  // Accept a usable result while a newer read is still pending. Slow repositories can take longer than the poll interval.
+  const apply = () => {
+    if (client !== source || request <= reads.applied) return false;
+    reads.applied = request;
+    return true;
+  };
   try {
     const status = await rpc().call("git.status", { threadId });
-    set((s) => ({ git: { ...s.git, [threadId]: status } }));
-  } catch {
-    // thread deleted or daemon disconnected: keep the last known status
+    if (apply()) set((s) => ({ git: { ...s.git, [threadId]: status }, gitErrors: { ...s.gitErrors, [threadId]: undefined } }));
+  } catch (err) {
+    if (apply()) set((s) => ({ gitErrors: { ...s.gitErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
+  } finally {
+    if (--reads.pending === 0) gitReads.delete(threadId);
   }
 }
 
@@ -1123,7 +1167,7 @@ export function openMcp(open = true) {
     set({ mcpOpen: false });
     return showWaitingReleases();
   }
-  set({ mcpOpen: true, screen: null, screenSection: null });
+  set({ mcpOpen: true, screen: null, settingsPane: null });
   attempt(call("mcp.list", {}).then((mcpServers) => set({ mcpServers })));
 }
 
@@ -1168,8 +1212,8 @@ export async function loadMcpTools(serverId: string) {
 
 /* Settings, usage, screens */
 
-export function openScreen(screen: Screen | null, section: string | null = null) {
-  set({ screen, screenSection: section });
+export function openScreen(screen: Screen | null, settingsPane: SettingsPane | null = null) {
+  set({ screen, settingsPane });
   if (!screen) return showWaitingReleases();
   if (screen === "usage") {
     attempt(loadUsage());
@@ -1261,7 +1305,7 @@ const waitingReleases = new WaitingReleases();
 /** A panel closed: notes that arrived meanwhile take its place, once nothing else is in front. */
 function showWaitingReleases() {
   const whatsNew = waitingReleases.next(panelInFront(state));
-  if (whatsNew) set({ screen: "whatsNew", whatsNew, screenSection: null });
+  if (whatsNew) set({ screen: "whatsNew", whatsNew, settingsPane: null });
 }
 
 /**

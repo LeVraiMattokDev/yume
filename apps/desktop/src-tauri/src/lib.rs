@@ -195,8 +195,9 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // CREATE_NO_WINDOW | DETACHED_PROCESS: no console, survives the app closing.
-            cmd.creation_flags(0x0800_0000 | 0x0000_0008);
+            // CREATE_NO_WINDOW: a console nobody sees, which survives the app closing. Not DETACHED_PROCESS:
+            // without a console to share, each program the daemon starts would open one on the screen.
+            cmd.creation_flags(0x0800_0000);
         }
         #[cfg(unix)]
         {

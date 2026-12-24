@@ -8,7 +8,7 @@ import { Tooltip } from "./Tooltip.tsx";
 export const PanelClosing = createContext(false);
 
 const FOCUSABLE =
-  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+  'button:not(:disabled, [tabindex="-1"]), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /** Open modals, newest last: only the top one answers Escape. */
 const stack: { close: () => void }[] = [];
@@ -29,6 +29,7 @@ export function Modal({
   onClose,
   width = 640,
   tall = false,
+  nav,
   actions,
   dirty = false,
   children,
@@ -38,6 +39,8 @@ export function Modal({
   width?: number;
   /** As tall as the window allows, whatever the content: it never resizes as the content changes. */
   tall?: boolean;
+  /** List of the panes, on the left of the one that shows. The panel then keeps one height. */
+  nav?: ReactNode;
   /** Buttons next to the close button. */
   actions?: ReactNode;
   /** Unsaved input inside: closing asks to discard it first. */
@@ -114,6 +117,8 @@ export function Modal({
     }
   };
 
+  const page = <div className={cx("yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-6 phone:px-4 phone:py-4", tall && "[scrollbar-gutter:stable]")}>{children}</div>;
+
   return (
     <div
       data-closing={closing || undefined}
@@ -128,7 +133,10 @@ export function Modal({
         tabIndex={-1}
         onKeyDown={trap}
         style={{ maxWidth: width }}
-        className={cx("yume-panel flex max-h-full w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none", tall && "h-full")}
+        className={cx(
+          "yume-panel flex w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none",
+          nav ? "h-full max-h-160" : tall ? "h-full" : "max-h-full",
+        )}
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4 phone:px-4 phone:pt-3 phone:pb-3">
           <h1 className="min-w-0 flex-1 truncate font-display text-xl font-medium text-ink">{title}</h1>
@@ -165,16 +173,23 @@ export function Modal({
             </>
           )}
         </header>
-        <div className={cx("yume-scroll min-h-0 flex-1 overflow-y-auto px-7 py-6 phone:px-4 phone:py-4", tall && "[scrollbar-gutter:stable]")}>{children}</div>
+        {nav ? (
+          <div className="flex min-h-0 flex-1">
+            {nav}
+            {page}
+          </div>
+        ) : (
+          page
+        )}
       </section>
     </div>
   );
 }
 
 /** Titled group of rows inside a panel. */
-export function Section({ title, children, className, id }: { title: string; children: ReactNode; className?: string; id?: string }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section data-section={id} className={cx("scroll-mt-2 space-y-2", className)}>
+    <section className="space-y-2">
       <h2 className="text-xs font-semibold tracking-wide text-ink-mute uppercase">{title}</h2>
       <div className="divide-y divide-cloud-line rounded-bubble bg-cloud-warm px-4 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">{children}</div>
     </section>
@@ -182,14 +197,14 @@ export function Section({ title, children, className, id }: { title: string; chi
 }
 
 /** One setting: short label on the left, control on the right. */
-export function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Row({ label, hint, wide, children }: { label: string; hint?: ReactNode; /** A field: all the width of a phone. */ wide?: boolean; children: ReactNode }) {
   return (
     <div className="flex min-h-12 items-center gap-4 py-2.5 phone:flex-wrap phone:gap-y-2">
       <div className="min-w-0 flex-1 phone:basis-36">
         <div className="text-sm font-medium text-ink [overflow-wrap:anywhere]">{label}</div>
         {hint && <div className="text-xs text-ink-mute [overflow-wrap:anywhere]">{hint}</div>}
       </div>
-      <div className="flex shrink-0 items-center gap-2 phone:-my-1 phone:ml-auto phone:max-w-full phone:overflow-x-auto phone:p-1">{children}</div>
+      <div className={cx("flex shrink-0 items-center gap-2 phone:-my-1 phone:ml-auto phone:max-w-full phone:overflow-x-auto phone:p-1", wide && "phone:w-full")}>{children}</div>
     </div>
   );
 }

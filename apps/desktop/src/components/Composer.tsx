@@ -59,7 +59,9 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
-/** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named in the thread header. */
+/** Under this width, the hint says nothing of "@" and "/": it would be cut. */
+const HINT_PX = 500;
+/** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named by the reply it writes. */
 const FIT_AT_REST = ["design", "gauge", "effort", "mode", "divider", "model", "brush", "mic", "ring", "bars"];
 const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "brush", "mic", "ring", "bars"];
 
@@ -182,6 +184,13 @@ export function Composer({
   const [openEffort, setOpenEffort] = useState(0);
   const [openDesign, setOpenDesign] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const observer = new ResizeObserver(() => setNarrow(el.clientWidth < HINT_PX));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
@@ -571,6 +580,7 @@ export function Composer({
   return (
     <div
       ref={box}
+      data-popover-edge
       {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
@@ -670,13 +680,13 @@ export function Composer({
         onPaste={onPaste}
         rows={hero ? 2 : 1}
         autoFocus={autoFocus && !touchOnly()}
-        placeholder={placeholder ?? (phone ? t.phone.ask : bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
+        placeholder={placeholder ?? (phone || narrow ? t.phone.ask : bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
         aria-label={t.composer.message}
         data-composer=""
         aria-autocomplete="list"
         aria-controls={menu && items.length ? listId : undefined}
         aria-activedescendant={menu && items.length ? optionId(activeIndex) : undefined}
-        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
+        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:truncate placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
       />
       {error && (
         <p role="alert" className="yume-unfold px-4 pb-2 text-xs text-ember-ink">
@@ -786,7 +796,7 @@ export function Composer({
                 onClick={() => void submit("auto")}
                 className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
                 aria-label={t.composer.queue}
-                title={`${t.composer.queue}, ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
+                title={`${t.composer.queue}. ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
               >
                 <IconQueue width={16} height={16} className="hidden shrink-0 group-data-[tight~=queue]/bar:block" />
                 <span className="px-0.5 group-data-[tight~=queue]/bar:hidden">{t.composer.queue}</span>
@@ -796,7 +806,7 @@ export function Composer({
                 onClick={() => void submit("steer")}
                 className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
                 aria-label={t.composer.steer}
-                title={`${t.composer.steer}, ${t.composer.steerHint} (${kbd("Enter")})`}
+                title={`${t.composer.steer}. ${t.composer.steerHint} (${kbd("Enter")})`}
               >
                 <IconSteer />
               </button>
@@ -814,7 +824,7 @@ export function Composer({
               (running || canSend) && "hover:-translate-y-px",
             )}
             aria-label={running ? t.composer.stop : sendLabel}
-            title={running ? `${t.composer.stop} (Esc)` : `${sendLabel} (${kbd("Enter")})`}
+            title={running ? `${t.composer.stop} (${kbd("Esc")})` : `${sendLabel} (${kbd("Enter")})`}
           >
             <span className="yume-swap grid place-items-center" aria-hidden>
               <span data-hidden={!running || undefined}><IconStop /></span>

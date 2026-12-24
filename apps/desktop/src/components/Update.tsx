@@ -1,4 +1,5 @@
 import { useT } from "../i18n/index.ts";
+import { formatShare } from "../lib/format.ts";
 import { dismissUpdate, installUpdate, useAppUpdate, useDismissedUpdate } from "../lib/updater.ts";
 import { useApp } from "../state/store.ts";
 import { IconAlert, IconClose, IconDownload } from "./icons.tsx";
@@ -70,7 +71,7 @@ export function UpdateOverlay() {
     phase === "download"
       ? progress === null
         ? t.update.downloading
-        : `${t.update.downloading} ${Math.round(progress * 100)}%`
+        : `${t.update.downloading} ${formatShare(progress)}`
       : phase === "install"
         ? t.update.installing
         : t.update.restarting;
@@ -85,7 +86,7 @@ export function UpdateOverlay() {
     >
       <div className="yume-panel w-[min(360px,calc(100vw-48px))] rounded-panel bg-cloud p-6 text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-ink/5">
         <p className="font-display text-xl">{t.update.title}</p>
-        <p className="mt-1 text-sm text-ink-mute tabular-nums">{update.version}</p>
+        <p className="mt-1 text-sm text-ink-mute">{update.version}</p>
         <div
           className="relative mt-5 h-1.5 overflow-hidden rounded-full bg-cloud-line"
           role="progressbar"

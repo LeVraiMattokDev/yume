@@ -100,7 +100,7 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
       </div>
       <p className="mt-0.5 text-sm text-ink-soft">{triggerText(trigger, t, locale)}</p>
       <p className="mt-1.5 line-clamp-2 text-xs text-ink-mute wrap-anywhere">{prompt}</p>
-      <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-mute tabular-nums">
+      <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-mute">
         <span>{enabled && routine.nextAt ? t.baku.routine.next(moment(routine.nextAt, locale)) : t.baku.routine.paused}</span>
         {last && (
           <span title={last} className="min-w-0 truncate">

@@ -4,8 +4,9 @@ import type { Comparison, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
-import { holdOrder, rowsOf, sidebarGroups, switchTargets, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
+import { holdOrder, rowsOf, rowState, sidebarGroups, switchTargets, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
 import { mcpSummary, openMcp, openScreen, startNewThread, useApp } from "../state/store.ts";
+import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
 import { CommandPalette, openPalette } from "./CommandPalette.tsx";
@@ -70,6 +71,7 @@ export function Sidebar() {
   const activeThreadId = useApp((s) => s.activeThreadId);
   const activeComparisonId = useApp((s) => s.activeComparisonId);
   const approvals = useApp((s) => s.approvals);
+  const unread = useApp((s) => s.unread);
   // Primitives only: a selector returning a fresh object would re-render forever.
   const mcpCount = useApp((s) => mcpSummary(s.mcpServers).enabled);
   const mcpFailing = useApp((s) => mcpSummary(s.mcpServers).failing);
@@ -87,11 +89,12 @@ export function Sidebar() {
   const current = activeComparisonId ?? activeThreadId ?? undefined;
   const pinnedIds = useMemo(() => new Set(groups.pinned.map((g) => g.key)), [groups]);
   const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
-  const draw = (row: SidebarRow) => <Row row={row} current={current} waiting={waiting} pinned={pinnedIds} />;
+  const unreadIds = useMemo(() => new Set(unread), [unread]);
+  const draw = (row: SidebarRow) => <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds} />;
 
   return (
     <aside className="flex h-full min-h-0 flex-col text-white">
-      <header className="flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5">
+      <header className="flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5 short:hidden">
         <Moon size={30} />
         <span className="font-display text-xl font-medium">Yume</span>
         <span className="text-sm text-white/70" lang="ja" aria-hidden="true">
@@ -99,7 +102,7 @@ export function Sidebar() {
         </span>
       </header>
 
-      <div className="space-y-2 px-3">
+      <div className="flex flex-col gap-2 px-3 short:flex-row short:pt-3">
         <button
           type="button"
           onClick={() => startNewThread()}
@@ -151,6 +154,7 @@ export function Sidebar() {
         </Archived>
       </nav>
 
+      <ApprovalCards place="list" />
       <UpdateCard />
       {/* The footer rests on the painted clouds: every control sits on its own cloud paper pill,
           ink on paper, so it reads on white clouds as well as on the deep sky, in every theme. */}
@@ -199,8 +203,12 @@ function FooterButton({ label, onClick, children }: { label: string; onClick: ()
 }
 
 /** One line of the sidebar: a comparison, or a thread under whatever holds it. */
-function Row({ row, current, waiting, pinned }: { row: SidebarRow; current?: string; waiting: Set<string>; pinned: Set<string> }) {
-  if ("comparison" in row) return <CompareRow comparison={row.comparison} active={row.key === current} waiting={!row.unfolded && row.threads.some((x) => waiting.has(x.id))} />;
+function Row({ row, current, waiting, unread, pinned }: { row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string> }) {
+  if ("comparison" in row) {
+    const state = rowState(row.threads, waiting, unread);
+    // Unfolded, the contenders right under it tell which one it is.
+    return <CompareRow comparison={row.comparison} active={row.key === current} state={row.unfolded && state !== "running" ? null : state} />;
+  }
   const { thread, depth, nested } = row;
   return (
     // Under a comparison, the lines of the rows touch across the gaps between them.
@@ -212,7 +220,7 @@ function Row({ row, current, waiting, pinned }: { row: SidebarRow; current?: str
           child={depth > 0}
           subagents={row.children}
           working={row.working}
-          waiting={waiting.has(thread.id)}
+          state={rowState([thread], waiting, unread)}
           pinned={pinned.has(thread.id)}
           place={row.place}
           apart={row.apart}

@@ -50,7 +50,7 @@ export function Archived({ rows, current, children }: { rows: SidebarRow[]; curr
             >
               <IconArchive width={16} height={16} className="shrink-0 opacity-80" />
               <span className="min-w-0 truncate">
-                {t.archive.title} <span className="ml-1 text-2xs text-white/75 tabular-nums">{count}</span>
+                {t.archive.title} <span className="ml-1 text-2xs text-white/75">{count}</span>
               </span>
               <IconChevron width={14} height={14} className={cx("shrink-0 opacity-70 transition-transform", !shown && "-rotate-90")} />
             </button>

@@ -119,10 +119,10 @@ function Flight({ file, onDone }: { file: File; onDone: () => void }) {
 function keyLabel(code: string, t: ReturnType<typeof useT>): string {
   const mod = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(code);
   if (mod) {
-    const base = { Shift: t.appshot.shift, Control: "Ctrl", Alt: isMac ? "Option" : "Alt", Meta: isMac ? "Cmd" : "Win" }[mod[1] as "Shift" | "Control" | "Alt" | "Meta"];
+    const base = { Shift: t.keys.shift, Control: t.keys.ctrl, Alt: isMac ? "Option" : "Alt", Meta: isMac ? "Cmd" : "Win" }[mod[1] as "Shift" | "Control" | "Alt" | "Meta"];
     return mod[2] === "Left" ? t.appshot.left(base) : t.appshot.right(base);
   }
-  if (code === "Space") return t.appshot.space;
+  if (code === "Space") return t.keys.space;
   return code.replace(/^Key|^Digit/, "");
 }
 

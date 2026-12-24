@@ -4,7 +4,7 @@ import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
 import { contentToText, truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
-import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, spawnCommand } from "./process.ts";
+import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, onEnd, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext, type YumeMcpAccess } from "./types.ts";
 
@@ -343,7 +343,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
   let turnDone!: (turn: Json | Error) => void;
   const turnResult = new Promise<Json | Error>((r) => (turnDone = r));
   const exited = new Promise<void>((resolve) => {
-    child.on("close", (code, signal) => {
+    onEnd(child, (code, signal) => {
       lines.flush();
       const tail = stderrTail.trim().split("\n").slice(-3).join(" ").slice(-400);
       const err = new Error(`Codex stopped (${signal ?? `code ${code}`})${tail ? `: ${tail}` : ""}`);

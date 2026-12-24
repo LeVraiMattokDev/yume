@@ -30,7 +30,7 @@ export const findInConversation = () => window.dispatchEvent(new CustomEvent(FIN
 /** Entries of a menu about a conversation: find in it, take it elsewhere. */
 export function conversationMenu(thread: Thread, agent: string, t: Messages): MenuEntry[] {
   const messages = getState().messages[thread.id] ?? EMPTY;
-  const markdown = () => threadToMarkdown(thread.title, messages, { user: t.thread.you, agent });
+  const markdown = () => threadToMarkdown(thread.title, messages, agent, t);
   return [
     { id: "find", label: `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
     { id: "sep", separator: true },
@@ -382,7 +382,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         aria-label={t.thread.find}
         className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
       />
-      <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute tabular-nums" aria-live="polite">
+      <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute" aria-live="polite">
         {query.trim() ? (count ? t.thread.findCount(index + 1, count) : t.thread.noMatches) : ""}
       </span>
       <button
@@ -409,7 +409,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         type="button"
         onClick={onClose}
         aria-label={t.common.close}
-        title={`${t.common.close} (Esc)`}
+        title={`${t.common.close} (${kbd("Esc")})`}
         className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink"
       >
         <IconClose width={15} height={15} />

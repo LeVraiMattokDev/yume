@@ -74,7 +74,7 @@ export function Welcome() {
         {!noProject && (
           <p className="mt-2 text-center text-sm text-white/80">
             {lineup ? t.compare.hint : draft.workspace === "worktree" ? t.composer.worktreeHint : t.composer.localHint}
-            {isRepo === false && <span className="text-white/70">. {t.common.worktree}, {t.compare.name}: {t.composer.needsGit}</span>}
+            {isRepo === false && <span className="text-white/70">. {t.composer.gitless}</span>}
           </p>
         )}
         {lineup && <CompareSetup lineup={lineup} />}

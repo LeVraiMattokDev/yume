@@ -152,7 +152,7 @@ export function BrowserTool({ projectId }: { projectId: string }) {
           placeholder={t.browser.placeholder}
           title={invalid ? t.browser.invalid : undefined}
           className={cx(
-            "mx-1 h-8 min-w-0 flex-1 rounded-chip bg-cloud-line/70 px-3 font-mono text-xs text-ink outline-none placeholder:font-sans placeholder:text-sm placeholder:text-ink-mute focus:bg-cloud-warm focus:ring-2 focus:ring-sky/30",
+            "mx-1 h-8 min-w-0 flex-1 rounded-chip bg-cloud-line/70 px-3 font-mono text-xs text-ellipsis text-ink outline-none placeholder:font-sans placeholder:text-sm placeholder:text-ink-mute focus:bg-cloud-warm focus:ring-2 focus:ring-sky/30",
             invalid && "ring-2 ring-ember/40 focus:ring-ember/40",
           )}
         />
