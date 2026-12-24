@@ -45,7 +45,7 @@ export class GeminiProvider extends CliProvider {
     label: "Gemini CLI",
     command: process.env.YUME_GEMINI_BIN ?? "gemini",
     // The real list comes from the CLI (ACP session) and is cached by the daemon; no fixed names that age.
-    models: [{ id: "", label: "Default model", hint: "Gemini CLI" }] as ModelOption[],
+    models: [{ id: "", label: "Default model" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: true, interactiveApproval: false, images: true },
     installHint: "npm install -g @google/gemini-cli",

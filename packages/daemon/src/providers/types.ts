@@ -147,6 +147,8 @@ export interface ProviderAdapter {
   readonly toolSeconds?: number;
   /** Offered models; defaults to the descriptor's. */
   listModels?(): Promise<ModelOption[]>;
+  /** The models, and the one it runs by default, of an agent that only tells them in a session: it is started for it. */
+  askModels?(): Promise<{ models: ModelOption[]; used?: string }>;
   /** Final touch on the merged model list (listed, announced over ACP, learned names). */
   shapeModels?(models: ModelOption[]): ModelOption[];
   /** Runs a full turn. Resolves when the turn ends, rejects on failure. */

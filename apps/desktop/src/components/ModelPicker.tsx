@@ -13,8 +13,10 @@ import { Popover, listEntry } from "./Popover.tsx";
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
   if (!providers.length) return { provider: t.common.loading, model: "" };
   const p = providers.find((x) => x.id === sel.providerId);
-  const m = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
-  return { provider: p?.label ?? sel.providerId, model: m?.label ?? t.models.default };
+  const m: Partial<ModelOption> | undefined = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
+  // The default model goes by its name, once the agent told it.
+  const name = m?.id === "" && m.resolved ? m.hint : m?.label;
+  return { provider: p?.label ?? sel.providerId, model: name ?? t.models.default };
 }
 
 /** What tells a contender from the others: its model, or its agent when it runs the default one of that agent. */

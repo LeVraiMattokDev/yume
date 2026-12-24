@@ -46,6 +46,8 @@ describe("exact model names", () => {
       { id: "x", label: "X" },
     ]);
     expect(acpModels({})).toEqual([]);
+    const described = (description: string) => acpModels({ models: { availableModels: [{ modelId: "m", name: "M", description }] } })[0]?.hint;
+    expect(["Fast", " For hard tasks ", "mistral-large-4-0", ""].map(described)).toEqual(["Fast", "For hard tasks", undefined, undefined]);
   });
 });
 

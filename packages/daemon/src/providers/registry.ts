@@ -22,6 +22,7 @@ export class ProviderRegistry {
   private readonly checks = new Map<string, Promise<void>>();
   /** Agents listed as being checked. */
   private readonly awaited = new Set<string>();
+  private readonly askedModels = new Set<string>();
   private settings: SettingsService | null = null;
   /** An agent is not what the last list said. */
   onChange: () => void = () => {};
@@ -88,10 +89,22 @@ export class ProviderRegistry {
       if (this.checks.get(id) !== check) return;
       this.checks.delete(id);
       this.known.set(id, { info, at: Date.now() });
+      if (info.availability.state === "ready") this.askModels(adapter).catch(() => {});
       if (this.awaited.delete(id) || (last && JSON.stringify(last.info) !== JSON.stringify(info))) this.onChange();
     });
     this.checks.set(id, check);
     return check;
+  }
+
+  /** Once, as long as no session told them: a model can then be picked before the first message. */
+  private async askModels(adapter: ProviderAdapter) {
+    const { settings } = this;
+    const { id } = adapter.descriptor;
+    if (!adapter.askModels || !settings || settings.offeredModels(id).length || this.askedModels.has(id)) return;
+    this.askedModels.add(id);
+    const { models, used } = await adapter.askModels();
+    settings.recordOfferedModels(id, models);
+    if (used) settings.recordResolution(id, "", used);
   }
 
   /**
@@ -161,9 +174,9 @@ export function exactModels(
   const fallback = byId.get("");
   if (!fallback) return models;
   const used = resolved[""];
-  const usedEfforts = used ? models.find((m) => m.id === used || m.resolved === used)?.efforts : undefined;
-  const entry = used ? { ...fallback, hint: prettyModelId(used), resolved: used } : fallback;
-  return [withEfforts(entry, usedEfforts ?? commonEfforts(models)), ...models];
+  const same = used ? models.find((m) => m.id === used || m.resolved === used) : undefined;
+  const entry = used ? { ...fallback, hint: same?.label ?? prettyModelId(used), resolved: used } : fallback;
+  return [withEfforts(entry, same?.efforts ?? commonEfforts(models)), ...models];
 }
 
 export function createRegistry(opts: { processMode: ProcessMode; enableMock: boolean }): ProviderRegistry {

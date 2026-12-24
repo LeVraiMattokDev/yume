@@ -121,7 +121,7 @@ pnpm --filter @yume/daemon seed:demo
 
 On the machine running the daemon, install Mistral Vibe 3.2.9 or newer with `uv tool install --upgrade mistral-vibe`. Run `vibe --setup` and sign into your Mistral account using the browser or device-code flow. In Yume, open **Settings > Agents** and click **Check again** if the agent is waiting for sign-in.
 
-Yume launches `vibe-acp` and checks for the CLI's subscription login. The **Default model** uses your Vibe configuration. After the first session opens, the model picker offers the models and thinking levels reported by Vibe. The first reply of a thread takes a few seconds more, the time Vibe needs to start; it then stays open for five minutes.
+Yume launches `vibe-acp` and checks for the CLI's subscription login. The model picker offers the models of your Vibe with their thinking levels, and **Default model** is the one of its configuration. The first reply of a thread takes a few seconds more, the time Vibe needs to start; it then stays open for five minutes.
 
 Vibe only follows the `AGENTS.md` of a folder it trusts: Yume asks once, unless the thread has full access. **Usage > Limits** shows what is left of your week and your month. [Mistral Vibe setup guide](https://docs.mistral.ai/vibe/code/cli)
 

@@ -564,7 +564,7 @@ function configOptionsOf(holder: unknown): Json[] | null {
   return Array.isArray(options) ? (options as Json[]) : null;
 }
 
-function currentAcpModel(session: AcpSession): string | undefined {
+export function currentAcpModel(session: AcpSession): string | undefined {
   const id = acpModelOption(configOptionsOf(session))?.currentValue ?? (session.models as Json | undefined)?.currentModelId;
   return typeof id === "string" && id ? id : undefined;
 }

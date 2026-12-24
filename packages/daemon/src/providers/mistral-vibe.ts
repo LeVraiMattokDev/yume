@@ -1,10 +1,11 @@
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { ProviderAvailability, ProviderQuota } from "@yume/protocol";
-import { runAcpTurn } from "./acp.ts";
+import type { ProviderAvailability } from "@yume/protocol";
+import { currentAcpModel, runAcpTurn } from "./acp.ts";
 import { probeAcp, RpcFailure, type AcpConnection, type AcpLaunch, type AcpSession } from "./acp-agent.ts";
 import { KeptAgents } from "./acp-kept.ts";
 import { acpDisabled } from "./cli-provider.ts";
+import { acpModels } from "./models.ts";
 import { resolveCommand } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, TurnContext } from "./types.ts";
 import { accountQuota } from "./vibe-account.ts";
@@ -62,22 +63,25 @@ function findVibe(command: string, fresh = false): string | null {
   return vibe ? resolveCommand(join(dirname(vibe), "vibe-acp"), process.env, fresh) : null;
 }
 
-/** Starts Vibe only to read what is left of the subscription. */
-export async function readVibeQuota(command: string): Promise<ProviderQuota | null> {
+/** Starts Vibe for one question about a session, which never gets a message. */
+async function askVibe<T>(command: string, question: (conn: AcpConnection, session: AcpSession) => Promise<T>): Promise<T> {
   const path = findVibe(command);
   if (!path) throw new Error(`${command} not found`);
   return await probeAcp(launchVibe(path), CLIENT, { cwd: tmpdir(), timeoutMs: START_TIMEOUT_MS }, async (conn) => {
     if (!(await subscriptionReady(conn))) throw new Error(LOGIN_HINT);
-    return await accountQuota(conn, await conn.request<AcpSession>("session/new", { cwd: tmpdir(), mcpServers: [] }));
+    return await question(conn, await conn.request<AcpSession>("session/new", { cwd: tmpdir(), mcpServers: [] }));
   });
 }
+
+/** What is left of the subscription. */
+export const readVibeQuota = (command: string) => askVibe(command, accountQuota);
 
 export class MistralVibeProvider implements ProviderAdapter {
   readonly descriptor: ProviderDescriptor & { command: string } = {
     id: ID,
     label: "Mistral Vibe CLI",
     command: process.env.YUME_VIBE_ACP_BIN ?? "vibe-acp",
-    models: [{ id: "", label: "Default model", hint: "Mistral Vibe CLI" }],
+    models: [{ id: "", label: "Default model" }],
     defaultModel: null,
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
     installHint: "uv tool install --upgrade mistral-vibe",
@@ -107,6 +111,10 @@ export class MistralVibeProvider implements ProviderAdapter {
     } catch (err) {
       return { state: "unavailable", reason: (err as Error).message };
     }
+  }
+
+  askModels() {
+    return askVibe(this.descriptor.command, async (_, session) => ({ models: acpModels(session), used: currentAcpModel(session) }));
   }
 
   async runTurn(ctx: TurnContext): Promise<void> {

@@ -271,6 +271,24 @@ describe("Mistral Vibe CLI subscription provider", () => {
     expect(vibeQuota({ status: "unavailable", plan: null, budget: null })).toBeNull();
   });
 
+  it("tells its models before the first message", async () => {
+    const daemon = await startDaemon();
+    const client = await daemon.connect();
+    try {
+      await vi.waitFor(async () => {
+        const vibe = (await client.call("providers.list", {})).find((p) => p.id === "mistral-vibe")!;
+        expect(vibe.models).toEqual([
+          { id: "", label: "Default model", hint: "Devstral Small", resolved: "devstral-small", efforts: ["low"] },
+          { id: "devstral-small", label: "Devstral Small", efforts: ["low"] },
+          { id: "mistral-test", label: "Mistral Test", efforts: ["low", "high"] },
+        ]);
+      }, 10_000);
+    } finally {
+      client.ws.close();
+      await daemon.stop();
+    }
+  });
+
   it("only keeps the last threads used", async () => {
     for (const threadId of ["a", "b", "c"]) await answer({ threadId });
     expect(await answer({ threadId: "c", sessionId: "vibe-session" })).toContain("resumed=false turn=2");

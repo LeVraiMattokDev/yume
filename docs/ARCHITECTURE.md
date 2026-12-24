@@ -66,7 +66,7 @@ Reasoning effort, only where the agent really has one:
 | Antigravity | per model: `agy models` lists one id per level (`gemini-4-neon-high`), shown as one model with its levels | `thought_level` config option, after the `model` one (`session/set_config_option`) |
 | Cursor Agent | only if its ACP session offers a `thought_level` option | same as Antigravity |
 | Gemini CLI | none: its ACP session has no thinking option | picker hidden |
-| Mistral Vibe CLI | model and thinking options advertised by the ACP session | `session/set_config_option` with `model` and `thinking` |
+| Mistral Vibe CLI | model and thinking options advertised by the ACP session; the first check opens one for them (`askModels`) | `session/set_config_option` with `model` and `thinking` |
 
 `Thread.effort` is null for the agent's own setting; `Settings.defaultEffort` seeds new threads. `effectiveEffort` (protocol) sends the chosen level when the model has it, else the closest lower one, else the closest higher one, never a level the model lacks. The levels an ACP session reports are remembered per model (`models.efforts.<agent>`). Database v4 adds `threads.effort` and splits old Antigravity per-level model ids into model plus effort.
 
