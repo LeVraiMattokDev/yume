@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@yume/protocol";
+import { en } from "../i18n/en.ts";
+import { fr } from "../i18n/fr.ts";
 import { exportFileName, threadToMarkdown } from "./thread-markdown.ts";
 
 const msg = (role: Message["role"], parts: Message["parts"]): Message => ({
@@ -26,7 +28,8 @@ describe("thread export", () => {
           { kind: "text", text: "The **config** is wrong." },
         ]),
       ],
-      { user: "You", agent: "Claude Code" },
+      "Claude Code",
+      en,
     );
     expect(md).toBe(
       [
@@ -34,7 +37,7 @@ describe("thread export", () => {
         "## You",
         "Why does it fail?\n\n- Attached: log.txt",
         "## Claude Code",
-        "- Run · pnpm build (failed)\n- Read · package.json\n\nThe **config** is wrong.",
+        "- Run · pnpm build (Failed)\n- Read · package.json\n\nThe **config** is wrong.",
       ].join("\n\n") + "\n",
     );
     expect(md).not.toContain("hidden");
@@ -42,8 +45,13 @@ describe("thread export", () => {
   });
 
   it("fences user text that would read as Markdown", () => {
-    const md = threadToMarkdown("T", [msg("user", [{ kind: "text", text: "# not a heading\nuse ```x```" }])], { user: "You", agent: "A" });
+    const md = threadToMarkdown("T", [msg("user", [{ kind: "text", text: "# not a heading\nuse ```x```" }])], "A", en);
     expect(md).toContain("````text\n# not a heading\nuse ```x```\n````");
+  });
+
+  it("speaks the reader's language", () => {
+    const md = threadToMarkdown("T", [msg("assistant", [{ kind: "approval", requestId: "1", toolName: "Bash", title: "Run · pnpm build", status: "denied" }])], "Codex", fr);
+    expect(md).toBe("# T\n\n## Codex\n\n- Commande · pnpm build (Refusé)\n");
   });
 
   it("names the file after the title", () => {

@@ -30,7 +30,7 @@ export const findInConversation = () => window.dispatchEvent(new CustomEvent(FIN
 /** Entries of a menu about a conversation: find in it, take it elsewhere. */
 export function conversationMenu(thread: Thread, agent: string, t: Messages): MenuEntry[] {
   const messages = getState().messages[thread.id] ?? EMPTY;
-  const markdown = () => threadToMarkdown(thread.title, messages, { user: t.thread.you, agent });
+  const markdown = () => threadToMarkdown(thread.title, messages, agent, t);
   return [
     { id: "find", label: `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
     { id: "sep", separator: true },

@@ -180,7 +180,7 @@ function TreeRow({
       aria-selected={selected}
       aria-disabled={off || undefined}
       onClick={off ? undefined : dir ? onToggle : onSelect}
-      title={why ? `${entry.path}: ${why}` : entry.path}
+      title={why ? `${entry.path}${t.common.colon}${why}` : entry.path}
       style={{ paddingLeft: indent(depth) }}
       className={cx(
         "flex w-full items-center gap-1.5 rounded-chip py-1 pr-2 text-left text-sm",

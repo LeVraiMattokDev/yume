@@ -73,7 +73,9 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
       )}
       {/* Every token, cache included, as in the report: the same turns show the same total. */}
       <p className="mt-5 border-t border-cloud-line pt-3 text-xs text-ink-mute">
-        {t.usage.local}: {week.turns ? t.usage.localWeek(t.usage.turns(formatCount(week.turns), week.turns), formatTokens(totalTokens(week))!, totalTokens(week)) : t.usage.none}
+        {t.usage.local}
+        {t.common.colon}
+        {week.turns ? t.usage.localWeek(t.usage.turns(formatCount(week.turns), week.turns), formatTokens(totalTokens(week))!, totalTokens(week)) : t.usage.none}
       </p>
     </article>
   );

@@ -193,7 +193,7 @@ function Line({ baku, now }: { baku: Baku; now: ErrandNow | null }) {
   const error = useApp((s) => s.turnErrors[baku.threadId]);
   const words = () => {
     if (now?.stage === "done") return now.answer ? t.baku.perch.drawn : t.baku.perch.stopped;
-    if (now?.stage === "failed") return [t.baku.perch.failed, error].filter(Boolean).join(": ");
+    if (now?.stage === "failed") return [t.baku.perch.failed, error].filter(Boolean).join(t.common.colon);
     if (!now) return mood === "busy" || mood === "asking" ? t.baku.perch.goesLater : t.baku.perch.goes;
     if (mood !== "busy") return status;
     if (now.stage === "queued") return t.baku.perch.queued;

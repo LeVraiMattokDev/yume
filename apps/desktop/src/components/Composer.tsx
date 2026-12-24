@@ -787,7 +787,7 @@ export function Composer({
                 onClick={() => void submit("auto")}
                 className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
                 aria-label={t.composer.queue}
-                title={`${t.composer.queue}, ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
+                title={`${t.composer.queue}. ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
               >
                 <IconQueue width={16} height={16} className="hidden shrink-0 group-data-[tight~=queue]/bar:block" />
                 <span className="px-0.5 group-data-[tight~=queue]/bar:hidden">{t.composer.queue}</span>
@@ -797,7 +797,7 @@ export function Composer({
                 onClick={() => void submit("steer")}
                 className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
                 aria-label={t.composer.steer}
-                title={`${t.composer.steer}, ${t.composer.steerHint} (${kbd("Enter")})`}
+                title={`${t.composer.steer}. ${t.composer.steerHint} (${kbd("Enter")})`}
               >
                 <IconSteer />
               </button>

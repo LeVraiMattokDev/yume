@@ -207,7 +207,12 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
           {tools?.map((tool) => (
             <li key={tool.name} className="text-xs">
               <span className="font-mono font-medium text-ink">{tool.name}</span>
-              {tool.description && <span className="text-ink-mute">: {tool.description.split("\n")[0]}</span>}
+              {tool.description && (
+                <span className="text-ink-mute">
+                  {t.common.colon}
+                  {tool.description.split("\n")[0]}
+                </span>
+              )}
             </li>
           ))}
           {tools?.length === 0 && <li className="text-xs text-ink-mute">{t.mcp.noTools}</li>}

@@ -1,4 +1,5 @@
 import { useT } from "../i18n/index.ts";
+import { formatShare } from "../lib/format.ts";
 import { dismissUpdate, installUpdate, useAppUpdate, useDismissedUpdate } from "../lib/updater.ts";
 import { useApp } from "../state/store.ts";
 import { IconAlert, IconClose, IconDownload } from "./icons.tsx";
@@ -70,7 +71,7 @@ export function UpdateOverlay() {
     phase === "download"
       ? progress === null
         ? t.update.downloading
-        : `${t.update.downloading} ${Math.round(progress * 100)}%`
+        : `${t.update.downloading} ${formatShare(progress)}`
       : phase === "install"
         ? t.update.installing
         : t.update.restarting;

@@ -306,7 +306,9 @@ export function GitPanel({ thread }: { thread: Thread }) {
             )}
             {diffError ? (
               <p role="alert" className="px-4 text-sm text-ember-ink">
-                {t.git.diffFailed}: <span className="[overflow-wrap:anywhere]">{diffError}</span>
+                {t.git.diffFailed}
+                {t.common.colon}
+                <span className="[overflow-wrap:anywhere]">{diffError}</span>
               </p>
             ) : diff?.binary ? (
               <p className="px-4 text-sm text-ink-mute">{t.git.binary}</p>
