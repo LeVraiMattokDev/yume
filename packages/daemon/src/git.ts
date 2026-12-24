@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
-import { childEnv, resolveCommand, spawnCommand } from "./providers/process.ts";
+import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
 export class GitError extends Error {}
 
@@ -16,6 +16,9 @@ interface GitResult {
 const SAFE = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 
+/** Exit code of a git that was stopped, as the `timeout` command gives it. */
+const STOPPED = 124;
+
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
 export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
@@ -24,7 +27,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     if (!file) return reject(new GitError("git not found"));
     const child = spawnCommand(file, [...SAFE, "-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
       cwd,
-      env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...opts.env }),
+      env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...askpass(file), ...opts.env }),
       stdio: ["pipe", "pipe", "pipe"],
     });
     // git may end before it reads everything: its exit code tells.
@@ -32,21 +35,36 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     child.stdin?.end(opts.input ?? "");
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20_000);
+    const end = (code: number, why?: string) => {
+      clearTimeout(timer);
+      const r = { code, stdout: Buffer.concat(out).toString("utf8"), stderr: why ?? withoutEolWarnings(Buffer.concat(err).toString("utf8")) };
+      if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]}: code ${r.code}`));
+      else resolve(r);
+    };
+    const limit = opts.timeoutMs ?? 20_000;
+    const timer = setTimeout(() => {
+      // Its children too (ssh, a signing tool waiting for a passphrase): they would hold its output open.
+      killTree(child.pid, "SIGKILL");
+      end(STOPPED, `git ${args.find((a) => !a.startsWith("-"))} did not answer in ${Math.round(limit / 1000)} s, it was stopped.`);
+    }, limit);
     child.stdout?.on("data", (d: Buffer) => out.push(d));
     child.stderr?.on("data", (d: Buffer) => err.push(d));
     child.on("error", (e) => {
       clearTimeout(timer);
       reject(new GitError(`git did not start: ${e.message}`));
     });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      const r = { code: code ?? 1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") };
-      if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]}: code ${r.code}`));
-      else resolve(r);
-    });
+    child.on("close", (code) => end(code ?? 1));
   });
 }
+
+/**
+ * On Windows ssh asks for the passphrase of a key in a console nobody sees, and waits forever. It uses the
+ * window the user set for that instead, or fails at once: git, called with the question, is no such window.
+ */
+const askpass = (file: string) => (process.platform === "win32" ? { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: process.env.SSH_ASKPASS ?? file } : {});
+
+/** On Windows git warns about the line endings of every file it reads: enough to bury the reason of a failure. */
+const withoutEolWarnings = (stderr: string) => stderr.replace(/^warning: .*(LF|CRLF) will be replaced by (LF|CRLF).*\r?\n/gm, "");
 
 /** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. */
 async function repoPrefix(cwd: string): Promise<string | null> {
@@ -60,19 +78,25 @@ export async function isGitRepo(cwd: string): Promise<boolean> {
   return (await repoPrefix(cwd)) !== null;
 }
 
+/**
+ * Names Windows keeps for devices, with or without an extension. Git lists such a file and can neither read nor
+ * delete it. Agents leave some behind: in Git Bash, `> nul` makes a real file.
+ */
+const isDeviceName = (path: string) => process.platform === "win32" && /(^|\/)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^/]*)?(\/|$)/i.test(path);
+
 /** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
 export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
 
 function slugify(s: string) {
-  return (
+  const slug =
     s
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 32) || "thread"
-  );
+      .slice(0, 32) || "thread";
+  return isDeviceName(slug) ? `${slug}-` : slug;
 }
 
 /** Where a worktree starts. */
@@ -113,7 +137,15 @@ export async function createWorktree(opts: {
   // Readable folder: <data>/worktrees/<project>/<branch>.
   const path = join(opts.root, slugify(opts.projectName), name);
   mkdirSync(dirname(path), { recursive: true });
-  await git(opts.repo, ["worktree", "add", "-b", branch, path, from.commit], { timeoutMs: 120_000 });
+  const add = () => git(opts.repo, ["worktree", "add", "-b", branch, path, from.commit], { timeoutMs: 120_000 });
+  await add().catch(async (err: Error) => {
+    // Git makes the branch first, and leaves it there when it cannot write the files.
+    await git(opts.repo, ["branch", "-D", branch], { allowFail: true });
+    if (!/Filename too long/.test(err.message)) throw err;
+    // Kept in the repository: any other git run in the worktree would take these files for deleted.
+    await git(opts.repo, ["config", "core.longpaths", "true"]);
+    await add();
+  });
   return { path, branch, baseRef: from.ref };
 }
 
@@ -273,7 +305,7 @@ export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
       status.files.push(change);
     } else if (line.startsWith("u ")) {
       status.files.push({ path: line.split(" ").slice(10).join(" "), status: "conflicted", staged: false, additions: 0, deletions: 0 });
-    } else if (line.startsWith("? ")) {
+    } else if (line.startsWith("? ") && !isDeviceName(line.slice(2))) {
       status.files.push({ path: line.slice(2), status: "untracked", staged: false, additions: 0, deletions: 0 });
     }
   }
@@ -361,7 +393,7 @@ export async function changesSince(cwd: string, commit: string, to?: string): Pr
     const path = fields[i++]!;
     files.push({ path, ...(oldPath ? { oldPath } : {}), status: STATUS_CODES[code] ?? "modified", staged: false, additions: 0, deletions: 0, ...lines.get(path) });
   }
-  for (const path of untracked?.stdout.split("\0").filter(Boolean) ?? []) {
+  for (const path of untracked?.stdout.split("\0").filter((name) => name && !isDeviceName(name)) ?? []) {
     files.push({ path, status: "added", staged: false, additions: countLines(join(cwd, path)), deletions: 0 });
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -437,6 +469,8 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
 /** Drops every uncommitted change of a worktree (tracked edits and new files; ignored files stay). */
 export async function gitDiscardAll(worktreePath: string): Promise<void> {
   await topLevel(worktreePath);
+  const others = (await git(worktreePath, ["ls-files", "--others", "--exclude-standard", "-z"])).stdout.split("\0");
+  for (const path of others.filter(isDeviceName)) await rm(join(worktreePath, path), { force: true });
   await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"]);
   await git(worktreePath, ["clean", "-d", "--force", "--quiet"]);
 }
@@ -456,7 +490,12 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
   const input = specs.join("\0");
   await git(top, [LITERAL, "add", "--all", ...listed], { input });
-  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...listed], { allowFail: true, input });
+  // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
+  const own = new Set(specs);
+  const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
+  const partial = staged.some((path) => !own.has(path));
+  // A program that signs may ask for a passphrase in a window: time to type it.
+  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...(partial ? listed : [])], { allowFail: true, timeoutMs: 120_000, ...(partial && { input }) });
   if (r.code !== 0) {
     const err = r.stderr.trim() || r.stdout.trim();
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");

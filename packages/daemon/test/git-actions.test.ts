@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changesSince, compareUrl, createWorktree, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -30,7 +30,8 @@ describe("git actions", () => {
     repo = join(dir, "repo");
     makeRepo(repo);
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  // A git just stopped may hold its folder a moment longer.
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
   // An empty entry of PATH is the current folder, where Windows always looks.
   it.skipIf(process.platform === "win32")("never runs a git found in the folder", async () => {
@@ -166,6 +167,73 @@ describe("git actions", () => {
     const { files } = await gitStatus(repo);
     expect((await gitCommit(repo, "many files", files.map((f) => f.path))).files).toBe(600);
     expect((await gitStatus(repo)).files).toEqual([]);
+  });
+
+  it("commits a rename that only changes the case, and the end of a merge", async () => {
+    run(repo, "mv", "a.txt", "A.txt");
+    expect((await gitCommit(repo, "rename")).files).toBe(1);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD").split("\n")).toEqual(["A.txt", "b.txt", "sub"]);
+
+    run(repo, "checkout", "--quiet", "-b", "other");
+    writeFileSync(join(repo, "b.txt"), "other\n");
+    run(repo, "commit", "--quiet", "-am", "other");
+    run(repo, "checkout", "--quiet", "main");
+    writeFileSync(join(repo, "b.txt"), "main\n");
+    run(repo, "commit", "--quiet", "-am", "main");
+    expect(() => run(repo, "merge", "other")).toThrow();
+    await expect(gitCommit(repo, "too soon")).rejects.toThrow(/conflicts/);
+    writeFileSync(join(repo, "b.txt"), "both\n");
+    run(repo, "add", "b.txt");
+    await gitCommit(repo, "merged");
+    expect(run(repo, "log", "-1", "--format=%s %p").split(" ")).toHaveLength(3);
+  });
+
+  it("stops a git that never ends, with what it started", async () => {
+    const start = Date.now();
+    await expect(git(repo, ["-c", "alias.wait=!sleep 20", "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer in 1 s/);
+    expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  describe.runIf(process.platform === "win32")("on Windows", () => {
+    it("works around the files git cannot read, which `> nul` leaves in Git Bash", async () => {
+      const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "aux", threadId: "thread123456", title: "Try" });
+      writeFileSync(join(wt.path, "nul"), "");
+      writeFileSync(join(wt.path, "aux.c"), "x");
+      expect((await gitStatus(wt.path)).files).toEqual([]);
+      writeFileSync(join(wt.path, "a.txt"), "changed\n");
+      expect((await gitCommit(wt.path, "work")).files).toBe(1);
+      expect((await gitMerge(repo, wt)).commits).toBe(1);
+
+      await gitDiscardAll(wt.path);
+      expect(readdirSync(wt.path).sort()).toEqual([".git", "a.txt", "b.txt", "sub"]);
+      writeFileSync(join(wt.path, "nul"), "");
+      await removeWorktree(repo, wt);
+      expect(existsSync(wt.path)).toBe(false);
+    });
+
+    it("makes a worktree whose paths are longer than Windows allows", async () => {
+      const deep = Array.from({ length: 5 }, (_, i) => `a-folder-with-a-rather-long-name-${i}`).join("/");
+      mkdirSync(join(repo, deep), { recursive: true });
+      writeFileSync(join(repo, deep, "a.txt"), "deep\n");
+      run(repo, "-c", "core.longpaths=true", "add", ".");
+      run(repo, "-c", "core.longpaths=true", "commit", "--quiet", "-m", "deep");
+      const root = join(dir, "worktrees-in-a-folder-with-a-rather-long-name");
+      const wt = await createWorktree({ repo, root, projectName: "p", threadId: "thread123456", title: "A title long enough for a branch" });
+      expect(readFileSync(join(wt.path, deep, "a.txt"), "utf8")).toBe("deep\n");
+      // Nor does git, run there by an agent, take them for deleted.
+      expect(run(wt.path, "status", "--porcelain")).toBe("");
+    });
+
+    it("leaves the warnings about line endings out of what went wrong", async () => {
+      run(repo, "config", "core.autocrlf", "true");
+      run(repo, "config", "commit.gpgsign", "true");
+      run(repo, "config", "gpg.format", "openpgp");
+      run(repo, "config", "gpg.program", "no-such-program");
+      writeFileSync(join(repo, "a.txt"), "changed\n");
+      const failure = await gitCommit(repo, "x").catch((err: Error) => err.message);
+      expect(failure).toMatch(/failed to write commit object/);
+      expect(failure).not.toMatch(/CRLF/);
+    });
   });
 
   it("merges a worktree into its base, refuses when dirty, aborts on conflict", async () => {
