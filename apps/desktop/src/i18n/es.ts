@@ -1084,6 +1084,7 @@ export const es: Messages = {
     label: "Paleta de comandos",
     placeholder: "Buscar hilos, mensajes, proyectos, acciones",
     noResults: "Sin resultados",
+    actions: "Acciones",
     projects: "Proyectos",
     messages: "En los mensajes",
     searching: "Buscando en los mensajes…",

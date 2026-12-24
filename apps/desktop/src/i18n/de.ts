@@ -1082,6 +1082,7 @@ export const de: Messages = {
     label: "Befehlspalette",
     placeholder: "Threads, Nachrichten, Projekte, Aktionen suchen",
     noResults: "Keine Treffer",
+    actions: "Aktionen",
     projects: "Projekte",
     messages: "In Nachrichten",
     searching: "Nachrichten werden durchsucht…",

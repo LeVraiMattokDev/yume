@@ -1084,6 +1084,7 @@ export const fr: Messages = {
     label: "Palette de commandes",
     placeholder: "Rechercher fils, messages, projets, actions",
     noResults: "Aucun résultat",
+    actions: "Actions",
     projects: "Projets",
     messages: "Dans les messages",
     searching: "Recherche dans les messages…",

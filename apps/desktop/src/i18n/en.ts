@@ -1033,6 +1033,7 @@ export const en = {
     label: "Command palette",
     placeholder: "Search threads, messages, projects, actions",
     noResults: "No results",
+    actions: "Actions",
     projects: "Projects",
     messages: "In messages",
     searching: "Searching messages…",

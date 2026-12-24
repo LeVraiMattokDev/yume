@@ -4,11 +4,13 @@ import { cx } from "@yume/ui";
 import { SEARCH_MAX, type MessageHit } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { inOrder } from "../lib/baku.ts";
+import { contendersOf } from "../lib/compare.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { usePresence } from "../lib/presence.ts";
+import { rowState, type RowState } from "../lib/sidebar.ts";
 import { THEMES } from "../lib/themes.ts";
 import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
 import { isTauri } from "../lib/connection.ts";
@@ -36,8 +38,9 @@ import { startLineup } from "../state/compare.ts";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconMessage, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
+import { RowMark } from "./SidebarRow.tsx";
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -58,6 +61,12 @@ const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-mod
 /** Titles and actions shown above the messages found, which stay in sight. */
 const TITLES = 8;
 
+/** Threads shown while nothing is typed. */
+const RECENT = 6;
+
+/** Then those that need the user come first. */
+const PRESSING: (RowState | null)[] = ["waiting", "unread"];
+
 interface Item extends PaletteItem {
   icon?: ReactNode;
   /** Shown on the right: project of a thread, shortcut of an action. */
@@ -65,7 +74,15 @@ interface Item extends PaletteItem {
   dim?: boolean;
   /** Set on a message: how its row reads. */
   hit?: MessageHit;
+  /** Title above the first item that has it. */
+  group?: string;
   run: () => void;
+}
+
+interface ThreadItem extends Item {
+  state: RowState | null;
+  /** On screen already, or started by another agent: found by its name only. */
+  aside: boolean;
 }
 
 /** Search over threads, their messages, projects and actions, over the whole app. Mounted once (in the sidebar). */
@@ -102,6 +119,9 @@ function Panel({ closing }: { closing: boolean }) {
   // Agents are compared in a project: the current one, else the first.
   const compareIn = useApp((s) => (isOldDaemon(s) ? null : isNoProject(s) ? s.projects.find((p) => !p.scratch)?.id : s.activeProjectId));
   const showArchived = useApp((s) => s.showArchived);
+  const approvals = useApp((s) => s.approvals);
+  const unread = useApp((s) => s.unread);
+  const here = useApp((s) => s.activeComparisonId ?? s.activeThreadId);
   const bakus = useBakus((d) => d.bakus);
   const artifacts = useArtifacts((d) => d.artifacts);
   const compactable = useApp((s) => {
@@ -181,16 +201,35 @@ function Panel({ closing }: { closing: boolean }) {
     // Contenders share the title of their comparison: one entry leads to all of them, at the place of the latest.
     const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
     const listed = new Set<string>();
-    const threadItems = threads.filter((x) => !x.bakuId).flatMap((x): Item[] => {
-      const shared = { keywords: nameOf.get(x.projectId), hint: nameOf.get(x.projectId), dim: Boolean(x.archivedAt), boost: x.archivedAt ? -60 : 0 };
+    const asking = new Set(approvals.map((a) => a.threadId));
+    const fresh = new Set(unread);
+    const threadItems = threads.filter((x) => !x.bakuId).flatMap((x): ThreadItem[] => {
       const comparison = comparisonOf.get(x.id);
-      if (!comparison) {
-        const icon = x.worktree ? <IconBranch width={16} height={16} /> : <span className="grid size-4 place-items-center"><span className="size-1.5 rounded-full bg-current opacity-60" /></span>;
-        return [{ ...shared, id: `t:${x.id}`, label: x.title, icon, run: () => void selectThread(x.id) }];
-      }
-      if (listed.has(comparison.id)) return [];
-      listed.add(comparison.id);
-      return [{ ...shared, id: `c:${comparison.id}`, label: comparison.title, icon: <IconCompare width={16} height={16} />, run: () => void selectComparison(comparison.id) }];
+      const key = comparison?.id ?? x.id;
+      if (listed.has(key)) return [];
+      listed.add(key);
+      const state = rowState(comparison ? contendersOf(comparison, threads) : [x], asking, fresh);
+      const Icon = comparison ? IconCompare : x.worktree ? IconBranch : IconMessage;
+      return [
+        {
+          id: `t:${key}`,
+          label: comparison?.title ?? x.title,
+          keywords: nameOf.get(x.projectId),
+          hint: nameOf.get(x.projectId),
+          dim: Boolean(x.archivedAt),
+          boost: x.archivedAt ? -60 : 0,
+          icon: state ? (
+            <span className="flex size-4 items-center justify-center text-sky-ink">
+              <RowMark state={state} />
+            </span>
+          ) : (
+            <Icon width={16} height={16} />
+          ),
+          state,
+          aside: key === here || Boolean(x.parentThreadId && state !== "waiting"),
+          run: () => void (comparison ? selectComparison(comparison.id) : selectThread(x.id)),
+        },
+      ];
     });
     const artifactItems = (artifacts ?? []).flatMap((a): Item[] => {
       const thread = threads.find((x) => x.id === a.threadId);
@@ -222,18 +261,24 @@ function Panel({ closing }: { closing: boolean }) {
         })),
     ];
     if (!query.trim()) {
-      // Nothing typed: the latest threads, then the actions.
-      return [...threadItems.filter((x) => !x.dim).slice(0, 6), ...bakuItems, ...actions];
+      const recent = threadItems.filter((x) => !x.dim && !x.aside);
+      const pressing = PRESSING.flatMap((state) => recent.filter((x) => x.state === state));
+      const under = (group: string, list: Item[]) => list.map((x) => ({ ...x, group }));
+      return [
+        ...under(t.sidebar.nav, [...pressing, ...recent.filter((x) => !pressing.includes(x))].slice(0, RECENT)),
+        ...under(t.palette.actions, actions),
+        ...under(t.baku.title, bakuItems),
+      ];
     }
     const messages = hits.flatMap<Item>((hit) => {
       const thread = threads.find((x) => x.id === hit.threadId);
       if (!thread || (thread.bakuId && !bakus)) return [];
       const hint = thread.bakuId ? t.baku.title : nameOf.get(thread.projectId);
-      return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, run: () => void openMessage(hit) }];
+      return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, group: t.palette.messages, run: () => void openMessage(hit) }];
     });
     const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...artifactItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, bakus, artifacts, compareIn, compactable, archivable, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, approvals, unread, here, bakus, artifacts, compareIn, compactable, archivable, showArchived, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 
@@ -315,9 +360,9 @@ function Panel({ closing }: { closing: boolean }) {
           )}
           {items.map((item, i) => (
             <Fragment key={item.id}>
-              {item.hit && !items[i - 1]?.hit && (
+              {item.group && item.group !== items[i - 1]?.group && (
                 <li role="presentation" className="px-3 pt-2.5 pb-1 text-xs font-medium text-ink-mute">
-                  {t.palette.messages}
+                  {item.group}
                 </li>
               )}
               <li
