@@ -59,7 +59,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
-/** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named in the thread header. */
+/** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named by the reply it writes. */
 const FIT_AT_REST = ["design", "gauge", "effort", "mode", "divider", "model", "brush", "mic", "ring", "bars"];
 const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "brush", "mic", "ring", "bars"];
 

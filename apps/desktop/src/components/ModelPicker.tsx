@@ -78,7 +78,7 @@ export function ModelPicker({
   disabled?: boolean;
   /** Preferred direction: down on the home screen (room below the composer). */
   prefer?: "up" | "down";
-  /** During a turn (the choice is locked and the thread header names it): the whole chip gives way on a narrow composer. */
+  /** During a turn (the choice is locked and the reply names its agent): the whole chip gives way on a narrow composer. */
   compact?: boolean;
   /** Opens the menu each time it changes (the /model command). */
   openRequest?: number;

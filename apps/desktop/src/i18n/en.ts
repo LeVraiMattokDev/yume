@@ -151,7 +151,6 @@ export const en = {
   thread: {
     title: "Thread title",
     renameHint: "Click or press F2 to rename",
-    tokens: (n: string) => `${n} tokens`,
     worktreeFrom: (ref: string) => `Worktree from ${ref}`,
     terminal: "Terminal",
     queueFollowUp: "Queue a follow-up",

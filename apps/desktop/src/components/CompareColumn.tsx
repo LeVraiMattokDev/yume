@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
-import type { Comparison, ContenderChanges, GitDiff, GitFileChange, Message, Thread, ThreadUsage } from "@yume/protocol";
+import type { Comparison, ContenderChanges, GitDiff, GitFileChange, Message, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { contenderState, totalsOf, workTime, type ContenderState } from "../lib/compare.ts";
 import { useFollow } from "../lib/follow.ts";
 import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { useDraft } from "../lib/use-draft.ts";
+import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
 import { call, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
@@ -177,7 +178,7 @@ function StateLabel({ state }: { state: ContenderState }) {
 function Stats({ thread, messages, working, changes }: { thread: Thread; messages: Message[]; working: boolean; changes?: ContenderChanges }) {
   const t = useT();
   const now = useNow(working);
-  const usage = useUsage(thread.id, working);
+  const usage = useThreadUsage(thread.id);
   const totals = totalsOf(changes?.files ?? []);
   return (
     <dl className="mt-3.5 grid grid-cols-[1.75fr_1fr_1fr_1.2fr] gap-x-1.5">
@@ -219,20 +220,6 @@ function useNow(ticking: boolean): number {
     return () => clearInterval(timer);
   }, [ticking]);
   return now;
-}
-
-/** Tokens and cost of the finished turns: read again each time one ends. */
-function useUsage(threadId: string, working: boolean): ThreadUsage | null {
-  const last = useApp((s) => s.lastUsage[threadId]);
-  const [usage, setUsage] = useState<ThreadUsage | null>(null);
-  useEffect(() => {
-    let live = true;
-    call("threads.usage", { threadId }).then((u) => live && setUsage(u), () => {});
-    return () => {
-      live = false;
-    };
-  }, [threadId, working, last]);
-  return usage;
 }
 
 /** Everything after the task itself, which the comparison shows once for everyone. */

@@ -148,7 +148,6 @@ export const de: Messages = {
   thread: {
     title: "Thread-Titel",
     renameHint: "Klicken oder F2 zum Umbenennen",
-    tokens: (n) => `${n} Tokens`,
     worktreeFrom: (ref) => `Worktree von ${ref}`,
     terminal: "Terminal",
     queueFollowUp: "Nachricht einreihen",

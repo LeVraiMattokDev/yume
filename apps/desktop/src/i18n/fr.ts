@@ -148,7 +148,6 @@ export const fr: Messages = {
   thread: {
     title: "Titre du fil",
     renameHint: "Clic ou F2 pour renommer",
-    tokens: (n) => `${n} tokens`,
     worktreeFrom: (ref) => `Worktree depuis ${ref}`,
     terminal: "Terminal",
     queueFollowUp: "Ajouter à la file",

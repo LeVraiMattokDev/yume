@@ -3,7 +3,8 @@ import { cx } from "@yume/ui";
 import { BACKGROUND_COMPACT_AT, type Thread } from "@yume/protocol";
 import { getLocale, useT } from "../i18n/index.ts";
 import { canCompact, contextView, threadContext, type ContextPart } from "../lib/context.ts";
-import { formatTokens } from "../lib/format.ts";
+import { formatTokens, formatUsd } from "../lib/format.ts";
+import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { compactThread, interrupt, updateSettings, useApp } from "../state/store.ts";
 import { IconCompact } from "./icons.tsx";
 import { Toggle } from "./Modal.tsx";
@@ -137,6 +138,7 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
             </dl>
           )}
         </div>
+        <Totals threadId={thread.id} />
         <div className="space-y-3 border-t border-cloud-line p-4 pt-3">
           {compactable ? (
             <>
@@ -175,6 +177,20 @@ export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer
         </div>
       </Popover>
     </>
+  );
+}
+
+/** What the whole thread took, as opposed to what its agent holds in mind now. */
+function Totals({ threadId }: { threadId: string }) {
+  const t = useT();
+  const usage = useThreadUsage(threadId);
+  if (!usage?.turns) return null;
+  return (
+    <div className="border-t border-cloud-line px-4 py-3 text-xs text-ink-mute">
+      <p className="text-ink-soft">{t.thread.totalTitle(usage.turns)}</p>
+      <p>{t.thread.totalTokens(formatTokens(usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens)!, formatTokens(usage.outputTokens)!)}</p>
+      {usage.costUsd !== null && <p>{t.thread.totalCost(formatUsd(usage.costUsd))}</p>}
+    </div>
   );
 }
 

@@ -148,7 +148,6 @@ export const es: Messages = {
   thread: {
     title: "Título del hilo",
     renameHint: "Clic o F2 para renombrar",
-    tokens: (n) => `${n} tokens`,
     worktreeFrom: (ref) => `Worktree desde ${ref}`,
     terminal: "Terminal",
     queueFollowUp: "Encolar un mensaje",
