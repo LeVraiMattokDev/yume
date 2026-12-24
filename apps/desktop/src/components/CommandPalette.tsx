@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { SEARCH_MAX, type MessageHit } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { inOrder } from "../lib/baku.ts";
-import { contendersOf } from "../lib/compare.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
@@ -134,7 +133,7 @@ function Panel({ closing }: { closing: boolean }) {
   });
   const archivable = useApp((s) => Boolean(s.activeComparisonId ?? s.threads.find((x) => x.id === s.activeThreadId && !x.archivedAt && !x.bakuId)));
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const before = useRef<Element | null>(null);
@@ -207,6 +206,7 @@ function Panel({ closing }: { closing: boolean }) {
         ]
       : [];
     // Contenders share the title of their comparison: one entry leads to all of them, at the place of the latest.
+    const threadById = new Map(threads.map((thread) => [thread.id, thread]));
     const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
     const listed = new Set<string>();
     const asking = new Set(approvals.map((a) => a.threadId));
@@ -216,7 +216,7 @@ function Panel({ closing }: { closing: boolean }) {
       const key = comparison?.id ?? x.id;
       if (listed.has(key)) return [];
       listed.add(key);
-      const state = rowState(comparison ? contendersOf(comparison, threads) : [x], asking, fresh);
+      const state = rowState(comparison ? comparison.threadIds.flatMap((id) => threadById.get(id) ?? []) : [x], asking, fresh);
       const Icon = comparison ? IconCompare : x.worktree ? IconBranch : IconMessage;
       return [
         {
@@ -240,7 +240,7 @@ function Panel({ closing }: { closing: boolean }) {
       ];
     });
     const artifactItems = (artifacts ?? []).flatMap((a): Item[] => {
-      const thread = threads.find((x) => x.id === a.threadId);
+      const thread = threadById.get(a.threadId);
       if (!thread) return [];
       const Icon = ARTIFACT_ICON[a.kind];
       return [
@@ -271,15 +271,16 @@ function Panel({ closing }: { closing: boolean }) {
     if (!query.trim()) {
       const recent = threadItems.filter((x) => !x.dim && !x.aside);
       const pressing = PRESSING.flatMap((state) => recent.filter((x) => x.state === state));
+      const pressingIds = new Set(pressing.map((x) => x.id));
       const under = (group: string, list: Item[]) => list.map((x) => ({ ...x, group }));
       return [
-        ...under(t.sidebar.nav, [...pressing, ...recent.filter((x) => !pressing.includes(x))].slice(0, RECENT)),
+        ...under(t.sidebar.nav, [...pressing, ...recent.filter((x) => !pressingIds.has(x.id))].slice(0, RECENT)),
         ...under(t.palette.actions, actions),
         ...under(t.baku.title, bakuItems),
       ];
     }
     const messages = hits.flatMap<Item>((hit) => {
-      const thread = threads.find((x) => x.id === hit.threadId);
+      const thread = threadById.get(hit.threadId);
       if (!thread || (thread.bakuId && !bakus)) return [];
       const hint = thread.bakuId ? t.baku.title : nameOf.get(thread.projectId);
       return [{ id: `m:${hit.messageId}`, label: thread.title, hint, dim: Boolean(thread.archivedAt), hit, group: t.palette.messages, run: () => void openMessage(hit) }];
@@ -288,11 +289,14 @@ function Panel({ closing }: { closing: boolean }) {
     return [...titles, ...messages];
   }, [threads, projects, comparisons, approvals, unread, here, bakus, artifacts, compareIn, compactable, archivable, showArchived, phone, query, hits, t]);
 
-  const current = Math.min(active, items.length - 1);
+  const activeIndex = items.findIndex((item) => item.id === active);
+  const current = activeIndex >= 0 ? activeIndex : items.length ? 0 : -1;
+  const currentId = items[current]?.id;
+  if (active !== currentId) setActive(currentId);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+  }, [current, currentId]);
 
   const close = (restore: boolean) => {
     setOpen(false);
@@ -305,7 +309,7 @@ function Panel({ closing }: { closing: boolean }) {
     item.run();
   };
 
-  const optionId = (i: number) => `${listId}-${i}`;
+  const optionId = (id: string) => `${listId}-${id}`;
 
   return (
     <div
@@ -329,7 +333,7 @@ function Panel({ closing }: { closing: boolean }) {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setActive(0);
+              setActive(undefined);
             }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -339,7 +343,7 @@ function Panel({ closing }: { closing: boolean }) {
                 close(true);
               } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
-                setActive(moveActive(current, items.length, e.key));
+                setActive(items[moveActive(current, items.length, e.key)]?.id);
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 runItem(items[current]);
@@ -354,7 +358,7 @@ function Panel({ closing }: { closing: boolean }) {
             aria-expanded="true"
             aria-controls={listId}
             aria-autocomplete="list"
-            aria-activedescendant={items.length ? optionId(current) : undefined}
+            aria-activedescendant={currentId ? optionId(currentId) : undefined}
             spellCheck={false}
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
@@ -374,11 +378,11 @@ function Panel({ closing }: { closing: boolean }) {
                 </li>
               )}
               <li
-                id={optionId(i)}
+                id={optionId(item.id)}
                 data-index={i}
                 role="option"
                 aria-selected={i === current}
-                onMouseMove={() => i !== current && setActive(i)}
+                onMouseMove={() => i !== current && setActive(item.id)}
                 onClick={() => runItem(item)}
                 className={cx(
                   "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
