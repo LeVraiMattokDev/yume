@@ -7,7 +7,7 @@ import { favoriteEntries, isFavorite, toggleFavorite } from "../lib/favorites.ts
 import { compactModel } from "../lib/models.ts";
 import { openScreen, refreshProviders, updateSettings, useApp, type Selection } from "../state/store.ts";
 import { IconCheck, IconChevron, IconSettings, IconStar } from "./icons.tsx";
-import { InstallCommand } from "./NoAgent.tsx";
+import { CheckProviders, InstallCommand, providerSetup } from "./NoAgent.tsx";
 import { Popover, listEntry } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
@@ -29,7 +29,7 @@ function statusText(p: ProviderInfo, t: Messages) {
     const version = p.availability.version?.split(/\s+/).find((w) => /\d/.test(w));
     return version ?? p.availability.version ?? t.models.ready;
   }
-  return p.availability.state === "planned" ? t.models.soon : t.models.notInstalled;
+  return providerSetup(p.availability, t)?.title ?? t.models.ready;
 }
 
 type Point = { x: number; y: number };
@@ -277,7 +277,7 @@ export function ModelPicker({
                   {onFavorites ? favorites.map((f) => modelRow(f.provider, f.model, f.provider.label)) : shown.models.map((m) => modelRow(shown, m, m.hint))}
                 </div>
               ) : (
-                <InstallHint provider={shown} />
+                <SetupHint provider={shown} />
               )}
             </div>
           )}
@@ -358,13 +358,16 @@ function ModelRow({
   );
 }
 
-function InstallHint({ provider }: { provider: ProviderInfo }) {
+function SetupHint({ provider }: { provider: ProviderInfo }) {
   const t = useT();
-  const hint = provider.availability.state === "missing" ? provider.availability.installHint : undefined;
+  const setup = providerSetup(provider.availability, t);
+  if (!setup) return null;
   return (
-    <div className="space-y-3 p-4 text-sm">
-      <p className="font-medium text-ink">{t.models.notInstalled}</p>
-      {hint && <InstallCommand command={hint} />}
+    <div className="yume-scroll min-h-0 space-y-3 overflow-y-auto p-4 text-sm">
+      <p className="font-medium text-ink">{setup.title}</p>
+      {setup.hint && <p className="text-xs text-ink-soft">{setup.hint}</p>}
+      {setup.command && <InstallCommand command={setup.command} />}
+      {provider.availability.state === "auth-required" && <CheckProviders />}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import { IconAgents, IconCheck, IconChevron, IconCopy, IconFolder, IconHome, Ico
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
+import { CheckProviders, providerSetup } from "./NoAgent.tsx";
 import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
@@ -264,8 +265,8 @@ function Agents() {
   const settings = useApp((s) => s.settings);
   const { error, save } = useSave();
   const [open, setOpen] = useState<boolean | null>(null);
-  const installed = providers.filter((p) => p.availability.state === "ready");
-  const others = providers.filter((p) => p.availability.state !== "ready");
+  const others = providers.filter((p) => p.availability.state === "missing" || p.availability.state === "planned");
+  const installed = providers.filter((p) => !others.includes(p));
   const unfolded = open ?? !installed.length;
   const enabledIds = providers.filter((p) => p.enabled !== false).map((p) => p.id);
 
@@ -282,11 +283,16 @@ function Agents() {
   return (
     <>
       <Section title={t.settings.agents}>
-        {installed.map((p) => (
-          <Row key={p.id} label={p.label} hint={versionOf(p) ?? t.models.ready}>
-            {switchOf(p)}
-          </Row>
-        ))}
+        {installed.map((p) => {
+          const setup = providerSetup(p.availability, t);
+          return (
+            <Row key={p.id} label={p.label} hint={setup ? setup.hint ?? setup.title : versionOf(p) ?? t.models.ready}>
+              {setup?.command && <CopyCommand command={setup.command} label={t.models.copyCommand} />}
+              {switchOf(p)}
+            </Row>
+          );
+        })}
+        {installed.some((p) => p.availability.state === "auth-required") && <CheckProviders />}
         {others.length > 0 && (
           <button type="button" aria-expanded={unfolded} onClick={() => setOpen(!unfolded)} className="group flex min-h-12 w-full items-center gap-4 py-2.5 text-left">
             <span className="min-w-0 flex-1">

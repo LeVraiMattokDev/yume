@@ -38,7 +38,7 @@ export function quotaPace(w: QuotaWindow, now = Date.now()): QuotaPace | null {
 }
 
 /** The agents Yume knows, in the order they are stacked. Their colors were checked together (`tokens.css`). */
-const AGENTS = ["claude-code", "codex", "gemini", "cursor", "antigravity"];
+const AGENTS = ["claude-code", "codex", "gemini", "cursor", "antigravity", "mistral-vibe"];
 
 export const agentColor = (id: string) => (AGENTS.includes(id) ? `var(--agent-${id})` : "var(--color-ink-mute)");
 

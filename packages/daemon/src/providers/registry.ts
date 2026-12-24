@@ -5,6 +5,7 @@ import { ClaudeCodeProvider } from "./claude-code.ts";
 import { CodexProvider } from "./codex.ts";
 import { CursorProvider } from "./cursor.ts";
 import { GeminiProvider } from "./gemini.ts";
+import { MistralVibeProvider } from "./mistral-vibe.ts";
 import { MockProvider } from "./mock.ts";
 import { applyResolutions, commonEfforts, prettyModelId, withVersion } from "./models.ts";
 import type { ProcessMode } from "./process.ts";
@@ -13,17 +14,18 @@ import type { ProviderAdapter } from "./types.ts";
 export class ProviderRegistry {
   private readonly adapters = new Map<string, ProviderAdapter>();
   private cache: { at: number; infos: ProviderInfo[] } | null = null;
+  private detecting: Promise<ProviderInfo[]> | null = null;
   private settings: SettingsService | null = null;
 
   /** Enabled providers and the model names learned from the CLIs come from the settings. */
   useSettings(settings: SettingsService) {
     this.settings = settings;
-    this.cache = null;
+    this.invalidate();
   }
 
   register(adapter: ProviderAdapter) {
     this.adapters.set(adapter.descriptor.id, adapter);
-    this.cache = null;
+    this.invalidate();
   }
 
   get(id: string): ProviderAdapter | undefined {
@@ -33,20 +35,31 @@ export class ProviderRegistry {
   /** Forgets the cached detection (after installing a CLI, for example). */
   invalidate() {
     this.cache = null;
+    this.detecting = null;
   }
 
   /** Provider infos with CLI detection (cached for 30 s). */
   async list(): Promise<ProviderInfo[]> {
     if (this.cache && Date.now() - this.cache.at < 30_000) return this.withSettings(this.cache.infos);
-    const infos = await Promise.all(
+    const pending = this.detecting ??= this.detect();
+    try {
+      const infos = await pending;
+      if (this.detecting !== pending) return this.list();
+      this.cache = { at: Date.now(), infos };
+      return this.withSettings(infos);
+    } finally {
+      if (this.detecting === pending) this.detecting = null;
+    }
+  }
+
+  private detect() {
+    return Promise.all(
       [...this.adapters.values()].map(async (a): Promise<ProviderInfo> => {
         const [availability, models] = await Promise.all([a.detect(), a.listModels?.() ?? a.descriptor.models]);
         const { installHint: _hint, ...descriptor } = a.descriptor;
         return { ...descriptor, models, availability, enabled: true };
       }),
     );
-    this.cache = { at: Date.now(), infos };
-    return this.withSettings(infos);
   }
 
   /**
@@ -122,6 +135,7 @@ export function createRegistry(opts: { processMode: ProcessMode; enableMock: boo
   registry.register(new GeminiProvider(opts.processMode));
   registry.register(new CursorProvider(opts.processMode));
   registry.register(new AntigravityProvider(opts.processMode));
+  registry.register(new MistralVibeProvider());
   if (opts.enableMock) registry.register(new MockProvider());
   return registry;
 }

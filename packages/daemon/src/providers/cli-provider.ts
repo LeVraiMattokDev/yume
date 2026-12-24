@@ -39,7 +39,7 @@ export interface AcpSupport {
 }
 
 /** `YUME_NO_ACP=1` disables ACP everywhere; `YUME_NO_ACP=cursor,gemini` for some agents only. */
-function acpDisabled(id: string) {
+export function acpDisabled(id: string) {
   const value = process.env.YUME_NO_ACP?.trim();
   if (!value) return false;
   return value === "1" || value === "true" || value.split(",").map((s) => s.trim()).includes(id);

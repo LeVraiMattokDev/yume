@@ -260,7 +260,7 @@ describe("daemon WebSocket", () => {
     await c.ready;
     const providers = await c.call<{ id: string; availability: { state: string } }[]>("providers.list");
     expect(providers.find((p) => p.id === "mock")?.availability.state).toBe("ready");
-    for (const id of ["claude-code", "codex", "gemini", "cursor", "antigravity"]) {
+    for (const id of ["claude-code", "codex", "gemini", "cursor", "antigravity", "mistral-vibe"]) {
       expect(providers.find((p) => p.id === id)?.availability.state).toMatch(/ready|missing/);
     }
 
@@ -592,7 +592,7 @@ describe("v0.2: threads without a project, settings, usage", () => {
     await c.call("settings.update", { enabledProviders: null });
 
     const before = await c.call<{ providerId: string }[]>("usage.list");
-    expect(before.map((u) => u.providerId)).toEqual(["claude-code", "codex", "gemini", "cursor", "antigravity"]);
+    expect(before.map((u) => u.providerId)).toEqual(["claude-code", "codex", "gemini", "cursor", "antigravity", "mistral-vibe"]);
     const gemini = (before as { providerId: string; status: string; quota: unknown }[]).find((u) => u.providerId === "gemini");
     expect(gemini?.quota).toBeNull();
     expect(gemini?.status).toMatch(/unsupported|missing/);
