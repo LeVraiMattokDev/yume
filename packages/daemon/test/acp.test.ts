@@ -85,10 +85,13 @@ describe("ACP: mapping session/update (real agy messages, paths anonymized)", ()
     expect(pickMode("full-access", agy)).toBe("auto");
     expect(pickMode("full-access", [{ id: "default" }, { id: "yolo" }])).toBe("yolo");
 
-    expect(autoPermission("full-access", "execute")).toBe("allow");
-    expect(autoPermission("auto-accept-edits", "edit")).toBe("allow");
-    expect(autoPermission("auto-accept-edits", "execute")).toBeNull();
-    expect(autoPermission("approval-required", "edit")).toBeNull();
+    const edit = (path: string) => ({ kind: "edit", locations: [{ path }] });
+    expect(autoPermission("full-access", { kind: "execute" }, CWD)).toBe("allow");
+    expect(autoPermission("auto-accept-edits", { kind: "edit" }, CWD)).toBe("allow");
+    expect(autoPermission("auto-accept-edits", edit(`${CWD}/src/a.ts`), CWD)).toBe("allow");
+    expect(autoPermission("auto-accept-edits", edit("/home/dev/.profile"), CWD)).toBeNull();
+    expect(autoPermission("auto-accept-edits", { kind: "execute" }, CWD)).toBeNull();
+    expect(autoPermission("approval-required", edit(`${CWD}/src/a.ts`), CWD)).toBeNull();
 
     const options = [
       { optionId: "allow", kind: "allow_once" },

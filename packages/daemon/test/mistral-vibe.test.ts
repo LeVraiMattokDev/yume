@@ -2,8 +2,82 @@ import { chmodSync, copyFileSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AcpUpdateMapper, permissionKey, yumeTool } from "../src/providers/acp.ts";
 import { MistralVibeProvider } from "../src/providers/mistral-vibe.ts";
 import type { ProviderEvent, TurnContext } from "../src/providers/types.ts";
+
+type Json = Record<string, unknown>;
+
+/** Messages as vibe-acp 3.2.9 sends them, shortened. */
+describe("Mistral Vibe: its tools in the thread", () => {
+  const CWD = process.platform === "win32" ? "C:\\work\\demo" : "/work/demo";
+  const inside = (path: string) => join(CWD, path);
+  const says = (...texts: string[]) => texts.map((text) => ({ type: "content", content: { type: "text", text } }));
+
+  function mapped(...updates: Json[]) {
+    const events: ProviderEvent[] = [];
+    const mapper = new AcpUpdateMapper(CWD, (event) => events.push(event));
+    for (const update of updates) mapper.apply({ toolCallId: "effect-1", sessionUpdate: "tool_call_update", ...update });
+    const last = <T extends ProviderEvent["type"]>(type: T) => events.findLast((event) => event.type === type) as Extract<ProviderEvent, { type: T }> | undefined;
+    return { mapper, events, start: last("tool.start"), end: last("tool.end") };
+  }
+
+  it("says what each one does", () => {
+    const calls: [string, string, Json][] = [
+      ["Run · ls -1", "command", { title: "bash: ls -1", kind: "execute", rawInput: { command: "ls -1" }, _meta: { tool_name: "bash", effect_kind: "shell" } }],
+      ["Read · src/a.ts", "read", { title: "Reading src/a.ts", kind: "read", locations: [{ path: inside("src/a.ts") }], _meta: { tool_name: "read_file", effect_kind: "file_read" } }],
+      ["Edit · ..notes/a.md", "edit", { title: "Editing ..notes/a.md", kind: "edit", locations: [{ path: inside("..notes/a.md") }], _meta: { tool_name: "edit", effect_kind: "file_edit" } }],
+      ["Search · TODO", "search", { title: "Searching for 'TODO'", kind: "search", _meta: { tool_name: "grep", effect_kind: "file_search", query: "TODO", search_path: CWD } }],
+      ["Web search · vitest", "web", { title: "Searching the web", kind: "search", _meta: { tool_name: "vibe.web_search", effect_kind: "web_search", query: "vitest" } }],
+      ["Fetch · https://yume.test/a", "web", { title: "Fetching: yume.test", kind: "fetch", locations: [{ path: "https://yume.test/a" }], _meta: { tool_name: "vibe.web_fetch", effect_kind: "web_fetch" } }],
+      ["Skill · release", "other", { title: "Loading skill", kind: "read", _meta: { tool_name: "skill", effect_kind: "skill", skill_name: "release" } }],
+      ["Subagent · Read the docs", "agent", { title: "Running explore", kind: "other", _meta: { tool_name: "vibe.task", effect_kind: "subagent", agent: "explore", task: "Read the docs" } }],
+      ["MCP · yume · create_thread", "mcp", { title: "mcp_yume.create_thread", kind: "other", rawInput: { title: "T" }, _meta: { tool_name: "mcp_yume.create_thread", effect_kind: "tool" } }],
+      ["Searching for relevant tools", "other", { title: "Searching for relevant tools", kind: "other", _meta: { tool_name: "search_tool_functions", effect_kind: "tool" } }],
+    ];
+    expect(calls.map(([, , call]) => mapped(call).start).map((start) => [start?.title, start?.category])).toEqual(calls.map(([title, category]) => [title, category]));
+    expect(mapped({ title: "Writing 2 todos", kind: "other", _meta: { tool_name: "vibe.todo", effect_kind: "todo" } }).events).toEqual([]);
+  });
+
+  it("remembers a call: its permission request only gives its id", () => {
+    const { mapper } = mapped({ title: "mcp_yume.create_artifact", kind: "other", status: "in_progress", rawInput: { title: "T" }, _meta: { tool_name: "mcp_yume.create_artifact" } });
+    const call = mapper.callOf({ toolCallId: "effect-1", kind: null });
+    expect(call).toMatchObject({ kind: "other", rawInput: { title: "T" } });
+    expect(yumeTool(call)).toBe("create_artifact");
+    expect(permissionKey(call, mapper.titleOf("effect-1")!)).toBe("mcp:yume · create_artifact");
+  });
+
+  it("shows the edits of a file in one diff, from the thread's folder", () => {
+    const edit = (path: string) => ["b", "k"].map((text) => ({ type: "diff", path, oldText: text, newText: text.toUpperCase() }));
+    const { start, end } = mapped(
+      { title: "Editing f.txt", kind: "edit", status: "in_progress", content: edit("f.txt") },
+      { kind: "edit", status: "completed", content: [...edit(inside("f.txt")), ...says("Edited f.txt")] },
+    );
+    expect(start?.diff).toBe("--- a/f.txt\n+++ b/f.txt\n@@ -1,1 +1,1 @@\n-b\n+B\n@@ -1,1 +1,1 @@\n-k\n+K\n");
+    expect(end).toMatchObject({ diff: start?.diff, output: "Edited f.txt", isError: false });
+  });
+
+  it("keeps what a tool answered, without the wrapping", () => {
+    const shell = (stdout: string, stderr: string, output = "") => mapped({ title: "bash: x", kind: "execute" }, { status: "completed", rawOutput: { stdout, stderr, output, truncated: false } }).end?.output;
+    expect(shell("a\n", "", "a\n")).toBe("a\n");
+    expect(shell("a", "failed\n")).toBe("a\nfailed\n");
+    expect(shell("", "")).toBeUndefined();
+
+    const name = "mcp_yume.list_projects";
+    expect(mapped({ title: name, kind: "other", status: "completed", content: says("[]", name), _meta: { tool_name: name } }).end).toMatchObject({ output: "[]", isError: false });
+    const error = { code: "invalid_tool_call", message: "unsupported top-level tool" };
+    expect(mapped({ title: "x", kind: "other", status: "failed", content: says('{"result":{}}', error.message), rawOutput: { type: "failure", content: [], error } }).end).toMatchObject({ output: error.message, isError: true });
+  });
+
+  it("shows one compaction, though /compact announces two", () => {
+    const { events } = mapped(
+      { title: "Compacting conversation history...", kind: "other", status: "in_progress" },
+      { toolCallId: "checkpoint-1", title: "Compacting context", kind: "think", status: "in_progress", _meta: { checkpoint_kind: "compaction" } },
+      { title: "Compacted conversation history", status: "completed" },
+    );
+    expect(events).toEqual([{ type: "compaction", status: "running" }, { type: "compaction", status: "done" }]);
+  });
+});
 
 describe("Mistral Vibe CLI subscription provider", () => {
   let dir: string;

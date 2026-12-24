@@ -1,4 +1,3 @@
-import { isAbsolute, relative } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { AcpConnection, type AcpLaunch } from "./acp.ts";
@@ -6,6 +5,7 @@ import { contentToText, truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, onEnd, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
+import { pathFrom } from "./tools.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext, type YumeMcpAccess } from "./types.ts";
 
 /*
@@ -72,13 +72,6 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp" |
   if (ctx.yumeMcp) config["mcp_servers.yume"] = codexYumeServer(ctx.yumeMcp, ctx.confined);
   return config;
 }
-
-/** Path relative to the working folder when inside it. */
-const shortPath = (path: string, cwd: string) => {
-  if (!path || !isAbsolute(path)) return path;
-  const rel = relative(cwd, path);
-  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel.replaceAll("\\", "/") : path;
-};
 
 const short = (s: string, n = 72) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
@@ -239,7 +232,7 @@ export class CodexItemMapper {
       case "fileChange": {
         const changes = Array.isArray(item.changes) ? (item.changes as { path: string; kind?: { type?: string; move_path?: string | null }; diff?: string }[]) : [];
         this.patches.set(id, changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])));
-        const paths = changes.map((c) => shortPath(c.path, this.cwd));
+        const paths = changes.map((c) => pathFrom(this.cwd, c.path));
         const diff = changes.map((c) => fileDiff(c.path, this.cwd, c.kind?.type, c.diff ?? "")).join("\n") || undefined;
         const verb = changes.length && changes.every((c) => c.kind?.type === "delete") ? "Delete" : "Edit";
         this.tool(id, "file_change", `${verb} · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
@@ -265,7 +258,7 @@ export class CodexItemMapper {
         return;
       }
       case "imageView":
-        this.tool(id, "image_view", `Image · ${shortPath(String(item.path ?? ""), this.cwd)}`, "read", { path: item.path });
+        this.tool(id, "image_view", `Image · ${pathFrom(this.cwd, String(item.path ?? ""))}`, "read", { path: item.path });
         if (completed) this.end(id, {});
         return;
       case "contextCompaction":
@@ -297,7 +290,7 @@ export class CodexItemMapper {
 
 /** Codex provides headerless hunks; we add `---`/`+++` for the diff panel. */
 function fileDiff(path: string, cwd: string, kind: string | undefined, body: string) {
-  const rel = shortPath(path, cwd);
+  const rel = pathFrom(cwd, path);
   if (body.startsWith("---") || body.startsWith("diff ")) return body;
   const from = kind === "add" ? "/dev/null" : `a/${rel}`;
   const to = kind === "delete" ? "/dev/null" : `b/${rel}`;

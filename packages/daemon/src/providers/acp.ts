@@ -1,13 +1,13 @@
 import type { ChildProcess } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { relative } from "node:path";
+import { resolve } from "node:path";
 import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@yume/protocol";
 import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
 import { acpModelOption, acpModels } from "./models.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, onEnd, spawnCommand } from "./process.ts";
-import { shortPath, unifiedDiff } from "./tools.ts";
+import { editDiff, pathFrom, short, shortPath, unifiedDiff } from "./tools.ts";
 import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
 
@@ -141,15 +141,25 @@ const KIND_VERB: Record<string, string> = {
   think: "Think",
 };
 
-interface ToolState {
+/** How a call reads in the thread. */
+interface CallTitle {
+  name: string;
   title: string;
-  kind: string;
+  category: ToolCategory;
+}
+
+interface ToolState extends CallTitle {
+  /** The call as told so far: after its announcement, an agent only sends what changed. */
+  call: Json;
   done: boolean;
 }
 
 /** Turns ACP `session/update` into Yume events. No network state: testable on its own. */
 export class AcpUpdateMapper {
   private readonly tools = new Map<string, ToolState>();
+  private readonly compactions = new Set<string>();
+  private compacting = false;
+  private window = "";
   usage: TurnUsage = {};
 
   constructor(
@@ -182,7 +192,10 @@ export class AcpUpdateMapper {
         return;
       }
       case "usage_update": {
-        if (typeof update.used === "number") {
+        const window = JSON.stringify([update.used, update.size]);
+        // Vibe repeats it after every piece of text.
+        if (typeof update.used === "number" && window !== this.window) {
+          this.window = window;
           this.emit({ type: "window", usedTokens: update.used, ...(typeof update.size === "number" ? { windowTokens: update.size } : {}) });
         }
         const meta = ((update._meta as Json | undefined)?.antigravity as Json | undefined)?.turnUsage as Json | undefined;
@@ -213,50 +226,86 @@ export class AcpUpdateMapper {
     return this.tools.get(toolId)?.title;
   }
 
+  /** A call with all that is known of it: a permission request may give no more than its id. */
+  callOf(update: Json): Json {
+    const said = Object.entries(update).filter(([, value]) => value !== undefined && value !== null);
+    return { ...this.tools.get(String(update.toolCallId ?? ""))?.call, ...Object.fromEntries(said) };
+  }
+
   private tool(u: Json) {
     const toolId = String(u.toolCallId ?? "");
-    if (!toolId) return;
+    // Vibe also sends its todos as a plan.
+    if (!toolId || this.compaction(toolId, u) || metaOf(u).effect_kind === "todo") return;
     const known = this.tools.get(toolId);
-    const kind = String(u.kind ?? known?.kind ?? "other");
-    const content = Array.isArray(u.content) ? (u.content as Json[]) : [];
-    const diff = diffFromContent(content, this.cwd);
-    const rawTitle = typeof u.title === "string" && u.title.trim() ? u.title.trim() : null;
-    const title = rawTitle ? this.title(kind, rawTitle, u) : (known?.title ?? this.title(kind, kind, u));
-
-    // MCP tools: agy announces them as "MCP Tool <name>" (kind execute).
-    const mcpName = rawTitle?.match(/^MCP Tool\s+(.+)$/i)?.[1];
-    const finalTitle = mcpName ? `MCP · ${mcpName}` : title;
-    const category: ToolCategory = mcpName ? "mcp" : (KIND_CATEGORY[kind] ?? "other");
-    if (!known || rawTitle || diff) {
+    const call = this.callOf(u);
+    const diff = diffOf(u, this.cwd);
+    const retitled = typeof u.title === "string" && u.title.trim() !== "";
+    const { name, title, category } = known && !retitled ? known : describeCall(call, this.cwd);
+    if (!known || retitled || diff) {
       // Tool announcement (or refinement): title, category, input, diff.
-      this.emit({
-        type: "tool.start",
-        toolId,
-        name: mcpName ?? kind,
-        title: finalTitle,
-        category,
-        input: u.rawInput,
-        ...(diff ? { diff } : {}),
-      });
+      this.emit({ type: "tool.start", toolId, name, title, category, input: call.rawInput, ...(diff ? { diff } : {}) });
     }
-    const state: ToolState = { title: finalTitle, kind, done: known?.done ?? false };
+    const state: ToolState = { name, title, category, call, done: known?.done ?? false };
     this.tools.set(toolId, state);
 
     const status = u.status;
     if ((status === "completed" || status === "failed") && !state.done) {
       state.done = true;
-      const output = outputFromContent(content) || stringify(u.rawOutput);
+      const output = outputOf(u);
       this.emit({ type: "tool.end", toolId, output: output ? truncate(output) : undefined, isError: status === "failed", ...(diff ? { diff } : {}) });
     }
   }
 
-  private title(kind: string, raw: string, u: Json) {
-    const verb = KIND_VERB[kind];
-    const location = Array.isArray(u.locations) ? ((u.locations as Json[])[0]?.path as string | undefined) : undefined;
-    const target = location ? shortPath(relative(this.cwd, location) || location) : raw;
-    if (!verb) return raw;
-    // agy titles it "File hello.txt"; we prefer "Edit · hello.txt".
-    return `${verb} · ${target}`;
+  /** Vibe announces a compaction as a tool call, and twice when it was asked for with /compact. */
+  private compaction(toolId: string, u: Json): boolean {
+    if (metaOf(u).checkpoint_kind === "compaction" || u.title === "Compacting conversation history...") this.compactions.add(toolId);
+    if (!this.compactions.has(toolId)) return false;
+    const running = u.status !== "completed" && u.status !== "failed";
+    if (running !== this.compacting) {
+      this.compacting = running;
+      this.emit({ type: "compaction", status: running ? "running" : u.status === "failed" ? "failed" : "done" });
+    }
+    return true;
+  }
+}
+
+const metaOf = (u: Json) => (u._meta ?? {}) as Json;
+const blocksOf = (u: Json) => (Array.isArray(u.content) ? (u.content as Json[]) : []);
+
+function describeCall(call: Json, cwd: string): CallTitle {
+  const kind = typeof call.kind === "string" ? call.kind : "other";
+  const raw = typeof call.title === "string" && call.title.trim() ? call.title.trim() : kind;
+  // MCP tools: agy announces them as "MCP Tool <name>" (kind execute).
+  const mcp = /^MCP Tool\s+(.+)$/i.exec(raw)?.[1];
+  if (mcp) return { name: mcp, title: `MCP · ${mcp}`, category: "mcp" };
+  const named = describeVibeCall(call);
+  if (named) return { name: kind, ...named };
+
+  const verb = KIND_VERB[kind];
+  const command = kind === "execute" ? (call.rawInput as Json | undefined)?.command : undefined;
+  const location = Array.isArray(call.locations) ? (call.locations as Json[])[0]?.path : undefined;
+  // agy titles it "File hello.txt"; we prefer "Edit · hello.txt".
+  const target = typeof command === "string" ? short(command) : typeof location === "string" ? shortPath(pathFrom(cwd, location)) : raw;
+  return { name: kind, title: verb ? `${verb} · ${target}` : raw, category: KIND_CATEGORY[kind] ?? "other" };
+}
+
+/** Vibe says in `_meta` which tool it calls. Null for those its title and its kind are enough for. */
+function describeVibeCall(call: Json): (Omit<CallTitle, "name"> & { name?: string }) | null {
+  const meta = metaOf(call);
+  const text = (key: string) => short(typeof meta[key] === "string" ? meta[key] : undefined);
+  const [, server, tool] = /^mcp_([\w-]+)\.(.+)$/.exec(String(meta.tool_name)) ?? [];
+  if (tool) return { name: `mcp__${server}__${tool}`, title: `MCP · ${server} · ${tool}`, category: "mcp" };
+  switch (meta.effect_kind) {
+    case "file_search":
+      return { title: `Search · ${text("query")}`, category: "search" };
+    case "web_search":
+      return { title: `Web search · ${text("query")}`, category: "web" };
+    case "skill":
+      return { title: `Skill · ${text("skill_name")}`, category: "other" };
+    case "subagent":
+      return { title: `Subagent · ${text("task")}`, category: "agent" };
+    default:
+      return null;
   }
 }
 
@@ -265,23 +314,28 @@ function blockText(content: unknown): string {
   return c && c.type === "text" && typeof c.text === "string" ? c.text : "";
 }
 
-function diffFromContent(content: Json[], cwd: string): string | undefined {
-  const diffs = content.filter((c) => c.type === "diff" && typeof c.path === "string" && typeof c.newText === "string");
-  if (!diffs.length) return undefined;
-  return diffs
-    .map((d) => {
-      const path = relative(cwd, String(d.path)) || String(d.path);
-      return unifiedDiff(path, typeof d.oldText === "string" ? d.oldText : "", String(d.newText));
-    })
-    .join("\n");
+function diffOf(u: Json, cwd: string): string | undefined {
+  const files = new Map<string, string>();
+  for (const { type, path, oldText, newText } of blocksOf(u)) {
+    if (type !== "diff" || typeof path !== "string" || typeof newText !== "string") continue;
+    const name = pathFrom(cwd, path);
+    const diff = typeof oldText === "string" ? editDiff(name, oldText, newText, resolve(cwd, path)) : unifiedDiff(name, "", newText);
+    const known = files.get(name);
+    // Several edits of one file: its name once, then what each changes.
+    files.set(name, known ? known + diff.replace(/^---.*\n\+\+\+.*\n/, "") : diff);
+  }
+  return files.size ? [...files.values()].join("\n") : undefined;
 }
 
-function outputFromContent(content: Json[]): string {
-  return content
-    .filter((c) => c.type === "content")
-    .map((c) => blockText(c.content))
-    .filter(Boolean)
-    .join("\n");
+/** What a finished call gave back. Vibe keeps the two streams of a command apart, and ends an MCP answer with the name of the tool. */
+function outputOf(u: Json): string {
+  const { stdout, stderr, output, error } = (u.rawOutput ?? {}) as { stdout?: unknown; stderr?: unknown; output?: unknown; error?: { message?: unknown } };
+  if (u.status === "failed" && typeof error?.message === "string") return error.message;
+  const lines = blocksOf(u).map((block) => (block.type === "content" ? blockText(block.content) : ""));
+  const text = lines.filter((line) => line && line !== metaOf(u).tool_name).join("\n");
+  if (text) return text;
+  if (typeof stdout !== "string" || typeof stderr !== "string") return stringify(u.rawOutput);
+  return typeof output === "string" && output ? output : [stdout, stderr].filter(Boolean).join(stdout.endsWith("\n") ? "" : "\n");
 }
 
 function stringify(v: unknown): string {
@@ -312,36 +366,43 @@ export function pickMode(mode: ExecutionMode, available: { id: string }[]): stri
   return null;
 }
 
+const isEdit = (call: Json) => ["edit", "delete", "move"].includes(String(call.kind));
+
+/** Files a call says it touches. */
+function pathsOf(call: Json): string[] {
+  const named = [call.locations, call.content].flatMap((list) => (Array.isArray(list) ? (list as Json[]) : []));
+  return named.flatMap(({ path }) => (typeof path === "string" ? path : []));
+}
+
 /**
  * Answer to `session/request_permission` without asking the user, based on the Yume mode:
- * full access → everything is allowed; accept edits → file edits go through.
+ * full access → everything is allowed; accept edits → edits go through, unless they leave the working folder.
  * `null`: the user must be asked (approval card).
  */
-export function autoPermission(mode: ExecutionMode, toolKind: string | undefined): "allow" | null {
+export function autoPermission(mode: ExecutionMode, call: Json, cwd: string): "allow" | null {
   if (mode === "full-access") return "allow";
-  if (mode === "auto-accept-edits" && (toolKind === "edit" || toolKind === "delete" || toolKind === "move")) return "allow";
-  return null;
+  if (mode !== "auto-accept-edits" || !isEdit(call)) return null;
+  const paths = pathsOf(call);
+  return !paths.length || editsStayIn(cwd, paths) ? "allow" : null;
 }
 
 /** The same for a Baku: Yume's tools ask the user themselves when it matters, and its folder is its own. */
 export function bakuPermission(call: Json, cwd: string): "allow" | null {
   if (yumeTool(call)) return "allow";
-  if (!autoPermission("auto-accept-edits", typeof call.kind === "string" ? call.kind : undefined)) return null;
-  const named = [call.locations, call.content].flatMap((list) => (Array.isArray(list) ? (list as Json[]) : []));
-  const paths = named.flatMap(({ path }) => (typeof path === "string" ? path : []));
-  return editsStayIn(cwd, paths) && !paths.some((path) => isAgentFile(cwd, path)) ? "allow" : null;
+  const paths = pathsOf(call);
+  return isEdit(call) && editsStayIn(cwd, paths) && !paths.some((path) => isAgentFile(cwd, path)) ? "allow" : null;
 }
 
 /**
  * Which of Yume's own tools the agent asks about, null for anything else. Only what the agent itself writes
- * counts: a "MCP Tool <server> <tool>" title, or a call id made of the tool's name and a number
- * ("mcp_yume_click-1766400000000", "mcp_yume_click_1766400000000_2"). When the two disagree, or when the call
- * comes with a command or a file, the user is asked.
+ * counts: a "MCP Tool <server> <tool>" title, the "mcp_yume.<tool>" Vibe puts in `_meta`, or a call id made of
+ * the tool's name and a number ("mcp_yume_click-1766400000000", "mcp_yume_click_1766400000000_2"). When the two
+ * disagree, or when the call comes with a command or a file, the user is asked.
  */
 export function yumeTool(call: Json): string | null {
   const title = typeof call.title === "string" ? call.title : "";
   const id = typeof call.toolCallId === "string" ? call.toolCallId : "";
-  const titled = /^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+(\w+)$/i.exec(title)?.[1];
+  const titled = /^MCP Tool\s+(?:mcp_+)?yume[\s_.:/]+(\w+)$/i.exec(title)?.[1] ?? /^mcp_yume\.(\w+)$/.exec(String(metaOf(call).tool_name))?.[1];
   const numbered = /^(?:mcp_+)?yume_+([a-z_]+?)(?:-\d+(?:-[\da-f]+)?|_\d+_\d+)?$/i.exec(id)?.[1];
   const other = (!titled && /^MCP Tool\s/i.test(title)) || (!numbered && /^mcp_/i.test(id));
   if (other || (titled && numbered && titled !== numbered)) return null;
@@ -516,16 +577,16 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
 
   conn.onRequest = async (method, params) => {
     if (method !== "session/request_permission") throw new RpcFailure(-32601, `Unsupported method: ${method}`);
-    const toolCall = (params.toolCall ?? {}) as Json;
+    const asked = (params.toolCall ?? {}) as Json;
     const options = (Array.isArray(params.options) ? params.options : []) as { optionId: string; kind?: string }[];
     if (ctx.signal.aborted) return permissionOutcome("cancel", options);
     // The tool in question shows up in the feed before the approval card.
-    mapper.apply({ ...toolCall, sessionUpdate: "tool_call_update" });
-    const kind = typeof toolCall.kind === "string" ? toolCall.kind : undefined;
+    mapper.apply({ ...asked, sessionUpdate: "tool_call_update" });
+    const toolCall = mapper.callOf(asked);
     const free = FREE_TOOLS.includes(yumeTool(toolCall) ?? "");
-    const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, kind);
+    const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, toolCall, ctx.cwd);
     if (auto) return permissionOutcome(auto, options);
-    const title = mapper.titleOf(String(toolCall.toolCallId ?? "")) ?? (typeof toolCall.title === "string" && toolCall.title ? toolCall.title : (kind ?? "Agent action"));
+    const title = mapper.titleOf(String(toolCall.toolCallId ?? "")) ?? "Agent action";
     let cancel!: () => void;
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingPermissions.add(cancel);
