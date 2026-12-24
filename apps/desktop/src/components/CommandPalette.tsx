@@ -351,7 +351,7 @@ function Panel({ closing }: { closing: boolean }) {
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
           />
-          <kbd className="shrink-0 font-sans text-2xs text-ink-mute">Esc</kbd>
+          <kbd className="shrink-0 font-sans text-2xs text-ink-mute phone:hidden">{kbd("Esc")}</kbd>
         </div>
         <ul ref={list} id={listId} role="listbox" aria-label={t.palette.label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
           {/* The messages found come a moment after the titles: "No results" waits for them. */}
@@ -396,7 +396,7 @@ function Panel({ closing }: { closing: boolean }) {
             </li>
           )}
         </ul>
-        <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute" aria-hidden>
+        <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute phone:hidden" aria-hidden>
           <span>
             <kbd className="font-sans">{kbd("Up")}</kbd> <kbd className="font-sans">{kbd("Down")}</kbd> {t.palette.move}
           </span>

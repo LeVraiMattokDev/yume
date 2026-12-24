@@ -405,8 +405,8 @@ function ChatsFolder() {
 
   return (
     <>
-      <Row label={t.settings.folder} hint={t.settings.folderHint}>
-        <form onSubmit={submit} className="flex items-center gap-2">
+      <Row wide label={t.settings.folder} hint={t.settings.folderHint}>
+        <form onSubmit={submit} className="flex items-center gap-2 phone:w-full">
           <input
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -421,7 +421,7 @@ function ChatsFolder() {
             aria-label={t.settings.folder}
             spellCheck={false}
             aria-invalid={error ? true : undefined}
-            className={cx(fieldClass, "w-56 font-mono text-xs phone:w-40", error && "border-ember")}
+            className={cx(fieldClass, "w-56 font-mono text-xs phone:min-w-0 phone:flex-1", error && "border-ember")}
           />
           {canBrowse && !dirty && (
             <SoftButton onClick={() => void browse()} title={t.settings.chooseFolder}>

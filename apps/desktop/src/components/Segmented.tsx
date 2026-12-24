@@ -86,7 +86,7 @@ export function Segmented<T extends string>({
     return () => cancelAnimationFrame(id);
   }, [thumb, animated]);
 
-  const height = size === "sm" ? "h-6" : "h-7";
+  const height = size === "sm" ? "h-6" : "h-7 phone:h-9";
   const float = tone === "float";
 
   return (
