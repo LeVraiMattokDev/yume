@@ -1,12 +1,13 @@
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { ProviderAvailability } from "@yume/protocol";
+import type { ProviderAvailability, ProviderQuota } from "@yume/protocol";
 import { runAcpTurn } from "./acp.ts";
-import { probeAcp, RpcFailure, type AcpConnection, type AcpLaunch } from "./acp-agent.ts";
+import { probeAcp, RpcFailure, type AcpConnection, type AcpLaunch, type AcpSession } from "./acp-agent.ts";
 import { KeptAgents } from "./acp-kept.ts";
 import { acpDisabled } from "./cli-provider.ts";
 import { resolveCommand } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, TurnContext } from "./types.ts";
+import { accountQuota } from "./vibe-account.ts";
 import { trustFolder } from "./vibe-trust.ts";
 import { VERSION } from "../version.ts";
 
@@ -17,7 +18,7 @@ const UPDATE_HINT = "Update Mistral Vibe to 3.2.9 or newer: `uv tool upgrade mis
 const ACP_DISABLED = "Remove Mistral Vibe from YUME_NO_ACP to enable it.";
 const CLIENT = { clientVersion: VERSION, clientMeta: { "auth-status-cli-oidc": true } };
 /** It starts in 7 s, and in much more the first time or on a busy machine. */
-const DETECT_TIMEOUT_MS = 60_000;
+const START_TIMEOUT_MS = 60_000;
 
 /** Its loops only run while it is open, and Yume closes it soon after a turn. */
 const LOOPS = ["cron"];
@@ -53,6 +54,24 @@ async function subscriptionReady(conn: AcpConnection): Promise<boolean> {
   return status.authenticated && status.authState === "cli_oidc";
 }
 
+/** The command, or `vibe-acp` next to a `vibe` that is the only one on the PATH. */
+function findVibe(command: string, fresh = false): string | null {
+  const path = resolveCommand(command, process.env, fresh);
+  if (path || process.env.YUME_VIBE_ACP_BIN) return path;
+  const vibe = resolveCommand("vibe", process.env, fresh);
+  return vibe ? resolveCommand(join(dirname(vibe), "vibe-acp"), process.env, fresh) : null;
+}
+
+/** Starts Vibe only to read what is left of the subscription. */
+export async function readVibeQuota(command: string): Promise<ProviderQuota | null> {
+  const path = findVibe(command);
+  if (!path) throw new Error(`${command} not found`);
+  return await probeAcp(launchVibe(path), CLIENT, { cwd: tmpdir(), timeoutMs: START_TIMEOUT_MS }, async (conn) => {
+    if (!(await subscriptionReady(conn))) throw new Error(LOGIN_HINT);
+    return await accountQuota(conn, await conn.request<AcpSession>("session/new", { cwd: tmpdir(), mcpServers: [] }));
+  });
+}
+
 export class MistralVibeProvider implements ProviderAdapter {
   readonly descriptor: ProviderDescriptor & { command: string } = {
     id: ID,
@@ -67,16 +86,9 @@ export class MistralVibeProvider implements ProviderAdapter {
   readonly checkEveryMs = 10 * 60_000;
   private readonly kept = new KeptAgents();
 
-  private resolveAcp(fresh = false): string | null {
-    const path = resolveCommand(this.descriptor.command, process.env, fresh);
-    if (path || process.env.YUME_VIBE_ACP_BIN) return path;
-    const vibe = resolveCommand("vibe", process.env, fresh);
-    return vibe ? resolveCommand(join(dirname(vibe), "vibe-acp"), process.env, fresh) : null;
-  }
-
   async detect(): Promise<ProviderAvailability> {
     if (acpDisabled(ID)) return { state: "unavailable", reason: ACP_DISABLED };
-    const path = this.resolveAcp(true);
+    const path = findVibe(this.descriptor.command, true);
     if (!path) {
       return {
         state: "missing",
@@ -85,7 +97,7 @@ export class MistralVibeProvider implements ProviderAdapter {
       };
     }
     try {
-      return await probeAcp(launchVibe(path), CLIENT, { cwd: homedir(), timeoutMs: DETECT_TIMEOUT_MS }, async (conn, about) => {
+      return await probeAcp(launchVibe(path), CLIENT, { cwd: homedir(), timeoutMs: START_TIMEOUT_MS }, async (conn, about) => {
         const version = (about.agentInfo as { version?: unknown } | undefined)?.version;
         if (!(await subscriptionReady(conn))) return { state: "auth-required", loginCommand: LOGIN_COMMAND };
         return { state: "ready", ...(typeof version === "string" ? { version } : {}) };
@@ -97,7 +109,7 @@ export class MistralVibeProvider implements ProviderAdapter {
 
   async runTurn(ctx: TurnContext): Promise<void> {
     if (acpDisabled(ID)) throw new Error(ACP_DISABLED);
-    const path = this.resolveAcp();
+    const path = findVibe(this.descriptor.command);
     if (!path) throw new Error("`vibe-acp` is missing. Install it with `uv tool install --upgrade mistral-vibe` on the daemon's machine.");
     await runAcpTurn(ctx, {
       ...CLIENT,
@@ -110,6 +122,11 @@ export class MistralVibeProvider implements ProviderAdapter {
         if (!(await subscriptionReady(conn))) throw new Error(LOGIN_HINT);
       },
       opened: (conn, session) => trustFolder(conn, session, ctx),
+      answered: async (conn, session) => {
+        const quota = await accountQuota(conn, session);
+        // Its billing did not answer: the last limits stand.
+        if (quota?.groups.length) ctx.emit({ type: "quota", quota });
+      },
     });
   }
 

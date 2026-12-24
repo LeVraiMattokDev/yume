@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpUpdateMapper, permissionKey, yumeTool } from "../src/providers/acp.ts";
-import { MistralVibeProvider } from "../src/providers/mistral-vibe.ts";
+import { MistralVibeProvider, readVibeQuota } from "../src/providers/mistral-vibe.ts";
 import type { ApprovalRequest, ProviderEvent, TurnContext } from "../src/providers/types.ts";
+import { vibeQuota } from "../src/providers/vibe-account.ts";
 import { startDaemon } from "./fixtures/daemon.ts";
 
 type Json = Record<string, unknown>;
@@ -248,6 +249,26 @@ describe("Mistral Vibe CLI subscription provider", () => {
     await baku.run();
     expect(baku.requestApproval).not.toHaveBeenCalled();
     expect(baku.events).toContainEqual(expect.objectContaining({ type: "tool.end", isError: true, output: expect.stringContaining("(todo cron bash git_bash powershell)") }));
+  });
+
+  it("reads the limits of the subscription after a turn, and when asked", async () => {
+    const quota = {
+      groups: [{ name: null, windows: [
+        { kind: "week", usedFraction: 0.812, resetsAt: null },
+        { kind: "month", usedFraction: 0.375, resetsAt: Date.parse("2027-01-01T00:00:00Z") },
+      ] }],
+      plan: "Pro",
+      checkedAt: expect.any(Number),
+    };
+    const played = turn();
+    await played.run();
+    await vi.waitFor(() => expect(played.events).toContainEqual({ type: "quota", quota }));
+    expect(await readVibeQuota(provider.descriptor.command)).toEqual(quota);
+    writeFileSync(state, "signed_out");
+    await expect(readVibeQuota(provider.descriptor.command)).rejects.toThrow("vibe --setup");
+
+    expect(vibeQuota({ status: "ready", plan: { kind: "chat", name: "FREE", title: "Free" }, budget: null })).toMatchObject({ groups: [], plan: "Free" });
+    expect(vibeQuota({ status: "unavailable", plan: null, budget: null })).toBeNull();
   });
 
   it("only keeps the last threads used", async () => {

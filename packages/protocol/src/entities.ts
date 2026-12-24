@@ -556,8 +556,8 @@ export interface ProviderUsage {
   status: "ok" | "pending" | "unsupported" | "missing" | "error";
   quota: ProviderQuota | null;
   error?: string;
-  /** How a refresh works: free call, a tiny model request (Claude Code), or not possible. */
-  refresh: "free" | "request" | "none";
+  /** How a refresh works: free call, a tiny model request (Claude Code), free but some seconds long (Mistral Vibe), or not possible. */
+  refresh: "free" | "request" | "slow" | "none";
   local: { last5h: LocalUsage; last7d: LocalUsage };
 }
 

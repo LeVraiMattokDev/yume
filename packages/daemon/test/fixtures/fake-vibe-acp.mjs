@@ -12,6 +12,7 @@ let mode = "auto-approve";
 let model = "devstral-small";
 let effort = "low";
 let resumed = false;
+let servers = [];
 let pending;
 let turns = 0;
 const modes = () => ({ currentModeId: mode, availableModes: ["ask", "accept-edits", "auto-approve"].map((id) => ({ id })) });
@@ -59,10 +60,11 @@ input.on("line", (line) => {
     case "session/resume":
       if (params.sessionId !== "vibe-session" || !existsSync(sessionFile)) return fail(-32002, "Unknown session");
       resumed = true;
+      servers = params.mcpServers;
       model = readFileSync(sessionFile, "utf8");
       return reply({ modes: modes(), configOptions: options() });
     case "session/new":
-      if (params.mcpServers[0]?.type !== "http") return fail(-32602, "Expected Yume MCP server");
+      servers = params.mcpServers;
       cwd = params.cwd;
       return reply({ sessionId: "vibe-session", modes: modes(), configOptions: options(), _meta: { workspace_trust: trust() } });
     case "_trust/status":
@@ -83,7 +85,12 @@ input.on("line", (line) => {
       else if (params.configId === "thinking") effort = params.value;
       else return fail(-32602, "Unknown config option");
       return reply({ configOptions: options() });
+    case "_account/read":
+      return reply({ status: "ready", plan: { kind: "chat", name: "INDIVIDUAL", title: "Pro" }, budget: {
+        usagePercentage: 37.5, resetAt: "2027-01-01T00:00:00Z", paygEnabled: false, windows: [{ name: "week", usagePercentage: 81.2, resetsAt: null }],
+      } });
     case "session/prompt":
+      if (servers[0]?.type !== "http") return fail(-32602, "Expected Yume MCP server");
       pending = { id, prompt: params.prompt };
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking" } });
       update({ toolCallId: "shell", title: "bash: echo hello", kind: "execute", rawInput: { command: "echo hello" }, sessionUpdate: "tool_call", status: "in_progress" });

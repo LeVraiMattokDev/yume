@@ -326,6 +326,21 @@ describe("usage per model", () => {
     sqlite.close();
   });
 
+  it("reads the limits of an agent it must pay or start for only when asked", async () => {
+    const { db, sqlite } = openDb(join(dir, "limits.sqlite"));
+    const store = new Store(db);
+    const reads: string[] = [];
+    const ids = ["codex", "claude-code", "mistral-vibe"];
+    const infos = ids.map((id) => ({ id, label: id, command: id, availability: { state: "ready" } }));
+    const readers = Object.fromEntries(ids.map((id) => [id, async () => (reads.push(id), { groups: [], plan: "Pro", checkedAt: Date.now() })]));
+    const usage = new UsageService(store, new SettingsService(store), { list: async () => infos } as unknown as ProviderRegistry, readers);
+    expect((await usage.list()).map((u) => [u.refresh, u.status])).toEqual([["free", "ok"], ["request", "pending"], ["slow", "pending"]]);
+    await usage.list({ refresh: true });
+    await usage.list({ refresh: true, providerId: "mistral-vibe" });
+    expect(reads).toEqual(["codex", "codex", "mistral-vibe"]);
+    sqlite.close();
+  });
+
   it("keeps the total cost a turn reported when its models carry none", () => {
     const { db, sqlite } = openDb(join(dir, "global-cost.sqlite"));
     const store = new Store(db);

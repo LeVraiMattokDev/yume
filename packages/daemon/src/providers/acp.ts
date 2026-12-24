@@ -393,6 +393,8 @@ export interface AcpTurnOptions extends AcpClient {
   checkReady?: (conn: AcpConnection) => Promise<void>;
   /** Called with a new session, before its first prompt. */
   opened?: (conn: AcpConnection, session: AcpSession) => Promise<void>;
+  /** Called with an agent that stays open, once it has answered. The turn does not wait for it. */
+  answered?: (conn: AcpConnection, session: AcpSession) => Promise<void>;
   /** Require the agent to acknowledge the requested execution mode before prompting. */
   requireMode?: boolean;
   /** Where the agent waits for the thread's next turn; absent: it is closed. */
@@ -550,8 +552,10 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     ctx.signal.removeEventListener("abort", onAbort);
     for (const cancel of pendingPermissions) cancel();
     mapper.closeOpenTools(ctx.signal.aborted ? "Interrupted" : "Finished without result");
-    if (opts.kept && agent.session && reusable) opts.kept.keep(ctx.threadId, fits(agent.session.sessionId), agent);
-    else await agent.close();
+    if (opts.kept && agent.session && reusable) {
+      opts.kept.keep(ctx.threadId, fits(agent.session.sessionId), agent);
+      opts.answered?.(conn, agent.session).catch(() => {});
+    } else await agent.close();
   }
 }
 

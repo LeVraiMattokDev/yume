@@ -49,13 +49,13 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
         <h2 className="min-w-0 truncate text-base font-semibold text-ink">{usage.label}</h2>
         {quota?.plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{quota.plan}</span>}
         <span className="ml-auto shrink-0 text-xs text-ink-mute">{quota && relativeTime(quota.checkedAt)}</span>
-        {usage.refresh === "request" && (
-          <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={t.usage.checkHint}>
+        {(usage.refresh === "request" || usage.refresh === "slow") && (
+          <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={usage.refresh === "request" ? t.usage.checkHint : undefined}>
             {busy ? t.usage.checking : t.usage.check}
           </SoftButton>
         )}
       </header>
-      {quota ? (
+      {quota?.groups.length ? (
         quota.groups.map((g, i) => (
           <section key={g.name ?? i} className="mt-5">
             {g.name && <h3 className="mb-3 text-xs font-medium text-ink-soft">{g.name}</h3>}
