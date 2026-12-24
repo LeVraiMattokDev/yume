@@ -179,6 +179,8 @@ const decodeCursor = (cursor: string | undefined) => {
  */
 export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | null, frameUrl: string): McpServer {
   const { store, providers, turns, threads, bus } = deps;
+  const caller = callerThreadId ? store.getThread(callerThreadId) : undefined;
+  const longestWait = (caller && providers.get(caller.providerId)?.toolSeconds) ?? Infinity;
   const server = new McpServer(
     { name: "yume", version: deps.version },
     {
@@ -187,7 +189,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         "To delegate a task: list_projects → list_providers → create_thread (with message) → wait_for_thread until status is idle → read_thread.",
         "A busy thread still accepts send_message: delivery=queue enqueues it, steer interrupts the turn and restarts with the new message.",
         "If wait_for_thread returns pending approvals, answer with respond_approval (or let the user do it in the app).",
-        "Waits are bounded (90 s by default): call wait_for_thread again while status is running.",
+        `Waits are bounded (${longestWait < DEFAULT_WAIT_SECONDS ? `${longestWait} s at most` : `${DEFAULT_WAIT_SECONDS} s by default`}): call wait_for_thread again while status is running.`,
         ...(callerThreadId ? [CHAT_UI_HINT, ARTIFACT_INSTRUCTIONS, DESIGN_INSTRUCTIONS] : []),
       ].join("\n"),
     },
@@ -201,7 +203,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   };
 
   /** An agent never gets more freedom than its own thread has, nor through another thread. */
-  const ownMode = callerThreadId ? store.getThread(callerThreadId)?.mode : undefined;
+  const ownMode = caller?.mode;
   const checkMode = (mode: Thread["mode"]) => {
     if (ownMode && isFreer(mode, ownMode)) throw new Error(`This thread is in ${ownMode} mode, it cannot use ${mode}: ask the user to change it in the app.`);
   };
@@ -211,7 +213,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
 
   /** Waits for the turn to end, a pending approval, or the timeout. */
   const waitFor = async (threadId: string, timeoutSeconds: number, stopOnApproval: boolean) => {
-    const deadline = Date.now() + timeoutSeconds * 1000;
+    const deadline = Date.now() + Math.min(timeoutSeconds, longestWait) * 1000;
     let reason: "idle" | "approval" | "timeout" = "timeout";
     while (Date.now() < deadline) {
       if (!turns.isBusy(threadId)) {
@@ -712,7 +714,8 @@ export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessa
   let server: McpServer;
   if (caller?.bakuId) {
     // Its agent drives its own browser, never the user's threads.
-    server = createBakuMcpServer({ bakus: deps.bakus, turns: deps.turns, dataDir: deps.dataDir, version: deps.version }, deps.bakus.require(caller.bakuId), caller);
+    const { toolSeconds } = deps.providers.get(caller.providerId) ?? {};
+    server = createBakuMcpServer({ bakus: deps.bakus, turns: deps.turns, dataDir: deps.dataDir, version: deps.version, toolSeconds }, deps.bakus.require(caller.bakuId), caller);
     registerChatUiGuide(server);
     // The others ask through Yume's own channels.
     if (caller.providerId === "claude-code") registerApprovalTool(server, deps.turns, caller.id);

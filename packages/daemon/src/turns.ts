@@ -228,7 +228,7 @@ export class TurnRunner {
    * Approval request for a thread's current turn: adds a card to the assistant message
    * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops.
    */
-  requestApproval(threadId: string, req: ApprovalRequest): Promise<ApprovalDecision> {
+  requestApproval(threadId: string, req: ApprovalRequest, asker?: AbortSignal): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
     const assembler = turn?.assembler;
     if (!turn || !assembler) return Promise.resolve("deny");
@@ -252,6 +252,7 @@ export class TurnRunner {
         turn.approvals.delete(requestId);
         clearTimeout(timer);
         turn.ctrl.signal.removeEventListener("abort", onAbort);
+        asker?.removeEventListener("abort", onAbort);
         assembler.setApprovalStatus(requestId, status);
         this.publishApprovals(threadId);
         this.store.saveMessage(assembler.message);
@@ -261,6 +262,7 @@ export class TurnRunner {
       const onAbort = () => settle("deny", "expired");
       turn.pending.set(requestId, (d) => settle(d, d === "allow" ? "allowed" : "denied"));
       turn.ctrl.signal.addEventListener("abort", onAbort, { once: true });
+      asker?.addEventListener("abort", onAbort, { once: true });
       if (req.expiresInMs) timer = setTimeout(onAbort, req.expiresInMs);
     });
   }

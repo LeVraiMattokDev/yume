@@ -46,6 +46,21 @@ describe("what an agent can do to the other threads", () => {
     await call("update_thread", { threadId: free, title: "Renamed" });
   });
 
+  it("does not make an agent wait longer than it can", async () => {
+    const own = await newThread("approval-required");
+    const child = await newThread("approval-required", own);
+    const mock = daemon.providers.get("mock")! as { toolSeconds?: number };
+    mock.toolSeconds = 1;
+    try {
+      daemon.turns.send(child, "Edit the readme");
+      const call = await agentOf(own);
+      expect(await call("wait_for_thread", { threadId: child, timeoutSeconds: 30, stopOnApproval: false })).toMatchObject({ status: "running", hint: expect.stringContaining("again") });
+    } finally {
+      mock.toolSeconds = undefined;
+      daemon.turns.interrupt(child);
+    }
+  }, 10_000);
+
   it("leaves the user's own assistant free to choose", async () => {
     const threadId = await newThread("approval-required");
     const call = await agentOf();

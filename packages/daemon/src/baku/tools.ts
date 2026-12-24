@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { ROUTINE_MIN_MINUTES, routineTrigger, type Baku, type Thread, type ToolCategory } from "@yume/protocol";
 import { nanoid } from "nanoid";
 import { z } from "zod";
@@ -18,6 +18,8 @@ export interface BakuToolDeps {
   turns: TurnRunner;
   dataDir: string;
   version: string;
+  /** See `ProviderAdapter.toolSeconds`. */
+  toolSeconds?: number;
 }
 
 /** Page text given at once: enough for most pages, the rest comes in parts. */
@@ -32,7 +34,11 @@ const MAX_WAIT_S = 60;
 const MAX_FILE = 400_000;
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
-const text = (value: string) => ({ content: [{ type: "text", text: value }] as Content[] });
+type Answer = { content: Content[]; isError?: boolean };
+const text = (value: string): Answer => ({ content: [{ type: "text", text: value }] });
+
+/** The call a turn still waits for, when its agent cannot wait that long. */
+const unfinished = new WeakMap<object, Promise<Answer>>();
 
 /** Cuts at the end of a line. */
 function part(lines: string[], from: number, max: number): { body: string; next: number | null } {
@@ -69,14 +75,25 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   const turnId = turn?.turnId;
   const act = <T>(work: (browser: BakuBrowser) => Promise<T>, restore = true) => bakus.act(baku.id, turnId, work, restore);
 
+  const refusal = (err: unknown): Answer => ({ ...text(err instanceof Error ? err.message : String(err)), isError: true });
+  /** Aborted when the agent leaves before the answer. */
+  let call: AbortSignal | undefined;
+
+  /** Answers before the agent gives up. A call that takes longer goes on, and `keep_waiting` has its answer. */
+  const inTime = async (answer: Promise<Answer>): Promise<Answer> => {
+    if (!deps.toolSeconds || !turn) return answer;
+    unfinished.set(turn, answer);
+    const given = await Promise.race([answer, new Promise<null>((r) => setTimeout(r, deps.toolSeconds! * 1000, null).unref())]);
+    if (given && !call?.aborted) unfinished.delete(turn);
+    return given ?? text("Not done yet: the user may have to answer first. Call keep_waiting until it is, and nothing else meanwhile.");
+  };
+
   /** Registers a tool; what it refuses is an answer for the Baku, not a failure of the server. */
-  const tool = <S extends z.ZodObject>(name: string, description: string, inputSchema: S, run: (args: z.output<S>) => Promise<{ content: Content[] }>) => {
-    server.registerTool(name, { description, inputSchema }, (async (args: z.output<S>) => {
-      try {
-        return await run(args);
-      } catch (err) {
-        return { ...text(err instanceof Error ? err.message : String(err)), isError: true };
-      }
+  const tool = <S extends z.ZodObject>(name: string, description: string, inputSchema: S, run: (args: z.output<S>) => Promise<Answer>) => {
+    server.registerTool(name, { description, inputSchema }, (async (args: z.output<S>, ctx: ServerContext) => {
+      if (turn && unfinished.has(turn)) return refusal("Your last call is not done yet: call keep_waiting first.");
+      call = ctx.mcpReq.signal;
+      return inTime(run(args).catch(refusal));
     }) as never);
   };
 
@@ -87,7 +104,8 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
   const askUser = async (title: string, input: Record<string, unknown>, scope?: string) => {
     if (!turns.goesOn(baku.threadId, turnId)) throw new BrowserError("Stopped");
     const toolName = `baku:${scope && !forAnother ? scope : nanoid(8)}`;
-    return (await turns.requestApproval(baku.threadId, { toolName, title, input, expiresInMs: ANSWER_MS })) === "allow";
+    // An agent that gave up would ask again: the answer to this card must not count then.
+    return (await turns.requestApproval(baku.threadId, { toolName, title, input, expiresInMs: ANSWER_MS }, deps.toolSeconds ? undefined : call)) === "allow";
   };
 
   /** The site an action is for: the one of the frame it is in, when the page holds others. */
@@ -438,6 +456,14 @@ export function createBakuMcpServer(deps: BakuToolDeps, baku: Baku, thread: Thre
     return text(await bakus.ask(baku, name, message, ASK_BAKU_MS));
   });
 
+  if (deps.toolSeconds) {
+    server.registerTool("keep_waiting", { description: "Goes on waiting for a call that was not done yet, and gives its answer.", inputSchema: z.object({}) }, (async (_: unknown, ctx: ServerContext) => {
+      const answer = turn && unfinished.get(turn);
+      call = ctx.mcpReq.signal;
+      return answer ? inTime(answer) : text("Nothing is waiting.");
+    }) as never);
+  }
+
   return server;
 }
 
@@ -481,6 +507,7 @@ export function describeBakuTool(name: string, args: Args, label: (ref: string) 
     case "go":
       return web({ back: "Go back", forward: "Go forward" }[String(args.where)] ?? "Reload");
     case "wait":
+    case "keep_waiting":
       return web("Wait", typeof args.text === "string" ? args.text : "");
     case "screenshot":
       return web("Take a picture");

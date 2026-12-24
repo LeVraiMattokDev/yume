@@ -143,6 +143,8 @@ export interface ProviderAdapter {
   detect(): Promise<ProviderAvailability>;
   /** How long an answer of `detect` holds, when asking is costly; 30 s otherwise. */
   readonly checkEveryMs?: number;
+  /** How long a tool may take to answer before the agent gives up on it, in seconds; absent: long enough. */
+  readonly toolSeconds?: number;
   /** Offered models; defaults to the descriptor's. */
   listModels?(): Promise<ModelOption[]>;
   /** Final touch on the merged model list (listed, announced over ACP, learned names). */

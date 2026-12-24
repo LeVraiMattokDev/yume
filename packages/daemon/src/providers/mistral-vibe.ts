@@ -84,6 +84,8 @@ export class MistralVibeProvider implements ProviderAdapter {
   };
   /** Each check starts a whole agent. A turn asks for the sign-in again anyway. */
   readonly checkEveryMs = 10 * 60_000;
+  /** It calls tools from programs of 60 s at most, all their calls included. */
+  readonly toolSeconds = 40;
   private readonly kept = new KeptAgents();
 
   async detect(): Promise<ProviderAvailability> {

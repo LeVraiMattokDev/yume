@@ -107,6 +107,43 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       await idle(baku);
     });
 
+    it("answers an agent that does not wait long, then goes on with the same call", async () => {
+      const mock = daemon.providers.get("mock")! as { toolSeconds?: number };
+      mock.toolSeconds = 1;
+      try {
+        const click = step("click", { ref: "@Send" });
+        await send(baku, step("open", { url: url("/form") }), step("type", { ref: "@Email", text: "a@b.c" }), click, click, step("keep_waiting"), step("keep_waiting"), step("keep_waiting"));
+        const { requestId } = await asked(baku);
+        await vi.waitFor(async () => expect((await tools(baku))[3]?.output).toBeTruthy(), { timeout: 20_000 });
+        expect(daemon.turns.listApprovals(baku.threadId)).toHaveLength(1);
+        await answer(baku, requestId, "allow");
+        await idle(baku);
+        const [, , first, second, ...waits] = (await tools(baku)).map((t) => t.output);
+        expect(first).toMatch(/^Not done yet/);
+        expect(second).toMatch(/call keep_waiting first/);
+        expect(waits.filter((output) => /Thank you/.test(output!))).toHaveLength(1);
+        expect(waits.at(-1)).toBe("Nothing is waiting.");
+      } finally {
+        mock.toolSeconds = undefined;
+      }
+    });
+
+    it("takes back the question of an agent that left before the answer", async () => {
+      await send(baku, step("wait", { seconds: 30 }));
+      const leave = new AbortController();
+      const routine = { title: "Lanterns", prompt: "Look for lanterns", trigger: { kind: "every", minutes: 60 } };
+      const headers = { Authorization: `Bearer ${"t".repeat(43)}`, [THREAD_HEADER]: baku.threadId, "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "save_routine", arguments: routine } });
+      const left = fetch(`http://127.0.0.1:${daemon.port}/mcp`, { method: "POST", headers, body, signal: leave.signal }).then((r) => r.text()).catch(() => "left");
+      expect((await asked(baku)).title).toBe("Routine · Lanterns");
+      leave.abort();
+      expect(await left).toBe("left");
+      await until("no question", () => !daemon.turns.listApprovals(baku.threadId).length);
+      await client.call("threads.interrupt", { threadId: baku.threadId });
+      await idle(baku);
+      expect(await client.call("bakus.routines", { bakuId: baku.id })).toEqual([]);
+    });
+
     it("asks about money every time, even when it is free to act", async () => {
       await client.call("bakus.update", { bakuId: baku.id, trust: "free" });
       const pay = [step("open", { url: url("/pay") }), step("type", { ref: "@Card number", text: "4242" }), step("click", { ref: "@Continue" })];
