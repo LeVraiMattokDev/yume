@@ -6,6 +6,7 @@ import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
 import { holdOrder, rowsOf, rowState, sidebarGroups, switchTargets, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
 import { mcpSummary, openMcp, openScreen, startNewThread, useApp } from "../state/store.ts";
+import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
 import { CommandPalette, openPalette } from "./CommandPalette.tsx";
@@ -93,7 +94,7 @@ export function Sidebar() {
 
   return (
     <aside className="flex h-full min-h-0 flex-col text-white">
-      <header className="flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5">
+      <header className="flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5 short:hidden">
         <Moon size={30} />
         <span className="font-display text-xl font-medium">Yume</span>
         <span className="text-sm text-white/70" lang="ja" aria-hidden="true">
@@ -101,7 +102,7 @@ export function Sidebar() {
         </span>
       </header>
 
-      <div className="space-y-2 px-3">
+      <div className="flex flex-col gap-2 px-3 short:flex-row short:pt-3">
         <button
           type="button"
           onClick={() => startNewThread()}
@@ -153,6 +154,7 @@ export function Sidebar() {
         </Archived>
       </nav>
 
+      <ApprovalCards place="list" />
       <UpdateCard />
       {/* The footer rests on the painted clouds: every control sits on its own cloud paper pill,
           ink on paper, so it reads on white clouds as well as on the deep sky, in every theme. */}

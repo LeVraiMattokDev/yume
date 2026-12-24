@@ -14,6 +14,9 @@
   }
 }
 
+/* A phone on its side. */
+@custom-variant short (@media (max-height: 500px));
+
 /* What the notch and the home indicator cover (zero elsewhere, and the keyboard covers the latter). */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);

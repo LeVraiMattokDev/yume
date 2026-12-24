@@ -4,6 +4,7 @@ import type { PendingApproval } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { askOf, siteOf, toolTitle } from "../lib/baku.ts";
 import { clickCounts } from "../lib/context-menu.ts";
+import { usePhone } from "../lib/phone.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { commandOf, mcpInputOf } from "../lib/work.ts";
@@ -23,8 +24,10 @@ const CARD_PX = 125;
 const BESIDE_PX = 1480;
 /** Under this height (the terminal open in a small window), a card would leave nothing of the messages to read. */
 const ROOM_PX = 260;
-/** A phone. */
-const COLUMN_PX = 520;
+/** A phone on its side: a card would leave nothing of the list. */
+const LIST_PX = 560;
+
+type Place = "thread" | "list" | "window";
 
 /** The thread on screen; none on the home screen, or while a panel covers it. */
 const threadInFront = (s: AppState) => (s.screen || s.mcpOpen || !s.threads.some((t) => t.id === s.activeThreadId) ? null : s.activeThreadId);
@@ -35,23 +38,27 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
 /**
  * Approval requests of the threads out of sight, in the bottom right corner. Over a thread they sit
  * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools.
+ * Under the list of threads of a phone (`place="list"`), which makes room for them.
  * Anywhere else, in the corner of the window, under the menus of the home screen's composer.
  * Folded to a line over a comparison, whose columns may have cards of their own to answer, and over a panel.
  */
-export function ApprovalCards({ place }: { place: "thread" | "window" }) {
+export function ApprovalCards({ place }: { place: Place }) {
   const artifact = useArtifacts((d) => d.full);
   const inFront = useApp((s) => (artifact ? null : threadInFront(s)));
   const comparison = useApp(comparisonInFront);
   const panel = useApp((s) => Boolean(s.screen || s.mcpOpen));
+  const phoneList = useApp((s) => s.phoneList);
+  const onList = usePhone() && phoneList;
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
-  if (!connected || !waiting.length || (place === "thread") !== Boolean(inFront || comparison)) return null;
   const overPanel = panel || artifact;
+  const here: Place = inFront || comparison ? "thread" : onList && !overPanel ? "list" : "window";
+  if (!connected || !waiting.length || place !== here) return null;
   return <Stack waiting={waiting} place={place} overPanel={overPanel} folded={overPanel || Boolean(comparison)} />;
 }
 
-function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval[]; place: "thread" | "window"; overPanel: boolean; folded: boolean }) {
+function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval[]; place: Place; overPanel: boolean; folded: boolean }) {
   const t = useT();
   const later = useApp((s) => s.laterApprovals);
   const [all, setAll] = useState(false);
@@ -59,9 +66,11 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
   const list = useRef<HTMLDivElement>(null);
   const { width, height } = useSize(area);
   const inThread = place === "thread";
+  const inList = place === "list";
   const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const most = folded || height < ROOM_PX ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : 1;
+  const tight = inList ? window.innerHeight < LIST_PX : height < ROOM_PX;
+  const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
   const unfolded = !rest && shown.length > most;
@@ -71,8 +80,6 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
 
   // Too narrow to stand beside "Latest" in a thread, or AppShot's messages in the window: the cards leave them the bottom line.
   const narrow = width < (inThread ? 800 : 1200);
-  // On the bottom line of a phone, the count would cover the buttons of the thread list.
-  const apart = inThread || width >= COLUMN_PX;
   // In a small window, the composer of the home screen comes before a message on two lines.
   const above = narrow && !inThread ? (height < 680 ? "bottom-14" : "bottom-20") : narrow || rest || unfolded ? "bottom-10" : "bottom-0";
   useClearance(area, list, inThread && !beside, above);
@@ -87,7 +94,7 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
       }}
       className={cx(
         "yume-enter yume-press pointer-events-auto flex shrink-0 items-center gap-2 self-end rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-cloud-shade hover:bg-cloud-line",
-        apart && "absolute right-4 bottom-3",
+        !inList && "absolute right-4 bottom-3",
       )}
     >
       {!unfolded && <span className="size-2 rounded-full bg-glow" aria-hidden />}
@@ -96,7 +103,7 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
   );
 
   return (
-    <div ref={area} className={cx("pointer-events-none inset-0", inThread ? "absolute" : "fixed", overPanel ? "z-[45]" : "z-10")}>
+    <div ref={area} className={inList ? undefined : cx("pointer-events-none inset-0", inThread ? "absolute" : "fixed", overPanel ? "z-[45]" : "z-10")}>
       <div
         ref={list}
         role="region"
@@ -104,16 +111,16 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
         aria-live="polite"
         className={cx(
           // Oldest at the bottom: a new card never moves the others. Asked for where there is no room, one still shows whole.
-          "yume-scroll absolute right-1 flex max-h-[max(calc(100%-3.5rem),10rem)] w-[23rem] max-w-full flex-col-reverse gap-2 overflow-y-auto px-3 pt-3 pb-4 *:pointer-events-auto",
-          above,
+          "yume-scroll flex flex-col-reverse gap-2 overflow-y-auto px-3 *:pointer-events-auto",
+          inList ? "max-h-[45vh] py-2" : cx("absolute right-1 max-h-[max(calc(100%-3.5rem),10rem)] w-[23rem] max-w-full pt-3 pb-4", above),
         )}
       >
         {shown.map((a) => (
           <Card key={a.requestId} approval={a} movedAt={movedAt} />
         ))}
-        {!apart && toggle}
+        {inList && toggle}
       </div>
-      {apart && toggle}
+      {!inList && toggle}
     </div>
   );
 }
