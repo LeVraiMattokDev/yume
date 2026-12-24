@@ -58,7 +58,7 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
   const words = turn ? askOf(turn)!.about : signin ? t.baku.screen.signinHint : held ? t.baku.screen.yours : mood === "busy" && step ? toolTitle(step, t) : status;
 
   return (
-    <div className="mb-3 flex min-w-0 flex-1 items-center gap-3">
+    <div className="mb-3 flex min-w-0 flex-1 items-center gap-3 @max-[480px]:flex-wrap @max-[480px]:gap-2">
       <p
         // Not each step of its work: the conversation tells the outcome.
         role={mood === "busy" ? undefined : "status"}
@@ -188,7 +188,7 @@ function AddressBar({ baku, state, disabled }: { baku: Baku; state: BakuState | 
         autoCorrect="off"
         aria-label={t.baku.screen.address}
         placeholder={t.baku.screen.addressHint}
-        className="mx-1 h-7 min-w-0 flex-1 rounded-full bg-cloud-line/70 px-3 text-xs text-ink outline-none placeholder:text-ink-mute focus:bg-cloud-warm focus:ring-2 focus:ring-sky/30 disabled:text-ink-mute"
+        className="mx-1 h-7 min-w-0 flex-1 rounded-full bg-cloud-line/70 px-3 text-xs text-ellipsis text-ink outline-none placeholder:text-ink-mute focus:bg-cloud-warm focus:ring-2 focus:ring-sky/30 disabled:text-ink-mute"
       />
       {here && (
         <NavButton label={t.baku.screen.byHand} disabled={state?.browser === "signin"} onClick={() => attempt(call("bakus.signIn", { bakuId: baku.id, open: true }, 60_000))}>

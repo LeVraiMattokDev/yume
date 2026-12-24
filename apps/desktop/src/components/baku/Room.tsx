@@ -10,6 +10,7 @@ import { openMenuFrom } from "../ContextMenu.tsx";
 import { Conversation, conversationMenu } from "../Conversation.tsx";
 import { FilesTool } from "../FilesTool.tsx";
 import { IconChat, IconClock, IconFolder, IconMore, IconNote, IconScreen, IconSettings } from "../icons.tsx";
+import { BackButton } from "../PhoneShell.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { SplitHandle, useSplit } from "../Splitter.tsx";
 import { Tooltip } from "../Tooltip.tsx";
@@ -26,6 +27,8 @@ import { Screen } from "./Screen.tsx";
 const SIDE_BY_SIDE = 760;
 /** Narrower than this, the names of the views do not fit in every language. */
 const NAMED_VIEWS = 540;
+/** Narrower than this, the views go under the name of the Baku: it would be cut. */
+const ONE_LINE = 480;
 
 const VIEW_ICONS: Record<RoomView, ReactNode> = {
   chat: <IconChat />,
@@ -39,7 +42,7 @@ const VIEW_ICONS: Record<RoomView, ReactNode> = {
 /** The room of a Baku: what you tell each other on one side, its screen on the other. */
 export function BakuRoom({ thread }: { thread: Thread }) {
   const baku = useBakus((d) => d.bakus?.find((b) => b.id === thread.bakuId));
-  return baku ? <Room key={baku.id} baku={baku} thread={thread} /> : null;
+  return baku ? <Room key={baku.id} baku={baku} thread={thread} /> : <BackButton className="bg-white/10 text-white" />;
 }
 
 function Room({ baku, thread }: { baku: Baku; thread: Thread }) {
@@ -71,6 +74,7 @@ function Room({ baku, thread }: { baku: Baku; thread: Thread }) {
 
   const views = ROOM_VIEWS.filter((v) => v !== "chat" || !wide);
   const named = wide && width * (1 - split.value) >= NAMED_VIEWS;
+  const stacked = width < ONE_LINE;
   // Something in the chat is for the user, who looks at another view.
   const news = chat ? null : mood === "asking" ? "asking" : unheard ? "unread" : null;
   const tabs = (
@@ -78,13 +82,14 @@ function Room({ baku, thread }: { baku: Baku; thread: Thread }) {
       label={t.baku.room.show}
       value={shown}
       onChange={showView}
+      className={cx(stacked && "flex w-full *:flex-auto")}
       options={views.map((id) => {
         const name = t.baku.room.views[id];
         const marked = id === "chat" && news;
         return {
           id,
           icon: marked ? <News asking={news === "asking"} /> : VIEW_ICONS[id],
-          label: named ? name : null,
+          label: named || (stacked && id === shown) ? name : null,
           name: marked ? `${name}, ${news === "asking" ? t.baku.status.asking : t.baku.unread}` : name,
           title: named ? undefined : name,
         };
@@ -95,7 +100,7 @@ function Room({ baku, thread }: { baku: Baku; thread: Thread }) {
   return (
     <section ref={area} className={cx("flex h-full min-h-0 overflow-hidden rounded-panel bg-cloud text-ink shadow-[var(--shadow-ink-lg)]", !wide && "flex-col")}>
       {width > 0 && !wide && (
-        <Header baku={baku} thread={thread}>
+        <Header baku={baku} thread={thread} stacked={stacked}>
           {tabs}
         </Header>
       )}
@@ -151,30 +156,34 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
   return width;
 }
 
-function Header({ baku, thread, children }: { baku: Baku; thread: Thread; children?: ReactNode }) {
+function Header({ baku, thread, stacked, children }: { baku: Baku; thread: Thread; stacked?: boolean; children?: ReactNode }) {
   const t = useT();
   const { state, mood, status } = useBakuNow(baku);
   const menu = useBakuMenu();
   return (
-    <header className="flex h-15 shrink-0 items-center gap-3 border-b border-cloud-line pr-3 pl-5">
-      <BakuFace look={baku.look} mood={mood} size={42} />
-      <div className="min-w-0 flex-1">
-        <h1 title={baku.name} className="truncate font-display text-lg leading-tight font-medium">{baku.name}</h1>
-        <StatusText mood={mood} className="text-xs text-ink-mute">
-          {status}
-        </StatusText>
+    <header className="shrink-0 border-b border-cloud-line">
+      <div className="flex h-15 items-center gap-3 pr-3 pl-5 phone:gap-2 phone:pl-2">
+        <BackButton className="text-ink-soft" />
+        <BakuFace look={baku.look} mood={mood} size={42} />
+        <div className="min-w-0 flex-1">
+          <h1 title={baku.name} className="truncate font-display text-lg leading-tight font-medium">{baku.name}</h1>
+          <StatusText mood={mood} className="text-xs text-ink-mute">
+            {status}
+          </StatusText>
+        </div>
+        {!stacked && children}
+        <Tooltip label={t.thread.more} side="bottom">
+          <button
+            type="button"
+            aria-label={t.baku.actionsFor(baku.name)}
+            onClick={(e) => openMenuFrom(e.currentTarget, baku.name, [...conversationMenu(thread, baku.name, t), { id: "sep-baku", separator: true }, ...menu(baku, state)])}
+            className="yume-press grid size-9 shrink-0 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line"
+          >
+            <IconMore width={18} height={18} />
+          </button>
+        </Tooltip>
       </div>
-      {children}
-      <Tooltip label={t.thread.more} side="bottom">
-        <button
-          type="button"
-          aria-label={t.baku.actionsFor(baku.name)}
-          onClick={(e) => openMenuFrom(e.currentTarget, baku.name, [...conversationMenu(thread, baku.name, t), { id: "sep-baku", separator: true }, ...menu(baku, state)])}
-          className="yume-press grid size-9 shrink-0 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line"
-        >
-          <IconMore width={18} height={18} />
-        </button>
-      </Tooltip>
+      {stacked && <div className="px-3 pb-2.5">{children}</div>}
     </header>
   );
 }
