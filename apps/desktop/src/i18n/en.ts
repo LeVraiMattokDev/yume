@@ -913,7 +913,6 @@ export const en = {
       deleteNote: "Its conversation, memory, routines, files and sign-ins go with it.",
     },
     room: {
-      back: "All Bakus",
       views: { chat: "Chat", screen: "Screen", routines: "Routines", memory: "Memory", files: "Files", settings: "Settings" },
       show: "Show",
       resize: "Resize the conversation",

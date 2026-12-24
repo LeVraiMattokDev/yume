@@ -958,7 +958,6 @@ export const de: Messages = {
       deleteNote: "Verlauf, Gedächtnis, Routinen, Dateien und Anmeldungen gehen mit.",
     },
     room: {
-      back: "Alle Bakus",
       views: { chat: "Chat", screen: "Bildschirm", routines: "Routinen", memory: "Gedächtnis", files: "Dateien", settings: "Optionen" },
       show: "Anzeigen",
       resize: "Größe des Verlaufs ändern",

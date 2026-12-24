@@ -957,7 +957,6 @@ export const fr: Messages = {
       deleteNote: "Sa conversation, sa mémoire, ses routines, ses fichiers et ses connexions partent avec lui.",
     },
     room: {
-      back: "Tous les Bakus",
       views: { chat: "Chat", screen: "Écran", routines: "Routines", memory: "Mémoire", files: "Fichiers", settings: "Réglages" },
       show: "Afficher",
       resize: "Redimensionner la conversation",
