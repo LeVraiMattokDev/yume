@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonEvent, PendingApproval, Thread } from "@yume/protocol";
+import type { DaemonEvent, GitStatus, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
@@ -144,6 +144,56 @@ describe("Tools panel", () => {
     expect(store.getState().panels.tools).toBe(false);
     store.openTool("git");
     expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true } });
+  });
+});
+
+describe("Changes status", () => {
+  const status = (at: number): GitStatus => ({ isRepo: true, branch: "main", upstream: null, ahead: 0, behind: 0, files: [], at });
+
+  it("records a read error, keeps the last snapshot and clears the error on retry", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers["git.status"] = () => { throw new Error("Git is busy"); };
+    await store.refreshGit("thr_1");
+    expect(store.getState().gitErrors.thr_1).toBe("Git is busy");
+    expect(store.getState().git.thr_1).toBeUndefined();
+
+    daemon.answers["git.status"] = () => status(1);
+    await store.refreshGit("thr_1");
+    expect(store.getState().gitErrors.thr_1).toBeUndefined();
+
+    daemon.answers["git.status"] = () => { throw new Error("Git is busy again"); };
+    await store.refreshGit("thr_1");
+    expect(store.getState().gitErrors.thr_1).toBe("Git is busy again");
+    expect(store.getState().git.thr_1).toEqual(status(1));
+  });
+
+  it("ignores a slow status that arrives after the latest refresh", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let resolve!: (value: GitStatus) => void;
+    daemon.answers["git.status"] = () => new Promise<GitStatus>((done) => { resolve = done; });
+    const old = store.refreshGit("thr_1");
+    daemon.answers["git.status"] = () => status(2);
+    await store.refreshGit("thr_1");
+    resolve(status(1));
+    await old;
+    expect(store.getState().git.thr_1).toEqual(status(2));
+  });
+
+  it("publishes a finished status while the next poll is still pending", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const resolve: ((value: GitStatus) => void)[] = [];
+    daemon.answers["git.status"] = () => new Promise<GitStatus>((done) => resolve.push(done));
+    const first = store.refreshGit("thr_1");
+    const second = store.refreshGit("thr_1");
+    resolve[0]!(status(1));
+    await first;
+    expect(store.getState().git.thr_1).toEqual(status(1));
+    resolve[1]!(status(2));
+    await second;
+    expect(store.getState().git.thr_1).toEqual(status(2));
   });
 });
 

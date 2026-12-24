@@ -124,6 +124,7 @@ export interface AppState {
   /** Tab of the tools panel (remembered). */
   tool: Tool;
   git: Record<string, GitStatus | undefined>;
+  gitErrors: Record<string, string | undefined>;
   /** File shown in the diff viewer, per thread. */
   diffPath: Record<string, string | undefined>;
   mcpOpen: boolean;
@@ -216,6 +217,7 @@ const initial: AppState = {
   panels: readPanels(),
   tool: readTool(),
   git: {},
+  gitErrors: {},
   diffPath: {},
   mcpOpen: false,
   mcpServers: [],
@@ -428,6 +430,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           worktreesLeft: [],
           justArchived: null,
           git: {},
+          gitErrors: {},
           diffPath: {},
           mcpServers: [],
           mcpTools: {},
@@ -1129,12 +1132,26 @@ function scheduleGitRefresh(threadId: string) {
   gitTimer = setTimeout(() => void refreshGit(threadId), 250);
 }
 
+const gitReads = new Map<string, { issued: number; applied: number; pending: number }>();
 export async function refreshGit(threadId: string) {
+  const reads = gitReads.get(threadId) ?? { issued: 0, applied: 0, pending: 0 };
+  const request = ++reads.issued;
+  reads.pending++;
+  gitReads.set(threadId, reads);
+  const source = client;
+  // Accept a usable result while a newer read is still pending. Slow repositories can take longer than the poll interval.
+  const apply = () => {
+    if (client !== source || request <= reads.applied) return false;
+    reads.applied = request;
+    return true;
+  };
   try {
     const status = await rpc().call("git.status", { threadId });
-    set((s) => ({ git: { ...s.git, [threadId]: status } }));
-  } catch {
-    // thread deleted or daemon disconnected: keep the last known status
+    if (apply()) set((s) => ({ git: { ...s.git, [threadId]: status }, gitErrors: { ...s.gitErrors, [threadId]: undefined } }));
+  } catch (err) {
+    if (apply()) set((s) => ({ gitErrors: { ...s.gitErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
+  } finally {
+    if (--reads.pending === 0) gitReads.delete(threadId);
   }
 }
 

@@ -200,7 +200,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
           {/* Changes poll Git while shown: mounted only in front. */}
           {tool === "git" && (
             <div className="yume-tool-in absolute inset-0">
-              <GitPanel key={thread.id} thread={thread} />
+              <GitPanel key={thread.id} thread={thread} active={tool === "git"} />
             </div>
           )}
           {visited.has("artifacts") && (
