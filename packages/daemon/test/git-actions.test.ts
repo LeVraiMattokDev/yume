@@ -206,14 +206,20 @@ describe("git actions", () => {
   });
 
   it("tells why git refuses a repository", async () => {
-    // Git's own switch to act as if the folder were another user's.
-    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+    // Git's own switch to act as if the folder were another user's, without the settings of a computer that trusts every folder.
+    writeFileSync(join(dir, "gitconfig"), "");
+    const env = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(dir, "gitconfig") };
+    const before = { ...process.env };
+    Object.assign(process.env, env);
     try {
       expect(await gitStatus(repo)).toMatchObject({ isRepo: false, refusal: expect.stringContaining("dubious ownership") });
       await expect(gitCommit(repo, "x")).rejects.toThrow(/dubious ownership/);
       expect(await gitStatus(dir)).toMatchObject({ isRepo: false, refusal: null });
     } finally {
-      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+      for (const name of Object.keys(env)) {
+        if (before[name] === undefined) delete process.env[name];
+        else process.env[name] = before[name];
+      }
     }
   });
 
