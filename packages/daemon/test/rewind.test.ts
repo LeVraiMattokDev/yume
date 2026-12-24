@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -117,6 +117,62 @@ describe("rewind", () => {
     expect(read("a.txt")).toBeNull();
     expect(read("linked/data.txt")).toBe("keep");
     expect(read("linked/later.txt")).toBe("keep");
+  });
+
+  it("writes nothing behind a link that was there before the turn", async () => {
+    const outside = join(dir, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "data.txt"), "then");
+    symlinkSync(outside, join(repo, "linked"), "junction");
+    await send("write a.txt one");
+    writeFileSync(join(outside, "data.txt"), "edited elsewhere since");
+
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(readFileSync(join(outside, "data.txt"), "utf8")).toBe("edited elsewhere since");
+  });
+
+  it("saves the rest when git cannot read something, and leaves that alone", async () => {
+    // A repository with no commit yet: git refuses to add it.
+    mkdirSync(join(repo, "started"));
+    run(join(repo, "started"), "init", "-q");
+    writeFileSync(join(repo, "started", "x.txt"), "mine");
+    if (process.platform === "win32") writeFileSync(join(repo, "nul"), "");
+    await send("write a.txt one; write README.md changed");
+    expect(threads.checkpoints(threadId)).toHaveLength(1);
+
+    await threads.rewind(threadId, userMessage("write a.txt one; write README.md changed").id, true);
+    expect(read("a.txt")).toBeNull();
+    expect(read("README.md")).toBe("original\n");
+    expect(read("started/x.txt")).toBe("mine");
+    if (process.platform === "win32") expect(readdirSync(repo)).toContain("nul");
+  });
+
+  it("puts back a file renamed by its case alone", async () => {
+    await send("write a.txt one");
+    run(repo, "mv", "README.md", "Readme.md");
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(readdirSync(repo).sort()).toEqual([".git", ".gitignore", "README.md"]);
+    expect(read("README.md")).toBe("original\n");
+  });
+
+  it("touches only what changed, and leaves no empty folder behind", async () => {
+    // Where git would write the lines of the file otherwise.
+    run(repo, "config", "core.autocrlf", "true");
+    const before = statSync(join(repo, "README.md")).mtimeMs;
+    await send("write a.txt one");
+    mkdirSync(join(repo, "new", "deep"), { recursive: true });
+    writeFileSync(join(repo, "new", "deep", "b.txt"), "two");
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(statSync(join(repo, "README.md")).mtimeMs).toBe(before);
+    expect(read("README.md")).toBe("original\n");
+    expect(readdirSync(repo).sort()).toEqual([".git", ".gitignore", "README.md"]);
+  });
+
+  it("saves an edit of the same size, made as late as the last one git saw", async () => {
+    writeFileSync(join(repo, "README.md"), "0riginal\n");
+    await send("delete README.md");
+    await threads.rewind(threadId, userMessage("delete README.md").id, true);
+    expect(read("README.md")).toBe("0riginal\n");
   });
 
   it("puts the files back as they were before the turn, and forgets the later turns", async () => {
