@@ -192,6 +192,23 @@ describe("rewind", () => {
     if (process.platform === "win32") expect(readdirSync(repo)).toContain("nul");
   });
 
+  it("writes none of the files left out of a sparse checkout", async () => {
+    for (const folder of ["app", "lib"]) {
+      mkdirSync(join(repo, folder));
+      writeFileSync(join(repo, folder, "a.txt"), "original");
+    }
+    run(repo, "add", ".");
+    run(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "folders");
+    run(repo, "sparse-checkout", "set", "app");
+    expect(read("lib/a.txt")).toBeNull();
+    await send("write app/a.txt agent");
+
+    await threads.rewind(threadId, userMessage("write app/a.txt agent").id, true);
+    expect(read("app/a.txt")).toBe("original");
+    expect(read("lib/a.txt")).toBeNull();
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
   it("puts back a file renamed by its case alone", async () => {
     await send("write a.txt one");
     run(repo, "mv", "README.md", "Readme.md");

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, lstatSync, realpathSync, rmdirSync, rmSync, statSync, unlinkSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setImmediate as pause } from "node:timers/promises";
 import { git, GitError } from "./git.ts";
 
 /**
@@ -33,7 +34,7 @@ async function withTempIndex<T>(fn: (env: { GIT_INDEX_FILE: string }) => Promise
   }
 }
 
-/** Copies the stat cache so capturing a turn only reads files that Git sees as changed. */
+/** Copies the stat cache, so that only the files Git sees as changed are read. */
 async function copyIndex(worktree: string, env: { GIT_INDEX_FILE: string }): Promise<void> {
   const own = resolve(worktree, (await git(worktree, ["rev-parse", "--git-path", "index"])).stdout.trim());
   try {
@@ -73,19 +74,17 @@ export async function takeCheckpoint(worktree: string, ref: string): Promise<str
     const unread = added.code === 1 ? await stillDiffers(worktree, env) : [];
     const tree = (await git(worktree, ["write-tree"], { env })).stdout.trim();
     const parent = (await hasHead(worktree)) ? ["-p", "HEAD"] : [];
-    const saved = listZ((await git(worktree, ["ls-tree", "-r", "-z", "--name-only", tree])).stdout);
-    const links = new Set<string>();
-    const linkTo = linkedParents(realpathSync(worktree));
-    for (const path of [...saved, ...unread]) {
-      const link = linkTo(path);
-      if (link) links.add(link);
-    }
-    const input = `Yume checkpoint\n\n${unread.length || links.size ? JSON.stringify({ unread, links: [...links] }) : ""}`;
+    // Git goes through the junctions of Windows. Elsewhere it saves a link as a link.
+    const paths = process.platform === "win32" ? [...(await savedPaths(worktree, tree)), ...unread] : [];
+    const links = [...(await linksOver(realpathSync(worktree), paths)).keys()];
+    const input = `Yume checkpoint\n\n${unread.length || links.length ? JSON.stringify({ unread, links }) : ""}`;
     const commit = (await git(worktree, ["commit-tree", tree, ...parent, "-F", "-"], { env: IDENTITY, input })).stdout.trim();
     await git(worktree, ["update-ref", ref, commit]);
     return commit;
   });
 }
+
+const savedPaths = async (cwd: string, tree: string) => listZ((await git(cwd, ["ls-tree", "-r", "-z", "--name-only", tree])).stdout);
 
 /** What `git add` had to leave: files in use, or without the right to read them, names Windows keeps for devices ("nul"), repositories with no commit yet. */
 async function stillDiffers(worktree: string, env: Record<string, string>): Promise<string[]> {
@@ -123,6 +122,19 @@ function linkedParents(root: string, cache = new Map<string, boolean>()) {
   });
 }
 
+/** The links these paths go through, each with the first path behind it. */
+async function linksOver(root: string, paths: string[]): Promise<Map<string, string>> {
+  const links = new Map<string, string>();
+  const linkTo = linkedParents(root);
+  for (const [i, path] of paths.entries()) {
+    // A large project has thousands of folders: the other threads go on meanwhile.
+    if (i % 500 === 499) await pause();
+    const link = linkTo(path);
+    if (link && !links.has(link)) links.set(link, path);
+  }
+  return links;
+}
+
 /**
  * Puts the worktree's files back as they were in the checkpoint: files created since then removed
  * (ignored files stay), changed ones rewritten. HEAD does not move; the index is reset to HEAD,
@@ -131,19 +143,18 @@ function linkedParents(root: string, cache = new Map<string, boolean>()) {
 export async function restoreCheckpoint(worktree: string, ref: string): Promise<void> {
   const top = (await git(worktree, ["rev-parse", "--show-toplevel"])).stdout.trim();
   const { unread, links } = await checkpointPaths(top, ref);
-  const saved = listZ((await git(top, ["ls-tree", "-r", "-z", "--name-only", ref])).stdout);
+  const saved = await savedPaths(top, ref);
   const tracked = listZ((await git(top, ["ls-files", "-z"])).stdout);
   const untracked = listZ((await git(top, ["ls-files", "-z", "--others", "--exclude-standard"])).stdout);
 
   const root = realpathSync(top);
   const known = new Set([...links, ...[...saved].flatMap((path) => [path, ...foldersOf(path)])]);
-  const checkLinks = linkedParents(root);
-  for (const path of [...saved, ...unread]) {
-    const link = checkLinks(path);
-    if (link && !links.has(link)) throw new GitError(`Cannot restore ${path} through the link ${link}. Move the link aside and retry the rewind.`);
+  const now = await linksOver(root, [...saved, ...unread, ...[...links].map((link) => `${link}/`)]);
+  for (const [link, path] of now) {
+    if (!links.has(link)) throw new GitError(`Cannot restore ${path} through the link ${link}. Move the link aside and retry the rewind.`);
   }
   for (const link of links) {
-    if (checkLinks(`${link}/`) !== link) throw new GitError(`Cannot restore the checkpoint because the link ${link} is missing or has been replaced.`);
+    if (!now.has(link)) throw new GitError(`Cannot restore the checkpoint because the link ${link} is missing or has been replaced.`);
   }
   // First, so that a file renamed by its case alone is not removed under its old name.
   for (const path of new Set([...tracked, ...untracked])) {
@@ -159,8 +170,11 @@ export async function restoreCheckpoint(worktree: string, ref: string): Promise<
     }
   }
   await withTempIndex(async (env) => {
-    // Loading just the saved tree avoids inheriting flags or carrying staged entries into the rewind.
-    await git(top, ["read-tree", ref], { env });
+    // The saved tree, over what the index knows of the files: those that did not change are not read,
+    // and those left out of a sparse checkout stay out.
+    await copyIndex(top, env);
+    await clearAssumed(top, env);
+    await git(top, ["read-tree", "-i", "--reset", ref], { env });
     await git(top, ["-c", "core.ignoreStat=false", "update-index", "-q", "--refresh"], { env, allowFail: true, timeoutMs: 60_000 });
     // Only what changed: the others may be open elsewhere, and a build would take them for new.
     const changed = listZ((await git(top, ["diff-files", "--name-only", "-z"], { env })).stdout);
