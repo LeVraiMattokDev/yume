@@ -95,10 +95,14 @@ async function toolbar(page, width, agent) {
 async function toolbarChecks(page, locale, view) {
   for (const agent of view === "turn" ? AGENT_NAMES : [null]) {
     for (const w of WIDTHS) {
-      // Container queries settle on the next frame.
+      // Container queries settle on the next frame, later on a busy computer.
       await toolbar(page, w, agent);
       await page.waitForTimeout(60);
-      const m = await toolbar(page, w, agent);
+      let m = await toolbar(page, w, agent);
+      for (let i = 0; i < 10 && (!m.oneLine || m.overflow); i++) {
+        await page.waitForTimeout(100);
+        m = await toolbar(page, w, agent);
+      }
       check(m.oneLine && !m.overflow, `${locale} ${view}${agent ? ` (${agent})` : ""} at ${w} px: ${m.oneLine ? "" : "two lines"}${m.overflow ? " overflow" : ""}`);
     }
   }
