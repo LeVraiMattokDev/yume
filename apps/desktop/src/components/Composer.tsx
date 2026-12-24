@@ -571,6 +571,7 @@ export function Composer({
   return (
     <div
       ref={box}
+      data-popover-edge
       {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
