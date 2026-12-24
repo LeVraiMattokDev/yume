@@ -1,16 +1,8 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { diffPath, escapeHtml, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
-
-type Highlight = (path: string, text: string) => string | null;
-/** highlight.js loads with the first diff on screen, not with the app. */
-let loaded: Highlight | null = null;
-let loading: Promise<Highlight> | null = null;
-function loadHighlighter(): Promise<Highlight> {
-  loading ??= import("../lib/highlight.ts").then((m) => (loaded = m.highlight));
-  return loading;
-}
+import { useHighlighter } from "../lib/use-highlighter.ts";
 
 export { diffStats, parseUnifiedDiff } from "../lib/diff.ts";
 
@@ -21,11 +13,10 @@ const MAX_COLORED_LINES = 4000;
  * HTML of each line: syntax colors computed per side (old lines together, new lines together, so a
  * block comment keeps its color across lines), then changed words marked on top.
  */
-function renderLines(lines: DiffLine[], path: string | null, highlight: Highlight | null): string[] {
-  const colored = highlight && path && lines.length <= MAX_COLORED_LINES;
+function renderLines(lines: DiffLine[], path: string | null, highlight?: (path: string, text: string) => string | null): string[] {
   const side = (pick: (l: DiffLine) => boolean) => {
     const idx = lines.flatMap((l, i) => (pick(l) ? [i] : []));
-    const html = colored ? highlight(path, idx.map((i) => lines[i]!.text).join("\n")) : null;
+    const html = highlight && path ? highlight(path, idx.map((i) => lines[i]!.text).join("\n")) : null;
     const split = html !== null ? splitHighlightedLines(html) : null;
     const map = new Map<number, string>();
     idx.forEach((i, k) => map.set(i, split?.[k] ?? escapeHtml(lines[i]!.text)));
@@ -47,15 +38,7 @@ export const DiffView = memo(function DiffView({ diff, path, className, maxHeigh
   const t = useT();
   const lines = useMemo(() => markWordChanges(parseUnifiedDiff(diff)), [diff]);
   const file = path ?? diffPath(diff);
-  const [highlight, setHighlight] = useState<Highlight | null>(() => loaded);
-  useEffect(() => {
-    if (highlight || !file) return;
-    let cancelled = false;
-    void loadHighlighter().then((h) => !cancelled && setHighlight(() => h));
-    return () => {
-      cancelled = true;
-    };
-  }, [highlight, file]);
+  const highlight = useHighlighter(Boolean(file && lines.length && lines.length <= MAX_COLORED_LINES))?.highlight;
   const html = useMemo(() => renderLines(lines, file, highlight), [lines, file, highlight]);
   if (!lines.length) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
   return (

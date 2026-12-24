@@ -6,12 +6,10 @@ import { copyText } from "../lib/clipboard.ts";
 import { type Folder, flatten, inert } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
+import { useHighlighter } from "../lib/use-highlighter.ts";
 import { call, onDaemonEvent, set, useApp } from "../state/store.ts";
 import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
-
-// highlight.js and its languages load with the first preview, not with the app.
-const highlighter = () => import("../lib/highlight.ts");
 
 /**
  * Files of the thread's folder (its worktree when it has one): a lazy tree and a preview.
@@ -145,7 +143,7 @@ export function FilesTool({ thread }: { thread: Thread }) {
       </div>
 
       {selected && <SplitHandle container={column} split={split} label={t.files.resize} />}
-      {selected && <Preview threadId={thread.id} path={selected} onClose={() => setSelected(null)} />}
+      {selected && <Preview key={JSON.stringify([thread.id, selected])} threadId={thread.id} path={selected} onClose={() => setSelected(null)} />}
       </div>
     </div>
   );
@@ -205,7 +203,6 @@ function TreeRow({
 function Preview({ threadId, path, onClose }: { threadId: string; path: string; onClose: () => void }) {
   const t = useT();
   const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
-  const [html, setHtml] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
 
   // The previewed file follows the agent's edits too.
@@ -226,17 +223,9 @@ function Preview({ threadId, path, onClose }: { threadId: string; path: string; 
     };
   }, [threadId, path, version]);
 
-  useEffect(() => {
-    setHtml(null);
-    if (!preview || "error" in preview || preview.kind !== "text" || !preview.content) return;
-    let cancelled = false;
-    void highlighter().then((m) => {
-      if (!cancelled) setHtml(m.highlight(path, preview.content!));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [preview, path]);
+  const text = preview && !("error" in preview) && preview.kind === "text" ? preview.content : undefined;
+  const highlighter = useHighlighter(Boolean(text));
+  const html = useMemo(() => text ? highlighter?.highlight(path, text) ?? null : null, [highlighter, path, text]);
 
   const slash = path.lastIndexOf("/");
   return (

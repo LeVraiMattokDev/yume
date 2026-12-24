@@ -6,6 +6,7 @@ import { artifactFileName, fitPage, framedDocument, isPageError, languageOfArtif
 import { download } from "../lib/download.ts";
 import { relativeTime } from "../lib/format.ts";
 import { openExternal } from "../lib/open-external.ts";
+import { useHighlighter } from "../lib/use-highlighter.ts";
 import { openArtifacts, restoreVersion, setFull, showArtifact, useArtifacts, useContent } from "../state/artifacts.ts";
 import { attempt, call, send, useApp } from "../state/store.ts";
 import { useSize } from "./ApprovalCards.tsx";
@@ -37,8 +38,6 @@ import { Markdown } from "./Markdown.tsx";
 import { Popover } from "./Popover.tsx";
 import { SandboxFrame } from "./SandboxFrame.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
-
-const highlighter = () => import("../lib/highlight.ts");
 
 type View = "preview" | "code";
 
@@ -517,16 +516,9 @@ function Page({
 }
 
 function Source({ artifact, text }: { artifact: Artifact; text: string }) {
-  const [html, setHtml] = useState<string | null>(null);
   const language = languageOfArtifact(artifact);
-  useEffect(() => {
-    let live = true;
-    setHtml(null);
-    void highlighter().then((m) => live && setHtml(m.highlightCode(language, text)));
-    return () => {
-      live = false;
-    };
-  }, [language, text]);
+  const highlighter = useHighlighter(Boolean(language && text));
+  const html = useMemo(() => highlighter?.highlightCode(language, text) ?? null, [highlighter, language, text]);
   return (
     <div className="h-full p-3">
       <Code text={text} html={html} />
