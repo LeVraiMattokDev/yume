@@ -467,7 +467,7 @@ export const fr: Messages = {
       funnel: "Yume n'est publié que sur internet (Funnel), ce que l'appairage refuse. Publiez-le dans votre tailnet\u00a0:",
     },
     pairTitle: "Appairer ce téléphone",
-    where: "Sur votre ordinateur, ouvrez les Réglages, puis Appairer un téléphone.",
+    where: "Sur votre ordinateur, ouvrez les Réglages, puis Connexion, et appairez un téléphone.",
     code: "Code",
     wrongCode: "Ce code ne fonctionne pas. Demandez-en un nouveau sur l'ordinateur.",
     install: "Ajoutez d'abord Yume à l'écran d'accueil\u00a0:",

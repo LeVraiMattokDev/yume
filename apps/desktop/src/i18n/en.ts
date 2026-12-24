@@ -419,7 +419,7 @@ export const en = {
       funnel: "Yume is only published on the public internet (Funnel), which pairing refuses. Serve it inside your tailnet:",
     },
     pairTitle: "Pair this phone",
-    where: "On your computer, open Settings, then Pair a phone.",
+    where: "On your computer, open Settings, then Connection, and pair a phone.",
     code: "Code",
     wrongCode: "This code does not work. Ask your computer for a new one.",
     install: "Add Yume to your home screen first:",

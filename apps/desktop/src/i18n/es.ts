@@ -468,7 +468,7 @@ export const es: Messages = {
       funnel: "Yume solo está publicado en internet (Funnel), y la vinculación lo rechaza. Publícalo dentro de tu tailnet:",
     },
     pairTitle: "Vincular este teléfono",
-    where: "En tu equipo, abre Ajustes y luego Vincular un teléfono.",
+    where: "En tu equipo, abre Ajustes, luego Conexión, y vincula un teléfono.",
     code: "Código",
     wrongCode: "Este código no funciona. Pide uno nuevo en el equipo.",
     install: "Primero añade Yume a la pantalla de inicio:",

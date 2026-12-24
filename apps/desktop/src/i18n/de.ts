@@ -468,7 +468,7 @@ export const de: Messages = {
       funnel: "Yume ist nur öffentlich im Internet erreichbar (Funnel), das lehnt die Kopplung ab. Im Tailnet bereitstellen:",
     },
     pairTitle: "Dieses Telefon koppeln",
-    where: "Öffne am Computer die Einstellungen, dann Telefon koppeln.",
+    where: "Öffne am Computer die Einstellungen, dann Verbindung, und kopple ein Telefon.",
     code: "Code",
     wrongCode: "Dieser Code funktioniert nicht. Hol dir am Computer einen neuen.",
     install: "Füge Yume zuerst zum Home-Bildschirm hinzu:",
