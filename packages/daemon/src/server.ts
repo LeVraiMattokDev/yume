@@ -81,6 +81,8 @@ interface Session {
 }
 
 const AUTH_TIMEOUT_MS = 5000;
+/** "Check again" gets its answer once every agent gave one, even the slowest. */
+const CHECK_PATIENCE_MS = 70_000;
 /** A client this far behind (slow network) skips pictures of a Baku's screen instead of piling them up. */
 const MAX_BEHIND_BYTES = 1024 * 1024;
 
@@ -126,7 +128,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "daemon.info": () => info,
     "providers.list": ({ refresh }) => {
       if (refresh) providers.invalidate();
-      return providers.list();
+      return providers.list(refresh ? CHECK_PATIENCE_MS : undefined);
     },
     "projects.list": () => store.listProjects(),
     "projects.create": (p) => {

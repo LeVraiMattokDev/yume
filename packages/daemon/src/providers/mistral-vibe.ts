@@ -2,18 +2,21 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ProviderAvailability } from "@yume/protocol";
 import { runAcpTurn } from "./acp.ts";
-import { probeAcp, type AcpConnection, type AcpLaunch } from "./acp-agent.ts";
+import { probeAcp, RpcFailure, type AcpConnection, type AcpLaunch } from "./acp-agent.ts";
 import { KeptAgents } from "./acp-kept.ts";
-import { acpDisabled, CLIENT_VERSION } from "./cli-provider.ts";
+import { acpDisabled } from "./cli-provider.ts";
 import { resolveCommand } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, TurnContext } from "./types.ts";
+import { VERSION } from "../version.ts";
 
 const ID = "mistral-vibe";
 const LOGIN_COMMAND = "vibe --setup";
 const LOGIN_HINT = "Run `vibe --setup` on the daemon's machine and sign in with your Mistral account using a browser or device code.";
-const UPDATE_HINT = "Update Mistral Vibe (3.2.9 or newer) and check that `vibe-acp` starts on the daemon's machine.";
+const UPDATE_HINT = "Update Mistral Vibe to 3.2.9 or newer: `uv tool upgrade mistral-vibe`.";
 const ACP_DISABLED = "Remove Mistral Vibe from YUME_NO_ACP to enable it.";
-const CLIENT = { clientVersion: CLIENT_VERSION, clientMeta: { "auth-status-cli-oidc": true } };
+const CLIENT = { clientVersion: VERSION, clientMeta: { "auth-status-cli-oidc": true } };
+/** It starts in 7 s, and in much more the first time or on a busy machine. */
+const DETECT_TIMEOUT_MS = 60_000;
 
 /** The subscription uses ACP. Keep shell API credentials and overrides out of this child process. */
 function launchVibe(command: string): AcpLaunch {
@@ -25,10 +28,11 @@ function launchVibe(command: string): AcpLaunch {
 }
 
 async function subscriptionReady(conn: AcpConnection): Promise<boolean> {
-  const status = await conn.request("_auth/status", {});
-  if (typeof status?.authenticated !== "boolean" || typeof status.authState !== "string" || status.configError) {
-    throw new Error(UPDATE_HINT);
-  }
+  const status = await conn.request("_auth/status", {}).catch((err: unknown) => {
+    throw err instanceof RpcFailure ? new Error(UPDATE_HINT) : err;
+  });
+  if (status?.configError) throw new Error(`Mistral Vibe cannot use its settings (${status.configError}). Start \`vibe\` in a terminal to fix them.`);
+  if (typeof status?.authenticated !== "boolean" || typeof status.authState !== "string") throw new Error(UPDATE_HINT);
   return status.authenticated && status.authState === "cli_oidc";
 }
 
@@ -42,6 +46,8 @@ export class MistralVibeProvider implements ProviderAdapter {
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
     installHint: "uv tool install --upgrade mistral-vibe",
   };
+  /** Each check starts a whole agent. A turn asks for the sign-in again anyway. */
+  readonly checkEveryMs = 10 * 60_000;
   private readonly kept = new KeptAgents();
 
   private resolveAcp(fresh = false): string | null {
@@ -62,13 +68,13 @@ export class MistralVibeProvider implements ProviderAdapter {
       };
     }
     try {
-      return await probeAcp(launchVibe(path), CLIENT, { cwd: homedir(), timeoutMs: 20_000 }, async (conn, about) => {
+      return await probeAcp(launchVibe(path), CLIENT, { cwd: homedir(), timeoutMs: DETECT_TIMEOUT_MS }, async (conn, about) => {
         const version = (about.agentInfo as { version?: unknown } | undefined)?.version;
         if (!(await subscriptionReady(conn))) return { state: "auth-required", loginCommand: LOGIN_COMMAND };
         return { state: "ready", ...(typeof version === "string" ? { version } : {}) };
       });
-    } catch {
-      return { state: "unavailable", reason: UPDATE_HINT };
+    } catch (err) {
+      return { state: "unavailable", reason: (err as Error).message };
     }
   }
 

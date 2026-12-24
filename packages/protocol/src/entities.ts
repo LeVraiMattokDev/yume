@@ -318,6 +318,8 @@ export type ProviderAvailability =
   | { state: "missing"; reason: string; installHint?: string }
   | { state: "auth-required"; loginCommand: string }
   | { state: "unavailable"; reason: string }
+  /** Not known yet: it takes long to answer. `providers.changed` follows. */
+  | { state: "checking" }
   | { state: "planned" };
 
 /** What Yume can do with a given provider. */

@@ -7,7 +7,7 @@ import { favoriteEntries, isFavorite, toggleFavorite } from "../lib/favorites.ts
 import { compactModel } from "../lib/models.ts";
 import { openScreen, refreshProviders, updateSettings, useApp, type Selection } from "../state/store.ts";
 import { IconCheck, IconChevron, IconSettings, IconStar } from "./icons.tsx";
-import { CheckProviders, InstallCommand, providerSetup } from "./NoAgent.tsx";
+import { canBeFixed, CheckProviders, InstallCommand, providerSetup } from "./NoAgent.tsx";
 import { Popover, listEntry } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
@@ -367,7 +367,7 @@ function SetupHint({ provider }: { provider: ProviderInfo }) {
       <p className="font-medium text-ink">{setup.title}</p>
       {setup.hint && <p className="text-xs text-ink-soft">{setup.hint}</p>}
       {setup.command && <InstallCommand command={setup.command} />}
-      {provider.availability.state === "auth-required" && <CheckProviders />}
+      {canBeFixed(provider.availability) && <CheckProviders />}
     </div>
   );
 }

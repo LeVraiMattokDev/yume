@@ -370,6 +370,7 @@ export const de: Messages = {
     autoHint: "Agent entscheidet",
     /** Known levels; others show as the agent names them. */
     levels: {
+      off: "Aus",
       minimal: "Minimal",
       low: "Niedrig",
       medium: "Mittel",

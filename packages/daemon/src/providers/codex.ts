@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
-import { CLIENT_VERSION, CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { codexYumeServer, runCodexAppServerTurn } from "./codex-app-server.ts";
 import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+import { VERSION } from "../version.ts";
 
 const SANDBOX: Record<TurnContext["mode"], string> = {
   // `codex exec` fallback: no consent possible mid-turn, so "approval" mode stays read-only.
@@ -63,7 +64,7 @@ export class CodexProvider extends CliProvider {
     detectArgs: (help) => (/^\s+app-server\b/m.test(help) ? ["app-server"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true, compact: true },
     loginHint: "codex login",
-    run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: CLIENT_VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
+    run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
   };
 
   /** Model list read from Codex's local cache (what `model/list` returns), if present. */

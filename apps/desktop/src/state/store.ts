@@ -472,6 +472,8 @@ export function openConnect(open = true) {
 
 /** The user picked an agent or a mode for the next thread: settings no longer override it. */
 let draftTouched = false;
+/** The next thread took its agent while some were still being checked: it is picked again once they are known. */
+let picking = false;
 
 /** Settles once the agents are detected, and the draft has the right one. */
 let agentsKnown: Promise<void> = Promise.resolve();
@@ -519,7 +521,10 @@ async function loadAll(first: boolean) {
     c.call("providers.list", {}).then((providers) => set({ providers })),
     // An older daemon has no settings: the app still loads, with the default ones.
     c.call("settings.get", {}).then((settings) => set({ settings }), () => {}),
-  ]).then(() => set((s) => ({ draft: loadedDraft(s) })));
+  ]).then(() => {
+    picking = state.providers.some((p) => p.availability.state === "checking");
+    set((s) => ({ draft: loadedDraft(s) }));
+  });
   agentsKnown = agents.catch(() => {});
   await Promise.all([work, agents, c.call("mcp.list", {}).then((mcpServers) => set({ mcpServers }))]);
 }
@@ -538,7 +543,7 @@ function openAfterLoad(first: boolean): Promise<void> | undefined {
 
 /** What the user picked for the next thread, else the defaults of the settings. */
 function loadedDraft({ draft, providers, settings }: AppState): Draft {
-  if (draftTouched && providers.some((p) => p.id === draft.providerId && p.availability.state === "ready" && p.enabled !== false)) return draft;
+  if (draftTouched && canRun(providers, draft.providerId)) return draft;
   return {
     ...draft,
     ...pickDefault(providers, settings),
@@ -547,16 +552,20 @@ function loadedDraft({ draft, providers, settings }: AppState): Draft {
   };
 }
 
+/** An agent still being checked keeps its place: it may well be ready. */
+const canRun = (providers: ProviderInfo[], id: string) =>
+  providers.some((p) => p.id === id && ["ready", "checking"].includes(p.availability.state) && p.enabled !== false);
+
 /** Agent of a new thread: the default one of the settings, else the first ready and enabled agent. */
 function pickDefault(providers: ProviderInfo[], settings: Settings | null): Selection {
-  const ready = providers.filter((x) => x.availability.state === "ready");
-  const enabled = ready.filter((x) => x.enabled !== false);
+  const usable = ["ready", "checking"].flatMap((state) => providers.filter((x) => x.availability.state === state));
+  const enabled = usable.filter((x) => x.enabled !== false);
   const p =
     enabled.find((x) => x.id === settings?.defaultProviderId) ??
     enabled.find((x) => x.id !== "mock") ??
     enabled[0] ??
-    ready.find((x) => x.id !== "mock") ??
-    ready[0];
+    usable.find((x) => x.id !== "mock") ??
+    usable[0];
   return { providerId: p?.id ?? "claude-code", model: p?.defaultModel ?? null };
 }
 
@@ -1080,7 +1089,10 @@ export async function deleteThread(threadId: string) {
 }
 
 export async function refreshProviders(refresh = false) {
-  set({ providers: await rpc().call("providers.list", refresh ? { refresh } : {}) });
+  const providers = await rpc().call("providers.list", refresh ? { refresh } : {}, refresh ? 90_000 : undefined);
+  const pick = picking || !canRun(providers, state.draft.providerId);
+  picking &&= providers.some((p) => p.availability.state === "checking");
+  set((s) => ({ providers, ...(pick ? { draft: loadedDraft({ ...s, providers }) } : {}) }));
 }
 
 /* Search, panels, theme */

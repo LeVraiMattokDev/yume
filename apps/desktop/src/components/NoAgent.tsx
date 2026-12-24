@@ -6,8 +6,11 @@ import { copyText } from "../lib/clipboard.ts";
 import { refreshProviders } from "../state/store.ts";
 import { IconCheck, IconCopy, IconRefresh } from "./icons.tsx";
 
-/** Whether no agent can run a turn yet (the list is loaded and none is installed). */
-export const noAgentReady = (providers: ProviderInfo[]) => providers.length > 0 && !providers.some((p) => p.availability.state === "ready");
+/** Whether no agent can run a turn yet: the list is loaded and none is installed, or may turn out to be. */
+export const noAgentReady = (providers: ProviderInfo[]) => providers.length > 0 && !providers.some((p) => ["ready", "checking"].includes(p.availability.state));
+
+/** Whether another check may find the agent ready: the user signs in, or updates it. */
+export const canBeFixed = ({ state }: ProviderAvailability) => state === "auth-required" || state === "unavailable";
 
 export function providerSetup(availability: ProviderAvailability, t: Messages): { title: string; hint?: string; command?: string } | null {
   switch (availability.state) {
@@ -17,6 +20,8 @@ export function providerSetup(availability: ProviderAvailability, t: Messages): 
       return { title: t.models.notInstalled, command: availability.installHint };
     case "unavailable":
       return { title: t.models.unavailable, hint: availability.reason };
+    case "checking":
+      return { title: t.noAgent.checking };
     case "planned":
       return { title: t.models.soon };
     case "ready":

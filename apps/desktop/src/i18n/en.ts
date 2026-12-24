@@ -321,6 +321,7 @@ export const en = {
     autoHint: "Agent decides",
     /** Known levels; others show as the agent names them. */
     levels: {
+      off: "Off",
       minimal: "Minimal",
       low: "Low",
       medium: "Medium",

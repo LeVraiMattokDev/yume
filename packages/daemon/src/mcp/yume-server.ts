@@ -45,6 +45,8 @@ const ARTIFACT_INSTRUCTIONS =
 
 /** Default wait time: below the limit of common tunnels and reverse proxies (about 100 s). */
 const DEFAULT_WAIT_SECONDS = 90;
+/** An agent reads the list once: the slow CLIs get longer to answer than in the app. */
+const LIST_PATIENCE_MS = 15_000;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const EXCERPT = 2000;
 
@@ -282,7 +284,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "list_providers",
     {
-      description: "Lists the agents (providers): availability, models, capabilities (resume, MCP, interactive approvals, images).",
+      description: 'Lists the agents (providers): availability ("checking": not known yet, call again), models, capabilities (resume, MCP, interactive approvals, images).',
       inputSchema: z.object({ refresh: z.boolean().optional().describe("Re-run CLI detection") }),
     },
     async ({ refresh }) => {
@@ -293,7 +295,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
           "auto-accept-edits": "Edits accepted automatically, everything else gated",
           "full-access": "Full access, no confirmation",
         },
-        providers: (await providers.list()).map((p) => ({
+        providers: (await providers.list(LIST_PATIENCE_MS)).map((p) => ({
           id: p.id,
           label: p.label,
           available: p.availability.state === "ready",

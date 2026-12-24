@@ -139,6 +139,8 @@ export interface ProviderAdapter {
   readonly descriptor: ProviderDescriptor;
   /** Detects whether the CLI is installed and usable on the daemon's machine. */
   detect(): Promise<ProviderAvailability>;
+  /** How long an answer of `detect` holds, when asking is costly; 30 s otherwise. */
+  readonly checkEveryMs?: number;
   /** Offered models; defaults to the descriptor's. */
   listModels?(): Promise<ModelOption[]>;
   /** Final touch on the merged model list (listed, announced over ACP, learned names). */

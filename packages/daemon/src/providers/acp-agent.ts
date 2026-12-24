@@ -193,7 +193,7 @@ export class AcpAgent {
 export async function probeAcp<T>(launch: AcpLaunch, client: AcpClient, opts: { timeoutMs: number; cwd?: string }, check: (conn: AcpConnection, about: Json) => Promise<T>): Promise<T> {
   const agent = new AcpAgent(launch, opts.cwd);
   const timeout = setTimeout(() => {
-    agent.conn.close(new Error("ACP readiness check timed out"));
+    agent.conn.close(new Error(`${launch.command} did not answer within ${opts.timeoutMs / 1000} s.`));
     agent.stop();
   }, opts.timeoutMs).unref();
   try {

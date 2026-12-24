@@ -39,6 +39,7 @@ export async function startDaemon({ webDir = null, serveStatus }: { webDir?: str
   const settings = new SettingsService(store);
   providers.useSettings(settings);
   settings.listen({ settings: (s) => bus.publish({ type: "settings.updated", settings: s }), models: () => bus.publish({ type: "providers.changed" }) });
+  providers.onChange = () => bus.publish({ type: "providers.changed" });
   let port = 0;
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: dir,

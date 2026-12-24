@@ -136,7 +136,7 @@ export class UsageService {
   }
 
   private quotaOf(info: ProviderInfo): Pick<ProviderUsage, "status" | "quota" | "error"> {
-    if (info.availability.state !== "ready") return { status: "missing", quota: null };
+    if (!["ready", "checking"].includes(info.availability.state)) return { status: "missing", quota: null };
     if (!REFRESH[info.id]) return { status: "unsupported", quota: null };
     const quota = this.settings.quota(info.id);
     const error = this.errors.get(info.id);

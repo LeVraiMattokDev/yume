@@ -555,6 +555,36 @@ describe("First send of a new thread", () => {
     expect(asked.mock.calls[0]![0]).toMatchObject({ providerId: "codex", model: "gpt" });
   });
 
+  it("keeps the agent of the settings while it is checked, then takes another if it cannot run", async () => {
+    const agent = (id: string, state: string) => ({ id, label: id, enabled: true, defaultModel: null, models: [], availability: { state } });
+    const list = (vibe: string) => (daemon.answers["providers.list"] = () => [agent("claude-code", "ready"), agent("mistral-vibe", vibe)]);
+    list("checking");
+    daemon.answers["settings.get"] = () => ({ defaultProviderId: "mistral-vibe", defaultMode: "auto-accept-edits", defaultEffort: null });
+    const { store, connect } = await startFresh();
+    await connect();
+    const picked = () => store.getState().draft.providerId;
+    await vi.waitFor(() => expect(picked()).toBe("mistral-vibe"));
+    list("auth-required");
+    daemon.emit!({ type: "providers.changed" });
+    await vi.waitFor(() => expect(picked()).toBe("claude-code"));
+  });
+
+  it("goes back to the first agent once it is known, unless the user picked one", async () => {
+    const agent = (id: string, state = "ready") => ({ id, label: id, enabled: true, defaultModel: null, models: [], availability: { state } });
+    for (const pick of [null, "codex"]) {
+      daemon.answers["providers.list"] = () => [agent("claude-code", "checking"), agent("codex")];
+      const { store, connect } = await startFresh();
+      await connect();
+      const picked = () => store.getState().draft.providerId;
+      await vi.waitFor(() => expect(picked()).toBe("codex"));
+      if (pick) await store.setSelection({ providerId: pick, model: "gpt" });
+      daemon.answers["providers.list"] = () => [agent("claude-code"), agent("codex")];
+      daemon.emit!({ type: "providers.changed" });
+      await vi.waitFor(() => expect(store.getState().providers[0]!.availability.state).toBe("ready"));
+      expect(store.getState().draft).toMatchObject(pick ? { providerId: "codex", model: "gpt" } : { providerId: "claude-code", model: null });
+    }
+  });
+
   it("goes out once, even asked twice", async () => {
     const { store, create } = await typed();
     const asked = vi.fn(daemon.answers["threads.create"]);

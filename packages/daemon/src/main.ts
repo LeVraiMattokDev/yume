@@ -22,8 +22,7 @@ import { TerminalManager } from "./terminal.ts";
 import { ThreadService } from "./threads.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
-
-const VERSION = "0.6.2";
+import { VERSION } from "./version.ts";
 
 async function main() {
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
@@ -39,6 +38,7 @@ async function main() {
     settings: (s) => bus.publish({ type: "settings.updated", settings: s }),
     models: () => bus.publish({ type: "providers.changed" }),
   });
+  providers.onChange = () => bus.publish({ type: "providers.changed" });
   const usage = new UsageService(store, settings, providers);
   const priceFeed = config.disablePriceFeed ? null : new PriceFeed(store);
   const connectHost = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;

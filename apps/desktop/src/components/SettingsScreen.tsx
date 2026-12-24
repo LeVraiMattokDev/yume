@@ -16,7 +16,7 @@ import { IconAgents, IconCheck, IconChevron, IconCopy, IconFolder, IconHome, Ico
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
-import { CheckProviders, providerSetup } from "./NoAgent.tsx";
+import { canBeFixed, CheckProviders, providerSetup } from "./NoAgent.tsx";
 import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
@@ -292,7 +292,7 @@ function Agents() {
             </Row>
           );
         })}
-        {installed.some((p) => p.availability.state === "auth-required") && <CheckProviders />}
+        {installed.some((p) => canBeFixed(p.availability)) && <CheckProviders />}
         {others.length > 0 && (
           <button type="button" aria-expanded={unfolded} onClick={() => setOpen(!unfolded)} className="group flex min-h-12 w-full items-center gap-4 py-2.5 text-left">
             <span className="min-w-0 flex-1">

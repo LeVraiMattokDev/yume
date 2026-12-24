@@ -2,6 +2,7 @@ import type { ProviderAvailability, ProviderCapabilities } from "@yume/protocol"
 import { runAcpTurn } from "./acp.ts";
 import { captureHelp, readVersion, resolveCommand, runProcess, type ProcessMode } from "./process.ts";
 import { withContext, type ProviderAdapter, type ProviderDescriptor, type ProviderEvent, type TurnContext } from "./types.ts";
+import { VERSION } from "../version.ts";
 
 export interface Invocation {
   args: string[];
@@ -45,7 +46,6 @@ export function acpDisabled(id: string) {
   return value === "1" || value === "true" || value.split(",").map((s) => s.trim()).includes(id);
 }
 
-export const CLIENT_VERSION = "0.2.0";
 
 /**
  * Shared base for providers driving a CLI in "headless JSON" mode.
@@ -115,7 +115,7 @@ export abstract class CliProvider implements ProviderAdapter {
         acceptsHttpMcp: this.acp.acceptsHttpMcp,
         preferResume: this.acp.preferResume,
         loginHint: this.acp.loginHint,
-        clientVersion: CLIENT_VERSION,
+        clientVersion: VERSION,
       });
       return;
     }
