@@ -452,7 +452,7 @@ function ReplyFooter({ message, providerLabel, latest, quiet }: { message: Messa
   return (
     <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100")} data-find-skip>
       {reply && <CopyButton text={reply} label={t.message.copyReply} className="-ml-2" />}
-      {took >= 1000 && <span className="tabular-nums">{formatElapsed(took)}</span>}
+      {took >= 1000 && formatElapsed(took)}
     </div>
   );
 }

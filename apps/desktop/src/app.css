@@ -152,7 +152,6 @@ body {
 }
 .yume-prose li::marker {
   color: var(--color-ink-mute);
-  font-variant-numeric: tabular-nums;
 }
 .yume-prose .task-list-item {
   position: relative;

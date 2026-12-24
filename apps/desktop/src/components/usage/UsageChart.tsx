@@ -56,7 +56,7 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
     <div className="@container grid h-full grid-cols-[auto_minmax(0,1fr)] gap-x-3" style={{ gridTemplateRows: `minmax(${minHeight}px, 1fr) auto` }}>
       <div aria-hidden className="flex flex-col-reverse justify-between">
         {ticks.map((tick) => (
-          <span key={tick} className="flex h-0 items-center justify-end text-2xs text-ink-mute tabular-nums">
+          <span key={tick} className="flex h-0 items-center justify-end text-2xs text-ink-mute">
             {metric === "cost" ? formatUsdTick(tick, ticks[1]!) : formatTokens(tick)}
           </span>
         ))}
@@ -126,7 +126,7 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
         {labelledSlices(count, 8).map((i, k, all) => (
           <span
             key={i}
-            className={cx("absolute -translate-x-1/2 text-2xs whitespace-nowrap text-ink-mute tabular-nums", (all.length - k) % 2 === 0 && "@max-lg:hidden")}
+            className={cx("absolute -translate-x-1/2 text-2xs whitespace-nowrap text-ink-mute", (all.length - k) % 2 === 0 && "@max-lg:hidden")}
             style={{ left: `${((i + 0.5) / count) * 100}%` }}
           >
             {formatSlice(starts[i]!, unit, "short")}

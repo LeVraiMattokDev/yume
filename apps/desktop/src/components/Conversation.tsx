@@ -382,7 +382,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         aria-label={t.thread.find}
         className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
       />
-      <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute tabular-nums" aria-live="polite">
+      <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute" aria-live="polite">
         {query.trim() ? (count ? t.thread.findCount(index + 1, count) : t.thread.noMatches) : ""}
       </span>
       <button

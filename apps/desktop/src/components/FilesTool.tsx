@@ -197,7 +197,7 @@ function TreeRow({
         <IconFile width={16} height={16} className="shrink-0 text-ink-mute" />
       )}
       <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-      {entry.kind === "file" && entry.size !== undefined && <span className="shrink-0 text-2xs text-ink-mute tabular-nums">{formatBytes(entry.size)}</span>}
+      {entry.kind === "file" && entry.size !== undefined && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(entry.size)}</span>}
     </button>
   );
 }
@@ -246,7 +246,7 @@ function Preview({ threadId, path, onClose }: { threadId: string; path: string; 
           {slash > 0 && <span className="text-ink-mute">{path.slice(0, slash + 1)}</span>}
           <span className="text-ink">{path.slice(slash + 1)}</span>
         </span>
-        {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute tabular-nums">{formatBytes(preview.size)}</span>}
+        {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
         <button
           type="button"
           onClick={() => void copyText(path)}

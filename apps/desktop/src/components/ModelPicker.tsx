@@ -231,7 +231,7 @@ export function ModelPicker({
                 <button type="button" role="option" aria-selected={currentPinned} {...agentRow(FAVORITES)}>
                   <IconStar filled width={14} height={14} className="-mx-[3px] shrink-0 text-glow" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{t.models.favorites}</span>
-                  <span className="text-xs text-ink-mute tabular-nums">{favorites.length}</span>
+                  <span className="text-xs text-ink-mute">{favorites.length}</span>
                 </button>
               </li>
             )}

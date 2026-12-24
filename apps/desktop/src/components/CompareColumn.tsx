@@ -195,7 +195,9 @@ function Stats({ thread, messages, working, changes }: { thread: Thread; message
       >
         {changes ? t.compare.changed(totals.files) : "\u00a0"}
       </Figure>
-      <Figure label={t.compare.time}>{formatClock(workTime(messages, now))}</Figure>
+      <Figure label={t.compare.time}>
+        <span className="tabular-nums">{formatClock(workTime(messages, now))}</span>
+      </Figure>
       {usage && usage.outputTokens > 0 && <Figure label={t.compare.tokens}>{formatTokens(usage.outputTokens)}</Figure>}
       {usage && usage.costUsd !== null && <Figure label={t.compare.cost}>{formatUsd(usage.costUsd, undefined, "narrowSymbol")}</Figure>}
     </dl>
@@ -206,7 +208,7 @@ function Figure({ label, children }: { label: ReactNode; children: ReactNode }) 
   return (
     <div className="flex min-w-0 flex-col-reverse">
       <dt className="truncate text-2xs text-ink-mute">{label}</dt>
-      <dd className="truncate text-sm font-medium text-ink tabular-nums">{children}</dd>
+      <dd className="truncate text-sm font-medium text-ink">{children}</dd>
     </div>
   );
 }

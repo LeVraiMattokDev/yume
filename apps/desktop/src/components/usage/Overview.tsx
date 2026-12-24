@@ -92,7 +92,7 @@ function AgentRow({ id, name, turns, metric, amount, share }: { id: string; name
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{name}</span>
           {!unknown && <span className="text-sm font-semibold text-ink tabular-nums">{metric === "tokens" ? formatTokens(amount.tokens) : formatUsd(amount.costUsd!)}</span>}
         </div>
-        <div className="flex items-baseline gap-3 text-xs text-ink-mute tabular-nums">
+        <div className="flex items-baseline gap-3 text-xs text-ink-mute">
           <span className="min-w-0 flex-1 truncate">{t.usage.turns(formatCount(turns), turns)}</span>
           <span>{unknown ? t.usage.noPrice : formatShare(share)}</span>
         </div>
@@ -111,7 +111,7 @@ function Chart({ report, summary, metric, agentName }: { report: UsageReport; su
     <section className="flex min-w-0 flex-col">
       <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="text-sm font-semibold text-ink">{t.usage.per[metric][report.unit]}</h2>
-        {peak > 0 && <p className="text-xs text-ink-mute tabular-nums">{t.usage.peak(when, metric === "cost" ? formatUsd(peak) : formatTokens(peak)!)}</p>}
+        {peak > 0 && <p className="text-xs text-ink-mute">{t.usage.peak(when, metric === "cost" ? formatUsd(peak) : formatTokens(peak)!)}</p>}
       </div>
       <div className="flex-1">
         <UsageChart report={report} series={series} metric={metric} />
@@ -138,7 +138,7 @@ function Totals({ summary: s }: { summary: UsageSummary }) {
         {figures.map(([label, value, note]) => (
           <div key={label} className="min-w-0">
             <dt className="text-xs text-ink-soft">{label}</dt>
-            <dd className="mt-0.5 text-lg font-semibold text-ink tabular-nums">{value}</dd>
+            <dd className="mt-0.5 text-lg font-semibold text-ink">{value}</dd>
             {note && <dd className="text-2xs text-ink-mute [text-wrap:pretty]">{note}</dd>}
           </div>
         ))}

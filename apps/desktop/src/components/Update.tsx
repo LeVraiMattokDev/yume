@@ -85,7 +85,7 @@ export function UpdateOverlay() {
     >
       <div className="yume-panel w-[min(360px,calc(100vw-48px))] rounded-panel bg-cloud p-6 text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-ink/5">
         <p className="font-display text-xl">{t.update.title}</p>
-        <p className="mt-1 text-sm text-ink-mute tabular-nums">{update.version}</p>
+        <p className="mt-1 text-sm text-ink-mute">{update.version}</p>
         <div
           className="relative mt-5 h-1.5 overflow-hidden rounded-full bg-cloud-line"
           role="progressbar"
