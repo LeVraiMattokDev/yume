@@ -1,12 +1,23 @@
+import type { ChildProcess } from "node:child_process";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { McpServerConfig, McpServerInfo, McpServerState, McpToolInfo, McpTransportConfig } from "@yume/protocol";
+import { killTree } from "../providers/process.ts";
 import type { Store } from "../store.ts";
 import type { EventBus } from "../turns.ts";
 
 interface Connection {
   client: Client;
   tools: McpToolInfo[];
+}
+
+/**
+ * A server that does not end by itself is stopped by the SDK, but only the program it started: on
+ * Windows that is often a `.cmd` (npx), and the server behind it would stay.
+ */
+function stopsWhole(transport: StdioClientTransport) {
+  const child: ChildProcess | undefined = transport["_process"];
+  if (child) child.kill = (signal) => (killTree(child.pid, signal as NodeJS.Signals), true);
 }
 
 /**
@@ -70,13 +81,20 @@ export class McpManager {
     this.setState(config, { status: "connecting" });
 
     const client = new Client({ name: "yume", version: this.clientVersion });
+    let said = "";
     try {
       const t = config.transport;
       const transport =
         t.type === "stdio"
           ? new StdioClientTransport({ command: t.command, args: t.args ?? [], env: t.env, cwd: t.cwd, stderr: "pipe" })
           : new StreamableHTTPClientTransport(new URL(t.url), { requestInit: { headers: t.headers } });
-      await client.connect(transport);
+      const connected = client.connect(transport);
+      if (transport instanceof StdioClientTransport) {
+        stopsWhole(transport);
+        // Read all along: a server that logs a lot would stop there otherwise.
+        transport.stderr?.on("data", (d: Buffer) => (said = (said + d.toString("utf8")).slice(-1000)));
+      }
+      await connected;
       const { tools } = await client.listTools();
       const infos: McpToolInfo[] = tools.map((tool) => ({
         serverId: id,
@@ -89,7 +107,9 @@ export class McpManager {
       this.setState(config, { status: "connected", toolCount: infos.length, serverVersion: version?.version });
     } catch (err) {
       await client.close().catch(() => {});
-      this.setState(config, { status: "error", error: err instanceof Error ? err.message : String(err) });
+      // Its last words tell more than "connection closed".
+      const why = [err instanceof Error ? err.message : String(err), ...said.trim().split("\n").slice(-3)];
+      this.setState(config, { status: "error", error: why.join("\n").trim() });
     }
     return this.info(config);
   }

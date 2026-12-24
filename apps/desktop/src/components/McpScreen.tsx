@@ -200,7 +200,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
         </div>
       </div>
       {(failure || state.status === "error") && (
-        <p role="alert" className="border-t border-cloud-line px-4 py-2 text-xs text-ember-ink [overflow-wrap:anywhere]">
+        <p role="alert" className="whitespace-pre-line border-t border-cloud-line px-4 py-2 text-xs text-ember-ink [overflow-wrap:anywhere]">
           {failure ?? (state.status === "error" ? state.error : null)}
         </p>
       )}
