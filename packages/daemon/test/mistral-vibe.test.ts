@@ -242,6 +242,14 @@ describe("Mistral Vibe CLI subscription provider", () => {
     });
   });
 
+  it("leaves a Baku without a terminal, next to what the user turned off", async () => {
+    vi.stubEnv("VIBE_DISABLED_TOOLS", '["todo"]');
+    const baku = turn({ confined: true });
+    await baku.run();
+    expect(baku.requestApproval).not.toHaveBeenCalled();
+    expect(baku.events).toContainEqual(expect.objectContaining({ type: "tool.end", isError: true, output: expect.stringContaining("(todo cron bash git_bash powershell)") }));
+  });
+
   it("only keeps the last threads used", async () => {
     for (const threadId of ["a", "b", "c"]) await answer({ threadId });
     expect(await answer({ threadId: "c", sessionId: "vibe-session" })).toContain("resumed=false turn=2");

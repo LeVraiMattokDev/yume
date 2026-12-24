@@ -19,13 +19,29 @@ const CLIENT = { clientVersion: VERSION, clientMeta: { "auth-status-cli-oidc": t
 /** It starts in 7 s, and in much more the first time or on a busy machine. */
 const DETECT_TIMEOUT_MS = 60_000;
 
+/** Its loops only run while it is open, and Yume closes it soon after a turn. */
+const LOOPS = ["cron"];
+/** One tool, with another name on some Windows. A Baku goes without, as with Claude Code and Codex. */
+const TERMINAL = ["bash", "git_bash", "powershell"];
+
 /** The subscription uses ACP. Keep shell API credentials and overrides out of this child process. */
-function launchVibe(command: string): AcpLaunch {
-  const env: NodeJS.ProcessEnv = {};
+function launchVibe(command: string, confined = false): AcpLaunch {
+  const off = [...disabledByUser(), ...LOOPS, ...(confined ? TERMINAL : [])];
+  const env: NodeJS.ProcessEnv = { VIBE_DISABLED_TOOLS: JSON.stringify(off) };
   for (const name of Object.keys(process.env)) {
     if (["MISTRAL_API_KEY", "VIBE_AUTH_MECHANISM"].includes(name.toUpperCase())) env[name] = undefined;
   }
   return { command, args: [], env, savesOnClose: true };
+}
+
+/** This variable adds to the settings of Vibe, but there can only be one. */
+function disabledByUser(): string[] {
+  try {
+    const names: unknown = JSON.parse(process.env.VIBE_DISABLED_TOOLS ?? "[]");
+    return Array.isArray(names) ? names : [];
+  } catch {
+    return [];
+  }
 }
 
 async function subscriptionReady(conn: AcpConnection): Promise<boolean> {
@@ -85,7 +101,7 @@ export class MistralVibeProvider implements ProviderAdapter {
     if (!path) throw new Error("`vibe-acp` is missing. Install it with `uv tool install --upgrade mistral-vibe` on the daemon's machine.");
     await runAcpTurn(ctx, {
       ...CLIENT,
-      launch: launchVibe(path),
+      launch: launchVibe(path, ctx.confined),
       preferResume: true,
       requireMode: true,
       kept: this.kept,

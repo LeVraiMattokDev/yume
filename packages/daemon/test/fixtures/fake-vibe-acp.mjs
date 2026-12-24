@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 const stateFile = process.env.TEST_VIBE_STATE;
 const sessionFile = `${stateFile}.session`;
 const trustFile = `${stateFile}.trust.toml`;
+const off = JSON.parse(process.env.VIBE_DISABLED_TOOLS ?? "[]");
 let cwd = "";
 let mode = "auto-approve";
 let model = "devstral-small";
@@ -28,6 +29,13 @@ const trust = () => (trusted(cwd) || !existsSync(join(cwd, "AGENTS.md")) ? { sta
 });
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const update = (update) => send({ method: "session/update", params: { sessionId: "vibe-session", update } });
+function finish(shell) {
+  turns += 1;
+  update({ toolCallId: "shell", kind: "execute", sessionUpdate: "tool_call_update", ...shell });
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${mode} ${model} ${effort} resumed=${resumed} turn=${turns} ${pending.prompt[0].text}${trusted(cwd) ? " (follows AGENTS.md)" : ""}` } });
+  send({ id: pending.id, result: { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 34, cachedReadTokens: 5 } } });
+  pending = undefined;
+}
 const input = createInterface({ input: process.stdin });
 
 input.on("line", (line) => {
@@ -37,8 +45,8 @@ input.on("line", (line) => {
   switch (method) {
     case "initialize":
       if (process.argv.length !== 2 || !params.clientCapabilities._meta?.["auth-status-cli-oidc"] ||
-          process.env.MISTRAL_API_KEY || process.env.VIBE_AUTH_MECHANISM) {
-        return fail(-32602, "Expected ACP with subscription credentials");
+          process.env.MISTRAL_API_KEY || process.env.VIBE_AUTH_MECHANISM || !off.includes("cron")) {
+        return fail(-32602, "Expected ACP with subscription credentials, and no loops");
       }
       return reply({ protocolVersion: 1, agentInfo: { version: "3.2.9" }, agentCapabilities: {
         loadSession: true, sessionCapabilities: { resume: {}, close: {} }, mcpCapabilities: { http: true }, promptCapabilities: { image: true },
@@ -79,6 +87,10 @@ input.on("line", (line) => {
       pending = { id, prompt: params.prompt };
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking" } });
       update({ toolCallId: "shell", title: "bash: echo hello", kind: "execute", rawInput: { command: "echo hello" }, sessionUpdate: "tool_call", status: "in_progress" });
+      if (off.includes("bash")) {
+        const error = { code: "tool_denied", message: `Tool execution denied by approval policy (${off.join(" ")})` };
+        return finish({ status: "failed", rawOutput: { type: "failure", content: [], error } });
+      }
       return send({ method: "session/request_permission", id: "approve", params: {
         sessionId: "vibe-session", toolCall: { toolCallId: "shell" }, options: [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }],
       } });
@@ -88,12 +100,7 @@ input.on("line", (line) => {
       return;
     case undefined:
       if (id !== "approve" || !pending) return;
-      turns += 1;
-      update({ toolCallId: "shell", kind: "execute", sessionUpdate: "tool_call_update", status: result?.outcome.optionId === "allow" ? "completed" : "failed" });
-      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${mode} ${model} ${effort} resumed=${resumed} turn=${turns} ${pending.prompt[0].text}${trusted(cwd) ? " (follows AGENTS.md)" : ""}` } });
-      send({ id: pending.id, result: { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 34, cachedReadTokens: 5 } } });
-      pending = undefined;
-      return;
+      return finish({ status: result?.outcome.optionId === "allow" ? "completed" : "failed" });
     default:
       return fail(-32601, "Unknown method");
   }
