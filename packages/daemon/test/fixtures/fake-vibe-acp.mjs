@@ -33,7 +33,7 @@ function finish(shell) {
   turns += 1;
   update({ toolCallId: "shell", kind: "execute", sessionUpdate: "tool_call_update", ...shell });
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${mode} ${model} ${effort} resumed=${resumed} turn=${turns} ${pending.prompt[0].text}${trusted(cwd) ? " (follows AGENTS.md)" : ""}` } });
-  send({ id: pending.id, result: { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 34, cachedReadTokens: 5 } } });
+  send({ id: pending.id, result: { stopReason: "end_turn", usage: { totalTokens: 46, inputTokens: 12, outputTokens: 34, cachedReadTokens: 5 } } });
   pending = undefined;
 }
 const input = createInterface({ input: process.stdin });

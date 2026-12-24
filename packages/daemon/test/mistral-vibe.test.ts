@@ -160,7 +160,7 @@ describe("Mistral Vibe CLI subscription provider", () => {
       { type: "reasoning.delta", text: "Thinking" },
       { type: "text.delta", text: "ask mistral-test high resumed=false turn=1 Hello" },
       expect.objectContaining({ type: "tool.end", toolId: "shell", isError: false }),
-      { type: "usage", usage: { inputTokens: 12, outputTokens: 34, cacheReadTokens: 5 } },
+      { type: "usage", usage: { inputTokens: 7, outputTokens: 34, cacheReadTokens: 5 } },
       { type: "models", models: [
         { id: "devstral-small", label: "Devstral Small", efforts: ["low"] },
         { id: "mistral-test", label: "Mistral Test", efforts: ["low", "high"] },

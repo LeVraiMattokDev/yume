@@ -10,7 +10,7 @@ import { CodexItemMapper } from "../src/providers/codex-app-server.ts";
 import { CodexJsonParser } from "../src/providers/codex.ts";
 import { GeminiStreamParser } from "../src/providers/gemini.ts";
 import type { ProviderRegistry } from "../src/providers/registry.ts";
-import { readModelUsage, readTokens } from "../src/providers/tokens.ts";
+import { readAcpTokens, readModelUsage, readTokens } from "../src/providers/tokens.ts";
 import { SettingsService } from "../src/settings.ts";
 import { Store } from "../src/store.ts";
 import { UsageService } from "../src/usage.ts";
@@ -88,7 +88,10 @@ describe("token reports", () => {
     expect(readTokens({ input_tokens: 10_000, cached_input_tokens: 7_000, output_tokens: 300 })).toEqual({ inputTokens: 3_000, outputTokens: 300, cacheReadTokens: 7_000 });
     expect(readTokens({ input_tokens: 500, cached: 200, output_tokens: 9 })).toEqual({ inputTokens: 300, outputTokens: 9, cacheReadTokens: 200 });
     // ACP.
-    expect(readTokens({ inputTokens: 5, outputTokens: 6, cachedReadTokens: 7, cachedWriteTokens: 8 })).toEqual({ inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8 });
+    expect(readAcpTokens({ inputTokens: 5, outputTokens: 6, cachedReadTokens: 7, cachedWriteTokens: 8 })).toEqual({ inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8 });
+    expect(readAcpTokens({ totalTokens: 18, inputTokens: 5, outputTokens: 6, cachedReadTokens: 7 })).toEqual({ inputTokens: 5, outputTokens: 6, cacheReadTokens: 7 });
+    // Vibe: inside the input.
+    expect(readAcpTokens({ totalTokens: 2100, inputTokens: 2000, outputTokens: 100, cachedReadTokens: 800 })).toEqual({ inputTokens: 1200, outputTokens: 100, cacheReadTokens: 800 });
     // Antigravity: reasoning apart from the output.
     expect(readTokens({ input_tokens: 14017, output_tokens: 306, thinking_tokens: 219, cache_read_tokens: 9303, total_tokens: 14323 })).toEqual({
       inputTokens: 14017,

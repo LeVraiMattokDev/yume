@@ -8,7 +8,7 @@ import { truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
 import { acpModelOption, acpModels } from "./models.ts";
 import { editDiff, pathFrom, short, shortPath, unifiedDiff } from "./tools.ts";
-import { readTokens } from "./tokens.ts";
+import { readAcpTokens } from "./tokens.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type StoredAttachment, type TurnContext } from "./types.ts";
 
 /*
@@ -124,7 +124,7 @@ export class AcpUpdateMapper {
 
   /** Final usage returned by `session/prompt` (`{ usage: { inputTokens, outputTokens, … } }`). */
   addUsage(u: Json) {
-    this.usage = { ...this.usage, ...readTokens(u) };
+    this.usage = { ...this.usage, ...readAcpTokens(u) };
   }
 
   /** Tools still open at the end of the turn are closed (interruption, silent agent). */
