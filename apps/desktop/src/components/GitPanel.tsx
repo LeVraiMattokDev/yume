@@ -243,6 +243,11 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
       {!status ? (
         <p className="px-5 py-4 text-sm text-ink-mute">{t.common.loading}</p>
+      ) : status.refusal ? (
+        <div className="yume-scroll min-h-0 overflow-y-auto px-5 py-4 text-sm">
+          <p className="font-medium text-ink">{t.git.refused}</p>
+          <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-ink-soft [overflow-wrap:anywhere]">{status.refusal}</pre>
+        </div>
       ) : !status.isRepo ? (
         <p className="px-5 py-4 text-sm text-ink-mute">{t.git.notRepo}</p>
       ) : files.length === 0 ? (

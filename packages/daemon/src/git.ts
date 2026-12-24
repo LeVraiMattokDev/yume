@@ -78,6 +78,13 @@ export async function isGitRepo(cwd: string): Promise<boolean> {
   return (await repoPrefix(cwd)) !== null;
 }
 
+/** Why git will not open a repository (it belongs to another user, for one), null when there is none. */
+async function refusal(cwd: string): Promise<string | null> {
+  if (!existsSync(cwd)) return null;
+  const r = await git(cwd, ["rev-parse", "--git-dir"], { allowFail: true });
+  return r.code === 0 || /not a git repository/i.test(r.stderr) ? null : r.stderr.trim();
+}
+
 /**
  * Names Windows keeps for devices, with or without an extension. Git lists such a file and can neither read nor
  * delete it. Agents leave some behind: in Git Bash, `> nul` makes a real file.
@@ -108,7 +115,7 @@ export interface StartPoint {
 
 /** The commit checked out in the project folder. Fails when a worktree cannot be made from it. */
 export async function startPoint(repo: string): Promise<StartPoint> {
-  if (!(await isGitRepo(repo))) throw new GitError("This project is not a git repository: cannot create a worktree.");
+  if (!(await isGitRepo(repo))) throw new GitError((await refusal(repo)) ?? "This project is not a git repository: cannot create a worktree.");
   const head = await git(repo, ["rev-parse", "--verify", "HEAD"], { allowFail: true });
   if (head.code !== 0) throw new GitError("The repository has no commits yet: create one before isolating a thread.");
   const commit = head.stdout.trim();
@@ -244,7 +251,7 @@ const STATUS_CODES: Record<string, GitFileStatus> = {
 /** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
   const prefix = await repoPrefix(cwd);
-  if (prefix === null) return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
+  if (prefix === null) return { isRepo: false, refusal: await refusal(cwd), branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const [status, unstaged, staged] = await Promise.all([
     git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
     git(cwd, [...DIFF, "--numstat", "-z"], { allowFail: true }),
@@ -412,7 +419,7 @@ const LITERAL = "--literal-pathspecs";
 
 /** Repository root of a folder (git paths are relative to it). */
 async function topLevel(cwd: string): Promise<string> {
-  if (!(await isGitRepo(cwd))) throw new GitError("This folder is not a git repository.");
+  if (!(await isGitRepo(cwd))) throw new GitError((await refusal(cwd)) ?? "This folder is not a git repository.");
   return (await realpath((await git(cwd, ["rev-parse", "--show-toplevel"])).stdout.trim())).replace(/[\\/]+$/, "");
 }
 

@@ -513,6 +513,7 @@ export const en = {
   git: {
     detached: "detached HEAD",
     notRepo: "Not a git repo",
+    refused: "Git will not open this repo",
     clean: "Clean",
     changedFiles: "Changed files",
     binary: "Binary file",

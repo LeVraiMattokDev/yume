@@ -561,6 +561,7 @@ export const de: Messages = {
   git: {
     detached: "losgelöster HEAD",
     notRepo: "Kein Git-Repo",
+    refused: "Git öffnet dieses Repo nicht",
     clean: "Sauber",
     changedFiles: "Geänderte Dateien",
     binary: "Binärdatei",

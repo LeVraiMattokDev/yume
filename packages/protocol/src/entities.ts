@@ -623,6 +623,8 @@ export interface GitFileChange {
 
 export interface GitStatus {
   isRepo: boolean;
+  /** Why git will not open the repository, when there is one (it belongs to another user, for instance). */
+  refusal?: string | null;
   branch: string | null;
   upstream: string | null;
   ahead: number;

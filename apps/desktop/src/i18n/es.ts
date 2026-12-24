@@ -561,6 +561,7 @@ export const es: Messages = {
   git: {
     detached: "HEAD separado",
     notRepo: "No es un repo git",
+    refused: "Git no quiere abrir este repo",
     clean: "Limpio",
     changedFiles: "Archivos modificados",
     binary: "Archivo binario",

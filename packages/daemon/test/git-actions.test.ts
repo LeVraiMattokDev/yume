@@ -194,6 +194,18 @@ describe("git actions", () => {
     expect(Date.now() - start).toBeLessThan(10_000);
   });
 
+  it("tells why git refuses a repository", async () => {
+    // Git's own switch to act as if the folder were another user's.
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+    try {
+      expect(await gitStatus(repo)).toMatchObject({ isRepo: false, refusal: expect.stringContaining("dubious ownership") });
+      await expect(gitCommit(repo, "x")).rejects.toThrow(/dubious ownership/);
+      expect(await gitStatus(dir)).toMatchObject({ isRepo: false, refusal: null });
+    } finally {
+      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    }
+  });
+
   describe.runIf(process.platform === "win32")("on Windows", () => {
     it("works around the files git cannot read, which `> nul` leaves in Git Bash", async () => {
       const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "aux", threadId: "thread123456", title: "Try" });
