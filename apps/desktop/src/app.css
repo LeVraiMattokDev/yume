@@ -28,6 +28,7 @@
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   body {
+    position: relative;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }

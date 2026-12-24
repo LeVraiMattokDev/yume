@@ -7,39 +7,33 @@ export const MIN_SEARCH = 2;
 const DEBOUNCE_MS = 150;
 /** A search this long says so; the usual one is over before that. */
 const SLOW_MS = 500;
+const NO_HITS: MessageHit[] = [];
 
-/** Messages of every thread that hold the query, once the typing pauses. The previous ones stay until then, or until `slow`. */
-export function useMessageSearch(query: string): { hits: MessageHit[]; slow: boolean } {
-  const [hits, setHits] = useState<MessageHit[]>([]);
-  const [slow, setSlow] = useState(false);
+/** Searches messages once typing pauses, and keeps results tied to their query. */
+export function useMessageSearch(query: string) {
   const wanted = query.trim();
+  const [search, setSearch] = useState<{ query: string; hits?: MessageHit[]; slow?: boolean }>({ query: wanted });
+  const current = search.query === wanted ? search : { query: wanted };
+  if (current !== search) setSearch(current);
 
   useEffect(() => {
-    if (wanted.length < MIN_SEARCH) {
-      setHits([]);
-      return;
-    }
+    if (wanted.length < MIN_SEARCH) return;
     let stale = false;
     const search = async () => {
       // An older daemon cannot search: the palette keeps to the titles.
       const found = await call("threads.search", { query: wanted }, 60_000).catch(() => []);
       if (stale) return;
       clearTimeout(slowTimer);
-      setSlow(false);
-      setHits(found);
+      setSearch({ query: wanted, hits: found });
     };
     const timer = setTimeout(() => void search(), DEBOUNCE_MS);
-    const slowTimer = setTimeout(() => {
-      setSlow(true);
-      setHits([]);
-    }, SLOW_MS);
+    const slowTimer = setTimeout(() => setSearch({ query: wanted, slow: true }), SLOW_MS);
     return () => {
       stale = true;
       clearTimeout(timer);
       clearTimeout(slowTimer);
-      setSlow(false);
     };
   }, [wanted]);
 
-  return { hits, slow };
+  return { hits: current.hits ?? NO_HITS, pending: wanted.length >= MIN_SEARCH && !current.hits, slow: current.slow };
 }

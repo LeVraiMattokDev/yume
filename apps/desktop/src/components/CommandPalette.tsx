@@ -145,7 +145,7 @@ function Panel({ closing }: { closing: boolean }) {
     input.current?.focus();
   }, []);
 
-  const { hits, slow } = useMessageSearch(query);
+  const { hits, pending, slow } = useMessageSearch(query);
   const items = useMemo<Item[]>(() => {
     const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name]));
     const actions: Item[] = [
@@ -239,6 +239,17 @@ function Panel({ closing }: { closing: boolean }) {
         },
       ];
     });
+    if (!query.trim()) {
+      const recent = threadItems.filter((x) => !x.dim && !x.aside);
+      const pressing = PRESSING.flatMap((state) => recent.filter((x) => x.state === state));
+      const pressingIds = new Set(pressing.map((x) => x.id));
+      const under = (group: string, list: Item[]) => list.map((x) => ({ ...x, group }));
+      return [
+        ...under(t.sidebar.nav, [...pressing, ...recent.filter((x) => !pressingIds.has(x.id))].slice(0, RECENT)),
+        ...under(t.palette.actions, actions),
+        ...under(t.baku.title, bakuItems),
+      ];
+    }
     const artifactItems = (artifacts ?? []).flatMap((a): Item[] => {
       const thread = threadById.get(a.threadId);
       if (!thread) return [];
@@ -268,17 +279,6 @@ function Panel({ closing }: { closing: boolean }) {
           run: () => startNewThread(p.id),
         })),
     ];
-    if (!query.trim()) {
-      const recent = threadItems.filter((x) => !x.dim && !x.aside);
-      const pressing = PRESSING.flatMap((state) => recent.filter((x) => x.state === state));
-      const pressingIds = new Set(pressing.map((x) => x.id));
-      const under = (group: string, list: Item[]) => list.map((x) => ({ ...x, group }));
-      return [
-        ...under(t.sidebar.nav, [...pressing, ...recent.filter((x) => !pressingIds.has(x.id))].slice(0, RECENT)),
-        ...under(t.palette.actions, actions),
-        ...under(t.baku.title, bakuItems),
-      ];
-    }
     const messages = hits.flatMap<Item>((hit) => {
       const thread = threadById.get(hit.threadId);
       if (!thread || (thread.bakuId && !bakus)) return [];
@@ -314,7 +314,7 @@ function Panel({ closing }: { closing: boolean }) {
   return (
     <div
       data-closing={closing || undefined}
-      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh]"
+      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh] phone:absolute phone:px-2 phone:pt-[max(0.5rem,var(--safe-top))] phone:pb-[max(0.5rem,var(--safe-bottom))]"
       onMouseDown={(e) => e.target === e.currentTarget && close(true)}
     >
       <div
@@ -324,7 +324,7 @@ function Panel({ closing }: { closing: boolean }) {
         data-closing={closing || undefined}
         // The focus stays in the field, whatever is clicked: Escape and the arrows keep working.
         onMouseDown={(e) => e.target !== input.current && e.preventDefault()}
-        className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade"
+        className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
       >
         <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
           <IconSearch width={18} height={18} className="shrink-0 text-ink-mute" />
@@ -367,7 +367,7 @@ function Panel({ closing }: { closing: boolean }) {
         </div>
         <ul ref={list} id={listId} role="listbox" aria-label={t.palette.label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
           {/* The messages found come a moment after the titles: "No results" waits for them. */}
-          {items.length === 0 && !slow && (
+          {items.length === 0 && !pending && (
             <li className="yume-enter px-3 py-6 text-center text-sm text-ink-mute [animation-delay:300ms] [animation-fill-mode:backwards]">{t.palette.noResults}</li>
           )}
           {items.map((item, i) => (
