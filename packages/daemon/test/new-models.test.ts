@@ -85,11 +85,12 @@ describe("prices of new models", () => {
       },
     },
     openai: { models: { d: { id: "gpt-9", cost: { input: 1, output: 2 } } } },
+    mistral: { models: { f: { id: "mistral-6", cost: { input: 1, output: 2, cache_read: 0.1 } } } },
     elsewhere: { models: { e: { id: "other-1", cost: { input: 1, output: 2 } } } },
   };
 
   it("keeps the providers Yume prices, and models with a price", () => {
-    expect(parsePriceFeed(feed).map((p) => p.model)).toEqual(["claude-opus-7", "claude-opus-5-5", "gpt-9"]);
+    expect(parsePriceFeed(feed).map((p) => p.model)).toEqual(["claude-opus-7", "claude-opus-5-5", "gpt-9", "mistral-6"]);
     expect(parsePriceFeed(null)).toEqual([]);
   });
 

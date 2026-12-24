@@ -35,6 +35,8 @@ describe("model names", () => {
     expect(officialModel("Gemini 4 Neon (High)")).toBe("gemini-4-neon");
     expect(officialModel("gemini-4-neon-xhigh")).toBe("gemini-4-neon");
     expect(officialModel("models/gemini-3.1-pro-preview")).toBe("gemini-3.1-pro-preview");
+    expect(officialModel("mistral-large-4-0")).toBe("mistral-large-4");
+    expect(officialModel("mistral-5-0-flash")).toBe("mistral-5-flash");
   });
 
   it("keeps distinct models apart and knows when it does not know", () => {

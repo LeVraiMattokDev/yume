@@ -2,7 +2,7 @@ import { setFetchedPrices, type ListedPrice } from "./pricing.ts";
 import type { Store } from "./store.ts";
 
 const FEED_URL = "https://models.dev/api.json";
-const PROVIDERS = ["anthropic", "openai", "google"];
+const PROVIDERS = ["anthropic", "openai", "google", "mistral"];
 const DAY = 86_400_000;
 const SETTING = "prices.fetched";
 

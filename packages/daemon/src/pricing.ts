@@ -14,6 +14,7 @@ import { CLAUDE_ALIASES, prettyModelId } from "./providers/models.ts";
  * - https://platform.claude.com/docs/en/about-claude/pricing
  * - https://developers.openai.com/api/docs/pricing (Standard tier)
  * - https://aistudio.google.com/docs/pricing (paid tier, Standard)
+ * - https://docs.mistral.ai/inference/pricing (read on 2026-12-25)
  */
 export const PRICES_AS_OF = "2026-12-21";
 
@@ -109,6 +110,10 @@ const PRICES: Entry[] = [
   flat("gemini-3.1-flash-lite", 0.25, 1.5, 0.025),
   flat("gemini-3-flash-preview", 0.5, 3, 0.05),
   flat("gemini-2.5-flash-lite", 0.1, 0.4, 0.01),
+  // Mistral
+  flat("mistral-large-4", 0.7, 2.1, 0.07),
+  flat("mistral-5-flash", 0.21, 0.6, 0.025),
+  flat("mistral-5-nano", 0.105, 0.3, 0.0125),
 ];
 
 const BY_KEY = new Map<string, Entry[]>();
@@ -126,13 +131,14 @@ export function setFetchedPrices(prices: ListedPrice[]) {
 
 const entriesOf = (key: string) => BY_KEY.get(key) ?? fetched.get(key);
 
-/** Lower case, dots and spaces as dashes: "GPT 6.3 Astra" and "gpt-6.3-astra" share one key. */
+/** Lower case, dots and spaces as dashes, no ".0": "GPT 6.3 Astra" and "gpt-6.3-astra" share one key, "mistral-large-4-0" and "Mistral Large 4" too. */
 function keyOf(name: string): string {
   return name
     .toLowerCase()
     .replace(/[\s_.]+/g, "-")
     .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
+    .replace(/^-|-$/g, "")
+    .replace(/-(\d+)-0(?=-|$)/g, "-$1");
 }
 
 /** Words that name a variant of the same model, not another model. */
