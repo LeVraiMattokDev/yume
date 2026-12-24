@@ -42,8 +42,8 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Reasoning effort.** Pick how hard the agent thinks, per thread, right next to the model: Claude Code `--effort` (Low to Max), Codex reasoning effort and the Antigravity thinking level. Only the levels the model really accepts are offered, and the picker hides when there are none (Gemini CLI, for one). A default effort lives in Settings.
 - **Usage.** The gauge at the bottom of the sidebar opens a full screen: what you spent per day and per agent, in cost or tokens, over a day, a week, a month, three months or all time, then the detail per model and per day. The cost is what the agent reports, or an estimate at the public API prices (Claude, OpenAI, Gemini, dated); models without a known price say so instead of guessing.
 - **Limits.** What each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand, and whether you are ahead of them. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself.
-- **Coming from T3 Code.** Settings > Import brings your threads in, with their projects, commands, edits and attachments. Claude Code and Codex threads resume their own session; the others are given the conversation. T3 Code's files are only read, and importing again only adds what is new.
-- **Settings.** Language, sky, the agents you use, default agent, mode and effort, the no project folder, daemon and MCP connection, update checks.
+- **Coming from T3 Code.** **Import**, in Settings, brings your threads in, with their projects, commands, edits and attachments. Claude Code and Codex threads resume their own session; the others are given the conversation. T3 Code's files are only read, and importing again only adds what is new.
+- **Settings.** One pane per subject: language, sky and chats folder; the agents you use and what a new thread starts with; saved prompts; shortcuts; connection, MCP servers and phone; updates.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
 - **What's new.** After every update (installer or in-app updater), a small popup lists what changed, even before the daemon answers. It counts as seen once dismissed. It can be reopened from Settings.
 - **Five themes.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked under Theme in Settings. Matte gouache, no neon. The logo always keeps its original blue.
@@ -130,7 +130,7 @@ In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailsc
 The daemon also serves the app, so a phone on your tailnet can follow your threads, write to the agents and answer permission requests. Install [Tailscale](https://tailscale.com) on the computer and on the phone, then:
 
 1. On the computer, once: `tailscale serve --bg 7420`. It gives the daemon an HTTPS address that only your tailnet reaches. If `tailscale serve status` already shows `http://127.0.0.1:7420`, there is nothing to do.
-2. In Yume, open **Settings**, then **Pair a phone**, and scan the QR code with the phone's camera.
+2. In Yume, open **Settings > Connection**, then **Pair a phone**, and scan the QR code with the phone's camera.
 3. On an iPhone, tap **Share**, then **Add to Home Screen**, open Yume from the home screen and type the code shown on the computer: an app on the home screen does not share Safari's storage. Other phones pair as soon as the link opens.
 
 A code works once, for 10 minutes. The token is never in the QR code nor in an address. Use `serve`, not `funnel`: the daemon refuses to serve the app or to pair over Funnel. Running from the source, `pnpm -r build` builds the app the daemon serves.

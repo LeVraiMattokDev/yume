@@ -363,6 +363,14 @@ export const IconTerminal = (p: P) => (
   </Icon>
 );
 
+export const IconKeyboard = (p: P) => (
+  <Icon {...p}>
+    <rect x="2.5" y="5" width="15" height="10" rx="2.5" />
+    <path d="M7.5 12h5" />
+    <path d="M6 8.5h.01M8.67 8.5h.01M11.33 8.5h.01M14 8.5h.01" />
+  </Icon>
+);
+
 /** Tool call: a prompt and a cursor, the terminal without its frame. */
 export const IconTool = (p: P) => (
   <Icon {...p}>

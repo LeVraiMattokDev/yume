@@ -79,6 +79,7 @@ export const NEW_DRAFT = "__new__";
 export const NO_PROJECT = "__no_project__";
 
 export type Screen = "settings" | "usage" | "whatsNew" | "artifacts";
+export type SettingsPane = "general" | "agents" | "prompts" | "shortcuts" | "connection" | "about";
 
 export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
@@ -151,8 +152,8 @@ export interface AppState {
   usagePeriod: UsagePeriod;
   /** Full-screen panel open over the app. */
   screen: Screen | null;
-  /** Settings section to bring into view when Settings opens ("agents" from the model picker). */
-  screenSection: string | null;
+  /** Pane Settings opens on ("agents" from the model picker), null for the first one. */
+  settingsPane: SettingsPane | null;
   /** Versions shown by "What's new" (newest first). */
   whatsNew: Release[];
   /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). */
@@ -230,7 +231,7 @@ const initial: AppState = {
   usageReportError: null,
   usagePeriod: readPeriod(),
   screen: null,
-  screenSection: null,
+  settingsPane: null,
   whatsNew: [],
   drafts: {},
   sending: {},
@@ -684,7 +685,7 @@ export async function selectThread(threadId: string) {
 
 /** Opens a thread in front of whatever covers it: the user comes from a notification. */
 export function showThread(threadId: string) {
-  set({ screen: null, screenSection: null, mcpOpen: false });
+  set({ screen: null, settingsPane: null, mcpOpen: false });
   void selectThread(threadId);
 }
 
@@ -1123,7 +1124,7 @@ export function openMcp(open = true) {
     set({ mcpOpen: false });
     return showWaitingReleases();
   }
-  set({ mcpOpen: true, screen: null, screenSection: null });
+  set({ mcpOpen: true, screen: null, settingsPane: null });
   attempt(call("mcp.list", {}).then((mcpServers) => set({ mcpServers })));
 }
 
@@ -1168,8 +1169,8 @@ export async function loadMcpTools(serverId: string) {
 
 /* Settings, usage, screens */
 
-export function openScreen(screen: Screen | null, section: string | null = null) {
-  set({ screen, screenSection: section });
+export function openScreen(screen: Screen | null, settingsPane: SettingsPane | null = null) {
+  set({ screen, settingsPane });
   if (!screen) return showWaitingReleases();
   if (screen === "usage") {
     attempt(loadUsage());
@@ -1261,7 +1262,7 @@ const waitingReleases = new WaitingReleases();
 /** A panel closed: notes that arrived meanwhile take its place, once nothing else is in front. */
 function showWaitingReleases() {
   const whatsNew = waitingReleases.next(panelInFront(state));
-  if (whatsNew) set({ screen: "whatsNew", whatsNew, screenSection: null });
+  if (whatsNew) set({ screen: "whatsNew", whatsNew, settingsPane: null });
 }
 
 /**

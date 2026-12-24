@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode, type SVGProps } from "react";
 import { cx } from "@yume/ui";
 import { EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
 import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
@@ -6,22 +6,21 @@ import { isTauri, saveConnection } from "../lib/connection.ts";
 import { isServedApp } from "../lib/served-app.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
-import { kbd } from "../lib/kbd.ts";
 import { displayPath } from "../lib/paths.ts";
-import { groupedShortcuts } from "../lib/shortcuts.ts";
-import { prefersReducedMotion } from "../lib/presence.ts";
+import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
-import { IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconPlug, IconSparkle } from "./icons.tsx";
+import { IconAgents, IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
-import { Segmented } from "./Segmented.tsx";
+import { onRadioKey, Segmented } from "./Segmented.tsx";
+import { ShortcutList } from "./ShortcutsOverlay.tsx";
 import { SkyChoices } from "./SkyChoices.tsx";
 import { T3Import } from "./T3Import.tsx";
 
@@ -30,41 +29,102 @@ const close = () => openScreen(null);
 /** Levels offered as a default: each model then uses the closest one it accepts. */
 const DEFAULT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-/** Settings: short rows, one control each. Daemon settings apply to every device using this daemon. */
+interface Pane {
+  id: SettingsPane;
+  label: string;
+  Icon: ComponentType<SVGProps<SVGSVGElement>>;
+  content: ReactNode;
+}
+
+/**
+ * Settings: short rows, one control each, a pane at a time. A phone has them all in one page.
+ * Daemon settings apply to every device using this daemon.
+ */
 export function SettingsScreen() {
   const t = useT();
-  const section = useApp((s) => s.screenSection);
+  const phone = usePhone();
+  const asked = useApp((s) => s.settingsPane);
+  const keepsPrompts = useApp((s) => Boolean(s.settings?.prompts));
+  const [current, setCurrent] = useState<SettingsPane>(asked ?? "general");
   // A prompt being written: closing asks first.
   const [dirty, setDirty] = useState(false);
 
-  // Opened for a given section ("Manage agents" in the model picker): bring it into view.
-  useEffect(() => {
-    if (!section) return;
-    const frame = requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>(`[data-section="${section}"]`);
-      if (!el) return;
-      el.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-      el.classList.add("yume-flash");
-      setTimeout(() => el.classList.remove("yume-flash"), 1400);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [section]);
+  const panes: Pane[] = [
+    { id: "general", label: t.settings.general, Icon: IconSettings, content: <General /> },
+    { id: "agents", label: t.settings.agents, Icon: IconAgents, content: <Agents /> },
+  ];
+  if (keepsPrompts) panes.push({ id: "prompts", label: t.prompts.title, Icon: IconNote, content: <SavedPrompts onDirty={setDirty} /> });
+  if (!phone) panes.push({ id: "shortcuts", label: t.shortcuts.title, Icon: IconKeyboard, content: <Shortcuts /> });
+  panes.push(
+    { id: "connection", label: t.settings.connection, Icon: IconPlug, content: <Connection /> },
+    { id: "about", label: t.settings.about, Icon: IconInfo, content: <About /> },
+  );
+
+  // Back to the top of the pane; on a phone, down to the one asked for.
+  useLayoutEffect(() => {
+    document.getElementById(`settings-${current}`)?.scrollIntoView();
+  }, [current]);
 
   return (
-    <Modal title={t.settings.title} onClose={close} dirty={dirty}>
+    <Modal title={t.settings.title} onClose={close} width={880} dirty={dirty} nav={!phone && <PaneList panes={panes} current={current} onChange={setCurrent} />}>
+      {/* The hidden ones stay: a prompt being written survives a look at another pane. */}
       <div className="space-y-6">
-        <General />
-        <Agents />
-        <NoProject />
-        <SavedPrompts onDirty={setDirty} />
-        <Shortcuts />
-        <T3Import />
-        <Connection />
-        <Phone />
-        <Beta />
-        <About />
+        {panes.map(({ id, content }) => (
+          <div
+            key={id}
+            id={`settings-${id}`}
+            role={phone ? undefined : "tabpanel"}
+            aria-labelledby={phone ? undefined : `settings-tab-${id}`}
+            hidden={!phone && id !== current}
+            // The list on the left already gives the name of the first group.
+            className={cx("scroll-mt-6 space-y-6", !phone && "[&>section:first-child>h2]:sr-only")}
+          >
+            {content}
+          </div>
+        ))}
       </div>
     </Modal>
+  );
+}
+
+function PaneList({ panes, current, onChange }: { panes: Pane[]; current: SettingsPane; onChange: (id: SettingsPane) => void }) {
+  const t = useT();
+  return (
+    <div
+      role="tablist"
+      aria-orientation="vertical"
+      aria-label={t.settings.title}
+      onKeyDown={(e) =>
+        onRadioKey(
+          e,
+          panes.map((p) => p.id),
+          current,
+          onChange,
+        )
+      }
+      className="w-56 shrink-0 space-y-0.5 overflow-y-auto border-r border-cloud-line bg-cloud-warm p-3"
+    >
+      {panes.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={`settings-tab-${id}`}
+          aria-selected={id === current}
+          aria-controls={`settings-${id}`}
+          tabIndex={id === current ? 0 : -1}
+          data-radio={id}
+          onClick={() => onChange(id)}
+          className={cx(
+            "yume-item flex h-9 w-full items-center gap-2.5 rounded-item px-2.5 text-left text-sm font-medium",
+            id === current ? "bg-cloud-line text-ink" : "text-ink-soft hover:bg-cloud-line/60 hover:text-ink",
+          )}
+        >
+          <Icon width={17} height={17} className="shrink-0" />
+          <span className="min-w-0 truncate">{label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -159,7 +219,7 @@ function CopyCommand({ command, label }: { command: string; label: string }) {
       }
       title={command}
       aria-label={`${label}: ${command}`}
-      className="yume-press flex h-7 max-w-56 items-center gap-1.5 rounded-chip bg-cloud-line/70 px-2 font-mono text-2xs text-ink-soft hover:bg-cloud-line hover:text-ink"
+      className="yume-press flex h-7 max-w-72 items-center gap-1.5 rounded-chip bg-cloud-line/70 px-2 font-mono text-2xs text-ink-soft hover:bg-cloud-line hover:text-ink"
     >
       <span className="min-w-0 truncate">{command}</span>
       {copied ? <IconCheck width={14} height={14} className="shrink-0 text-leaf-ink" /> : <IconCopy width={14} height={14} className="shrink-0" />}
@@ -171,20 +231,25 @@ function General() {
   const t = useT();
   const locale = useLocale();
   return (
-    <Section title={t.settings.general}>
-      <Row label={t.settings.language}>
-        <Segmented
-          label={t.settings.language}
-          value={locale}
-          options={LOCALES.map((l) => ({ id: l.id, label: l.label }))}
-          onChange={setLocale}
-        />
-      </Row>
-      <Row label={t.themes.sky}>
-        <SkyChoices />
-      </Row>
-      <DictationSetting />
-    </Section>
+    <>
+      <Section title={t.settings.general}>
+        <Row label={t.settings.language}>
+          <Segmented
+            label={t.settings.language}
+            value={locale}
+            options={LOCALES.map((l) => ({ id: l.id, label: l.label }))}
+            onChange={setLocale}
+          />
+        </Row>
+        <Row label={t.themes.sky}>
+          <SkyChoices />
+        </Row>
+        <ChatsFolder />
+        <DictationSetting />
+      </Section>
+      <T3Import />
+      <Beta />
+    </>
   );
 }
 
@@ -198,69 +263,113 @@ function Agents() {
   const providers = useApp((s) => s.providers);
   const settings = useApp((s) => s.settings);
   const { error, save } = useSave();
+  const [open, setOpen] = useState<boolean | null>(null);
+  const installed = providers.filter((p) => p.availability.state === "ready");
+  const others = providers.filter((p) => p.availability.state !== "ready");
+  const unfolded = open ?? !installed.length;
   const enabledIds = providers.filter((p) => p.enabled !== false).map((p) => p.id);
-  const choices = providers.filter((p) => p.enabled !== false && p.availability.state === "ready");
 
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...enabledIds, id] : enabledIds.filter((x) => x !== id);
     // Every provider enabled: store "all" so agents added later show up too.
     save({ enabledProviders: next.length === providers.length ? null : next });
   };
+  const switchOf = (p: ProviderInfo) => {
+    const isLast = p.enabled !== false && enabledIds.length === 1;
+    return <Toggle checked={p.enabled !== false} disabled={isLast || !settings} onChange={(on) => toggle(p.id, on)} label={t.settings.showAgent(p.label)} />;
+  };
 
   return (
-    <Section title={t.settings.agents} id="agents">
-      {providers.map((p) => {
-        const ready = p.availability.state === "ready";
-        const install = p.availability.state === "missing" ? p.availability.installHint : undefined;
-        const isLast = p.enabled !== false && enabledIds.length === 1;
-        return (
-          <Row key={p.id} label={p.label} hint={ready ? versionOf(p) ?? t.models.ready : t.models.notInstalled}>
-            {install && <CopyCommand command={install} label={t.models.copyCommand} />}
-            <span className={cx("size-2 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
-            <Toggle checked={p.enabled !== false} disabled={isLast || !settings} onChange={(on) => toggle(p.id, on)} label={t.settings.showAgent(p.label)} />
+    <>
+      <Section title={t.settings.agents}>
+        {installed.map((p) => (
+          <Row key={p.id} label={p.label} hint={versionOf(p) ?? t.models.ready}>
+            {switchOf(p)}
           </Row>
-        );
-      })}
-      {settings && (
-        <>
-          <Row label={t.settings.defaultAgent} hint={settings.defaultProviderId ? undefined : t.settings.autoAgentHint}>
-            <Choice
-              label={t.settings.defaultAgent}
-              value={settings.defaultProviderId ?? ""}
-              options={[{ id: "", label: t.settings.auto, hint: t.settings.autoAgentHint }, ...choices.map((p) => ({ id: p.id, label: p.label }))]}
-              onChange={(id) => save({ defaultProviderId: id || null })}
-            />
-          </Row>
-          <Row label={t.settings.defaultMode}>
-            <Segmented
-              label={t.settings.defaultMode}
-              value={settings.defaultMode}
-              options={EXECUTION_MODES.map((mode) => ({ id: mode, label: t.modes[mode].label, title: t.modes[mode].hint }))}
-              onChange={(mode) => save({ defaultMode: mode })}
-            />
-          </Row>
-          <Row label={t.settings.defaultEffort} hint={t.settings.defaultEffortHint}>
-            <Choice
-              label={t.effort.label}
-              value={settings.defaultEffort ?? ""}
-              options={[{ id: "", label: t.effort.auto, hint: t.effort.autoHint }, ...DEFAULT_EFFORTS.map((level) => ({ id: level, label: effortLabel(level, t) }))]}
-              onChange={(level) => save({ defaultEffort: level || null })}
-            />
-          </Row>
-          <Row label={t.settings.shareContext} hint={t.settings.shareContextHint}>
-            <Toggle checked={settings.shareContext !== false} onChange={(on) => save({ shareContext: on })} label={t.settings.shareContext} />
-          </Row>
-          <Row label={t.context.auto} hint={t.settings.autoCompactHint}>
-            <Toggle checked={settings.autoCompact !== false} onChange={(on) => save({ autoCompact: on })} label={t.context.auto} />
-          </Row>
-        </>
-      )}
+        ))}
+        {others.length > 0 && (
+          <button type="button" aria-expanded={unfolded} onClick={() => setOpen(!unfolded)} className="group flex min-h-12 w-full items-center gap-4 py-2.5 text-left">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-ink">{t.models.notInstalled}</span>
+              {!unfolded && <span className="block truncate text-xs text-ink-mute">{others.map((p) => p.label).join(", ")}</span>}
+            </span>
+            <IconChevron width={16} height={16} className={cx("mr-3 shrink-0 text-ink-mute transition-transform group-hover:text-ink", unfolded && "rotate-180")} />
+          </button>
+        )}
+        {unfolded &&
+          others.map((p) => (
+            <Row key={p.id} label={p.label}>
+              {p.availability.state === "missing" && p.availability.installHint && <CopyCommand command={p.availability.installHint} label={t.models.copyCommand} />}
+              {switchOf(p)}
+            </Row>
+          ))}
+        <ErrorLine error={error} />
+      </Section>
+      <NewThreads />
+      <Context />
+    </>
+  );
+}
+
+/** What a new thread starts with. */
+function NewThreads() {
+  const t = useT();
+  const providers = useApp((s) => s.providers);
+  const settings = useApp((s) => s.settings);
+  const { error, save } = useSave();
+  if (!settings) return null;
+  const choices = providers.filter((p) => p.enabled !== false && p.availability.state === "ready");
+  return (
+    <Section title={t.settings.newThreads}>
+      <Row label={t.settings.agent} hint={settings.defaultProviderId ? undefined : t.settings.autoAgentHint}>
+        <Choice
+          label={t.settings.agent}
+          value={settings.defaultProviderId ?? ""}
+          options={[{ id: "", label: t.settings.auto, hint: t.settings.autoAgentHint }, ...choices.map((p) => ({ id: p.id, label: p.label }))]}
+          onChange={(id) => save({ defaultProviderId: id || null })}
+        />
+      </Row>
+      <Row label={t.effort.label} hint={t.settings.defaultEffortHint}>
+        <Choice
+          label={t.effort.label}
+          value={settings.defaultEffort ?? ""}
+          options={[{ id: "", label: t.effort.auto, hint: t.effort.autoHint }, ...DEFAULT_EFFORTS.map((level) => ({ id: level, label: effortLabel(level, t) }))]}
+          onChange={(level) => save({ defaultEffort: level || null })}
+        />
+      </Row>
+      <Row label={t.modes.label}>
+        <Segmented
+          label={t.modes.label}
+          value={settings.defaultMode}
+          options={EXECUTION_MODES.map((mode) => ({ id: mode, label: t.modes[mode].label, title: t.modes[mode].hint }))}
+          onChange={(mode) => save({ defaultMode: mode })}
+        />
+      </Row>
       <ErrorLine error={error} />
     </Section>
   );
 }
 
-function NoProject() {
+function Context() {
+  const t = useT();
+  const settings = useApp((s) => s.settings);
+  const { error, save } = useSave();
+  if (!settings) return null;
+  return (
+    <Section title={t.context.label}>
+      <Row label={t.settings.shareContext} hint={t.settings.shareContextHint}>
+        <Toggle checked={settings.shareContext !== false} onChange={(on) => save({ shareContext: on })} label={t.settings.shareContext} />
+      </Row>
+      <Row label={t.context.auto} hint={t.settings.autoCompactHint}>
+        <Toggle checked={settings.autoCompact !== false} onChange={(on) => save({ autoCompact: on })} label={t.context.auto} />
+      </Row>
+      <ErrorLine error={error} />
+    </Section>
+  );
+}
+
+/** Where the threads outside any project run. */
+function ChatsFolder() {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const homeDir = useApp((s) => s.daemon?.homeDir);
@@ -295,7 +404,7 @@ function NoProject() {
   };
 
   return (
-    <Section title={t.settings.noProject}>
+    <>
       <Row label={t.settings.folder} hint={t.settings.folderHint}>
         <form onSubmit={submit} className="flex items-center gap-2">
           <input
@@ -333,30 +442,21 @@ function NoProject() {
         </form>
       </Row>
       <ErrorLine error={error} />
-    </Section>
+    </>
   );
 }
 
 function Shortcuts() {
   const t = useT();
   return (
-    <Section title={t.shortcuts.title} id="shortcuts" className="phone:hidden">
-      {isTauri() && <AppShotSetting />}
-      {groupedShortcuts().flatMap(({ items }) =>
-        items.map((sc) => (
-          <div key={sc.id} className="flex min-h-10 items-center gap-4 py-1.5">
-            <span className="min-w-0 flex-1 text-sm text-ink">{t.shortcuts.items[sc.id]}</span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              {sc.keys.map((k) => (
-                <kbd key={k} className="rounded-icon bg-cloud-line px-1.5 py-0.5 font-sans text-xs font-medium text-ink-soft">
-                  {kbd(k)}
-                </kbd>
-              ))}
-            </span>
-          </div>
-        )),
+    <>
+      {isTauri() && (
+        <Section title={t.shortcuts.title}>
+          <AppShotSetting />
+        </Section>
       )}
-    </Section>
+      <ShortcutList />
+    </>
   );
 }
 
@@ -385,6 +485,7 @@ function Connection() {
           {t.settings.open}
         </SoftButton>
       </Row>
+      <Phone />
     </Section>
   );
 }
@@ -397,7 +498,7 @@ function Phone() {
   const [open, setOpen] = useState(false);
   if (!served && !web) return null;
   return (
-    <Section title={t.phone.title}>
+    <>
       {served ? (
         <Row label={t.phone.thisDevice} hint={t.phone.unpairHint}>
           <SoftButton
@@ -415,7 +516,7 @@ function Phone() {
         </Row>
       )}
       {open && <PhonePairing onClose={() => setOpen(false)} />}
-    </Section>
+    </>
   );
 }
 
@@ -425,7 +526,7 @@ function Beta() {
   // Undefined on a service older than the Bakus.
   const bakus = useApp((s) => s.settings?.bakus);
   return (
-    <Section title={t.settings.beta} id="beta">
+    <Section title={t.settings.beta}>
       <Row label={t.baku.title} hint={t.baku.settingHint}>
         {bakus && (
           <SoftButton

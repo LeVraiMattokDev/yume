@@ -702,19 +702,6 @@ body {
   }
 }
 
-/* A section brought into view (Settings opened on Agents) glows once */
-.yume-flash > div {
-  animation: yume-flash 1.4s var(--ease-out);
-}
-@keyframes yume-flash {
-  0%,
-  35% {
-    box-shadow:
-      inset 0 0 0 1px var(--color-cloud-line),
-      0 0 0 3px color-mix(in srgb, var(--color-sky) 30%, transparent);
-  }
-}
-
 /* Menu rows: the focus ring is drawn inside, on the row's own radius, so it never clips against
    the list edge nor shows corners that disagree with the row. */
 .yume-item:focus-visible {
