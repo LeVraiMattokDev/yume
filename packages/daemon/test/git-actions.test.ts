@@ -199,10 +199,30 @@ describe("git actions", () => {
     expect(run(repo, "log", "-1", "--format=%s %p").split(" ")).toHaveLength(3);
   });
 
-  it("stops a git that never ends, with what it started", async () => {
+  it("reports when a git command times out", async () => {
     const start = Date.now();
     await expect(git(repo, ["-c", "alias.wait=!sleep 20", "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer in 1 s/);
     expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  it.skipIf(process.platform === "win32")("stops a descendant when a git command times out", async () => {
+    await expect(git(repo, ["-c", 'alias.wait=!sleep 20 & echo "$!" > child.pid; wait', "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer/);
+    const pid = Number(readFileSync(join(repo, "child.pid"), "utf8"));
+    expect(pid).toBeGreaterThan(1);
+    const running = () => {
+      try {
+        // An orphan can briefly remain in the process table after it has stopped.
+        return !execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
+      } catch (error) {
+        if ((error as { status?: number }).status !== 1) throw error;
+        return false;
+      }
+    };
+    try {
+      await expect.poll(running).toBe(false);
+    } finally {
+      if (running()) process.kill(pid, "SIGKILL");
+    }
   });
 
   it("tells why git refuses a repository", async () => {
@@ -224,6 +244,21 @@ describe("git actions", () => {
   });
 
   describe.runIf(process.platform === "win32")("on Windows", () => {
+    it("never discards files reached through a junction", async () => {
+      const outside = join(dir, "outside");
+      mkdirSync(outside);
+      const sentinel = join(outside, "aux.txt");
+      writeFileSync(sentinel, "outside contents\n");
+      symlinkSync(outside, join(repo, "linked"), "junction");
+      expect(run(repo, "ls-files", "--others", "--exclude-standard")).toContain("linked/aux.txt");
+      writeFileSync(join(repo, "a.txt"), "changed\n");
+
+      await gitDiscardAll(repo);
+
+      expect(readFileSync(sentinel, "utf8")).toBe("outside contents\n");
+      expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    });
+
     it("works around the files git cannot read, which `> nul` leaves in Git Bash", async () => {
       const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "aux", threadId: "thread123456", title: "Try" });
       writeFileSync(join(wt.path, "nul"), "");

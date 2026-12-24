@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { checkpointRef, hasCheckpoint } from "../src/checkpoints.ts";
 import { openDb } from "../src/db/index.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { withContext, type ProviderAdapter } from "../src/providers/types.ts";
@@ -129,6 +130,50 @@ describe("rewind", () => {
 
     await threads.rewind(threadId, userMessage("write a.txt one").id, true);
     expect(readFileSync(join(outside, "data.txt"), "utf8")).toBe("edited elsewhere since");
+  });
+
+  it("keeps the checkpoint and messages when a saved directory becomes a junction", async () => {
+    const outside = join(dir, "outside");
+    const folder = join(repo, "saved");
+    mkdirSync(outside);
+    mkdirSync(folder);
+    writeFileSync(join(outside, "a.txt"), "external");
+    writeFileSync(join(folder, "a.txt"), "saved");
+    await send("write new.txt agent");
+    const message = userMessage("write new.txt agent");
+    const ref = checkpointRef(threadId, message.turnId!);
+    expect(run(repo, "show", `${ref}:saved/a.txt`)).toBe("saved");
+    unlinkSync(join(folder, "a.txt"));
+    rmSync(folder, { recursive: true });
+    symlinkSync(outside, folder, "junction");
+
+    await expect(threads.rewind(threadId, message.id, true)).rejects.toThrow(/saved\/a\.txt through the link saved/);
+    expect(await hasCheckpoint(repo, ref)).toBe(true);
+    expect(store.listMessages(threadId)[0]?.id).toBe(message.id);
+    expect(read("new.txt")).toBe("agent");
+    expect(read("saved/a.txt")).toBe("external");
+
+    unlinkSync(folder);
+    await expect(threads.rewind(threadId, message.id, true)).resolves.toMatchObject({ restored: true });
+    expect(read("saved/a.txt")).toBe("saved");
+    expect(read("new.txt")).toBeNull();
+    expect(readFileSync(join(outside, "a.txt"), "utf8")).toBe("external");
+  });
+
+  it("saves and restores assume-unchanged edits without touching the index at capture", async () => {
+    const index = join(repo, ".git", "index");
+    run(repo, "update-index", "--assume-unchanged", "README.md");
+    const before = readFileSync(index);
+    writeFileSync(join(repo, "README.md"), "before the turn\n");
+    await send("write README.md agent");
+    const message = userMessage("write README.md agent");
+    const ref = checkpointRef(threadId, message.turnId!);
+
+    expect(run(repo, "show", `${ref}:README.md`)).toBe("before the turn");
+    expect(readFileSync(index)).toEqual(before);
+    expect(run(repo, "ls-files", "-v", "README.md")).toBe("h README.md");
+    await expect(threads.rewind(threadId, message.id, true)).resolves.toMatchObject({ restored: true });
+    expect(read("README.md")).toBe("before the turn\n");
   });
 
   it("saves the rest when git cannot read something, and leaves that alone", async () => {

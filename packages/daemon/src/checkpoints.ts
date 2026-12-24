@@ -23,28 +23,28 @@ export function checkpointRef(threadId: string, turnId: string): string {
   return `refs/yume/checkpoints/${threadId}/${turnId}`;
 }
 
-/**
- * Runs `fn` with a throwaway index, removed afterwards. It starts as a copy of the worktree's own, which
- * knows the files it has seen: only those changed since are read, not the whole repository.
- */
-async function withTempIndex<T>(worktree: string, fn: (env: Record<string, string>) => Promise<T>): Promise<T> {
-  const own = resolve(worktree, (await git(worktree, ["rev-parse", "--git-path", "index"])).stdout.trim());
+/** Runs `fn` with an empty throwaway index, removed afterwards. */
+async function withTempIndex<T>(fn: (env: { GIT_INDEX_FILE: string }) => Promise<T>): Promise<T> {
   const file = join(tmpdir(), `yume-index-${randomBytes(6).toString("hex")}`);
-  const env = { GIT_INDEX_FILE: file };
   try {
-    try {
-      // Git reads again what changed as late as its index: the copy must not look newer.
-      const { mtimeMs } = statSync(own);
-      copyFileSync(own, file);
-      const at = Math.floor(mtimeMs) / 1000;
-      utimesSync(file, at, at);
-    } catch {
-      rmSync(file, { force: true });
-      if (await hasHead(worktree)) await git(worktree, ["read-tree", "HEAD"], { env });
-    }
-    return await fn(env);
+    return await fn({ GIT_INDEX_FILE: file });
   } finally {
     rmSync(file, { force: true });
+  }
+}
+
+/** Copies the stat cache so capturing a turn only reads files that Git sees as changed. */
+async function copyIndex(worktree: string, env: { GIT_INDEX_FILE: string }): Promise<void> {
+  const own = resolve(worktree, (await git(worktree, ["rev-parse", "--git-path", "index"])).stdout.trim());
+  try {
+    // Git reads again what changed as late as its index: the copy must not look newer.
+    const { mtimeMs } = statSync(own);
+    copyFileSync(own, env.GIT_INDEX_FILE);
+    const at = Math.floor(mtimeMs) / 1000;
+    utimesSync(env.GIT_INDEX_FILE, at, at);
+  } catch {
+    rmSync(env.GIT_INDEX_FILE, { force: true });
+    if (await hasHead(worktree)) await git(worktree, ["read-tree", "HEAD"], { env });
   }
 }
 
@@ -54,15 +54,33 @@ async function hasHead(cwd: string): Promise<boolean> {
 
 const listZ = (out: string) => new Set(out.split("\0").filter(Boolean));
 
+/** The user's assume-unchanged flags must not hide edits from a checkpoint. */
+async function clearAssumed(worktree: string, env: Record<string, string>): Promise<void> {
+  const listed = await git(worktree, ["ls-files", "-v", "-z"], { env });
+  const assumed = [...listZ(listed.stdout)].filter((entry) => /^[a-z] /.test(entry)).map((entry) => entry.slice(2));
+  if (assumed.length) {
+    await git(worktree, ["update-index", "--no-assume-unchanged", "-z", "--stdin"], { env, input: assumed.join("\0") + "\0" });
+  }
+}
+
 /** Saves the worktree's files under `ref`. Returns the checkpoint commit. */
 export async function takeCheckpoint(worktree: string, ref: string): Promise<string> {
-  return withTempIndex(worktree, async (env) => {
-    const added = await git(worktree, ["add", "--all", "--ignore-errors", "--", "."], { env, timeoutMs: 60_000, allowFail: true });
+  return withTempIndex(async (env) => {
+    await copyIndex(worktree, env);
+    await clearAssumed(worktree, env);
+    const added = await git(worktree, ["-c", "core.ignoreStat=false", "add", "--all", "--ignore-errors", "--", "."], { env, timeoutMs: 60_000, allowFail: true });
     if (added.code > 1) throw new GitError(added.stderr.trim());
     const unread = added.code === 1 ? await stillDiffers(worktree, env) : [];
     const tree = (await git(worktree, ["write-tree"], { env })).stdout.trim();
     const parent = (await hasHead(worktree)) ? ["-p", "HEAD"] : [];
-    const input = `Yume checkpoint\n\n${unread.length ? JSON.stringify(unread) : ""}`;
+    const saved = listZ((await git(worktree, ["ls-tree", "-r", "-z", "--name-only", tree])).stdout);
+    const links = new Set<string>();
+    const linkTo = linkedParents(realpathSync(worktree));
+    for (const path of [...saved, ...unread]) {
+      const link = linkTo(path);
+      if (link) links.add(link);
+    }
+    const input = `Yume checkpoint\n\n${unread.length || links.size ? JSON.stringify({ unread, links: [...links] }) : ""}`;
     const commit = (await git(worktree, ["commit-tree", tree, ...parent, "-F", "-"], { env: IDENTITY, input })).stdout.trim();
     await git(worktree, ["update-ref", ref, commit]);
     return commit;
@@ -76,14 +94,34 @@ async function stillDiffers(worktree: string, env: Record<string, string>): Prom
   return [...listZ(changed.stdout + others.stdout)];
 }
 
-/** Files of the worktree a checkpoint could not read: it does not know what they held. */
-async function unreadIn(top: string, ref: string): Promise<Set<string>> {
+/** The paths Git could not save, and junctions it may have traversed when saving the tree. */
+async function checkpointPaths(top: string, ref: string) {
   const [, , list] = (await git(top, ["cat-file", "commit", ref])).stdout.split("\n\n");
-  return new Set(list?.trim() ? (JSON.parse(list) as string[]) : []);
+  const paths = list?.trim() ? JSON.parse(list) as string[] | { unread: string[]; links: string[] } : [];
+  // Older checkpoints recorded only unread files.
+  return Array.isArray(paths) ? { unread: new Set(paths), links: new Set<string>() } : { unread: new Set(paths.unread), links: new Set(paths.links) };
 }
 
 /** The folders a path of git goes through, from the top. */
 const foldersOf = (path: string) => path.split("/").slice(0, -1).map((_, i, names) => names.slice(0, i + 1).join("/"));
+
+/** Checks parents from the root so lstat never looks through a link. Cache only while the tree is untouched. */
+function linkedParents(root: string, cache = new Map<string, boolean>()) {
+  return (path: string) => foldersOf(path).find((folder) => {
+    const cached = cache.get(folder);
+    if (cached !== undefined) return cached;
+    let linked: boolean;
+    try {
+      linked = lstatSync(join(root, folder)).isSymbolicLink();
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+      linked = false;
+    }
+    cache.set(folder, linked);
+    return linked;
+  });
+}
 
 /**
  * Puts the worktree's files back as they were in the checkpoint: files created since then removed
@@ -92,26 +130,25 @@ const foldersOf = (path: string) => path.split("/").slice(0, -1).map((_, i, name
  */
 export async function restoreCheckpoint(worktree: string, ref: string): Promise<void> {
   const top = (await git(worktree, ["rev-parse", "--show-toplevel"])).stdout.trim();
-  const unread = await unreadIn(top, ref);
+  const { unread, links } = await checkpointPaths(top, ref);
   const saved = listZ((await git(top, ["ls-tree", "-r", "-z", "--name-only", ref])).stdout);
   const tracked = listZ((await git(top, ["ls-files", "-z"])).stdout);
   const untracked = listZ((await git(top, ["ls-files", "-z", "--others", "--exclude-standard"])).stdout);
 
   const root = realpathSync(top);
-  const known = new Set([...saved].flatMap((path) => [path, ...foldersOf(path)]));
-  // On Windows git goes through a junction, and lists what is behind as files of the worktree: they are not.
-  const linkTo = (path: string) =>
-    foldersOf(path).find((folder) => {
-      try {
-        return lstatSync(join(root, folder)).isSymbolicLink();
-      } catch {
-        return false;
-      }
-    });
+  const known = new Set([...links, ...[...saved].flatMap((path) => [path, ...foldersOf(path)])]);
+  const checkLinks = linkedParents(root);
+  for (const path of [...saved, ...unread]) {
+    const link = checkLinks(path);
+    if (link && !links.has(link)) throw new GitError(`Cannot restore ${path} through the link ${link}. Move the link aside and retry the rewind.`);
+  }
+  for (const link of links) {
+    if (checkLinks(`${link}/`) !== link) throw new GitError(`Cannot restore the checkpoint because the link ${link} is missing or has been replaced.`);
+  }
   // First, so that a file renamed by its case alone is not removed under its old name.
   for (const path of new Set([...tracked, ...untracked])) {
     if (saved.has(path) || unread.has(path)) continue;
-    const link = linkTo(path);
+    const link = linkedParents(root)(path);
     // The link itself goes, unless it was there before.
     if (link && known.has(link)) continue;
     try {
@@ -121,12 +158,19 @@ export async function restoreCheckpoint(worktree: string, ref: string): Promise<
       // Already gone (a deleted tracked file, a link removed just before), or a folder that holds something else.
     }
   }
-  await withTempIndex(worktree, async (env) => {
-    await git(top, ["read-tree", "--reset", ref], { env });
-    await git(top, ["update-index", "-q", "--refresh"], { env, allowFail: true, timeoutMs: 60_000 });
+  await withTempIndex(async (env) => {
+    // Loading just the saved tree avoids inheriting flags or carrying staged entries into the rewind.
+    await git(top, ["read-tree", ref], { env });
+    await git(top, ["-c", "core.ignoreStat=false", "update-index", "-q", "--refresh"], { env, allowFail: true, timeoutMs: 60_000 });
     // Only what changed: the others may be open elsewhere, and a build would take them for new.
     const changed = listZ((await git(top, ["diff-files", "--name-only", "-z"], { env })).stdout);
-    const input = [...changed].filter((path) => !unread.has(path) && !linkTo(path)).join("\0");
+    const linkTo = linkedParents(root);
+    const input = [...changed].filter((path) => {
+      if (unread.has(path)) return false;
+      const link = linkTo(path);
+      if (link && !links.has(link)) throw new GitError(`Cannot restore ${path} through the link ${link}. Move the link aside and retry the rewind.`);
+      return !link;
+    }).join("\0");
     if (input) await git(top, ["checkout-index", "--force", "-z", "--stdin"], { env, input, timeoutMs: 60_000 });
   });
   if (await hasHead(top)) await git(top, ["reset", "--quiet"], { allowFail: true });

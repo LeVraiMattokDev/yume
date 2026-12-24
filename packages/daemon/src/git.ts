@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
@@ -29,6 +29,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     if (!file) return reject(new GitError("git not found"));
     const child = spawnCommand(file, [...SAFE, "-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
       cwd,
+      detached: process.platform !== "win32",
       env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...askpass(file), ...opts.env }),
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -477,11 +478,26 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
 
 /** Drops every uncommitted change of a worktree (tracked edits and new files; ignored files stay). */
 export async function gitDiscardAll(worktreePath: string): Promise<void> {
-  await topLevel(worktreePath);
-  const others = (await git(worktreePath, ["ls-files", "--others", "--exclude-standard", "-z"])).stdout.split("\0");
-  for (const path of others.filter(isDeviceName)) await rm(join(worktreePath, path), { force: true });
+  const top = await topLevel(worktreePath);
+  const others = (await git(worktreePath, ["ls-files", "--full-name", "--others", "--exclude-standard", "-z"])).stdout.split("\0");
+  const base = await realpath(worktreePath);
+  for (const path of others.filter(isDeviceName)) {
+    const file = join(top, path);
+    if (!inside(base, file)) continue;
+    if (safeDiscardParent(top, dirname(file))) rmSync(file, { force: true });
+  }
   await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"]);
   await git(worktreePath, ["clean", "-d", "--force", "--quiet"]);
+}
+
+/** The Windows device-name workaround must never walk through a junction or an unverified parent. */
+function safeDiscardParent(top: string, parent: string): boolean {
+  try {
+    if (parent === top) return realpathSync(top) === top;
+    return inside(top, parent) && safeDiscardParent(top, dirname(parent)) && lstatSync(parent).isDirectory() && inside(top, realpathSync(parent));
+  } catch {
+    return false;
+  }
 }
 
 /** Commits the given files (all changed files of the folder when omitted). Returns the new commit. */
