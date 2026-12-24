@@ -1,9 +1,11 @@
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { UsageReport } from "@yume/protocol";
 import { getLocale, useT } from "../../i18n/index.ts";
 import { formatCount, formatShare, formatSlice, formatTokens, formatUsd } from "../../lib/format.ts";
 import { addAmounts, agentColor, amountIn, summarize, type Amount, type Metric, type UsageSummary } from "../../lib/usage.ts";
+import { IconInfo } from "../icons.tsx";
+import { Popover } from "../Popover.tsx";
 import { Breakdown } from "./Breakdown.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { UsageChart } from "./UsageChart.tsx";
@@ -35,18 +37,46 @@ export function Overview({ report, metric, hidden, agentName }: { report: UsageR
 
 function Headline({ summary, metric, pricesAsOf }: { summary: UsageSummary; metric: Metric; pricesAsOf: string }) {
   const t = useT();
-  const { source, unpriced } = summary;
   const figure = metric === "tokens" ? formatTokens(summary.tokens)! : summary.costUsd === null ? "-" : formatUsd(summary.costUsd);
+  return (
+    <>
+      <p className={cx("flex h-11 items-end font-display leading-none font-semibold tracking-tight text-ink", figure.length > 9 ? "text-3xl" : "text-[2.75rem]")}>{figure}</p>
+      <p className="mt-3 text-sm font-medium text-ink-soft">{t.usage.turns(formatCount(summary.turns), summary.turns)}</p>
+      {metric === "cost" && summary.source ? (
+        <Prices source={summary.source} unpriced={summary.unpriced} pricesAsOf={pricesAsOf} />
+      ) : (
+        <p className="mt-1 text-xs text-ink-mute">{metric === "tokens" ? t.usage.allTokens : t.usage.noPrice}</p>
+      )}
+    </>
+  );
+}
+
+/** What the amount is counted at. Where the prices come from, and the models left out, are one click away. */
+function Prices({ source, unpriced, pricesAsOf }: { source: NonNullable<UsageSummary["source"]>; unpriced: UsageSummary["unpriced"]; pricesAsOf: string }) {
+  const t = useT();
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   const date = new Date(`${pricesAsOf}T12:00:00Z`).toLocaleDateString(getLocale(), { day: "numeric", month: "short", year: "numeric" });
   const names = [...new Set(unpriced.map((m) => m.label || t.usage.unknownModel))];
   return (
     <>
-      <p className={cx("flex h-11 items-end font-display leading-none font-semibold tracking-tight text-ink tabular-nums", figure.length > 9 ? "text-3xl" : "text-[2.75rem]")}>{figure}</p>
-      <p className="mt-3 text-sm font-medium text-ink-soft tabular-nums">{t.usage.turns(formatCount(summary.turns), summary.turns)}</p>
-      <p className="mt-1 text-xs text-ink-mute [text-wrap:pretty]">
-        {metric === "tokens" ? t.usage.allTokens : source ? t.usage.sources[source](date) : t.usage.noPrice}
-        {metric === "cost" && source && names.length > 0 && <span className="mt-1 block">{t.usage.notCounted(names.join(", "))}</span>}
-      </p>
+      <button
+        ref={anchor}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className={cx("yume-press mt-0.5 -ml-1.5 flex items-center gap-1 rounded-icon px-1.5 py-0.5 text-xs text-ink-mute hover:bg-cloud-line hover:text-ink", open && "bg-cloud-line text-ink")}
+      >
+        {t.usage.apiPrices}
+        <IconInfo width={14} height={14} />
+      </button>
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={290} prefer="down" label={t.usage.apiPrices}>
+        <div className="space-y-2 p-4 text-sm text-ink-soft [text-wrap:pretty]">
+          <p>{t.usage.sources[source](date)}</p>
+          {names.length > 0 && <p>{t.usage.notCounted(names.join(", "))}</p>}
+        </div>
+      </Popover>
     </>
   );
 }

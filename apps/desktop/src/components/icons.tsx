@@ -191,6 +191,14 @@ export const IconBrush = (p: P) => (
   </Icon>
 );
 
+export const IconInfo = (p: P) => (
+  <Icon {...p}>
+    <circle cx="10" cy="10" r="6.75" />
+    <path d="M10 9.5v3.9" />
+    <circle cx="10" cy="6.7" r=".95" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
 export const IconTrash = (p: P) => (
   <Icon {...p}>
     <path d="M4.25 6h11.5" />

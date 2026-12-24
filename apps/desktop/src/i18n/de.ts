@@ -796,6 +796,7 @@ export const de: Messages = {
     allAgents: "Alle Agenten",
     someAgents: (n) => `${n} Agenten`,
     turns: (count, n) => `${count} ${n === 1 ? "Anfrage" : "Anfragen"}`,
+    apiPrices: "Zu API-Preisen",
     sources: {
       agent: () => "Zu API-Preisen, laut den Agenten. Abos werden anders abgerechnet.",
       prices: (date) => `Schätzung nach öffentlichen API-Preisen (${date}). Abos werden anders abgerechnet.`,

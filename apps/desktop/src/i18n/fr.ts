@@ -795,6 +795,7 @@ export const fr: Messages = {
     allAgents: "Tous les agents",
     someAgents: (n) => `${n} agents`,
     turns: (count, n) => `${count} ${n === 1 ? "requête" : "requêtes"}`,
+    apiPrices: "Aux prix de l'API",
     sources: {
       agent: () => "Aux prix de l'API, selon les agents. Les abonnements sont facturés autrement.",
       prices: (date) => `Estimation aux prix publics de l'API (${date}). Les abonnements sont facturés autrement.`,
