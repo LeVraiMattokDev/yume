@@ -126,8 +126,9 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
         {labelledSlices(count, 8).map((i, k, all) => (
           <span
             key={i}
-            className={cx("absolute -translate-x-1/2 text-2xs whitespace-nowrap text-ink-mute", (all.length - k) % 2 === 0 && "@max-lg:hidden")}
-            style={{ left: `${((i + 0.5) / count) * 100}%` }}
+            className={cx("absolute text-center text-2xs whitespace-nowrap text-ink-mute", i < count - 1 && "-translate-x-1/2", (all.length - k) % 2 === 0 && "@max-lg:hidden")}
+            // Wider than its column, the last one stays inside the chart.
+            style={i < count - 1 ? { left: `${((i + 0.5) / count) * 100}%` } : { right: 0, minWidth: `${100 / count}%` }}
           >
             {formatSlice(starts[i]!, unit, "short")}
           </span>
