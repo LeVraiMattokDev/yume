@@ -91,8 +91,8 @@ export const es: Messages = {
     manage: "Gestionar proyectos",
   },
   composer: {
-    askAnything: "Pregunta lo que quieras. @ para archivos, / para comandos",
-    askAnythingBakus: "Pregunta lo que quieras. @ para archivos o un Baku, / para comandos",
+    askAnything: "Pregunta lo que quieras. @ archivos, / comandos",
+    askAnythingBakus: "Pregunta lo que quieras. @ archivos o Baku, / comandos",
     readError: "No se pudo leer el archivo",
     tooBig: (name) => `${name} supera 10 MB`,
     maxFiles: (n) => `${n} archivos máx.`,
