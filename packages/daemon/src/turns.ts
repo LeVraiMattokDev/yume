@@ -196,6 +196,13 @@ export class TurnRunner {
     return this.running.get(threadId)?.done ?? Promise.resolve();
   }
 
+  /** Stops the thread's turn and closes what its agent keeps open: nothing of it uses the folder any more. */
+  async halt(threadId: string): Promise<void> {
+    this.interrupt(threadId);
+    await this.waitForIdle(threadId);
+    await this.providers.release(threadId);
+  }
+
   /**
    * Stops the thread's turn, then archives it with `work`: nothing starts in between. The messages that
    * wait in the queue stay there, for the day the thread is reopened.
@@ -203,8 +210,7 @@ export class TurnRunner {
   async stopFor<T>(threadId: string, work: () => Promise<T>): Promise<T> {
     this.stopping.add(threadId);
     try {
-      this.interrupt(threadId);
-      await this.waitForIdle(threadId);
+      await this.halt(threadId);
       return await work();
     } finally {
       this.stopping.delete(threadId);
@@ -531,7 +537,7 @@ export class TurnRunner {
           this.openSession(threadId, thread.providerId, e.sessionId);
           // The CLI says which model really runs: alias ("opus") or default ("") → exact version.
           if (e.model) served = e.model;
-          if (e.model && e.model !== (thread.model ?? "")) this.opts.learn?.resolution(thread.providerId, thread.model ?? "", e.model);
+          if (e.model && !e.resumed && e.model !== (thread.model ?? "")) this.opts.learn?.resolution(thread.providerId, thread.model ?? "", e.model);
           return;
         case "models":
           this.opts.learn?.models(thread.providerId, e.models);

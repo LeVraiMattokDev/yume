@@ -247,8 +247,7 @@ export class BakuService {
     const { turns } = this.deps;
     do {
       turns.clearQueue(threadId);
-      turns.interrupt(threadId);
-      await turns.waitForIdle(threadId);
+      await turns.halt(threadId);
       // What comes after a turn only starts now.
       await new Promise((next) => setImmediate(next));
       // A routine or another Baku may have written while it was stopping.

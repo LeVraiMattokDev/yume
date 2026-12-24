@@ -2,7 +2,8 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@yume/protocol";
 import { FREE_TOOLS } from "../mcp/free-tools.ts";
-import { initialize, openAcp, RpcFailure, type AcpConnection, type AcpLaunch, type Json } from "./acp-agent.ts";
+import { AcpAgent, RpcFailure, type AcpClient, type AcpConnection, type AcpLaunch, type AcpSession, type Json } from "./acp-agent.ts";
+import type { KeptAgents } from "./acp-kept.ts";
 import { truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
 import { acpModelOption, acpModels } from "./models.ts";
@@ -12,18 +13,21 @@ import { promptWithAttachments, withContext, type ProviderEvent, type StoredAtta
 
 /*
  * ACP (Agent Client Protocol) client: JSON-RPC 2.0 over the agent's standard input/output, one message per line.
- * Used for Antigravity (`agy acp`), Gemini CLI (`gemini --acp`) and Cursor (`cursor-agent acp`).
+ * Used for Antigravity (`agy acp`), Gemini CLI (`gemini --acp`), Cursor (`cursor-agent acp`) and Mistral Vibe (`vibe-acp`).
  *
  * Compared with each CLI's "headless" mode, ACP brings all at once:
  *   - per-session MCP server injection (`session/new { mcpServers }`), without touching the global config;
  *   - interactive approvals (`session/request_permission` → Allow/Deny card in Yume);
  *   - inline images, session resume, and choosing mode and model through dedicated methods.
  * One process is launched per turn; the agent's session is resumed on the next turn (`session/resume` or `session/load`).
+ * Vibe takes seconds to start: its process waits a few minutes for the next turn (`acp-kept.ts`).
  */
 
 /** Time given to the agent to finish cleanly after `session/cancel`. */
 const CANCEL_TIMEOUT_MS = 5000;
 const MAX_INLINE_IMAGE = 10 * 1024 * 1024;
+/** Error of an agent that wants the user to sign in first. */
+const AUTH_REQUIRED = -32000;
 
 /* ------------------------------------------------------------------ */
 /* Translating `session/update` notifications                          */
@@ -377,7 +381,7 @@ function promptBlocks(ctx: TurnContext, imageSupport: boolean): Json[] {
 /* Full turn                                                            */
 /* ------------------------------------------------------------------ */
 
-export interface AcpTurnOptions {
+export interface AcpTurnOptions extends AcpClient {
   launch: AcpLaunch;
   /** Accepts http MCP servers even if the agent does not advertise it. */
   acceptsHttpMcp?: boolean;
@@ -385,14 +389,12 @@ export interface AcpTurnOptions {
   preferResume?: boolean;
   /** Help message if the agent requires signing in. */
   loginHint: string;
-  clientVersion: string;
-  clientMeta?: Json;
-  /** Optional agent-specific readiness check before opening a session. */
+  /** Optional agent-specific readiness check, before each prompt. */
   checkReady?: (conn: AcpConnection) => Promise<void>;
   /** Require the agent to acknowledge the requested execution mode before prompting. */
   requireMode?: boolean;
-  /** Time to let the agent flush its session after closing stdin. */
-  shutdownGraceMs?: number;
+  /** Where the agent waits for the thread's next turn; absent: it is closed. */
+  kept?: KeptAgents;
 }
 
 /**
@@ -400,18 +402,24 @@ export interface AcpTurnOptions {
  */
 export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promise<void> {
   if (ctx.signal.aborted) return;
-  const agent = openAcp(opts.launch, ctx.cwd, (data) => ctx.emit({ type: "raw", data }));
+  /** What an open session was made with. */
+  const fits = (sessionId: string | null) => JSON.stringify([sessionId, opts.launch, ctx.cwd, ctx.confined, ctx.mcpServers, ctx.yumeMcp]);
+  const waiting = await opts.kept?.take(ctx.threadId, fits(ctx.sessionId));
+  const agent = waiting ?? new AcpAgent(opts.launch, ctx.cwd);
   const { conn } = agent;
+  agent.onStderr = (data) => ctx.emit({ type: "raw", data });
 
   const mapper = new AcpUpdateMapper(ctx.cwd, ctx.emit);
-  let sessionId: string | null = null;
   let replaying = false;
   const pendingPermissions = new Set<() => void>();
 
   conn.onNotification = (method, params) => {
+    const { session } = agent;
     if (method !== "session/update" || replaying) return;
-    if (sessionId && params.sessionId && params.sessionId !== sessionId) return;
-    mapper.apply((params.update ?? {}) as Json);
+    if (session && params.sessionId && params.sessionId !== session.sessionId) return;
+    const update = (params.update ?? {}) as Json;
+    if (session && update.sessionUpdate === "config_option_update") session.configOptions = update.configOptions;
+    mapper.apply(update);
   };
 
   conn.onRequest = async (method, params) => {
@@ -438,8 +446,10 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   };
 
   let promptDone = false;
+  /** The session has been used and takes another prompt. */
+  let reusable = Boolean(waiting);
   const onAbort = () => {
-    if (sessionId) conn.notify("session/cancel", { sessionId });
+    if (agent.session) conn.notify("session/cancel", { sessionId: agent.session.sessionId });
     for (const cancel of pendingPermissions) cancel();
     // The agent should hand back control (stopReason "cancelled"); otherwise we stop the process.
     setTimeout(() => {
@@ -449,26 +459,25 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
   ctx.signal.addEventListener("abort", onAbort, { once: true });
 
   try {
-    const init = await initialize(conn, opts.clientVersion, opts.clientMeta);
+    const about = await agent.initialize(opts);
     await opts.checkReady?.(conn);
     if (ctx.signal.aborted) return;
-    const caps = (init.agentCapabilities ?? {}) as Json;
+    const caps = (about.agentCapabilities ?? {}) as Json;
     const httpMcp = Boolean((caps.mcpCapabilities as Json | undefined)?.http) || Boolean(opts.acceptsHttpMcp);
     const imageSupport = Boolean((caps.promptCapabilities as Json | undefined)?.image);
     const sessionCaps = (caps.sessionCapabilities ?? {}) as Json;
     const mcpServers = acpMcpServers(ctx.mcpServers, ctx.yumeMcp, httpMcp);
 
     // Session: resume if possible, otherwise a new one.
-    let session: Json | null = null;
-    if (ctx.sessionId) {
+    if (ctx.sessionId && !waiting) {
       const canResume = Boolean(sessionCaps.resume);
       const canLoad = Boolean(caps.loadSession);
       const method = canResume && (opts.preferResume || !canLoad) ? "session/resume" : canLoad ? "session/load" : null;
       if (method) {
         replaying = method === "session/load";
         try {
-          session = (await conn.request<Json>(method, { sessionId: ctx.sessionId, cwd: ctx.cwd, mcpServers })) ?? {};
-          sessionId = ctx.sessionId;
+          const answer = await conn.request<Json>(method, { sessionId: ctx.sessionId, cwd: ctx.cwd, mcpServers });
+          agent.session = { ...answer, sessionId: ctx.sessionId };
         } catch (err) {
           if (isAuthError(err)) throw new Error(opts.loginHint);
           ctx.emit({ type: "raw", data: `[yume] could not resume the session (${(err as Error).message}), starting a new session\n` });
@@ -477,27 +486,27 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
         }
       }
     }
-    if (!sessionId) {
+    if (!agent.session) {
       try {
-        session = await conn.request<Json>("session/new", { cwd: ctx.cwd, mcpServers });
+        agent.session = await conn.request<AcpSession>("session/new", { cwd: ctx.cwd, mcpServers });
       } catch (err) {
         throw isAuthError(err) ? new Error(opts.loginHint) : err;
       }
-      sessionId = String(session.sessionId ?? "");
-      if (!sessionId) throw new Error("The agent did not open an ACP session.");
+      if (!agent.session?.sessionId) throw new Error("The agent did not open an ACP session.");
     }
-    let options = configOptionsOf(session);
-    const model = ctx.model ?? currentAcpModel(session ?? {}, options);
-    ctx.emit({ type: "session", sessionId, ...(model ? { model } : {}) });
+    const { session } = agent;
+    const { sessionId } = session;
+    const model = ctx.model ?? currentAcpModel(session);
+    ctx.emit({ type: "session", sessionId, ...(model ? { model } : {}), ...(sessionId === ctx.sessionId ? { resumed: true } : {}) });
     const offered = acpModels(session);
     if (offered.length) ctx.emit({ type: "models", models: offered });
 
     // Execution mode.
-    const modes = (session?.modes ?? {}) as { currentModeId?: string; availableModes?: { id: string }[] };
+    const modes = (session.modes ?? {}) as { currentModeId?: string; availableModes?: { id: string }[] };
     // A Baku's agent asks about every edit: Yume looks at where it goes.
     const wantedMode = pickMode(ctx.confined ? "approval-required" : ctx.mode, modes.availableModes ?? []);
     if (!wantedMode && opts.requireMode) throw new Error("The agent did not offer the requested execution mode.");
-    if (wantedMode && wantedMode !== modes.currentModeId) {
+    if (wantedMode && (waiting || wantedMode !== modes.currentModeId)) {
       await conn.request("session/set_mode", { sessionId, modeId: wantedMode }).catch((err: Error) => {
         if (opts.requireMode) throw err;
         ctx.emit({ type: "raw", data: `[yume] mode ${wantedMode} rejected: ${err.message}\n` });
@@ -505,22 +514,22 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     }
 
     // Model: "models" list (combined ids) or "model" config option.
-    if (ctx.model) {
-      const switched = await setModel(conn, sessionId, ctx.model, session ?? {}, ctx);
-      if (switched) options = switched.options;
-    }
+    if (ctx.model) await setModel(conn, session, ctx.model, ctx);
 
     // Reasoning effort: the "thought_level" config option, when the agent offers one for this model.
     // Unknown when the agent sent no config options (some do not on resume).
+    const options = configOptionsOf(session);
     const thought = options ? thoughtOption(options) : undefined;
     if (thought !== undefined) ctx.emit({ type: "efforts", model: ctx.model ?? "", efforts: thought?.values ?? [] });
-    if (ctx.effort) await setEffort(conn, sessionId, ctx.effort, thought, ctx);
+    if (ctx.effort) await setEffort(conn, session, ctx.effort, thought, ctx);
 
     if (ctx.signal.aborted) return;
     // Resume failed or nothing to resume: the new session gets the earlier conversation.
     const prompt = withContext(ctx, sessionId !== ctx.sessionId, false);
+    reusable = false;
     const result = await conn.request<Json>("session/prompt", { sessionId, prompt: promptBlocks({ ...ctx, prompt }, imageSupport) });
     promptDone = true;
+    reusable = true;
     if (result?.usage) mapper.addUsage(result.usage as Json);
     if (Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });
     const stop = result?.stopReason;
@@ -528,13 +537,16 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     else if (stop === "max_tokens" || stop === "max_turn_requests") ctx.emit({ type: "text", text: "_Turn stopped: agent limit reached._" });
   } catch (err) {
     if (ctx.signal.aborted) return;
+    reusable = false;
+    if (err instanceof RpcFailure && err.code === AUTH_REQUIRED) throw new Error(opts.loginHint);
     throw err instanceof Error ? err : new Error(String(err));
   } finally {
     promptDone = true;
     ctx.signal.removeEventListener("abort", onAbort);
     for (const cancel of pendingPermissions) cancel();
     mapper.closeOpenTools(ctx.signal.aborted ? "Interrupted" : "Finished without result");
-    await agent.close(opts.shutdownGraceMs);
+    if (opts.kept && agent.session && reusable) opts.kept.keep(ctx.threadId, fits(agent.session.sessionId), agent);
+    else await agent.close();
   }
 }
 
@@ -543,8 +555,8 @@ function configOptionsOf(holder: unknown): Json[] | null {
   return Array.isArray(options) ? (options as Json[]) : null;
 }
 
-function currentAcpModel(session: Json, options: Json[] | null): string | undefined {
-  const id = acpModelOption(options)?.currentValue ?? (session.models as Json | undefined)?.currentModelId;
+function currentAcpModel(session: AcpSession): string | undefined {
+  const id = acpModelOption(configOptionsOf(session))?.currentValue ?? (session.models as Json | undefined)?.currentModelId;
   return typeof id === "string" && id ? id : undefined;
 }
 
@@ -556,45 +568,43 @@ export function thoughtOption(options: Json[] | null): { id: string; current: st
   return values.length ? { id: String(option.id), current: typeof option.currentValue === "string" ? option.currentValue : null, values } : null;
 }
 
-/**
- * Selects the model. When it switched, returns the config options as they stand afterwards
- * (null: unknown, the agent did not send them); null when nothing changed.
- */
-async function setModel(conn: AcpConnection, sessionId: string, model: string, session: Json, ctx: TurnContext): Promise<{ options: Json[] | null } | null> {
+/** Selects the model. The session's options follow it: unknown when the agent does not send them again. */
+async function setModel(conn: AcpConnection, session: AcpSession, model: string, ctx: TurnContext): Promise<void> {
+  const { sessionId } = session;
   const models = (session.models ?? {}) as { currentModelId?: string; availableModels?: { modelId: string }[] };
-  const configOptions = configOptionsOf(session) ?? [];
-  const option = acpModelOption(configOptions);
+  const option = acpModelOption(configOptionsOf(session) ?? []);
   const optionValues = Array.isArray(option?.options) ? (option.options as Json[]).map((o) => String(o.value)) : [];
   try {
     if (models.availableModels?.some((m) => m.modelId === model)) {
-      if (models.currentModelId !== model) {
-        await conn.request("session/set_model", { sessionId, modelId: model });
-        return { options: null };
-      }
+      if (models.currentModelId === model) return;
+      await conn.request("session/set_model", { sessionId, modelId: model });
+      session.configOptions = undefined;
     } else if (option && optionValues.includes(model)) {
       // The thinking levels on offer depend on the model: the answer lists them again.
-      if (option.currentValue !== model) return { options: configOptionsOf(await conn.request<Json>("session/set_config_option", { sessionId, configId: option.id, value: model })) };
+      if (option.currentValue !== model) session.configOptions = (await conn.request<Json>("session/set_config_option", { sessionId, configId: option.id, value: model }))?.configOptions;
     } else {
       ctx.emit({ type: "raw", data: `[yume] model ${model} unknown to the agent, keeping the default model\n` });
     }
   } catch (err) {
     ctx.emit({ type: "raw", data: `[yume] model change rejected: ${(err as Error).message}\n` });
   }
-  return null;
 }
 
 /** `thought` undefined: the session did not list its options, the agent checks the level itself. */
-async function setEffort(conn: AcpConnection, sessionId: string, effort: string, thought: ReturnType<typeof thoughtOption> | undefined, ctx: TurnContext) {
+async function setEffort(conn: AcpConnection, session: AcpSession, effort: string, thought: ReturnType<typeof thoughtOption> | undefined, ctx: TurnContext) {
   if (thought === null || (thought && !thought.values.includes(effort))) {
     ctx.emit({ type: "raw", data: `[yume] effort ${effort} not offered for this model, keeping the agent's setting\n` });
     return;
   }
   if (thought?.current === effort) return;
-  await conn.request("session/set_config_option", { sessionId, configId: thought?.id ?? "thought_level", value: effort }).catch((err: Error) => {
-    ctx.emit({ type: "raw", data: `[yume] effort ${effort} rejected: ${err.message}\n` });
-  });
+  try {
+    const answer = await conn.request<Json>("session/set_config_option", { sessionId: session.sessionId, configId: thought?.id ?? "thought_level", value: effort });
+    session.configOptions = configOptionsOf(answer) ?? session.configOptions;
+  } catch (err) {
+    ctx.emit({ type: "raw", data: `[yume] effort ${effort} rejected: ${(err as Error).message}\n` });
+  }
 }
 
 function isAuthError(err: unknown) {
-  return err instanceof RpcFailure && (err.code === -32000 || /auth|login|sign in|credential/i.test(err.message));
+  return err instanceof RpcFailure && (err.code === AUTH_REQUIRED || /auth|login|sign in|credential/i.test(err.message));
 }

@@ -1,10 +1,12 @@
-import { chmodSync, copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpUpdateMapper, permissionKey, yumeTool } from "../src/providers/acp.ts";
 import { MistralVibeProvider } from "../src/providers/mistral-vibe.ts";
 import type { ProviderEvent, TurnContext } from "../src/providers/types.ts";
+import { startDaemon } from "./fixtures/daemon.ts";
 
 type Json = Record<string, unknown>;
 
@@ -82,6 +84,7 @@ describe("Mistral Vibe: its tools in the thread", () => {
 describe("Mistral Vibe CLI subscription provider", () => {
   let dir: string;
   let state: string;
+  let provider: MistralVibeProvider;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "yume-vibe-"));
@@ -101,9 +104,11 @@ describe("Mistral Vibe CLI subscription provider", () => {
     vi.stubEnv("TEST_VIBE_STATE", state);
     vi.stubEnv("MISTRAL_API_KEY", "inherited-key");
     vi.stubEnv("VIBE_AUTH_MECHANISM", "api_key");
+    provider = new MistralVibeProvider();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await provider.release();
     vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -119,11 +124,18 @@ describe("Mistral Vibe CLI subscription provider", () => {
       emit: (event) => events.push(event), requestApproval, signal: new AbortController().signal,
       ...overrides,
     };
-    return { events, requestApproval, run: () => new MistralVibeProvider().runTurn(ctx) };
+    const reply = () => events.flatMap((event) => (event.type === "text.delta" ? event.text : [])).join("");
+    return { events, requestApproval, reply, run: () => provider.runTurn(ctx) };
+  }
+
+  /** A turn from start to end, and what the agent answered. */
+  async function answer(overrides: Partial<TurnContext> = {}) {
+    const played = turn(overrides);
+    await played.run();
+    return played.reply();
   }
 
   it("resolves the actual ACP binary and exposes only a subscription as ready", async () => {
-    const provider = new MistralVibeProvider();
     expect(await provider.detect()).toEqual({ state: "ready", version: "3.2.9" });
     for (const auth of ["signed_out", "vibe_home_env_file", "process_env", "os_keyring", "auth_not_required"]) {
       writeFileSync(state, auth);
@@ -146,7 +158,7 @@ describe("Mistral Vibe CLI subscription provider", () => {
     expect(first.events).toEqual(expect.arrayContaining([
       { type: "session", sessionId: "vibe-session", model: "mistral-test" },
       { type: "reasoning.delta", text: "Thinking" },
-      { type: "text.delta", text: "ask mistral-test high resumed=false Hello" },
+      { type: "text.delta", text: "ask mistral-test high resumed=false turn=1 Hello" },
       expect.objectContaining({ type: "tool.end", toolId: "shell", isError: false }),
       { type: "usage", usage: { inputTokens: 12, outputTokens: 34, cacheReadTokens: 5 } },
       { type: "models", models: [
@@ -155,10 +167,64 @@ describe("Mistral Vibe CLI subscription provider", () => {
       ] },
     ]));
 
+    await provider.release();
     const next = turn({ mode: "full-access", sessionId: "vibe-session", model: null, effort: null });
     await next.run();
     expect(next.requestApproval).not.toHaveBeenCalled();
-    expect(next.events).toContainEqual({ type: "text.delta", text: "auto-approve mistral-test low resumed=true Hello" });
+    expect(next.events).toContainEqual({ type: "session", sessionId: "vibe-session", model: "mistral-test", resumed: true });
+    expect(next.reply()).toBe("auto-approve mistral-test low resumed=true turn=1 Hello");
+  });
+
+  it("stays open for the next turn of its thread, with the mode, model and effort of that turn", async () => {
+    expect(await answer({ mode: "full-access" })).toBe("auto-approve mistral-test high resumed=false turn=1 Hello");
+    const sessionId = "vibe-session";
+    expect(await answer({ sessionId, model: "devstral-small", effort: "low" })).toBe("ask devstral-small low resumed=false turn=2 Hello");
+
+    // Signed out meanwhile: it says so, and is not used again.
+    writeFileSync(state, "signed_out");
+    await expect(answer({ sessionId })).rejects.toThrow("vibe --setup");
+    writeFileSync(state, "cli_oidc");
+    expect(await answer({ sessionId })).toContain("resumed=true turn=1");
+
+    // Another folder, or a session dropped by a rewind: not the agent that waits.
+    const other = join(dir, "other");
+    mkdirSync(other);
+    expect(await answer({ sessionId, cwd: other })).toContain("resumed=true turn=1");
+    expect(await answer({ cwd: other })).toContain("resumed=false turn=1");
+  });
+
+  it("stays open after a stopped turn", async () => {
+    const stop = new AbortController();
+    const stopped = turn({ signal: stop.signal, requestApproval: () => (stop.abort(), new Promise(() => {})) });
+    await stopped.run();
+    expect(stopped.reply()).toBe("");
+    expect(await answer({ sessionId: "vibe-session" })).toContain("resumed=false turn=1");
+  });
+
+  it("only keeps the last threads used", async () => {
+    for (const threadId of ["a", "b", "c"]) await answer({ threadId });
+    expect(await answer({ threadId: "c", sessionId: "vibe-session" })).toContain("resumed=false turn=2");
+    expect(await answer({ threadId: "a", sessionId: "vibe-session" })).toContain("resumed=true turn=1");
+  });
+
+  it("lets go of a folder that is about to be removed", async () => {
+    const daemon = await startDaemon();
+    const client = await daemon.connect();
+    try {
+      const repo = join(daemon.dir, "repo");
+      mkdirSync(repo);
+      for (const args of [["init", "-q"], ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "start"]]) execFileSync("git", args, { cwd: repo });
+      const project = await client.call("projects.create", { name: "p", path: repo });
+      const { id, worktree } = await client.call("threads.create", { projectId: project.id, providerId: "mistral-vibe", mode: "full-access", workspace: "worktree" });
+      await client.call("threads.send", { threadId: id, text: "Hello" });
+      await daemon.turns.waitForIdle(id);
+      expect(daemon.store.getThread(id)?.status).toBe("idle");
+      await client.call("threads.delete", { threadId: id });
+      expect(existsSync(worktree!.path)).toBe(false);
+    } finally {
+      client.ws.close();
+      await daemon.stop();
+    }
   });
 
   it("checks credentials again before a turn and refuses to prompt if Ask mode fails", async () => {

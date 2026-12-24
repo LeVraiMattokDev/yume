@@ -77,7 +77,7 @@ export async function startDaemon({ webDir = null, serveStatus }: { webDir?: str
 
   const stop = async () => {
     turns.interruptAll();
-    await Promise.all([bakus.stop(), looker.stop()]);
+    await Promise.all([bakus.stop(), looker.stop(), providers.release()]);
     server.closeAllConnections();
     server.close();
     sqlite.close();

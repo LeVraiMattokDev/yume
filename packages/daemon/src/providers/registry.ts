@@ -32,6 +32,11 @@ export class ProviderRegistry {
     return this.adapters.get(id);
   }
 
+  /** Closes what agents keep open after a turn of this thread, or of every thread. */
+  async release(threadId?: string): Promise<void> {
+    await Promise.all([...this.adapters.values()].map((a) => a.release?.(threadId)));
+  }
+
   /** Forgets the cached detection (after installing a CLI, for example). */
   invalidate() {
     this.cache = null;

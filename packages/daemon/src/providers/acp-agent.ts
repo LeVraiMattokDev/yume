@@ -4,6 +4,8 @@ import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, onEnd, spawnCommand } 
 /** An ACP agent's process and the JSON-RPC 2.0 connection over its standard input and output, one message per line. */
 
 const PROTOCOL_VERSION = 1;
+/** Time given to an agent to write its session down before its process is stopped. */
+const SAVE_TIMEOUT_MS = 5000;
 
 export type Json = Record<string, unknown>;
 
@@ -11,6 +13,13 @@ export interface AcpLaunch {
   command: string;
   args: string[];
   env?: NodeJS.ProcessEnv;
+  /** The agent writes its session down when it closes: it gets the time to. */
+  savesOnClose?: boolean;
+}
+
+/** What an agent says of a session: its id, then its modes, models and options as they stand. */
+export interface AcpSession extends Json {
+  sessionId: string;
 }
 
 export class RpcFailure extends Error {
@@ -92,84 +101,107 @@ export class AcpConnection {
   }
 }
 
-export function openAcp(launch: AcpLaunch, cwd?: string, onStderr?: (data: string) => void) {
-  const child = spawnCommand(launch.command, launch.args, {
-    cwd,
-    env: childEnv(launch.env),
-    stdio: ["pipe", "pipe", "pipe"],
-    detached: process.platform !== "win32",
-  });
-
-  let stderrTail = "";
-  const conn = new AcpConnection((line) => {
-    if (child.stdin?.writable) child.stdin.write(line + "\n");
-  });
-  child.stdin?.on("error", (err) => conn.close(err));
-  const lines = new LineSplitter((line) => conn.handleLine(line));
-  child.stdout?.setEncoding("utf8");
-  child.stdout?.on("data", (d: string) => lines.push(d));
-  child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (d: string) => {
-    stderrTail = (stderrTail + d).slice(-4000);
-    onStderr?.(d);
-  });
-
-  const exited = new Promise<void>((resolve) => {
-    onEnd(child, (code, signal) => {
-      lines.flush();
-      conn.close(new Error(exitMessage(code, signal, stderrTail)));
-      resolve();
-    });
-    child.on("error", (err) => {
-      conn.close(err);
-      resolve();
-    });
-  });
-  return {
-    conn,
-    stop: () => stop(child),
-    async close(graceMs = 0) {
-      child.stdin?.end();
-      if (!graceMs) stop(child);
-      const timer = graceMs ? setTimeout(() => stop(child), graceMs).unref() : undefined;
-      try {
-        await exited;
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-  };
+/** Who Yume says it is. */
+export interface AcpClient {
+  clientVersion: string;
+  clientMeta?: Json;
 }
 
-export function initialize(conn: AcpConnection, version: string, meta?: Json) {
-  return conn.request<Json>("initialize", {
-    protocolVersion: PROTOCOL_VERSION,
-    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(meta ? { _meta: meta } : {}) },
-    clientInfo: { name: "yume", title: "Yume", version },
-  });
+/** An agent's process, with the session it holds once it opened one. */
+export class AcpAgent {
+  readonly conn: AcpConnection;
+  readonly exited: Promise<void>;
+  /** Its answer to `initialize`. */
+  about: Json | null = null;
+  session: AcpSession | null = null;
+  onStderr: (data: string) => void = () => {};
+  private readonly child: ChildProcess;
+
+  constructor(
+    private readonly launch: AcpLaunch,
+    cwd?: string,
+  ) {
+    const child = spawnCommand(launch.command, launch.args, {
+      cwd,
+      env: childEnv(launch.env),
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+    });
+    this.child = child;
+
+    let stderrTail = "";
+    const conn = new AcpConnection((line) => {
+      if (child.stdin?.writable) child.stdin.write(line + "\n");
+    });
+    this.conn = conn;
+    child.stdin?.on("error", (err) => conn.close(err));
+    const lines = new LineSplitter((line) => conn.handleLine(line));
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (d: string) => lines.push(d));
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (d: string) => {
+      stderrTail = (stderrTail + d).slice(-4000);
+      this.onStderr(d);
+    });
+
+    this.exited = new Promise<void>((resolve) => {
+      onEnd(child, (code, signal) => {
+        lines.flush();
+        conn.close(new Error(exitMessage(code, signal, stderrTail)));
+        resolve();
+      });
+      child.on("error", (err) => {
+        conn.close(err);
+        resolve();
+      });
+    });
+  }
+
+  async initialize({ clientVersion, clientMeta }: AcpClient): Promise<Json> {
+    return (this.about ??= await this.conn.request<Json>("initialize", {
+      protocolVersion: PROTOCOL_VERSION,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(clientMeta ? { _meta: clientMeta } : {}) },
+      clientInfo: { name: "yume", title: "Yume", version: clientVersion },
+    }));
+  }
+
+  stop() {
+    const { child } = this;
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    killTree(child.pid, "SIGTERM");
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) killTree(child.pid, "SIGKILL");
+    }, KILL_GRACE_MS).unref();
+  }
+
+  /** Ends the process, once its session is written down. */
+  async close(): Promise<void> {
+    if (this.launch.savesOnClose && this.session) {
+      const { sessionId } = this.session;
+      const canClose = Boolean((this.about?.agentCapabilities as { sessionCapabilities?: Json } | undefined)?.sessionCapabilities?.close);
+      const saved = canClose ? this.conn.request("session/close", { sessionId }).catch(() => {}) : this.exited;
+      if (!canClose) this.child.stdin?.end();
+      await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, SAVE_TIMEOUT_MS).unref())]);
+    }
+    this.child.stdin?.end();
+    this.stop();
+    await this.exited;
+  }
 }
 
 /** Checks an ACP server without opening a session or involving a project. */
-export async function probeAcp<T>(launch: AcpLaunch, opts: { clientVersion: string; clientMeta?: Json; timeoutMs: number; cwd?: string }, check: (conn: AcpConnection, init: Json) => Promise<T>): Promise<T> {
-  const agent = openAcp(launch, opts.cwd);
+export async function probeAcp<T>(launch: AcpLaunch, client: AcpClient, opts: { timeoutMs: number; cwd?: string }, check: (conn: AcpConnection, about: Json) => Promise<T>): Promise<T> {
+  const agent = new AcpAgent(launch, opts.cwd);
   const timeout = setTimeout(() => {
     agent.conn.close(new Error("ACP readiness check timed out"));
     agent.stop();
   }, opts.timeoutMs).unref();
   try {
-    return await check(agent.conn, await initialize(agent.conn, opts.clientVersion, opts.clientMeta));
+    return await check(agent.conn, await agent.initialize(client));
   } finally {
     clearTimeout(timeout);
-    await agent.close(1500);
+    await agent.close();
   }
-}
-
-function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  killTree(child.pid, "SIGTERM");
-  setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) killTree(child.pid, "SIGKILL");
-  }, KILL_GRACE_MS).unref();
 }
 
 function exitMessage(code: number | null, signal: NodeJS.Signals | null, stderr: string) {

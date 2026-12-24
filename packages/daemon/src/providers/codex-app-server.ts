@@ -465,7 +465,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     });
     threadId = String(thread.thread?.id ?? "");
     if (!threadId) throw new Error("Codex did not open a thread.");
-    ctx.emit({ type: "session", sessionId: threadId, ...(thread.model ? { model: String(thread.model) } : {}) });
+    ctx.emit({ type: "session", sessionId: threadId, ...(thread.model ? { model: String(thread.model) } : {}), ...(threadId === ctx.sessionId ? { resumed: true } : {}) });
 
     if (ctx.signal.aborted) return;
     if (ctx.compact) {

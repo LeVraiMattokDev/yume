@@ -147,11 +147,8 @@ export class ThreadService {
     if (project.scratch) throw new RpcError("bad_request", "The built-in project cannot be removed");
     await turns.gate.remove(projectId, async () => {
       const list = store.listThreads({ projectId, includeArchived: true });
-      for (const t of list) {
-        turns.clearQueue(t.id);
-        turns.interrupt(t.id);
-      }
-      await Promise.all(list.map((t) => turns.waitForIdle(t.id)));
+      for (const t of list) turns.clearQueue(t.id);
+      await Promise.all(list.map((t) => turns.halt(t.id)));
       for (const t of list) terminals.closeThread(t.id);
       store.deleteProject(projectId);
       bus.publish({ type: "project.deleted", projectId });

@@ -9,7 +9,7 @@ let model = "devstral-small";
 let effort = "low";
 let resumed = false;
 let pending;
-let prompted = false;
+let turns = 0;
 const modes = () => ({ currentModeId: mode, availableModes: ["ask", "accept-edits", "auto-approve"].map((id) => ({ id })) });
 const options = () => [
   { id: "model", category: "model", type: "select", currentValue: model, options: [
@@ -21,12 +21,7 @@ const options = () => [
 
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const update = (update) => send({ method: "session/update", params: { sessionId: "vibe-session", update } });
-const call = { toolCallId: "shell", title: "echo hello", kind: "execute", rawInput: { command: "echo hello" } };
 const input = createInterface({ input: process.stdin });
-
-input.on("close", () => {
-  if (prompted) writeFileSync(sessionFile, model);
-});
 
 input.on("line", (line) => {
   const { id, method, params, result } = JSON.parse(line);
@@ -39,7 +34,7 @@ input.on("line", (line) => {
         return fail(-32602, "Expected ACP with subscription credentials");
       }
       return reply({ protocolVersion: 1, agentInfo: { version: "3.2.9" }, agentCapabilities: {
-        loadSession: true, sessionCapabilities: { resume: {} }, mcpCapabilities: { http: true }, promptCapabilities: { image: true },
+        loadSession: true, sessionCapabilities: { resume: {}, close: {} }, mcpCapabilities: { http: true }, promptCapabilities: { image: true },
       } });
     case "_auth/status": {
       const authState = readFileSync(stateFile, "utf8");
@@ -54,6 +49,10 @@ input.on("line", (line) => {
     case "session/new":
       if (params.mcpServers[0]?.type !== "http") return fail(-32602, "Expected Yume MCP server");
       return reply({ sessionId: "vibe-session", modes: modes(), configOptions: options() });
+    case "session/close":
+      // The real one only writes the session down here: stopped before, its last turns are lost.
+      if (turns) writeFileSync(sessionFile, model);
+      return reply({});
     case "session/set_mode":
       if (process.env.TEST_VIBE_REJECT_MODE) return fail(-32602, "Mode rejected");
       mode = params.modeId;
@@ -66,9 +65,9 @@ input.on("line", (line) => {
     case "session/prompt":
       pending = { id, prompt: params.prompt };
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking" } });
-      update({ ...call, sessionUpdate: "tool_call", status: "pending" });
+      update({ toolCallId: "shell", title: "bash: echo hello", kind: "execute", rawInput: { command: "echo hello" }, sessionUpdate: "tool_call", status: "in_progress" });
       return send({ method: "session/request_permission", id: "approve", params: {
-        sessionId: "vibe-session", toolCall: call, options: [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }],
+        sessionId: "vibe-session", toolCall: { toolCallId: "shell" }, options: [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }],
       } });
     case "session/cancel":
       if (pending) send({ id: pending.id, result: { stopReason: "cancelled" } });
@@ -76,9 +75,9 @@ input.on("line", (line) => {
       return;
     case undefined:
       if (id !== "approve" || !pending) return;
-      prompted = true;
-      update({ ...call, sessionUpdate: "tool_call_update", status: result?.outcome.optionId === "allow" ? "completed" : "failed" });
-      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${mode} ${model} ${effort} resumed=${resumed} ${pending.prompt[0].text}` } });
+      turns += 1;
+      update({ toolCallId: "shell", kind: "execute", sessionUpdate: "tool_call_update", status: result?.outcome.optionId === "allow" ? "completed" : "failed" });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${mode} ${model} ${effort} resumed=${resumed} turn=${turns} ${pending.prompt[0].text}` } });
       send({ id: pending.id, result: { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 34, cachedReadTokens: 5 } } });
       pending = undefined;
       return;

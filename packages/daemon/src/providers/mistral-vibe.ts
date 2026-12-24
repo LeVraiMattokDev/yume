@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { ProviderAvailability } from "@yume/protocol";
 import { runAcpTurn } from "./acp.ts";
 import { probeAcp, type AcpConnection, type AcpLaunch } from "./acp-agent.ts";
+import { KeptAgents } from "./acp-kept.ts";
 import { acpDisabled, CLIENT_VERSION } from "./cli-provider.ts";
 import { resolveCommand } from "./process.ts";
 import type { ProviderAdapter, ProviderDescriptor, TurnContext } from "./types.ts";
@@ -20,7 +21,7 @@ function launchVibe(command: string): AcpLaunch {
   for (const name of Object.keys(process.env)) {
     if (["MISTRAL_API_KEY", "VIBE_AUTH_MECHANISM"].includes(name.toUpperCase())) env[name] = undefined;
   }
-  return { command, args: [], env };
+  return { command, args: [], env, savesOnClose: true };
 }
 
 async function subscriptionReady(conn: AcpConnection): Promise<boolean> {
@@ -41,6 +42,7 @@ export class MistralVibeProvider implements ProviderAdapter {
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
     installHint: "uv tool install --upgrade mistral-vibe",
   };
+  private readonly kept = new KeptAgents();
 
   private resolveAcp(fresh = false): string | null {
     const path = resolveCommand(this.descriptor.command, process.env, fresh);
@@ -60,8 +62,8 @@ export class MistralVibeProvider implements ProviderAdapter {
       };
     }
     try {
-      return await probeAcp(launchVibe(path), { ...CLIENT, cwd: homedir(), timeoutMs: 20_000 }, async (conn, init) => {
-        const version = (init.agentInfo as { version?: unknown } | undefined)?.version;
+      return await probeAcp(launchVibe(path), CLIENT, { cwd: homedir(), timeoutMs: 20_000 }, async (conn, about) => {
+        const version = (about.agentInfo as { version?: unknown } | undefined)?.version;
         if (!(await subscriptionReady(conn))) return { state: "auth-required", loginCommand: LOGIN_COMMAND };
         return { state: "ready", ...(typeof version === "string" ? { version } : {}) };
       });
@@ -79,11 +81,15 @@ export class MistralVibeProvider implements ProviderAdapter {
       launch: launchVibe(path),
       preferResume: true,
       requireMode: true,
-      shutdownGraceMs: 5000,
+      kept: this.kept,
       loginHint: LOGIN_HINT,
       checkReady: async (conn) => {
         if (!(await subscriptionReady(conn))) throw new Error(LOGIN_HINT);
       },
     });
+  }
+
+  release(threadId?: string): Promise<void> {
+    return threadId ? this.kept.release(threadId) : this.kept.releaseAll();
   }
 }
