@@ -9,6 +9,7 @@ import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
+import { usePhone } from "../lib/phone.ts";
 import { usePresence } from "../lib/presence.ts";
 import { rowState, type RowState } from "../lib/sidebar.ts";
 import { THEMES } from "../lib/themes.ts";
@@ -69,8 +70,10 @@ const PRESSING: (RowState | null)[] = ["waiting", "unread"];
 
 interface Item extends PaletteItem {
   icon?: ReactNode;
-  /** Shown on the right: project of a thread, shortcut of an action. */
+  /** Shown on the right: the project of a thread. */
   hint?: string;
+  /** In its place: the shortcut of an action. */
+  keys?: string;
   dim?: boolean;
   /** Set on a message: how its row reads. */
   hit?: MessageHit;
@@ -113,6 +116,7 @@ export function CommandPalette() {
 
 function Panel({ closing }: { closing: boolean }) {
   const t = useT();
+  const phone = usePhone();
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
   const comparisons = useApp((s) => s.comparisons);
@@ -146,9 +150,9 @@ function Panel({ closing }: { closing: boolean }) {
   const items = useMemo<Item[]>(() => {
     const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name]));
     const actions: Item[] = [
-      { id: "a:new", label: t.sidebar.newThread, hint: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
+      { id: "a:new", label: t.sidebar.newThread, keys: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
       ...(compareIn ? [{ id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(compareIn), startLineup()) }] : []),
-      ...(archivable ? [{ id: "a:archive", label: t.archive.this, hint: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
+      ...(archivable ? [{ id: "a:archive", label: t.archive.this, keys: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
       { id: "a:add-project", label: t.sidebar.addProject, keywords: "folder", icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("add") },
       { id: "a:projects", label: t.projects.manage, keywords: `${t.common.rename} ${t.sidebar.removeProject}`, icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("list") },
       { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
@@ -158,14 +162,18 @@ function Panel({ closing }: { closing: boolean }) {
         ? [{ id: "a:compact", label: t.context.now, keywords: "compact context", icon: <IconCompact width={16} height={16} />, run: () => window.dispatchEvent(new CustomEvent(COMPACT_EVENT)) }]
         : []),
       { id: "a:mcp", label: t.sidebar.mcp, keywords: "mcp tools", icon: <IconPlug width={16} height={16} />, run: () => openMcp() },
-      {
-        id: "a:shortcuts",
-        label: t.palette.shortcuts,
-        hint: "?",
-        keywords: "keys keyboard",
-        icon: <span className="grid size-4 place-items-center text-xs font-semibold">?</span>,
-        run: () => window.dispatchEvent(new CustomEvent("yume:shortcuts")),
-      },
+      ...(phone
+        ? []
+        : [
+            {
+              id: "a:shortcuts",
+              label: t.palette.shortcuts,
+              keys: "?",
+              keywords: "keys keyboard",
+              icon: <span className="grid size-4 place-items-center text-xs font-semibold">?</span>,
+              run: () => window.dispatchEvent(new CustomEvent("yume:shortcuts")),
+            },
+          ]),
       ...(isTauri()
         ? [
             {
@@ -193,7 +201,7 @@ function Panel({ closing }: { closing: boolean }) {
     ];
     const bakuItems: Item[] = bakus
       ? [
-          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", hint: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={22} className="-mx-[3px]" />, run: openDen },
+          { id: "a:bakus", label: t.baku.title, keywords: "bots browser", keys: kbd("Mod+Shift+D"), icon: <BakuFace look={{ coat: "indigo", mark: "moon" }} size={22} className="-mx-[3px]" />, run: openDen },
           { id: "a:baku", label: t.baku.create, keywords: "bots browser", icon: <IconPlus width={16} height={16} />, run: () => makeBaku() },
           ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={22} className="-mx-[3px]" />, run: () => openBaku(b) })),
         ]
@@ -278,7 +286,7 @@ function Panel({ closing }: { closing: boolean }) {
     });
     const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...artifactItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, approvals, unread, here, bakus, artifacts, compareIn, compactable, archivable, showArchived, query, hits, t]);
+  }, [threads, projects, comparisons, approvals, unread, here, bakus, artifacts, compareIn, compactable, archivable, showArchived, phone, query, hits, t]);
 
   const current = Math.min(active, items.length - 1);
 
@@ -340,7 +348,7 @@ function Panel({ closing }: { closing: boolean }) {
               }
             }}
             maxLength={SEARCH_MAX}
-            placeholder={t.palette.placeholder}
+            placeholder={phone ? t.sidebar.search : t.palette.placeholder}
             aria-label={t.palette.label}
             role="combobox"
             aria-expanded="true"
@@ -385,6 +393,7 @@ function Panel({ closing }: { closing: boolean }) {
                     <span className="shrink-0 text-ink-mute">{item.icon}</span>
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
+                    {item.keys && <kbd className="shrink-0 font-sans text-xs text-ink-mute phone:hidden">{item.keys}</kbd>}
                   </>
                 )}
               </li>
