@@ -42,13 +42,9 @@ export function expandWinVars(value: string, env: NodeJS.ProcessEnv): string {
   return value.replace(/%([^%;]+)%/g, (whole, name: string) => envValue(env, name, "win32") ?? whole);
 }
 
-/** The value of `reg query <key> /v Path`, or null. */
-export function parseRegQuery(stdout: string): string | null {
-  for (const line of stdout.split(/\r?\n/)) {
-    const m = /^\s+Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/i.exec(line);
-    if (m) return m[1]!.trim();
-  }
-  return null;
+/** The values of `reg query <key> /v Path`, for one key or several. */
+export function parseRegPaths(stdout: string): string[] {
+  return [...stdout.matchAll(/^\s+Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/gim)].map((m) => m[1]!.trim());
 }
 
 /** Joins PATH lists, keeping the first occurrence of each directory (case-insensitive on Windows). */

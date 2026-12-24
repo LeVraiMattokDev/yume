@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { captureOutput, runProcess, type ProcessMode } from "../src/providers/process.ts";
+import { describe, expect, it, vi } from "vitest";
+import { augmentPath, captureOutput, resolveCommand, runProcess, type ProcessMode } from "../src/providers/process.ts";
 import {
   envValue,
   expandWinVars,
@@ -10,7 +10,7 @@ import {
   findCommand,
   mergePathLists,
   parseCmdShim,
-  parseRegQuery,
+  parseRegPaths,
   parseWhereOutput,
   planSpawn,
   quoteCmdArg,
@@ -38,16 +38,19 @@ function winCtx(files: string[], extra: Partial<ResolveContext> = {}): ResolveCo
 }
 
 describe("Windows PATH from the registry", () => {
-  it("reads the Path value of reg query", () => {
+  it("reads the Path values of reg query", () => {
     const out = [
       "",
       "HKEY_CURRENT_USER\\Environment",
       "    Path    REG_EXPAND_SZ    %USERPROFILE%\\.local\\bin;C:\\Tools",
       "",
+      "",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+      "    Path    REG_SZ    C:\\Windows",
+      "",
     ].join("\r\n");
-    expect(parseRegQuery(out)).toBe("%USERPROFILE%\\.local\\bin;C:\\Tools");
-    expect(parseRegQuery("    Path    REG_SZ    C:\\A\r\n")).toBe("C:\\A");
-    expect(parseRegQuery("ERROR: The system was unable to find the specified registry key")).toBeNull();
+    expect(parseRegPaths(out)).toEqual(["%USERPROFILE%\\.local\\bin;C:\\Tools", "C:\\Windows"]);
+    expect(parseRegPaths("ERROR: The system was unable to find the specified registry key")).toEqual([]);
   });
 
   it("expands %VAR% case-insensitively and keeps unknown ones", () => {
@@ -233,6 +236,31 @@ describe("POSIX behaviour", () => {
       args: ["-p", "x y"],
       verbatim: false,
     });
+  });
+});
+
+describe.runIf(process.platform === "win32")("on this computer", () => {
+  it("finds a program whose folder was added to the PATH since the start", () => {
+    const { PATH } = process.env;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      augmentPath();
+      const full = resolveCommand("reg");
+      process.env.PATH = "C:\\Nothing";
+      expect(resolveCommand("reg")).toBeNull();
+      vi.setSystemTime(Date.now() + 31_000);
+      expect(resolveCommand("reg")).toBe(full);
+    } finally {
+      vi.useRealTimers();
+      process.env.PATH = PATH;
+    }
+  });
+
+  it("runs a program of the Microsoft Store", async () => {
+    const store = join(process.env.LOCALAPPDATA!, "Microsoft", "WindowsApps", "winget.exe");
+    if (!lstatSync(store, { throwIfNoEntry: false })) return;
+    expect(resolveCommand(store, process.env, true)).toBe(store);
+    expect(await captureOutput(store, ["--version"], 15_000)).toMatch(/^v\d/);
   });
 });
 

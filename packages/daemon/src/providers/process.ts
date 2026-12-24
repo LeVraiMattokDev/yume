@@ -1,5 +1,5 @@
 import { spawn as spawnRaw, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter } from "node:path";
 import {
@@ -8,7 +8,7 @@ import {
   extraDirs,
   findCommand,
   mergePathLists,
-  parseRegQuery,
+  parseRegPaths,
   pathKey,
   planSpawn,
   systemTool,
@@ -80,7 +80,16 @@ export class LineSplitter {
 
 const isFile = (p: string) => {
   try {
-    return existsSync(p) && statSync(p).isFile();
+    return statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+  } catch {
+    return isStoreLink(p);
+  }
+};
+
+/** The Microsoft Store installs programs as links that only Windows can follow. */
+const isStoreLink = (p: string) => {
+  try {
+    return process.platform === "win32" && lstatSync(p).isSymbolicLink();
   } catch {
     return false;
   }
@@ -95,9 +104,9 @@ const readText = (p: string) => {
 };
 
 /** Runs a Windows system tool synchronously; stdout or null. Never throws. */
-function runTool(tool: string, args: string[], timeoutMs: number): string | null {
+function runTool(tool: string, args: string[], timeoutMs: number, verbatim = false): string | null {
   try {
-    const r = spawnSync(systemTool(tool, process.env), args, { encoding: "utf8", timeout: timeoutMs, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    const r = spawnSync(systemTool(tool, process.env), args, { encoding: "utf8", timeout: timeoutMs, windowsHide: true, windowsVerbatimArguments: verbatim, stdio: ["ignore", "pipe", "ignore"] });
     return r.status === 0 && typeof r.stdout === "string" ? r.stdout : null;
   } catch {
     return null;
@@ -114,25 +123,29 @@ function resolveContext(env: NodeJS.ProcessEnv): ResolveContext {
   };
 }
 
+/** The System PATH then the User PATH, as Windows orders them. In UTF-8, or reg.exe loses the accents of a folder. */
+function registryPaths(): string[] {
+  const [chcp, reg] = ["chcp.com", "reg.exe"].map((tool) => `"${systemTool(tool, process.env)}"`);
+  const read = (key: string) => `${reg} query "${key}" /v Path`;
+  const both = `${read("HKCU\\Environment")} & ${read("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")}`;
+  const out = runTool("cmd.exe", ["/d", "/s", "/c", `"${chcp} 65001>nul & ${both}"`], 3000, true);
+  return out ? parseRegPaths(out).reverse() : [];
+}
+
+let pathReadAt = 0;
+
 /**
- * Completes `process.env.PATH` once at startup: on Windows with the User and System PATH from the
- * registry (the desktop app may start the daemon with a partial PATH), then everywhere with the
- * usual install directories that exist (npm, nvm, volta, ~/.local/bin...). Never throws.
+ * Completes `process.env.PATH` at startup, and when a command is missing: on Windows with the User and
+ * System PATH from the registry (the desktop app may start the daemon with a partial PATH), then everywhere
+ * with the usual install directories that exist (npm, nvm, volta, ~/.local/bin...). Never throws.
  */
 export function augmentPath() {
+  pathReadAt = Date.now();
   try {
     const platform = process.platform;
     const key = pathKey(process.env, platform);
     const lists: (string | null | undefined)[] = [process.env[key]];
-    if (platform === "win32") {
-      const user = runTool("reg.exe", ["query", "HKCU\\Environment", "/v", "Path"], 3000);
-      const system = runTool("reg.exe", ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "/v", "Path"], 3000);
-      // Windows puts the System PATH before the User PATH.
-      for (const out of [system, user]) {
-        const value = out ? parseRegQuery(out) : null;
-        if (value) lists.push(expandWinVars(value, process.env));
-      }
-    }
+    if (platform === "win32") for (const list of registryPaths()) lists.push(expandWinVars(list, process.env));
     const ctx = resolveContext(process.env);
     lists.push(extraDirs(ctx).filter((d) => existsSync(d)).join(delimiter));
     process.env[key] = mergePathLists(lists, platform);
@@ -147,13 +160,18 @@ const resolved = new Map<string, { path: string | null; at: number }>();
 /**
  * Resolves an executable to an absolute path: PATH, common install directories, then `where.exe`
  * on Windows (only .exe/.cmd/.bat/.com there). Results are cached; misses expire after 30 s and
- * `fresh` re-resolves (provider detection), so a CLI installed while Yume runs is found.
+ * `fresh` re-resolves (provider detection), so a CLI installed while Yume runs is found, also in a
+ * folder its installer has just added to the PATH.
  */
 export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env, fresh = false): string | null {
   const cacheKey = `${command}\0${envValue(env, "PATH", process.platform) ?? ""}`;
   const hit = resolved.get(cacheKey);
   if (!fresh && hit && (hit.path ? isFile(hit.path) : Date.now() - hit.at < RESOLVE_MISS_TTL_MS)) return hit.path;
-  const path = findCommand(command, resolveContext(env));
+  let path = findCommand(command, resolveContext(env));
+  if (!path && pathReadAt && Date.now() - pathReadAt > RESOLVE_MISS_TTL_MS) {
+    augmentPath();
+    path = findCommand(command, resolveContext(env));
+  }
   resolved.set(cacheKey, { path, at: Date.now() });
   return path;
 }

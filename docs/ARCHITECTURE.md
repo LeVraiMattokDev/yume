@@ -231,7 +231,7 @@ An agent that draws from memory gives everybody the same page. The `design` temp
 
 ## Finding agent CLIs (`src/providers/resolve.ts`, `process.ts`)
 
-- At startup, `augmentPath()` completes `PATH`: on Windows with the User and System PATH from the registry (the desktop app may start the daemon with a partial one), then on every OS with the usual install folders that exist (`~/.local/bin` for the native Claude installer, npm, pnpm, nvm, fnm, Volta, Scoop, bun, Yarn, WinGet links, Cursor and Antigravity folders).
+- At startup, and again when a command is missing, `augmentPath()` completes `PATH`: on Windows with the User and System PATH from the registry (the desktop app may start the daemon with a partial one), then on every OS with the usual install folders that exist (`~/.local/bin` for the native Claude installer, npm, pnpm, nvm, fnm, Volta, Scoop, bun, Yarn, WinGet links, Cursor and Antigravity folders).
 - `resolveCommand()` looks in `PATH`, then those folders, then `where.exe`. On Windows only `.exe`, `.cmd`, `.bat` and `.com` count (in that order): the extensionless npm shim is a sh script.
 - `spawnCommand()` is the only way agents are launched: `.exe` directly; an npm or pnpm `.cmd` shim is unwrapped into `node <script>` (no cmd.exe, so prompts pass untouched); other batch files go through `cmd.exe /d /s /c` with quoted arguments. Always `windowsHide`. Detection resolves again each time, so a CLI installed while Yume runs is picked up.
 - The logic is pure (platform, env and file system injected) and tested for Windows on any OS (`test/windows-cli.test.ts`).
