@@ -1,7 +1,9 @@
+import { spawn, type SpawnOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
+import { readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
 export class GitError extends Error {}
@@ -631,7 +633,31 @@ export async function gitPullRequest(worktree: ThreadWorktree): Promise<{ url: s
   return { url, created: false };
 }
 
-/** Opens a file of the thread in VS Code when installed, else in the system's default app. */
+/** Editors that take `--goto`. */
+const EDITORS = ["code", "cursor", "windsurf"];
+
+interface Opening {
+  command: string;
+  args: string[];
+  /** A program of Windows with a window to show, and its arguments already quoted. */
+  windows?: boolean;
+}
+
+/**
+ * How to open a file: in an editor, else in the plain text one of the system, or in its folder when it is not
+ * text. Never in its default app: on Windows and macOS, the one of a script runs it.
+ */
+export function openingOf(target: string, isText: boolean, installed: (command: string) => boolean, platform = process.platform): Opening {
+  const editor = EDITORS.find(installed);
+  if (editor) return { command: editor, args: ["--goto", target] };
+  if (platform === "darwin") return { command: "open", args: [isText ? "-t" : "-R", target] };
+  if (platform !== "win32") return { command: "xdg-open", args: [target] };
+  if (isText) return { command: "notepad.exe", args: [`"${target}"`], windows: true };
+  // With the quotes around the whole argument, Explorer opens another folder.
+  return { command: "explorer.exe", args: [`/select,"${target}"`], windows: true };
+}
+
+/** Opens a file of the thread in an editor. */
 export async function openInEditor(cwd: string, path: string): Promise<void> {
   const base = await realpath(cwd);
   const clean = path.replace(/\\/g, "/");
@@ -639,15 +665,13 @@ export async function openInEditor(cwd: string, path: string): Promise<void> {
   const target = await realpath(join(base, clean)).catch(() => null);
   if (!target) throw new GitError("File not found");
   if (!inside(base, target)) throw new GitError("This file is outside the thread's folder.");
-  const [command, args] = resolveCommand("code")
-    ? ["code", ["--goto", target]]
-    : process.platform === "darwin"
-      ? ["open", [target]]
-      : process.platform === "win32"
-        ? ["explorer.exe", [target]]
-        : ["xdg-open", [target]];
-  if (!resolveCommand(command)) throw new GitError(`Could not open an editor: ${command} not found`);
-  const child = spawnCommand(command, args, { detached: true, stdio: "ignore", cwd: base });
+  const isText = (await readPreview(base, clean).catch(() => null))?.kind === "text";
+  const { command, args, windows } = openingOf(target, isText, (name) => Boolean(resolveCommand(name)));
+  const file = resolveCommand(command);
+  if (!file) throw new GitError(`Could not open an editor: ${command} not found`);
+  // Not from the folder of the thread, which Windows would then keep from being deleted.
+  const options: SpawnOptions = { detached: true, stdio: "ignore", cwd: dirname(file) };
+  const child = windows ? spawn(file, args, { ...options, windowsVerbatimArguments: true }) : spawnCommand(command, args, options);
   await new Promise<void>((done, fail) => {
     child.once("error", (e) => fail(new GitError(`Could not open an editor: ${e.message}`)));
     child.once("spawn", () => done());

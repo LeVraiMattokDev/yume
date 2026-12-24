@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -289,6 +289,23 @@ describe("git actions", () => {
     expect(existsSync(join(wt.path, "cache", "keep"))).toBe(true);
     // The project folder is untouched.
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+  });
+});
+
+describe("opening a file", () => {
+  it("takes the first editor installed", () => {
+    expect(openingOf("C:\\a b.ts", true, (name) => name !== "code", "win32")).toEqual({ command: "cursor", args: ["--goto", "C:\\a b.ts"] });
+  });
+
+  it("never runs a script when there is no editor", () => {
+    const opening = (target: string, isText: boolean, platform: NodeJS.Platform) => {
+      const { command, args } = openingOf(target, isText, () => false, platform);
+      return [command, ...args].join(" ");
+    };
+    expect(opening("C:\\a b\\run.bat", true, "win32")).toBe('notepad.exe "C:\\a b\\run.bat"');
+    expect(opening("C:\\a b\\setup.exe", false, "win32")).toBe('explorer.exe /select,"C:\\a b\\setup.exe"');
+    expect(opening("/a/run.command", true, "darwin")).toBe("open -t /a/run.command");
+    expect(opening("/a/app", false, "darwin")).toBe("open -R /a/app");
   });
 });
 
