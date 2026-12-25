@@ -241,7 +241,7 @@ export class TurnRunner {
   requestApproval(threadId: string, req: ApprovalRequest, asker?: AbortSignal): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
     const assembler = turn?.assembler;
-    if (!turn || !assembler) return Promise.resolve("deny");
+    if (!turn || !assembler || asker?.aborted) return Promise.resolve("deny");
     // "Allow for this thread" was chosen earlier for this tool: no card, the agent goes on.
     if (this.allowedTools(threadId).includes(req.toolName)) {
       this.store.appendEvent(threadId, turn.turnId, "approval.auto", { ...req });

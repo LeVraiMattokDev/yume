@@ -211,11 +211,11 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   /** What waits in a thread that did not come from the agent's own is for the user to answer. */
   const mayAnswer = (threadId: string) => !callerThreadId || isBelow(store, threadId, callerThreadId);
 
-  /** Waits for the turn to end, a pending approval, or the timeout. */
-  const waitFor = async (threadId: string, timeoutSeconds: number, stopOnApproval: boolean) => {
+  /** Waits for the turn to end, a pending approval, or the timeout, as long as the client does. */
+  const waitFor = async (threadId: string, timeoutSeconds: number, stopOnApproval: boolean, call: AbortSignal) => {
     const deadline = Date.now() + Math.min(timeoutSeconds, longestWait) * 1000;
     let reason: "idle" | "approval" | "timeout" = "timeout";
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline && !call.aborted) {
       if (!turns.isBusy(threadId)) {
         reason = "idle";
         break;
@@ -378,7 +378,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         timeoutSeconds: z.number().int().min(1).max(3600).default(DEFAULT_WAIT_SECONDS),
       }),
     },
-    async (args) => {
+    async (args, ctx) => {
       if (args.mode) checkMode(args.mode as Thread["mode"]);
       const attachments = resolveAttachments(args.attachments);
       const thread = await threads.create({
@@ -395,7 +395,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
       if (!args.message?.trim() && !attachments.length) return text({ thread: threadSummary(thread) });
       const sent = turns.submit(thread.id, args.message ?? "", attachments, "now");
       if (!args.wait) return text({ thread: threadSummary(requireThread(thread.id)), sent });
-      const reason = await waitFor(thread.id, args.timeoutSeconds, true);
+      const reason = await waitFor(thread.id, args.timeoutSeconds, true, ctx.mcpReq.signal);
       return text({ thread: threadSummary(requireThread(thread.id)), sent, ...threadState(thread.id, reason) });
     },
   );
@@ -416,14 +416,14 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         timeoutSeconds: z.number().int().min(1).max(3600).default(DEFAULT_WAIT_SECONDS),
       }),
     },
-    async ({ threadId, text: message, attachments, delivery, wait, timeoutSeconds }) => {
+    async ({ threadId, text: message, attachments, delivery, wait, timeoutSeconds }, ctx) => {
       if (threadId === callerThreadId) throw new Error("A thread cannot send a message to itself.");
       checkMode(requireThread(threadId).mode);
       await threads.bringBack(threadId);
       const sent = turns.submit(threadId, message, resolveAttachments(attachments), delivery);
       if (!wait) return text({ sent, ...threadState(threadId) });
       // A queued message is only handled after the current turn: wait until its own turn.
-      const reason = await waitFor(threadId, timeoutSeconds, true);
+      const reason = await waitFor(threadId, timeoutSeconds, true, ctx.mcpReq.signal);
       return text({ sent, ...threadState(threadId, reason) });
     },
   );
@@ -440,10 +440,10 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         stopOnApproval: z.boolean().default(true).describe("Return as soon as an approval is requested"),
       }),
     },
-    async ({ threadId, timeoutSeconds, stopOnApproval }) => {
+    async ({ threadId, timeoutSeconds, stopOnApproval }, ctx) => {
       if (threadId === callerThreadId) throw new Error("A thread cannot wait for itself.");
       requireThread(threadId);
-      const reason = await waitFor(threadId, timeoutSeconds, stopOnApproval);
+      const reason = await waitFor(threadId, timeoutSeconds, stopOnApproval, ctx.mcpReq.signal);
       return text(threadState(threadId, reason));
     },
   );
@@ -687,13 +687,14 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
         tool_use_id: z.string().optional(),
       }),
     },
-    async ({ tool_name, input, tool_use_id }) => {
+    async ({ tool_name, input, tool_use_id }, ctx) => {
       if (!callerThreadId) return text({ behavior: "deny", message: "Approval requested outside a Yume thread." });
       // A Baku's own questions come from its tools: its agent does not get to write them.
       if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
       // The user's own Claude Code settings can still make it ask.
       if (CLAUDE_FREE_TOOLS.includes(tool_name)) return text({ behavior: "allow", updatedInput: input });
-      const decision = await turns.requestApproval(callerThreadId, { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input });
+      const request = { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input };
+      const decision = await turns.requestApproval(callerThreadId, request, ctx.mcpReq.signal);
       return text(
         decision === "allow"
           ? { behavior: "allow", updatedInput: input }
@@ -707,6 +708,9 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
 function frameUrl({ localAddress = "", localPort }: Socket) {
   return `http://${localAddress.includes(":") ? `[${localAddress}]` : localAddress}:${localPort}/frame/artifact`;
 }
+
+/** What answers each call of an agent, by thread and request. */
+const calls = new Map<string, McpServer>();
 
 /** Handles an HTTP request on /mcp (authentication done upstream). */
 export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessage, res: ServerResponse) {
@@ -724,7 +728,14 @@ export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessa
     if (caller.providerId === "claude-code") registerApprovalTool(server, deps.turns, caller.id);
   } else server = createYumeMcpServer(deps, caller?.id ?? null, frameUrl(req.socket));
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: false });
+  // Each request has its own server: an agent that gives up on a call says so to another one.
+  transport.onmessage = (message) => {
+    if (!caller || !("method" in message)) return;
+    if ("id" in message) calls.set(`${caller.id} ${message.id}`, server);
+    else if (message.method === "notifications/cancelled") void calls.get(`${caller.id} ${message.params?.requestId}`)?.close();
+  };
   res.on("close", () => {
+    for (const [key, answering] of calls) if (answering === server) calls.delete(key);
     void transport.close();
     void server.close();
   });
