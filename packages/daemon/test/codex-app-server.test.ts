@@ -57,7 +57,7 @@ describe("Codex app-server: mapping notifications", () => {
     expect(plainCommand("powershell.exe -File build.ps1")).toBe("powershell.exe -File build.ps1");
     expect(
       codexMcpConfig({
-        mcpServers: [{ id: "1", name: "Personal notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"] } }],
+        mcpServers: [{ id: "1", name: "personal_notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"] } }],
         yumeMcp: { url: "http://127.0.0.1:7420/mcp", token: "t", approvalTool: "x", headers: { Authorization: "Bearer t" } },
       }),
     ).toEqual({

@@ -205,8 +205,7 @@ export function truncate(s: string, max = 6000) {
 export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; includeYume?: boolean } = {}) {
   const out: Record<string, unknown> = {};
   for (const s of ctx.mcpServers) {
-    const key = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
-    out[key] =
+    out[s.name] =
       s.transport.type === "stdio"
         ? { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env ?? {}, ...(s.transport.cwd ? { cwd: s.transport.cwd } : {}) }
         : { type: opts.httpType ?? "http", url: s.transport.url, headers: s.transport.headers ?? {} };

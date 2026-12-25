@@ -103,7 +103,7 @@ describe("ACP: mapping session/update (real agy messages, paths anonymized)", ()
 
     const servers: McpServerConfig[] = [
       { id: "1", name: "notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"], env: { K: "V" } } },
-      { id: "2", name: "web site", enabled: true, transport: { type: "http", url: "https://x/mcp", headers: { A: "b" } } },
+      { id: "2", name: "web_site", enabled: true, transport: { type: "http", url: "https://x/mcp", headers: { A: "b" } } },
     ];
     const yume = { url: "http://127.0.0.1:7420/mcp", token: "t", approvalTool: "x", headers: { Authorization: "Bearer t" } };
     expect(acpMcpServers(servers, yume, true)).toEqual([

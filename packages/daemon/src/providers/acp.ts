@@ -356,8 +356,7 @@ const pairs = (record: Record<string, string> | undefined) => Object.entries(rec
 /** MCP servers in ACP format: stdio (env as array) and http (headers as array) if the agent can reach them. */
 export function acpMcpServers(servers: McpServerConfig[], yume: TurnContext["yumeMcp"], http: boolean): Json[] {
   const list: Json[] = [];
-  for (const s of servers) {
-    const name = s.name.replace(/[^\w-]/g, "_");
+  for (const { name, ...s } of servers) {
     if (s.transport.type === "stdio") {
       list.push({ name, command: s.transport.command, args: s.transport.args ?? [], env: pairs(s.transport.env) });
     } else if (http) {

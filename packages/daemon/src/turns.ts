@@ -33,6 +33,7 @@ import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
 import { buildHandoff } from "./handoff.ts";
 import { describeArtifactCall } from "./mcp/artifact-tools.ts";
 import { describeReading } from "./mcp/describe.ts";
+import { agentServers } from "./mcp/names.ts";
 import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
@@ -633,7 +634,7 @@ export class TurnRunner {
       ...(design ? [askForDesign(design, hasTools)] : []),
       ...(answerTo ? ["(Sent with the interface you drew.)"] : []),
     ].join("\n\n");
-    const mcpServers = confined ? [] : this.store.listMcpServers().filter((s) => s.enabled);
+    const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const started = Date.now();
     void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
       .then(([, efforts]) =>
@@ -754,6 +755,7 @@ export class TurnRunner {
       else if (e.type === "usage") usage = e.cumulative ? this.shareOf(thread, e.usage) : e.usage;
       else if (e.type === "quota") this.opts.learn?.quota(thread.providerId, e.quota);
     };
+    const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     try {
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
       await adapter.runTurn({
@@ -768,8 +770,8 @@ export class TurnRunner {
         sessionId: thread.providerSessionId,
         // Same tools as in a turn, so that the agent still finds its prompt in the cache.
         confined: thread.bakuId !== null,
-        mcpServers: thread.bakuId ? [] : this.store.listMcpServers().filter((s) => s.enabled),
-        yumeMcp: this.opts.yumeMcp?.(threadId) ?? null,
+        mcpServers: thread.bakuId ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url),
+        yumeMcp,
         attachments: [],
         scratchDir,
         requestApproval: async () => "deny",

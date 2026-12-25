@@ -63,8 +63,7 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp" |
   const config: Record<string, Json> = {};
   const clean = (v: Json) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
   for (const s of ctx.mcpServers) {
-    const name = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
-    config[`mcp_servers.${name}`] =
+    config[`mcp_servers.${s.name}`] =
       s.transport.type === "stdio"
         ? clean({ command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env })
         : clean({ url: s.transport.url, http_headers: s.transport.headers });

@@ -44,7 +44,8 @@ export class McpManager {
   ) {}
 
   list(): McpServerInfo[] {
-    return this.store.listMcpServers().map((s) => this.info(s));
+  /** The last added first, where the app shows it. */
+    return this.store.listMcpServers().map((s) => this.info(s)).reverse();
   }
 
   add(input: Omit<McpServerConfig, "id">): McpServerInfo {
