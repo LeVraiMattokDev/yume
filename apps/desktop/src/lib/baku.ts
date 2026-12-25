@@ -46,7 +46,8 @@ export function plainText(markdown: string): string {
   return withoutUi(markdown)
     .replace(/```[^\n]*\n?/g, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*(?:#{1,6}|[-*+>]|\d+\.)\s+/gm, "")
+    .replace(/^\s*(?:#{1,6}|>)\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
     .replace(/\*\*|__|`/g, "")
     .replace(/\s+/g, " ")
     .trim();
