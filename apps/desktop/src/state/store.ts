@@ -504,6 +504,11 @@ export function wakeConnection() {
   client?.wake();
 }
 
+/** Finds out by itself that the computer fell asleep or left the network. */
+export function checkConnection() {
+  client?.check();
+}
+
 /** The list of threads on a phone: nothing else is on screen any more. */
 export function showList() {
   set({ phoneList: true, activeThreadId: null, activeComparisonId: null, den: false });
