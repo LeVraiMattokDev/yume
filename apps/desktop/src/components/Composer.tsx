@@ -254,6 +254,8 @@ export function Composer({
       setCaret(nextCaret.current);
       nextCaret.current = null;
     }
+    // A long text that comes in at once (a quote, an earlier prompt) would show its start.
+    if (el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
   }, [text]);
 
   // The lines wrap again when the tools panel opens or the window is resized.
