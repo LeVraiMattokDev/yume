@@ -91,7 +91,7 @@ export function UsageScreen() {
                 value={period}
                 onChange={(p) => void loadUsageReport(p)}
                 options={PERIODS.map((id) => ({ id, label: t.usage.periods[id] }))}
-                className="phone:flex phone:w-full phone:*:flex-auto phone:*:px-1"
+                className="max-sm:flex max-sm:w-full max-sm:*:flex-auto max-sm:*:px-1"
               />
             )}
             <Segmented<View> label={t.usage.view} value={view} onChange={setView} options={VIEWS.map((id) => ({ id, label: t.usage.views[id] }))} />
