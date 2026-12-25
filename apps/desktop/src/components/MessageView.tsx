@@ -12,7 +12,7 @@ import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { stoppedReply } from "../lib/streaming.ts";
 import { useApproval } from "../lib/use-approval.ts";
 import { textHeight } from "../lib/pieces.ts";
-import { groupParts, placeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
+import { groupParts, placeOf, purposeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
 import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
@@ -293,6 +293,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
   const t = useT();
   const { card, busy, decide } = useApproval(threadId, part.requestId, true);
   const title = relativeTo(toolTitle(part.title, t), cwd);
+  const purpose = purposeOf(part);
   const details = askedDetails(part, cwd, about);
   return (
     <div
@@ -310,8 +311,8 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
         <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-chip bg-glow/30 text-ink">
           <IconShield width={16} height={16} />
         </span>
-        <p className="min-w-0 flex-1 truncate pt-1 font-mono text-sm text-ink phone:wrap-anywhere phone:whitespace-normal" title={title}>
-          {title}
+        <p className={cx("min-w-0 flex-1 pt-1 text-sm text-ink", purpose ? "wrap-anywhere" : "truncate font-mono phone:wrap-anywhere phone:whitespace-normal")} title={title}>
+          {purpose ?? title}
         </p>
       </div>
       {details && <div className="px-4 pb-3">{details}</div>}

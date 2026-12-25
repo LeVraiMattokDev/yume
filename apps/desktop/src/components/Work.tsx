@@ -5,7 +5,7 @@ import { useT } from "../i18n/index.ts";
 import { toolTitle } from "../lib/baku.ts";
 import { diffPath, splitFiles } from "../lib/diff.ts";
 import { relativeTo } from "../lib/paths.ts";
-import { commandOf, inputText, mcpInputOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
+import { commandOf, inputText, mcpInputOf, purposeOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -148,8 +148,7 @@ function StepLabel({ step, cwd, icon = false }: { step: Step; cwd?: string; icon
 
   const [verb, ...rest] = part.title.split(" · ");
   const target = relativeTo(rest.join(" · "), cwd);
-  // Claude Code says in a few words what a command is for.
-  const purpose = tool && shellCommand(tool) ? inputText(tool.input, "description") : undefined;
+  const purpose = purposeOf(part);
   const failed = hasFailed(step);
   const Icon = failed ? IconAlert : tool ? CATEGORY_ICON[tool.category ?? "other"] : IconShield;
   const refused = answer === "denied" || answer === "expired";

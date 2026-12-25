@@ -7,7 +7,7 @@ import { clickCounts } from "../lib/context-menu.ts";
 import { usePhone } from "../lib/phone.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
-import { commandOf, mcpInputOf } from "../lib/work.ts";
+import { commandOf, mcpInputOf, purposeOf } from "../lib/work.ts";
 import { useArtifacts } from "../state/artifacts.ts";
 import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
@@ -186,6 +186,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
   // The whole command: the title cuts a long one.
   const asked = mcpInputOf(approval);
   const command = asked ? undefined : commandOf(approval.input);
+  const purpose = purposeOf(approval);
   const ask = askOf(approval);
   const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
   // Only the user can do it, on the Baku's screen: nothing to answer from here.
@@ -241,6 +242,11 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
           <IconClose width={14} height={14} />
         </button>
       </div>
+      {purpose && (
+        <p className="mt-2 line-clamp-2 text-xs wrap-anywhere text-ink-soft" title={purpose}>
+          {purpose}
+        </p>
+      )}
       {command ? (
         <pre className="yume-scroll mt-2 max-h-24 overflow-auto rounded-icon bg-night px-2.5 py-1.5 font-mono text-xs break-words whitespace-pre-wrap text-night-ink">
           <span className="text-glow select-none">$ </span>

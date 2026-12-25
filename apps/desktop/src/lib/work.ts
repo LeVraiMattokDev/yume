@@ -32,6 +32,9 @@ export const commandOf = (input: unknown) => inputText(input, "command", "Comman
 /** All that an MCP tool is asked to do, null for the other tools. What it calls a command is not one for the shell. */
 export const mcpInputOf = ({ title, input }: { title: string; input?: unknown }) => (title.startsWith("MCP · ") && input != null ? JSON.stringify(input, null, 2) : null);
 
+/** What a command is for, in the words of the agent: Claude Code describes each one, Codex says why it asks. */
+export const purposeOf = (call: { title: string; input?: unknown }) => (commandOf(call.input) && !mcpInputOf(call) ? inputText(call.input, "description", "reason") : undefined);
+
 /** For a question that does not name its call. Titles are cut, and agents do not always give both the same one: the whole commands decide when there are two. */
 function isAbout(asked: ApprovalPart, tool: ToolPart): boolean {
   const [wanted, ran] = [commandOf(asked.input), commandOf(tool.input)];
