@@ -18,6 +18,7 @@ vi.mock("expo-secure-store", () => ({
 
 /** What the computer answers, by method. A promise is an answer that takes its time. */
 let answers: Partial<Record<RpcMethod, unknown>>;
+let calls: { method: RpcMethod; params: object }[];
 let computer: FakeClient;
 
 class FakeClient {
@@ -29,15 +30,17 @@ class FakeClient {
   connect() {
     this.onStatus({ state: "open", daemon: {} as DaemonInfo, url: "https://pc.tail1.ts.net" });
   }
-  async call(method: RpcMethod) {
-    return answers[method] ?? [];
+  async call(method: RpcMethod, params: object) {
+    calls.push({ method, params });
+    const answer = answers[method] ?? [];
+    return typeof answer === "function" ? answer(params) : answer;
   }
   setUrls() {}
   close() {}
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
-const { addComputer, getState } = await import("../src/state/store.ts");
+const { addComputer, archiveThread, getState } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -52,6 +55,7 @@ const pair = async () => {
 };
 
 beforeEach(() => {
+  calls = [];
   answers = { "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
 });
 
@@ -78,4 +82,16 @@ describe("the lists of a computer", () => {
     await settled();
     expect(getState().next).toMatchObject({ providerId: "claude-code", model: "claude-code-1" });
   });
+});
+
+it("archives a thread with the ones it started, their agents stopped", async () => {
+  const list = [thread("parent"), { ...thread("child"), parentThreadId: "parent" }, { ...thread("old"), parentThreadId: "parent", archivedAt: 1 }];
+  answers = { ...answers, "threads.list": list, "threads.settle": ({ threadId }: { threadId: string }) => ({ ...thread(threadId), archivedAt: 2 }) };
+  await pair();
+  await archiveThread(list[0]!);
+  expect(calls.filter((c) => c.method === "threads.settle").map((c) => c.params)).toEqual([
+    { threadId: "child", removeWorktree: false },
+    { threadId: "parent", removeWorktree: false },
+  ]);
+  expect(getState().threads.filter((t) => !t.archivedAt)).toEqual([]);
 });

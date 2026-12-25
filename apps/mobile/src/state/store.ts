@@ -19,6 +19,7 @@ import {
   type Thread,
   type ThreadEvent,
 } from "@yume/protocol";
+import { familyOf } from "@yume/desktop/src/lib/sidebar.ts";
 import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from "../lib/client.ts";
 import { batcher } from "../lib/batch.ts";
 import { mergeAddresses, type Computer, type PairedComputer } from "../lib/pairing.ts";
@@ -438,7 +439,17 @@ function keep(thread: Thread) {
 }
 
 export const renameThread = async (threadId: string, title: string) => keep(await call("threads.update", { threadId, title }));
-export const archiveThread = async (threadId: string, archived: boolean) => keep(await call("threads.update", { threadId, archived }));
+export const reopenThread = async (threadId: string) => keep(await call("threads.update", { threadId, archived: false }, 150_000));
+
+/** What leaves the list with a thread: itself and the threads it started. */
+export const archivedWith = (thread: Thread) => familyOf(state.threads.filter((t) => !t.archivedAt), thread);
+
+/** Archives a thread with the ones it started, their agents stopped. */
+export async function archiveThread(thread: Thread) {
+  // The sub-threads first: without their parent they would jump to the top level for an instant.
+  for (const { id } of archivedWith(thread).reverse()) keep(await call("threads.settle", { threadId: id, removeWorktree: false }, 60_000));
+}
+
 export const deleteThread = (threadId: string) => call("threads.delete", { threadId }, 60_000);
 
 export async function answer(request: PendingApproval, decision: "allow" | "deny", remember = false) {
