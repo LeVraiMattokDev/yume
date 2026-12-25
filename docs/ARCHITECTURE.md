@@ -270,6 +270,7 @@ The daemon serves the built app (`src/web.ts`), so the interface has one code ba
 - **Conversation** (`components/MessageView.tsx`, `Markdown.tsx`, `Work.tsx`, `lib/work.ts`): the reply is the only thing at full strength; what the agent did to get there stays in a quiet line between two texts.
   - `groupParts` gathers thinking and tool calls in a row. The line names the step under way, then counts what was done ("Read 2 files, ran 1 command", the lines changed, the failures). A click opens the steps, and each step its output; a single call opens at once. What failed or was refused is not counted as done.
   - A question waits in a card that shows the call it is about: the command, or the change. Once answered it is a word on that call. The question names it (`toolId`); without that, in older conversations, the two are matched by command, then by title. The questions of a Baku stay cards.
+  - A long message of the user (a log, a file pasted in) shows its first lines. A match further down opens it (`scrollToRange` in `lib/find.ts`).
   - A link to a file of the thread, absolute or not, with a line or not (`fileIn` in `lib/paths.ts`), opens it in the Files tool. One that leads elsewhere on the disk is plain text.
   - Titles come from the daemon as "Verb · target" (`classifyTool`, `describeReading` for what Yume gives its agents to read) and the verbs are translated in the app.
   - The last line of a reply keeps its height from start to end: who is working and since when, then Copy and how long it took. The end of a reply never moves the text above.

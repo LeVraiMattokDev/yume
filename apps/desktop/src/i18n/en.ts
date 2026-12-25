@@ -234,6 +234,8 @@ export const en = {
     details: "Details",
     copyCode: "Copy code",
     copyReply: "Copy reply",
+    more: "Show more",
+    less: "Show less",
     edit: "Edit",
     editHint: "Rewind to this message and edit it",
     rewindQuestion: (n: number) =>

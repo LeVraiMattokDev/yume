@@ -284,6 +284,8 @@ export const de: Messages = {
     details: "Details",
     copyCode: "Code kopieren",
     copyReply: "Antwort kopieren",
+    more: "Mehr anzeigen",
+    less: "Weniger anzeigen",
     edit: "Bearbeiten",
     editHint: "Zu dieser Nachricht zurückkehren und bearbeiten",
     rewindQuestion: (n) =>

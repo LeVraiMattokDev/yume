@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -190,6 +191,41 @@ function SentBy({ origin, text }: { origin: Extract<MessagePart, { kind: "origin
   );
 }
 
+/** Lines from which a message shows its start only, and letters on a line, more or less. */
+const LONG_LINES = 20;
+const LINE = 75;
+const isLong = (text: string) => text.split("\n").reduce((lines, line) => lines + (Math.ceil(line.length / LINE) || 1), 0) > LONG_LINES;
+
+/** The user's words. A log or a file pasted there would push the replies screens apart: it opens on demand. */
+function UserText({ text }: { text: string }) {
+  const t = useT();
+  const long = useMemo(() => isLong(text), [text]);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p data-folded={(long && !open) || undefined} className="whitespace-pre-wrap [overflow-wrap:anywhere] data-folded:line-clamp-12">
+        {text}
+      </p>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={(e) => {
+            if (!open) return setOpen(true);
+            const message = e.currentTarget.parentElement!;
+            flushSync(() => setOpen(false));
+            // Folded from its end: its start is far above.
+            message.scrollIntoView({ block: "nearest" });
+          }}
+          className="mt-1 -ml-1.5 rounded-icon px-1.5 py-0.5 text-xs font-medium text-ink-soft hover:bg-cloud-shade hover:text-ink"
+        >
+          {open ? t.message.less : t.message.more}
+        </button>
+      )}
+    </>
+  );
+}
+
 /** User message, attachments included. */
 function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOptions }) {
   const t = useT();
@@ -216,7 +252,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
             {t.message.edit}
           </button>
         )}
-        <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-cloud-line px-4 py-2.5 leading-relaxed text-ink">
+        <div data-select-root className="max-w-[min(82%,620px)] scroll-mt-6 rounded-bubble rounded-br-icon bg-cloud-line px-4 py-2.5 leading-relaxed text-ink">
           {design && (
             <p className="mb-1 flex items-center gap-1.5 text-xs text-ink-soft">
               <IconBrush width={14} height={14} />
@@ -229,7 +265,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
               {t.chatUi.answer}
             </p>
           )}
-          {text && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
+          {text && <UserText text={text} />}
           {files.length > 0 && (
             <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>
               {files.map((f, i) => (

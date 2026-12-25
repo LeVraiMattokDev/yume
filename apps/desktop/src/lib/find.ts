@@ -63,6 +63,12 @@ export function scrollToRange(range: Range, behavior?: ScrollBehavior) {
   const el = range.startContainer.parentElement!;
   const box = el.getBoundingClientRect();
   const match = range.getBoundingClientRect();
+  // Past what a long message shows: it opens first.
+  if (el.matches("[data-folded]") && match.bottom > box.bottom) {
+    el.parentElement!.querySelector<HTMLElement>("[aria-expanded=false]")!.click();
+    requestAnimationFrame(() => scrollToRange(range, behavior));
+    return;
+  }
   el.style.scrollMarginBlock = `${box.top - match.top}px ${match.bottom - box.bottom}px`;
   // The way to a match far away would only flash by.
   el.scrollIntoView({ block: "center", behavior: distanceToView(range) > NEAR_PX ? "instant" : behavior });
