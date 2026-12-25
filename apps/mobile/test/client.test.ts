@@ -175,6 +175,24 @@ describe("the connection of a phone", () => {
     expect(client.status.state).toBe("open");
   });
 
+  it("asks a connection that waits for nothing whether the computer is still there", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    const [socket] = sockets as [FakeSocket];
+    const sent = client.call("threads.send", { threadId: "t", text: "Hello" });
+    client.check();
+    expect(socket.sent.at(-1)).toMatchObject({ method: "threads.send" });
+    socket.say({ t: "res", id: 1, ok: true, result: {} });
+    await sent;
+    client.check();
+    expect(socket.sent.at(-1)).toMatchObject({ method: "daemon.info" });
+    await tick(10_000);
+    expect(socket.closed).toBe(true);
+    expect(sockets).toHaveLength(2);
+    expect(client.status.state).toBe("open");
+  });
+
   it("keeps the address in use first when it learns the others", async () => {
     answers = { [AWAY]: "daemon" };
     const { client } = start([AWAY]);

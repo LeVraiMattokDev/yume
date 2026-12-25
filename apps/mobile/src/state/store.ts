@@ -139,6 +139,9 @@ export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
   };
 }
 
+/** Whether the computer is still there, while the app is on screen. */
+const CHECK_MS = 20_000;
+
 export async function boot() {
   const [computers, computerId, theme, notify] = await Promise.all([
     readJson<Computer[]>("computers", []),
@@ -156,6 +159,7 @@ export async function boot() {
     if (now === "active") client?.resume();
     else if (now === "background") client?.pause();
   });
+  setInterval(() => client?.check(), CHECK_MS);
 }
 
 const nonce = () => hex(getRandomBytes(32));

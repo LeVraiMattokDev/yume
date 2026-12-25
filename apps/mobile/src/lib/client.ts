@@ -111,19 +111,25 @@ export class DaemonClient {
   resume() {
     if (this.closed) return;
     this.leaving = false;
-    if (this.status.state === "open") {
-      // It may be dead without knowing. The pictures of a message on its way make the answer wait.
-      this.call("daemon.info", {}, this.pending.size ? CALL_MS : 4000).catch(() => {
-        if (this.closed || this.status.state !== "open") return;
-        this.drop();
-        this.connect();
-      });
-      return;
-    }
+    // The connection may be dead without knowing. The pictures of a message on its way make the answer wait.
+    if (this.status.state === "open") return this.knock(this.pending.size ? CALL_MS : 4000);
     if (this.ws) return;
     this.failures = 0;
     this.unknown = false;
     this.connect();
+  }
+
+  /** A computer that falls asleep closes nothing: a connection that waits for no answer is asked for one. */
+  check() {
+    if (!this.pending.size) this.knock(10_000);
+  }
+
+  private knock(patience: number) {
+    this.call("daemon.info", {}, patience).catch(() => {
+      if (this.closed || this.status.state !== "open") return;
+      this.drop();
+      this.connect();
+    });
   }
 
   close() {
