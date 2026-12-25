@@ -263,6 +263,15 @@ describe("git actions", () => {
     expect(Date.now() - start).toBeLessThan(10_000);
   });
 
+  it("takes away the lock of a git command that times out", async () => {
+    writeFileSync(join(repo, ".git", "info", "attributes"), "a.txt filter=slow\n");
+    run(repo, "config", "filter.slow.clean", "sleep 20 && cat");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    await expect(git(repo, ["add", "a.txt"], { timeoutMs: 500 })).rejects.toThrow(/git add did not answer/);
+    run(repo, "config", "filter.slow.clean", "cat");
+    expect((await gitCommit(repo, "x")).files).toBe(1);
+  });
+
   it.skipIf(process.platform === "win32")("stops a descendant when a git command times out", async () => {
     await expect(git(repo, ["-c", 'alias.wait=!sleep 20 & echo "$!" > child.pid; wait', "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer/);
     const pid = Number(readFileSync(join(repo, "child.pid"), "utf8"));

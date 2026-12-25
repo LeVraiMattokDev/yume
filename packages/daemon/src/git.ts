@@ -1,7 +1,8 @@
-import { spawn, type SpawnOptions } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
 import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
@@ -21,6 +22,10 @@ const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 
 /** Exit code of a git that was stopped, as the `timeout` command gives it. */
 const STOPPED = 124;
+/** Time for a stopped git to be gone. One that waits for a network folder may stay. */
+const GONE_MS = 5000;
+/** Commands that lock the index of a repository while they work. */
+const LOCKING = new Set(["add", "checkout", "commit", "merge", "reset", "rm"]);
 
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
 export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string; maxStdoutBytes?: number; encoding?: "base64" } = {}): Promise<GitResult> {
@@ -49,9 +54,10 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     };
     const limit = opts.timeoutMs ?? 20_000;
     const timer = setTimeout(() => {
-      // Its children too (ssh, a signing tool waiting for a passphrase): they would hold its output open.
-      killTree(child.pid, "SIGKILL");
-      end(STOPPED, `git ${args.find((a) => !a.startsWith("-"))} did not answer in ${Math.round(limit / 1000)} s, it was stopped.`);
+      const command = args.find((a) => !a.startsWith("-"))!;
+      child.removeAllListeners("close");
+      const answer = () => end(STOPPED, `git ${command} did not answer in ${Math.round(limit / 1000)} s, it was stopped.`);
+      stop(child, command, cwd).then(answer, answer);
     }, limit);
     child.stdout?.on("data", (d: Buffer) => {
       if (d.length > remaining) stdoutTruncated = true;
@@ -65,6 +71,18 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     });
     child.on("close", (code) => end(code ?? 1));
   });
+}
+
+/** Stops a git that takes too long, with the lock it would leave: every git after it would fail, those of the user too. */
+async function stop(child: ChildProcess, command: string, cwd: string) {
+  const gone = child.exitCode === null && new Promise((done) => child.once("exit", done));
+  // Its children too (ssh, a signing tool waiting for a passphrase): they would hold its output open.
+  killTree(child.pid, "SIGKILL");
+  if (!gone) return;
+  await Promise.race([gone, wait(GONE_MS)]);
+  if (!LOCKING.has(command)) return;
+  const { stdout } = await git(cwd, ["rev-parse", "--git-path", "index.lock"]);
+  await rm(resolve(cwd, stdout.trim()), { force: true });
 }
 
 /**
@@ -515,7 +533,7 @@ export async function gitDiscardAll(worktreePath: string): Promise<void> {
     if (!inside(base, file)) continue;
     if (safeDiscardParent(top, dirname(file))) rmSync(file, { force: true });
   }
-  await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"]);
+  await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"], { timeoutMs: 120_000 });
   await git(worktreePath, ["clean", "-d", "--force", "--quiet"]);
 }
 
@@ -546,7 +564,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
   const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
   const unstaged = specs.filter((path) => index.has(path) || lstatSync(join(top, path), { throwIfNoEntry: false }));
-  // Reads every file: stopped too early, it would leave a lock that git then trips over for ever.
+  // Reads every file.
   if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
   const own = new Set(specs);
@@ -613,7 +631,7 @@ export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<
   const r = await git(repo, ["merge", "--no-ff", "--no-edit", worktree.branch], { allowFail: true, timeoutMs: 120_000 });
   if (r.code !== 0) {
     const conflicts = (await git(repo, [...DIFF, "--name-only", "--diff-filter=U", "-z"], { allowFail: true })).stdout.split("\0").filter(Boolean);
-    const aborted = (await git(repo, ["merge", "--abort"], { allowFail: true })).code === 0;
+    const aborted = (await git(repo, ["merge", "--abort"], { allowFail: true, timeoutMs: 120_000 })).code === 0;
     if (conflicts.length) {
       const shown = conflicts.slice(0, 5).join(", ") + (conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : "");
       throw new GitError(`Merge conflict in ${shown}. Nothing was changed.`);

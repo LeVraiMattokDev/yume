@@ -175,7 +175,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
       confirm: t.git.undoAll,
       danger: true,
       run: async () => {
-        await call("git.discardAll", { threadId: thread.id });
+        await call("git.discardAll", { threadId: thread.id }, 150_000);
         return t.git.undone;
       },
     });
