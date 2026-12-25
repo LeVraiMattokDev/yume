@@ -78,6 +78,8 @@ export class TunnelService {
   private child: ChildProcess | null = null;
   private gateway: Gateway | null = null;
   private starting: Promise<TunnelStatus> | null = null;
+  /** Ends the start in progress at once: its program takes a moment to go. */
+  private giveUp = () => {};
 
   constructor(private readonly opts: TunnelOptions) {}
 
@@ -94,7 +96,9 @@ export class TunnelService {
 
   stop(): TunnelStatus {
     this.close();
-    return this.set(OFF);
+    this.set(OFF);
+    this.giveUp();
+    return OFF;
   }
 
   private async open(): Promise<TunnelStatus> {
@@ -114,12 +118,13 @@ export class TunnelService {
     writeFileSync(config, "no-autoupdate: true\n");
 
     return new Promise((resolve) => {
+      this.giveUp = () => resolve(OFF);
       let output = "";
       let given = false;
       let child: ChildProcess;
       const fail = () => {
         clearTimeout(timer);
-        if (this.child !== child) return resolve(this.status);
+        if (this.child !== child) return;
         this.close();
         console.error(`[tunnel] ${output.trim().split("\n").slice(-5).join("\n")}`);
         resolve(this.set({ state: "failed", url: null, problem: "refused" }));

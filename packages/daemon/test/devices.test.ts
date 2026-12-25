@@ -295,6 +295,16 @@ describe("the public tunnel", () => {
     expect(d.tunnel.get().state).toBe("off");
   });
 
+  it("opens again right after it was stopped while it opened", async () => {
+    const tunnelOptions = fakeTunnel(UP);
+    const d = await start({ tunnelOptions });
+    void d.tunnel.start();
+    await until("cloudflared runs", () => tunnelOptions.args.length);
+    d.tunnel.stop();
+    await new Promise((r) => setImmediate(r));
+    expect((await d.tunnel.start()).state).toBe("on");
+  });
+
   it("says why it could not open", async () => {
     const d = await start();
     expect(await d.tunnel.start()).toEqual({ state: "failed", url: null, problem: "missing" });
