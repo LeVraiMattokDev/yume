@@ -177,7 +177,7 @@ export function summarize(steps: Step[]): WorkSummary {
 
 /** "Read 2 files, ran 1 command". A step with nothing to count still counts as one. */
 export function workSentence(steps: Step[], { deeds }: WorkSummary, t: Messages): string {
-  if (steps.every(({ part }) => part.kind === "reasoning")) return t.message.thinking;
+  if (steps.every(({ part }) => part.kind === "reasoning")) return t.message.thought;
   const said = deeds.map(([deed, count]) => t.message.did[deed](count)).join(", ") || t.message.steps(steps.filter(({ part }) => part.kind !== "reasoning").length);
   return said.charAt(0).toUpperCase() + said.slice(1);
 }

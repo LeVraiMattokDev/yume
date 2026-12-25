@@ -218,6 +218,7 @@ export const de: Messages = {
     allow: "Erlauben",
     deny: "Ablehnen",
     thinking: "Denkt nach",
+    thought: "Nachgedacht",
     working: (provider) => `${provider} arbeitet`,
     verbs: {
       Artifact: "Artefakt",

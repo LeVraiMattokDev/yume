@@ -222,6 +222,7 @@ export const en = {
     allow: "Allow",
     deny: "Deny",
     thinking: "Thinking",
+    thought: "Thought",
     working: (provider: string) => `${provider} is working`,
     /** Names the daemon gives to tool calls ("Read", "Run"...); a missing one shows as is. */
     verbs: {} as Record<string, string>,

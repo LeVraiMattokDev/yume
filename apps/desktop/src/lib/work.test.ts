@@ -150,6 +150,6 @@ describe("summarize and workSentence", () => {
   });
 
   it("names thinking alone", () => {
-    expect(said(steps(thought("Hm.")))).toBe("Thinking");
+    expect(said(steps(thought("Hm.")))).toBe("Thought");
   });
 });
