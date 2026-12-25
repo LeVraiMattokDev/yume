@@ -24,8 +24,8 @@ const CARD_PX = 125;
 const BESIDE_PX = 1480;
 /** Under this height (the terminal open in a small window), a card would leave nothing of the messages to read. */
 const ROOM_PX = 260;
-/** A phone on its side: a card would leave nothing of the list. */
-const LIST_PX = 560;
+/** A phone on its side: a card would leave nothing of the list, and hide the message box of the home screen. */
+const WINDOW_PX = 560;
 
 type Place = "thread" | "list" | "window";
 
@@ -70,7 +70,7 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
   const inList = place === "list";
   const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const tight = inList ? window.innerHeight < LIST_PX : height < ROOM_PX;
+  const tight = inThread ? height < ROOM_PX : window.innerHeight < WINDOW_PX;
   const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;

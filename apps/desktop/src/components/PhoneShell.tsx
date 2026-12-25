@@ -63,13 +63,13 @@ export function PhoneShell({ header, children }: { header: boolean; children: Re
 
   if (list) {
     return (
-      <div className="h-full pt-(--safe-top) pb-(--safe-bottom)">
+      <div className="h-full pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)">
         <Sidebar />
       </div>
     );
   }
   return (
-    <main className="flex h-full min-h-0 flex-col px-1.5 pt-[max(0.375rem,var(--safe-top))] pb-[max(0.375rem,var(--safe-bottom))]">
+    <main className="flex h-full min-h-0 flex-col pt-[max(0.375rem,var(--safe-top))] pr-[max(0.375rem,var(--safe-right))] pb-[max(0.375rem,var(--safe-bottom))] pl-[max(0.375rem,var(--safe-left))]">
       {!header && <BackButton className="bg-white/10 text-white" />}
       <div className="min-h-0 flex-1">{children}</div>
     </main>

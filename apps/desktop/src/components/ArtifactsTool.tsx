@@ -188,7 +188,7 @@ function Viewer({
       role={full ? "dialog" : undefined}
       aria-modal={full || undefined}
       aria-label={artifact.title}
-      className={cx("@container/artifact flex flex-col bg-cloud", full ? "yume-tool-in fixed inset-0" : "h-full", phone && "inset-x-1.5 top-[max(0.375rem,var(--safe-top))] bottom-[max(0.375rem,var(--safe-bottom))] overflow-hidden rounded-panel")}
+      className={cx("@container/artifact flex flex-col bg-cloud", full ? "yume-tool-in fixed inset-0" : "h-full", phone && "top-[max(0.375rem,var(--safe-top))] right-[max(0.375rem,var(--safe-right))] bottom-[max(0.375rem,var(--safe-bottom))] left-[max(0.375rem,var(--safe-left))] overflow-hidden rounded-panel")}
     >
       <div className={cx("px-3 py-2.5", previewed ? "@min-[44rem]/artifact:flex @min-[44rem]/artifact:gap-6" : "flex")}>
         <div className="flex min-w-0 flex-1 items-center gap-1">
