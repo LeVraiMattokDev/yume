@@ -174,6 +174,7 @@ export async function createWorktree(opts: {
   mkdirSync(dirname(path), { recursive: true });
   const add = () => git(opts.repo, ["worktree", "add", "-b", branch, path, from.commit], { timeoutMs: 120_000 });
   await add().catch(async (err: Error) => {
+    await dropHalfMade(opts.repo, path);
     // Git makes the branch first, and leaves it there when it cannot write the files.
     await git(opts.repo, ["branch", "-D", branch], { allowFail: true });
     if (!/Filename too long/.test(err.message)) throw err;
@@ -182,6 +183,16 @@ export async function createWorktree(opts: {
     await add();
   });
   return { path, branch, baseRef: from.ref };
+}
+
+/** Takes away a worktree whose files were not all written, git or the daemon having been stopped: it is still locked, and its index comes last. */
+async function dropHalfMade(repo: string, path: string) {
+  if (!existsSync(path)) return;
+  const { code, stdout } = await git(path, ["rev-parse", "--git-path", "locked", "--git-path", "index"], { allowFail: true });
+  const [locked, index] = stdout.split("\n").map((file) => resolve(path, file));
+  if (code !== 0 || !existsSync(locked!) || existsSync(index!)) return;
+  // Twice, for the lock.
+  await git(repo, ["worktree", "remove", "--force", "--force", path], { allowFail: true, timeoutMs: 120_000 });
 }
 
 /** Commits what is pending in a worktree to its branch, so that removing it loses nothing but what git ignores. */
@@ -198,7 +209,7 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
 export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   const head = await ownHead(repo, worktree);
-  await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
+  await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
   await git(repo, ["worktree", "prune"], { allowFail: true });
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
   // repository (cloned again since), the folder is the only copy of the work: it stays.
@@ -208,6 +219,7 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree): Pr
 
 /** Checks a removed worktree out again, on its branch and in its folder. Changes nothing when it is still there, or when its branch is gone. */
 export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  await dropHalfMade(repo, worktree.path);
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return worktree;
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
@@ -215,6 +227,7 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
   const aside = existsSync(worktree.path) ? `${worktree.path}-old-${Date.now().toString(36)}` : null;
   if (aside) await rename(worktree.path, aside);
   await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 }).catch(async (err: unknown) => {
+    await dropHalfMade(repo, worktree.path);
     if (aside) await rename(aside, worktree.path).catch(() => {});
     throw err;
   });

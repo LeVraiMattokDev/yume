@@ -108,6 +108,16 @@ describe("git actions", () => {
     expect(existsSync(join(dir, "worktrees", "p", aside!, "in-use.log"))).toBe(true);
   });
 
+  it("restores a worktree whose files were not all written", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    // As a git stopped in the middle leaves it: locked, and without its index.
+    run(repo, "worktree", "lock", worktree.path);
+    rmSync(run(worktree.path, "rev-parse", "--git-path", "index"));
+    rmSync(join(worktree.path, "b.txt"));
+    await restoreWorktree(repo, worktree);
+    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+  });
+
   // Windows has no "*" in file names.
   it.skipIf(process.platform === "win32")("takes glob characters literally", async () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");

@@ -987,7 +987,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   const thread = await rpc().call(
     "threads.create",
     { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
-    120_000,
+    150_000,
   );
   const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
