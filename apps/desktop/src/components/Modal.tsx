@@ -66,8 +66,12 @@ export function Modal({
     if (!dirty) setAsking(false);
   }, [dirty]);
 
+  // The question takes the focus, and gives it back to the field when the answer is to keep editing.
   useEffect(() => {
-    if (asking) keep.current?.focus();
+    if (!asking) return;
+    const before = document.activeElement as HTMLElement | null;
+    keep.current?.focus();
+    return () => (box.current?.contains(before) ? before : box.current)?.focus({ preventScroll: true });
   }, [asking]);
 
   // Stack, Escape, initial focus and focus return.
@@ -123,7 +127,12 @@ export function Modal({
     <div
       data-closing={closing || undefined}
       className="yume-backdrop fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6 phone:px-2 phone:pt-[max(0.5rem,var(--safe-top))] phone:pb-[max(0.5rem,var(--safe-bottom))]"
-      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        // The click would take the focus away from the question.
+        e.preventDefault();
+        requestClose();
+      }}
     >
       <section
         ref={box}
