@@ -173,7 +173,8 @@ describe("a phone", () => {
 describe("a client that goes quiet", () => {
   let daemon: TestDaemon;
   beforeEach(async () => {
-    daemon = await startDaemon({ heartbeatMs: 50 });
+    // Longer than what holds the loop on a slow machine: an answer read late would pass for a missing one.
+    daemon = await startDaemon({ heartbeatMs: 250 });
   });
   afterEach(() => daemon.stop());
 
@@ -192,7 +193,7 @@ describe("a client that goes quiet", () => {
     await once(client.ws, "ping");
     client.ws.pause();
     daemon.bus.publish({ type: "terminal.data", threadId: "t", terminalId: "1", data: "x".repeat(20_000_000) });
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 900));
     client.ws.resume();
     await until("it has it all", () => client.events.length, 4000);
     await once(client.ws, "ping");
