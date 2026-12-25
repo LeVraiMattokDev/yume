@@ -14,7 +14,7 @@ export default function New() {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const next = useApp((s) => s.next);
-  const loaded = useApp((s) => s.loaded);
+  const known = useApp((s) => s.providers.length > 0);
   const project = useApp((s) => s.projects.find((p) => p.id === s.next.projectId));
   const isRepo = useIsRepo(next.projectId);
   const worktree = next.worktree && isRepo;
@@ -25,7 +25,7 @@ export default function New() {
       <ConnectionBar />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
-          {loaded && !next.providerId ? (
+          {known && !next.providerId ? (
             <Empty icon="alert" title={t.noAgent.title} hint={t.noAgent.install} />
           ) : (
             <Text size="xl" font="display" style={{ textAlign: "center", paddingHorizontal: 24 }}>

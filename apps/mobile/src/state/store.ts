@@ -234,21 +234,27 @@ export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeo
 export const isOffline = (error: unknown) => error instanceof DaemonError && error.code === "offline";
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** After each connection: everything again, since what happened meanwhile was not told. */
+/**
+ * After each connection: everything again, since what happened meanwhile was not told. Each list goes in
+ * as it comes: put in with the slowest one, it would undo what was told since.
+ */
 async function load(from: DaemonClient, url: string) {
-  const here = () => client === from;
+  const first = !state.loaded;
+  const put = (patch: Parameters<typeof set>[0]) => {
+    if (client === from) set(patch);
+  };
   // First of all, before the first event about them.
   for (const threadId of open.keys()) void loadThread(threadId).catch(() => {});
   void refreshAddresses(from, url);
-  const [projects, threads, providers, settings, approvals] = await Promise.all([
-    from.call("projects.list", {}),
-    from.call("threads.list", { includeArchived: true }),
-    from.call("providers.list", {}),
-    from.call("settings.get", {}),
-    from.call("approvals.list", {}),
-  ]);
-  if (!here()) return;
-  set((s) => ({ projects, threads, providers, settings, approvals, loaded: true, next: s.loaded ? s.next : firstChoices(projects, threads, providers, settings) }));
+  const lists = Promise.all([
+    from.call("approvals.list", {}).then((approvals) => put({ approvals })),
+    from.call("projects.list", {}).then((projects) => put({ projects })),
+    from.call("settings.get", {}).then((settings) => put({ settings })),
+    from.call("threads.list", { includeArchived: true }).then((threads) => put({ threads, loaded: true })),
+  ]).then(() => first && put((s) => ({ next: firstChoices(s) })));
+  // Later than the rest when the computer has to look for its agents.
+  const [providers] = await Promise.all([from.call("providers.list", {}), lists]);
+  put((s) => withProviders(s, providers));
 }
 
 /** Where the computer can be reached from now on. */
@@ -260,13 +266,20 @@ async function refreshAddresses(from: DaemonClient, url: string) {
   saveComputers(state.computers.map((c) => (c.id === state.computerId ? { ...c, addresses } : c)));
 }
 
-/** The agent of the settings, on the project of the latest thread. */
-function firstChoices(projects: Project[], threads: Thread[], providers: ProviderInfo[], settings: Settings): NewThread {
-  const ready = providers.filter((p) => p.enabled && p.availability.state === "ready");
-  const provider = ready.find((p) => p.id === settings.defaultProviderId) ?? ready[0];
+/** Those of the settings, on the project of the latest thread. */
+function firstChoices({ projects, threads, settings, next }: AppState): NewThread {
   const latest = threads.find((t) => !t.archivedAt && !t.bakuId)?.projectId;
   const project = projects.find((p) => p.id === latest && !p.scratch) ?? projects.find((p) => !p.scratch);
-  return { projectId: project?.id ?? null, providerId: provider?.id ?? null, model: provider?.defaultModel ?? null, effort: settings.defaultEffort, mode: settings.defaultMode, worktree: false };
+  return { ...next, projectId: project?.id ?? null, effort: settings?.defaultEffort ?? null, mode: settings?.defaultMode ?? next.mode };
+}
+
+/** The next thread keeps its agent as long as it can run, else takes the one of the settings. */
+function withProviders({ next, settings }: AppState, providers: ProviderInfo[]): Partial<AppState> {
+  // One still being looked for may well be ready.
+  const usable = ["ready", "checking"].flatMap((state) => providers.filter((p) => p.enabled && p.availability.state === state));
+  if (usable.some((p) => p.id === next.providerId)) return { providers };
+  const provider = usable.find((p) => p.id === settings?.defaultProviderId) ?? usable[0];
+  return { providers, next: { ...next, providerId: provider?.id ?? null, model: provider?.defaultModel ?? null } };
 }
 
 /* Events */
@@ -330,7 +343,7 @@ function onEvent(e: DaemonEvent) {
 }
 
 function refreshProviders() {
-  call("providers.list", {}).then((providers) => set({ providers }), () => {});
+  call("providers.list", {}).then((providers) => set((s) => withProviders(s, providers)), () => {});
 }
 
 /* Threads */

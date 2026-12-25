@@ -1,0 +1,81 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DaemonEvent, DaemonInfo, PendingApproval, ProviderInfo, RpcMethod, Settings, Thread } from "@yume/protocol";
+import type { ConnectionStatus } from "../src/lib/client.ts";
+
+/** What the phone keeps. */
+const kept = vi.hoisted(() => new Map<string, string>());
+vi.mock("react-native", () => ({ AppState: { addEventListener: () => {} } }));
+vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: async (key: string) => kept.get(key) ?? null, setItem: async (key: string, value: string) => kept.set(key, value) },
+}));
+vi.mock("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+  getItemAsync: async (key: string) => kept.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => kept.set(key, value),
+  deleteItemAsync: async (key: string) => kept.delete(key),
+}));
+
+/** What the computer answers, by method. A promise is an answer that takes its time. */
+let answers: Partial<Record<RpcMethod, unknown>>;
+let computer: FakeClient;
+
+class FakeClient {
+  onStatus: (status: ConnectionStatus) => void = () => {};
+  onEvent: (event: DaemonEvent) => void = () => {};
+  constructor() {
+    computer = this;
+  }
+  connect() {
+    this.onStatus({ state: "open", daemon: {} as DaemonInfo, url: "https://pc.tail1.ts.net" });
+  }
+  async call(method: RpcMethod) {
+    return answers[method] ?? [];
+  }
+  setUrls() {}
+  close() {}
+}
+vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
+
+const { addComputer, getState } = await import("../src/state/store.ts");
+
+const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
+const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
+const request = (requestId: string) => ({ threadId: "t", requestId, createdAt: 0 }) as PendingApproval;
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+let pairings = 0;
+const pair = async () => {
+  pairings++;
+  await addComputer({ computer: { id: `c${pairings}`, name: "pc", deviceId: "dev_1", addresses: [{ kind: null, url: "https://pc.tail1.ts.net" }] }, token: "key" });
+  await settled();
+};
+
+beforeEach(() => {
+  answers = { "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
+});
+
+describe("the lists of a computer", () => {
+  it("come one by one, and never undo what was told meanwhile", async () => {
+    let checked = (_: ProviderInfo[]) => {};
+    answers = { ...answers, "threads.list": [thread("t")], "approvals.list": [request("old")], "providers.list": new Promise((resolve) => (checked = resolve)) };
+    await pair();
+    // The agents are still being looked for.
+    expect(getState().threads.map((t) => t.id)).toEqual(["t"]);
+    computer.onEvent({ type: "thread.approvals", threadId: "t", approvals: [request("new")] });
+    checked([agent("claude-code")]);
+    await settled();
+    expect(getState().approvals.map((a) => a.requestId)).toEqual(["new"]);
+  });
+
+  it("leave the agent of the next thread alone while it can run", async () => {
+    answers = { ...answers, "settings.get": { defaultProviderId: "codex" } as Settings, "providers.list": [agent("claude-code"), agent("codex", "checking")] };
+    await pair();
+    expect(getState().next).toMatchObject({ providerId: "codex", model: "codex-1" });
+    // It is not installed after all.
+    answers = { ...answers, "providers.list": [agent("claude-code"), agent("codex", "unavailable")] };
+    computer.onEvent({ type: "providers.changed" });
+    await settled();
+    expect(getState().next).toMatchObject({ providerId: "claude-code", model: "claude-code-1" });
+  });
+});
