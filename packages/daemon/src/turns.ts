@@ -265,8 +265,10 @@ export class TurnRunner {
         asker?.removeEventListener("abort", onAbort);
         assembler.setApprovalStatus(requestId, status);
         this.publishApprovals(threadId);
-        this.store.saveMessage(assembler.message);
-        this.store.appendEvent(threadId, turn.turnId, "approval.resolved", { requestId, status });
+        attempt(threadId, () => {
+          this.store.saveMessage(assembler.message);
+          this.store.appendEvent(threadId, turn.turnId, "approval.resolved", { requestId, status });
+        });
         resolve(status === "allowed" ? "allow" : "deny");
       };
       const onAbort = () => settle("expired");
@@ -574,10 +576,8 @@ export class TurnRunner {
           // Paths shown relative to the thread's folder.
           e = { ...e, title: relativeTitle(e.title, cwd), ...((thread.bakuId ? this.describeBakuTool(thread, e) : describeArtifactCall(e)) ?? describeReading(e)) };
           toolCategories.set(e.toolId, e.category);
-          this.store.appendEvent(threadId, turnId, e.type, e);
           break;
         case "tool.end":
-          this.store.appendEvent(threadId, turnId, e.type, e);
           if (TOUCHES_GIT.has(toolCategories.get(e.toolId) ?? "")) this.bus.publish({ type: "git.changed", threadId });
           break;
         case "context":
@@ -589,7 +589,9 @@ export class TurnRunner {
           break;
       }
       assembler.apply(e);
-      saver.save(e.type === "tool.start" || e.type === "tool.end");
+      const step = e.type === "tool.start" || e.type === "tool.end";
+      saver.save(step);
+      if (step) this.store.appendEvent(threadId, turnId, e.type, e);
     };
 
     // Earlier conversation this agent has not seen: asked once by the adapter, which knows whether
@@ -652,7 +654,7 @@ export class TurnRunner {
           scratchDir,
           requestApproval: (req) => this.requestApproval(threadId, req),
           signal: ctrl.signal,
-          emit: onEvent,
+          emit: (e) => attempt(threadId, () => onEvent(e)),
         }),
       )
       .then(
@@ -767,7 +769,7 @@ export class TurnRunner {
         scratchDir,
         requestApproval: async () => "deny",
         signal: ctrl.signal,
-        emit,
+        emit: (e) => attempt(threadId, () => emit(e)),
       });
       if (result?.status === "failed") throw new Error(`${adapter.descriptor.label} could not compact the context`);
       if (result?.status !== "done") return ctrl.signal.aborted ? "cancelled" : "nothing";
@@ -1105,6 +1107,15 @@ const allowKey = (threadId: string) => `approvals.allow.${threadId}`;
 function relativeTitle(title: string, cwd: string) {
   const root = cwd.replace(/[\\/]+$/, "");
   return root ? title.split(root + "/").join("").split(root + "\\").join("") : title;
+}
+
+/** Runs what an agent's output or a timer calls: an error there (full disk) would stop the daemon. The next save makes up for it. */
+function attempt(threadId: string, work: () => void) {
+  try {
+    work();
+  } catch (err) {
+    console.error(`[turns] ${threadId}`, err);
+  }
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {

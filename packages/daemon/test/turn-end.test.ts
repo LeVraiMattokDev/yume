@@ -47,6 +47,23 @@ describe("a turn that ends badly", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("goes on while the disk is full, and saves the whole reply once it has room", async () => {
+    run = (ctx) =>
+      new Promise((resolve) => {
+        // Like an agent, which reports from the handlers of its output.
+        setTimeout(() => {
+          full(true);
+          ctx.emit({ type: "tool.start", toolId: "t1", name: "Bash", title: "Run · ls" });
+          full(false);
+          ctx.emit({ type: "tool.end", toolId: "t1" });
+          resolve();
+        });
+      });
+    await say("go");
+    expect(reply()).toMatchObject({ state: "complete", parts: [{ kind: "tool", status: "done" }] });
+    expect(store.getThread(threadId)?.status).toBe("idle");
+  });
+
   it("frees the thread when its end cannot be saved, and Stop puts its status right", async () => {
     run = async (ctx) => {
       ctx.emit({ type: "session", sessionId: "s1" });
