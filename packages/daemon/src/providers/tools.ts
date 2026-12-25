@@ -124,6 +124,7 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
       return { title, category: "edit", diff: editDiff(file, before, after) };
     }
     case "bash":
+    case "powershell":
     case "shell":
     case "run_shell_command":
     case "run_command":
