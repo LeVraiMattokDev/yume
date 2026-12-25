@@ -494,6 +494,8 @@ export const en = {
       files: "Files",
       browser: "Browser",
       changes: "Changes",
+      nextChange: "Next change",
+      prevChange: "Previous change",
       artifacts: "Artifacts",
       terminal: "Terminal",
     },

@@ -22,6 +22,8 @@ export type ShortcutId =
   | "files"
   | "browser"
   | "changes"
+  | "nextChange"
+  | "prevChange"
   | "artifacts"
   | "terminal"
   | "find"
@@ -55,6 +57,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "files", group: "tools", keys: ["Mod+Shift+E"] },
   { id: "browser", group: "tools", keys: ["Mod+Shift+B"] },
   { id: "changes", group: "tools", keys: ["Mod+Shift+G"] },
+  { id: "nextChange", group: "tools", keys: ["F7"] },
+  { id: "prevChange", group: "tools", keys: ["Shift+F7"] },
   { id: "artifacts", group: "tools", keys: ["Mod+Shift+P"] },
   { id: "terminal", group: "tools", keys: ["Ctrl+`"] },
 ];

@@ -96,6 +96,17 @@ export function hunkRange(h: Hunk): [number, number] {
   return [start, start + Math.max(count, 1) - 1];
 }
 
+/**
+ * Where to scroll to reach the change after (or before) what is on screen, from the tops of the hunks.
+ * Null when the rest is in another file.
+ */
+export function stepHunk(tops: number[], { scrollTop, clientHeight, scrollHeight }: { scrollTop: number; clientHeight: number; scrollHeight: number }, way: 1 | -1): number | null {
+  if (way < 0) return scrollTop <= 0 ? null : (tops.findLast((top) => top < scrollTop - 1) ?? 0);
+  const atEnd = scrollTop + clientHeight >= scrollHeight - 1;
+  // The first one is on screen from the start, under the old name of a renamed file.
+  return atEnd ? null : (tops.slice(1).find((top) => top > scrollTop + 1) ?? null);
+}
+
 /* ------------------------------------------------------------------ */
 /* Word-level changes                                                  */
 /* ------------------------------------------------------------------ */

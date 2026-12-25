@@ -226,7 +226,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `pnpm check:ui` | Browser checks in four languages: the composer stays on one line, pickers work from the keyboard, the Usage screen and the sidebar hold in the smallest window (demo daemon and Vite running) |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
 
-Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `Ctrl+Shift+P` artifacts, `Ctrl+Shift+A` archive the thread, `Ctrl+Shift+D` the Bakus, `Ctrl+,` settings, `Esc` closes the open panel.
+Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `F7` and `Shift+F7` next and previous change, `Ctrl+Shift+P` artifacts, `Ctrl+Shift+A` archive the thread, `Ctrl+Shift+D` the Bakus, `Ctrl+,` settings, `Esc` closes the open panel.
 
 Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 

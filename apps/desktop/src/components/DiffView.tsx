@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type Ref } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { diffPath, escapeHtml, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
@@ -35,7 +35,7 @@ function renderLines(lines: DiffLine[], path: string | null, highlight?: (path: 
  * Readable diff on paper: additions on a sage wash, deletions on a vermilion wash, changed words
  * a shade deeper, syntax colors, quiet line numbers, hunk headers with the lines they cover.
  */
-export const DiffView = memo(function DiffView({ diff, path, truncated, className, maxHeight }: { diff: string; path?: string; truncated?: boolean; className?: string; maxHeight?: number }) {
+export const DiffView = memo(function DiffView({ diff, path, truncated, className, maxHeight, ref }: { diff: string; path?: string; truncated?: boolean; className?: string; maxHeight?: number; ref?: Ref<HTMLDivElement> }) {
   const t = useT();
   const [limit, setLimit] = useState(PAGE_LINES);
   const all = useMemo(() => parseUnifiedDiff(diff), [diff]);
@@ -47,7 +47,7 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
   const limited = truncated || diff.endsWith("\n... (diff truncated)");
   if (!lines.length && !limited) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
   return (
-    <div className={cx("yume-scroll yume-diff yume-code-paper overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
+    <div ref={ref} className={cx("yume-scroll yume-diff yume-code-paper overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
       {limited && <p role="status" className="border-b border-cloud-line px-3 py-1.5 font-sans text-xs text-ink-soft">{t.git.diffTruncated}</p>}
       <table className="w-full border-collapse">
         <tbody>
@@ -55,7 +55,7 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             if (l.kind === "hunk" && l.hunk) {
               const [from, to] = hunkRange(l.hunk);
               return (
-                <tr key={i}>
+                <tr key={i} data-kind="hunk">
                   {/* max-w-0: a long header is cut, it never widens the table (the code lines wrap). */}
                   <td colSpan={3} title={l.text || undefined} className="max-w-0 truncate bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
                     <span className="font-sans font-medium text-ink-soft">{from === to ? t.git.line(from) : t.git.lines(from, to)}</span>

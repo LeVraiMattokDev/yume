@@ -541,6 +541,8 @@ export const fr: Messages = {
       files: "Fichiers",
       browser: "Navigateur",
       changes: "Modifications",
+      nextChange: "Modification suivante",
+      prevChange: "Modification précédente",
       artifacts: "Artéfacts",
       terminal: "Terminal",
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffPath, diffStats, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitFiles, splitHighlightedLines, wordDiff } from "./diff.ts";
+import { diffPath, diffStats, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitFiles, splitHighlightedLines, stepHunk, wordDiff } from "./diff.ts";
 
 const DIFF = `diff --git a/src/app.ts b/src/app.ts
 index 1..2 100644
@@ -40,6 +40,24 @@ describe("parseUnifiedDiff", () => {
   it("tells once where a renamed file comes from", () => {
     const moved = "diff --git a/lib/a b.ts b/src/c.ts\nsimilarity index 100%\nrename from lib/a b.ts\nrename to src/c.ts\n";
     expect(parseUnifiedDiff(moved)).toEqual([{ kind: "meta", text: "", from: "lib/a b.ts" }]);
+  });
+});
+
+describe("stepHunk", () => {
+  const at = (scrollTop: number) => ({ scrollTop, clientHeight: 100, scrollHeight: 400 });
+
+  it("goes from one hunk to the next, then to another file", () => {
+    expect(stepHunk([0, 150, 380], at(0), 1)).toBe(150);
+    expect(stepHunk([0, 150, 380], at(150), 1)).toBe(380);
+    // The last hunk is too close to the end to reach the top.
+    expect(stepHunk([0, 150, 380], at(300), 1)).toBeNull();
+    expect(stepHunk([20], at(0), 1)).toBeNull();
+  });
+
+  it("goes back to the top of the hunk on screen first", () => {
+    expect(stepHunk([20, 150], at(200), -1)).toBe(150);
+    expect(stepHunk([20, 150], at(20), -1)).toBe(0);
+    expect(stepHunk([20, 150], at(0), -1)).toBeNull();
   });
 });
 
