@@ -435,12 +435,10 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
     if (client === next) onEvent(e);
   });
   // Added while the hello frame is handled: it runs right after, then on every reconnection.
-  let first = switching || state.boot !== "ready";
   next.onOpen(() => {
     if (client !== next) return;
-    // Lost on the way: the next connection loads again.
-    loadAll(first).catch(() => {});
-    first = false;
+    // Lost on the way: the app opens all the same, and the next connection loads again.
+    loadAll(state.boot !== "ready").catch(() => client === next && set({ boot: "ready" }));
   });
   const connection = next.status;
   set({
@@ -475,7 +473,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
         }
       : {}),
     target,
-    boot: "ready",
+    boot: switching || state.boot !== "ready" ? "resolving" : "ready",
     connectError: null,
     connectOpen: false,
     connection,
@@ -542,9 +540,9 @@ async function readApprovals(c: DaemonClient) {
 }
 
 /**
- * Reads everything on each connection. The first one opens the latest thread; the next ones leave
- * the view where it is. Each answer goes in as it comes: the threads do not wait for the agents to
- * be detected, and an event is never overwritten by an older list.
+ * Reads everything on each connection. The first one opens the app on the latest thread; the next
+ * ones leave the view where it is. Each answer goes in as it comes: the threads do not wait for the
+ * agents to be detected, and an event is never overwritten by an older list.
  */
 async function loadAll(first: boolean) {
   const c = rpc();
@@ -553,7 +551,10 @@ async function loadAll(first: boolean) {
   clearInterval(approvalsTimer);
   if (isOldDaemon(state)) approvalsTimer = setInterval(() => void readApprovals(c), APPROVALS_MS);
   subscribed.clear();
+  // An older daemon has no settings: the app still loads, with the default ones.
+  const settings = c.call("settings.get", {}).then((settings) => set({ settings }), () => {});
   const work = Promise.all([
+    settings,
     c.call("projects.list", {}).then((projects) => set({ projects })),
     c.call("threads.list", { includeArchived: true }).then((threads) => {
       markFinished(threads);
@@ -562,11 +563,7 @@ async function loadAll(first: boolean) {
     // An older daemon has no comparisons.
     c.call("compare.list", {}).then((comparisons) => set({ comparisons }), () => {}),
   ]).then(() => openAfterLoad(first));
-  const agents = Promise.all([
-    c.call("providers.list", {}).then((providers) => set({ providers })),
-    // An older daemon has no settings: the app still loads, with the default ones.
-    c.call("settings.get", {}).then((settings) => set({ settings }), () => {}),
-  ]).then(() => {
+  const agents = Promise.all([settings, c.call("providers.list", {}).then((providers) => set({ providers }))]).then(() => {
     picking = state.providers.some((p) => p.availability.state === "checking");
     set((s) => ({ draft: loadedDraft(s) }));
   });
@@ -582,7 +579,7 @@ function openAfterLoad(first: boolean): Promise<void> | undefined {
   const activeProjectId = state.activeProjectId && known(state.activeProjectId) ? state.activeProjectId : projects.find((p) => !p.scratch)?.id ?? NO_PROJECT;
   // The latest thread is one of several contenders: back to the comparison they belong to.
   const comparison = comparisons.find((c) => c.id === state.activeComparisonId || (!state.activeThreadId && open && c.threadIds.includes(open.id)));
-  set({ activeProjectId, activeThreadId: comparison ? null : (open?.id ?? null), activeComparisonId: comparison?.id ?? null });
+  set({ boot: "ready", activeProjectId, activeThreadId: comparison ? null : (open?.id ?? null), activeComparisonId: comparison?.id ?? null });
   return comparison ? selectComparison(comparison.id) : open && selectThread(open.id);
 }
 

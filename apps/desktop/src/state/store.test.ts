@@ -300,7 +300,7 @@ describe("A service that does not answer", () => {
     expect(store.getState().boot).toBe("no-daemon");
     daemon.open!();
     await again;
-    expect(store.getState()).toMatchObject({ boot: "ready", connectError: null });
+    await vi.waitFor(() => expect(store.getState()).toMatchObject({ boot: "ready", connectError: null }));
   });
 
   it("is started again by the desktop app, once, and not under an update", async () => {
@@ -434,6 +434,26 @@ describe("Loading", () => {
     const { store, connect } = await startFresh();
     await connect();
     await vi.waitFor(() => expect(store.getState().activeThreadId).toBe("thr_1"));
+  });
+
+  it("shows nothing of the app before it can open on that thread", async () => {
+    daemon.answers["threads.list"] = () => [thread];
+    let answer!: (settings: unknown) => void;
+    daemon.answers["settings.get"] = () => new Promise((r) => (answer = r));
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().threads).toHaveLength(1));
+    expect(store.getState()).toMatchObject({ boot: "resolving", activeThreadId: null });
+    answer({ bakus: true });
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    expect(store.getState()).toMatchObject({ activeThreadId: "thr_1", settings: { bakus: true } });
+  });
+
+  it("opens all the same when a list cannot be read", async () => {
+    daemon.answers["threads.list"] = () => Promise.reject(new Error("The database is locked"));
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
   });
 
   it("leaves the new thread screen alone on a reconnection", async () => {
