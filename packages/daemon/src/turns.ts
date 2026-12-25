@@ -446,6 +446,16 @@ export class TurnRunner {
     return this.store.getSetting<string[]>(allowKey(threadId)) ?? [];
   }
 
+  /** The same, as the cards named them: a verb stands for all its calls, an MCP tool keeps its whole name. */
+  allowedNames(threadId: string): string[] {
+    const tools = this.allowedTools(threadId);
+    if (!tools.length) return [];
+    const asked = this.store.listEventsOfType(threadId, "approval.requested").map(({ payload }) => payload as ApprovalRequest);
+    const titles = new Map(asked.map(({ toolName, title }) => [toolName, title]));
+    const names = tools.map((tool) => titles.get(tool) ?? tool);
+    return [...new Set(names.map((name) => (name.startsWith("MCP · ") ? name : name.split(" · ")[0]!)))];
+  }
+
   allowTool(threadId: string, toolName: string) {
     const tools = this.allowedTools(threadId);
     if (!tools.includes(toolName)) this.store.setSetting(allowKey(threadId), [...tools, toolName]);
@@ -454,6 +464,11 @@ export class TurnRunner {
   /** Asks again about this tool from now on. */
   disallowTool(threadId: string, toolName: string) {
     this.store.setSetting(allowKey(threadId), this.allowedTools(threadId).filter((name) => name !== toolName));
+  }
+
+  /** The same for every tool. */
+  askAgain(threadId: string) {
+    this.store.deleteSetting(allowKey(threadId));
   }
 
   /** Why the thread's last turn failed, null when it did not. */

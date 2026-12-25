@@ -418,6 +418,13 @@ describe("daemon WebSocket", () => {
 
     const usage = await c.call<{ turns: number; inputTokens: number; outputTokens: number; costUsd: number | null }>("threads.usage", { threadId: thread.id });
     expect(usage).toMatchObject({ turns: 2, inputTokens: 1624, outputTokens: 328 });
+
+    expect(await c.call("approvals.allowed", { threadId: thread.id })).toEqual(["Edit"]);
+    await c.call("approvals.askAgain", { threadId: thread.id });
+    expect(await c.call("approvals.allowed", { threadId: thread.id })).toEqual([]);
+    await c.call("threads.send", { threadId: thread.id, text: "Third change" });
+    await waitFor(() => pendingCards().length === 2, 5000);
+    await c.call("threads.interrupt", { threadId: thread.id });
     c.ws.close();
   }, 30_000);
 

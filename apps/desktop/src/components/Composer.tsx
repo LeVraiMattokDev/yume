@@ -814,6 +814,7 @@ export function Composer({
           />
           {!baku && (
             <ModeSelect
+              threadId={threadId}
               value={mode}
               onChange={(m) => {
                 attempt(setMode(m));

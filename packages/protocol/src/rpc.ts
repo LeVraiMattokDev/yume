@@ -186,6 +186,10 @@ export const rpcParamSchemas = {
   /** `remember` with "allow": later requests of the same tool on this thread are allowed without asking. */
   "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]), remember: z.boolean().optional() }),
   "approvals.list": z.object({ threadId: id.optional() }),
+  /** What `remember` lets through on this thread, as its cards named it: "Run", "MCP · notes · write". */
+  "approvals.allowed": z.object({ threadId: id }),
+  /** Asks again about all of it. */
+  "approvals.askAgain": z.object({ threadId: id }),
   "git.status": z.object({ threadId: id }),
   /**
    * `oldPath`: the name a renamed file had, to tell what changed in it. `committed` (worktree threads): what its
@@ -438,6 +442,8 @@ export interface RpcResults {
   "threads.failure": { error: string | null };
   "approvals.respond": { ok: boolean };
   "approvals.list": PendingApproval[];
+  "approvals.allowed": string[];
+  "approvals.askAgain": { ok: true };
   "git.status": GitStatus;
   "git.diff": GitDiff;
   "git.discard": { ok: true };

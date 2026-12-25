@@ -104,7 +104,7 @@ Other notes:
 
 ## Approvals
 
-Every request goes through `TurnRunner.requestApproval()`, which adds a card to the current message and waits for `approvals.respond` (UI) or `respond_approval` (MCP). Claude Code asks Yume's MCP server through the `approval_prompt` tool (the call carries the `x-yume-thread` header). Codex and ACP agents send their own JSON-RPC requests. If the turn is interrupted, pending requests are denied as expired.
+Every request goes through `TurnRunner.requestApproval()`, which adds a card to the current message and waits for `approvals.respond` (UI) or `respond_approval` (MCP). Claude Code asks Yume's MCP server through the `approval_prompt` tool (the call carries the `x-yume-thread` header). Codex and ACP agents send their own JSON-RPC requests. If the turn is interrupted, pending requests are denied as expired. "Allow for this thread" (`remember`) keeps the tool in the settings of the thread: its next requests go through without a card, until the permissions menu, which lists them (`approvals.allowed`), takes them back (`approvals.askAgain`).
 
 An agent that calls Yume's MCP server from a thread never gets more freedom than that thread has: it cannot start, change or write to a thread in a freer mode, and only answers the requests of its sub-threads. A client without a thread, the user's own assistant, has no such limit.
 
