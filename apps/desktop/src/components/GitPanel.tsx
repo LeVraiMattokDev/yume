@@ -8,7 +8,7 @@ import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
-import { call, refreshGit, showDiff, showFile, useApp } from "../state/store.ts";
+import { call, refreshGit, reopenThread, showDiff, showFile, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
 import { DiffView } from "./DiffView.tsx";
@@ -94,6 +94,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const show = (row: Row) => showDiff(thread.id, row.file.path, row.committed);
   /** Path of a file in the thread's folder and, for the one on screen, the line of the change in front. */
   const placeOf = (row: Row) => ({ path: row.file.path.slice(status?.prefix?.length ?? 0), line: row === current ? lineOnScreen(diff.current) : undefined });
+  const onDisk = (row: Row) => row.file.status !== "deleted" && !status?.missing;
   const showInFiles = (row: Row) => {
     const { path, line } = placeOf(row);
     showFile(thread.id, path, line);
@@ -201,7 +202,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const openMenu = (e: MouseEvent<HTMLElement>, row: Row) => {
     e.preventDefault();
     const entries: MenuEntry[] = [{ id: "copy", label: t.files.copyPath, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(placeOf(row).path) }];
-    if (row.file.status !== "deleted") {
+    if (onDisk(row)) {
       if (local) entries.unshift({ id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => openInEditor(row) });
       entries.unshift({ id: "files", label: t.git.showInFiles, icon: <IconFile width={16} height={16} />, onSelect: () => showInFiles(row) });
     }
@@ -244,6 +245,27 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <IconRefresh width={16} height={16} />
         </IconButton>
       </header>
+
+      {status?.missing && (
+        <div className="flex items-center justify-between gap-2 border-b border-cloud-line px-4 py-2 text-sm text-ink-soft">
+          {t.git.missing}
+          {/* Its branch is still there: it brings the files back. */}
+          {branch && !thread.archivedAt && (
+            <ActionButton
+              primary
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await reopenThread(thread.id);
+                  return null;
+                })
+              }
+            >
+              {t.git.restore}
+            </ActionButton>
+          )}
+        </div>
+      )}
 
       {status?.isRepo && (files.length > 0 || ahead > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-cloud-line px-3 py-2">
@@ -309,8 +331,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <p className="font-medium text-ink">{t.git.refused}</p>
           <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-ink-soft [overflow-wrap:anywhere]">{status.refusal}</pre>
         </div>
-      ) : !status.isRepo ? (
-        <p className="px-5 py-4 text-sm text-ink-mute">{t.git.notRepo}</p>
+      ) : !status.isRepo && !current ? (
+        !status.missing && <p className="px-5 py-4 text-sm text-ink-mute">{t.git.notRepo}</p>
       ) : !current ? (
         <p className="px-5 py-6 text-sm text-ink-mute">{worktree && branch === undefined ? t.common.loading : t.git.clean}</p>
       ) : (
@@ -347,12 +369,12 @@ export function GitPanel({ thread }: { thread: Thread }) {
               <IconButton label={t.shortcuts.items.nextChange} keys="F7" onClick={() => step(1)}>
                 <IconChevron width={15} height={15} />
               </IconButton>
-              {current.file.status !== "deleted" && (
+              {onDisk(current) && (
                 <IconButton label={t.git.showInFiles} onClick={() => showInFiles(current)}>
                   <IconFile width={15} height={15} />
                 </IconButton>
               )}
-              {local && current.file.status !== "deleted" && (
+              {local && onDisk(current) && (
                 <IconButton label={t.git.openInEditor} onClick={() => openInEditor(current)}>
                   <IconExternal width={15} height={15} />
                 </IconButton>

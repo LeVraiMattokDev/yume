@@ -470,6 +470,13 @@ describe("daemon WebSocket", () => {
     const reopened = await c.call<{ archivedAt: number | null; cwd: string }>("threads.update", { threadId: thread.id, archived: false });
     expect(reopened).toMatchObject({ archivedAt: null, cwd: thread.worktree.path });
     expect((await c.call<{ branch: string }>("git.status", { threadId: thread.id })).branch).toBe(thread.worktree.branch);
+
+    // Deleted by hand, it comes back for the next message.
+    rmSync(thread.worktree.path, { recursive: true });
+    expect(await c.call("git.status", { threadId: thread.id })).toMatchObject({ isRepo: false, missing: true });
+    await c.call("threads.send", { threadId: thread.id, text: "Go on" });
+    expect(existsSync(join(thread.worktree.path, "new.md"))).toBe(true);
+    await c.call("threads.interrupt", { threadId: thread.id });
     c.ws.close();
   });
 

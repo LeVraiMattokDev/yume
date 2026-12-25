@@ -520,6 +520,8 @@ export const en = {
   git: {
     detached: "detached HEAD",
     notRepo: "Not a git repo",
+    missing: "This folder is gone",
+    restore: "Restore",
     refused: "Git will not open this repo",
     clean: "Clean",
     changedFiles: "Changed files",

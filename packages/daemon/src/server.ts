@@ -209,7 +209,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": (p) => {
+    "threads.send": async (p) => {
+      await threads.bringBack(p.threadId);
       const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
       const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo });
       const { bakuId } = requireThread(p.threadId);

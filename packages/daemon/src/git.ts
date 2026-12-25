@@ -261,7 +261,7 @@ const STATUS_CODES: Record<string, GitFileStatus> = {
 /** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
   const prefix = await repoPrefix(cwd);
-  if (prefix === null) return { isRepo: false, refusal: await refusal(cwd), branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
+  if (prefix === null) return { isRepo: false, missing: !existsSync(cwd), refusal: await refusal(cwd), branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const [status, unstaged, staged] = await Promise.all([
     git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
     git(cwd, [...DIFF, "--numstat", "-z"], { allowFail: true }),

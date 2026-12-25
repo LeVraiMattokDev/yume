@@ -243,8 +243,15 @@ export class ThreadService {
         }));
       const updated = store.updateThread(threadId, { archivedAt: null, updatedAt: thread.updatedAt, worktree, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
       bus.publish({ type: "thread.updated", thread: updated });
+      if (worktree) bus.publish({ type: "git.changed", threadId });
       return updated;
     });
+  }
+
+  /** Before a message: a worktree deleted by hand comes back too, or the thread could not go on. */
+  async bringBack(threadId: string): Promise<void> {
+    const thread = this.deps.store.getThread(threadId);
+    if (thread?.worktree && !thread.archivedAt && !existsSync(thread.worktree.path)) await this.reopen(threadId);
   }
 
   /**

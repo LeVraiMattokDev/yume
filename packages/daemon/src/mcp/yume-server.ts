@@ -419,6 +419,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     async ({ threadId, text: message, attachments, delivery, wait, timeoutSeconds }) => {
       if (threadId === callerThreadId) throw new Error("A thread cannot send a message to itself.");
       checkMode(requireThread(threadId).mode);
+      await threads.bringBack(threadId);
       const sent = turns.submit(threadId, message, resolveAttachments(attachments), delivery);
       if (!wait) return text({ sent, ...threadState(threadId) });
       // A queued message is only handled after the current turn: wait until its own turn.

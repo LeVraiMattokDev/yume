@@ -567,6 +567,8 @@ export const fr: Messages = {
   git: {
     detached: "HEAD détachée",
     notRepo: "Pas un dépôt git",
+    missing: "Ce dossier n'existe plus",
+    restore: "Restaurer",
     refused: "Git refuse d'ouvrir ce dépôt",
     clean: "Propre",
     changedFiles: "Fichiers modifiés",

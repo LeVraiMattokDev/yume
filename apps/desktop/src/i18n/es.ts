@@ -568,6 +568,8 @@ export const es: Messages = {
   git: {
     detached: "HEAD separado",
     notRepo: "No es un repo git",
+    missing: "Esta carpeta ya no existe",
+    restore: "Restaurar",
     refused: "Git no quiere abrir este repo",
     clean: "Limpio",
     changedFiles: "Archivos modificados",

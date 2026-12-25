@@ -628,6 +628,8 @@ export interface GitFileChange {
 
 export interface GitStatus {
   isRepo: boolean;
+  /** The thread's folder is gone. */
+  missing?: boolean;
   /** Why git will not open the repository, when there is one (it belongs to another user, for instance). */
   refusal?: string | null;
   branch: string | null;
