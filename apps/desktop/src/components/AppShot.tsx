@@ -206,7 +206,10 @@ export function AppShotSetting() {
         {available !== false && (
           <button
             type="button"
-            onClick={() => setRecording((r) => !r)}
+            onClick={() => {
+              setInvalid(false);
+              setRecording((r) => !r);
+            }}
             className="h-7 rounded-chip px-2.5 text-xs font-medium text-ink-soft hover:bg-cloud-line hover:text-ink"
           >
             {recording ? t.common.cancel : t.appshot.change}
