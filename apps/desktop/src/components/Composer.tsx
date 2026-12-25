@@ -771,7 +771,7 @@ export function Composer({
           <IconPaperclip width={18} height={18} />
         </button>
         {designs && <DesignPicker value={design} onChange={setDesign} disabled={sending} prefer={prefer} openRequest={openDesign} field={ref} />}
-        <DictationButton onText={insertText} onError={setError} disabled={sending} />
+        <DictationButton onText={insertText} onError={setError} disabled={sending} prefer={prefer} />
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade group-data-[tight~=divider]/bar:hidden" />
         {recipient && (
           <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">
