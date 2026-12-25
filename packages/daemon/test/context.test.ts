@@ -198,6 +198,21 @@ describe("compaction", () => {
     await expect(turns.compact(threadId)).rejects.toThrow("cannot compact on request");
   });
 
+  it("frees the thread when the disk is full at its start or at its end", async () => {
+    await say("hello");
+    const full = (on: boolean) => db.sqlite.pragma(`query_only = ${on ? 1 : 0}`);
+    full(true);
+    await expect(turns.compact(threadId)).rejects.toThrow("readonly");
+    expect(turns.isRunning(threadId)).toBe(false);
+    full(false);
+    onCompact = async () => void full(true);
+    await expect(turns.compact(threadId)).rejects.toThrow("readonly");
+    full(false);
+    expect(thread().status).toBe("compacting");
+    turns.interrupt(threadId);
+    expect(thread().status).toBe("idle");
+  });
+
   it("queues a message sent meanwhile, and sends it right after", async () => {
     await say("hello");
     let release!: () => void;

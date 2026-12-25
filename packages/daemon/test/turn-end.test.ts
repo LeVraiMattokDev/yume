@@ -78,6 +78,17 @@ describe("a turn that ends badly", () => {
     expect(store.getThread(threadId)?.status).toBe("idle");
   });
 
+  it("stays free when a turn could not start", async () => {
+    run = async () => {};
+    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, join(dir, "gone"));
+    expect(() => turns.send(threadId, "one")).toThrow("ENOENT");
+    vi.unstubAllEnvs();
+    expect(turns.isRunning(threadId)).toBe(false);
+    expect(store.listMessages(threadId)).toEqual([]);
+    await say("two");
+    expect(reply().state).toBe("complete");
+  });
+
   it("does not take the end of the agent for the user's refusal", async () => {
     run = async (ctx) => {
       void ctx.requestApproval({ toolName: "Bash", title: "Run · ls", input: {} });

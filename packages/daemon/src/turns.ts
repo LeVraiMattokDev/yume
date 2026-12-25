@@ -186,7 +186,8 @@ export class TurnRunner {
     const turn = this.running.get(threadId);
     if (!turn) {
       // The end of its last turn could not be saved (full disk): the thread is still marked as running.
-      if (this.store.getThread(threadId)?.status === "running") this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
+      const status = this.store.getThread(threadId)?.status;
+      if (status === "running" || status === "compacting") this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
       return false;
     }
     turn.ctrl.abort();
@@ -499,6 +500,7 @@ export class TurnRunner {
     if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
     this.assertTakesTurns(thread);
 
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const stored = this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
       ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
@@ -536,9 +538,10 @@ export class TurnRunner {
     };
     let drainAfter = false;
     let completed = false;
+    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+    // What can fail was done before: without its agent, nothing would ever free the thread.
     this.running.set(threadId, turn);
     this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
-    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
 
     let usage: TurnUsage | undefined;
     /** Exact model the agent says it ran (the thread may hold an alias or nothing). */
@@ -621,7 +624,6 @@ export class TurnRunner {
       return wanted;
     };
 
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const confined = thread.bakuId !== null;
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     const hasTools = yumeMcp !== null && !confined && adapter.descriptor.capabilities.mcp;
@@ -739,8 +741,10 @@ export class TurnRunner {
       steered: false,
       done: new Promise((r) => (finishTurn = r)),
     };
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
+    const compacting = this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt });
     this.running.set(threadId, turn);
-    this.publishThread(this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt }));
+    this.publishThread(compacting);
 
     let result: CompactionEvent | undefined;
     let usage: TurnUsage | undefined;
@@ -750,7 +754,6 @@ export class TurnRunner {
       else if (e.type === "usage") usage = e.cumulative ? this.shareOf(thread, e.usage) : e.usage;
       else if (e.type === "quota") this.opts.learn?.quota(thread.providerId, e.quota);
     };
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     try {
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
       await adapter.runTurn({
