@@ -4,7 +4,7 @@ import type { PageProbe } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { displayUrl, isLoopback, normalizeUrl } from "../lib/browser-url.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { call, set, useApp } from "../state/store.ts";
+import { call, set, useApp, useHere } from "../state/store.ts";
 import { IconBack, IconExternal, IconForward, IconGlobe, IconRefresh, IconShield } from "./icons.tsx";
 
 /** After this long without a load event, the frame says why it may stay empty. */
@@ -36,8 +36,7 @@ function lastUrl(projectId: string): string | null {
  */
 export function BrowserTool({ projectId }: { projectId: string }) {
   const t = useT();
-  const daemonUrl = useApp((s) => s.target?.url);
-  const daemonMode = useApp((s) => s.daemon?.mode);
+  const here = useHere();
   const [history, setHistory] = useState<string[]>(() => {
     const url = lastUrl(projectId);
     return url ? [url] : [];
@@ -53,14 +52,12 @@ export function BrowserTool({ projectId }: { projectId: string }) {
   // Only the latest check may change the view (a slow answer for an older address is dropped).
   const checks = useRef(0);
 
-  // A page on this machine can only be checked by a daemon on this machine too.
-  const daemonHere = daemonMode === "local" && !!daemonUrl && isLoopback(daemonUrl);
-
   const check = useCallback(
     async (target: string) => {
       const mine = ++checks.current;
       setView({ kind: "checking" });
-      if (isLoopback(target) && !daemonHere) return setView({ kind: "frame" });
+      // A page on this machine can only be checked by a daemon on this machine too.
+      if (isLoopback(target) && !here) return setView({ kind: "frame" });
       let probe: PageProbe;
       try {
         probe = await call("browser.probe", { url: target }, 10_000);
@@ -74,7 +71,7 @@ export function BrowserTool({ projectId }: { projectId: string }) {
       else if (probe.status === "unreachable") setView({ kind: "unreachable", reason: probe.reason });
       else setView({ kind: "frame" });
     },
-    [daemonHere],
+    [here],
   );
 
   // Every navigation (typed, back, forward, reload) checks the page again.

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -454,6 +454,16 @@ describe("opening a file", () => {
     expect(opening("C:\\a b\\setup.exe", false, "win32")).toBe('explorer.exe /select,"C:\\a b\\setup.exe"');
     expect(opening("/a/run.command", true, "darwin")).toBe("open -t /a/run.command");
     expect(opening("/a/app", false, "darwin")).toBe("open -R /a/app");
+  });
+
+  it("shows a folder in the file manager of each system", () => {
+    const opening = (target: string, platform: NodeJS.Platform) => {
+      const { command, args } = folderOpeningOf(target, platform);
+      return [command, ...args].join(" ");
+    };
+    expect(opening("C:\\a b", "win32")).toBe('explorer.exe "C:\\a b"');
+    expect(opening("/a b", "darwin")).toBe("open /a b");
+    expect(opening("/a b", "linux")).toBe("xdg-open /a b");
   });
 });
 

@@ -8,7 +8,7 @@ import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
-import { askToSolve, call, isConflict, refreshGit, reopenThread, showDiff, showFile, useApp } from "../state/store.ts";
+import { askToSolve, call, isConflict, refreshGit, reopenThread, showDiff, showFile, useApp, useHere } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
 import { DiffView } from "./DiffView.tsx";
@@ -48,7 +48,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const status = useApp((s) => s.git[thread.id]);
   const statusError = useApp((s) => s.gitErrors[thread.id]);
   const shown = useApp((s) => s.diffFile[thread.id]);
-  const local = useApp((s) => s.daemon?.mode === "local");
+  const here = useHere();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -194,7 +194,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
     e.preventDefault();
     const entries: MenuEntry[] = [{ id: "copy", label: t.files.copyPath, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(placeOf(row).path) }];
     if (onDisk(row)) {
-      if (local) entries.unshift({ id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => openInEditor(row) });
+      if (here) entries.unshift({ id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => openInEditor(row) });
       entries.unshift({ id: "files", label: t.git.showInFiles, icon: <IconFile width={16} height={16} />, onSelect: () => showInFiles(row) });
     }
     if (!row.committed)
@@ -383,7 +383,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                   <IconFile width={15} height={15} />
                 </IconButton>
               )}
-              {local && onDisk(current) && (
+              {here && onDisk(current) && (
                 <IconButton label={t.git.openInEditor} onClick={() => openInEditor(current)}>
                   <IconExternal width={15} height={15} />
                 </IconButton>

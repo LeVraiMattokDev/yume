@@ -5,14 +5,13 @@ import { useLocale, useT, type Messages } from "../../i18n/index.ts";
 import { interval, moment, triggerText, weekdays } from "../../lib/baku.ts";
 import { normalizeUrl } from "../../lib/browser-url.ts";
 import { useDraft } from "../../lib/use-draft.ts";
-import { attempt, call, onDaemonEvent, useApp } from "../../state/store.ts";
+import { attempt, call, onDaemonEvent, useApp, useHere } from "../../state/store.ts";
 import { openMenuFrom } from "../ContextMenu.tsx";
 import { Field, FIELD } from "../Field.tsx";
 import { IconMore, IconPencil, IconPlay, IconPlus, IconTrash } from "../icons.tsx";
 import { Toggle } from "../Modal.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { Empty, FieldGroup, leaveField } from "./fields.tsx";
-import { useHere } from "./parts.tsx";
 
 /** What a Baku does on its own, and when. */
 export function Routines({ baku }: { baku: Baku }) {

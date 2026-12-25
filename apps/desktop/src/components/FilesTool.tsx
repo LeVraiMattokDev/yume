@@ -5,13 +5,14 @@ import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { changesIn, type Folder, flatten, inert, treeStep } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
+import { revealLabel } from "../lib/open-in.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { attempt, call, onDaemonEvent, openTool, set, showDiff, useApp } from "../state/store.ts";
+import { attempt, call, onDaemonEvent, openTool, set, showDiff, useApp, useHere } from "../state/store.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { FileStatus } from "./FileStatus.tsx";
-import { IconChevron, IconClose, IconCopy, IconDiff, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+import { IconChevron, IconClose, IconCopy, IconDiff, IconExplorer, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
 /**
@@ -24,7 +25,8 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
   const [selected, setSelected] = useState<Place | null>(null);
   const connected = useApp((s) => s.connection.state === "open");
-  const local = useApp((s) => s.daemon?.mode === "local");
+  const here = useHere();
+  const reveal = revealLabel(useApp((s) => s.daemon?.platform), t);
   const openRef = useRef(open);
   openRef.current = open;
   const column = useRef<HTMLDivElement>(null);
@@ -122,7 +124,7 @@ export function FilesTool({ thread }: { thread: Thread }) {
     const copy = { id: "copy", label: t.files.copyPath, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(path) };
     const edit = { id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => attempt(call("files.open", { threadId: thread.id, path })) };
     const change = { id: "change", label: t.files.showInChanges, icon: <IconDiff width={16} height={16} />, onSelect: () => showChange(path) };
-    openContextMenu(menuPoint(e), path, [...(changed.has(path) ? [change] : []), ...(local && kind === "file" ? [edit] : []), copy], e.currentTarget);
+    openContextMenu(menuPoint(e), path, [...(changed.has(path) ? [change] : []), ...(here && kind === "file" ? [edit] : []), copy], e.currentTarget);
   };
 
   return (
@@ -132,6 +134,17 @@ export function FilesTool({ thread }: { thread: Thread }) {
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-soft" title={thread.cwd}>
           {basename(thread.cwd)}
         </span>
+        {here && (
+          <button
+            type="button"
+            onClick={() => attempt(call("files.reveal", { threadId: thread.id }))}
+            className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+            aria-label={reveal}
+            title={reveal}
+          >
+            <IconExplorer width={16} height={16} />
+          </button>
+        )}
         <button
           type="button"
           onClick={reloadOpen}
@@ -286,7 +299,7 @@ function TreeRow({
 function Preview({ threadId, place, onShowChange, onClose }: { threadId: string; place: Place; onShowChange?: () => void; onClose: () => void }) {
   const t = useT();
   const { path, line } = place;
-  const local = useApp((s) => s.daemon?.mode === "local");
+  const here = useHere();
   const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
   const [version, setVersion] = useState(0);
 
@@ -328,7 +341,7 @@ function Preview({ threadId, place, onShowChange, onClose }: { threadId: string;
             <IconDiff width={15} height={15} />
           </button>
         )}
-        {local && (
+        {here && (
           <button
             type="button"
             onClick={() => attempt(call("files.open", { threadId, path, line }))}

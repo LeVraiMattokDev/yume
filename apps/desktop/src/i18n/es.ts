@@ -164,7 +164,7 @@ export const es: Messages = {
     nextMatch: "Resultado siguiente",
     copyMarkdown: "Copiar como Markdown",
     exportMarkdown: "Exportar como Markdown",
-    revealInExplorer: "Abrir en el Explorador de archivos",
+    reveal: { win32: "Abrir en el Explorador de archivos", darwin: "Abrir en el Finder", linux: "Abrir la carpeta" },
     openIn: (app: string) => `Abrir en ${app}`,
     latest: "Lo último",
     copyError: "Copiar error",

@@ -3,6 +3,7 @@ import { getT } from "../i18n/index.ts";
 import { PERIODS } from "../lib/usage.ts";
 import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
+import { isLoopback } from "../lib/browser-url.ts";
 import type { Contender } from "../lib/compare.ts";
 import { finishedSince, prunePins, toggleId } from "../lib/sidebar.ts";
 import { inBatches } from "../lib/batches.ts";
@@ -338,6 +339,10 @@ export function useApp<T>(selector: (s: AppState) => T): T {
 }
 
 export const getState = () => state;
+
+/** Whether Yume's service runs on this computer: only then can it open a window, a file or a folder the user sees. */
+export const isHere = (s: AppState) => s.daemon?.mode === "local" && isLoopback(s.target?.url ?? "");
+export const useHere = () => useApp(isHere);
 
 function rpc() {
   if (!client) throw new Error(getT().connection.notConnected);

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import type { EditorId, Message, Thread } from "@yume/protocol";
+import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { closestMatch, findRanges, NEAR_PX, stepMatch } from "../lib/find.ts";
@@ -10,26 +10,21 @@ import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
+import { EDITORS, revealLabel } from "../lib/open-in.ts";
 import { PiecesContext, usePieces, type Pieces } from "../lib/pieces.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { attempt, getState, reopenThread, resend, selectThread, useApp, call } from "../state/store.ts";
+import { attempt, call, getState, isHere, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import type { MenuEntry } from "./ContextMenu.tsx";
-import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive, IconCode } from "./icons.tsx";
+import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCode, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
 
 const EMPTY: Message[] = [];
-
-const EDITORS: Record<EditorId, { name: string; Icon: typeof IconCode }> = {
-  code: { name: "VS Code", Icon: IconCode },
-  cursor: { name: "Cursor", Icon: IconCode },
-  windsurf: { name: "Windsurf", Icon: IconCode },
-};
 
 const FIND_EVENT = "yume:find";
 /** Opens the find bar of the conversation on screen, or focuses it when it is already open. */
@@ -39,9 +34,8 @@ export const findInConversation = () => window.dispatchEvent(new CustomEvent(FIN
 export function conversationMenu(thread: Thread, agent: string, t: Messages): MenuEntry[] {
   const messages = getState().messages[thread.id] ?? EMPTY;
   const markdown = () => threadToMarkdown(thread.title, messages, agent, t);
-  const editorId = getState().daemon?.editor;
-  const editor = editorId ? EDITORS[editorId] : null
-  return [
+  const { platform, editor } = getState().daemon ?? {};
+  const entries: MenuEntry[] = [
     { id: "find", label: touchOnly() ? t.thread.find : `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
     { id: "sep-1", separator: true },
     {
@@ -58,28 +52,14 @@ export function conversationMenu(thread: Thread, agent: string, t: Messages): Me
       disabled: !messages.length,
       onSelect: () => download(exportFileName(thread.title), markdown(), "text/markdown"),
     },
-    ...(getState().daemon?.mode === "local"
-      ? [
-          { id: "sep-2", separator: true } as const,
-          {
-            id: "reveal-in-explorer",
-            label: t.thread.revealInExplorer,
-            icon: <IconExplorer width={16} height={16} />,
-            onSelect: () => attempt(call("files.reveal", { threadId: thread.id })),
-          },
-          ...(editor
-            ? [
-                {
-                  id: "open-in-editor",
-                  label: t.thread.openIn(editor.name),
-                  icon: <editor.Icon width={16} height={16} />,
-                  onSelect: () => attempt(call("files.openInEditor", { threadId: thread.id })),
-                },
-              ]
-            : []),
-        ]
-      : []),
   ];
+  if (!isHere(getState())) return entries;
+  entries.push(
+    { id: "sep-2", separator: true },
+    { id: "reveal", label: revealLabel(platform, t), icon: <IconExplorer width={16} height={16} />, onSelect: () => attempt(call("files.reveal", { threadId: thread.id })) },
+  );
+  if (editor) entries.push({ id: "editor", label: t.thread.openIn(EDITORS[editor]), icon: <IconCode width={16} height={16} />, onSelect: () => attempt(call("files.openInEditor", { threadId: thread.id })) });
+  return entries;
 }
 
 /** The messages of a thread and the composer under them. */

@@ -8,13 +8,13 @@ import { displayUrl } from "../../lib/browser-url.ts";
 import { hasMod, kbd } from "../../lib/kbd.ts";
 import { isTypingTarget } from "../../lib/shortcuts.ts";
 import { takeMouse, useBakus, useShot } from "../../state/bakus.ts";
-import { attempt, call, onDaemonEvent, respondApproval, useApp } from "../../state/store.ts";
+import { attempt, call, onDaemonEvent, respondApproval, useApp, useHere } from "../../state/store.ts";
 import { IconBack, IconClose, IconExternal, IconForward, IconHand, IconRefresh } from "../icons.tsx";
 import { Tooltip } from "../Tooltip.tsx";
 import { COATS } from "./BakuFace.tsx";
 import { BakuFigure } from "./BakuFigure.tsx";
 import { NoBrowser } from "./Den.tsx";
-import { DreamSky, useBakuNow, useHere } from "./parts.tsx";
+import { DreamSky, useBakuNow } from "./parts.tsx";
 
 /** Its browser, live, on the night of its dreams: the Baku looks over the window and says what it does. */
 export function Screen({ baku }: { baku: Baku }) {

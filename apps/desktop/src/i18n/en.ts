@@ -169,7 +169,7 @@ export const en = {
     nextMatch: "Next match",
     copyMarkdown: "Copy as Markdown",
     exportMarkdown: "Export as Markdown",
-    revealInExplorer: "Reveal in File Explorer",
+    reveal: { win32: "Reveal in File Explorer", darwin: "Reveal in Finder", linux: "Open folder" },
     openIn: (app: string) => `Open in ${app}`,
     latest: "Latest",
     copyError: "Copy error",

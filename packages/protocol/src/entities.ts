@@ -589,6 +589,7 @@ export interface McpToolInfo {
   inputSchema?: unknown;
 }
 
+/** Command of an editor that opens a folder. */
 export type EditorId = "code" | "cursor" | "windsurf";
 
 export interface DaemonInfo {
@@ -611,7 +612,7 @@ export interface DaemonInfo {
   frame?: boolean;
   /** Serves the app itself, for a phone to open and pair. */
   web?: boolean;
-
+  /** The first editor found on its computer. */
   editor?: EditorId | null;
   /** Pairs the mobile app, each phone with its own key. Absent on older daemons. */
   devices?: boolean;
@@ -679,5 +680,3 @@ export interface TerminalSession {
   /** Sizes the backlog was printed for, in order, each with its number of characters. Absent from an older daemon. */
   sizes?: { cols: number; rows: number; length: number }[];
 }
-
-
