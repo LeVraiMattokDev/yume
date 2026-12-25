@@ -50,6 +50,7 @@ import { EffortPicker } from "./EffortPicker.tsx";
 import { DesignPicker, DesignTag } from "./DesignPicker.tsx";
 import { DictationButton } from "./Dictation.tsx";
 import { IconClose, IconFile, IconFolder, IconPaperclip, IconQueue, IconSend, IconSteer, IconStop } from "./icons.tsx";
+import { ImageButton } from "./ImageView.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NoAgent, noAgentReady } from "./NoAgent.tsx";
@@ -676,7 +677,9 @@ export function Composer({
           {files.map((f, i) => (
             <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
               {f.previewUrl ? (
-                <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-icon object-cover" />
+                <ImageButton name={f.name} className="shrink-0 rounded-icon">
+                  <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 rounded-icon object-cover" />
+                </ImageButton>
               ) : (
                 <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
                   <IconFile width={16} height={16} />

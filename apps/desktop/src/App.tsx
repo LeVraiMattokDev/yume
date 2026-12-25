@@ -7,6 +7,7 @@ import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { ImageView } from "./components/ImageView.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
@@ -93,6 +94,7 @@ export function App() {
   const theme = useApp((s) => s.theme);
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
+  const image = useLingering(useApp((s) => s.image));
   const thread = threads.find((t) => t.id === activeThreadId);
   const comparison = useApp((s) => s.comparisons.find((c) => c.id === s.activeComparisonId));
   const den = useApp((s) => s.den);
@@ -283,6 +285,11 @@ export function App() {
       )}
       {connectOpen && bootState === "ready" && <ConnectDialog />}
       {shortcutsOpen && <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
+      {image.value && (
+        <PanelClosing.Provider value={image.closing}>
+          <ImageView {...image.value} />
+        </PanelClosing.Provider>
+      )}
       <ContextMenuHost />
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}

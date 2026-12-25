@@ -19,6 +19,7 @@ import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
 import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconBrush, IconCheck, IconChevron, IconClock, IconCompact, IconFile, IconHand, IconMessage, IconPencil, IconShield } from "./icons.tsx";
+import { ImageButton } from "./ImageView.tsx";
 import { Markdown, ReplyText } from "./Markdown.tsx";
 import { WhenNear } from "./WhenNear.tsx";
 import { Work, askedDetails, type Opened } from "./Work.tsx";
@@ -157,7 +158,9 @@ function SentAttachment({ threadId, file }: { threadId: string; file: Attachment
   if (src)
     return (
       <li className="max-w-full">
-        <img src={src} alt={file.name} title={label} className="block max-h-48 max-w-full rounded-control object-contain" />
+        <ImageButton name={file.name} title={label} className="max-w-full rounded-control">
+          <img src={src} alt="" className="block max-h-48 max-w-full rounded-control object-contain" />
+        </ImageButton>
       </li>
     );
   return (

@@ -176,8 +176,17 @@ export interface AppState {
   jump: MessageJump | null;
   /** Thread the user just wrote to, a new object each time: its conversation goes back to the bottom. */
   sentTo: { threadId: string } | null;
+  /** Image opened from its preview. */
+  image: ShownImage | null;
   /** The Bakus are on screen; one of them has the screen to itself when its thread is the active one. */
   den: boolean;
+}
+
+export interface ShownImage {
+  src: string;
+  name: string;
+  width: number;
+  height: number;
 }
 
 /** Threads that were archived together, and what was on screen if they were. */
@@ -250,6 +259,7 @@ const initial: AppState = {
   projectGit: {},
   jump: null,
   sentTo: null,
+  image: null,
   den: false,
 };
 
@@ -774,7 +784,7 @@ export async function selectThread(threadId: string) {
 
 /** Opens a thread in front of whatever covers it: the user comes from a notification. */
 export function showThread(threadId: string) {
-  set({ screen: null, settingsPane: null, mcpOpen: false });
+  set({ screen: null, settingsPane: null, mcpOpen: false, image: null });
   void selectThread(threadId);
 }
 
@@ -1090,6 +1100,8 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   clearDraft(key, draft);
 }
+
+export const showImage = (image: ShownImage | null) => set({ image });
 
 /** Whether a project's folder is a git repository, asked once per project (older daemons: unknown). */
 export async function checkProjectGit(projectId: string) {
