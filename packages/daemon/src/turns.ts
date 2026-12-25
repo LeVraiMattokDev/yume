@@ -16,6 +16,7 @@ import type {
   PendingApproval,
   ProviderQuota,
   QueuedMessage,
+  ReturnedFile,
   SendDelivery,
   SendResult,
   Thread,
@@ -328,6 +329,12 @@ export class TurnRunner {
 
   queue(threadId: string): QueuedMessage[] {
     return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, ...m }) => m);
+  }
+
+  /** The files of a message that waits, as they were sent. */
+  queuedFiles(threadId: string, queueId: string): ReturnedFile[] {
+    const entry = this.queues.get(threadId)?.find((m) => m.id === queueId);
+    return entry?.inputs.map((file, i) => ({ ...file, size: entry.attachments[i]!.size })) ?? [];
   }
 
   dequeue(threadId: string, queueId: string): boolean {

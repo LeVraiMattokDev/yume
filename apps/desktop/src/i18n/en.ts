@@ -672,6 +672,7 @@ export const en = {
     attachmentsOnly: "(attachments)",
     sendNow: "Send now",
     sendNowTitle: "Stop the reply and send this now",
+    edit: (text: string) => `Edit "${text}"`,
     remove: (text: string) => `Remove "${text}" from queue`,
   },
   themes: {

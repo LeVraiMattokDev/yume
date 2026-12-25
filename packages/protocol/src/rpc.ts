@@ -179,7 +179,8 @@ export const rpcParamSchemas = {
     delivery: sendDelivery.optional(),
   }),
   "threads.queue": z.object({ threadId: id }),
-  "threads.dequeue": z.object({ threadId: id, queueId: id }),
+  /** `files`: gives those of the message back, to write it again. */
+  "threads.dequeue": z.object({ threadId: id, queueId: id, files: z.boolean().optional() }),
   "threads.promote": z.object({ threadId: id, queueId: id }),
   "threads.interrupt": z.object({ threadId: id }),
   /** Has the agent summarize its session to free its context window; answers once it is done. */
@@ -369,6 +370,9 @@ export interface BakuList {
   browser: string | null;
 }
 
+/** A file sent with a message that goes back to the composer. */
+export type ReturnedFile = z.infer<typeof attachmentInput> & { size: number };
+
 /** Result of a send: turn started right away, or message queued. */
 export type SendResult =
   | { status: "started"; turnId: string; messageId: string }
@@ -404,13 +408,13 @@ export interface RpcResults {
   "threads.messages": Message[];
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */
-  "threads.rewind": { text: string; design?: DesignKind; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
+  "threads.rewind": { text: string; design?: DesignKind; attachments?: ReturnedFile[]; restored: boolean };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
   "threads.send": SendResult;
   "threads.queue": QueuedMessage[];
-  "threads.dequeue": { ok: boolean };
+  "threads.dequeue": { ok: boolean; attachments?: ReturnedFile[] };
   "threads.promote": { ok: boolean };
   "threads.interrupt": { ok: boolean };
   "threads.compact": { outcome: CompactOutcome };

@@ -983,6 +983,22 @@ describe("a failed turn", () => {
     c.ws.close();
   }, 20_000);
 
+  it("gives a queued message back with its files, once", async () => {
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Second thoughts", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
+    await c.call("threads.send", { threadId: thread.id, text: "First" });
+    const file = { name: "plan.txt", mime: "text/plain", dataBase64: "UGxhbg==" };
+    const { queueId } = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Follow it", delivery: "queue", attachments: [file] });
+    const back = () => c.call("threads.dequeue", { threadId: thread.id, queueId, files: true });
+    expect(await back()).toMatchObject({ ok: true, attachments: [file] });
+    expect(await back()).toEqual({ ok: false, attachments: [] });
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    c.ws.close();
+  });
+
   it("keeps a queued message that cannot go out, and starts the turn it announced", async () => {
     const c = connect();
     await c.ready;

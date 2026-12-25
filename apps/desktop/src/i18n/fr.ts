@@ -717,6 +717,7 @@ export const fr: Messages = {
     attachmentsOnly: "(pièces jointes)",
     sendNow: "Envoyer maintenant",
     sendNowTitle: "Arrêter la réponse et envoyer maintenant",
+    edit: (text) => `Modifier «\u00a0${text}\u00a0»`,
     remove: (text) => `Retirer «\u00a0${text}\u00a0» de la file`,
   },
   themes: {

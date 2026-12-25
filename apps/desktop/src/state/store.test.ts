@@ -732,6 +732,22 @@ describe("Drafts", () => {
   });
 });
 
+describe("A queued message taken back", () => {
+  it("goes before what is typed, with its files, unless it just went out", async () => {
+    const image = { name: "a.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
+    daemon.answers["threads.dequeue"] = () => ({ ok: true, attachments: [image] });
+    const { store, connect } = await startFresh();
+    await connect();
+    const queued = { id: "que_1", threadId: "thr_1", turnId: "turn_2", text: "Then the tests", attachments: [], createdAt: 0 };
+    store.setComposerDraft("thr_1", { text: "And the docs" });
+    await store.editQueued("thr_1", queued);
+    expect(store.getState().drafts.thr_1).toMatchObject({ text: "Then the tests\n\nAnd the docs", files: [{ ...image, previewUrl: "data:image/png;base64,QQ==" }] });
+    daemon.answers["threads.dequeue"] = () => ({ ok: false, attachments: [] });
+    await store.editQueued("thr_2", queued);
+    expect(store.getState().drafts.thr_2).toBeUndefined();
+  });
+});
+
 describe("A message sent from a thread", () => {
   it("brings its conversation back to the bottom, unless it waits its turn", async () => {
     daemon.answers["threads.send"] = () => ({ status: "queued" });

@@ -718,6 +718,7 @@ export const de: Messages = {
     attachmentsOnly: "(Anhänge)",
     sendNow: "Jetzt senden",
     sendNowTitle: "Antwort stoppen und jetzt senden",
+    edit: (text) => `„${text}“ bearbeiten`,
     remove: (text) => `„${text}“ aus der Warteschlange entfernen`,
   },
   themes: {

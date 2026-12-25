@@ -28,6 +28,7 @@ import {
   type ProviderInfo,
   type ProviderUsage,
   type QueuedMessage,
+  type ReturnedFile,
   type RpcMethod,
   type RpcParams,
   type RpcResult,
@@ -1027,6 +1028,10 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   saveDrafts();
 }
 
+/** Files that come back from the daemon, ready to be sent again. */
+const outgoing = (files: ReturnedFile[] = []): OutgoingAttachment[] =>
+  files.map((f) => ({ ...f, previewUrl: f.mime.startsWith("image/") ? `data:${f.mime};base64,${f.dataBase64}` : undefined }));
+
 /** Puts a message back in a draft, before what was written there meanwhile. */
 export function returnToDraft(key: string, { text, files, design }: ComposerDraft) {
   const draft = state.drafts[key];
@@ -1101,6 +1106,12 @@ export async function removeQueued(threadId: string, queueId: string) {
   await rpc().call("threads.dequeue", { threadId, queueId });
 }
 
+/** Takes a queued message back to the composer, unless it just went out. */
+export async function editQueued(threadId: string, { id, text, design }: QueuedMessage) {
+  const { ok, attachments } = await rpc().call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
+  if (ok) returnToDraft(threadId, { text, files: outgoing(attachments), design });
+}
+
 /** Sends a queued message right away (the running turn is steered). */
 export async function sendQueuedNow(threadId: string, queueId: string) {
   await rpc().call("threads.promote", { threadId, queueId });
@@ -1143,8 +1154,7 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
   const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
   set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
-  const files = (result.attachments ?? []).map((a) => ({ ...a, previewUrl: a.mime.startsWith("image/") ? `data:${a.mime};base64,${a.dataBase64}` : undefined }));
-  returnToDraft(threadId, { text: result.text, files, design: result.design });
+  returnToDraft(threadId, { text: result.text, files: outgoing(result.attachments), design: result.design });
   return result;
 }
 

@@ -219,7 +219,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return sent;
     },
     "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
-    "threads.dequeue": (p) => ({ ok: turns.dequeue(p.threadId, p.queueId) }),
+    "threads.dequeue": (p) => {
+      const attachments = p.files ? turns.queuedFiles(p.threadId, p.queueId) : undefined;
+      return { ok: turns.dequeue(p.threadId, p.queueId), attachments };
+    },
     "threads.promote": (p) => ({ ok: turns.promote(p.threadId, p.queueId) }),
     "approvals.list": (p) => turns.listApprovals(p.threadId),
     "threads.interrupt": (p) => ({ ok: turns.interrupt(p.threadId) }),

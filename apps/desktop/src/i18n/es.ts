@@ -718,6 +718,7 @@ export const es: Messages = {
     attachmentsOnly: "(adjuntos)",
     sendNow: "Enviar ahora",
     sendNowTitle: "Detener la respuesta y enviar ahora",
+    edit: (text) => `Editar «${text}»`,
     remove: (text) => `Quitar «${text}» de la cola`,
   },
   themes: {
