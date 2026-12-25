@@ -14,6 +14,7 @@ import { CompareRow } from "./CompareRow.tsx";
 import { DaemonStatus } from "./DaemonStatus.tsx";
 import { IconGauge, IconPin, IconPlug, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
 import { Moon } from "./Moon.tsx";
+import { MoonPhaseButton } from "./MoonPhase.tsx";
 import { RowList } from "./RowList.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
 import { Tooltip } from "./Tooltip.tsx";
@@ -161,6 +162,7 @@ export function Sidebar() {
       <footer className="flex items-center gap-2 px-3 pt-2 pb-3">
         <DaemonStatus />
         <div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
+          <MoonPhaseButton />
           <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
             <IconGauge width={18} height={18} />
           </FooterButton>

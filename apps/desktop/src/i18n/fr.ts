@@ -81,6 +81,22 @@ export const fr: Messages = {
     needsApproval: "Accord requis",
     unread: "Nouvelle réponse",
   },
+  moon: {
+    label: "Lune",
+    stats: (lit: string, day: string) => `${lit} éclairée, jour ${day}`,
+    week: "La Lune des sept prochains jours",
+    upcoming: "Prochaines phases",
+    phases: {
+      new: "Nouvelle lune",
+      waxingCrescent: "Premier croissant",
+      firstQuarter: "Premier quartier",
+      waxingGibbous: "Lune gibbeuse croissante",
+      full: "Pleine lune",
+      waningGibbous: "Lune gibbeuse décroissante",
+      lastQuarter: "Dernier quartier",
+      waningCrescent: "Dernier croissant",
+    },
+  },
   archive: {
     title: "Archivés",
     undo: "Annuler",

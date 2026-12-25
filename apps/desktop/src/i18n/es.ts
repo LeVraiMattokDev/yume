@@ -81,6 +81,22 @@ export const es: Messages = {
     needsApproval: "Requiere aprobación",
     unread: "Respuesta nueva",
   },
+  moon: {
+    label: "Luna",
+    stats: (lit: string, day: string) => `${lit} iluminada, día ${day}`,
+    week: "La Luna de los próximos siete días",
+    upcoming: "Próximas fases",
+    phases: {
+      new: "Luna nueva",
+      waxingCrescent: "Creciente",
+      firstQuarter: "Cuarto creciente",
+      waxingGibbous: "Gibosa creciente",
+      full: "Luna llena",
+      waningGibbous: "Gibosa menguante",
+      lastQuarter: "Cuarto menguante",
+      waningCrescent: "Menguante",
+    },
+  },
   archive: {
     title: "Archivados",
     undo: "Deshacer",

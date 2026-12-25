@@ -81,6 +81,22 @@ export const de: Messages = {
     needsApproval: "Freigabe nötig",
     unread: "Neue Antwort",
   },
+  moon: {
+    label: "Mond",
+    stats: (lit: string, day: string) => `${lit} beleuchtet, Tag ${day}`,
+    week: "Der Mond in den nächsten sieben Tagen",
+    upcoming: "Nächste Phasen",
+    phases: {
+      new: "Neumond",
+      waxingCrescent: "Zunehmende Sichel",
+      firstQuarter: "Erstes Viertel",
+      waxingGibbous: "Zunehmender Dreiviertelmond",
+      full: "Vollmond",
+      waningGibbous: "Abnehmender Dreiviertelmond",
+      lastQuarter: "Letztes Viertel",
+      waningCrescent: "Abnehmende Sichel",
+    },
+  },
   archive: {
     title: "Archiviert",
     undo: "Rückgängig",
