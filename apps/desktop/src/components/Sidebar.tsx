@@ -110,7 +110,7 @@ export function Sidebar() {
         >
           <IconPlus className="text-sky-ink" />
           {t.sidebar.newThread}
-          <kbd className="ml-auto font-sans text-2xs font-normal text-ink-mute phone:hidden">{kbd("Mod+N")}</kbd>
+          <kbd className="ml-auto font-sans text-2xs font-normal text-ink-mute pointer-coarse:hidden">{kbd("Mod+N")}</kbd>
         </button>
         <button
           type="button"
@@ -120,7 +120,7 @@ export function Sidebar() {
         >
           <IconSearch width={16} height={16} className="shrink-0" />
           <span className="flex-1 text-left">{t.sidebar.search}</span>
-          <kbd className="font-sans text-2xs text-white/70 phone:hidden">{kbd("Mod+K")}</kbd>
+          <kbd className="font-sans text-2xs text-white/70 pointer-coarse:hidden">{kbd("Mod+K")}</kbd>
         </button>
       </div>
 
