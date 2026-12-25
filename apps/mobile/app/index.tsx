@@ -1,0 +1,260 @@
+import { useEffect, useMemo, useState } from "react";
+import { Alert, Pressable, SectionList, TextInput, View } from "react-native";
+import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import { useIsFocused, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { Thread } from "@yume/protocol";
+import { t } from "../src/i18n/index.ts";
+import { ageOf, sectionsOf, type ThreadLine } from "../src/lib/format.ts";
+import { archiveThread, errorText, useApp } from "../src/state/store.ts";
+import { ConnectionBar } from "../src/ui/Connection.tsx";
+import { Icon } from "../src/ui/Icon.tsx";
+import { Button, Empty, FONT, IconButton, tap, Text } from "../src/ui/kit.tsx";
+import { LightBar } from "../src/ui/LightBar.tsx";
+import { alpha, RADIUS } from "../src/ui/palette.ts";
+import { Moon, SkyBackground } from "../src/ui/Sky.tsx";
+import { useColors } from "../src/ui/theme.tsx";
+
+export default function Home() {
+  const paired = useApp((s) => s.computers.length > 0);
+  return paired ? <Threads /> : <Welcome />;
+}
+
+function Welcome() {
+  const router = useRouter();
+  const { top, bottom } = useSafeAreaInsets();
+  return (
+    <View style={{ flex: 1, paddingTop: top + 24, paddingBottom: bottom + 24, paddingHorizontal: 28 }}>
+      <LightBar />
+      <SkyBackground />
+      <View style={{ flex: 1, justifyContent: "center", gap: 14 }}>
+        <Moon size={72} />
+        <Text size="2xl" font="display" color="#ffffff" accessibilityRole="header">
+          {t.mobile.welcome}
+        </Text>
+        <Text color="rgba(255, 255, 255, 0.92)">{t.mobile.welcomeHint}</Text>
+      </View>
+      <View style={{ gap: 14 }}>
+        <Button label={t.mobile.pair} icon="screen" onPress={() => router.push("/pair")} style={{ minHeight: 52 }} />
+        <Text size="xs" color="rgba(255, 255, 255, 0.88)" style={{ textAlign: "center" }}>
+          {t.mobile.pairWhere}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** The minutes go by while the list is on screen. */
+function useNow(everyMs = 30_000) {
+  const [now, setNow] = useState(Date.now);
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
+  }, [focused, everyMs]);
+  return now;
+}
+
+function Threads() {
+  const c = useColors();
+  const router = useRouter();
+  const { top, bottom } = useSafeAreaInsets();
+  const threads = useApp((s) => s.threads);
+  const projects = useApp((s) => s.projects);
+  const approvals = useApp((s) => s.approvals);
+  const loaded = useApp((s) => s.loaded);
+  const computer = useApp((s) => s.computers.find((x) => x.id === s.computerId));
+  const [query, setQuery] = useState("");
+  const [archive, setArchive] = useState(false);
+  const now = useNow();
+
+  const sections = useMemo(() => {
+    const found = sectionsOf(threads, query, now);
+    return found.map((s) => ({ ...s, count: s.lines.length, data: s.key === "archive" && !archive && !query.trim() ? [] : s.lines }));
+  }, [threads, query, now, archive]);
+  const names = useMemo(() => new Map(projects.map((p) => [p.id, p.scratch ? null : p.name])), [projects]);
+  const asking = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: c.skyZenith }}>
+      <LightBar />
+      <SkyBackground />
+      <View style={{ paddingTop: top + 6, paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <Pressable accessibilityRole="button" accessibilityHint={t.sidebar.switchDaemon} onPress={() => router.push("/settings")} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingLeft: 4 }}>
+            <Moon size={34} />
+            <View style={{ flex: 1 }}>
+              <Text size="lg" font="display" color="#ffffff" accessibilityRole="header">
+                Yume
+              </Text>
+              <Text size="2xs" color="rgba(255, 255, 255, 0.9)" numberOfLines={1}>
+                {computer?.name ?? ""}
+              </Text>
+            </View>
+          </Pressable>
+          <IconButton icon="settings" label={t.settings.title} color="#ffffff" onPress={() => router.push("/settings")} />
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, backgroundColor: "rgba(255, 255, 255, 0.18)", paddingLeft: 12 }}>
+          <Icon name="search" color="#ffffff" />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t.sidebar.search}
+            placeholderTextColor="rgba(255, 255, 255, 0.85)"
+            selectionColor="#ffffff"
+            returnKeyType="search"
+            autoCorrect={false}
+            maxFontSizeMultiplier={1.4}
+            accessibilityLabel={t.sidebar.search}
+            style={{ flex: 1, height: 44, paddingVertical: 0, color: "#ffffff", fontFamily: FONT.regular, fontSize: 16 }}
+          />
+          {query !== "" && <IconButton icon="close" label={t.common.close} color="#ffffff" onPress={() => setQuery("")} />}
+        </View>
+      </View>
+
+      <View style={{ flex: 1, borderTopLeftRadius: RADIUS.panel, borderTopRightRadius: RADIUS.panel, backgroundColor: c.cloud, overflow: "hidden" }}>
+        <ConnectionBar />
+        <SectionList
+          sections={sections}
+          keyExtractor={(line: ThreadLine) => line.thread.id}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          stickySectionHeadersEnabled={false}
+          contentContainerStyle={{ paddingTop: 8, paddingBottom: bottom + 96, flexGrow: 1 }}
+          ListHeaderComponent={approvals.length > 0 && !query ? <Asking /> : undefined}
+          ListEmptyComponent={
+            loaded ? (
+              query ? (
+                <Empty icon="search" title={t.mobile.noResult} />
+              ) : (
+                <Empty icon="sparkle" title={t.mobile.noThreads} hint={t.mobile.noThreadsHint} />
+              )
+            ) : undefined
+          }
+          renderSectionHeader={({ section }) =>
+            section.key === "archive" ? (
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: archive }} onPress={() => setArchive(!archive)} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 }}>
+                <Text size="xs" font="medium" tone="inkMute">
+                  {`${t.mobile.archive} (${section.count})`}
+                </Text>
+                {!query && <Icon name={archive ? "down" : "right"} size={14} color={c.inkMute} />}
+              </Pressable>
+            ) : query ? null : (
+              <Text size="xs" font="medium" tone="inkMute" accessibilityRole="header" style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 }}>
+                {t.mobile[section.key]}
+              </Text>
+            )
+          }
+          renderItem={({ item }) => <ThreadRow line={item} project={names.get(item.thread.projectId) ?? null} asking={asking.has(item.thread.id)} now={now} />}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.sidebar.newThread}
+          onPress={() => router.push("/new")}
+          style={({ pressed }) => ({ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.sky, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}`, transform: [{ scale: pressed ? 0.97 : 1 }] })}
+        >
+          <Icon name="plus" size={22} color="#ffffff" />
+          <Text size="sm" font="medium" color="#ffffff">
+            {t.sidebar.newThread}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** Agents that wait for an answer: the one that waits the longest is a tap away. */
+function Asking() {
+  const c = useColors();
+  const router = useRouter();
+  const approvals = useApp((s) => s.approvals);
+  const first = approvals[0]!;
+  const title = useApp((s) => s.threads.find((x) => x.id === first.threadId)?.title);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push({ pathname: "/thread/[id]", params: { id: first.threadId } })}
+      style={({ pressed }) => ({ marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: alpha(c.glow, pressed ? 0.32 : 0.22) })}
+    >
+      <Icon name="shield" size={22} color={c.ink} />
+      <View style={{ flex: 1 }}>
+        <Text size="sm" font="medium">
+          {t.approvals.waiting(approvals.length)}
+        </Text>
+        {title && (
+          <Text size="xs" tone="inkSoft" numberOfLines={1}>
+            {title}
+          </Text>
+        )}
+      </View>
+      <Icon name="right" color={c.inkSoft} />
+    </Pressable>
+  );
+}
+
+/** What the thread is up to, in one dot. */
+function StateDot({ thread, asking }: { thread: Thread; asking: boolean }) {
+  const c = useColors();
+  const busy = thread.status === "running" || thread.status === "compacting";
+  const [color, label] = asking ? [c.glow, t.sidebar.needsApproval] : busy ? [c.sky, t.common.running] : thread.status === "error" ? [c.ember, t.common.error] : [null, undefined];
+  // A new view for each color: Android forgets the rounded corners of one that was transparent.
+  return <View key={color} accessible={Boolean(label)} accessibilityLabel={label} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color ?? "transparent" }} />;
+}
+
+function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: ThreadLine; project: string | null; asking: boolean; now: number }) {
+  const c = useColors();
+  const router = useRouter();
+  const archived = thread.archivedAt !== null;
+  const toggle = () => {
+    tap();
+    archiveThread(thread.id, !archived).catch((e: unknown) => Alert.alert(t.common.error, errorText(e)));
+  };
+  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
+  return (
+    <Swipeable
+      friction={2}
+      rightThreshold={48}
+      overshootRight={false}
+      renderRightActions={(_progress, _drag, row) => (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            row.close();
+            toggle();
+          }}
+          style={{ width: 96, alignItems: "center", justifyContent: "center", gap: 2, backgroundColor: c.cloudLine }}
+        >
+          <Icon name="archive" color={c.inkSoft} />
+          <Text size="2xs" tone="inkSoft">
+            {archived ? t.sidebar.reopen : t.sidebar.archive}
+          </Text>
+        </Pressable>
+      )}
+    >
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push({ pathname: "/thread/[id]", params: { id: thread.id } })}
+        onLongPress={() => {
+          tap();
+          router.push({ pathname: "/thread/[id]/menu", params: { id: thread.id } });
+        }}
+        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 60, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 9, backgroundColor: pressed ? c.cloudLine : c.cloud })}
+      >
+        <StateDot thread={thread} asking={asking} />
+        <View style={{ flex: 1 }}>
+          <Text size={nested ? "sm" : "base"} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
+            {thread.title}
+          </Text>
+          <Text size="xs" tone={thread.status === "error" && !asking ? "emberInk" : "inkMute"} numberOfLines={1}>
+            {what}
+          </Text>
+        </View>
+        <Text size="xs" tone="inkMute">
+          {ageOf(thread.updatedAt, now, t)}
+        </Text>
+      </Pressable>
+    </Swipeable>
+  );
+}

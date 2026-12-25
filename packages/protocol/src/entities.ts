@@ -611,6 +611,8 @@ export interface DaemonInfo {
   web?: boolean;
 
   editor?: EditorId | null;
+  /** Pairs the mobile app, each phone with its own key. Absent on older daemons. */
+  devices?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

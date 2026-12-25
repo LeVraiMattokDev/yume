@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, ExecutionMode, McpTransportConfig, MessagePart, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
+import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, DevicePlatform, ExecutionMode, McpTransportConfig, MessagePart, PushLocale, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
@@ -81,6 +81,21 @@ export const mcpServers = sqliteTable("mcp_servers", {
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value", { mode: "json" }).notNull(),
+});
+
+/** Paired phones. */
+export const devices = sqliteTable("devices", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  platform: text("platform").$type<DevicePlatform>().notNull(),
+  /** Its own key: the daemon signs with it, so it is kept as is, like the token file. */
+  key: text("key").notNull(),
+  pushToken: text("push_token"),
+  pushLocale: text("push_locale").$type<PushLocale>().notNull().default("en"),
+  pushApprovals: integer("push_approvals", { mode: "boolean" }).notNull().default(true),
+  pushFinished: integer("push_finished", { mode: "boolean" }).notNull().default(true),
+  createdAt: integer("created_at").notNull(),
+  seenAt: integer("seen_at").notNull(),
 });
 
 export const bakus = sqliteTable("bakus", {

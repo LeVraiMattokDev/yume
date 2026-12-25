@@ -2,6 +2,9 @@ import type { Baku, BakuLook, BakuState, RoutineTrigger, Thread } from "@yume/pr
 import type { Messages } from "../i18n/index.ts";
 import { normalizeUrl } from "./browser-url.ts";
 import { withoutUi } from "./chat-ui.ts";
+import type { BakuAsk } from "./requests.ts";
+
+export { askOf, toolTitle, type AskKind, type BakuAsk } from "./requests.ts";
 
 /**
  * - awake: nothing to do;
@@ -82,25 +85,6 @@ export function hostOf(url: string | undefined): string {
 /** What the address bar of a Baku opens: an address, else a search. */
 export const addressOrSearch = (typed: string) => normalizeUrl(typed) ?? `https://duckduckgo.com/?q=${encodeURIComponent(typed.trim())}`;
 
-export type AskKind = keyof Pick<Messages["baku"]["ask"], "buy" | "send" | "publish" | "delete" | "sign" | "upload" | "hand_over" | "routine">;
-const ASK_KINDS: readonly string[] = ["buy", "send", "publish", "delete", "sign", "upload", "hand_over", "routine"] satisfies AskKind[];
-
-/** A question of a Baku, read from its approval request. */
-export interface BakuAsk {
-  kind: AskKind;
-  /** The button, the files, the title of the routine, what the user has to do. */
-  about: string;
-  site: string;
-  trigger?: RoutineTrigger;
-  prompt?: string;
-}
-
-export function askOf({ toolName, title, input }: { toolName: string; title: string; input?: unknown }): BakuAsk | null {
-  const { kind, site, trigger, prompt } = (input ?? {}) as Partial<BakuAsk>;
-  if (!toolName.startsWith("baku:") || !kind || !ASK_KINDS.includes(kind)) return null;
-  return { kind, about: title.split(" · ").slice(1).join(" · "), site: site ?? "", trigger, prompt };
-}
-
 /** The site a question is about, when it has one. Shown even if the words of the page name it, or another one. */
 export const siteOf = ({ kind, about, site }: BakuAsk) => (kind === "hand_over" || about === site ? "" : site);
 
@@ -142,12 +126,6 @@ export function interval(minutes: number): [count: number, unit: "minute" | "hou
   if (minutes % 1440 === 0) return [minutes / 1440, "day"];
   if (minutes % 60 === 0) return [minutes / 60, "hour"];
   return [minutes, "minute"];
-}
-
-/** "Click · Sign in" with its verb in the reader's language. */
-export function toolTitle(title: string, t: Messages): string {
-  const [verb, ...rest] = title.split(" · ");
-  return [t.message.verbs[verb!] ?? verb, ...rest].join(" · ");
 }
 
 /** The time alone today, "Tue 14:30" within the week, "3 Jan 14:30" further away. */

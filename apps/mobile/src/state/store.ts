@@ -1,0 +1,446 @@
+import { useSyncExternalStore } from "react";
+import { AppState as Phone } from "react-native";
+import { getRandomBytes } from "expo-crypto";
+import {
+  applyMessageEvent,
+  titleFrom,
+  type DaemonEvent,
+  type ExecutionMode,
+  type Message,
+  type PendingApproval,
+  type Project,
+  type ProviderInfo,
+  type QueuedMessage,
+  type RpcMethod,
+  type RpcParams,
+  type RpcResult,
+  type SendDelivery,
+  type Settings,
+  type Thread,
+  type ThreadEvent,
+} from "@yume/protocol";
+import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from "../lib/client.ts";
+import { batcher } from "../lib/batch.ts";
+import { mergeAddresses, type Computer, type PairedComputer } from "../lib/pairing.ts";
+import { hex } from "../lib/proof.ts";
+import { forgetToken, readJson, readToken, writeJson, writeToken } from "../lib/storage.ts";
+import type { Theme } from "../ui/palette.ts";
+
+export interface Picture {
+  uri: string;
+  name: string;
+  mime: string;
+  dataBase64: string;
+}
+
+/** A message being written, kept while other screens are open. */
+export interface Draft {
+  text: string;
+  pictures: Picture[];
+}
+
+/** How the next thread starts. */
+export interface NewThread {
+  /** Null: without a project. */
+  projectId: string | null;
+  providerId: string | null;
+  model: string | null;
+  effort: string | null;
+  mode: ExecutionMode;
+  worktree: boolean;
+}
+
+export interface NotifyChoices {
+  approvals: boolean;
+  finished: boolean;
+}
+
+export interface AppState {
+  /** False until what was saved is read. */
+  ready: boolean;
+  computers: Computer[];
+  computerId: string | null;
+  connection: ConnectionStatus;
+  /** The lists below are those of the computer; false until they came once. */
+  loaded: boolean;
+  projects: Project[];
+  /** Latest activity first. */
+  threads: Thread[];
+  providers: ProviderInfo[];
+  settings: Settings | null;
+  approvals: PendingApproval[];
+  messages: Record<string, Message[] | undefined>;
+  queues: Record<string, QueuedMessage[] | undefined>;
+  errors: Record<string, string | undefined>;
+  drafts: Record<string, Draft | undefined>;
+  next: NewThread;
+  theme: Theme;
+  notify: NotifyChoices;
+  /** Whether this phone can receive them; null until it is known. */
+  push: "on" | "missing" | "blocked" | null;
+}
+
+const EMPTY = {
+  loaded: false,
+  projects: [],
+  threads: [],
+  providers: [],
+  settings: null,
+  approvals: [],
+  messages: {},
+  queues: {},
+  errors: {},
+  drafts: {},
+  next: { projectId: null, providerId: null, model: null, effort: null, mode: "approval-required", worktree: false },
+} satisfies Partial<AppState>;
+
+let state: AppState = {
+  ready: false,
+  computers: [],
+  computerId: null,
+  connection: { state: "connecting" },
+  theme: "auto",
+  notify: { approvals: true, finished: true },
+  push: null,
+  ...EMPTY,
+};
+
+const listeners = new Set<() => void>();
+
+export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
+  state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  for (const listener of listeners) listener();
+}
+
+export const getState = () => state;
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** `selector` gives something that stays the same while nothing changed: a part of the state, not a new object. */
+export const useApp = <T,>(selector: (s: AppState) => T): T => useSyncExternalStore(subscribe, () => selector(state));
+
+/* Computers */
+
+let client: DaemonClient | null = null;
+/** Threads on screen: their messages come live. */
+const open = new Map<string, number>();
+const eventListeners = new Set<(e: DaemonEvent) => void>();
+
+export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
+  eventListeners.add(listener);
+  return () => {
+    eventListeners.delete(listener);
+  };
+}
+
+export async function boot() {
+  const [computers, computerId, theme, notify] = await Promise.all([
+    readJson<Computer[]>("computers", []),
+    readJson<string | null>("computer", null),
+    readJson<Theme>("theme", "auto"),
+    readJson<NotifyChoices>("notify", state.notify),
+  ]);
+  set({ computers, theme, notify });
+  const first = computers.find((c) => c.id === computerId) ?? computers[0];
+  if (first) await switchComputer(first.id);
+  set({ ready: true });
+
+  // "inactive" is a glance at the notifications or a call: the connection stays.
+  Phone.addEventListener("change", (now) => {
+    if (now === "active") client?.resume();
+    else if (now === "background") client?.pause();
+  });
+}
+
+const nonce = () => hex(getRandomBytes(32));
+const targetOf = (computer: Computer, token: string) => ({ urls: computer.addresses.map((a) => a.url), deviceId: computer.deviceId, token });
+
+/** Shows another computer; the one before is left. */
+export async function switchComputer(id: string) {
+  const computer = state.computers.find((c) => c.id === id);
+  if (!computer) return;
+  client?.close();
+  client = null;
+  open.clear();
+  set({ ...EMPTY, computerId: id, connection: { state: "connecting" } });
+  writeJson("computer", id);
+  const token = await readToken(id);
+  // Another one was picked while the keychain answered.
+  if (state.computerId !== id) return;
+  // A backup restored on another phone has the list, not the keys.
+  if (!token) return set({ connection: { state: "refused" } });
+
+  const next = new DaemonClient(targetOf(computer, token), { nonce });
+  client = next;
+  next.onStatus = (connection) => {
+    if (client !== next) return;
+    set({ connection });
+    if (connection.state === "open") void load(next, connection.url).catch(() => {});
+  };
+  next.onEvent = (event) => {
+    if (client === next) onEvent(event);
+  };
+  next.connect();
+}
+
+/** Keeps a new computer, or the new access to a known one, and goes to it. */
+export async function addComputer({ computer, token }: PairedComputer) {
+  const before = state.computers.find((c) => c.id === computer.id);
+  const oldToken = before && before.deviceId !== computer.deviceId ? await readToken(computer.id) : null;
+  await writeToken(computer.id, token);
+  const addresses = [...computer.addresses, ...(before?.addresses ?? []).filter((a) => a.url !== computer.addresses[0]?.url)];
+  const now = { ...computer, addresses };
+  saveComputers([now, ...state.computers.filter((c) => c.id !== computer.id)]);
+  await switchComputer(computer.id);
+  // Paired again, for its new address: one phone holds one key.
+  if (before && oldToken) void giveKeyBack(targetOf({ ...now, deviceId: before.deviceId }, oldToken), { nonce });
+}
+
+export async function forgetComputer(id: string) {
+  const computer = state.computers.find((c) => c.id === id);
+  if (!computer) return;
+  // The computer forgets it too when it can be told. Otherwise the key is gone from here anyway.
+  if (id === state.computerId) await call("devices.remove", { deviceId: computer.deviceId }, 3000).catch(() => {});
+  else {
+    const token = await readToken(id);
+    if (token) void giveKeyBack(targetOf(computer, token), { nonce });
+  }
+  await forgetToken(id);
+  saveComputers(state.computers.filter((c) => c.id !== id));
+  if (id !== state.computerId) return;
+  client?.close();
+  client = null;
+  set({ ...EMPTY, computerId: null });
+  if (state.computers[0]) await switchComputer(state.computers[0].id);
+}
+
+function saveComputers(computers: Computer[]) {
+  set({ computers });
+  writeJson("computers", computers);
+}
+
+export const retryConnection = () => client?.resume();
+
+/** One call to the computer in use. Rejects with a `DaemonError`. */
+export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
+  return client ? client.call(method, params, timeoutMs) : Promise.reject(new DaemonError("offline", "Not connected"));
+}
+
+export const isOffline = (error: unknown) => error instanceof DaemonError && error.code === "offline";
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** After each connection: everything again, since what happened meanwhile was not told. */
+async function load(from: DaemonClient, url: string) {
+  const here = () => client === from;
+  // First of all, before the first event about them.
+  for (const threadId of open.keys()) void loadThread(threadId).catch(() => {});
+  void refreshAddresses(from, url);
+  const [projects, threads, providers, settings, approvals] = await Promise.all([
+    from.call("projects.list", {}),
+    from.call("threads.list", { includeArchived: true }),
+    from.call("providers.list", {}),
+    from.call("settings.get", {}),
+    from.call("approvals.list", {}),
+  ]);
+  if (!here()) return;
+  set((s) => ({ projects, threads, providers, settings, approvals, loaded: true, next: s.loaded ? s.next : firstChoices(projects, threads, providers, settings) }));
+}
+
+/** Where the computer can be reached from now on. */
+async function refreshAddresses(from: DaemonClient, url: string) {
+  const known = await from.call("remote.addresses", {}).catch(() => null);
+  if (client !== from || !known) return;
+  const addresses = mergeAddresses(url, known);
+  from.setUrls(addresses.map((a) => a.url));
+  saveComputers(state.computers.map((c) => (c.id === state.computerId ? { ...c, addresses } : c)));
+}
+
+/** The agent of the settings, on the project of the latest thread. */
+function firstChoices(projects: Project[], threads: Thread[], providers: ProviderInfo[], settings: Settings): NewThread {
+  const ready = providers.filter((p) => p.enabled && p.availability.state === "ready");
+  const provider = ready.find((p) => p.id === settings.defaultProviderId) ?? ready[0];
+  const latest = threads.find((t) => !t.archivedAt && !t.bakuId)?.projectId;
+  const project = projects.find((p) => p.id === latest && !p.scratch) ?? projects.find((p) => !p.scratch);
+  return { projectId: project?.id ?? null, providerId: provider?.id ?? null, model: provider?.defaultModel ?? null, effort: settings.defaultEffort, mode: settings.defaultMode, worktree: false };
+}
+
+/* Events */
+
+const upsert = <T extends { id: string }>(list: T[], item: T): T[] => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [item, ...list]);
+const latestFirst = (threads: Thread[]) => [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
+
+type MessageEvent = Extract<ThreadEvent, { type: "message.created" | "message.delta" | "message.part" | "message.completed" | "messages.removed" }>;
+
+/** A reply comes word by word: they are drawn together, a few times per second. */
+const messageEvents = batcher<MessageEvent>((events) =>
+  set((s) => {
+    const messages = { ...s.messages };
+    for (const e of events) {
+      const threadId = e.type === "message.created" ? e.message.threadId : e.threadId;
+      const current = messages[threadId];
+      if (current) messages[threadId] = applyMessageEvent(current, e);
+    }
+    return { messages };
+  }),
+);
+
+function onEvent(e: DaemonEvent) {
+  for (const listener of eventListeners) listener(e);
+  switch (e.type) {
+    case "message.created":
+    case "message.delta":
+    case "message.part":
+    case "message.completed":
+    case "messages.removed":
+      return messageEvents.push(e);
+    case "project.updated":
+      return set((s) => ({ projects: upsert(s.projects, e.project) }));
+    case "project.deleted":
+      return set((s) => ({
+        projects: s.projects.filter((p) => p.id !== e.projectId),
+        threads: s.threads.filter((t) => t.projectId !== e.projectId),
+        next: s.next.projectId === e.projectId ? { ...s.next, projectId: null, worktree: false } : s.next,
+      }));
+    case "thread.updated":
+      return set((s) => ({ threads: latestFirst(upsert(s.threads, e.thread)) }));
+    case "thread.deleted":
+      return set((s) => ({ threads: s.threads.filter((t) => t.id !== e.threadId) }));
+    case "thread.queue":
+      return set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue } }));
+    case "thread.approvals":
+      return set((s) => ({ approvals: [...s.approvals.filter((a) => a.threadId !== e.threadId), ...e.approvals].sort((a, b) => a.createdAt - b.createdAt) }));
+    case "turn.started":
+      return set((s) => ({ errors: { ...s.errors, [e.threadId]: undefined } }));
+    case "turn.failed":
+      return set((s) => ({ errors: { ...s.errors, [e.threadId]: e.error } }));
+    case "settings.updated":
+      set({ settings: e.settings });
+      return refreshProviders();
+    case "providers.changed":
+      return refreshProviders();
+    case "tunnel.updated":
+      if (client && state.connection.state === "open") void refreshAddresses(client, state.connection.url);
+      return;
+  }
+}
+
+function refreshProviders() {
+  call("providers.list", {}).then((providers) => set({ providers }), () => {});
+}
+
+/* Threads */
+
+async function loadThread(threadId: string) {
+  // Before the messages are read: nothing said in between is lost.
+  await call("threads.subscribe", { threadId });
+  await Promise.all([
+    call("threads.messages", { threadId }).then((messages) => {
+      // At once, before the next event: what waited to be drawn is already in there.
+      messageEvents.drop((e) => (e.type === "message.created" ? e.message.threadId : e.threadId) === threadId);
+      set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
+    }),
+    call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue } }))),
+    call("threads.failure", { threadId }).then(({ error }) => set((s) => ({ errors: { ...s.errors, [threadId]: error ?? undefined } })), () => {}),
+  ]);
+}
+
+/** While a screen shows the thread. Two of them (the thread and its changes) share the subscription. */
+export function openThread(threadId: string, onError: (error: unknown) => void): () => void {
+  const from = client;
+  open.set(threadId, (open.get(threadId) ?? 0) + 1);
+  // Offline: `load` does it once connected.
+  if (open.get(threadId) === 1) loadThread(threadId).catch((e: unknown) => isOffline(e) || onError(e));
+  return () => {
+    if (client !== from) return;
+    const left = (open.get(threadId) ?? 1) - 1;
+    if (left > 0) return void open.set(threadId, left);
+    open.delete(threadId);
+    call("threads.unsubscribe", { threadId }).catch(() => {});
+    // Read again next time: it goes on without telling this phone.
+    set((s) => ({ messages: { ...s.messages, [threadId]: undefined } }));
+  };
+}
+
+export const NEW_DRAFT = "new";
+export const NO_DRAFT: Draft = { text: "", pictures: [] };
+
+export function setDraft(key: string, patch: Partial<Draft>) {
+  set((s) => ({ drafts: { ...s.drafts, [key]: { ...(s.drafts[key] ?? NO_DRAFT), ...patch } } }));
+}
+
+const attachmentsOf = (draft: Draft) => draft.pictures.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 }));
+
+/** Sends what is written in a thread. The draft is there again if it could not leave. */
+export async function sendDraft(threadId: string, delivery: SendDelivery) {
+  const draft = state.drafts[threadId] ?? NO_DRAFT;
+  setDraft(threadId, NO_DRAFT);
+  try {
+    await call("threads.send", { threadId, text: draft.text, attachments: attachmentsOf(draft), delivery }, 120_000);
+  } catch (error) {
+    // Unless something else was written since.
+    if (!state.drafts[threadId]?.text) setDraft(threadId, draft);
+    throw error;
+  }
+}
+
+/** Creates the thread and sends it its first message. */
+export async function startThread(): Promise<string> {
+  const { next } = state;
+  const draft = state.drafts[NEW_DRAFT] ?? NO_DRAFT;
+  if (!next.providerId) throw new Error("No agent");
+  const worktree = next.worktree && next.projectId !== null;
+  const thread = await call(
+    "threads.create",
+    {
+      projectId: next.projectId ?? undefined,
+      providerId: next.providerId,
+      model: next.model,
+      effort: next.effort,
+      mode: next.mode,
+      workspace: worktree ? "worktree" : "root",
+      // Names the branch.
+      title: worktree ? (titleFrom(draft.text) ?? undefined) : undefined,
+    },
+    120_000,
+  );
+  set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: draft } }));
+  await sendDraft(thread.id, "auto");
+  return thread.id;
+}
+
+/** Settings of a thread, or of the next one. */
+export async function choose(threadId: string | null, patch: Partial<Pick<NewThread, "providerId" | "model" | "effort" | "mode">>) {
+  if (threadId === null) return set((s) => ({ next: { ...s.next, ...patch } }));
+  const { providerId, ...rest } = patch;
+  keep(await call("threads.update", { threadId, ...rest, ...(providerId ? { providerId } : {}) }));
+}
+
+function keep(thread: Thread) {
+  set((s) => ({ threads: latestFirst(upsert(s.threads, thread)) }));
+}
+
+export const renameThread = async (threadId: string, title: string) => keep(await call("threads.update", { threadId, title }));
+export const archiveThread = async (threadId: string, archived: boolean) => keep(await call("threads.update", { threadId, archived }));
+export const deleteThread = (threadId: string) => call("threads.delete", { threadId }, 60_000);
+
+export async function answer(request: PendingApproval, decision: "allow" | "deny", remember = false) {
+  await call("approvals.respond", { threadId: request.threadId, requestId: request.requestId, decision, ...(remember ? { remember } : {}) });
+  set((s) => ({ approvals: s.approvals.filter((a) => a.requestId !== request.requestId) }));
+}
+
+/* Preferences */
+
+export function setTheme(theme: Theme) {
+  set({ theme });
+  writeJson("theme", theme);
+}
+
+export function setNotify(notify: NotifyChoices) {
+  set({ notify });
+  writeJson("notify", notify);
+}
