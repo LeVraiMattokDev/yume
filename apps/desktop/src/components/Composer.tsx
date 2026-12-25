@@ -533,6 +533,8 @@ export function Composer({
   async function submit(delivery: "auto" | "steer" = "auto") {
     if (!canSend) return;
     if (text.length > MAX_MESSAGE) return setError(t.composer.tooLong);
+    // A message taken back to the composer adds its own to those already there.
+    if (files.length > MAX_FILES) return setError(t.composer.maxFiles(MAX_FILES));
     setError(null);
     setHistoryAt(null);
     if (delivery === "steer" && !files.length && answerCard(key, text)) return setText("");
@@ -695,6 +697,7 @@ export function Composer({
                 onClick={() => {
                   if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
                   setFiles(files.filter((_, j) => j !== i));
+                  setError(null);
                 }}
                 className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
                 aria-label={t.composer.removeFile(f.name)}
