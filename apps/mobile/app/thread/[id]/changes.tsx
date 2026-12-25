@@ -246,7 +246,7 @@ function ChangedFile({ threadId, file, committed, at, open, onToggle, onDiscard 
               {diff.binary ? t.git.binary : t.git.noChanges}
             </Text>
           ) : (
-            <Diff diff={diff.diff} />
+            <Diff diff={diff.diff} truncated={diff.truncated} />
           )}
           {!committed && <Button label={t.git.discardFile} icon="trash" kind="plain" onPress={onDiscard} style={{ alignSelf: "flex-end" }} />}
         </View>
