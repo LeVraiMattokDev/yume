@@ -1208,7 +1208,7 @@ export const fr: Messages = {
         fixed: ["Le sélecteur de modèle garde une taille fixe et défile, et les descriptions ne sont plus coupées", "Le bouton Arrêter est lisible dans le thème Crépuscule", "La dictée ne plante plus sur la plupart des processeurs"],
       },
       "0.4.0": {
-        added: ["Les agents reprennent la conversation quand un fil change d'agent", "Revenir à n'importe quel message, fichiers compris dans les worktrees", "AppShot\u00a0: Maj gauche + Maj droite envoie une capture d'écran dans la zone de saisie", "Dictée avec Whisper, sur ton ordinateur", "De nouvelles animations fluides dans toute l'app"],
+        added: ["Les agents reprennent la conversation quand un fil change d'agent", "Revenir à n'importe quel message, fichiers compris dans les worktrees", "AppShot\u00a0: Maj gauche + Maj droite envoie une capture d'écran dans la zone de saisie", "Dictée avec Whisper, sur votre ordinateur", "De nouvelles animations fluides dans toute l'app"],
         fixed: ["Les messages écrits au même instant gardent leur ordre"],
       },
       "0.3.0": {
