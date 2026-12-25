@@ -99,7 +99,7 @@ interface ActiveTurn {
   assembler: MessageAssembler | null;
   /** Context tokens when the compaction in progress started. */
   sizeBefore?: number;
-  pending: Map<string, (d: ApprovalDecision) => void>;
+  pending: Map<string, (status: "allowed" | "denied" | "expired") => void>;
   approvals: Map<string, PendingApproval>;
   /** Turn ended by Yume to move on to a "steer" message. */
   steered: boolean;
@@ -253,7 +253,7 @@ export class TurnRunner {
     this.publishApprovals(threadId);
     let timer: NodeJS.Timeout | undefined;
     return new Promise<ApprovalDecision>((resolve) => {
-      const settle = (decision: ApprovalDecision, status: "allowed" | "denied" | "expired") => {
+      const settle = (status: "allowed" | "denied" | "expired") => {
         if (!turn.pending.delete(requestId)) return;
         turn.approvals.delete(requestId);
         clearTimeout(timer);
@@ -263,10 +263,10 @@ export class TurnRunner {
         this.publishApprovals(threadId);
         this.store.saveMessage(assembler.message);
         this.store.appendEvent(threadId, turn.turnId, "approval.resolved", { requestId, status });
-        resolve(decision);
+        resolve(status === "allowed" ? "allow" : "deny");
       };
-      const onAbort = () => settle("deny", "expired");
-      turn.pending.set(requestId, (d) => settle(d, d === "allow" ? "allowed" : "denied"));
+      const onAbort = () => settle("expired");
+      turn.pending.set(requestId, settle);
       turn.ctrl.signal.addEventListener("abort", onAbort, { once: true });
       asker?.addEventListener("abort", onAbort, { once: true });
       if (req.expiresInMs) timer = setTimeout(onAbort, req.expiresInMs);
@@ -418,14 +418,14 @@ export class TurnRunner {
    */
   respondApproval(threadId: string, requestId: string, decision: ApprovalDecision, remember = false): boolean {
     const turn = this.running.get(threadId);
-    const resolve = turn?.pending.get(requestId);
-    if (!turn || !resolve) return false;
+    const settle = turn?.pending.get(requestId);
+    if (!turn || !settle) return false;
     const toolName = turn.approvals.get(requestId)?.toolName;
-    resolve(decision);
+    settle(decision === "allow" ? "allowed" : "denied");
     if (remember && decision === "allow" && toolName) {
       this.allowTool(threadId, toolName);
       for (const other of [...turn.approvals.values()]) {
-        if (other.toolName === toolName) turn.pending.get(other.requestId)?.("allow");
+        if (other.toolName === toolName) turn.pending.get(other.requestId)?.("allowed");
       }
     }
     return true;
@@ -687,7 +687,7 @@ export class TurnRunner {
           const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}) };
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
-        for (const resolve of turn.pending.values()) resolve("deny");
+        for (const settle of turn.pending.values()) settle("expired");
         this.running.delete(threadId);
         rmSync(scratchDir, { recursive: true, force: true });
         this.bus.publish({ type: "git.changed", threadId });
