@@ -8,7 +8,7 @@ import { displayPath } from "../lib/paths.ts";
 import { call, onDaemonEvent, togglePanel, useApp } from "../state/store.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
-import { kbd } from "../lib/kbd.ts";
+import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
 
 /** Gouache palette on the night sky: no neon, settled colors. */
@@ -82,6 +82,21 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
     } catch {
       // container not measured yet
     }
+
+    term.attachCustomKeyEventHandler((e) => {
+      // Ctrl+C and Ctrl+V belong to the shell, except on Windows, where a terminal copies what is selected and pastes.
+      const mod = isMac ? e.metaKey : e.ctrlKey && !e.altKey && (isWindows || e.shiftKey);
+      const key = e.key.toLowerCase();
+      if (mod && key === "c" && term.hasSelection()) {
+        e.preventDefault();
+        void copyText(term.getSelection()).catch(() => {});
+        // The next Ctrl+C interrupts.
+        term.clearSelection();
+        return false;
+      }
+      // Left to the browser, which pastes.
+      return !(mod && key === "v");
+    });
 
     let terminalId: string | null = null;
     let exited = false;
