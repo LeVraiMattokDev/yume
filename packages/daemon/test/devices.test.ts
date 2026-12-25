@@ -158,6 +158,15 @@ describe("a paired device", () => {
     }
   });
 
+  it("comes and goes while the disk is full", async () => {
+    const d = await start();
+    const paired = await pairPhone(d);
+    d.sqlite.pragma("query_only = 1");
+    const phone = await signIn(d.port, paired);
+    phone.ws.close();
+    await until("the phone left", () => !d.devices.isOnline(paired.deviceId));
+  });
+
   it("gives access to nobody else, and removes only itself", async () => {
     const d = await start();
     const mine = await pairPhone(d);

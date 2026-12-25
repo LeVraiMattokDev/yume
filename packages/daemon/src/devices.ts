@@ -100,7 +100,12 @@ export class DeviceService {
   }
 
   private seen(id: string) {
-    this.deps.db.update(devices).set({ seenAt: Date.now() }).where(eq(devices.id, id)).run();
+    try {
+      this.deps.db.update(devices).set({ seenAt: Date.now() }).where(eq(devices.id, id)).run();
+    } catch (err) {
+      // Only a date. A full disk must not keep a phone out, and an error when it leaves would stop the daemon.
+      console.error("[devices]", err);
+    }
     this.changed();
   }
 

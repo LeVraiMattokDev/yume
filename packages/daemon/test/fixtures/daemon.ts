@@ -104,7 +104,7 @@ export async function startDaemon({ webDir = null, serveStatus, pushFetch = asyn
     sqlite.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
-  return { dir, port, store, turns, bakus, providers, bus, devices, tunnel, stop, connect: () => connect(port) };
+  return { dir, port, sqlite, store, turns, bakus, providers, bus, devices, tunnel, stop, connect: () => connect(port) };
 }
 
 export type TestDaemon = Awaited<ReturnType<typeof startDaemon>>;
