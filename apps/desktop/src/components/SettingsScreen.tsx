@@ -558,6 +558,7 @@ function Beta() {
 function About() {
   const t = useT();
   const update = useAppUpdate();
+  const running = useApp((s) => s.threads.filter((x) => x.status === "running").length);
   const status =
     update.kind === "unsupported"
       ? t.settings.desktopOnly
@@ -566,7 +567,7 @@ function About() {
         : update.kind === "current"
           ? t.settings.upToDate
           : update.kind === "available" || update.kind === "installing" || update.kind === "failed"
-            ? t.settings.available(update.version)
+            ? t.settings.available(update.version) + (running ? `. ${t.update.stops(running)}` : "")
             : update.kind === "error"
               ? t.settings.checkFailedWith(update.error)
               : null;
