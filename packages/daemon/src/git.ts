@@ -48,7 +48,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     let stdoutTruncated = false;
     const end = (code: number, why?: string) => {
       clearTimeout(timer);
-      const r = { code, stdout: Buffer.concat(out).toString(opts.encoding), stderr: why ?? withoutEolWarnings(Buffer.concat(err).toString("utf8")), stdoutTruncated };
+      const r = { code, stdout: Buffer.concat(out).toString(opts.encoding), stderr: why ?? readable(Buffer.concat(err).toString("utf8")), stdoutTruncated };
       if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]}: code ${r.code}`));
       else resolve(r);
     };
@@ -91,8 +91,12 @@ async function stop(child: ChildProcess, command: string, cwd: string) {
  */
 const askpass = (file: string) => (process.platform === "win32" ? { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: process.env.SSH_ASKPASS ?? file } : {});
 
-/** On Windows git warns about the line endings of every file it reads: enough to bury the reason of a failure. */
-const withoutEolWarnings = (stderr: string) => stderr.replace(/^warning: .*(LF|CRLF) will be replaced by (LF|CRLF).*\r?\n/gm, "");
+/** What git says of a failure. On Windows it warns about the line endings of every file it reads: enough to bury the reason. */
+function readable(stderr: string): string {
+  const lock = /Unable to create '(.+\.lock)': File exists/.exec(stderr)?.[1];
+  if (lock) return `Another git command is at work in this repository, or one was cut short. If none is running, delete ${lock}, then try again.`;
+  return stderr.replace(/^warning: .*(LF|CRLF) will be replaced by (LF|CRLF).*\r?\n/gm, "");
+}
 
 /** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. */
 async function repoPrefix(cwd: string): Promise<string | null> {

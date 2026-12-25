@@ -282,6 +282,12 @@ describe("git actions", () => {
     expect((await gitCommit(repo, "x")).files).toBe(1);
   });
 
+  it("says which lock to delete when a git was cut short", async () => {
+    writeFileSync(join(repo, ".git", "index.lock"), "");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    await expect(gitCommit(repo, "x")).rejects.toThrow(/none is running, delete .*index\.lock/);
+  });
+
   it.skipIf(process.platform === "win32")("stops a descendant when a git command times out", async () => {
     await expect(git(repo, ["-c", 'alias.wait=!sleep 20 & echo "$!" > child.pid; wait', "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer/);
     const pid = Number(readFileSync(join(repo, "child.pid"), "utf8"));
