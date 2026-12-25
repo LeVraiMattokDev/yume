@@ -292,7 +292,6 @@ function Agents() {
             </Row>
           );
         })}
-        {installed.some((p) => canBeFixed(p.availability)) && <CheckProviders />}
         {others.length > 0 && (
           <button type="button" aria-expanded={unfolded} onClick={() => setOpen(!unfolded)} className="group flex min-h-12 w-full items-center gap-4 py-2.5 text-left">
             <span className="min-w-0 flex-1">
@@ -309,6 +308,11 @@ function Agents() {
               {switchOf(p)}
             </Row>
           ))}
+        {(unfolded || installed.some((p) => canBeFixed(p.availability))) && (
+          <div className="-ml-2.5 py-1.5">
+            <CheckProviders />
+          </div>
+        )}
         <ErrorLine error={error} />
       </Section>
       <NewThreads />
