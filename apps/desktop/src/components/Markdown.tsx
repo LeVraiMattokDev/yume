@@ -155,14 +155,25 @@ function rehypeCaret() {
   };
 }
 
+/** "<br>" breaks the lines in the cell of a table. Any other HTML stays text. */
+function rehypeBreaks() {
+  const visit = ({ children }: Pick<Element, "children">) =>
+    children.forEach((child, i) => {
+      if (child.type === "element") visit(child);
+      else if (child.type === "raw" && /^<br\s*\/?>$/i.test(child.value)) children[i] = { type: "element", tagName: "br", properties: {}, children: [] };
+    });
+  return visit;
+}
+
 const remarkPlugins = [remarkGfm];
-const rehypePlugins = [rehypeCaret];
+const rehypePlugins = [rehypeBreaks];
+const growingPlugins = [rehypeBreaks, rehypeCaret];
 
 /** `caret`: someone is writing at the end of this text. */
 export const Markdown = memo(function Markdown({ text, caret = false }: { text: string; caret?: boolean }) {
   return (
     <div data-select-root className="yume-prose">
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={caret ? rehypePlugins : undefined} components={components} urlTransform={urlTransform}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={caret ? growingPlugins : rehypePlugins} components={components} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>
