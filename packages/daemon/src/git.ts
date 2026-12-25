@@ -546,7 +546,8 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
   const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
   const unstaged = specs.filter((path) => index.has(path) || lstatSync(join(top, path), { throwIfNoEntry: false }));
-  if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0") });
+  // Reads every file: stopped too early, it would leave a lock that git then trips over for ever.
+  if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
   const own = new Set(specs);
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);

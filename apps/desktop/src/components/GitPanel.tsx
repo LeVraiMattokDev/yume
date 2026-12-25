@@ -292,7 +292,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           onCancel={() => setCommitting(false)}
           onCommit={() =>
             void act(async () => {
-              const r = await call("git.commit", { threadId: thread.id, message: message.trim() }, 60_000);
+              const r = await call("git.commit", { threadId: thread.id, message: message.trim() }, 150_000);
               forgetMessage();
               setCommitting(false);
               return t.git.committed(r.files, r.commit);

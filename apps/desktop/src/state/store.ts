@@ -1211,7 +1211,7 @@ export async function renameThread(threadId: string, title: string) {
 }
 
 export async function settleThread(threadId: string, removeWorktree: boolean) {
-  const thread = await rpc().call("threads.settle", { threadId, removeWorktree }, 60_000);
+  const thread = await rpc().call("threads.settle", { threadId, removeWorktree }, 150_000);
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
