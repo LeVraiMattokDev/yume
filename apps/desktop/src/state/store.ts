@@ -1234,8 +1234,8 @@ export async function removeMcpServer(serverId: string) {
 }
 
 export async function testMcpServer(serverId: string) {
-  const server = await rpc().call("mcp.connect", { serverId }, 60_000);
-  set((s) => ({ mcpServers: upsert(s.mcpServers, server) }));
+  // Longer than the daemon waits for the server, which then says why. The state itself comes as an event.
+  const server = await rpc().call("mcp.connect", { serverId }, 150_000);
   if (server.state.status === "connected") await loadMcpTools(serverId);
   return server;
 }
