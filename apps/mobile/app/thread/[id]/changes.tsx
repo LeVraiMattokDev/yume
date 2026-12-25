@@ -26,6 +26,7 @@ export default function Changes() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
   const once = useOnce();
@@ -36,8 +37,9 @@ export default function Changes() {
       const [now, ahead] = await Promise.all([call("git.status", { threadId: id }), hasWorktree ? call("git.branch", { threadId: id }).catch(() => null) : null]);
       setStatus(now);
       setBranch(ahead);
+      setReadError(null);
     } catch (e) {
-      setError(errorText(e));
+      setReadError(errorText(e));
     }
   }, [id, hasWorktree]);
 
@@ -78,6 +80,7 @@ export default function Changes() {
   const confirm = (question: string, label: string, name: string, action: () => Promise<string | null>, destructive = false) =>
     ask(question, undefined, label, () => act(name, action), destructive);
 
+  const failure = error ?? readError;
   const files = status?.files ?? [];
   const inCommits = branch?.files ?? [];
   const commit = () =>
@@ -134,13 +137,13 @@ export default function Changes() {
             />
           }
         >
-          {error && (
+          {failure && (
             <View style={{ padding: 16 }}>
-              <ErrorNote text={error} />
+              <ErrorNote text={failure} />
             </View>
           )}
-          {!status && !error && <ActivityIndicator color={c.inkMute} style={{ marginTop: 48 }} />}
-          {status && !status.isRepo && <Empty icon="branch" title={t.git.notRepo} />}
+          {!status && !readError && <ActivityIndicator color={c.inkMute} style={{ marginTop: 48 }} />}
+          {status && !status.isRepo && <Empty icon="branch" title={status.missing ? t.git.missing : status.refusal ? t.git.refused : t.git.notRepo} hint={status.refusal ?? undefined} />}
           {status?.isRepo && files.length + inCommits.length === 0 && <Empty icon="diff" title={t.mobile.noChanges} hint={t.mobile.changesHint} />}
           {files.map((file) => row(file, false))}
           {inCommits.length > 0 && (
