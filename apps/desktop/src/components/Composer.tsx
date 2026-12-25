@@ -687,7 +687,7 @@ export function Composer({
                   <IconFile width={16} height={16} />
                 </span>
               )}
-              <span className="min-w-0">
+              <span className="min-w-0" title={f.name}>
                 <span className="block truncate font-medium">{f.name}</span>
                 <span className="block text-2xs text-ink-mute">{formatBytes(f.size)}</span>
               </span>
