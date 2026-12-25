@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buttonOf, keyInput, modifiersOf, pointIn } from "./baku-input.ts";
+import { buttonOf, keyInput, modifiersOf, pointIn, slideOf } from "./baku-input.ts";
 
 const key = (key: string, patch: Partial<Parameters<typeof keyInput>[0]> = {}) => ({ key, code: "", keyCode: 65, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...patch });
 
@@ -10,6 +10,11 @@ describe("pointIn", () => {
     expect(pointIn(box, { clientX: 20, clientY: 900 })).toEqual({ x: 0, y: 1 });
     expect(pointIn({ ...box, width: 0 }, { clientX: 20, clientY: 100 }).x).toBe(0);
   });
+});
+
+it("keeps the page under the finger that slides", () => {
+  const box = { left: 0, top: 100, width: 320, height: 200 };
+  expect(slideOf(box, 1280, { clientX: 80, clientY: 250 }, { clientX: 90, clientY: 200 })).toEqual({ x: 0.28125, y: 0.5, dx: -40, dy: 200 });
 });
 
 it("names the buttons of the mouse", () => {

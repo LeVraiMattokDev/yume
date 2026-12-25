@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Baku, BakuDialog, BakuInput, BakuState, BakuTab, Message } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { addressOrSearch, askOf, toolTitle } from "../../lib/baku.ts";
-import { buttonOf, keyInput, modifiersOf, pointIn } from "../../lib/baku-input.ts";
+import { buttonOf, keyInput, modifiersOf, pointIn, slideOf } from "../../lib/baku-input.ts";
 import { displayUrl } from "../../lib/browser-url.ts";
 import { hasMod, kbd } from "../../lib/kbd.ts";
+import { touchOnly } from "../../lib/phone.ts";
 import { isTypingTarget } from "../../lib/shortcuts.ts";
 import { takeMouse, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, call, onDaemonEvent, respondApproval, useApp, useHere } from "../../state/store.ts";
@@ -278,7 +279,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
       />
       {blank && <p className="absolute inset-0 grid place-items-center bg-cloud-warm text-sm text-ink-mute">{t.baku.screen.emptyTab}</p>}
       {pointer && browser === "on" && !held && !blank && <Cursor baku={baku} {...pointer} />}
-      {held && browser === "on" && !state?.dialog && <Hands bakuId={baku.id} label={t.baku.screen.hands(baku.name, kbd("Mod+Shift+D"))} />}
+      {held && browser === "on" && !state?.dialog && <Hands bakuId={baku.id} picture={picture} label={t.baku.screen.hands(baku.name, kbd("Mod+Shift+D"))} />}
       {browser === "starting" ? (
         <Veil title={t.baku.screen.starting} mark />
       ) : browser === "signin" ? (
@@ -344,16 +345,17 @@ function pace(send: (input: BakuInput) => void) {
   };
 }
 
-/** The user's mouse and keyboard, over the screen. A text field catches the typing, so that dead keys and Paste work. */
-function Hands({ bakuId, label }: { bakuId: string; label: string }) {
+/** The user's mouse or finger, and keyboard, over the screen. A text field catches the typing, so that dead keys and Paste work. */
+function Hands({ bakuId, picture, label }: { bakuId: string; picture: RefObject<HTMLImageElement | null>; label: string }) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const finger = useRef<{ clientX: number; clientY: number; slides: boolean } | null>(null);
   const send = useMemo(() => (input: BakuInput) => void call("bakus.input", { bakuId, input }).catch(() => {}), [bakuId]);
   const paced = useMemo(() => pace(send), [send]);
 
   useEffect(() => {
     const el = field.current;
     if (!el) return;
-    el.focus({ preventScroll: true });
+    if (!touchOnly()) el.focus({ preventScroll: true });
     // React listens to the wheel passively: the panel behind would scroll too.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -372,6 +374,15 @@ function Hands({ bakuId, label }: { bakuId: string; label: string }) {
     clicks: action === "move" ? 0 : Math.min(3, Math.max(1, e.detail)),
     modifiers: modifiersOf(e),
   });
+
+  const slide = (e: React.PointerEvent<HTMLElement>) => {
+    const from = finger.current;
+    if (e.pointerType !== "touch" || !from) return;
+    // A tap is never quite still.
+    if (!from.slides && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < 8) return;
+    finger.current = { clientX: e.clientX, clientY: e.clientY, slides: true };
+    paced.push({ type: "wheel", ...slideOf(e.currentTarget.getBoundingClientRect(), picture.current!.naturalWidth, from, e), modifiers: 0 });
+  };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, action: "down" | "up") => {
     // The way out for the keyboard: every other key belongs to the page.
@@ -396,8 +407,13 @@ function Hands({ bakuId, label }: { bakuId: string; label: string }) {
       autoComplete="off"
       autoCorrect="off"
       spellCheck={false}
-      className="absolute inset-0 z-10 size-full cursor-default resize-none opacity-0"
-      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+      className="absolute inset-0 z-10 size-full touch-pinch-zoom cursor-default resize-none opacity-0"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        // Two fingers zoom in.
+        finger.current = e.isPrimary ? { clientX: e.clientX, clientY: e.clientY, slides: false } : null;
+      }}
+      onPointerMove={slide}
       onMouseDown={(e) => {
         // The wheel button would start scrolling the app.
         if (e.button === 1) e.preventDefault();

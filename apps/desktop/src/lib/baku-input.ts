@@ -8,11 +8,20 @@ export const modifiersOf = (e: Modified) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 
 
 const share = (at: number, start: number, length: number) => (length > 0 ? Math.min(1, Math.max(0, (at - start) / length)) : 0);
 
+type Box = { left: number; top: number; width: number; height: number };
+type Point = { clientX: number; clientY: number };
+
 /** A point of the window as shares of the box that shows the screen. A drag may leave that box. */
-export const pointIn = (box: { left: number; top: number; width: number; height: number }, at: { clientX: number; clientY: number }) => ({
+export const pointIn = (box: Box, at: Point) => ({
   x: share(at.clientX, box.left, box.width),
   y: share(at.clientY, box.top, box.height),
 });
+
+/** A finger pulls the page along, a wheel pushes it. `width`: of the page, which the box shows much smaller on a phone. */
+export function slideOf(box: Box, width: number, from: Point, to: Point) {
+  const scale = width / box.width;
+  return { ...pointIn(box, to), dx: (from.clientX - to.clientX) * scale, dy: (from.clientY - to.clientY) * scale };
+}
 
 export const buttonOf = (button: number) => (button === 0 ? "left" : button === 1 ? "middle" : button === 2 ? "right" : "none");
 
