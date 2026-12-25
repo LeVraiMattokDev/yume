@@ -19,7 +19,7 @@ import { useLingering } from "../lib/presence.ts";
 import { Segmented } from "./Segmented.tsx";
 import { IconMic, IconStop } from "./icons.tsx";
 
-type Phase = { kind: "idle" } | { kind: "offer"; megabytes: number } | { kind: "downloading"; fraction: number } | { kind: "listening" } | { kind: "writing" };
+type Phase = { kind: "idle" } | { kind: "opening" } | { kind: "offer"; megabytes: number } | { kind: "downloading"; fraction: number } | { kind: "listening" } | { kind: "writing" };
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -61,17 +61,19 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
 
   const listen = async () => {
     onError(null);
-    const model = savedModel();
-    const info = (await listModels()).find((m) => m.id === model);
-    if (!info?.installed) return setPhase({ kind: "offer", megabytes: info?.megabytes ?? 0 });
-    const rec = new Recorder((l) => setLevel(l));
+    // A second click would open another microphone, and nothing would ever close the first.
+    setPhase({ kind: "opening" });
+    const rec = (recorder.current = new Recorder((l) => setLevel(l)));
     try {
+      const model = savedModel();
+      const info = (await listModels()).find((m) => m.id === model);
+      if (!info?.installed) return setPhase({ kind: "offer", megabytes: info?.megabytes ?? 0 });
       await rec.start();
     } catch (e) {
+      setPhase({ kind: "idle" });
       onError(e instanceof DOMException && e.name === "NotAllowedError" ? t.dictation.noMic : t.dictation.failed(errorText(e)));
       return;
     }
-    recorder.current = rec;
     setSeconds(0);
     setPhase({ kind: "listening" });
   };

@@ -106,6 +106,7 @@ export class Recorder {
   private context: AudioContext | null = null;
   private node: ScriptProcessorNode | null = null;
   private chunks: Float32Array[] = [];
+  private dropped = false;
 
   constructor(private readonly onLevel: (level: number) => void = () => {}) {}
 
@@ -113,6 +114,8 @@ export class Recorder {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    // The microphone can take a while to open: it may be too late.
+    if (this.dropped) return this.release();
     this.context = new AudioContext();
     const source = this.context.createMediaStreamSource(this.stream);
     // ScriptProcessor works in every webview Yume runs in; its output stays silent.
@@ -137,6 +140,7 @@ export class Recorder {
   }
 
   async cancel(): Promise<void> {
+    this.dropped = true;
     await this.release();
   }
 

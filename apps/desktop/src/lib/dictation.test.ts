@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { concat, downloading, downloadModel, resample } from "./dictation.ts";
+import { concat, downloading, downloadModel, Recorder, resample } from "./dictation.ts";
 
 const { invoke, listen } = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -30,6 +30,21 @@ describe("dictation audio", () => {
     expect([...resample(new Float32Array([0, 1]), 8_000, 16_000)]).toEqual([0, 0.5, 1, 1]);
     const same = new Float32Array([1, 2, 3]);
     expect(resample(same, 16_000, 16_000)).toBe(same);
+  });
+});
+
+describe("Recorder", () => {
+  it("closes a microphone that opens after the recording was dropped", async () => {
+    const track = { stop: vi.fn() };
+    let open = (_: unknown) => {};
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => new Promise((resolve) => (open = resolve)) } });
+    const recorder = new Recorder();
+    const started = recorder.start();
+    await recorder.cancel();
+    open({ getTracks: () => [track] });
+    await started;
+    expect(track.stop).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
   });
 });
 
