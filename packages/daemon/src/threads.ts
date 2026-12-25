@@ -317,8 +317,7 @@ export class ThreadService {
 
   /** A thread's last assistant reply, as text. */
   lastAssistantText(threadId: string): { text: string; state: Message["state"] | null } {
-    const messages = this.deps.store.listMessages(threadId);
-    const last = [...messages].reverse().find((m) => m.role === "assistant");
+    const last = this.deps.turns.messages(threadId).findLast((m) => m.role === "assistant");
     return { text: last ? messageText(last) : "", state: last?.state ?? null };
   }
 }

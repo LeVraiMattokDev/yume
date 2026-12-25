@@ -35,6 +35,7 @@ import { describeReading } from "./mcp/describe.ts";
 import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
+import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
@@ -187,8 +188,12 @@ export class TurnRunner {
     return true;
   }
 
+  /** The daemon stops, maybe before the agents do: what they wrote so far is saved first. */
   interruptAll() {
-    for (const turn of this.running.values()) turn.ctrl.abort();
+    for (const turn of this.running.values()) {
+      if (turn.assembler) this.store.saveMessage(turn.assembler.message);
+      turn.ctrl.abort();
+    }
   }
 
   /** Waits for the thread's current turn to end (resolves immediately if there is none). */
@@ -523,14 +528,7 @@ export class TurnRunner {
     let usage: TurnUsage | undefined;
     /** Exact model the agent says it ran (the thread may hold an alias or nothing). */
     let served: string | undefined;
-    let lastSave = 0;
-    const save = (force = false) => {
-      const now = Date.now();
-      if (force || now - lastSave > 500) {
-        lastSave = now;
-        this.store.saveMessage(assembler.message);
-      }
-    };
+    const saver = new ReplySaver(() => this.store.saveMessage(assembler.message));
     const toolCategories = new Map<string, string | undefined>();
 
     const onEvent = (e: ProviderEvent) => {
@@ -580,7 +578,7 @@ export class TurnRunner {
           break;
       }
       assembler.apply(e);
-      save(e.type === "tool.start" || e.type === "tool.end");
+      saver.save(e.type === "tool.start" || e.type === "tool.end");
     };
 
     // Earlier conversation this agent has not seen: asked once by the adapter, which knows whether
@@ -673,6 +671,7 @@ export class TurnRunner {
         },
       )
       .finally(() => {
+        saver.stop();
         // The agent's session has now seen the thread up to here (unless its context was held back).
         const latest = this.store.getThread(threadId);
         const own = latest?.sessions?.[thread.providerId];
