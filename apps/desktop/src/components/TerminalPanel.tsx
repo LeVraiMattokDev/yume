@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { Thread } from "@yume/protocol";
+import type { TerminalSession, Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
+import { isLoopback } from "../lib/browser-url.ts";
 import { displayPath } from "../lib/paths.ts";
-import { call, onDaemonEvent, togglePanel, useApp } from "../state/store.ts";
+import { call, onDaemonEvent, showPage, togglePanel, useApp } from "../state/store.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
+import { openExternal } from "../lib/open-external.ts";
+import { addressesAt } from "../lib/terminal-links.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
-import { kbd } from "../lib/kbd.ts";
+import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
 
 /** Gouache palette on the night sky: no neon, settled colors. */
@@ -64,6 +67,13 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
   useEffect(() => {
     const el = host.current;
     if (!el) return;
+    /** A page of this machine opens beside the thread, the others in the system browser. */
+    const follow = (e: MouseEvent, address: string) => {
+      // The end of a selection and a right click are not a click on the address.
+      if (e.button !== 0 || term.hasSelection()) return;
+      if (isLoopback(address)) showPage(address);
+      else void openExternal(address).catch(() => {});
+    };
     const term = new Terminal({
       theme: terminalTheme(),
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace",
@@ -72,6 +82,8 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       cursorBlink: true,
       scrollback: 5000,
       allowProposedApi: false,
+      // A program can print an address behind another text: it shows before the click.
+      linkHandler: { activate: follow, hover: (_, address) => (el.title = address), leave: () => (el.title = "") },
     });
     termRef.current = term;
     const fit = new FitAddon();
@@ -83,9 +95,45 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       // container not measured yet
     }
 
+    term.registerLinkProvider({
+      provideLinks: (row, found) => found(addressesAt(term.buffer.active, row).map((link) => ({ ...link, activate: follow }))),
+    });
+    term.attachCustomKeyEventHandler((e) => {
+      // Ctrl+C and Ctrl+V belong to the shell, except on Windows, where a terminal copies what is selected and pastes.
+      const mod = isMac ? e.metaKey : e.ctrlKey && !e.altKey && (isWindows || e.shiftKey);
+      const key = e.key.toLowerCase();
+      if (mod && key === "c" && term.hasSelection()) {
+        e.preventDefault();
+        void copyText(term.getSelection()).catch(() => {});
+        // The next Ctrl+C interrupts.
+        term.clearSelection();
+        return false;
+      }
+      // Left to the browser, which pastes.
+      return !(mod && key === "v");
+    });
+
     let terminalId: string | null = null;
     let exited = false;
     let disposed = false;
+    /** What the shell printed before is on screen: the rest waits for it. */
+    let drawn = Promise.resolve();
+
+    const print = async (text: string) => {
+      await drawn;
+      if (!disposed) term.write(text);
+    };
+
+    /** Draws the backlog at the sizes it was printed for. The last one is the size of this panel, where the lines wrap again. */
+    const draw = async ({ backlog, sizes }: TerminalSession) => {
+      let from = 0;
+      for (const { cols, rows, length } of sizes ?? [{ cols: term.cols, rows: term.rows, length: backlog.length }]) {
+        if (disposed) return;
+        term.resize(cols, rows);
+        const part = backlog.slice(from, (from += length));
+        await new Promise<void>((done) => term.write(part, done));
+      }
+    };
 
     const start = async () => {
       setError(null);
@@ -95,7 +143,9 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
         if (disposed) return;
         terminalId = session.terminalId;
         setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
-        if (session.backlog) term.write(session.backlog);
+        // Else the lines that come back in view when the terminal grows are lost under the screen that Windows draws again.
+        if (session.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
+        drawn = draw(session);
         if (takeFocus.current) term.focus();
         takeFocus.current = false;
       } catch (err) {
@@ -105,11 +155,11 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
 
     // Data received before the terminal.open reply is already in the returned history.
     const off = onDaemonEvent((e) => {
-      if (e.type === "terminal.data" && e.terminalId === terminalId) term.write(e.data);
+      if (e.type === "terminal.data" && e.terminalId === terminalId) void print(e.data);
       else if (e.type === "terminal.exit" && e.terminalId === terminalId) {
         exited = true;
         terminalId = null;
-        term.write(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
+        void print(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
       }
     });
 
@@ -126,14 +176,17 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
     });
 
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver(async () => {
+      await drawn;
+      if (disposed) return;
       try {
         fit.fit();
       } catch {
         return;
       }
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
+      resizeTimer = setTimeout(async () => {
+        await drawn;
         if (terminalId) void call("terminal.resize", { terminalId, cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) }).catch(() => {});
       }, 120);
     });
@@ -205,7 +258,6 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       </header>
       {error && <p role="alert" className="px-3.5 pb-1 text-xs text-night-ink">{error}</p>}
       <div
-        ref={host}
         className="yume-term min-h-0 flex-1 px-3 pb-2"
         onContextMenu={(e) => {
           // xterm keeps its own selection: Yume's menu acts on it.
@@ -225,7 +277,10 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
             { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: () => term.selectAll() },
           ]);
         }}
-      />
+      >
+        {/* Without padding of its own, which xterm would count as room for text. */}
+        <div ref={host} className="h-full" />
+      </div>
     </section>
   );
 }

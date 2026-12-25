@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { isAbsolute, relative } from "node:path";
 import { OMIT_HEADERS, formatPatch, structuredPatch } from "diff";
 import type { ToolCategory } from "@yume/protocol";
 
@@ -23,6 +23,13 @@ export const short = (s: string | undefined, n = 80) => (s && s.length > n ? s.s
 
 /** Shortens a path from the start so the file name stays visible. */
 export const shortPath = (s: string | undefined, n = 200) => (s && s.length > n ? "…" + s.slice(s.length - n + 1) : (s ?? ""));
+
+/** A path as the thread shows it: from the working folder when it is in there, else as the agent wrote it. */
+export function pathFrom(cwd: string, path: string): string {
+  if (!isAbsolute(path)) return path;
+  const inner = relative(cwd, path);
+  return inner && inner.split(/[\\/]/)[0] !== ".." && !isAbsolute(inner) ? inner.replaceAll("\\", "/") : path;
+}
 
 /** Unified diff between two versions of a text, found at `line` of its file. */
 export function unifiedDiff(path: string, before: string, after: string, line = 1): string {
@@ -50,6 +57,14 @@ function lineOf(file: string, before: string, after: string): number {
   } catch {
     return 1;
   }
+}
+
+/** Diff of an edit made in `file`, from the text it replaces. */
+export function editDiff(path: string, before: string, after: string, file = path): string {
+  // A piece of a file rarely ends with its line: that says nothing of the end of the file.
+  const end = before.endsWith("\n") || after.endsWith("\n") ? "" : "\n";
+  const diff = unifiedDiff(path, before && before + end, after && after + end, lineOf(file, before, after));
+  return diff.replace(/^\\ No newline.*\n/gm, "");
 }
 
 /**
@@ -106,12 +121,10 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
       const verb = key.startsWith("delete") ? "Delete" : "Edit";
       const title = `${verb} · ${shortPath(file) || "file"}`;
       if (!file || before === undefined || after === undefined) return { title, category: "edit" };
-      // A piece of a file rarely ends with its line: that says nothing of the end of the file.
-      const end = before.endsWith("\n") || after.endsWith("\n") ? "" : "\n";
-      const diff = unifiedDiff(file, before && before + end, after && after + end, lineOf(file, before, after));
-      return { title, category: "edit", diff: diff.replace(/^\\ No newline.*\n/gm, "") };
+      return { title, category: "edit", diff: editDiff(file, before, after) };
     }
     case "bash":
+    case "powershell":
     case "shell":
     case "run_shell_command":
     case "run_command":

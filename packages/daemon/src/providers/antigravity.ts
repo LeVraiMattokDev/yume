@@ -34,13 +34,13 @@ export class AntigravityProvider extends CliProvider {
     models: [{ id: "", label: "Default model", hint: "agy setting" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
-    installHint: "Install Antigravity CLI, then run `agy install` (adds agy to the PATH)",
+    installHint: process.platform === "win32" ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   };
 
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/^\s+acp\s/m.test(help) ? ["acp"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    loginHint: "Antigravity is not signed in: run `agy login` on the daemon's machine.",
+    loginHint: "Antigravity is not signed in: run `agy login` on the computer that runs Yume.",
     acceptsHttpMcp: true,
     preferResume: true,
     env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true" },

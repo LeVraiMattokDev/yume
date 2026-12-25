@@ -9,7 +9,7 @@ import { openSystemSettings } from "../lib/notifications.ts";
 import { MAX_PICTURES, pickPhotos, takePhoto } from "../lib/pictures.ts";
 import { call, errorText, getState, NO_DRAFT, setDraft, useApp, type Picture } from "../state/store.ts";
 import { Icon, type IconName } from "./Icon.tsx";
-import { ask, FONT, IconButton, tap, Text, useOnce } from "./kit.tsx";
+import { ask, FONT, IconButton, tap, Text } from "./kit.tsx";
 import { RADIUS } from "./palette.ts";
 import { useColors } from "./theme.tsx";
 
@@ -59,8 +59,8 @@ function askSource(onCamera: () => void, onLibrary: () => void) {
   } else Alert.alert(t.composer.attachments, undefined, [{ text: t.common.cancel, style: "cancel" }, { text: library, onPress: onLibrary }, { text: photo, onPress: onCamera }], { cancelable: true });
 }
 
-/** Writes to a thread, or starts one. `onSend` rejects when the message could not leave: it is still here then. */
-export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, onSend }: { draftKey: string; /** None yet for a new one. */ thread?: Thread; placeholder: string; autoFocus?: boolean; disabled?: boolean; onSend: (delivery: SendDelivery) => Promise<unknown> }) {
+/** Writes to a thread, or starts one. A message that could not leave is still here, with the reason. */
+export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, onSend }: { draftKey: string; /** None yet for a new one. */ thread?: Thread; placeholder: string; autoFocus?: boolean; disabled?: boolean; onSend: (delivery: SendDelivery) => void }) {
   const c = useColors();
   const router = useRouter();
   const draft = useApp((s) => s.drafts[draftKey]) ?? NO_DRAFT;
@@ -68,14 +68,13 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   const next = useApp((s) => s.next);
   const connected = useApp((s) => s.connection.state === "open");
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const once = useOnce();
 
   const running = thread?.status === "running";
   const busy = running || thread?.status === "compacting";
   const written = draft.text.trim() !== "" || draft.pictures.length > 0;
   const tooLong = draft.text.length > MAX_MESSAGE;
-  const canSend = written && connected && !disabled && !sending && !tooLong;
+  const canSend = written && connected && !disabled && !draft.sending && !tooLong;
+  const problem = error ?? draft.error ?? (tooLong && t.composer.tooLong);
   const choice = choiceOf(thread, next);
   const effort = effortLabel(providers, choice, t);
 
@@ -84,19 +83,11 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
     router.push({ pathname: "/choose", params: { what, ...(thread ? { threadId: thread.id } : {}) } });
   };
 
-  const send = (delivery: SendDelivery) =>
-    void once(async () => {
-      tap();
-      setError(null);
-      setSending(true);
-      try {
-        await onSend(delivery);
-      } catch (e) {
-        setError(errorText(e));
-      } finally {
-        setSending(false);
-      }
-    });
+  const send = (delivery: SendDelivery) => {
+    tap();
+    setError(null);
+    onSend(delivery);
+  };
 
   const attach = async (pick: () => Promise<Picture[] | null>) => {
     setError(null);
@@ -116,9 +107,9 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
 
   return (
     <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: c.cloudShade, backgroundColor: c.cloudWarm, padding: 6 }}>
-      {(error ?? tooLong) && (
+      {problem && (
         <Text size="xs" tone="emberInk" accessibilityRole="alert" style={{ paddingHorizontal: 12, paddingTop: 6 }}>
-          {error ?? t.composer.tooLong}
+          {problem}
         </Text>
       )}
       {draft.pictures.length > 0 && (
@@ -162,13 +153,14 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
           <Chip title={t.models.picker} label={modelLabel(providers, choice, t)} onPress={() => choose("model")} />
           {effort && <Chip title={t.effort.label} label={effort} onPress={() => choose("effort")} />}
-          <Chip title={t.modes.label} label={t.modes[choice.mode].label} onPress={() => choose("mode")} />
+          {/* That of a Baku keeps it to its own folder. */}
+          {!thread?.bakuId && <Chip title={t.modes.label} label={t.modes[choice.mode].label} onPress={() => choose("mode")} />}
         </ScrollView>
         {busy && written && <Round icon="queue" quiet label={t.composer.queueHint} disabled={!canSend} onPress={() => send("queue")} />}
         {running && !written ? (
           <Round icon="stop" label={t.composer.stop} disabled={!connected} onPress={stop} />
         ) : (
-          <Round icon={running ? "steer" : "send"} label={running ? t.composer.steerHint : t.composer.send} waiting={sending} disabled={!canSend} onPress={() => send(running ? "steer" : "auto")} />
+          <Round icon={running ? "steer" : "send"} label={running ? t.composer.steerHint : t.composer.send} waiting={draft.sending} disabled={!canSend} onPress={() => send(running ? "steer" : "auto")} />
         )}
       </View>
     </View>

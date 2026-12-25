@@ -1,11 +1,11 @@
-import { isAbsolute, relative } from "node:path";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { FREE_TOOLS } from "../mcp/free-tools.ts";
-import { AcpConnection, type AcpLaunch } from "./acp.ts";
+import { AcpConnection, type AcpLaunch } from "./acp-agent.ts";
 import { contentToText, truncate } from "./cli-provider.ts";
 import { editsStayIn, isAgentFile } from "./edits.ts";
 import { childEnv, KILL_GRACE_MS, killTree, LineSplitter, onEnd, spawnCommand } from "./process.ts";
 import { addTokens, readTokens } from "./tokens.ts";
+import { pathFrom } from "./tools.ts";
 import { promptWithAttachments, withContext, type ProviderEvent, type TurnContext, type YumeMcpAccess } from "./types.ts";
 
 /*
@@ -63,22 +63,14 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp" |
   const config: Record<string, Json> = {};
   const clean = (v: Json) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
   for (const s of ctx.mcpServers) {
-    const name = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
-    config[`mcp_servers.${name}`] =
+    config[`mcp_servers.${s.name}`] =
       s.transport.type === "stdio"
-        ? clean({ command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env })
+        ? clean({ command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env, cwd: s.transport.cwd })
         : clean({ url: s.transport.url, http_headers: s.transport.headers });
   }
   if (ctx.yumeMcp) config["mcp_servers.yume"] = codexYumeServer(ctx.yumeMcp, ctx.confined);
   return config;
 }
-
-/** Path relative to the working folder when inside it. */
-const shortPath = (path: string, cwd: string) => {
-  if (!path || !isAbsolute(path)) return path;
-  const rel = relative(cwd, path);
-  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel.replaceAll("\\", "/") : path;
-};
 
 const short = (s: string, n = 72) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
@@ -239,7 +231,7 @@ export class CodexItemMapper {
       case "fileChange": {
         const changes = Array.isArray(item.changes) ? (item.changes as { path: string; kind?: { type?: string; move_path?: string | null }; diff?: string }[]) : [];
         this.patches.set(id, changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])));
-        const paths = changes.map((c) => shortPath(c.path, this.cwd));
+        const paths = changes.map((c) => pathFrom(this.cwd, c.path));
         const diff = changes.map((c) => fileDiff(c.path, this.cwd, c.kind?.type, c.diff ?? "")).join("\n") || undefined;
         const verb = changes.length && changes.every((c) => c.kind?.type === "delete") ? "Delete" : "Edit";
         this.tool(id, "file_change", `${verb} · ${short(paths.join(", ")) || "files"}`, "edit", { changes: changes.map((c) => ({ path: c.path, kind: c.kind?.type })) }, diff);
@@ -265,7 +257,7 @@ export class CodexItemMapper {
         return;
       }
       case "imageView":
-        this.tool(id, "image_view", `Image · ${shortPath(String(item.path ?? ""), this.cwd)}`, "read", { path: item.path });
+        this.tool(id, "image_view", `Image · ${pathFrom(this.cwd, String(item.path ?? ""))}`, "read", { path: item.path });
         if (completed) this.end(id, {});
         return;
       case "contextCompaction":
@@ -297,7 +289,7 @@ export class CodexItemMapper {
 
 /** Codex provides headerless hunks; we add `---`/`+++` for the diff panel. */
 function fileDiff(path: string, cwd: string, kind: string | undefined, body: string) {
-  const rel = shortPath(path, cwd);
+  const rel = pathFrom(cwd, path);
   if (body.startsWith("---") || body.startsWith("diff ")) return body;
   const from = kind === "add" ? "/dev/null" : `a/${rel}`;
   const to = kind === "delete" ? "/dev/null" : `b/${rel}`;
@@ -405,8 +397,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     switch (method) {
       case "item/commandExecution/requestApproval": {
         const command = plainCommand(String(p.command ?? ""));
-        const title = `${p.reason ? `${p.reason}: ` : ""}Run · ${short(command)}`;
-        return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }, p.itemId));
+        return decision(await ask("shell", `Run · ${short(command)}`, { command, cwd: p.cwd, reason: p.reason ?? undefined }, p.itemId));
       }
       case "item/fileChange/requestApproval": {
         const paths = mapper.filesOf(String(p.itemId));
@@ -437,8 +428,16 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
 
   const onAbort = () => {
     for (const cancel of pendingApprovals) cancel();
-    if (threadId && turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
-    setTimeout(() => turnDone(new Error("interrupted")), INTERRUPT_TIMEOUT_MS).unref();
+    // What Codex has not answered ends too: it may hang at any point.
+    const end = () => {
+      const err = new Error("interrupted");
+      conn.close(err);
+      turnDone(err);
+    };
+    // Nothing runs yet, so there is nothing to wait for.
+    if (!threadId) return end();
+    if (turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
+    setTimeout(end, INTERRUPT_TIMEOUT_MS).unref();
   };
   ctx.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -472,7 +471,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     });
     threadId = String(thread.thread?.id ?? "");
     if (!threadId) throw new Error("Codex did not open a thread.");
-    ctx.emit({ type: "session", sessionId: threadId, ...(thread.model ? { model: String(thread.model) } : {}) });
+    ctx.emit({ type: "session", sessionId: threadId, ...(thread.model ? { model: String(thread.model) } : {}), ...(threadId === ctx.sessionId ? { resumed: true } : {}) });
 
     if (ctx.signal.aborted) return;
     if (ctx.compact) {

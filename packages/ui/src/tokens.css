@@ -24,7 +24,7 @@
   /* Ink (text on paper, shadows) */
   --color-ink: #0d1f47;
   --color-ink-soft: #3d4f78;
-  --color-ink-mute: #647292;
+  --color-ink-mute: #5c6989;
 
   /* The only warm color: sunlight, reserved for "in progress" */
   --color-glow: #f5c25a;
@@ -108,7 +108,7 @@
   --agent-gemini: #3e75d1;
   --agent-cursor: #85407f;
   --agent-antigravity: #ac8c13;
-  --agent-mistral-vibe: #c0532e;
+  --agent-mistral-vibe: #df63a4;
 }
 
 /*
@@ -130,7 +130,7 @@
 
   --color-ink: #e8edf8;
   --color-ink-soft: #b9c4dd;
-  --color-ink-mute: #8693b4;
+  --color-ink-mute: #8a97b8;
 
   --color-glow: #e8b14a;
   --color-ember: #e8705a;
@@ -156,7 +156,7 @@
   --agent-gemini: #5d8be1;
   --agent-cursor: #a8609e;
   --agent-antigravity: #bd990b;
-  --agent-mistral-vibe: #e27d52;
+  --agent-mistral-vibe: #ec88c2;
 }
 
 /*
@@ -177,7 +177,7 @@
 
   --color-ink: #2a1d40;
   --color-ink-soft: #57476f;
-  --color-ink-mute: #796c8c;
+  --color-ink-mute: #716484;
 
   --color-night: #2d2550;
   --color-night-deep: #211b3d;
@@ -201,7 +201,7 @@
  */
 :root[data-theme="sunset"] {
   --color-sky-zenith: #6a3a5e;
-  --color-sky: #a84f45;
+  --color-sky: #a64d43;
   --color-sky-soft: #bd6449;
   --color-sky-haze: #e3a45c;
   --color-sky-ink: #9c4434;
@@ -213,7 +213,7 @@
 
   --color-ink: #36201b;
   --color-ink-soft: #66463c;
-  --color-ink-mute: #886b5e;
+  --color-ink-mute: #816558;
 
   --color-glow: #f0b84f;
   --color-ember: #b3302b;
@@ -233,7 +233,7 @@
   --paint-cloud: #fbe6d3;
   --paint-cloud-shade: #ecc1a3;
 
-  --diff-add: rgb(79 143 90 / 0.12);
+  --diff-add: rgb(79 143 90 / 0.1);
   --diff-del: rgb(179 48 43 / 0.09);
 }
 
@@ -242,7 +242,7 @@
  */
 :root[data-theme="mist"] {
   --color-sky-zenith: #4b5a75;
-  --color-sky: #5f7090;
+  --color-sky: #586989;
   --color-sky-soft: #74849f;
   --color-sky-haze: #a9b3c4;
   --color-sky-ink: #4a5f86;
@@ -254,7 +254,7 @@
 
   --color-ink: #1c2536;
   --color-ink-soft: #46516a;
-  --color-ink-mute: #687184;
+  --color-ink-mute: #616a7d;
 
   --color-night: #263246;
   --color-night-deep: #1b2435;

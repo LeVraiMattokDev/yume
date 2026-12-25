@@ -271,6 +271,14 @@ export const IconClipboard = (p: P) => (
   </Icon>
 );
 
+/** Quote: the bar of a quotation beside its lines. */
+export const IconQuote = (p: P) => (
+  <Icon {...p}>
+    <path d="M4.5 5v10" />
+    <path d="M8.5 6.75h7M8.5 10h7M8.5 13.25h4" />
+  </Icon>
+);
+
 /** Select all: the corners of a selection around two lines. */
 export const IconSelectAll = (p: P) => (
   <Icon {...p}>
@@ -418,10 +426,10 @@ export const IconAlert = (p: P) => (
  * Reasoning effort: five rising bars, lit up to the level (1 to 5). No level (the agent's own
  * setting): every bar half lit.
  */
-export const IconEffort = ({ level, ...p }: P & { level: number }) => (
+export const IconEffort = ({ level, ...p }: P & { level: number | null }) => (
   <Icon {...p}>
     {[13.5, 11.5, 9.5, 7.5, 5.5].map((top, i) => (
-      <path key={top} d={`M${3 + i * 3.5} 16V${top}`} strokeWidth="1.9" opacity={level === 0 ? 0.6 : i < level ? 1 : 0.25} />
+      <path key={top} d={`M${3 + i * 3.5} 16V${top}`} strokeWidth="1.9" opacity={level === null ? 0.6 : i < level ? 1 : 0.25} />
     ))}
   </Icon>
 );

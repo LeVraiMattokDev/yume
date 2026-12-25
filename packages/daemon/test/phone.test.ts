@@ -1,13 +1,14 @@
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { formatPairingCode } from "@yume/protocol";
 import { Pairing, PAIRING_TRIES, PAIRING_TTL_MS } from "../src/pairing.ts";
 import { servedAddress, type ServeStatus } from "../src/tailscale.ts";
-import { startDaemon, TOKEN, type TestDaemon } from "./fixtures/daemon.ts";
+import { startDaemon, TOKEN, until, type TestDaemon } from "./fixtures/daemon.ts";
 
 const HOST = "my-pc.tail1234.ts.net";
 
@@ -117,6 +118,13 @@ describe("a phone", () => {
     expect(script.headers["cache-control"]).toContain("immutable");
   });
 
+  it("gets it compressed when it can read that", async () => {
+    const script = await fetch(`http://127.0.0.1:${daemon.port}/assets/app.js`);
+    expect(script.headers.get("content-encoding")).toBe("gzip");
+    expect(await script.text()).toBe("export {};");
+    expect(await ask("/assets/app.js")).toMatchObject({ body: "export {};", headers: { vary: "accept-encoding" } });
+  });
+
   it("gets nothing outside of it, nor other kinds of files", async () => {
     for (const path of ["/../yume-outside.json", "/%2e%2e%2fyume-outside.json", "/assets/..%5c..%5cyume-outside.json", "/notes.txt", "/assets", "/%", "/%00.js"]) {
       expect((await ask(path)).status, path).toBe(404);
@@ -159,5 +167,36 @@ describe("a phone", () => {
     expect(paired.headers["cache-control"]).toBe("no-store");
     expect(JSON.parse(paired.body)).toEqual({ token: TOKEN });
     expect((await pair({ code: offer.code })).status).toBe(403);
+  });
+});
+
+describe("a client that goes quiet", () => {
+  let daemon: TestDaemon;
+  beforeEach(async () => {
+    // Longer than what holds the loop on a slow machine: an answer read late would pass for a missing one.
+    daemon = await startDaemon({ heartbeatMs: 250 });
+  });
+  afterEach(() => daemon.stop());
+
+  it("is let go when it sleeps, so that what it misses does not pile up", async () => {
+    const asleep = await daemon.connect();
+    const awake = await daemon.connect();
+    asleep.ws.pause();
+    await until("it is let go", () => (asleep.ws.send("{}"), asleep.ws.readyState !== WebSocket.OPEN), 4000);
+    expect(awake.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it("gets the time a slow network takes for a heavy answer", async () => {
+    const client = await daemon.connect();
+    await client.call("threads.subscribe", { threadId: "t" });
+    // The next ping waits behind the answer.
+    await once(client.ws, "ping");
+    client.ws.pause();
+    daemon.bus.publish({ type: "terminal.data", threadId: "t", terminalId: "1", data: "x".repeat(20_000_000) });
+    await new Promise((r) => setTimeout(r, 900));
+    client.ws.resume();
+    await until("it has it all", () => client.events.length, 4000);
+    await once(client.ws, "ping");
+    expect(client.ws.readyState).toBe(WebSocket.OPEN);
   });
 });

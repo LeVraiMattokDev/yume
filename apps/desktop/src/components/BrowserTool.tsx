@@ -4,7 +4,7 @@ import type { PageProbe } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { displayUrl, isLoopback, normalizeUrl } from "../lib/browser-url.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { call, useApp } from "../state/store.ts";
+import { call, set, useApp, useHere } from "../state/store.ts";
 import { IconBack, IconExternal, IconForward, IconGlobe, IconRefresh, IconShield } from "./icons.tsx";
 
 /** After this long without a load event, the frame says why it may stay empty. */
@@ -36,8 +36,7 @@ function lastUrl(projectId: string): string | null {
  */
 export function BrowserTool({ projectId }: { projectId: string }) {
   const t = useT();
-  const daemonUrl = useApp((s) => s.target?.url);
-  const daemonMode = useApp((s) => s.daemon?.mode);
+  const here = useHere();
   const [history, setHistory] = useState<string[]>(() => {
     const url = lastUrl(projectId);
     return url ? [url] : [];
@@ -53,14 +52,12 @@ export function BrowserTool({ projectId }: { projectId: string }) {
   // Only the latest check may change the view (a slow answer for an older address is dropped).
   const checks = useRef(0);
 
-  // A page on this machine can only be checked by a daemon on this machine too.
-  const daemonHere = daemonMode === "local" && !!daemonUrl && isLoopback(daemonUrl);
-
   const check = useCallback(
     async (target: string) => {
       const mine = ++checks.current;
       setView({ kind: "checking" });
-      if (isLoopback(target) && !daemonHere) return setView({ kind: "frame" });
+      // A page on this machine can only be checked by a daemon on this machine too.
+      if (isLoopback(target) && !here) return setView({ kind: "frame" });
       let probe: PageProbe;
       try {
         probe = await call("browser.probe", { url: target }, 10_000);
@@ -74,7 +71,7 @@ export function BrowserTool({ projectId }: { projectId: string }) {
       else if (probe.status === "unreachable") setView({ kind: "unreachable", reason: probe.reason });
       else setView({ kind: "frame" });
     },
-    [daemonHere],
+    [here],
   );
 
   // Every navigation (typed, back, forward, reload) checks the page again.
@@ -105,6 +102,14 @@ export function BrowserTool({ projectId }: { projectId: string }) {
     setHistory((h) => [...h.slice(0, index + 1), next]);
     setIndex(index + 1);
   };
+
+  // An address followed in the terminal or in a reply.
+  const asked = useApp((s) => s.pageToShow);
+  useEffect(() => {
+    if (!asked) return;
+    go(asked);
+    set({ pageToShow: null });
+  }, [asked]);
 
   const external = () => {
     if (url) void openExternal(url).catch(() => {});
@@ -232,7 +237,7 @@ function Start({ onPick }: { onPick: (url: string) => void }) {
         <span className="grid size-11 place-items-center rounded-full bg-sky/10 text-sky-ink">
           <IconGlobe width={22} height={22} />
         </span>
-        <h3 className="mt-3 text-base font-semibold text-ink">{t.browser.startTitle}</h3>
+        <h2 className="mt-3 text-base font-semibold text-ink">{t.browser.startTitle}</h2>
         <p className="mt-1 text-sm text-ink-mute">{t.browser.startHint}</p>
         <div className="mt-4 flex flex-wrap justify-center gap-1.5">
           {SUGGESTIONS.map((s) => (
@@ -270,7 +275,7 @@ function Message({
     <div className="grid h-full place-items-center overflow-y-auto p-6" role="status">
       <div className="flex max-w-[320px] flex-col items-center text-center">
         <span className="grid size-11 place-items-center rounded-full bg-cloud-line text-ink-soft">{icon}</span>
-        <h3 className="mt-3 text-base font-semibold text-ink">{title}</h3>
+        <h2 className="mt-3 text-base font-semibold text-ink">{title}</h2>
         <p className="mt-1 text-sm text-ink-soft">{body}</p>
         {detail && <code className="mt-2 max-w-full truncate rounded-chip bg-cloud-line/70 px-2 py-0.5 font-mono text-2xs text-ink-mute">{detail}</code>}
         <div className="mt-4 flex flex-wrap justify-center gap-2">{actions}</div>

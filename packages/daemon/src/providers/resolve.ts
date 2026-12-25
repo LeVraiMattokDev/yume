@@ -66,6 +66,9 @@ export function mergePathLists(lists: (string | undefined | null)[], platform: N
   return out.join(p.delimiter);
 }
 
+/** Editors of macOS whose command waits in the app until the user asks for it in the PATH. */
+const MAC_EDITORS: Record<string, string> = { code: "Visual Studio Code", cursor: "Cursor" };
+
 /** Directories where CLIs are commonly installed but that a partial PATH may miss. */
 export function extraDirs(ctx: ResolveContext, name?: string): string[] {
   const p = pathApi(ctx.platform);
@@ -94,6 +97,7 @@ export function extraDirs(ctx: ResolveContext, name?: string): string[] {
       under(local, "Yarn", "bin"),
       under(local, "Microsoft", "WinGet", "Links"),
       under(local, "cursor-agent"),
+      under(local, "agy", "bin"),
       under(local, "Programs", "cursor", "resources", "app", "bin"),
       under(local, "Programs", "Antigravity", "bin"),
       under(local, "Programs", "Antigravity"),
@@ -116,6 +120,8 @@ export function extraDirs(ctx: ResolveContext, name?: string): string[] {
       ctx.platform === "darwin" ? under(home, "Library", "pnpm") : under(home, ".local", "share", "pnpm"),
       under(home, ".npm-global", "bin"),
     );
+    const app = ctx.platform === "darwin" && name && MAC_EDITORS[name];
+    if (app) dirs.push(...["/Applications", under(home, "Applications")].map((apps) => under(apps, `${app}.app`, "Contents", "Resources", "app", "bin")));
   }
   return [...new Set(dirs.filter((d): d is string => !!d))];
 }
@@ -147,7 +153,8 @@ export function findCommand(command: string, ctx: ResolveContext): string | null
   const inDir = (dir: string) => candidates(p.join(dir, command)).find(ctx.isFile) ?? null;
 
   if (p.isAbsolute(command) || command.includes("/") || (win && command.includes("\\"))) {
-    return candidates(command).find(ctx.isFile) ?? null;
+    // cmd.exe would take what follows a slash for an option.
+    return candidates(win ? command.replaceAll("/", "\\") : command).find(ctx.isFile) ?? null;
   }
   const dirs = (envValue(ctx.env, "PATH", ctx.platform) ?? "").split(p.delimiter).map((d) => d.trim().replace(/^"(.*)"$/, "$1"));
   for (const dir of [...dirs, ...extraDirs(ctx, command)]) {

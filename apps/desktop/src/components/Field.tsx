@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cx } from "@yume/ui";
 
-export const FIELD = "w-full rounded-chip bg-cloud-warm px-3 py-2 text-sm text-ink ring-1 ring-cloud-shade outline-none placeholder:text-ink-mute/70 focus:ring-2 focus:ring-glow";
+export const FIELD = "w-full rounded-chip bg-cloud-warm px-3 py-2 text-sm text-ink ring-1 ring-cloud-shade outline-none placeholder:text-ink-mute focus:ring-2 focus:ring-glow";
 
 /** A visible label above its field (the placeholder only shows an example). */
 export function Field({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: ReactNode }) {

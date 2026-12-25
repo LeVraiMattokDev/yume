@@ -1,9 +1,10 @@
-import { spawn, type SpawnOptions } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree, EditorId } from "@yume/protocol";
-import { readPreview } from "./files.ts";
+import { setTimeout as wait } from "node:timers/promises";
+import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
+import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
 export class GitError extends Error {}
@@ -21,9 +22,13 @@ const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 
 /** Exit code of a git that was stopped, as the `timeout` command gives it. */
 const STOPPED = 124;
+/** Time for a stopped git to be gone. One that waits for a network folder may stay. */
+const GONE_MS = 5000;
+/** Commands that lock the index of a repository while they work. */
+const LOCKING = new Set(["add", "checkout", "commit", "merge", "reset", "rm"]);
 
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
-export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string; maxStdoutBytes?: number } = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string; maxStdoutBytes?: number; encoding?: "base64" } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     // By its full path: on Windows, a bare name would first be looked for in `cwd`.
     const file = resolveCommand("git");
@@ -43,15 +48,16 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     let stdoutTruncated = false;
     const end = (code: number, why?: string) => {
       clearTimeout(timer);
-      const r = { code, stdout: Buffer.concat(out).toString("utf8"), stderr: why ?? withoutEolWarnings(Buffer.concat(err).toString("utf8")), stdoutTruncated };
+      const r = { code, stdout: Buffer.concat(out).toString(opts.encoding), stderr: why ?? readable(Buffer.concat(err).toString("utf8")), stdoutTruncated };
       if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]}: code ${r.code}`));
       else resolve(r);
     };
     const limit = opts.timeoutMs ?? 20_000;
     const timer = setTimeout(() => {
-      // Its children too (ssh, a signing tool waiting for a passphrase): they would hold its output open.
-      killTree(child.pid, "SIGKILL");
-      end(STOPPED, `git ${args.find((a) => !a.startsWith("-"))} did not answer in ${Math.round(limit / 1000)} s, it was stopped.`);
+      const command = args.find((a) => !a.startsWith("-"))!;
+      child.removeAllListeners("close");
+      const answer = () => end(STOPPED, `git ${command} did not answer in ${Math.round(limit / 1000)} s, it was stopped.`);
+      stop(child, command, cwd).then(answer, answer);
     }, limit);
     child.stdout?.on("data", (d: Buffer) => {
       if (d.length > remaining) stdoutTruncated = true;
@@ -67,14 +73,30 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
   });
 }
 
+/** Stops a git that takes too long, with the lock it would leave: every git after it would fail, those of the user too. */
+async function stop(child: ChildProcess, command: string, cwd: string) {
+  const gone = child.exitCode === null && new Promise((done) => child.once("exit", done));
+  // Its children too (ssh, a signing tool waiting for a passphrase): they would hold its output open.
+  killTree(child.pid, "SIGKILL");
+  if (!gone) return;
+  await Promise.race([gone, wait(GONE_MS)]);
+  if (!LOCKING.has(command)) return;
+  const { stdout } = await git(cwd, ["rev-parse", "--git-path", "index.lock"]);
+  await rm(resolve(cwd, stdout.trim()), { force: true });
+}
+
 /**
  * On Windows ssh asks for the passphrase of a key in a console nobody sees, and waits forever. It uses the
  * window the user set for that instead, or fails at once: git, called with the question, is no such window.
  */
 const askpass = (file: string) => (process.platform === "win32" ? { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: process.env.SSH_ASKPASS ?? file } : {});
 
-/** On Windows git warns about the line endings of every file it reads: enough to bury the reason of a failure. */
-const withoutEolWarnings = (stderr: string) => stderr.replace(/^warning: .*(LF|CRLF) will be replaced by (LF|CRLF).*\r?\n/gm, "");
+/** What git says of a failure. On Windows it warns about the line endings of every file it reads: enough to bury the reason. */
+function readable(stderr: string): string {
+  const lock = /Unable to create '(.+\.lock)': File exists/.exec(stderr)?.[1];
+  if (lock) return `Another git command is at work in this repository, or one was cut short. If none is running, delete ${lock}, then try again.`;
+  return stderr.replace(/^warning: .*(LF|CRLF) will be replaced by (LF|CRLF).*\r?\n/gm, "");
+}
 
 /** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. */
 async function repoPrefix(cwd: string): Promise<string | null> {
@@ -156,6 +178,7 @@ export async function createWorktree(opts: {
   mkdirSync(dirname(path), { recursive: true });
   const add = () => git(opts.repo, ["worktree", "add", "-b", branch, path, from.commit], { timeoutMs: 120_000 });
   await add().catch(async (err: Error) => {
+    await dropHalfMade(opts.repo, path);
     // Git makes the branch first, and leaves it there when it cannot write the files.
     await git(opts.repo, ["branch", "-D", branch], { allowFail: true });
     if (!/Filename too long/.test(err.message)) throw err;
@@ -164,6 +187,16 @@ export async function createWorktree(opts: {
     await add();
   });
   return { path, branch, baseRef: from.ref };
+}
+
+/** Takes away a worktree whose files were not all written, git or the daemon having been stopped: it is still locked, and its index comes last. */
+async function dropHalfMade(repo: string, path: string) {
+  if (!existsSync(path)) return;
+  const { code, stdout } = await git(path, ["rev-parse", "--git-path", "locked", "--git-path", "index"], { allowFail: true });
+  const [locked, index] = stdout.split("\n").map((file) => resolve(path, file));
+  if (code !== 0 || !existsSync(locked!) || existsSync(index!)) return;
+  // Twice, for the lock.
+  await git(repo, ["worktree", "remove", "--force", "--force", path], { allowFail: true, timeoutMs: 120_000 });
 }
 
 /** Commits what is pending in a worktree to its branch, so that removing it loses nothing but what git ignores. */
@@ -180,7 +213,7 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
 export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   const head = await ownHead(repo, worktree);
-  await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true });
+  await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
   await git(repo, ["worktree", "prune"], { allowFail: true });
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
   // repository (cloned again since), the folder is the only copy of the work: it stays.
@@ -190,6 +223,7 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree): Pr
 
 /** Checks a removed worktree out again, on its branch and in its folder. Changes nothing when it is still there, or when its branch is gone. */
 export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  await dropHalfMade(repo, worktree.path);
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return worktree;
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
@@ -197,6 +231,7 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
   const aside = existsSync(worktree.path) ? `${worktree.path}-old-${Date.now().toString(36)}` : null;
   if (aside) await rename(worktree.path, aside);
   await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 }).catch(async (err: unknown) => {
+    await dropHalfMade(repo, worktree.path);
     if (aside) await rename(aside, worktree.path).catch(() => {});
     throw err;
   });
@@ -261,7 +296,7 @@ const STATUS_CODES: Record<string, GitFileStatus> = {
 /** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
   const prefix = await repoPrefix(cwd);
-  if (prefix === null) return { isRepo: false, refusal: await refusal(cwd), branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
+  if (prefix === null) return { isRepo: false, missing: !existsSync(cwd), refusal: await refusal(cwd), branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const [status, unstaged, staged] = await Promise.all([
     git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
     git(cwd, [...DIFF, "--numstat", "-z"], { allowFail: true }),
@@ -285,7 +320,7 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
       f.additions = countLines(join(cwd, f.path.slice(prefix.length)));
     }
   }
-  return { ...result, at: Date.now() };
+  return { ...result, prefix, at: Date.now() };
 }
 
 export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
@@ -313,7 +348,7 @@ export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
       const code = xy[1] !== "." ? xy[1]! : xy[0]!;
       const change: GitFileChange = {
         path,
-        status: STATUS_CODES[code] ?? "modified",
+        status: renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
         staged: xy[0] !== "." && xy[1] === ".",
         additions: 0,
         deletions: 0,
@@ -362,32 +397,52 @@ function countLines(path: string): number {
 const MAX_DIFF_BYTES = 400_000;
 
 /** Diff of a file (as `gitStatus` names it) against HEAD, or against the commit `since` (index + working tree), including untracked files. */
-export async function gitDiff(cwd: string, path: string, since?: string): Promise<GitDiff> {
+export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEAD", images = false }: { oldPath?: string; since?: string; images?: boolean } = {}): Promise<GitDiff> {
   const top = await topLevel(cwd);
   const rel = await ownPath(cwd, top, path);
-  const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
-  const tracked = (await git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true })).code === 0;
-  if (!tracked && existsSync(join(top, rel))) {
+  // Git needs both names to see a rename. A file that comes from outside the thread's folder is new there.
+  const before = oldPath ? await ownPath(cwd, top, oldPath).catch(() => rel) : rel;
+  const [head, listed] = await Promise.all([
+    git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true }),
+    git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true }),
+  ]);
+  if (listed.code !== 0 && existsSync(join(top, rel))) {
     // Untracked file: diff against an empty file (code 1 = differences found).
     const result = await git(top, [...DIFF, "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true, maxStdoutBytes: MAX_DIFF_BYTES });
     if (result.code > 1 || (result.code === 1 && !result.stdout)) throw new GitError(result.stderr.trim() || `Could not diff ${path}`);
-    return asGitDiff(path, result);
+    return asGitDiff(top, path, result, images && "disk");
   }
-  const args = hasHead ? [...DIFF, "--no-color", since ?? "HEAD", "--", rel] : [...DIFF, "--no-color", "--cached", "--", rel];
-  return asGitDiff(path, await git(top, [LITERAL, ...args], { maxStdoutBytes: MAX_DIFF_BYTES }));
+  const args = head.code === 0 ? [...DIFF, "-M", "--no-color", since, "--", before, rel] : [...DIFF, "--no-color", "--cached", "--", rel];
+  return asGitDiff(top, path, await git(top, [LITERAL, ...args], { maxStdoutBytes: MAX_DIFF_BYTES }), images && "disk");
 }
 
-function asGitDiff(path: string, { stdout, stdoutTruncated }: GitResult): GitDiff {
+/** `images`: where the new version of an image is, when both are wanted. */
+async function asGitDiff(top: string, path: string, { stdout, stdoutTruncated }: GitResult, images: "disk" | "commit" | false): Promise<GitDiff> {
   // Drop a partial line, including any partial UTF-8 character at the byte limit.
   const diff = stdoutTruncated ? stdout.slice(0, stdout.lastIndexOf("\n") + 1) : stdout;
   const binary = /^Binary files .* differ$/m.test(diff) || /^GIT binary patch$/m.test(diff);
-  return { path, diff, binary, ...(stdoutTruncated && { truncated: true }) };
+  const type = images && binary && imageType(path);
+  return { path, diff, binary, ...(stdoutTruncated && { truncated: true }), ...(type && { images: await imagesOf(top, path, diff, type, images) }) };
+}
+
+/** Both versions of an image, which its diff names by their hash. Git does not have the one that is not committed. */
+async function imagesOf(top: string, path: string, diff: string, type: string, from: "disk" | "commit"): Promise<GitDiff["images"]> {
+  const [, before, after] = /^index (\w+)\.\.(\w+)/m.exec(diff)!;
+  const committed = async (hash: string) => {
+    if (/^0+$/.test(hash)) return undefined;
+    const { stdout, stdoutTruncated } = await git(top, ["cat-file", "blob", hash], { maxStdoutBytes: MAX_IMAGE_BYTES, encoding: "base64" });
+    return stdoutTruncated ? undefined : `data:${type};base64,${stdout}`;
+  };
+  const onDisk = async () => (await readPreview(top, path).catch(() => null))?.dataUrl;
+  const [old, now] = await Promise.all([committed(before!), from === "disk" ? onDisk() : committed(after!)]);
+  return { before: old, after: now };
 }
 
 /** Diff of a file between two commits of the repository. */
-export async function gitDiffBetween(repo: string, path: string, from: string, to: string): Promise<GitDiff> {
-  const r = await git(await topLevel(repo), [LITERAL, ...DIFF, "--no-color", from, to, "--", path], { maxStdoutBytes: MAX_DIFF_BYTES });
-  return asGitDiff(path, r);
+export async function gitDiffBetween(repo: string, path: string, from: string, to: string, { oldPath = path, images = false }: { oldPath?: string; images?: boolean } = {}): Promise<GitDiff> {
+  const top = await topLevel(repo);
+  const r = await git(top, [LITERAL, ...DIFF, "-M", "--no-color", from, to, "--", oldPath, path], { maxStdoutBytes: MAX_DIFF_BYTES });
+  return asGitDiff(top, path, r, images && "commit");
 }
 
 /**
@@ -430,8 +485,9 @@ const LITERAL = "--literal-pathspecs";
 
 /** Repository root of a folder (git paths are relative to it). */
 async function topLevel(cwd: string): Promise<string> {
-  if (!(await isGitRepo(cwd))) throw new GitError((await refusal(cwd)) ?? "This folder is not a git repository.");
-  return (await realpath((await git(cwd, ["rev-parse", "--show-toplevel"])).stdout.trim())).replace(/[\\/]+$/, "");
+  const top = existsSync(cwd) ? await git(cwd, ["rev-parse", "--show-toplevel"], { allowFail: true }) : null;
+  if (top?.code !== 0) throw new GitError((await refusal(cwd)) ?? "This folder is not a git repository.");
+  return (await realpath(top.stdout.trim())).replace(/[\\/]+$/, "");
 }
 
 /** Validates a repo-relative path and checks that it stays inside the thread's folder. */
@@ -494,7 +550,7 @@ export async function gitDiscardAll(worktreePath: string): Promise<void> {
     if (!inside(base, file)) continue;
     if (safeDiscardParent(top, dirname(file))) rmSync(file, { force: true });
   }
-  await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"]);
+  await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"], { timeoutMs: 120_000 });
   await git(worktreePath, ["clean", "-d", "--force", "--quiet"]);
 }
 
@@ -525,7 +581,8 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
   const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
   const unstaged = specs.filter((path) => index.has(path) || lstatSync(join(top, path), { throwIfNoEntry: false }));
-  if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0") });
+  // Reads every file.
+  if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
   const own = new Set(specs);
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
@@ -546,6 +603,16 @@ export async function branchAhead(repo: string, worktree: ThreadWorktree): Promi
   const r = await git(repo, ["rev-list", "--count", `${worktree.baseRef}..${worktree.branch}`], { allowFail: true });
   return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
 }
+
+/** Where a worktree left its base branch: what the base got since is not the thread's work. */
+const forkPoint = async (repo: string, { baseRef, branch }: ThreadWorktree) => (await git(repo, ["merge-base", baseRef, branch])).stdout.trim();
+
+/** Files changed by the commits of a worktree that its base branch does not have. */
+export const committedFiles = async (repo: string, worktree: ThreadWorktree) => changesSince(repo, await forkPoint(repo, worktree), worktree.branch);
+
+/** What those commits did to one of them. */
+export const committedDiff = async (repo: string, worktree: ThreadWorktree, path: string, options?: { oldPath?: string; images?: boolean }) =>
+  gitDiffBetween(repo, path, await forkPoint(repo, worktree), worktree.branch, options);
 
 /** Commit a branch is on, null when there is no such branch. */
 async function branchHead(repo: string, name: string): Promise<string | null> {
@@ -581,7 +648,7 @@ export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<
   const r = await git(repo, ["merge", "--no-ff", "--no-edit", worktree.branch], { allowFail: true, timeoutMs: 120_000 });
   if (r.code !== 0) {
     const conflicts = (await git(repo, [...DIFF, "--name-only", "--diff-filter=U", "-z"], { allowFail: true })).stdout.split("\0").filter(Boolean);
-    const aborted = (await git(repo, ["merge", "--abort"], { allowFail: true })).code === 0;
+    const aborted = (await git(repo, ["merge", "--abort"], { allowFail: true, timeoutMs: 120_000 })).code === 0;
     if (conflicts.length) {
       const shown = conflicts.slice(0, 5).join(", ") + (conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : "");
       throw new GitError(`Merge conflict in ${shown}. Nothing was changed.`);
@@ -685,9 +752,9 @@ interface Opening {
  * How to open a file: in an editor, else in the plain text one of the system, or in its folder when it is not
  * text. Never in its default app: on Windows and macOS, the one of a script runs it.
  */
-export function openingOf(target: string, isText: boolean, installed: (command: string) => boolean, platform = process.platform): Opening {
+export function openingOf(target: string, isText: boolean, installed: (command: string) => boolean, platform = process.platform, line?: number): Opening {
   const editor = EDITORS.find(installed);
-  if (editor) return { command: editor, args: ["--goto", target] };
+  if (editor) return { command: editor, args: ["--goto", line ? `${target}:${line}` : target] };
   if (platform === "darwin") return { command: "open", args: [isText ? "-t" : "-R", target] };
   if (platform !== "win32") return { command: "xdg-open", args: [target] };
   if (isText) return { command: "notepad.exe", args: [`"${target}"`], windows: true };
@@ -712,8 +779,8 @@ async function launch({ command, args, windows }: Opening, what: string): Promis
 /** The first editor installed on this computer. */
 export const findEditor = (): EditorId | null => EDITORS.find((name) => Boolean(resolveCommand(name))) ?? null;
 
-/** Opens a file of the thread in an editor. */
-export async function openInEditor(cwd: string, path: string): Promise<void> {
+/** Opens a file of the thread in an editor, at `line` when the editor can. */
+export async function openInEditor(cwd: string, path: string, line?: number): Promise<void> {
   const base = await realpath(cwd);
   const clean = path.replace(/\\/g, "/");
   if (!clean || clean.includes("\0") || clean.startsWith("/") || /^[a-zA-Z]:/.test(clean) || clean.split("/").includes("..")) throw new GitError("Invalid path");
@@ -721,7 +788,7 @@ export async function openInEditor(cwd: string, path: string): Promise<void> {
   if (!target) throw new GitError("File not found");
   if (!inside(base, target)) throw new GitError("This file is outside the thread's folder.");
   const isText = (await readPreview(base, clean).catch(() => null))?.kind === "text";
-  await launch(openingOf(target, isText, (name) => Boolean(resolveCommand(name))), "an editor");
+  await launch(openingOf(target, isText, (name) => Boolean(resolveCommand(name)), process.platform, line), "an editor");
 }
 
 /** How to show a folder in the file manager of the system. */
@@ -741,7 +808,7 @@ export async function revealFolder(cwd: string): Promise<void> {
 export async function openFolderInEditor(cwd: string): Promise<void> {
   const target = await realpath(cwd).catch(() => null);
   if (!target) throw new GitError("Folder not found");
-  const editor = findEditor()
+  const editor = findEditor();
   if (!editor) throw new GitError("No editor found (VS Code, Cursor or Windsurf)");
   await launch({ command: editor, args: [target] }, "an editor");
 }

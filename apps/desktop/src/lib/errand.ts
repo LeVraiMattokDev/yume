@@ -1,4 +1,5 @@
 import type { Message, QueuedMessage } from "@yume/protocol";
+import { quote } from "./composer-input.ts";
 
 /** What a Baku was asked from a composer elsewhere. It stays perched there until the user closes it. */
 export interface Errand {
@@ -41,4 +42,4 @@ export function readErrand({ turnIds }: Errand, messages: readonly Message[], qu
 export const inProgress = (now: ErrandNow | null) => now?.stage === "queued" || now?.stage === "working";
 
 /** An answer as the user's message quotes it. */
-export const quoted = (name: string, answer: string) => `${name}:\n${answer.replace(/^/gm, "> ").replace(/^> $/gm, ">")}\n\n`;
+export const quoted = (name: string, answer: string) => `${name}:\n${quote(answer)}\n\n`;

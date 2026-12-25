@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { McpServerInfo, McpTransportConfig } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
-import { parseMcpJson } from "../lib/mcp-import.ts";
+import { freeName, nameFor, parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
-import { addMcpServer, attempt, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
+import { addMcpServer, attempt, getState, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { Field, FIELD } from "./Field.tsx";
 import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlus } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
@@ -48,30 +48,37 @@ function useCopy() {
 export function McpScreen() {
   const t = useT();
   const servers = useApp((s) => s.mcpServers);
-  const [form, setForm] = useState<"add" | "paste" | null>(servers.length === 0 ? "add" : null);
-  // Forms report unsaved input: closing the screen then asks first.
+  /** The open form: "add", "paste", or the id of the server it edits. */
+  const [form, setForm] = useState<string | null>(servers.length === 0 ? "add" : null);
+  // Forms report unsaved input: closing the screen then asks first, and no other form takes their place.
   const [dirty, setDirty] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const closed = useRef<string | null>(null);
   const done = () => {
+    closed.current = form;
     setForm(null);
     setDirty(false);
   };
+  // The button that opened a form takes the focus back.
+  useEffect(() => {
+    if (!form) list.current?.querySelector<HTMLElement>(`[data-opens="${closed.current}"]`)?.focus({ preventScroll: true });
+  }, [form]);
 
   return (
-    <Modal title={t.mcp.title} onClose={() => openMcp(false)} width={880} dirty={dirty}>
+    <Modal title={t.mcp.title} onClose={() => openMcp(false)} width={880} steady dirty={dirty}>
       <p className="-mt-2 mb-5 text-sm text-ink-soft">{t.mcp.subtitle}</p>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 space-y-3">
+        <div ref={list} className="min-w-0 space-y-3">
           <div className="flex items-center gap-1">
             <h2 className="flex-1 text-sm font-semibold text-ink">{t.mcp.servers}</h2>
             {form !== "paste" && (
-              <TextButton onClick={() => setForm("paste")}>
+              <TextButton opens="paste" onOpen={setForm} disabled={dirty}>
                 <IconClipboard width={16} height={16} />
                 {t.mcp.pasteJson}
               </TextButton>
             )}
             {form !== "add" && (
-              <TextButton onClick={() => setForm("add")}>
+              <TextButton opens="add" onOpen={setForm} disabled={dirty}>
                 <IconPlus width={16} height={16} />
                 {t.common.add}
               </TextButton>
@@ -83,18 +90,7 @@ export function McpScreen() {
           <ul className="space-y-2.5">
             {servers.map((s) => (
               <li key={s.id}>
-                {editing === s.id ? (
-                  <ServerForm
-                    server={s}
-                    onDirty={setDirty}
-                    onDone={() => {
-                      setEditing(null);
-                      setDirty(false);
-                    }}
-                  />
-                ) : (
-                  <ServerCard server={s} onEdit={() => setEditing(s.id)} />
-                )}
+                {form === s.id ? <ServerForm server={s} onDone={done} onDirty={setDirty} /> : <ServerCard server={s} onEdit={() => setForm(s.id)} locked={dirty} />}
               </li>
             ))}
           </ul>
@@ -106,9 +102,15 @@ export function McpScreen() {
   );
 }
 
-function TextButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+function TextButton({ opens, onOpen, disabled, children }: { opens: string; onOpen: (form: string) => void; disabled: boolean; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="yume-press flex h-8 items-center gap-1 rounded-chip px-2 text-sm font-medium text-sky-ink hover:bg-sky/8">
+    <button
+      type="button"
+      data-opens={opens}
+      onClick={() => onOpen(opens)}
+      disabled={disabled}
+      className="yume-press flex h-8 items-center gap-1 rounded-chip px-2 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50"
+    >
       {children}
     </button>
   );
@@ -118,7 +120,7 @@ function transportSummary(t: McpTransportConfig) {
   return t.type === "stdio" ? [t.command, ...(t.args ?? [])].join(" ") : t.url;
 }
 
-function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => void }) {
+function ServerCard({ server, onEdit, locked }: { server: McpServerInfo; onEdit: () => void; locked: boolean }) {
   const t = useT();
   const tools = useApp((s) => s.mcpTools[server.id]);
   const homeDir = useApp((s) => s.daemon?.homeDir);
@@ -149,7 +151,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
   }
 
   return (
-    <div className={cx("rounded-bubble bg-cloud-warm ring-1 ring-cloud-shade", !server.enabled && "opacity-75")}>
+    <div className="rounded-bubble bg-cloud-warm ring-1 ring-cloud-shade">
       <div className="flex items-center gap-3 px-4 py-3 phone:flex-wrap phone:gap-y-1.5">
         <Switch
           checked={server.enabled}
@@ -158,7 +160,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium text-ink">{server.name}</span>
+            <span className={cx("truncate text-sm font-medium", server.enabled ? "text-ink" : "text-ink-mute")}>{server.name}</span>
             <span className="shrink-0 rounded-full bg-cloud-line px-1.5 py-px font-mono text-2xs text-ink-mute uppercase">{server.transport.type}</span>
           </div>
           <p className="truncate font-mono text-xs text-ink-mute" title={summary}>
@@ -166,36 +168,41 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
           </p>
         </div>
         {/* On a phone, on a line of their own under the name. */}
-        <div className="flex shrink-0 items-center gap-3 phone:w-full phone:gap-2 phone:pl-12">
-          <StatusPill server={server} />
-          <button
-            type="button"
-            onClick={() => void test()}
-            disabled={busy || !server.enabled}
-            className="shrink-0 rounded-chip px-2.5 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50 phone:ml-auto"
-          >
-            {busy ? t.mcp.testing : t.mcp.test}
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            disabled={state.status !== "connected"}
-            className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
-            aria-expanded={open}
-            aria-label={t.mcp.showTools}
-            title={t.mcp.showTools}
-          >
-            <IconChevron width={16} height={16} className={cx("transition-transform", open && "rotate-180")} />
-          </button>
-          <button
-            type="button"
-            onClick={onEdit}
-            className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink"
-            aria-label={t.mcp.edit(server.name)}
-            title={t.mcp.edit(server.name)}
-          >
-            <IconPencil width={15} height={15} />
-          </button>
+        <div className="group/actions flex shrink-0 items-center gap-3 phone:w-full phone:justify-end phone:gap-2 phone:pl-12">
+          {/* They leave their place to the question of the last one: the name of the server stays in full. */}
+          <div className="contents group-has-[[data-armed]]/actions:hidden">
+            <StatusPill server={server} />
+            <button
+              type="button"
+              onClick={() => void test()}
+              disabled={busy || !server.enabled}
+              className="shrink-0 rounded-chip px-2.5 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50 phone:ml-auto"
+            >
+              {busy ? t.mcp.testing : t.mcp.test}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              disabled={state.status !== "connected"}
+              className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+              aria-expanded={open}
+              aria-label={t.mcp.showTools}
+              title={t.mcp.showTools}
+            >
+              <IconChevron width={16} height={16} className={cx("transition-transform", open && "rotate-180")} />
+            </button>
+            <button
+              type="button"
+              data-opens={server.id}
+              onClick={onEdit}
+              disabled={locked}
+              className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+              aria-label={t.mcp.edit(server.name)}
+              title={t.mcp.edit(server.name)}
+            >
+              <IconPencil width={15} height={15} />
+            </button>
+          </div>
           <RemoveButton label={t.mcp.remove(server.name)} confirm={t.mcp.removeConfirm} onRemove={() => attempt(removeMcpServer(server.id))} />
         </div>
       </div>
@@ -205,7 +212,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
         </p>
       )}
       {open && state.status === "connected" && (
-        <ul className="space-y-1.5 border-t border-cloud-line px-4 py-3">
+        <ul className="yume-scroll max-h-64 space-y-1.5 overflow-y-auto border-t border-cloud-line px-4 py-3">
           {!tools && <li className="text-xs text-ink-mute">{t.common.loading}</li>}
           {tools?.map((tool) => (
             <li key={tool.name} className="text-xs">
@@ -213,7 +220,7 @@ function ServerCard({ server, onEdit }: { server: McpServerInfo; onEdit: () => v
               {tool.description && (
                 <span className="text-ink-mute">
                   {t.common.colon}
-                  {tool.description.split("\n")[0]}
+                  {tool.description.trim().split("\n")[0]}
                 </span>
               )}
             </li>
@@ -262,6 +269,13 @@ const pairs = (rec: Record<string, string> | undefined, sep: string) =>
     .map(([k, v]) => `${k}${sep}${v}`)
     .join("\n");
 
+/** Escape closes the form alone. With something typed, the window asks before dropping it. */
+function closeOnEscape(e: KeyboardEvent, close: () => void) {
+  if (e.key !== "Escape") return;
+  e.preventDefault();
+  close();
+}
+
 /** Add a server, or edit one (`server` given): labeled fields, the transport as a segmented choice. */
 function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDone: () => void; onDirty: (dirty: boolean) => void }) {
   const t = useT();
@@ -277,13 +291,17 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
   const start = useRef({ type, name, command, env, url, headers });
   const dirty = JSON.stringify({ type, name, command, env, url, headers }) !== JSON.stringify(start.current);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const others = useApp((s) => s.mcpServers).filter((s) => s.id !== server?.id);
+  const [cmd, ...args] = splitArgs(command);
+  /** Its name when the field stays empty. */
+  const given = (transport: McpTransportConfig) => freeName(nameFor(transport), others.map((s) => s.name));
+  const suggested = type === "stdio" ? cmd && given({ type, command: cmd, args }) : URL.canParse(url) && given({ type, url });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     let transport: McpTransportConfig;
     if (type === "stdio") {
-      const [cmd, ...args] = splitArgs(command);
       if (!cmd) return setError(t.mcp.commandRequired);
       transport = { type: "stdio", command: cmd, args, env: parsePairs(env, /^([^=]+)=(.*)$/) };
       if (initial?.type === "stdio" && initial.cwd) transport.cwd = initial.cwd;
@@ -295,14 +313,13 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
       }
       transport = { type: "http", url, headers: parsePairs(headers, /^([^:]+):(.*)$/) };
     }
-    const finalName = name.trim() || (transport.type === "stdio" ? transport.command : new URL(transport.url).hostname);
+    const finalName = name.trim() || given(transport);
     setBusy(true);
     try {
       if (server) {
         await updateMcpServer(server.id, { name: finalName, transport });
       } else {
-        const added = await addMcpServer(finalName, transport);
-        void testMcpServer(added.id).catch(() => {});
+        await addMcpServer(finalName, transport);
       }
       onDirty(false);
       onDone();
@@ -314,10 +331,15 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-bubble bg-cloud-line/50 p-4" aria-label={server ? t.mcp.edit(server.name) : t.mcp.addServer}>
+    <form
+      onSubmit={(e) => void submit(e)}
+      onKeyDown={(e) => !dirty && closeOnEscape(e, onDone)}
+      className="space-y-3 rounded-bubble bg-cloud-line/50 p-4"
+      aria-label={server ? t.mcp.edit(server.name) : t.mcp.addServer}
+    >
       <div className="flex items-end gap-2">
         <Field label={t.mcp.name} className="flex-1">
-          <input data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t.mcp.namePlaceholder} className={FIELD} />
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={suggested || t.mcp.namePlaceholder} className={FIELD} />
         </Field>
         <Segmented
           label={t.mcp.transport}
@@ -393,9 +415,11 @@ function PasteForm({ onDone, onDirty }: { onDone: () => void; onDirty: (dirty: b
     }
     setBusy(true);
     try {
-      for (const s of servers) {
-        const added = await addMcpServer(s.name, s.transport);
-        void testMcpServer(added.id).catch(() => {});
+      const known = getState().mcpServers;
+      for (const { name, transport } of servers) {
+        // Pasted again, a config brings its changes.
+        const same = known.find((s) => s.name === name);
+        await (same ? updateMcpServer(same.id, { enabled: true, transport }) : addMcpServer(name, transport));
       }
       onDirty(false);
       onDone();
@@ -407,10 +431,15 @@ function PasteForm({ onDone, onDirty }: { onDone: () => void; onDirty: (dirty: b
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-bubble bg-cloud-line/50 p-4" aria-label={t.mcp.pasteJson}>
+    <form
+      onSubmit={(e) => void submit(e)}
+      onKeyDown={(e) => !text.trim() && closeOnEscape(e, onDone)}
+      className="space-y-3 rounded-bubble bg-cloud-line/50 p-4"
+      aria-label={t.mcp.pasteJson}
+    >
       <Field label={t.mcp.pasteJson} hint={t.mcp.pasteHint}>
         <textarea
-          data-autofocus
+          autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={6}
@@ -463,11 +492,11 @@ function YumeServerCard() {
   const config = (tok: string) => JSON.stringify({ mcpServers: { yume: { type: "http", url, headers: { Authorization: `Bearer ${tok}` } } } }, null, 2);
 
   return (
-    <aside className="h-fit space-y-3 rounded-bubble bg-sky p-4 text-white shadow-[var(--shadow-ink)]">
+    <aside aria-label={t.mcp.yumeServer} className="h-fit space-y-3 rounded-bubble bg-sky p-4 text-white shadow-[var(--shadow-ink)]">
       <h2 className="text-sm font-semibold">{t.mcp.yumeServer}</h2>
       <dl className="space-y-2 text-xs">
         <div>
-          <dt className="text-white/65">{t.common.url}</dt>
+          <dt className="text-white/85">{t.common.url}</dt>
           <dd className="flex items-center gap-1.5 font-mono">
             <span className="min-w-0 truncate">{url}</span>
             <button type="button" onClick={() => copy("url", url)} className="grid size-7 shrink-0 place-items-center rounded-icon text-white/70 hover:bg-white/12 hover:text-white" aria-label={t.mcp.copyUrl}>
@@ -476,7 +505,7 @@ function YumeServerCard() {
           </dd>
         </div>
         <div>
-          <dt className="text-white/65">{t.common.token}</dt>
+          <dt className="text-white/85">{t.common.token}</dt>
           <dd className="flex items-center gap-1.5 font-mono">
             <span className="min-w-0 truncate">{reveal ? token : masked}</span>
             <button type="button" onClick={() => setReveal((v) => !v)} className="grid size-7 shrink-0 place-items-center rounded-icon text-white/70 hover:bg-white/12 hover:text-white" aria-label={reveal ? t.mcp.hideToken : t.mcp.showToken}>
@@ -491,7 +520,7 @@ function YumeServerCard() {
       <button
         type="button"
         onClick={() => copy("config", config(token))}
-        className="flex w-full items-center justify-center gap-1.5 rounded-chip bg-white/14 px-3 py-1.5 text-xs font-medium hover:bg-white/20"
+        className="flex w-full items-center justify-center gap-1.5 rounded-chip bg-white/8 px-3 py-1.5 text-xs font-medium hover:bg-white/16"
       >
         {copied === "config" ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
         {t.mcp.copyConfig}
@@ -640,7 +669,7 @@ function CopyBlock({ label, text, id, copied, copy }: { label: string; text: str
     <div>
       <p className="mb-1 text-2xs font-medium text-ink-mute">{label}</p>
       <div className="relative">
-        <pre className="rounded-chip bg-night px-3 py-2.5 pr-9 font-mono text-2xs leading-relaxed whitespace-pre-wrap text-night-ink">{text}</pre>
+        <pre className="rounded-chip bg-night px-3 py-2.5 pr-9 font-mono text-2xs leading-relaxed break-words whitespace-pre-wrap text-night-ink">{text}</pre>
         <button
           type="button"
           onClick={() => copy(id, text)}

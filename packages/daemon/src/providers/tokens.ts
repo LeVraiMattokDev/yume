@@ -52,6 +52,16 @@ export function readTokens(u: unknown): Tokens {
   return out;
 }
 
+/**
+ * The usage an ACP agent gives with its answer. Its total holds every kind of token, those read from the cache too.
+ * Without room for them, as with Vibe, they are already in the input.
+ */
+export function readAcpTokens(u: Json): Tokens {
+  const { cachedReadTokens, ...rest } = u;
+  const own = [u.inputTokens, u.outputTokens, u.thoughtTokens].reduce<number>((sum, n) => sum + (count(n) ?? 0), 0);
+  return readTokens(cachedReadTokens && u.totalTokens === own ? { ...rest, cachedInputTokens: cachedReadTokens } : u);
+}
+
 /** Claude Code `modelUsage`: `{ "claude-opus-5-5": { inputTokens, outputTokens, cacheReadInputTokens, …, costUSD } }`. */
 export function readModelUsage(modelUsage: unknown): ModelTokens[] | undefined {
   if (!modelUsage || typeof modelUsage !== "object" || Array.isArray(modelUsage)) return undefined;

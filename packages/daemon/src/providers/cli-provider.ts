@@ -2,6 +2,7 @@ import type { ProviderAvailability, ProviderCapabilities } from "@yume/protocol"
 import { runAcpTurn } from "./acp.ts";
 import { captureHelp, readVersion, resolveCommand, runProcess, type ProcessMode } from "./process.ts";
 import { withContext, type ProviderAdapter, type ProviderDescriptor, type ProviderEvent, type TurnContext } from "./types.ts";
+import { VERSION } from "../version.ts";
 
 export interface Invocation {
   args: string[];
@@ -45,7 +46,6 @@ export function acpDisabled(id: string) {
   return value === "1" || value === "true" || value.split(",").map((s) => s.trim()).includes(id);
 }
 
-export const CLIENT_VERSION = "0.2.0";
 
 /**
  * Shared base for providers driving a CLI in "headless JSON" mode.
@@ -83,7 +83,7 @@ export abstract class CliProvider implements ProviderAdapter {
     if (!path) {
       return {
         state: "missing",
-        reason: `"${this.descriptor.command}" not found in the daemon's PATH`,
+        reason: `"${this.descriptor.command}" is not in the PATH of the computer that runs Yume`,
         installHint: this.descriptor.installHint,
       };
     }
@@ -115,7 +115,7 @@ export abstract class CliProvider implements ProviderAdapter {
         acceptsHttpMcp: this.acp.acceptsHttpMcp,
         preferResume: this.acp.preferResume,
         loginHint: this.acp.loginHint,
-        clientVersion: CLIENT_VERSION,
+        clientVersion: VERSION,
       });
       return;
     }
@@ -205,8 +205,7 @@ export function truncate(s: string, max = 6000) {
 export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; includeYume?: boolean } = {}) {
   const out: Record<string, unknown> = {};
   for (const s of ctx.mcpServers) {
-    const key = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
-    out[key] =
+    out[s.name] =
       s.transport.type === "stdio"
         ? { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env ?? {}, ...(s.transport.cwd ? { cwd: s.transport.cwd } : {}) }
         : { type: opts.httpType ?? "http", url: s.transport.url, headers: s.transport.headers ?? {} };

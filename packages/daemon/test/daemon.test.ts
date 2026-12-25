@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
-import { applyMessageEvent, PROTOCOL_VERSION, proofOf, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame } from "@yume/protocol";
+import { applyMessageEvent, PROTOCOL_VERSION, proofOf, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame, type TerminalSession } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { ArtifactService } from "../src/artifacts.ts";
 import { DeviceService } from "../src/devices.ts";
@@ -418,6 +418,13 @@ describe("daemon WebSocket", () => {
 
     const usage = await c.call<{ turns: number; inputTokens: number; outputTokens: number; costUsd: number | null }>("threads.usage", { threadId: thread.id });
     expect(usage).toMatchObject({ turns: 2, inputTokens: 1624, outputTokens: 328 });
+
+    expect(await c.call("approvals.allowed", { threadId: thread.id })).toEqual(["Edit"]);
+    await c.call("approvals.askAgain", { threadId: thread.id });
+    expect(await c.call("approvals.allowed", { threadId: thread.id })).toEqual([]);
+    await c.call("threads.send", { threadId: thread.id, text: "Third change" });
+    await waitFor(() => pendingCards().length === 2, 5000);
+    await c.call("threads.interrupt", { threadId: thread.id });
     c.ws.close();
   }, 30_000);
 
@@ -472,6 +479,13 @@ describe("daemon WebSocket", () => {
     const reopened = await c.call<{ archivedAt: number | null; cwd: string }>("threads.update", { threadId: thread.id, archived: false });
     expect(reopened).toMatchObject({ archivedAt: null, cwd: thread.worktree.path });
     expect((await c.call<{ branch: string }>("git.status", { threadId: thread.id })).branch).toBe(thread.worktree.branch);
+
+    // Deleted by hand, it comes back for the next message.
+    rmSync(thread.worktree.path, { recursive: true });
+    expect(await c.call("git.status", { threadId: thread.id })).toMatchObject({ isRepo: false, missing: true });
+    await c.call("threads.send", { threadId: thread.id, text: "Go on" });
+    expect(existsSync(join(thread.worktree.path, "new.md"))).toBe(true);
+    await c.call("threads.interrupt", { threadId: thread.id });
     c.ws.close();
   });
 
@@ -493,8 +507,9 @@ describe("daemon WebSocket", () => {
     const project = await c.call<{ id: string }>("projects.create", { name: "Terminal", path: repo });
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock" });
     await c.call("threads.subscribe", { threadId: thread.id });
-    const term = await c.call<{ terminalId: string; backend: string; cwd: string }>("terminal.open", { threadId: thread.id, cols: 80, rows: 24 });
+    const term = await c.call<TerminalSession>("terminal.open", { threadId: thread.id, cols: 80, rows: 24 });
     expect(term.cwd).toBe(repo);
+    expect(term.windowsBuild !== undefined).toBe(process.platform === "win32" && term.backend === "pty");
     await c.call("terminal.input", { terminalId: term.terminalId, data: "echo yume-$((40+2))\r" });
     const output = () =>
       c.events
@@ -624,8 +639,8 @@ describe("Yume MCP server", () => {
     );
     const parse = (r: Awaited<ReturnType<typeof client.callTool>>) => JSON.parse((r.content as { text: string }[])[0]!.text);
 
-    const projects = parse(await client.callTool({ name: "list_projects", arguments: {} })) as { id: string; name: string }[];
-    const project = projects.find((p) => p.name === "Yume")!;
+    const projects = parse(await client.callTool({ name: "list_projects", arguments: {} })) as { id: string; path: string }[];
+    const project = projects.find((p) => p.path === dir)!;
     const { thread } = parse(await client.callTool({ name: "create_thread", arguments: { projectId: project.id, providerId: "mock", model: "cloud" } }));
     const sent = parse(await client.callTool({ name: "send_message", arguments: { threadId: thread.id, text: "Summarize the project" } }));
     expect(sent.status).toBe("idle");
@@ -752,6 +767,15 @@ describe("v0.2.2: renaming and removing a project", () => {
     await expect(add(join(dir, "nope"))).rejects.toThrow("Folder not found");
     await expect(add(join(repo, "a.txt"))).rejects.toThrow("Folder not found");
     await expect(add("projects/app")).rejects.toThrow("absolute path");
+    c.ws.close();
+  });
+
+  it("keeps one project per folder", async () => {
+    const c = connect();
+    await c.ready;
+    const folder = mkdtempSync(join(dir, "once-"));
+    const first = await c.call<{ id: string }>("projects.create", { name: "First", path: folder });
+    expect(await c.call("projects.create", { name: "Again", path: `${folder}/` })).toMatchObject({ id: first.id, name: "First" });
     c.ws.close();
   });
 
@@ -968,6 +992,22 @@ describe("a failed turn", () => {
     expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([queue[1]]);
     c.ws.close();
   }, 20_000);
+
+  it("gives a queued message back with its files, once", async () => {
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const project = await c.call<{ id: string }>("projects.create", { name: "Second thoughts", path: dir });
+    const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
+    await c.call("threads.send", { threadId: thread.id, text: "First" });
+    const file = { name: "plan.txt", mime: "text/plain", dataBase64: "UGxhbg==" };
+    const { queueId } = await c.call<{ queueId: string }>("threads.send", { threadId: thread.id, text: "Follow it", delivery: "queue", attachments: [file] });
+    const back = () => c.call("threads.dequeue", { threadId: thread.id, queueId, files: true });
+    expect(await back()).toMatchObject({ ok: true, attachments: [file] });
+    expect(await back()).toEqual({ ok: false, attachments: [] });
+    expect(await c.call("threads.queue", { threadId: thread.id })).toEqual([]);
+    c.ws.close();
+  });
 
   it("keeps a queued message that cannot go out, and starts the turn it announced", async () => {
     const c = connect();

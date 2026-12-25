@@ -28,13 +28,13 @@ export class CursorProvider extends CliProvider {
     models: [{ id: "", label: "Default model", hint: "Cursor setting" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
-    installHint: "curl https://cursor.com/install -fsS | bash  (Windows: irm 'https://cursor.com/install?win32=true' | iex)",
+    installHint: process.platform === "win32" ? "irm 'https://cursor.com/install?win32=true' | iex" : "curl https://cursor.com/install -fsS | bash",
   };
 
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/^\s+acp\b/m.test(help) ? ["acp"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    loginHint: "Cursor Agent is not signed in: run `cursor-agent login` on the daemon's machine.",
+    loginHint: "Cursor Agent is not signed in: run `cursor-agent login` on the computer that runs Yume.",
   };
 
   private modelsCache: { at: number; models: ModelOption[] } | null = null;

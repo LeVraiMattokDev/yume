@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync } from "node:fs";
 import { request } from "node:http";
+import { join } from "node:path";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import { appPairLink, CloseCodes, newNonce, parsePairLink, PROTOCOL_VERSION, proofOf, remoteOrigin, type PairedDevice, type RpcMethod, type RpcParams, type RpcResults, type ServerFrame } from "@yume/protocol";
@@ -94,6 +97,8 @@ describe("a paired device", () => {
     expect(first.token).not.toBe(TOKEN);
     expect(first.token).not.toBe(second.token);
     expect(first.computerId).toBe(second.computerId);
+    // Phones keep it: a pairing made by an older version is still the same computer.
+    expect(first.computerId).toBe((await proofOf(TOKEN, "computer")).slice(0, 32));
     expect(JSON.stringify(first)).not.toContain(TOKEN);
 
     const phone = await signIn(d.port, first);
@@ -136,6 +141,35 @@ describe("a paired device", () => {
     await until("it is offline", () => !d.devices.isOnline(quiet.deviceId));
     expect(d.devices.isOnline(there.deviceId)).toBe(true);
     other.ws.close();
+  });
+
+  it("is gone once it left, even while it signed in or after it did so twice", async () => {
+    const d = await start();
+    const paired = await pairPhone(d);
+    for (const [times, leave] of [[1, "terminate"], [2, "close"]] as const) {
+      const ws = new WebSocket(`ws://127.0.0.1:${d.port}/ws`);
+      const nonce = newNonce();
+      ws.on("open", () => ws.send(JSON.stringify({ t: "challenge", nonce, device: paired.deviceId })));
+      ws.on("message", async (raw) => {
+        const f = JSON.parse(String(raw)) as ServerFrame;
+        if (f.t !== "proof") return;
+        const auth = JSON.stringify({ t: "auth", proof: await proofOf(paired.token, `client:${nonce}:${f.nonce}`), client: "test", protocol: PROTOCOL_VERSION });
+        for (let i = 0; i < times; i++) ws.send(auth);
+        ws[leave]();
+      });
+      await new Promise((done) => ws.on("close", done));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(d.devices.isOnline(paired.deviceId)).toBe(false);
+    }
+  });
+
+  it("comes and goes while the disk is full", async () => {
+    const d = await start();
+    const paired = await pairPhone(d);
+    d.sqlite.pragma("query_only = 1");
+    const phone = await signIn(d.port, paired);
+    phone.ws.close();
+    await until("the phone left", () => !d.devices.isOnline(paired.deviceId));
   });
 
   it("gives access to nobody else, and removes only itself", async () => {
@@ -266,12 +300,26 @@ describe("the public tunnel", () => {
     expect(d.tunnel.get().state).toBe("off");
   });
 
+  it("opens again right after it was stopped while it opened", async () => {
+    const tunnelOptions = fakeTunnel(UP);
+    const d = await start({ tunnelOptions });
+    void d.tunnel.start();
+    await until("cloudflared runs", () => tunnelOptions.args.length);
+    d.tunnel.stop();
+    await new Promise((r) => setImmediate(r));
+    expect((await d.tunnel.start()).state).toBe("on");
+  });
+
   it("says why it could not open", async () => {
     const d = await start();
     expect(await d.tunnel.start()).toEqual({ state: "failed", url: null, problem: "missing" });
     await d.stop();
     const refused = await start({ tunnelOptions: fakeTunnel(["ERR failed to request quick Tunnel"], false) });
     expect(await refused.tunnel.start()).toEqual({ state: "failed", url: null, problem: "refused" });
+    await refused.stop();
+    const unwritable = await start({ tunnelOptions: fakeTunnel(UP) });
+    mkdirSync(join(unwritable.dir, "cloudflared.yml"));
+    expect(await unwritable.tunnel.start()).toEqual({ state: "failed", url: null, problem: "refused" });
   });
 });
 
@@ -284,6 +332,8 @@ describe("push notifications", () => {
     }) as typeof fetch;
     return { sent, pushFetch };
   };
+  const ask = (d: TestDaemon, threadId: string, ...ids: string[]) =>
+    d.bus.publish({ type: "thread.approvals", threadId, approvals: ids.map((requestId) => ({ threadId, turnId: "t", requestId, toolName: "x", title: "x", createdAt: 1 })) });
 
   it("reach a phone whose app is closed, with the title of the thread only", async () => {
     const { sent, pushFetch } = recorder();
@@ -307,9 +357,50 @@ describe("push notifications", () => {
     d.bus.publish({ type: "turn.completed", threadId: thread.id, turnId: "t", at: 1, interrupted: true });
     d.bus.publish({ type: "turn.completed", threadId: thread.id, turnId: "t", at: 1 });
     await until("both sent", () => sent.length === 2);
-    expect(sent[0]).toEqual({ to: EXPO, title: "Night mode", body: "A besoin de votre autorisation", data: { threadId: thread.id }, sound: "default", priority: "high", channelId: "approvals" });
+    expect(sent[0]).toEqual({ to: EXPO, title: "Night mode", body: "A besoin de votre autorisation", data: { threadId: thread.id, computerId: paired.computerId }, sound: "default", priority: "high", channelId: "approvals" });
     expect(sent[1]?.body).toBe("Terminé");
     expect(JSON.stringify(sent)).not.toContain("secret");
+  });
+
+  it("reach a phone that was gone without a word when they came", async () => {
+    const { sent, pushFetch } = recorder();
+    // Room for a slow machine: an answer read late would pass for a missing one.
+    const d = await start({ pushFetch, heartbeatMs: 250 });
+    const phone = await signIn(d.port, await pairPhone(d));
+    await phone.call("devices.push", { token: EXPO, locale: "en", approvals: true, finished: true });
+    const { id } = await phone.call("threads.create", { providerId: "mock", title: "T" });
+    ask(d, id, "shown");
+    phone.ws.pong();
+    // Answered after what came before it.
+    await phone.call("daemon.info", {});
+    phone.ws.pong = () => {};
+    await once(phone.ws, "ping");
+    ask(d, id, "shown", "missed");
+    await phone.closed;
+    await until("it is told", () => sent.length > 0);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("leave out what the app shows, and what was answered on the computer", async () => {
+    const { sent, pushFetch } = recorder();
+    const d = await start({ pushFetch });
+    const { deviceId } = await pairPhone(d);
+    d.devices.setPush(deviceId, { token: EXPO, locale: "en", approvals: true, finished: true });
+    const owner = await d.connect();
+    const waits = await owner.call("threads.create", { providerId: "mock", title: "Waits" });
+    const answered = await owner.call("threads.create", { providerId: "mock", title: "Answered" });
+    // It changed networks: the connection it had is dead, the app shows the request with the other one.
+    for (let i = 0; i < 2; i++) d.devices.came(deviceId);
+    ask(d, waits.id, "shown");
+    d.devices.left(deviceId, false);
+    d.devices.heard(deviceId);
+    ask(d, waits.id, "shown", "missed");
+    ask(d, answered.id, "r");
+    ask(d, answered.id);
+    d.devices.left(deviceId, false);
+    await until("it is told", () => sent.length > 0);
+    expect(sent.map((m) => m.title)).toEqual(["Waits"]);
+    owner.ws.close();
   });
 
   it("follow what the phone asked for, and stop once the app is gone from it", async () => {

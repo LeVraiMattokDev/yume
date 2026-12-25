@@ -32,6 +32,9 @@ export const commandOf = (input: unknown) => inputText(input, "command", "Comman
 /** All that an MCP tool is asked to do, null for the other tools. What it calls a command is not one for the shell. */
 export const mcpInputOf = ({ title, input }: { title: string; input?: unknown }) => (title.startsWith("MCP · ") && input != null ? JSON.stringify(input, null, 2) : null);
 
+/** What a command is for, in the words of the agent: Claude Code describes each one, Codex says why it asks. */
+export const purposeOf = (call: { title: string; input?: unknown }) => (commandOf(call.input) && !mcpInputOf(call) ? inputText(call.input, "description", "reason") : undefined);
+
 /** For a question that does not name its call. Titles are cut, and agents do not always give both the same one: the whole commands decide when there are two. */
 function isAbout(asked: ApprovalPart, tool: ToolPart): boolean {
   const [wanted, ran] = [commandOf(asked.input), commandOf(tool.input)];
@@ -43,17 +46,15 @@ function questions(parts: MessagePart[]): Map<number, ApprovalPart> {
   const found = new Map<number, ApprovalPart>();
   parts.forEach((asked, at) => {
     if (asked.kind !== "approval") return;
-    if (asked.toolId) {
-      const named = parts.findIndex((part) => part.kind === "tool" && part.toolId === asked.toolId);
-      if (named >= 0) found.set(named, asked);
-      return;
+    // From one place to the next around the question: its call is rarely far, and a reply can have thousands.
+    for (let away = 1; away < parts.length; away++) {
+      for (const index of [at - away, at + away]) {
+        const part = parts[index];
+        if (part?.kind !== "tool" || !(asked.toolId ? part.toolId === asked.toolId : !found.has(index) && isAbout(asked, part))) continue;
+        found.set(index, asked);
+        return;
+      }
     }
-    let best = -1;
-    parts.forEach((part, i) => {
-      if (part.kind !== "tool" || found.has(i) || !isAbout(asked, part)) return;
-      if (best < 0 || Math.abs(i - at) < Math.abs(best - at)) best = i;
-    });
-    if (best >= 0) found.set(best, asked);
   });
   return found;
 }
@@ -93,6 +94,25 @@ export function groupParts(parts: MessagePart[], streaming: boolean): Group[] {
     } else if (part.kind !== "text" || part.text.trim()) single(index, part);
   });
   return groups;
+}
+
+/** Where a group begins in its reply, the same while it grows. */
+export const placeOf = (group: Group) => (group.kind === "work" ? group.start : group.index);
+
+/** Parts of a reply in one stretch. */
+const STRETCH = 100;
+
+/** A long reply cut in stretches, each with the same groups while it grows. */
+export function stretchesOf(groups: Group[]): Group[][] {
+  const stretches: Group[][] = [];
+  for (const group of groups) (stretches[Math.floor(placeOf(group) / STRETCH)] ??= []).push(group);
+  return stretches;
+}
+
+/** Whether two groups show the same things: they are made anew each time the reply grows. */
+export function sameGroup(a: Group, b: Group): boolean {
+  if (a.kind === "single") return b.kind === "single" && a.index === b.index && a.part === b.part && a.about === b.about;
+  return b.kind === "work" && a.start === b.start && a.steps.length === b.steps.length && a.steps.every(({ part, answer }, i) => part === b.steps[i]!.part && answer === b.steps[i]!.answer);
 }
 
 /** What a call counts as in the line that sums up the work. */
@@ -160,7 +180,7 @@ export function summarize(steps: Step[]): WorkSummary {
 
 /** "Read 2 files, ran 1 command". A step with nothing to count still counts as one. */
 export function workSentence(steps: Step[], { deeds }: WorkSummary, t: Messages): string {
-  if (steps.every(({ part }) => part.kind === "reasoning")) return t.message.thinking;
+  if (steps.every(({ part }) => part.kind === "reasoning")) return t.message.thought;
   const said = deeds.map(([deed, count]) => t.message.did[deed](count)).join(", ") || t.message.steps(steps.filter(({ part }) => part.kind !== "reasoning").length);
   return said.charAt(0).toUpperCase() + said.slice(1);
 }

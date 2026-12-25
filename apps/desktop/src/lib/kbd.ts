@@ -6,6 +6,7 @@ import { getT } from "../i18n/index.ts";
  * Write combos as "Mod+Shift+G" (Mod is Ctrl, or Cmd on macOS).
  */
 export const isMac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform || navigator.userAgent);
+export const isWindows = typeof navigator !== "undefined" && /^win/i.test(navigator.platform);
 
 const MAC: Record<string, string> = { Mod: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Enter: "↩", Up: "↑", Down: "↓" };
 

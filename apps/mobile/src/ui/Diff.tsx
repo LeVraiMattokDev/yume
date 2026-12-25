@@ -10,7 +10,8 @@ import { useColors } from "./theme.tsx";
 const MAX_LINES = 1500;
 
 function Words({ line, c }: { line: DiffLine; c: Colors }) {
-  const { text, words, kind } = line;
+  const { text, words, kind, from: before } = line;
+  if (before) return t.git.renamedFrom(before);
   if (!words?.length) return text || " ";
   const mark = alpha(kind === "add" ? c.leaf : c.ember, 0.28);
   const parts = [];
@@ -29,9 +30,10 @@ function Words({ line, c }: { line: DiffLine; c: Colors }) {
 }
 
 /** The changes to one file, whole width: a line that is too long slides with the others. */
-const FileDiff = memo(function FileDiff({ diff, name }: { diff: string; name?: boolean }) {
+const FileDiff = memo(function FileDiff({ diff, name, truncated }: { diff: string; name?: boolean; truncated?: boolean }) {
   const c = useColors();
-  const lines = useMemo(() => markWordChanges(parseUnifiedDiff(diff).slice(0, MAX_LINES)), [diff]);
+  const all = useMemo(() => parseUnifiedDiff(diff), [diff]);
+  const lines = useMemo(() => markWordChanges(all.slice(0, MAX_LINES)), [all]);
   const digits = String(Math.max(1, ...lines.map((l) => l.new ?? l.old ?? 0))).length;
   const path = name ? diffPath(diff) : null;
   return (
@@ -70,17 +72,23 @@ const FileDiff = memo(function FileDiff({ diff, name }: { diff: string; name?: b
           })}
         </View>
       </ScrollView>
+      {(truncated || all.length > MAX_LINES) && (
+        <Text size="xs" tone="inkMute" style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+          {t.git.diffTruncated}
+        </Text>
+      )}
     </View>
   );
 });
 
-export function Diff({ diff, framed }: { diff: string; framed?: boolean }) {
+/** `truncated`: the daemon gave the start of it only. */
+export function Diff({ diff, framed, truncated }: { diff: string; framed?: boolean; truncated?: boolean }) {
   const c = useColors();
   const files = useMemo(() => splitFiles(diff), [diff]);
   return (
     <View style={framed ? { borderRadius: RADIUS.control, borderWidth: 1, borderColor: c.cloudShade, overflow: "hidden" } : undefined}>
       {files.map((file, i) => (
-        <FileDiff key={i} diff={file} name={framed} />
+        <FileDiff key={i} diff={file} name={framed} truncated={truncated} />
       ))}
     </View>
   );

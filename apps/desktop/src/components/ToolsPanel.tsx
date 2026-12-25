@@ -4,12 +4,12 @@ import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { kbd } from "../lib/kbd.ts";
 import { useArtifacts } from "../state/artifacts.ts";
-import { attempt, call, getState, openTool, togglePanel, useApp, type Tool } from "../state/store.ts";
+import { openTool, togglePanel, useApp, type Tool } from "../state/store.ts";
 import { ArtifactsTool } from "./ArtifactsTool.tsx";
 import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
 import { GitPanel } from "./GitPanel.tsx";
-import { IconArtifact, IconClose, IconDiff, IconExplorer, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
+import { IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
 
 const TABS = [
@@ -159,7 +159,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
         <span
           className={cx(
             "my-auto h-12 w-1 rounded-full transition-colors",
-            dragging ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow",
+            dragging ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow pointer-coarse:bg-cloud-shade",
           )}
         />
       </div>
@@ -178,12 +178,6 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
               </div>
             </div>
           </div>
-         {
-         getState().daemon?.mode === "local" && 
-          <HeaderButton label={`${t.thread.revealInExplorer}`} onClick={() => attempt(call("files.reveal", { threadId: thread.id }))}>
-            <IconExplorer width={17} height={17} />
-          </HeaderButton>
-          }
           <HeaderButton active={terminalOpen} label={`${t.thread.terminal} (${kbd("Ctrl+`")})`} onClick={() => togglePanel("terminal")}>
             <IconTerminal width={17} height={17} />
           </HeaderButton>
@@ -206,7 +200,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
           {/* Changes poll Git while shown: mounted only in front. */}
           {tool === "git" && (
             <div className="yume-tool-in absolute inset-0">
-              <GitPanel key={thread.id} thread={thread} active={tool === "git"} />
+              <GitPanel key={thread.id} thread={thread} />
             </div>
           )}
           {visited.has("artifacts") && (

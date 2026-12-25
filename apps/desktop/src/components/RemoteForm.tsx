@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useT } from "../i18n/index.ts";
+import type { ConnectionTarget } from "../lib/daemon-client.ts";
 import { connectTo } from "../state/store.ts";
 
 const field =
@@ -10,29 +11,31 @@ const field =
  * service accepts; until then the form stays, with the reason inline (token rejected, unreachable).
  */
 export function RemoteForm({
-  initialUrl = "",
+  saved = null,
   initialError = null,
   onCancel,
   onDirty,
 }: {
-  initialUrl?: string;
+  /** The address that did not answer: its token stays, unless another one is typed. */
+  saved?: ConnectionTarget | null;
   initialError?: string | null;
   onCancel?: () => void;
   onDirty?: (dirty: boolean) => void;
 }) {
   const t = useT();
-  const [url, setUrl] = useState(initialUrl);
+  const [url, setUrl] = useState(saved?.url ?? "");
   const [token, setToken] = useState("");
+  const kept = url.trim() === saved?.url ? saved.token : "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
-  const ready = Boolean(url.trim() && token.trim()) && !busy;
+  const ready = Boolean(url.trim() && (token.trim() || kept)) && !busy;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!ready) return;
     setBusy(true);
     setError(null);
-    const failed = await connectTo({ url: url.trim(), token: token.trim() }, true);
+    const failed = await connectTo({ url: url.trim(), token: token.trim() || kept }, true);
     // On success this form unmounts with the screen or dialog around it.
     if (failed) {
       setError(failed);
@@ -61,7 +64,7 @@ export function RemoteForm({
       />
       <input
         className={field}
-        placeholder={t.common.token}
+        placeholder={kept ? "••••••••" : t.common.token}
         value={token}
         onChange={(e) => edit({ token: e.target.value })}
         type="password"

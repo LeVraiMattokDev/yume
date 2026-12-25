@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { cx } from "@yume/ui";
 import type { Baku, Thread } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
+import { usePhone } from "../../lib/phone.ts";
 import { FOCUS_COMPOSER_EVENT } from "../../lib/shortcuts.ts";
 import { hear, leaveMouse, ROOM_VIEWS, showView, useBakus, type RoomView } from "../../state/bakus.ts";
 import { setComposerDraft, useApp } from "../../state/store.ts";
@@ -51,7 +52,8 @@ function Room({ baku, thread }: { baku: Baku; thread: Thread }) {
   const area = useRef<HTMLElement>(null);
   const width = useWidth(area);
   const split = useSplit("yume.bakuSplit", 0.42);
-  const wide = width >= SIDE_BY_SIDE;
+  // On its side, a phone is wide enough but far too low.
+  const wide = !usePhone() && width >= SIDE_BY_SIDE;
   const chat = wide || view === "chat";
   const shown = wide && view === "chat" ? "screen" : view;
   const { unheard, mood } = useBakuNow(baku);

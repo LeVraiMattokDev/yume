@@ -19,15 +19,16 @@ export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS
  * 2. Tauri app: the Rust shell reuses the local daemon (~/.yume/daemon.json) or starts it if it does not answer.
  * 3. Browser dev: the Vite server serves that same file.
  * The app served to a phone only has the connection saved when it was paired.
+ * With `start` off, the Rust shell only says where the local daemon was last seen.
  */
-export async function resolveConnection(): Promise<ConnectionTarget | null> {
+export async function resolveConnection(start = true): Promise<ConnectionTarget | null> {
   const saved = loadSavedConnection();
   if (saved) return saved;
 
   if (isTauri()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const info = await invoke<ConnectionTarget>("ensure_local_daemon");
+      const info = await invoke<ConnectionTarget | null>(start ? "ensure_local_daemon" : "local_daemon_info");
       if (info?.url && info.token) return info;
     } catch (err) {
       // Daemon missing or unreachable: the connect screen takes over (and shows why).

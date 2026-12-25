@@ -127,7 +127,8 @@ export class BakuBrowser {
     const browser = new BakuBrowser(opts);
     const chrome = await Chrome.launch({ ...opts, ...SCREEN, onEvent: (e) => browser.onEvent(e) });
     browser.chrome = chrome;
-    void chrome.closed.then(() => opts.hooks.closed());
+    // Its page is saved then: a full disk must not stop the daemon.
+    chrome.closed.then(() => opts.hooks.closed()).catch((err: unknown) => console.error("[baku]", err));
     try {
       await chrome.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: browser.incoming, eventsEnabled: true });
       await chrome.send("Target.setDiscoverTargets", { discover: true });

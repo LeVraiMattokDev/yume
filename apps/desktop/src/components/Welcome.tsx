@@ -53,7 +53,7 @@ export function Welcome() {
   }, [isRepo, draft.workspace]);
 
   return (
-    <section className="flex h-full flex-col items-center px-6">
+    <section className="yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
       {/* What comes and goes up there never moves the composer. */}
       <div className="flex w-full flex-[47] flex-col items-center justify-end">
         <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
@@ -171,7 +171,7 @@ function TargetPicker() {
           onClick={() => openProjectPicker("add")}
           aria-haspopup="dialog"
           aria-expanded={open && adding}
-          className="yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-sky pr-3.5 pl-3 text-sm font-medium whitespace-nowrap text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+          className="yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-cloud pr-3.5 pl-3 text-sm font-medium whitespace-nowrap text-sky-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-transform hover:-translate-y-px"
         >
           <IconPlus width={15} height={15} />
           {t.welcome.addProject}
@@ -179,28 +179,33 @@ function TargetPicker() {
       )}
 
       <Popover anchor={anchor} open={open} onClose={closeProjectPicker} width={300} prefer="down" align="start" label={t.welcome.target}>
-        <div ref={list} className="yume-scroll min-h-0 overflow-y-auto p-1.5 text-sm" role="listbox" aria-label={t.welcome.target}>
-          <Choice
-            icon={<IconHome width={16} height={16} />}
-            label={t.welcome.noProject}
-            hint={scratchDir ? displayPath(scratchDir, homeDir) : "~"}
-            title={scratchDir ?? undefined}
-            checked={noProject}
-            onClick={() => selectProject(NO_PROJECT)}
-          />
-          {real.length > 0 && <div className="my-1 border-t border-cloud-line" />}
-          {real.map((p) => (
-            <ProjectChoice
-              key={p.id}
-              project={p}
-              checked={p.id === current?.id}
-              onChoose={() => selectProject(p.id)}
-              // The focus went away with its row: arrows and Tab start from it.
-              onRemoved={() => listEntry(list.current)?.focus()}
+        <div className="yume-scroll min-h-0 overflow-y-auto p-1.5 text-sm">
+          <div ref={list} role="listbox" aria-label={t.welcome.target}>
+            <Choice
+              icon={<IconHome width={16} height={16} />}
+              label={t.welcome.noProject}
+              hint={scratchDir ? displayPath(scratchDir, homeDir) : "~"}
+              title={scratchDir ?? undefined}
+              checked={noProject}
+              onClick={() => selectProject(NO_PROJECT)}
             />
-          ))}
-          <div className="my-1 border-t border-cloud-line" />
-          {adding ? (
+            {real.length > 0 && <div className="my-1 border-t border-cloud-line" />}
+            {real.map((p) => (
+              <ProjectChoice
+                key={p.id}
+                project={p}
+                checked={p.id === current?.id}
+                onChoose={() => selectProject(p.id)}
+                // The focus went away with its row: arrows and Tab start from it.
+                onRemoved={() => listEntry(list.current)?.focus()}
+              />
+            ))}
+            <div className="my-1 border-t border-cloud-line" />
+            {!adding && (
+              <Choice ref={addRow} icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => openProjectPicker("add")} />
+            )}
+          </div>
+          {adding && (
             <div className="p-1.5">
               <ProjectForm
                 onDone={closeProjectPicker}
@@ -210,8 +215,6 @@ function TargetPicker() {
                 }}
               />
             </div>
-          ) : (
-            <Choice ref={addRow} icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => openProjectPicker("add")} />
           )}
         </div>
       </Popover>
@@ -259,7 +262,7 @@ function ProjectChoice({ project, checked, onChoose, onRemoved }: { project: Pro
         title={t.sidebar.projectActions}
         aria-haspopup="menu"
         onClick={(e) => openMenuFrom(e.currentTarget, t.sidebar.projectActions, entries())}
-        className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-icon text-ink-mute opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 hover:bg-cloud-shade hover:text-ink data-[menu-open]:bg-cloud-shade data-[menu-open]:opacity-100"
+        className="yume-press absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-icon text-ink-mute opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 hover:bg-cloud-shade hover:text-ink data-[menu-open]:bg-cloud-shade data-[menu-open]:opacity-100 pointer-coarse:opacity-100"
       >
         <IconMore width={16} height={16} />
       </button>

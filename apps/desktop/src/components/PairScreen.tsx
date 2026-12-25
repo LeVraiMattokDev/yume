@@ -5,6 +5,7 @@ import { loadSavedConnection, saveConnection } from "../lib/connection.ts";
 import { claimPairing, CodeRefused, linkedCode, needsInstall } from "../lib/served-app.ts";
 import { browserStorage, markReleasesSeen } from "../lib/whats-new.ts";
 import { boot, connectTo, useApp } from "../state/store.ts";
+import { useLookAgain } from "./ConnectScreen.tsx";
 import { Moon } from "./Moon.tsx";
 
 const card = "w-full max-w-sm rounded-bubble bg-cloud-warm p-5 shadow-[var(--shadow-ink)]";
@@ -117,6 +118,7 @@ function CodeForm({ onPaired }: { onPaired: () => void }) {
 function Unreachable({ onPairAgain }: { onPairAgain: () => void }) {
   const t = useT();
   const reason = useApp((s) => s.connectError);
+  useLookAgain();
 
   // Back on screen (Tailscale switched on in between, the computer woken up): try again.
   useEffect(() => {

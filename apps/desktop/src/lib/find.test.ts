@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchOffsets, stepMatch } from "./find.ts";
+import { matchOffsets, mayHold, stepMatch } from "./find.ts";
 
 describe("find in thread", () => {
   it("finds every occurrence, ignoring case, without overlaps", () => {
@@ -16,6 +16,13 @@ describe("find in thread", () => {
   it("takes the query as it is written", () => {
     expect(matchOffsets("a.b axb C:\\dir (x)", ".")).toEqual([1]);
     expect(matchOffsets("a.b axb C:\\dir (x)", "c:\\DIR (")).toEqual([8]);
+  });
+
+  it("expects a query in Markdown whatever the marks between its words", () => {
+    expect(mayHold("Run the **full** suite", "The full suite")).toBe(true);
+    expect(mayHold("Read [the docs](https://yume.dev) first", "docs first")).toBe(true);
+    expect(mayHold("Run the suite", "the full suite")).toBe(false);
+    expect(mayHold("Run the suite", "")).toBe(false);
   });
 
   it("steps through matches and wraps around", () => {

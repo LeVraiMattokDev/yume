@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonEvent, GitStatus, PendingApproval, Thread } from "@yume/protocol";
+import type { DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
 /** The fake daemon opens when the test says so, like a slow first connection; `answers` replaces its replies per method. */
 const daemon = vi.hoisted(() => ({
   open: null as null | (() => void),
+  lose: null as null | ((retryInMs: number) => void),
+  /** Times the app looked for it, which starts it in the desktop app. */
+  sought: 0,
+  desktop: false,
   emit: null as null | ((e: DaemonEvent) => void),
   approvals: [] as PendingApproval[],
   usageAnswer: null as null | (() => Promise<unknown>),
@@ -13,8 +17,9 @@ const daemon = vi.hoisted(() => ({
 }));
 
 vi.mock("../lib/connection.ts", () => ({
-  isTauri: () => false,
-  resolveConnection: async () => ({ url: "ws://127.0.0.1:7421/ws", token: "t" }),
+  isTauri: () => daemon.desktop,
+  loadSavedConnection: () => null,
+  resolveConnection: async () => (daemon.sought++, { url: "ws://127.0.0.1:7421/ws", token: "t" }),
   saveConnection: () => undefined,
 }));
 
@@ -40,6 +45,13 @@ vi.mock("../lib/daemon-client.ts", () => ({
         for (const fn of [...this.statusFns]) fn(this.status);
         for (const fn of this.openFns) fn();
       };
+      daemon.lose = (retryInMs) => {
+        this.status = { state: "closed" };
+        for (const fn of [...this.statusFns]) fn({ state: "closed", reason: "Unreachable", retryInMs });
+      };
+    }
+    wake() {
+      this.connect();
     }
     close() {}
     async call(method: string, params: Record<string, unknown>) {
@@ -72,6 +84,8 @@ async function startFresh(saved: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   daemon.open = null;
+  daemon.sought = 0;
+  daemon.desktop = false;
   daemon.approvals = [];
   daemon.usageAnswer = null;
   daemon.answers = {};
@@ -116,6 +130,18 @@ describe("What's new after an update", () => {
     store.openMcp();
     store.openMcp(false);
     expect(store.getState().screen).toBeNull();
+  });
+});
+
+describe("Whether the service runs on this computer", () => {
+  it("takes a local address and a service in local mode", async () => {
+    const { store } = await startFresh();
+    const here = (url: string, mode?: DaemonInfo["mode"]) => store.isHere({ target: { url, token: "t" }, daemon: mode ? ({ mode } as DaemonInfo) : null });
+    for (const url of ["ws://127.0.0.1:7420/ws", "ws://localhost:7420/ws", "ws://[::1]:7420/ws"]) expect(here(url, "local"), url).toBe(true);
+    expect(here("wss://my-pc.tail1234.ts.net/ws", "local")).toBe(false);
+    // Through an SSH tunnel.
+    expect(here("ws://127.0.0.1:7420/ws", "remote")).toBe(false);
+    expect(here("ws://127.0.0.1:7420/ws")).toBe(false);
   });
 });
 
@@ -195,6 +221,18 @@ describe("Changes status", () => {
     await second;
     expect(store.getState().git.thr_1).toEqual(status(2));
   });
+
+  it("follows the thread on screen with the tools closed", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers["git.status"] = () => status(1);
+    await store.selectThread("thr_1");
+    expect(store.getState().panels.tools).toBe(false);
+    await vi.waitFor(() => expect(store.getState().git.thr_1).toEqual(status(1)));
+    daemon.answers["git.status"] = () => status(2);
+    daemon.emit!({ type: "git.changed", threadId: "thr_1" });
+    await vi.waitFor(() => expect(store.getState().git.thr_1).toEqual(status(2)));
+  });
 });
 
 describe("Message opened from the search", () => {
@@ -259,6 +297,40 @@ describe("Requests waiting for an answer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("A service that does not answer", () => {
+  it("opens the app when it does at last", async () => {
+    const { store } = await startFresh();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    daemon.lose!(1000);
+    await vi.waitFor(() => expect(store.getState()).toMatchObject({ boot: "no-daemon", connectError: "Unreachable" }));
+    daemon.open = null;
+    const again = store.lookAgain();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    expect(store.getState().boot).toBe("no-daemon");
+    daemon.open!();
+    await again;
+    await vi.waitFor(() => expect(store.getState()).toMatchObject({ boot: "ready", connectError: null }));
+  });
+
+  it("is started again by the desktop app, once, and not under an update", async () => {
+    daemon.desktop = true;
+    const { connect } = await startFresh();
+    await connect();
+    const setUpdate = (globalThis as { __yumeSetUpdate?: (state: unknown) => void }).__yumeSetUpdate!;
+    setUpdate({ kind: "installing", version: "1.0.0", phase: "install", progress: 1 });
+    daemon.lose!(2000);
+    setUpdate({ kind: "failed", version: "1.0.0", error: "No space left" });
+    daemon.lose!(500);
+    expect(daemon.sought).toBe(1);
+    daemon.lose!(2000);
+    daemon.lose!(4000);
+    expect(daemon.sought).toBe(2);
+    daemon.open!();
+    daemon.lose!(2000);
+    expect(daemon.sought).toBe(3);
   });
 });
 
@@ -336,6 +408,35 @@ describe("Usage report", () => {
   });
 });
 
+describe("Usage limits", () => {
+  it("shows what the daemon stored while the agents are asked", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let answer!: (list: unknown) => void;
+    daemon.answers["usage.list"] = ({ stored }) => (stored ? [{ providerId: "codex", status: "pending" }] : new Promise((r) => (answer = r)));
+    store.openScreen("usage");
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(store.getState()).toMatchObject({ usage: [{ status: "pending" }], usageBusy: ["all"] });
+    answer([{ providerId: "codex", status: "ok" }]);
+    await vi.waitFor(() => expect(store.getState()).toMatchObject({ usage: [{ status: "ok" }], usageBusy: [] }));
+  });
+
+  it("keeps an agent busy until its own check answers, and says when it fails", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const answers: Record<string, (list: unknown) => void> = {};
+    daemon.answers["usage.list"] = ({ providerId = "all" }) => new Promise((r) => (answers[providerId as string] = r));
+    const all = store.loadUsage({ refresh: true });
+    const check = store.loadUsage({ refresh: true, providerId: "claude-code" });
+    answers["all"]!([]);
+    await all;
+    expect(store.getState().usageBusy).toEqual(["claude-code"]);
+    answers["claude-code"]!([{ providerId: "claude-code", error: "Claude Code did not answer" }]);
+    await expect(check).rejects.toThrow("Claude Code did not answer");
+    expect(store.getState().usageBusy).toEqual([]);
+  });
+});
+
 describe("Loading", () => {
   const thread = { id: "thr_1", projectId: "prj_1", title: "Latest", status: "idle", archivedAt: null, updatedAt: 1 };
 
@@ -345,6 +446,26 @@ describe("Loading", () => {
     const { store, connect } = await startFresh();
     await connect();
     await vi.waitFor(() => expect(store.getState().activeThreadId).toBe("thr_1"));
+  });
+
+  it("shows nothing of the app before it can open on that thread", async () => {
+    daemon.answers["threads.list"] = () => [thread];
+    let answer!: (settings: unknown) => void;
+    daemon.answers["settings.get"] = () => new Promise((r) => (answer = r));
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().threads).toHaveLength(1));
+    expect(store.getState()).toMatchObject({ boot: "resolving", activeThreadId: null });
+    answer({ bakus: true });
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    expect(store.getState()).toMatchObject({ activeThreadId: "thr_1", settings: { bakus: true } });
+  });
+
+  it("opens all the same when a list cannot be read", async () => {
+    daemon.answers["threads.list"] = () => Promise.reject(new Error("The database is locked"));
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
   });
 
   it("leaves the new thread screen alone on a reconnection", async () => {
@@ -431,6 +552,38 @@ describe("Opening a running thread", () => {
   });
 });
 
+describe("A very long reply", () => {
+  const delta = (text: string) => daemon.emit!({ type: "message.delta", threadId: "thr_1", messageId: "msg_1", partIndex: 0, kind: "text", text });
+
+  it("gets its words together, and all of them before it ends or is read again", async () => {
+    const thread = { id: "thr_1", projectId: "prj_1", title: "All night", status: "running", archivedAt: null, updatedAt: 1 } as Thread;
+    const steps = Array.from({ length: 4000 }, () => ({ kind: "reasoning", text: "Hm." }));
+    const reply = (text: string) => ({ id: "msg_1", threadId: "thr_1", turnId: "trn_1", role: "assistant", state: "streaming", parts: [{ kind: "text", text }, ...steps], createdAt: 0, updatedAt: 0 });
+    daemon.answers["threads.messages"] = () => [reply("One")];
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.emit!({ type: "thread.updated", thread });
+    await store.selectThread("thr_1");
+    const text = () => (store.getState().messages.thr_1![0]!.parts[0] as { text: string }).text;
+
+    delta(" two");
+    delta(" three");
+    delta(" four");
+    expect(text()).toBe("One two");
+    await vi.waitFor(() => expect(text()).toBe("One two three four"));
+    delta(" five");
+    daemon.emit!({ type: "message.completed", threadId: "thr_1", messageId: "msg_1", state: "complete" });
+    expect(text()).toBe("One two three four five");
+
+    delta(" six");
+    delta(" seven");
+    daemon.answers["threads.messages"] = () => [reply("One to seven")];
+    await store.selectThread("thr_1");
+    await new Promise((r) => setTimeout(r, 250));
+    expect(text()).toBe("One to seven");
+  });
+});
+
 describe("Opening a thread whose last turn failed", () => {
   it("asks why when it was not there to hear it", async () => {
     daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", title: "Failed", status: "error", archivedAt: null, updatedAt: 1 }];
@@ -438,6 +591,23 @@ describe("Opening a thread whose last turn failed", () => {
     const { store, connect } = await startFresh();
     await connect();
     await vi.waitFor(() => expect(store.getState().turnErrors.thr_1).toBe("Not logged in"));
+  });
+
+  it("does not keep the reason of a turn before the connection was lost", async () => {
+    const thread = { id: "thr_1", projectId: "prj_1", title: "Failed", status: "error", archivedAt: null, updatedAt: 1 };
+    daemon.answers["threads.list"] = () => [thread];
+    daemon.answers["threads.failure"] = () => ({ error: "Not logged in" });
+    const { store, connect } = await startFresh();
+    await connect();
+    const reason = () => store.getState().turnErrors.thr_1;
+    await vi.waitFor(() => expect(reason()).toBe("Not logged in"));
+
+    daemon.answers["threads.failure"] = () => ({ error: "Usage limit reached" });
+    daemon.open!();
+    await vi.waitFor(() => expect(reason()).toBe("Usage limit reached"));
+    daemon.answers["threads.list"] = () => [{ ...thread, status: "idle" }];
+    daemon.open!();
+    await vi.waitFor(() => expect(reason()).toBeUndefined());
   });
 });
 
@@ -506,7 +676,10 @@ describe("First send of a new thread", () => {
   it("sends what is to be designed once, and gives it back with a refused message", async () => {
     const { store, create } = await typed();
     const sends: unknown[] = [];
-    daemon.answers["threads.send"] = ({ design }) => void sends.push(design);
+    daemon.answers["threads.send"] = ({ design }) => {
+      sends.push(design);
+      return { status: "started" };
+    };
     store.setComposerDraft(store.NEW_DRAFT, { design: "poster" });
     const sent = store.sendDraft(store.NEW_DRAFT);
     await create();
@@ -555,6 +728,36 @@ describe("First send of a new thread", () => {
     expect(asked.mock.calls[0]![0]).toMatchObject({ providerId: "codex", model: "gpt" });
   });
 
+  it("keeps the agent of the settings while it is checked, then takes another if it cannot run", async () => {
+    const agent = (id: string, state: string) => ({ id, label: id, enabled: true, defaultModel: null, models: [], availability: { state } });
+    const list = (vibe: string) => (daemon.answers["providers.list"] = () => [agent("claude-code", "ready"), agent("mistral-vibe", vibe)]);
+    list("checking");
+    daemon.answers["settings.get"] = () => ({ defaultProviderId: "mistral-vibe", defaultMode: "auto-accept-edits", defaultEffort: null });
+    const { store, connect } = await startFresh();
+    await connect();
+    const picked = () => store.getState().draft.providerId;
+    await vi.waitFor(() => expect(picked()).toBe("mistral-vibe"));
+    list("auth-required");
+    daemon.emit!({ type: "providers.changed" });
+    await vi.waitFor(() => expect(picked()).toBe("claude-code"));
+  });
+
+  it("goes back to the first agent once it is known, unless the user picked one", async () => {
+    const agent = (id: string, state = "ready") => ({ id, label: id, enabled: true, defaultModel: null, models: [], availability: { state } });
+    for (const pick of [null, "codex"]) {
+      daemon.answers["providers.list"] = () => [agent("claude-code", "checking"), agent("codex")];
+      const { store, connect } = await startFresh();
+      await connect();
+      const picked = () => store.getState().draft.providerId;
+      await vi.waitFor(() => expect(picked()).toBe("codex"));
+      if (pick) await store.setSelection({ providerId: pick, model: "gpt" });
+      daemon.answers["providers.list"] = () => [agent("claude-code"), agent("codex")];
+      daemon.emit!({ type: "providers.changed" });
+      await vi.waitFor(() => expect(store.getState().providers[0]!.availability.state).toBe("ready"));
+      expect(store.getState().draft).toMatchObject(pick ? { providerId: "codex", model: "gpt" } : { providerId: "claude-code", model: null });
+    }
+  });
+
   it("goes out once, even asked twice", async () => {
     const { store, create } = await typed();
     const asked = vi.fn(daemon.answers["threads.create"]);
@@ -564,6 +767,74 @@ describe("First send of a new thread", () => {
     await create();
     await sent;
     expect(asked).toHaveBeenCalledOnce();
+  });
+
+  it("is not left to send again when only its answer was lost with the connection", async () => {
+    daemon.answers["threads.list"] = () => [other];
+    const { store, connect } = await startFresh();
+    await connect();
+    const said = (id: string) => ({ id, threadId: "thr_other", role: "user", parts: [{ kind: "text", text: "Go on" }] });
+    const sendAndDrop = async (after: unknown[]) => {
+      daemon.answers["threads.send"] = async () => {
+        daemon.lose!(500);
+        throw new Error("Connection closed.");
+      };
+      store.setComposerDraft("thr_other", { text: "Go on" });
+      await store.sendDraft("thr_other");
+      expect(store.getState().sendErrors.thr_other).toBe("Connection closed.");
+      daemon.answers["threads.messages"] = () => after;
+      daemon.open!();
+      await vi.waitFor(() => expect(store.getState().messages.thr_other).toEqual(after));
+    };
+    await sendAndDrop([said("msg_1")]);
+    expect(store.getState().drafts.thr_other).toBeUndefined();
+    expect(store.getState().sendErrors.thr_other).toBeUndefined();
+    // Said again, and this time it never went out.
+    await sendAndDrop([said("msg_1")]);
+    expect(store.getState().drafts.thr_other!.text).toBe("Go on");
+  });
+});
+
+describe("Drafts", () => {
+  it("find their text again at the next start, without their files, until their thread is deleted", async () => {
+    const { store, connect } = await startFresh({ "yume.drafts": { thr_1: "Half a thought" } });
+    await connect();
+    expect(store.getState().drafts.thr_1).toEqual({ text: "Half a thought", files: [] });
+    store.setComposerDraft("thr_2", { text: "Look at this", files: [{ name: "a.png", mime: "image/png", dataBase64: "", size: 0 }] });
+    daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });
+    await vi.waitFor(() => expect(store.readJson("yume.drafts", {})).toEqual({ thr_2: "Look at this" }));
+  });
+});
+
+describe("A queued message taken back", () => {
+  it("goes before what is typed, with its files, unless it just went out", async () => {
+    const image = { name: "a.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
+    daemon.answers["threads.dequeue"] = () => ({ ok: true, attachments: [image] });
+    const { store, connect } = await startFresh();
+    await connect();
+    const queued = { id: "que_1", threadId: "thr_1", turnId: "turn_2", text: "Then the tests", attachments: [], createdAt: 0 };
+    store.setComposerDraft("thr_1", { text: "And the docs" });
+    await store.editQueued("thr_1", queued);
+    expect(store.getState().drafts.thr_1).toMatchObject({ text: "Then the tests\n\nAnd the docs", files: [{ ...image, previewUrl: "data:image/png;base64,QQ==" }] });
+    daemon.answers["threads.dequeue"] = () => ({ ok: false, attachments: [] });
+    await store.editQueued("thr_2", queued);
+    expect(store.getState().drafts.thr_2).toBeUndefined();
+  });
+});
+
+describe("A message sent from a thread", () => {
+  it("brings its conversation back to the bottom, unless it waits its turn", async () => {
+    daemon.answers["threads.send"] = () => ({ status: "queued" });
+    const { store, connect } = await startFresh();
+    await connect();
+    const message = { text: "Then the tests", files: [] };
+    await store.send("thr_1", message);
+    expect(store.getState().sentTo).toBeNull();
+    await store.send("thr_1", message, "steer");
+    expect(store.getState().sentTo).toEqual({ threadId: "thr_1" });
+    daemon.answers["threads.send"] = () => ({ status: "started" });
+    await store.send("thr_2", message);
+    expect(store.getState().sentTo).toEqual({ threadId: "thr_2" });
   });
 });
 
@@ -619,6 +890,44 @@ describe("Bakus", () => {
     await store.setSelection({ providerId: "codex", model: "gpt" });
     await store.setEffort("low");
     expect(store.getState().draft).toMatchObject({ providerId: before.providerId, model: before.model, effort: before.effort });
+  });
+});
+
+describe("Going back on a phone", () => {
+  const threads = [{ id: "thr_1" }, { id: "thr_2", parentThreadId: "thr_1" }, { id: "thr_3" }, { id: "thr_b", bakuId: "baku_1" }].map((t) => ({ projectId: "prj_1", status: "idle", archivedAt: null, ...t }));
+
+  it("leads to what the thread was opened from, then to the list", async () => {
+    daemon.answers["threads.list"] = () => threads;
+    daemon.answers["compare.list"] = () => [{ id: "cmp_1", projectId: "prj_1", threadIds: ["thr_3"] }];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().comparisons).toHaveLength(1));
+    const list = { phoneList: true, den: false, activeThreadId: null, activeComparisonId: null };
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
+
+    store.openDen();
+    await store.selectThread("thr_b");
+    store.goBack();
+    expect(store.getState()).toMatchObject({ den: true, activeThreadId: null });
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
+
+    await store.selectComparison("cmp_1");
+    await store.selectThread("thr_3");
+    store.goBack();
+    expect(store.getState()).toMatchObject({ activeComparisonId: "cmp_1", activeThreadId: null });
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
+
+    await store.selectThread("thr_1");
+    await store.selectThread("thr_2");
+    // Opened again where it is, from a notification.
+    await store.selectThread("thr_2");
+    store.goBack();
+    expect(store.getState()).toMatchObject({ phoneList: false, activeThreadId: "thr_1" });
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
   });
 });
 

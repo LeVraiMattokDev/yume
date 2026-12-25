@@ -1,6 +1,7 @@
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Image } from "expo-image";
+import { stoppedReply } from "@yume/desktop/src/lib/streaming.ts";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
 import { t } from "../i18n/index.ts";
 import { bytesOf } from "../lib/format.ts";
@@ -109,8 +110,21 @@ function Artifact({ title, kind }: { title: string; kind: string }) {
   );
 }
 
-/** The daemon ends a stopped reply with "_Interrupted._": the same line in the language of the phone. */
-const localEnding = (text: string) => text.replace(/_([^_]+)_$/, (line, ending: string) => (t.message.endings[ending] ? `_${t.message.endings[ending]}_` : line));
+/** What a reply says, and why it stopped there. */
+function Reply({ text, live, onFile }: { text: string; live: boolean; onFile: (href: string) => void }) {
+  const stopped = stoppedReply(text);
+  const said = stopped?.said ?? text;
+  return (
+    <>
+      {said !== "" && <Markdown text={said} live={live} onFile={onFile} />}
+      {stopped && (
+        <Text size="sm" tone="inkMute">
+          {t.message.endings[stopped.ending] ?? stopped.ending}
+        </Text>
+      )}
+    </>
+  );
+}
 
 const contextNote = (part: Extract<MessagePart, { kind: "context" }>) =>
   !part.shared ? t.message.contextOff : part.agents.length ? t.message.contextFrom(part.agents.join(", ")) : t.message.contextShared;
@@ -120,7 +134,7 @@ function PartView({ part, live, onFile }: { part: MessagePart; live: boolean; on
     case "text":
       // A routine of a Baku with nothing to report.
       if (part.text.trim() === NOTHING_NEW) return <Note text={t.baku.nothingNew} />;
-      return <Markdown text={live ? part.text : localEnding(part.text)} live={live} onFile={onFile} />;
+      return <Reply text={part.text} live={live} onFile={onFile} />;
     case "context":
       return <Note text={contextNote(part)} />;
     case "compaction":
@@ -139,7 +153,13 @@ function PartView({ part, live, onFile }: { part: MessagePart; live: boolean; on
 /** One line of the conversation. */
 export const MessageRow = memo(function MessageRow({ row, latest, cwd, onFile }: { row: ThreadRow; /** The end of the conversation. */ latest: boolean; cwd: string; onFile: (href: string) => void }) {
   const { message, group, last } = row;
-  if (message.role === "user" || !group) return <UserMessage message={message} />;
+  if (message.role === "user") return <UserMessage message={message} />;
+  if (!group)
+    return (
+      <Text size="sm" tone="inkMute">
+        {t.message.noReply}
+      </Text>
+    );
   const live = message.state === "streaming" && last;
   const words = last && message.state !== "streaming" && message.role === "assistant" ? textOf(message) : "";
   return (

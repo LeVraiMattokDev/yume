@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -108,6 +108,16 @@ describe("git actions", () => {
     expect(existsSync(join(dir, "worktrees", "p", aside!, "in-use.log"))).toBe(true);
   });
 
+  it("restores a worktree whose files were not all written", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    // As a git stopped in the middle leaves it: locked, and without its index.
+    run(repo, "worktree", "lock", worktree.path);
+    rmSync(run(worktree.path, "rev-parse", "--git-path", "index"));
+    rmSync(join(worktree.path, "b.txt"));
+    await restoreWorktree(repo, worktree);
+    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+  });
+
   // Windows has no "*" in file names.
   it.skipIf(process.platform === "win32")("takes glob characters literally", async () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");
@@ -152,7 +162,8 @@ describe("git actions", () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");
     writeFileSync(join(sub, "c.txt"), "changed\n");
     writeFileSync(join(sub, "new.txt"), "1\n2\n3\n");
-    const { files } = await gitStatus(sub);
+    const { files, prefix } = await gitStatus(sub);
+    expect(prefix).toBe("sub/");
     // Same files as the actions take: a.txt is not the thread's.
     expect(files.map((f) => [f.path, f.additions])).toEqual([["sub/c.txt", 1], ["sub/new.txt", 3]]);
     expect((await gitDiff(sub, "sub/c.txt")).diff).toContain("+changed");
@@ -161,7 +172,39 @@ describe("git actions", () => {
   });
 
   it("reports a failed diff instead of returning an empty preview", async () => {
-    await expect(gitDiff(repo, "a.txt", "missing-ref")).rejects.toThrow(/missing-ref/);
+    await expect(gitDiff(repo, "a.txt", { since: "missing-ref" })).rejects.toThrow(/missing-ref/);
+  });
+
+  it("shows what changed in a renamed file, not a new one", async () => {
+    writeFileSync(join(repo, "long.txt"), "1\n2\n3\n4\n");
+    await gitCommit(repo, "long");
+    run(repo, "mv", "long.txt", "sub/moved.txt");
+    writeFileSync(join(repo, "sub", "moved.txt"), "1\n2\n3\nfour\n");
+    const [file] = (await gitStatus(repo)).files;
+    expect(file).toMatchObject({ path: "sub/moved.txt", oldPath: "long.txt", status: "renamed", additions: 1, deletions: 1 });
+    const only = /rename from long\.txt[^]*\n 3\n-4\n\+four\n$/;
+    expect((await gitDiff(repo, "sub/moved.txt", { oldPath: "long.txt" })).diff).toMatch(only);
+    // A thread of the subfolder does not see where it comes from.
+    expect((await gitDiff(join(repo, "sub"), "sub/moved.txt", { oldPath: "long.txt" })).diff).toContain("+1\n+2");
+    await gitCommit(repo, "move");
+    expect((await gitDiffBetween(repo, "sub/moved.txt", "HEAD^", "HEAD", { oldPath: "long.txt" })).diff).toMatch(only);
+  });
+
+  it("gives both versions of an image, committed or not", async () => {
+    const image = (text: string) => Buffer.from(`\0${text}`);
+    const url = (text: string) => `data:image/png;base64,${image(text).toString("base64")}`;
+    const file = join(repo, "a.png");
+    const read = async () => (await gitDiff(repo, "a.png", { images: true })).images;
+    writeFileSync(file, image("one"));
+    expect(await read()).toEqual({ after: url("one") });
+    await gitCommit(repo, "image");
+    writeFileSync(file, image("two"));
+    expect(await read()).toEqual({ before: url("one"), after: url("two") });
+    expect((await gitDiff(repo, "a.png")).images).toBeUndefined();
+    await gitCommit(repo, "other image");
+    expect((await gitDiffBetween(repo, "a.png", "HEAD^", "HEAD", { images: true })).images).toEqual({ before: url("one"), after: url("two") });
+    rmSync(file);
+    expect(await read()).toEqual({ before: url("two") });
   });
 
   it("limits diffs from the worktree and commits to complete UTF-8 lines", async () => {
@@ -228,6 +271,21 @@ describe("git actions", () => {
     const start = Date.now();
     await expect(git(repo, ["-c", "alias.wait=!sleep 20", "wait"], { timeoutMs: 1000 })).rejects.toThrow(/did not answer in 1 s/);
     expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  it("takes away the lock of a git command that times out", async () => {
+    writeFileSync(join(repo, ".git", "info", "attributes"), "a.txt filter=slow\n");
+    run(repo, "config", "filter.slow.clean", "sleep 20 && cat");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    await expect(git(repo, ["add", "a.txt"], { timeoutMs: 500 })).rejects.toThrow(/git add did not answer/);
+    run(repo, "config", "filter.slow.clean", "cat");
+    expect((await gitCommit(repo, "x")).files).toBe(1);
+  });
+
+  it("says which lock to delete when a git was cut short", async () => {
+    writeFileSync(join(repo, ".git", "index.lock"), "");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    await expect(gitCommit(repo, "x")).rejects.toThrow(/none is running, delete .*index\.lock/);
   });
 
   it.skipIf(process.platform === "win32")("stops a descendant when a git command times out", async () => {
@@ -364,6 +422,29 @@ describe("git actions", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("tells what the commits of a worktree changed, until they are merged", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    writeFileSync(join(wt.path, "a.txt"), "from thread\n");
+    run(wt.path, "mv", "b.txt", "moved.txt");
+    await gitCommit(wt.path, "thread work");
+    // Neither what the base got since nor what is not committed yet.
+    writeFileSync(join(repo, "sub", "c.txt"), "main\n");
+    run(repo, "commit", "--quiet", "-am", "main work");
+    writeFileSync(join(wt.path, "a.txt"), "again\n");
+
+    expect(await committedFiles(repo, wt)).toMatchObject([
+      { path: "a.txt", status: "modified", additions: 1, deletions: 1 },
+      { path: "moved.txt", oldPath: "b.txt", status: "renamed" },
+    ]);
+    expect((await committedDiff(repo, wt, "a.txt")).diff).toContain("-one\n+from thread\n");
+    expect((await committedDiff(repo, wt, "moved.txt", { oldPath: "b.txt" })).diff).toContain("rename from b.txt");
+
+    run(wt.path, "checkout", "--quiet", "a.txt");
+    await gitMerge(repo, wt);
+    expect(await branchAhead(repo, wt)).toBe(0);
+    expect(await committedFiles(repo, wt)).toEqual([]);
+  });
+
   it("drops every change of a worktree, ignored files kept", async () => {
     const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread654321", title: "Try" });
     writeFileSync(join(wt.path, ".gitignore"), "cache/\n");
@@ -386,6 +467,7 @@ describe("git actions", () => {
 describe("opening a file", () => {
   it("takes the first editor installed", () => {
     expect(openingOf("C:\\a b.ts", true, (name) => name !== "code", "win32")).toEqual({ command: "cursor", args: ["--goto", "C:\\a b.ts"] });
+    expect(openingOf("/a.ts", true, () => true, "linux", 12)).toEqual({ command: "code", args: ["--goto", "/a.ts:12"] });
   });
 
   it("never runs a script when there is no editor", () => {
@@ -397,6 +479,16 @@ describe("opening a file", () => {
     expect(opening("C:\\a b\\setup.exe", false, "win32")).toBe('explorer.exe /select,"C:\\a b\\setup.exe"');
     expect(opening("/a/run.command", true, "darwin")).toBe("open -t /a/run.command");
     expect(opening("/a/app", false, "darwin")).toBe("open -R /a/app");
+  });
+
+  it("shows a folder in the file manager of each system", () => {
+    const opening = (target: string, platform: NodeJS.Platform) => {
+      const { command, args } = folderOpeningOf(target, platform);
+      return [command, ...args].join(" ");
+    };
+    expect(opening("C:\\a b", "win32")).toBe('explorer.exe "C:\\a b"');
+    expect(opening("/a b", "darwin")).toBe("open /a b");
+    expect(opening("/a b", "linux")).toBe("xdg-open /a b");
   });
 });
 

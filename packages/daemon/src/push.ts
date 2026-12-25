@@ -1,5 +1,5 @@
 import type { DaemonEvent, PushLocale } from "@yume/protocol";
-import type { DeviceService } from "./devices.ts";
+import type { DeviceService, PushTarget } from "./devices.ts";
 import type { Store } from "./store.ts";
 
 /** Hands notifications to Apple and Google for the mobile app. */
@@ -20,7 +20,8 @@ export interface PushMessage {
   to: string;
   title: string;
   body: string;
-  data: { threadId: string };
+  /** The phone may be paired with several computers. */
+  data: { threadId: string; computerId: string };
   sound: "default";
   priority: "high";
   channelId: "approvals" | "replies";
@@ -52,19 +53,26 @@ export class PushService {
     if (!thread) return;
     // The thread that started a sub-agent tells when all is done. A Baku has no screen in the app.
     if (thread.bakuId || (kind !== "approval" && thread.parentThreadId)) return;
-    const targets = this.deps.devices.pushTargets().filter((d) => (kind === "approval" ? d.pushApprovals : d.pushFinished));
-    const messages = targets.map(
-      (d): PushMessage => ({
-        to: d.pushToken,
-        title: thread.title,
-        body: TEXTS[d.pushLocale][kind],
-        data: { threadId },
-        sound: "default",
-        priority: "high",
-        channelId: kind === "approval" ? "approvals" : "replies",
-      }),
-    );
+    const { devices } = this.deps;
+    const targets = devices.pushTargets().filter((d) => (kind === "approval" ? d.pushApprovals : d.pushFinished));
+    const messageFor = (d: PushTarget): PushMessage => ({
+      to: d.pushToken,
+      title: thread.title,
+      body: TEXTS[d.pushLocale][kind],
+      data: { threadId, computerId: devices.computerId },
+      sound: "default",
+      priority: "high",
+      channelId: kind === "approval" ? "approvals" : "replies",
+    });
+    const messages = targets.filter((d) => !devices.isOnline(d.id)).map(messageFor);
     for (let i = 0; i < messages.length; i += BATCH) void this.send(messages.slice(i, i + BATCH));
+    // An open app shows it itself, unless its phone is gone without a word.
+    for (const d of targets.filter((d) => devices.isOnline(d.id))) {
+      void devices.isThere(d.id).then((there) => {
+        const answered = kind === "approval" && !this.told.has(threadId);
+        if (!there && !answered) void this.send([messageFor(d)]);
+      });
+    }
   }
 
   private async send(messages: PushMessage[]) {

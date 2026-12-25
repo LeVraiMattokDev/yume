@@ -15,6 +15,7 @@ import { DaemonStatus } from "./DaemonStatus.tsx";
 import { IconGauge, IconPin, IconPlug, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
 import { Moon } from "./Moon.tsx";
 import { RowList } from "./RowList.tsx";
+import { T3Offer } from "./T3Import.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 import { UpdateCard } from "./Update.tsx";
@@ -57,6 +58,8 @@ function useGroups() {
   }, []);
   const hold = useCallback(() => {
     clearTimeout(timer.current);
+    // An empty list has nothing to keep still, and its first threads are what the user waits for.
+    if (!latest.current.recent.length) return;
     timer.current = setTimeout(release, HOLD_MS);
     setHeld((h) => h ?? { order: latest.current.recent.map((g) => g.key), threads: new Set(latest.current.all.map((t) => t.id)) });
   }, [release]);
@@ -110,7 +113,7 @@ export function Sidebar() {
         >
           <IconPlus className="text-sky-ink" />
           {t.sidebar.newThread}
-          <kbd className="ml-auto font-sans text-2xs font-normal text-ink-mute phone:hidden">{kbd("Mod+N")}</kbd>
+          <kbd className="ml-auto font-sans text-2xs font-normal text-ink-mute pointer-coarse:hidden">{kbd("Mod+N")}</kbd>
         </button>
         <button
           type="button"
@@ -120,7 +123,7 @@ export function Sidebar() {
         >
           <IconSearch width={16} height={16} className="shrink-0" />
           <span className="flex-1 text-left">{t.sidebar.search}</span>
-          <kbd className="font-sans text-2xs text-white/70 phone:hidden">{kbd("Mod+K")}</kbd>
+          <kbd className="font-sans text-2xs text-white/70 pointer-coarse:hidden">{kbd("Mod+K")}</kbd>
         </button>
       </div>
 
@@ -145,7 +148,10 @@ export function Sidebar() {
               {draw}
             </RowList>
             {lists.pinned.length + lists.recent.length === 0 && (
-              <p className="yume-enter px-2 py-1 text-sm text-white/75 [animation-delay:400ms] [animation-fill-mode:backwards]">{t.sidebar.empty}</p>
+              <>
+                <p className="yume-enter px-2 py-1 text-sm text-white/75 [animation-delay:400ms] [animation-fill-mode:backwards]">{t.sidebar.empty}</p>
+                {lists.archived.length === 0 && <T3Offer />}
+              </>
             )}
           </div>
         </div>
@@ -158,13 +164,13 @@ export function Sidebar() {
       <UpdateCard />
       {/* The footer rests on the painted clouds: every control sits on its own cloud paper pill,
           ink on paper, so it reads on white clouds as well as on the deep sky, in every theme. */}
-      <footer className="flex items-center gap-2 px-3 pt-2 pb-3">
+      <footer className="flex items-center gap-1.5 px-3 pt-2 pb-3">
         <DaemonStatus />
-        <div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
+        <div className="ml-auto flex shrink-0 items-center rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
           <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
             <IconGauge width={18} height={18} />
           </FooterButton>
-          <FooterButton label={t.sidebar.mcp} onClick={() => openMcp()}>
+          <FooterButton label={mcpFailing > 0 ? t.sidebar.mcpDown(mcpFailing) : t.sidebar.mcp} count={mcpCount} onClick={() => openMcp()}>
             <IconPlug width={18} height={18} />
             {mcpCount > 0 && (
               <span
@@ -187,14 +193,14 @@ export function Sidebar() {
   );
 }
 
-function FooterButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function FooterButton({ label, count, onClick, children }: { label: string; count?: number; onClick: () => void; children: ReactNode }) {
   return (
     <Tooltip label={label}>
       <button
         type="button"
         onClick={onClick}
         className="yume-press relative grid size-8 shrink-0 place-items-center rounded-full phone:size-10 text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink active:bg-cloud-shade active:text-ink"
-        aria-label={label}
+        aria-label={count ? `${label}, ${count}` : label}
       >
         {children}
       </button>

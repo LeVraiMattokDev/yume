@@ -26,6 +26,7 @@ export default function Changes() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
   const once = useOnce();
@@ -36,8 +37,9 @@ export default function Changes() {
       const [now, ahead] = await Promise.all([call("git.status", { threadId: id }), hasWorktree ? call("git.branch", { threadId: id }).catch(() => null) : null]);
       setStatus(now);
       setBranch(ahead);
+      setReadError(null);
     } catch (e) {
-      setError(errorText(e));
+      setReadError(errorText(e));
     }
   }, [id, hasWorktree]);
 
@@ -78,7 +80,9 @@ export default function Changes() {
   const confirm = (question: string, label: string, name: string, action: () => Promise<string | null>, destructive = false) =>
     ask(question, undefined, label, () => act(name, action), destructive);
 
+  const failure = error ?? readError;
   const files = status?.files ?? [];
+  const inCommits = branch?.files ?? [];
   const commit = () =>
     act("commit", async () => {
       const made = await call("git.commit", { threadId: id, message: message.trim() }, 120_000);
@@ -109,6 +113,10 @@ export default function Changes() {
       },
       true,
     );
+  const row = (file: GitFileChange, committed: boolean) => {
+    const key = `${committed}:${file.path}`;
+    return <ChangedFile key={key} threadId={id} file={file} committed={committed} at={status!.at} open={open === key} onToggle={() => setOpen(open === key ? null : key)} onDiscard={() => discard(file)} />;
+  };
 
   return (
     <View style={{ flex: 1 }}>
@@ -129,17 +137,21 @@ export default function Changes() {
             />
           }
         >
-          {error && (
+          {failure && (
             <View style={{ padding: 16 }}>
-              <ErrorNote text={error} />
+              <ErrorNote text={failure} />
             </View>
           )}
-          {!status && !error && <ActivityIndicator color={c.inkMute} style={{ marginTop: 48 }} />}
-          {status && !status.isRepo && <Empty icon="branch" title={t.git.notRepo} />}
-          {status?.isRepo && files.length === 0 && <Empty icon="diff" title={t.mobile.noChanges} hint={t.mobile.changesHint} />}
-          {files.map((file) => (
-            <ChangedFile key={file.path} threadId={id} file={file} at={status!.at} open={open === file.path} onToggle={() => setOpen(open === file.path ? null : file.path)} onDiscard={() => discard(file)} />
-          ))}
+          {!status && !readError && <ActivityIndicator color={c.inkMute} style={{ marginTop: 48 }} />}
+          {status && !status.isRepo && <Empty icon="branch" title={status.missing ? t.git.missing : status.refusal ? t.git.refused : t.git.notRepo} hint={status.refusal ?? undefined} />}
+          {status?.isRepo && files.length + inCommits.length === 0 && <Empty icon="diff" title={t.mobile.noChanges} hint={t.mobile.changesHint} />}
+          {files.map((file) => row(file, false))}
+          {inCommits.length > 0 && (
+            <Text size="xs" font="medium" tone="inkMute" accessibilityRole="header" style={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 }}>
+              {t.git.inCommits}
+            </Text>
+          )}
+          {inCommits.map((file) => row(file, true))}
         </ScrollView>
         {status?.isRepo && (files.length > 0 || Boolean(branch?.ahead) || done) && (
           <View style={{ gap: 10, padding: 12, paddingBottom: Math.max(bottom, 12), borderTopWidth: 1, borderTopColor: c.cloudLine, backgroundColor: c.cloud }}>
@@ -174,7 +186,7 @@ export default function Changes() {
 
 const LETTERS = { added: "A", untracked: "A", modified: "M", deleted: "D", renamed: "R", conflicted: "!" } as const;
 
-function ChangedFile({ threadId, file, at, open, onToggle, onDiscard }: { threadId: string; file: GitFileChange; /** When the changes were read. */ at: number; open: boolean; onToggle: () => void; onDiscard: () => void }) {
+function ChangedFile({ threadId, file, committed, at, open, onToggle, onDiscard }: { threadId: string; file: GitFileChange; committed: boolean; /** When the changes were read. */ at: number; open: boolean; onToggle: () => void; onDiscard: () => void }) {
   const c = useColors();
   const [diff, setDiff] = useState<GitDiff | null>(null);
   const [failed, setFailed] = useState(false);
@@ -182,14 +194,14 @@ function ChangedFile({ threadId, file, at, open, onToggle, onDiscard }: { thread
     if (!open) return;
     let live = true;
     setFailed(false);
-    call("git.diff", { threadId, path: file.path }).then(
+    call("git.diff", { threadId, path: file.path, oldPath: file.oldPath, committed }).then(
       (d) => live && setDiff(d),
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
-  }, [open, threadId, file.path, at]);
+  }, [open, threadId, file.path, file.oldPath, committed, at]);
 
   const slash = file.path.lastIndexOf("/");
   const gone = file.status === "deleted" || file.status === "conflicted";
@@ -234,9 +246,9 @@ function ChangedFile({ threadId, file, at, open, onToggle, onDiscard }: { thread
               {diff.binary ? t.git.binary : t.git.noChanges}
             </Text>
           ) : (
-            <Diff diff={diff.diff} />
+            <Diff diff={diff.diff} truncated={diff.truncated} />
           )}
-          <Button label={t.git.discardFile} icon="trash" kind="plain" onPress={onDiscard} style={{ alignSelf: "flex-end" }} />
+          {!committed && <Button label={t.git.discardFile} icon="trash" kind="plain" onPress={onDiscard} style={{ alignSelf: "flex-end" }} />}
         </View>
       )}
     </View>

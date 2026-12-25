@@ -16,6 +16,7 @@ import type {
   PendingApproval,
   ProviderQuota,
   QueuedMessage,
+  ReturnedFile,
   SendDelivery,
   SendResult,
   Thread,
@@ -32,9 +33,11 @@ import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
 import { buildHandoff } from "./handoff.ts";
 import { describeArtifactCall } from "./mcp/artifact-tools.ts";
 import { describeReading } from "./mcp/describe.ts";
+import { agentServers } from "./mcp/names.ts";
 import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
+import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
@@ -97,7 +100,7 @@ interface ActiveTurn {
   assembler: MessageAssembler | null;
   /** Context tokens when the compaction in progress started. */
   sizeBefore?: number;
-  pending: Map<string, (d: ApprovalDecision) => void>;
+  pending: Map<string, (status: "allowed" | "denied" | "expired") => void>;
   approvals: Map<string, PendingApproval>;
   /** Turn ended by Yume to move on to a "steer" message. */
   steered: boolean;
@@ -182,18 +185,34 @@ export class TurnRunner {
 
   interrupt(threadId: string): boolean {
     const turn = this.running.get(threadId);
-    if (!turn) return false;
+    if (!turn) {
+      // The end of its last turn could not be saved (full disk): the thread is still marked as running.
+      const status = this.store.getThread(threadId)?.status;
+      if (status === "running" || status === "compacting") this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
+      return false;
+    }
     turn.ctrl.abort();
     return true;
   }
 
+  /** The daemon stops, maybe before the agents do: what they wrote so far is saved first. */
   interruptAll() {
-    for (const turn of this.running.values()) turn.ctrl.abort();
+    for (const turn of this.running.values()) {
+      if (turn.assembler) this.store.saveMessage(turn.assembler.message);
+      turn.ctrl.abort();
+    }
   }
 
   /** Waits for the thread's current turn to end (resolves immediately if there is none). */
   waitForIdle(threadId: string): Promise<void> {
     return this.running.get(threadId)?.done ?? Promise.resolve();
+  }
+
+  /** Stops the thread's turn and closes what its agent keeps open: nothing of it uses the folder any more. */
+  async halt(threadId: string): Promise<void> {
+    this.interrupt(threadId);
+    await this.waitForIdle(threadId);
+    await this.providers.release(threadId);
   }
 
   /**
@@ -203,8 +222,7 @@ export class TurnRunner {
   async stopFor<T>(threadId: string, work: () => Promise<T>): Promise<T> {
     this.stopping.add(threadId);
     try {
-      this.interrupt(threadId);
-      await this.waitForIdle(threadId);
+      await this.halt(threadId);
       return await work();
     } finally {
       this.stopping.delete(threadId);
@@ -222,10 +240,10 @@ export class TurnRunner {
    * Approval request for a thread's current turn: adds a card to the assistant message
    * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops.
    */
-  requestApproval(threadId: string, req: ApprovalRequest): Promise<ApprovalDecision> {
+  requestApproval(threadId: string, req: ApprovalRequest, asker?: AbortSignal): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
     const assembler = turn?.assembler;
-    if (!turn || !assembler) return Promise.resolve("deny");
+    if (!turn || !assembler || asker?.aborted) return Promise.resolve("deny");
     // "Allow for this thread" was chosen earlier for this tool: no card, the agent goes on.
     if (this.allowedTools(threadId).includes(req.toolName)) {
       this.store.appendEvent(threadId, turn.turnId, "approval.auto", { ...req });
@@ -241,20 +259,24 @@ export class TurnRunner {
     this.publishApprovals(threadId);
     let timer: NodeJS.Timeout | undefined;
     return new Promise<ApprovalDecision>((resolve) => {
-      const settle = (decision: ApprovalDecision, status: "allowed" | "denied" | "expired") => {
+      const settle = (status: "allowed" | "denied" | "expired") => {
         if (!turn.pending.delete(requestId)) return;
         turn.approvals.delete(requestId);
         clearTimeout(timer);
         turn.ctrl.signal.removeEventListener("abort", onAbort);
+        asker?.removeEventListener("abort", onAbort);
         assembler.setApprovalStatus(requestId, status);
         this.publishApprovals(threadId);
-        this.store.saveMessage(assembler.message);
-        this.store.appendEvent(threadId, turn.turnId, "approval.resolved", { requestId, status });
-        resolve(decision);
+        attempt(threadId, () => {
+          this.store.saveMessage(assembler.message);
+          this.store.appendEvent(threadId, turn.turnId, "approval.resolved", { requestId, status });
+        });
+        resolve(status === "allowed" ? "allow" : "deny");
       };
-      const onAbort = () => settle("deny", "expired");
-      turn.pending.set(requestId, (d) => settle(d, d === "allow" ? "allowed" : "denied"));
+      const onAbort = () => settle("expired");
+      turn.pending.set(requestId, settle);
       turn.ctrl.signal.addEventListener("abort", onAbort, { once: true });
+      asker?.addEventListener("abort", onAbort, { once: true });
       if (req.expiresInMs) timer = setTimeout(onAbort, req.expiresInMs);
     });
   }
@@ -302,11 +324,13 @@ export class TurnRunner {
       inputs: attachments,
     };
     const queue = this.queues.get(threadId) ?? [];
-    if (delivery === "steer") queue.unshift(entry);
+    // Sent after Stop, it only waits for the agent to have stopped.
+    const next = delivery === "steer" || (delivery === "auto" && turn.ctrl.signal.aborted && !turn.steered);
+    if (next) queue.unshift(entry);
     else queue.push(entry);
     this.queues.set(threadId, queue);
     this.publishQueue(threadId);
-    if (delivery === "steer") {
+    if (next) {
       turn.steered = true;
       turn.ctrl.abort();
     }
@@ -315,6 +339,12 @@ export class TurnRunner {
 
   queue(threadId: string): QueuedMessage[] {
     return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, ...m }) => m);
+  }
+
+  /** The files of a message that waits, as they were sent. */
+  queuedFiles(threadId: string, queueId: string): ReturnedFile[] {
+    const entry = this.queues.get(threadId)?.find((m) => m.id === queueId);
+    return entry?.inputs.map((file, i) => ({ ...file, size: entry.attachments[i]!.size })) ?? [];
   }
 
   dequeue(threadId: string, queueId: string): boolean {
@@ -398,14 +428,14 @@ export class TurnRunner {
    */
   respondApproval(threadId: string, requestId: string, decision: ApprovalDecision, remember = false): boolean {
     const turn = this.running.get(threadId);
-    const resolve = turn?.pending.get(requestId);
-    if (!turn || !resolve) return false;
+    const settle = turn?.pending.get(requestId);
+    if (!turn || !settle) return false;
     const toolName = turn.approvals.get(requestId)?.toolName;
-    resolve(decision);
+    settle(decision === "allow" ? "allowed" : "denied");
     if (remember && decision === "allow" && toolName) {
       this.allowTool(threadId, toolName);
       for (const other of [...turn.approvals.values()]) {
-        if (other.toolName === toolName) turn.pending.get(other.requestId)?.("allow");
+        if (other.toolName === toolName) turn.pending.get(other.requestId)?.("allowed");
       }
     }
     return true;
@@ -416,6 +446,16 @@ export class TurnRunner {
     return this.store.getSetting<string[]>(allowKey(threadId)) ?? [];
   }
 
+  /** The same, as the cards named them: a verb stands for all its calls, an MCP tool keeps its whole name. */
+  allowedNames(threadId: string): string[] {
+    const tools = this.allowedTools(threadId);
+    if (!tools.length) return [];
+    const asked = this.store.listEventsOfType(threadId, "approval.requested").map(({ payload }) => payload as ApprovalRequest);
+    const titles = new Map(asked.map(({ toolName, title }) => [toolName, title]));
+    const names = tools.map((tool) => titles.get(tool) ?? tool);
+    return [...new Set(names.map((name) => (name.startsWith("MCP · ") ? name : name.split(" · ")[0]!)))];
+  }
+
   allowTool(threadId: string, toolName: string) {
     const tools = this.allowedTools(threadId);
     if (!tools.includes(toolName)) this.store.setSetting(allowKey(threadId), [...tools, toolName]);
@@ -424,6 +464,11 @@ export class TurnRunner {
   /** Asks again about this tool from now on. */
   disallowTool(threadId: string, toolName: string) {
     this.store.setSetting(allowKey(threadId), this.allowedTools(threadId).filter((name) => name !== toolName));
+  }
+
+  /** The same for every tool. */
+  askAgain(threadId: string) {
+    this.store.deleteSetting(allowKey(threadId));
   }
 
   /** Why the thread's last turn failed, null when it did not. */
@@ -471,6 +516,7 @@ export class TurnRunner {
     if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
     this.assertTakesTurns(thread);
 
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const stored = this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
       ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
@@ -508,21 +554,15 @@ export class TurnRunner {
     };
     let drainAfter = false;
     let completed = false;
+    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+    // What can fail was done before: without its agent, nothing would ever free the thread.
     this.running.set(threadId, turn);
     this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
-    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
 
     let usage: TurnUsage | undefined;
     /** Exact model the agent says it ran (the thread may hold an alias or nothing). */
     let served: string | undefined;
-    let lastSave = 0;
-    const save = (force = false) => {
-      const now = Date.now();
-      if (force || now - lastSave > 500) {
-        lastSave = now;
-        this.store.saveMessage(assembler.message);
-      }
-    };
+    const saver = new ReplySaver(() => this.store.saveMessage(assembler.message));
     const toolCategories = new Map<string, string | undefined>();
 
     const onEvent = (e: ProviderEvent) => {
@@ -531,7 +571,7 @@ export class TurnRunner {
           this.openSession(threadId, thread.providerId, e.sessionId);
           // The CLI says which model really runs: alias ("opus") or default ("") → exact version.
           if (e.model) served = e.model;
-          if (e.model && e.model !== (thread.model ?? "")) this.opts.learn?.resolution(thread.providerId, thread.model ?? "", e.model);
+          if (e.model && !e.resumed && e.model !== (thread.model ?? "")) this.opts.learn?.resolution(thread.providerId, thread.model ?? "", e.model);
           return;
         case "models":
           this.opts.learn?.models(thread.providerId, e.models);
@@ -557,10 +597,8 @@ export class TurnRunner {
           // Paths shown relative to the thread's folder.
           e = { ...e, title: relativeTitle(e.title, cwd), ...((thread.bakuId ? this.describeBakuTool(thread, e) : describeArtifactCall(e)) ?? describeReading(e)) };
           toolCategories.set(e.toolId, e.category);
-          this.store.appendEvent(threadId, turnId, e.type, e);
           break;
         case "tool.end":
-          this.store.appendEvent(threadId, turnId, e.type, e);
           if (TOUCHES_GIT.has(toolCategories.get(e.toolId) ?? "")) this.bus.publish({ type: "git.changed", threadId });
           break;
         case "context":
@@ -572,7 +610,9 @@ export class TurnRunner {
           break;
       }
       assembler.apply(e);
-      save(e.type === "tool.start" || e.type === "tool.end");
+      const step = e.type === "tool.start" || e.type === "tool.end";
+      saver.save(step);
+      if (step) this.store.appendEvent(threadId, turnId, e.type, e);
     };
 
     // Earlier conversation this agent has not seen: asked once by the adapter, which knows whether
@@ -600,7 +640,6 @@ export class TurnRunner {
       return wanted;
     };
 
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const confined = thread.bakuId !== null;
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     const hasTools = yumeMcp !== null && !confined && adapter.descriptor.capabilities.mcp;
@@ -610,7 +649,7 @@ export class TurnRunner {
       ...(design ? [askForDesign(design, hasTools)] : []),
       ...(answerTo ? ["(Sent with the interface you drew.)"] : []),
     ].join("\n\n");
-    const mcpServers = confined ? [] : this.store.listMcpServers().filter((s) => s.enabled);
+    const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const started = Date.now();
     void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
       .then(([, efforts]) =>
@@ -618,6 +657,7 @@ export class TurnRunner {
           threadId,
           turnId,
           cwd,
+          projectDir: project.path,
           prompt,
           model: thread.model,
           mode: thread.mode,
@@ -634,7 +674,7 @@ export class TurnRunner {
           scratchDir,
           requestApproval: (req) => this.requestApproval(threadId, req),
           signal: ctrl.signal,
-          emit: onEvent,
+          emit: (e) => attempt(threadId, () => onEvent(e)),
         }),
       )
       .then(
@@ -664,6 +704,13 @@ export class TurnRunner {
         },
       )
       .finally(() => {
+        saver.stop();
+        // First, in case the rest fails (full disk, folder still held by a program the agent left).
+        this.running.delete(threadId);
+        finishTurn();
+        if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
+        else if (completed) setImmediate(() => this.compactIfFull(threadId));
+        for (const settle of turn.pending.values()) settle("expired");
         // The agent's session has now seen the thread up to here (unless its context was held back).
         const latest = this.store.getThread(threadId);
         const own = latest?.sessions?.[thread.providerId];
@@ -672,13 +719,8 @@ export class TurnRunner {
           const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}) };
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
-        for (const resolve of turn.pending.values()) resolve("deny");
-        this.running.delete(threadId);
-        rmSync(scratchDir, { recursive: true, force: true });
         this.bus.publish({ type: "git.changed", threadId });
-        finishTurn();
-        if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
-        else if (completed) setImmediate(() => this.compactIfFull(threadId));
+        rmSync(scratchDir, { recursive: true, force: true });
       })
       // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
@@ -715,8 +757,10 @@ export class TurnRunner {
       steered: false,
       done: new Promise((r) => (finishTurn = r)),
     };
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
+    const compacting = this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt });
     this.running.set(threadId, turn);
-    this.publishThread(this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt }));
+    this.publishThread(compacting);
 
     let result: CompactionEvent | undefined;
     let usage: TurnUsage | undefined;
@@ -726,7 +770,7 @@ export class TurnRunner {
       else if (e.type === "usage") usage = e.cumulative ? this.shareOf(thread, e.usage) : e.usage;
       else if (e.type === "quota") this.opts.learn?.quota(thread.providerId, e.quota);
     };
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
+    const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     try {
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
       await adapter.runTurn({
@@ -741,13 +785,13 @@ export class TurnRunner {
         sessionId: thread.providerSessionId,
         // Same tools as in a turn, so that the agent still finds its prompt in the cache.
         confined: thread.bakuId !== null,
-        mcpServers: thread.bakuId ? [] : this.store.listMcpServers().filter((s) => s.enabled),
-        yumeMcp: this.opts.yumeMcp?.(threadId) ?? null,
+        mcpServers: thread.bakuId ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url),
+        yumeMcp,
         attachments: [],
         scratchDir,
         requestApproval: async () => "deny",
         signal: ctrl.signal,
-        emit,
+        emit: (e) => attempt(threadId, () => emit(e)),
       });
       if (result?.status === "failed") throw new Error(`${adapter.descriptor.label} could not compact the context`);
       if (result?.status !== "done") return ctrl.signal.aborted ? "cancelled" : "nothing";
@@ -761,10 +805,10 @@ export class TurnRunner {
       return "done";
     } finally {
       this.running.delete(threadId);
-      rmSync(scratchDir, { recursive: true, force: true });
-      this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
       finishTurn();
       if (this.queues.get(threadId)?.length) this.drainSoon(threadId);
+      this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
+      rmSync(scratchDir, { recursive: true, force: true });
     }
   }
 
@@ -1085,6 +1129,15 @@ const allowKey = (threadId: string) => `approvals.allow.${threadId}`;
 function relativeTitle(title: string, cwd: string) {
   const root = cwd.replace(/[\\/]+$/, "");
   return root ? title.split(root + "/").join("").split(root + "\\").join("") : title;
+}
+
+/** Runs what an agent's output or a timer calls: an error there (full disk) would stop the daemon. The next save makes up for it. */
+function attempt(threadId: string, work: () => void) {
+  try {
+    work();
+  } catch (err) {
+    console.error(`[turns] ${threadId}`, err);
+  }
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {

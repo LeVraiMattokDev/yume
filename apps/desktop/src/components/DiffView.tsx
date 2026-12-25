@@ -1,7 +1,7 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type Ref } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
-import { diffPath, escapeHtml, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
+import { diffPath, escapeHtml, hunkRange, indentOf, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 
 export { diffStats, parseUnifiedDiff } from "../lib/diff.ts";
@@ -16,7 +16,8 @@ const COLOR_CHARS = 100_000;
  * block comment keeps its color across lines), then changed words marked on top.
  */
 function renderLines(lines: DiffLine[], path: string | null, highlight?: (path: string, text: string) => string | null): string[] {
-  const render = (line: DiffLine, html = escapeHtml(line.text)) => line.words ? markRanges(html, line.words) : html;
+  // The end of a line has no width: one that changed is drawn (app.css).
+  const render = (line: DiffLine, html = escapeHtml(line.text)) => line.words ? markRanges(html, line.words).replace("\r</mark>", '<i class="yume-cr"></i></mark>') : html;
   if (!highlight || !path) return lines.map((line) => render(line));
   const side = (pick: (l: DiffLine) => boolean) => {
     const idx = lines.flatMap((l, i) => (pick(l) ? [i] : []));
@@ -35,7 +36,7 @@ function renderLines(lines: DiffLine[], path: string | null, highlight?: (path: 
  * Readable diff on paper: additions on a sage wash, deletions on a vermilion wash, changed words
  * a shade deeper, syntax colors, quiet line numbers, hunk headers with the lines they cover.
  */
-export const DiffView = memo(function DiffView({ diff, path, truncated, className, maxHeight }: { diff: string; path?: string; truncated?: boolean; className?: string; maxHeight?: number }) {
+export const DiffView = memo(function DiffView({ diff, path, truncated, className, maxHeight, ref }: { diff: string; path?: string; truncated?: boolean; className?: string; maxHeight?: number; ref?: Ref<HTMLDivElement> }) {
   const t = useT();
   const [limit, setLimit] = useState(PAGE_LINES);
   const all = useMemo(() => parseUnifiedDiff(diff), [diff]);
@@ -45,9 +46,9 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
   const highlight = useHighlighter(Boolean(file && lines.length && color))?.highlight;
   const html = useMemo(() => renderLines(lines, file, highlight), [lines, file, highlight]);
   const limited = truncated || diff.endsWith("\n... (diff truncated)");
-  if (!lines.length && !limited) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
+  if (!lines.length && !limited) return <p className="px-3 py-2 text-xs text-ink-mute">{/^(new|deleted) file mode/m.test(diff) ? t.git.emptyFile : t.git.noChanges}</p>;
   return (
-    <div className={cx("yume-scroll yume-diff yume-code-paper overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
+    <div ref={ref} className={cx("yume-scroll yume-diff yume-code-paper overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
       {limited && <p role="status" className="border-b border-cloud-line px-3 py-1.5 font-sans text-xs text-ink-soft">{t.git.diffTruncated}</p>}
       <table className="w-full border-collapse">
         <tbody>
@@ -55,9 +56,9 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             if (l.kind === "hunk" && l.hunk) {
               const [from, to] = hunkRange(l.hunk);
               return (
-                <tr key={i}>
+                <tr key={i} data-kind="hunk">
                   {/* max-w-0: a long header is cut, it never widens the table (the code lines wrap). */}
-                  <td colSpan={3} title={l.text || undefined} className="max-w-0 truncate bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
+                  <td colSpan={2} title={l.text || undefined} className="max-w-0 truncate bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
                     <span className="font-sans font-medium text-ink-soft">{from === to ? t.git.line(from) : t.git.lines(from, to)}</span>
                     {l.text && <span className="ml-2">{l.text}</span>}
                   </td>
@@ -67,26 +68,24 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             if (l.kind === "meta" || l.kind === "hunk") {
               return (
                 <tr key={i}>
-                  <td colSpan={3} className="bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
-                    {l.text}
+                  <td colSpan={2} className="bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none [overflow-wrap:anywhere]">
+                    {l.from ? t.git.renamedFrom(l.from) : l.text}
                   </td>
                 </tr>
               );
             }
             return (
               <tr key={i} className={cx(l.kind === "add" && "bg-[var(--diff-add)]", l.kind === "del" && "bg-[var(--diff-del)]")} data-kind={l.kind}>
-                <td className="w-[1%] px-2 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.old ?? ""}</td>
-                <td className="w-[1%] px-2 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? ""}</td>
-                <td className="pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
-                  <span
-                    className={cx(
-                      "mr-2 inline-block w-2 select-none",
-                      l.kind === "add" ? "text-leaf-ink" : l.kind === "del" ? "text-ember-ink" : "text-transparent",
-                    )}
-                  >
-                    {l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}
-                  </span>
-                  {l.text ? <span dangerouslySetInnerHTML={{ __html: html[i]! }} /> : " "}
+                <td className="w-[1%] pt-px pr-2 pl-3 text-right align-top text-2xs text-ink-mute tabular-nums select-none">{l.new ?? l.old}</td>
+                {/* What wraps starts under the code of its line, never under the sign. */}
+                <td
+                  className="relative pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"
+                  style={{ paddingLeft: `calc(1rem + ${indentOf(l.text)}ch)`, textIndent: `-${indentOf(l.text)}ch` }}
+                >
+                  {l.kind !== "ctx" && (
+                    <span className={cx("absolute left-0 indent-0 select-none", l.kind === "add" ? "text-leaf-ink" : "text-ember-ink")}>{l.kind === "add" ? "+" : "−"}</span>
+                  )}
+                  {l.text ? <span dangerouslySetInnerHTML={{ __html: html[i]! }} /> : <br />}
                 </td>
               </tr>
             );

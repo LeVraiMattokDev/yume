@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderInfo } from "@yume/protocol";
 import { en } from "../i18n/en.ts";
-import { aimsAt, contenderName } from "./ModelPicker.tsx";
+import { aimsAt, contenderName, modelLabel } from "./ModelPicker.tsx";
 
 const pane = { left: 200, top: 0, bottom: 300 };
+
+describe("modelLabel", () => {
+  const vibe = (fallback: object) => [{ id: "mistral-vibe", label: "Mistral Vibe CLI", models: [{ id: "", label: "Default model", ...fallback }] }] as ProviderInfo[];
+  const chosen = { providerId: "mistral-vibe", model: null };
+
+  it("names the default model once the agent told it", () => {
+    expect(modelLabel(vibe({}), chosen, en).model).toBe("Default model");
+    expect(modelLabel(vibe({ hint: "Mistral Large 4", resolved: "mistral-large-4-0" }), chosen, en).model).toBe("Mistral Large 4");
+    expect(modelLabel(vibe({ hint: "config.toml" }), chosen, en).model).toBe("Default model");
+  });
+});
 
 describe("contenderName", () => {
   const agents = [

@@ -2,10 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
-import { clickCounts, confirmStep, cutSelection, menuKeyAction, type Armed } from "../lib/context-menu.ts";
+import { quote } from "../lib/composer-input.ts";
+import { clickCounts, confirmStep, cutSelection, menuKeyAction, pasteText, type Armed } from "../lib/context-menu.ts";
 import { usePresence } from "../lib/presence.ts";
-import { IconClipboard, IconCopy, IconScissors, IconSelectAll } from "./icons.tsx";
+import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { draftKeyOf, getState, setComposerDraft } from "../state/store.ts";
+import { IconClipboard, IconCopy, IconQuote, IconScissors, IconSelectAll } from "./icons.tsx";
 
 /**
  * Yume's own right-click menu. The WebView menu is blocked everywhere; rows (projects, threads)
@@ -138,10 +142,21 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
     void readClipboardText()
       .then((text) => {
         restore();
-        // insertText keeps the undo history and notifies React like typing does.
-        if (text) document.execCommand("insertText", false, text);
+        // The composer takes a long text as a file: it is asked first, as with Ctrl+V.
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        const taken = !field!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+        if (!taken) pasteText(text, (command, value) => document.execCommand(command, false, value));
       })
       .catch(() => restore());
+  };
+  // Words of the conversation go under what is already typed, and the answer to them comes below.
+  const quotable = !field && target instanceof Element && target.closest("[data-message]") && document.querySelector("[data-composer]");
+  const quoteIt = () => {
+    const key = draftKeyOf(getState());
+    const typed = getState().drafts[key]?.text.trimEnd();
+    setComposerDraft(key, { text: `${typed ? `${typed}\n\n` : ""}${quote(selected.trim())}\n\n` });
+    window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
   };
   const selectAll = () => {
     if (isField(field)) {
@@ -161,9 +176,10 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
   };
 
   return [
-    { id: "cut", label: t.menu.cut, icon: <IconScissors width={16} height={16} />, onSelect: cut, disabled: !writable || !selected },
+    ...(field ? [{ id: "cut", label: t.menu.cut, icon: <IconScissors width={16} height={16} />, onSelect: cut, disabled: !writable || !selected }] : []),
     { id: "copy", label: t.menu.copy, icon: <IconCopy width={16} height={16} />, onSelect: copy, disabled: !selected },
     ...(field ? [{ id: "paste", label: t.menu.paste, icon: <IconClipboard width={16} height={16} />, onSelect: paste, disabled: !writable }] : []),
+    ...(quotable ? [{ id: "quote", label: t.menu.quote, icon: <IconQuote width={16} height={16} />, onSelect: quoteIt }] : []),
     { id: "sep", separator: true as const },
     { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: selectAll },
   ];
@@ -198,6 +214,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
   const panel = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<MenuState | null>(menu);
   const { mounted, closing } = usePresence(menu !== null);
+  useBack(menu !== null, closeContextMenu);
   const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
   const [active, setActive] = useState(-1);
   const [asking, setAsking] = useState<string | null>(null);
@@ -350,7 +367,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
               onClick={() => run(entry)}
               onMouseEnter={() => setActive(items.indexOf(entry))}
               className={cx(
-                "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-1.5 text-left outline-none disabled:opacity-40",
+                "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-1.5 text-left outline-none disabled:opacity-40 pointer-coarse:py-2.5 short:py-1.5",
                 armed?.id === entry.id
                   ? "bg-ember text-white"
                   : entry.danger

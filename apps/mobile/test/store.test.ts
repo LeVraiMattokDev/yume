@@ -1,0 +1,148 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DaemonEvent, DaemonInfo, PendingApproval, ProviderInfo, RpcMethod, Settings, Thread } from "@yume/protocol";
+import type { ConnectionStatus } from "../src/lib/client.ts";
+
+/** What the phone keeps. */
+const kept = vi.hoisted(() => new Map<string, string>());
+vi.mock("react-native", () => ({ AppState: { addEventListener: () => {} } }));
+vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: async (key: string) => kept.get(key) ?? null, setItem: async (key: string, value: string) => kept.set(key, value) },
+}));
+vi.mock("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+  getItemAsync: async (key: string) => kept.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => kept.set(key, value),
+  deleteItemAsync: async (key: string) => kept.delete(key),
+}));
+
+/** What the computer answers, by method. A promise is an answer that takes its time. */
+let answers: Partial<Record<RpcMethod, unknown>>;
+let calls: { method: RpcMethod; params: object }[];
+let computer: FakeClient;
+
+class FakeClient {
+  onStatus: (status: ConnectionStatus) => void = () => {};
+  onEvent: (event: DaemonEvent) => void = () => {};
+  constructor() {
+    computer = this;
+  }
+  connect() {
+    this.onStatus({ state: "open", daemon: {} as DaemonInfo, url: "https://pc.tail1.ts.net" });
+  }
+  async call(method: RpcMethod, params: object) {
+    calls.push({ method, params });
+    const answer = answers[method] ?? [];
+    return typeof answer === "function" ? answer(params) : answer;
+  }
+  setUrls() {}
+  close() {}
+}
+vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
+
+const { addComputer, archiveThread, boot, getState, NEW_DRAFT, sendDraft, set, setDraft, startThread } = await import("../src/state/store.ts");
+
+const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
+const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
+const request = (requestId: string) => ({ threadId: "t", requestId, createdAt: 0 }) as PendingApproval;
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+let pairings = 0;
+const pair = async () => {
+  pairings++;
+  await addComputer({ computer: { id: `c${pairings}`, name: "pc", deviceId: "dev_1", addresses: [{ kind: null, url: "https://pc.tail1.ts.net" }] }, token: "key" });
+  await settled();
+};
+
+beforeEach(() => {
+  calls = [];
+  set({ drafts: {} });
+  answers = { "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
+});
+
+describe("the lists of a computer", () => {
+  it("come one by one, and never undo what was told meanwhile", async () => {
+    let checked = (_: ProviderInfo[]) => {};
+    answers = { ...answers, "threads.list": [thread("t")], "approvals.list": [request("old")], "providers.list": new Promise((resolve) => (checked = resolve)) };
+    await pair();
+    // The agents are still being looked for.
+    expect(getState().threads.map((t) => t.id)).toEqual(["t"]);
+    computer.onEvent({ type: "thread.approvals", threadId: "t", approvals: [request("new")] });
+    checked([agent("claude-code")]);
+    await settled();
+    expect(getState().approvals.map((a) => a.requestId)).toEqual(["new"]);
+  });
+
+  it("leave the agent of the next thread alone while it can run", async () => {
+    answers = { ...answers, "settings.get": { defaultProviderId: "codex" } as Settings, "providers.list": [agent("claude-code"), agent("codex", "checking")] };
+    await pair();
+    expect(getState().next).toMatchObject({ providerId: "codex", model: "codex-1" });
+    // It is not installed after all.
+    answers = { ...answers, "providers.list": [agent("claude-code"), agent("codex", "unavailable")] };
+    computer.onEvent({ type: "providers.changed" });
+    await settled();
+    expect(getState().next).toMatchObject({ providerId: "claude-code", model: "claude-code-1" });
+  });
+});
+
+it("archives a thread with the ones it started, their agents stopped", async () => {
+  const list = [thread("parent"), { ...thread("child"), parentThreadId: "parent" }, { ...thread("old"), parentThreadId: "parent", archivedAt: 1 }];
+  answers = { ...answers, "threads.list": list, "threads.settle": ({ threadId }: { threadId: string }) => ({ ...thread(threadId), archivedAt: 2 }) };
+  await pair();
+  await archiveThread(list[0]!);
+  expect(calls.filter((c) => c.method === "threads.settle").map((c) => c.params)).toEqual([
+    { threadId: "child", removeWorktree: false },
+    { threadId: "parent", removeWorktree: false },
+  ]);
+  expect(getState().threads.filter((t) => !t.archivedAt)).toEqual([]);
+});
+
+describe("a message that could not leave", () => {
+  const offline = () => Promise.reject(new Error("Not connected"));
+
+  it("comes back before what was written since", async () => {
+    await pair();
+    answers = { ...answers, "threads.send": offline };
+    setDraft("t", { text: "Fix the build" });
+    const sent = sendDraft("t", "auto");
+    expect(getState().drafts.t).toMatchObject({ text: "", sending: true });
+    setDraft("t", { text: "Then the tests " });
+    await sent;
+    expect(getState().drafts.t).toMatchObject({ text: "Fix the build\n\nThen the tests", sending: false, error: "Not connected" });
+  });
+
+  it("is found in the thread that was made for it", async () => {
+    await pair();
+    answers = { ...answers, "threads.create": thread("made"), "threads.send": offline };
+    setDraft(NEW_DRAFT, { text: "Fix the build" });
+    expect(await startThread()).toBe("made");
+    await settled();
+    expect(getState().drafts).toMatchObject({ [NEW_DRAFT]: undefined, made: { text: "Fix the build", error: "Not connected" } });
+  });
+
+  it("stays where it is while there is no thread", async () => {
+    await pair();
+    answers = { ...answers, "threads.create": offline };
+    setDraft(NEW_DRAFT, { text: "Fix the build" });
+    const first = startThread();
+    // Tapped again meanwhile.
+    expect(await startThread()).toBeNull();
+    expect(await first).toBeNull();
+    expect(calls.filter((c) => c.method === "threads.create")).toHaveLength(1);
+    expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "Fix the build", sending: false, error: "Not connected" });
+  });
+});
+
+it("keeps what is being written when another computer is shown, and when the app starts again", async () => {
+  await pair();
+  setDraft("t", { text: "Fix the bui" });
+  setDraft("t", { text: "Fix the build" });
+  setDraft("gone", { text: "Never mind" });
+  computer.onEvent({ type: "thread.deleted", threadId: "gone", projectId: "p" });
+  await pair();
+  expect(getState().drafts.t).toMatchObject({ text: "Fix the build" });
+  await vi.waitFor(() => expect(JSON.parse(kept.get("yume.drafts")!)).toEqual({ t: "Fix the build" }));
+  setDraft("t", { text: "" });
+  await boot();
+  expect(getState().drafts.t).toEqual({ text: "Fix the build", pictures: [] });
+});

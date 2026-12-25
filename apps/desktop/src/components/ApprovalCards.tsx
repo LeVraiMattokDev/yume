@@ -7,7 +7,7 @@ import { clickCounts } from "../lib/context-menu.ts";
 import { usePhone } from "../lib/phone.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
-import { commandOf, mcpInputOf } from "../lib/work.ts";
+import { commandOf, mcpInputOf, purposeOf } from "../lib/work.ts";
 import { useArtifacts } from "../state/artifacts.ts";
 import { useBakus } from "../state/bakus.ts";
 import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
@@ -24,8 +24,8 @@ const CARD_PX = 125;
 const BESIDE_PX = 1480;
 /** Under this height (the terminal open in a small window), a card would leave nothing of the messages to read. */
 const ROOM_PX = 260;
-/** A phone on its side: a card would leave nothing of the list. */
-const LIST_PX = 560;
+/** A phone on its side: a card would leave nothing of the list, and hide the message box of the home screen. */
+const WINDOW_PX = 560;
 
 type Place = "thread" | "list" | "window";
 
@@ -40,25 +40,28 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
  * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools.
  * Under the list of threads of a phone (`place="list"`), which makes room for them.
  * Anywhere else, in the corner of the window, under the menus of the home screen's composer.
- * Folded to a line over a comparison, whose columns may have cards of their own to answer, and over a panel.
+ * Folded to a line over a comparison, whose columns may have cards of their own to answer, over a panel,
+ * and over a thread that asks something itself: its own card needs the room.
  */
 export function ApprovalCards({ place }: { place: Place }) {
   const artifact = useArtifacts((d) => d.full);
   const inFront = useApp((s) => (artifact ? null : threadInFront(s)));
   const comparison = useApp(comparisonInFront);
   const panel = useApp((s) => Boolean(s.screen || s.mcpOpen));
+  const phone = usePhone();
   const phoneList = useApp((s) => s.phoneList);
-  const onList = usePhone() && phoneList;
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
+  const asking = approvals.some((a) => a.threadId === inFront);
   const overPanel = panel || artifact;
-  const here: Place = inFront || comparison ? "thread" : onList && !overPanel ? "list" : "window";
-  if (!connected || !waiting.length || place !== here) return null;
-  return <Stack waiting={waiting} place={place} overPanel={overPanel} folded={overPanel || Boolean(comparison)} />;
+  const here: Place = inFront || comparison ? "thread" : phone && phoneList && !overPanel ? "list" : "window";
+  // On a phone a panel is the whole screen: the line would cover the end of it, one step away from the list.
+  if (!connected || !waiting.length || place !== here || (phone && overPanel)) return null;
+  return <Stack waiting={waiting} place={place} overPanel={overPanel} folded={overPanel || Boolean(comparison)} asking={asking} />;
 }
 
-function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval[]; place: Place; overPanel: boolean; folded: boolean }) {
+function Stack({ waiting, place, overPanel, folded, asking }: { waiting: PendingApproval[]; place: Place; overPanel: boolean; folded: boolean; asking: boolean }) {
   const t = useT();
   const later = useApp((s) => s.laterApprovals);
   const [all, setAll] = useState(false);
@@ -69,8 +72,8 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
   const inList = place === "list";
   const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const tight = inList ? window.innerHeight < LIST_PX : height < ROOM_PX;
-  const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : 1;
+  const tight = inThread ? height < ROOM_PX : window.innerHeight < WINDOW_PX;
+  const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : asking ? 0 : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
   const unfolded = !rest && shown.length > most;
@@ -185,6 +188,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
   // The whole command: the title cuts a long one.
   const asked = mcpInputOf(approval);
   const command = asked ? undefined : commandOf(approval.input);
+  const purpose = purposeOf(approval);
   const ask = askOf(approval);
   const baku = useBakus((d) => d.bakus?.find((b) => b.threadId === threadId));
   // Only the user can do it, on the Baku's screen: nothing to answer from here.
@@ -235,11 +239,16 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
           onClick={onSettled(() => postponeApproval(requestId))}
           aria-label={t.approvals.later}
           title={t.approvals.later}
-          className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink"
+          className="yume-press grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink"
         >
           <IconClose width={14} height={14} />
         </button>
       </div>
+      {purpose && (
+        <p className="mt-2 line-clamp-2 text-xs wrap-anywhere text-ink-soft" title={purpose}>
+          {purpose}
+        </p>
+      )}
       {command ? (
         <pre className="yume-scroll mt-2 max-h-24 overflow-auto rounded-icon bg-night px-2.5 py-1.5 font-mono text-xs break-words whitespace-pre-wrap text-night-ink">
           <span className="text-glow select-none">$ </span>
@@ -257,7 +266,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
       )}
       {/* The mouse leaves the focus where it was: in the middle of a message, typing goes on. */}
       <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5" onMouseDown={(e) => e.preventDefault()}>
-        <button type="button" onClick={onSettled(open)} className="mr-auto rounded-chip px-2.5 py-1 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
+        <button type="button" onClick={onSettled(open)} className="mr-auto rounded-chip px-2.5 py-1 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink pointer-coarse:py-2">
           {t.approvals.open}
         </button>
         {!handOver && (
@@ -266,7 +275,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
               type="button"
               disabled={busy}
               onClick={onSettled(() => void answer("deny"))}
-              className="rounded-chip px-2.5 py-1 font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+              className="rounded-chip px-2.5 py-1 font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 pointer-coarse:px-4 pointer-coarse:py-2"
             >
               {t.message.deny}
             </button>
@@ -274,7 +283,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
               type="button"
               disabled={busy}
               onClick={onSettled(() => void answer("allow"))}
-              className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60"
+              className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60 pointer-coarse:px-4 pointer-coarse:py-2"
             >
               {t.message.allow}
             </button>

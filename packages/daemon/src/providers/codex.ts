@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
-import { CLIENT_VERSION, CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { codexYumeServer, runCodexAppServerTurn } from "./codex-app-server.ts";
 import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+import { VERSION } from "../version.ts";
 
 const SANDBOX: Record<TurnContext["mode"], string> = {
   // `codex exec` fallback: no consent possible mid-turn, so "approval" mode stays read-only.
@@ -31,9 +32,8 @@ export function codexMcpOverrides(ctx: TurnContext): string[] {
     for (const [k, v] of Object.entries(value)) if (v !== undefined) args.push("-c", `mcp_servers.${name}.${k}=${toml(v)}`);
   };
   for (const s of ctx.mcpServers) {
-    const name = s.name.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
-    if (s.transport.type === "stdio") add(name, { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env });
-    else add(name, { url: s.transport.url, http_headers: s.transport.headers });
+    if (s.transport.type === "stdio") add(s.name, { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env, cwd: s.transport.cwd });
+    else add(s.name, { url: s.transport.url, http_headers: s.transport.headers });
   }
   if (ctx.yumeMcp) add("yume", codexYumeServer(ctx.yumeMcp));
   return args;
@@ -63,7 +63,7 @@ export class CodexProvider extends CliProvider {
     detectArgs: (help) => (/^\s+app-server\b/m.test(help) ? ["app-server"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true, compact: true },
     loginHint: "codex login",
-    run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: CLIENT_VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
+    run: (ctx, launch) => runCodexAppServerTurn(ctx, { launch, clientVersion: VERSION, sandbox: process.env.YUME_CODEX_SANDBOX }),
   };
 
   /** Model list read from Codex's local cache (what `model/list` returns), if present. */

@@ -33,14 +33,21 @@ export async function listModels(): Promise<ModelInfo[]> {
   return (await core()).invoke<ModelInfo[]>("dictation_models");
 }
 
-/** Downloads a model; `onProgress` gets 0 to 1. */
+/** Downloads under way: closing the window that started one does not stop it. */
+const downloads = new Map<DictationModel, Promise<void>>();
+
+export const downloading = (model: DictationModel) => downloads.has(model);
+
+/** Downloads a model, or follows its download already under way; `onProgress` gets 0 to 1. */
 export async function downloadModel(model: DictationModel, onProgress: (fraction: number) => void): Promise<void> {
   const [{ invoke }, { listen }] = await Promise.all([core(), import("@tauri-apps/api/event")]);
   const stop = await listen<{ model: string; received: number; total: number }>("dictation-progress", (e) => {
     if (e.payload.model === model && e.payload.total > 0) onProgress(e.payload.received / e.payload.total);
   });
   try {
-    await invoke("dictation_download", { model });
+    const download = downloads.get(model) ?? invoke<void>("dictation_download", { model }).finally(() => downloads.delete(model));
+    downloads.set(model, download);
+    await download;
   } finally {
     stop();
   }
@@ -99,6 +106,7 @@ export class Recorder {
   private context: AudioContext | null = null;
   private node: ScriptProcessorNode | null = null;
   private chunks: Float32Array[] = [];
+  private dropped = false;
 
   constructor(private readonly onLevel: (level: number) => void = () => {}) {}
 
@@ -106,6 +114,8 @@ export class Recorder {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    // The microphone can take a while to open: it may be too late.
+    if (this.dropped) return this.release();
     this.context = new AudioContext();
     const source = this.context.createMediaStreamSource(this.stream);
     // ScriptProcessor works in every webview Yume runs in; its output stays silent.
@@ -130,6 +140,7 @@ export class Recorder {
   }
 
   async cancel(): Promise<void> {
+    this.dropped = true;
     await this.release();
   }
 

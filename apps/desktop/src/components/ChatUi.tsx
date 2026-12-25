@@ -55,7 +55,6 @@ export function ChatUi({
   const near = useNear(box);
   const [live] = useState(!done);
   const [size, setSize] = useState({ height: heights.get(id) ?? (done ? USUAL_HEIGHT : 0), eased: false });
-  const [drawn, setDrawn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
   const sending = useRef(false);
@@ -81,7 +80,7 @@ export function ChatUi({
           heights.set(id, height);
           return { height, eased: live || inUse };
         });
-        return setDrawn(true);
+        return;
       }
       case "error":
         return setError(message.message);
@@ -109,7 +108,7 @@ export function ChatUi({
               done={done}
               sent={sent}
               title={t.chatUi.title}
-              className={cx("block size-full scheme-light transition-opacity duration-150", !drawn && "opacity-0")}
+              className="block size-full scheme-light"
               onMessage={onMessage}
             />
           )}
@@ -147,7 +146,7 @@ export function ChatUi({
             onClick={() => setShowCode(!showCode)}
             className={cx(
               "grid h-6 w-5 place-items-center rounded-icon text-ink-mute transition-[opacity,color,background-color] hover:bg-cloud-line hover:text-ink focus-visible:opacity-100",
-              showCode ? "bg-cloud-line text-ink" : "opacity-0 group-hover/ui:opacity-100",
+              showCode ? "bg-cloud-line text-ink" : "opacity-0 group-hover/ui:opacity-100 pointer-coarse:hidden",
             )}
           >
             <IconCode width={15} height={15} />

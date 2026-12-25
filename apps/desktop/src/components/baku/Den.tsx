@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Baku } from "@yume/protocol";
 import { useLocale, useT } from "../../i18n/index.ts";
-import { inOrder, moment, plainText, TEMPLATES } from "../../lib/baku.ts";
+import { askOf, inOrder, moment, plainText, siteOf, TEMPLATES } from "../../lib/baku.ts";
 import { loadBakus, makeBaku, openBaku, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, useApp } from "../../state/store.ts";
 import { IconAlert, IconClock, IconMore, IconPlus } from "../icons.tsx";
@@ -80,6 +80,8 @@ function Card({ baku }: { baku: Baku }) {
   const menu = useBakuMenu();
   const agent = thread && modelLabel(providers, { providerId: thread.providerId, model: thread.model }, t);
   const said = state?.said && plainText(state.said.text);
+  const request = useApp((s) => s.approvals.find((a) => a.threadId === baku.threadId));
+  const ask = request && askOf(request);
 
   return (
     <article
@@ -91,11 +93,9 @@ function Card({ baku }: { baku: Baku }) {
     >
       <button type="button" onClick={() => openBaku(baku)} title={baku.name} aria-label={[baku.name, status, unheard && t.baku.unread].filter(Boolean).join(", ")} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
       <div className="relative aspect-[16/9] overflow-hidden bg-night">
-        {shot ? (
-          <img src={shot} alt="" className={cx("size-full object-cover object-top transition-[filter]", mood === "asleep" && "brightness-75 saturate-50")} />
-        ) : (
-          <DreamSky coat={baku.look.coat} />
-        )}
+        <DreamSky coat={baku.look.coat} />
+        {/* Asleep, it dreams of its last page. */}
+        {shot && <img src={shot} alt="" className={cx("relative size-full object-cover object-top transition-opacity duration-300", mood === "asleep" && "opacity-40")} />}
         <StatusText mood={mood} className="absolute top-3 right-3 max-w-[calc(100%-1.5rem)] rounded-full bg-cloud/95 px-2.5 py-1 text-2xs font-medium text-ink-soft shadow-[var(--shadow-ink-sm)]">
           {status}
         </StatusText>
@@ -108,14 +108,23 @@ function Card({ baku }: { baku: Baku }) {
             type="button"
             onClick={(e) => openMenuFrom(e.currentTarget, baku.name, menu(baku, state))}
             aria-label={t.baku.actionsFor(baku.name)}
-            className="relative z-20 mb-1 grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute opacity-0 group-hover:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100 data-[menu-open]:bg-cloud-line data-[menu-open]:opacity-100"
+            className="relative z-20 mb-1 grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute opacity-0 group-hover:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100 data-[menu-open]:bg-cloud-line data-[menu-open]:opacity-100 pointer-coarse:opacity-100 phone:size-9"
           >
             <IconMore width={16} height={16} />
           </button>
         </div>
-        <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
-          {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky-ink align-[0.08em]" />}
-          {said || baku.job || t.baku.noJob}
+        <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", ask ? "text-ink-soft" : said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
+          {ask ? (
+            <>
+              <span className="block font-medium text-ink">{t.baku.ask[ask.kind]}</span>
+              {[ask.about, siteOf(ask)].filter(Boolean).join(" · ")}
+            </>
+          ) : (
+            <>
+              {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky-ink align-[0.08em]" />}
+              {said || baku.job || t.baku.noJob}
+            </>
+          )}
         </p>
         <p className="mt-auto flex items-center gap-1.5 pt-3 text-xs text-ink-mute">
           {state?.nextRunAt ? (

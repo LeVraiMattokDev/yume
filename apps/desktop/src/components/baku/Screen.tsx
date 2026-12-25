@@ -1,20 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Baku, BakuDialog, BakuInput, BakuState, BakuTab, Message } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { addressOrSearch, askOf, toolTitle } from "../../lib/baku.ts";
-import { buttonOf, keyInput, modifiersOf, pointIn } from "../../lib/baku-input.ts";
+import { buttonOf, keyInput, modifiersOf, pointIn, slideOf } from "../../lib/baku-input.ts";
 import { displayUrl } from "../../lib/browser-url.ts";
 import { hasMod, kbd } from "../../lib/kbd.ts";
+import { touchOnly } from "../../lib/phone.ts";
 import { isTypingTarget } from "../../lib/shortcuts.ts";
 import { takeMouse, useBakus, useShot } from "../../state/bakus.ts";
-import { attempt, call, onDaemonEvent, respondApproval, useApp } from "../../state/store.ts";
+import { attempt, call, onDaemonEvent, respondApproval, useApp, useHere } from "../../state/store.ts";
 import { IconBack, IconClose, IconExternal, IconForward, IconHand, IconRefresh } from "../icons.tsx";
 import { Tooltip } from "../Tooltip.tsx";
 import { COATS } from "./BakuFace.tsx";
 import { BakuFigure } from "./BakuFigure.tsx";
 import { NoBrowser } from "./Den.tsx";
-import { DreamSky, useBakuNow, useHere } from "./parts.tsx";
+import { DreamSky, useBakuNow } from "./parts.tsx";
 
 /** Its browser, live, on the night of its dreams: the Baku looks over the window and says what it does. */
 export function Screen({ baku }: { baku: Baku }) {
@@ -29,14 +30,20 @@ export function Screen({ baku }: { baku: Baku }) {
   return (
     <div className="relative h-full overflow-hidden [container-type:size]">
       <DreamSky coat={baku.look.coat} />
-      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: `min(100cqw - 2rem, (100cqh - ${browser ? 14.75 : 20.25}rem) * ${ratio})` }}>
-        {!browser && <NoBrowser />}
-        <div className="flex items-end gap-3 px-2">
-          {/* Sitting on the window, its paws over the edge. */}
-          <BakuFigure look={baku.look} mood={mood} size={124} curious className="z-10 -mb-2 text-white" />
-          <Bubble baku={baku} state={state} />
+      <div
+        // With little height the window comes first: the Baku leaves while the user types on a phone, and sits beside it on a phone on its side.
+        className="relative mx-auto flex h-full w-(--window) flex-col justify-center [--above:14.75rem] in-data-keyboard:[--above:8.25rem] short:w-auto short:flex-row short:items-center short:gap-3 short:px-4 short:[--above:5.75rem]"
+        style={{ "--window": `min(100cqw - 2rem, (100cqh - var(--above) - ${browser ? 0 : 5.5}rem) * ${ratio})` } as CSSProperties}
+      >
+        <div className="short:min-w-0 short:flex-1">
+          {!browser && <NoBrowser />}
+          <div className="flex items-end gap-3 px-2 short:items-center">
+            {/* Sitting on the window, its paws over the edge. */}
+            <BakuFigure look={baku.look} mood={mood} size={124} curious className="z-10 -mb-2 text-white in-data-keyboard:hidden!" />
+            <Bubble baku={baku} state={state} />
+          </div>
         </div>
-        <div className={cx("relative overflow-hidden rounded-control bg-cloud shadow-[var(--shadow-ink-lg)] transition-shadow", held && "ring-3 ring-glow")}>
+        <div className={cx("relative overflow-hidden rounded-control bg-cloud shadow-[var(--shadow-ink-lg)] transition-shadow short:w-(--window) short:shrink-0", held && "ring-3 ring-glow")}>
           {state && state.tabs.length > 1 && <Tabs baku={baku} tabs={state.tabs} active={state.activeTab} disabled={!free} />}
           <AddressBar baku={baku} state={state} disabled={!free || !browser} />
           <Page baku={baku} state={state} held={held} free={free} ratio={ratio} onRatio={setRatio} />
@@ -58,15 +65,17 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
   const words = turn ? askOf(turn)!.about : signin ? t.baku.screen.signinHint : held ? t.baku.screen.yours : mood === "busy" && step ? toolTitle(step, t) : status;
 
   return (
-    <div className="mb-3 flex min-w-0 flex-1 items-center gap-3 @max-[480px]:flex-wrap @max-[480px]:gap-2">
-      <p
-        // Not each step of its work: the conversation tells the outcome.
-        role={mood === "busy" ? undefined : "status"}
-        title={words}
-        className="relative line-clamp-2 min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)]"
-      >
-        {words}
-      </p>
+    <div className="mb-3 flex min-w-0 flex-1 items-center gap-3 @max-[480px]:flex-wrap @max-[480px]:gap-2 short:flex-wrap short:gap-2">
+      {mood !== "asleep" && (
+        <p
+          // Not each step of its work: the conversation tells the outcome.
+          role={mood === "busy" ? undefined : "status"}
+          title={words}
+          className="relative min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)] in-data-keyboard:hidden"
+        >
+          <span className="line-clamp-2 phone:line-clamp-none">{words}</span>
+        </p>
+      )}
       <div className="ml-auto shrink-0">
         {signin ? (
           <Action onClick={() => attempt(call("bakus.signIn", { bakuId: baku.id, open: false }))}>{t.baku.screen.signinDone}</Action>
@@ -261,7 +270,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
 
   return (
     <div className="relative overflow-hidden" style={{ aspectRatio: ratio }}>
-      {!seen && (
+      {(!seen || browser !== "on") && (
         <div className="absolute -inset-px">
           <DreamSky coat={baku.look.coat} />
         </div>
@@ -272,11 +281,11 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
         draggable={false}
         hidden={!seen}
         onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => onRatio(naturalWidth / naturalHeight)}
-        className={cx("size-full transition-[filter] duration-300 select-none", browser !== "on" && "brightness-[0.45] saturate-50")}
+        className={cx("relative size-full transition-[filter,opacity] duration-300 select-none", browser !== "on" && "opacity-20 blur-xs")}
       />
       {blank && <p className="absolute inset-0 grid place-items-center bg-cloud-warm text-sm text-ink-mute">{t.baku.screen.emptyTab}</p>}
       {pointer && browser === "on" && !held && !blank && <Cursor baku={baku} {...pointer} />}
-      {held && browser === "on" && !state?.dialog && <Hands bakuId={baku.id} label={t.baku.screen.hands(baku.name, kbd("Mod+Shift+D"))} />}
+      {held && browser === "on" && !state?.dialog && <Hands bakuId={baku.id} picture={picture} label={t.baku.screen.hands(baku.name, kbd("Mod+Shift+D"))} />}
       {browser === "starting" ? (
         <Veil title={t.baku.screen.starting} mark />
       ) : browser === "signin" ? (
@@ -293,7 +302,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
 /** Words over a screen with nothing to show. */
 function Veil({ title, note, mark }: { title: string; note?: string; mark?: boolean }) {
   return (
-    <div className="absolute inset-0 grid place-content-center justify-items-center gap-1 px-6 text-center text-white">
+    <div className="absolute inset-0 grid place-content-center justify-items-center gap-1 bg-night/40 px-6 text-center text-white">
       {mark && <StreamingMark label="" className="mb-1" />}
       <p className="font-display text-lg font-medium">{title}</p>
       {note && <p className="text-sm text-white/80">{note}</p>}
@@ -342,16 +351,17 @@ function pace(send: (input: BakuInput) => void) {
   };
 }
 
-/** The user's mouse and keyboard, over the screen. A text field catches the typing, so that dead keys and Paste work. */
-function Hands({ bakuId, label }: { bakuId: string; label: string }) {
+/** The user's mouse or finger, and keyboard, over the screen. A text field catches the typing, so that dead keys and Paste work. */
+function Hands({ bakuId, picture, label }: { bakuId: string; picture: RefObject<HTMLImageElement | null>; label: string }) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const finger = useRef<{ clientX: number; clientY: number; slides: boolean } | null>(null);
   const send = useMemo(() => (input: BakuInput) => void call("bakus.input", { bakuId, input }).catch(() => {}), [bakuId]);
   const paced = useMemo(() => pace(send), [send]);
 
   useEffect(() => {
     const el = field.current;
     if (!el) return;
-    el.focus({ preventScroll: true });
+    if (!touchOnly()) el.focus({ preventScroll: true });
     // React listens to the wheel passively: the panel behind would scroll too.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -370,6 +380,15 @@ function Hands({ bakuId, label }: { bakuId: string; label: string }) {
     clicks: action === "move" ? 0 : Math.min(3, Math.max(1, e.detail)),
     modifiers: modifiersOf(e),
   });
+
+  const slide = (e: React.PointerEvent<HTMLElement>) => {
+    const from = finger.current;
+    if (e.pointerType !== "touch" || !from) return;
+    // A tap is never quite still.
+    if (!from.slides && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < 8) return;
+    finger.current = { clientX: e.clientX, clientY: e.clientY, slides: true };
+    paced.push({ type: "wheel", ...slideOf(e.currentTarget.getBoundingClientRect(), picture.current!.naturalWidth, from, e), modifiers: 0 });
+  };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, action: "down" | "up") => {
     // The way out for the keyboard: every other key belongs to the page.
@@ -394,8 +413,13 @@ function Hands({ bakuId, label }: { bakuId: string; label: string }) {
       autoComplete="off"
       autoCorrect="off"
       spellCheck={false}
-      className="absolute inset-0 z-10 size-full cursor-default resize-none opacity-0"
-      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+      className="absolute inset-0 z-10 size-full touch-pinch-zoom cursor-default resize-none opacity-0"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        // Two fingers zoom in.
+        finger.current = e.isPrimary ? { clientX: e.clientX, clientY: e.clientY, slides: false } : null;
+      }}
+      onPointerMove={slide}
       onMouseDown={(e) => {
         // The wheel button would start scrolling the app.
         if (e.button === 1) e.preventDefault();

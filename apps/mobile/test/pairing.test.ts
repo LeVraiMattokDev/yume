@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isCode, mergeAddresses, pairWith } from "../src/lib/pairing.ts";
 
 const URL_ = "https://pc.tail1.ts.net";
@@ -27,6 +27,13 @@ describe("pairing", () => {
     await expect(pairWith(URL_, "x", PHONE, down)).rejects.toMatchObject({ reason: "unreachable" });
   });
 
+  it("gives up on an address that never answers", async () => {
+    const patience = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    const silence = ((_url: string, { signal }: RequestInit) => new Promise((_, reject) => signal?.aborted && reject(signal.reason))) as unknown as typeof fetch;
+    await expect(pairWith(URL_, "x", PHONE, silence)).rejects.toMatchObject({ reason: "unreachable" });
+    patience.mockRestore();
+  });
+
   it("refuses the token of a daemon that does not know phones", async () => {
     await expect(pairWith(URL_, "x", PHONE, answer(200, { token: "the token of everything" }))).rejects.toMatchObject({ reason: "old" });
   });
@@ -39,7 +46,18 @@ describe("pairing", () => {
   it("keeps the address that works, even one the computer does not know", () => {
     const tunnel = { kind: "tunnel" as const, url: "https://a.trycloudflare.com" };
     const tailnet = { kind: "tailnet" as const, url: URL_ };
-    expect(mergeAddresses(tunnel.url, [tailnet, tunnel])).toEqual([tunnel, tailnet]);
-    expect(mergeAddresses("https://yume.example.com", [tailnet])).toEqual([{ kind: null, url: "https://yume.example.com" }, tailnet]);
+    expect(mergeAddresses(tunnel.url, [tailnet, tunnel], [])).toEqual([tunnel, tailnet]);
+    expect(mergeAddresses("https://yume.example.com", [tailnet], [])).toEqual([{ kind: null, url: "https://yume.example.com" }, tailnet]);
+  });
+
+  it("remembers the address of a tailnet that is off for the moment, not the one of an old tunnel", () => {
+    const [first, second] = ["https://a.trycloudflare.com", "https://b.trycloudflare.com"].map((url) => ({ kind: "tunnel" as const, url }));
+    const tailnet = { kind: "tailnet" as const, url: URL_ };
+    expect(mergeAddresses(second!.url, [second!], [first!, tailnet])).toEqual([second, tailnet]);
+    // The computer has another name on it.
+    const renamed = { kind: "tailnet" as const, url: "https://studio.tail1.ts.net" };
+    expect(mergeAddresses(second!.url, [renamed, second!], [tailnet, second!])).toEqual([second, renamed]);
+    // In use, though the computer could not tell it in time.
+    expect(mergeAddresses(URL_, [], [tailnet])).toEqual([tailnet]);
   });
 });

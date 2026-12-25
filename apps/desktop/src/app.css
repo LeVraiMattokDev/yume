@@ -21,17 +21,22 @@
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 :root[data-keyboard] {
   --safe-bottom: 0px;
 }
 
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+@media (pointer: coarse) {
   body {
     position: relative;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   /* Below 16 px, iOS zooms into a field as it takes the focus. */
   input,
   textarea,
@@ -70,6 +75,10 @@ body {
   :focus-visible {
     outline: 2px solid var(--color-glow);
     outline-offset: 2px;
+  }
+  /* A text is copied without the buttons that stand in it. */
+  button {
+    user-select: none;
   }
 }
 
@@ -275,6 +284,10 @@ body {
   outline: 2px solid var(--color-glow);
   outline-offset: 6px;
 }
+/* Files dragged over the conversation are for the composer: the frame would keep those that fall on it. */
+body:has([data-dropping]) iframe {
+  pointer-events: none;
+}
 
 /* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */
 :root {
@@ -313,6 +326,30 @@ body {
 /* Press feedback on buttons that are not list rows. */
 .yume-press:not(:disabled):active {
   transform: scale(0.95);
+}
+
+/* A finger lands around a small button as much as on it: the button answers within 40 px by 40. */
+@media (pointer: coarse) {
+  @layer base {
+    .yume-press {
+      position: relative;
+    }
+  }
+  .yume-press::after,
+  [role="switch"]::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 40px) / 2);
+  }
+  /* The edge of a panel: a finger finds it, and drags it instead of scrolling. */
+  [role="separator"][tabindex] {
+    touch-action: none;
+  }
+  [role="separator"][tabindex]::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
 }
 
 /* One-shot arrivals. Leave transforms off the element once settled. */
@@ -581,7 +618,7 @@ body {
 .yume-code-paper .hljs-number,
 .yume-code-paper .hljs-literal,
 .yume-code-paper .hljs-symbol {
-  color: color-mix(in srgb, var(--color-ember) 80%, var(--color-ink));
+  color: color-mix(in srgb, var(--color-ember) 75%, var(--color-ink));
 }
 .yume-code-paper .hljs-title,
 .yume-code-paper .hljs-section,
@@ -606,6 +643,12 @@ body {
 .yume-diff .yume-word {
   color: inherit;
   border-radius: 3px;
+}
+.yume-diff .yume-cr::after {
+  content: "CR";
+  padding-inline: 3px;
+  font-size: 0.625rem;
+  font-style: normal;
 }
 .yume-diff tr[data-kind="add"] .yume-word {
   background: color-mix(in srgb, var(--color-leaf) 26%, transparent);

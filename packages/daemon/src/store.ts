@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
@@ -44,6 +45,12 @@ export class Store {
 
   getProject(id: string): Project | undefined {
     return this.db.select().from(projects).where(eq(projects.id, id)).get();
+  }
+
+  /** The project already on this folder. */
+  projectAt(path: string): Project | undefined {
+    const key = (dir: string) => (process.platform === "win32" ? resolve(dir).toLowerCase() : resolve(dir));
+    return this.listProjects().find((p) => !p.scratch && key(p.path) === key(path));
   }
 
   createProject(input: { name: string; path: string; scratch?: boolean }): Project {

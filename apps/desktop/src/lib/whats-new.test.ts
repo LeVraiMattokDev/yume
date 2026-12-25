@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import pkg from "../../package.json";
 import tauriConf from "../../src-tauri/tauri.conf.json";
 import cargoToml from "../../src-tauri/Cargo.toml?raw";
-import daemonMain from "../../../../packages/daemon/src/main.ts?raw";
+import daemonVersion from "../../../../packages/daemon/src/version.ts?raw";
 import { de } from "../i18n/de.ts";
 import { en } from "../i18n/en.ts";
 import { es } from "../i18n/es.ts";
@@ -108,7 +108,7 @@ describe("release notes and versions", () => {
   it("keeps the app, the Tauri shell and the daemon on the same version", () => {
     expect(tauriConf.version).toBe("../package.json");
     expect(cargoToml).toMatch(new RegExp(`^version = "${pkg.version.replace(/\./g, "\\.")}"$`, "m"));
-    expect(daemonMain).toContain(`const VERSION = "${pkg.version}";`);
+    expect(daemonVersion).toContain(`const VERSION = "${pkg.version}";`);
   });
 
   it("has the same notes in every language", () => {

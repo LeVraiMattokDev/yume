@@ -74,6 +74,7 @@ export class DaemonClient {
   private pending = new Map<number, Pending>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  private leaving = false;
   status: ConnectionStatus = { state: "connecting" };
   onStatus: (status: ConnectionStatus) => void = () => {};
   onEvent: (event: DaemonEvent) => void = () => {};
@@ -95,6 +96,13 @@ export class DaemonClient {
   /** The app goes to the background: the computer has to know at once, to send notifications from then on. */
   pause() {
     if (this.closed) return;
+    this.leaving = true;
+    this.leave();
+  }
+
+  /** Not before what was asked is answered: the message sent just before the phone is locked would come back as lost. */
+  private leave() {
+    if (!this.leaving || this.pending.size) return;
     this.drop();
     this.set({ state: "paused" });
   }
@@ -102,19 +110,26 @@ export class DaemonClient {
   /** The app is back, or the user asks to try again now. */
   resume() {
     if (this.closed) return;
-    if (this.status.state === "open") {
-      // It may be dead without knowing.
-      this.call("daemon.info", {}, 4000).catch(() => {
-        if (this.closed || this.status.state !== "open") return;
-        this.drop();
-        this.connect();
-      });
-      return;
-    }
+    this.leaving = false;
+    // The connection may be dead without knowing. The pictures of a message on its way make the answer wait.
+    if (this.status.state === "open") return this.knock(this.pending.size ? CALL_MS : 4000);
     if (this.ws) return;
     this.failures = 0;
     this.unknown = false;
     this.connect();
+  }
+
+  /** A computer that falls asleep closes nothing: a connection that waits for no answer is asked for one. */
+  check() {
+    if (!this.pending.size) this.knock(10_000);
+  }
+
+  private knock(patience: number) {
+    this.call("daemon.info", {}, patience).catch(() => {
+      if (this.closed || this.status.state !== "open") return;
+      this.drop();
+      this.connect();
+    });
   }
 
   close() {
@@ -201,6 +216,8 @@ export class DaemonClient {
         clearTimeout(call.timer);
         if (frame.ok) call.resolve(frame.result);
         else call.reject(new DaemonError(frame.error?.code ?? "internal", frame.error?.message ?? "Error"));
+        // After what the answer leads to: a new thread gets its first message.
+        queueMicrotask(() => this.leave());
       }
     };
     ws.onerror = () => {};
@@ -221,6 +238,7 @@ export class DaemonClient {
       // It worked until now: the same address first.
       if (this.status.state === "open") {
         this.drop();
+        if (this.leaving) return this.leave();
         this.set({ state: "connecting" });
         return this.open();
       }

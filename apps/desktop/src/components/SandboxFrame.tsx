@@ -1,5 +1,6 @@
 import { readFrameMessage, type FrameKind, type FromFrame, type ToFrame } from "@yume/protocol";
-import { useEffect, useRef } from "react";
+import { cx } from "@yume/ui";
+import { useEffect, useRef, useState } from "react";
 import { uiFonts } from "../lib/chat-ui.ts";
 import { frameUrl, themeTokens } from "../lib/frame.ts";
 import { themeInfo } from "../lib/themes.ts";
@@ -30,6 +31,8 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
   const theme = useApp((s) => s.theme);
   const frame = useRef<HTMLIFrameElement>(null);
   const ready = useRef(false);
+  // An empty page is white, on a dark theme too: it only shows once it has something on it.
+  const [drawn, setDrawn] = useState(false);
   const actedAt = useRef(-ACTION_GAP_MS);
   const latest = useRef({ content, done, sent, theme, onMessage });
   latest.current = { content, done, sent, theme, onMessage };
@@ -58,6 +61,7 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
         postContent();
         postSent();
       }
+      if (message.type === "ready" || message.type === "size") setDrawn(message.type === "size");
       const focused = document.activeElement === frame.current;
       if (message.type === "send" || message.type === "open") {
         // The user has just clicked or typed in the page. On what, only the page knows: a message sent
@@ -73,5 +77,5 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
     return () => window.removeEventListener("message", listen);
   }, [src]);
 
-  return <iframe ref={frame} src={src} title={title} className={className} style={style} />;
+  return <iframe ref={frame} src={src} title={title} className={cx("transition-opacity duration-150", !drawn && "opacity-0", className)} style={style} />;
 }

@@ -7,7 +7,10 @@ import { attempt, loadUsage, useApp } from "../../state/store.ts";
 import { SoftButton } from "../Modal.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 
-/** What each CLI really reports about its subscription. Agents without a quota come last. */
+/** Past this, a card says how old its figures are. */
+const OLD_MS = 5 * 60_000;
+
+/** What each CLI really reports about its subscription. Agents that report none come last. */
 export function Limits({ hidden }: { hidden: string[] }) {
   const t = useT();
   const usage = useApp((s) => s.usage);
@@ -28,10 +31,10 @@ export function Limits({ hidden }: { hidden: string[] }) {
   return (
     <ul className="columns-[24rem] gap-5">
       {shown
-        .toSorted((a, b) => Number(a.quota === null) - Number(b.quota === null))
+        .toSorted((a, b) => Number(a.status === "unsupported") - Number(b.status === "unsupported"))
         .map((u) => (
           <li key={u.providerId} className="mb-5 break-inside-avoid">
-            <ProviderCard usage={u} busy={busy === u.providerId} />
+            <ProviderCard usage={u} busy={busy.includes(u.providerId)} />
           </li>
         ))}
     </ul>
@@ -44,18 +47,18 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
   const week = local.last7d;
   return (
     <article className="rounded-bubble bg-cloud-warm px-6 py-5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
-      <header className="flex min-h-8 items-center gap-3">
+      <header className="flex min-h-8.5 items-center gap-3">
         <AgentMark id={usage.providerId} size={26} />
         <h2 className="min-w-0 truncate text-base font-semibold text-ink">{usage.label}</h2>
         {quota?.plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{quota.plan}</span>}
-        <span className="ml-auto shrink-0 text-xs text-ink-mute">{quota && relativeTime(quota.checkedAt)}</span>
-        {usage.refresh === "request" && (
-          <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={t.usage.checkHint}>
+        <span className="ml-auto shrink-0 text-xs text-ink-mute">{quota && Date.now() - quota.checkedAt > OLD_MS && relativeTime(quota.checkedAt)}</span>
+        {(usage.refresh === "request" || usage.refresh === "slow") && (
+          <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={usage.refresh === "request" ? t.usage.checkHint : undefined}>
             {busy ? t.usage.checking : t.usage.check}
           </SoftButton>
         )}
       </header>
-      {quota ? (
+      {quota?.groups.length ? (
         quota.groups.map((g, i) => (
           <section key={g.name ?? i} className="mt-5">
             {g.name && <h3 className="mb-3 text-xs font-medium text-ink-soft">{g.name}</h3>}
@@ -84,7 +87,7 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
 function statusText(u: ProviderUsage, t: Messages) {
   switch (u.status) {
     case "pending":
-      return t.usage.afterTurn;
+      return u.refresh === "free" ? t.usage.checking : t.usage.afterTurn;
     case "error":
       return t.usage.failed;
     default:
@@ -95,8 +98,18 @@ function statusText(u: ProviderUsage, t: Messages) {
 /** One window: what is left, as a bar, with a mark where an even use would be, and when it resets. */
 function Window({ window: w }: { window: QuotaWindow }) {
   const t = useT();
-  const left = Math.round((1 - w.usedFraction) * 100);
   const name = w.scope ? (w.scope.name ?? t.usage.oneModel) : t.usage.windows[w.kind];
+  // A new window started since the last read: what was left of the old one says nothing about it.
+  if (w.resetsAt && w.resetsAt <= Date.now()) {
+    return (
+      <div>
+        <p className="text-sm text-ink-soft">{name}</p>
+        <div className="mt-2 h-3 rounded-full bg-sky/40" />
+        <p className="mt-2 text-right text-xs text-ink-mute">{t.usage.wasReset(relativeTime(w.resetsAt))}</p>
+      </div>
+    );
+  }
+  const left = Math.round((1 - w.usedFraction) * 100);
   const pace = quotaPace(w);
   const paceText = pace && (pace.margin > 0 ? t.usage.underPace(pace.margin) : pace.margin < 0 ? t.usage.overPace(-pace.margin) : t.usage.onPace);
   return (
@@ -116,7 +129,7 @@ function Window({ window: w }: { window: QuotaWindow }) {
         aria-label={name}
       >
         <div className="h-full overflow-hidden rounded-full bg-cloud-line">
-          <div className={cx("h-full rounded-full", left <= 15 ? "bg-ember" : "bg-sky")} style={{ width: `${left}%` }} />
+          <div className={cx("h-full rounded-full transition-[width] duration-500 ease-drift", left <= 15 ? "bg-ember" : "bg-sky")} style={{ width: `${left}%` }} />
         </div>
         {pace && (
           <span aria-hidden className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-ink ring-2 ring-cloud-warm" style={{ left: `${pace.expected * 100}%` }} />

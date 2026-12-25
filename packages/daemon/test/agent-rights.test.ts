@@ -23,8 +23,8 @@ describe("what an agent can do to the other threads", () => {
     const client = new Client({ name: "test", version: "1" });
     const headers = { Authorization: `Bearer ${"t".repeat(43)}`, ...(threadId ? { [THREAD_HEADER]: threadId } : {}) };
     await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${daemon.port}/mcp`), { requestInit: { headers } }));
-    return async (name: string, args: Record<string, unknown>) => {
-      const result = await client.callTool({ name, arguments: args });
+    return async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+      const result = await client.callTool({ name, arguments: args }, { signal });
       const text = (result.content as { text: string }[])[0]!.text;
       if (result.isError) throw new Error(text);
       return JSON.parse(text);
@@ -44,6 +44,35 @@ describe("what an agent can do to the other threads", () => {
     expect(modeOf((await call("create_thread", { projectId, providerId: "mock" })).thread.id)).toBe("auto-accept-edits");
     expect(modeOf((await call("create_thread", { projectId, providerId: "mock", mode: "approval-required" })).thread.id)).toBe("approval-required");
     await call("update_thread", { threadId: free, title: "Renamed" });
+  });
+
+  it("does not make an agent wait longer than it can", async () => {
+    const own = await newThread("approval-required");
+    const child = await newThread("approval-required", own);
+    const mock = daemon.providers.get("mock")! as { toolSeconds?: number };
+    mock.toolSeconds = 1;
+    try {
+      daemon.turns.send(child, "Edit the readme");
+      const call = await agentOf(own);
+      expect(await call("wait_for_thread", { threadId: child, timeoutSeconds: 30, stopOnApproval: false })).toMatchObject({ status: "running", hint: expect.stringContaining("again") });
+    } finally {
+      mock.toolSeconds = undefined;
+      daemon.turns.interrupt(child);
+    }
+  }, 10_000);
+
+  it("takes back the question of a call the agent gave up on", async () => {
+    const own = await newThread("full-access");
+    daemon.turns.send(own, "Hello");
+    const call = await agentOf(own);
+    const gone = new AbortController();
+    const asked = call("approval_prompt", { tool_name: "Bash", input: { command: "ls" } }, gone.signal);
+    await until("the card", () => daemon.turns.listApprovals(own).length);
+    gone.abort();
+    await expect(asked).rejects.toThrow();
+    await until("no card", () => !daemon.turns.listApprovals(own).length, 1000);
+    expect(daemon.turns.isRunning(own)).toBe(true);
+    daemon.turns.interrupt(own);
   });
 
   it("leaves the user's own assistant free to choose", async () => {

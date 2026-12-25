@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffPath, diffStats, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitFiles, splitHighlightedLines, wordDiff } from "./diff.ts";
+import { diffPath, diffStats, hunkRange, indentOf, markRanges, markWordChanges, parseUnifiedDiff, splitFiles, splitHighlightedLines, stepHunk, wordDiff } from "./diff.ts";
 
 const DIFF = `diff --git a/src/app.ts b/src/app.ts
 index 1..2 100644
@@ -36,6 +36,36 @@ describe("parseUnifiedDiff", () => {
     expect(diffPath(DIFF)).toBe("src/app.ts");
     expect(diffPath("--- a/x.py\n+++ /dev/null\n")).toBe("x.py");
   });
+
+  it("aligns what wraps with the code of its line", () => {
+    expect(indentOf("return a;")).toBe(0);
+    expect(indentOf("    return a;")).toBe(4);
+    expect(indentOf("  \treturn a;")).toBe(4);
+    expect(indentOf(" ".repeat(40))).toBe(12);
+  });
+
+  it("tells once where a renamed file comes from", () => {
+    const moved = "diff --git a/lib/a b.ts b/src/c.ts\nsimilarity index 100%\nrename from lib/a b.ts\nrename to src/c.ts\n";
+    expect(parseUnifiedDiff(moved)).toEqual([{ kind: "meta", text: "", from: "lib/a b.ts" }]);
+  });
+});
+
+describe("stepHunk", () => {
+  const at = (scrollTop: number) => ({ scrollTop, clientHeight: 100, scrollHeight: 400 });
+
+  it("goes from one hunk to the next, then to another file", () => {
+    expect(stepHunk([0, 150, 380], at(0), 1)).toBe(150);
+    expect(stepHunk([0, 150, 380], at(150), 1)).toBe(380);
+    // The last hunk is too close to the end to reach the top.
+    expect(stepHunk([0, 150, 380], at(300), 1)).toBeNull();
+    expect(stepHunk([20], at(0), 1)).toBeNull();
+  });
+
+  it("goes back to the top of the hunk on screen first", () => {
+    expect(stepHunk([20, 150], at(200), -1)).toBe(150);
+    expect(stepHunk([20, 150], at(20), -1)).toBe(0);
+    expect(stepHunk([20, 150], at(0), -1)).toBeNull();
+  });
 });
 
 describe("several files in one diff", () => {
@@ -60,6 +90,12 @@ describe("word diff", () => {
 
   it("gives up when the lines share too little", () => {
     expect(wordDiff("alpha beta", "gamma delta")).toBeNull();
+  });
+
+  it("marks blank only when nothing else changed", () => {
+    expect(wordDiff("  run(a);", "    run(b);")).toEqual({ old: [[6, 7]], new: [[8, 9]] });
+    expect(wordDiff("  run(a);", "    run(a);")).toEqual({ old: [[0, 2]], new: [[0, 4]] });
+    expect(wordDiff("run(a);", "run(a);  ")).toEqual({ old: [], new: [[7, 9]] });
   });
 
   it("pairs deleted runs with the added lines that follow", () => {

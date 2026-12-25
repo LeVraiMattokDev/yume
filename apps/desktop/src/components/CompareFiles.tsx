@@ -12,7 +12,7 @@ export function CompareFiles({ files, contenders, value, onChange }: { files: To
   return (
     <section
       aria-label={t.git.changedFiles}
-      className="yume-enter flex max-h-[34%] shrink-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-sm)] @min-[52rem]/compare:max-h-none @min-[52rem]/compare:w-60"
+      className="yume-enter flex max-h-[26%] shrink-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-sm)] @min-[52rem]/compare:max-h-none @min-[52rem]/compare:w-60"
     >
       <div
         role="listbox"
@@ -39,8 +39,8 @@ export function CompareFiles({ files, contenders, value, onChange }: { files: To
                 selected ? "bg-sky/12" : "hover:bg-cloud-line/70",
               )}
             >
-              <span className="min-w-0 flex-1">
-                <span className={cx("block truncate text-sm", selected ? "font-medium text-ink" : "text-ink-soft")}>{path.slice(cut)}</span>
+              <span className="flex min-w-0 flex-1 items-baseline gap-2.5 @min-[52rem]/compare:block">
+                <span className={cx("block max-w-full shrink-0 truncate text-sm", selected ? "font-medium text-ink" : "text-ink-soft")}>{path.slice(cut)}</span>
                 {cut > 0 && <span className="block truncate font-mono text-2xs text-ink-mute">{path.slice(0, cut - 1)}</span>}
               </span>
               <span className="flex shrink-0 gap-0.5 text-sky-ink">

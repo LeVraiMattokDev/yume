@@ -77,6 +77,13 @@ describe("search in messages", () => {
     expect((await search("pin"))[0]).toMatchObject({ before: "", match: "pin", after: " - box" });
   });
 
+  it("shows the words of a link, not where it leads", async () => {
+    say(thread("A"), "See [the docs](https://example.com/a) and ![a picture](<out/a b.png>): the draft of handlers[name](event).");
+    expect((await search("draft"))[0]).toMatchObject({ before: "…and a picture: the ", after: " of handlers[name](event)." });
+    expect((await search("the docs"))[0]).toMatchObject({ before: "See ", match: "the docs", after: " and a picture: the draft of handlers[name](event)." });
+    expect((await search("example"))[0]).toMatchObject({ before: "See [the docs](https://", match: "example" });
+  });
+
   it("stops once cancelled", async () => {
     const a = thread("A");
     for (let i = 0; i < 250; i++) say(a, "hay");

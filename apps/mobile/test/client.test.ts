@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CloseCodes, proofOf as webProofOf, type ClientFrame, type DaemonInfo, type ServerFrame } from "@yume/protocol";
+import { CloseCodes, proofOf as webProofOf, type ClientFrame, type DaemonInfo, type RequestFrame, type ServerFrame } from "@yume/protocol";
 import { DaemonClient, giveKeyBack, type ConnectionStatus } from "../src/lib/client.ts";
 import { proofOf } from "../src/lib/proof.ts";
 
@@ -124,15 +124,44 @@ describe("the connection of a phone", () => {
     answers = { [HOME]: "daemon" };
     const { client } = start();
     await tick();
-    const lost = client.call("daemon.info", {});
     client.pause();
-    await expect(lost).rejects.toMatchObject({ code: "offline" });
+    expect(client.status.state).toBe("paused");
     expect(sockets[0]!.closed).toBe(true);
     await tick(60_000);
     expect(sockets).toHaveLength(1);
     client.resume();
     await tick();
     expect(client.status.state).toBe("open");
+  });
+
+  it("leaves once what it asked is answered, and what that leads to", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    const [socket] = sockets as [FakeSocket];
+    const answer = () => socket.say({ t: "res", id: (socket.sent.at(-1) as RequestFrame).id, ok: true, result: {} });
+    const sent = client.call("threads.create", { projectId: "p", providerId: "mock" }).then(() => client.call("threads.send", { threadId: "t", text: "Hello" }));
+    client.pause();
+    answer();
+    await tick();
+    expect(socket.sent.at(-1)).toMatchObject({ method: "threads.send" });
+    expect(socket.closed).toBe(false);
+    answer();
+    await sent;
+    expect(client.status.state).toBe("paused");
+    expect(socket.closed).toBe(true);
+  });
+
+  it("does not look for the computer from the background", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    const lost = client.call("daemon.info", {});
+    client.pause();
+    sockets[0]!.end(1006);
+    await expect(lost).rejects.toMatchObject({ code: "offline" });
+    expect(client.status.state).toBe("paused");
+    expect(sockets).toHaveLength(1);
   });
 
   it("drops a connection that died in its sleep", async () => {
@@ -142,6 +171,24 @@ describe("the connection of a phone", () => {
     // `daemon.info` is never answered here.
     client.resume();
     await tick(4000);
+    expect(sockets).toHaveLength(2);
+    expect(client.status.state).toBe("open");
+  });
+
+  it("asks a connection that waits for nothing whether the computer is still there", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    const [socket] = sockets as [FakeSocket];
+    const sent = client.call("threads.send", { threadId: "t", text: "Hello" });
+    client.check();
+    expect(socket.sent.at(-1)).toMatchObject({ method: "threads.send" });
+    socket.say({ t: "res", id: 1, ok: true, result: {} });
+    await sent;
+    client.check();
+    expect(socket.sent.at(-1)).toMatchObject({ method: "daemon.info" });
+    await tick(10_000);
+    expect(socket.closed).toBe(true);
     expect(sockets).toHaveLength(2);
     expect(client.status.state).toBe("open");
   });

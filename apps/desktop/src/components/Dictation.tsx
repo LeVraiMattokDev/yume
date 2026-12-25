@@ -3,6 +3,7 @@ import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import {
   dictationAvailable,
+  downloading,
   downloadModel,
   listModels,
   Recorder,
@@ -14,11 +15,11 @@ import {
   type ModelInfo,
 } from "../lib/dictation.ts";
 import { kbd } from "../lib/kbd.ts";
-import { useLingering } from "../lib/presence.ts";
+import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { IconMic, IconStop } from "./icons.tsx";
 
-type Phase = { kind: "idle" } | { kind: "offer"; megabytes: number } | { kind: "downloading"; fraction: number } | { kind: "listening" } | { kind: "writing" };
+type Phase = { kind: "idle" } | { kind: "opening" } | { kind: "offer"; megabytes: number } | { kind: "downloading"; fraction: number } | { kind: "listening" } | { kind: "writing" };
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -26,12 +27,17 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * Composer microphone: click to talk, click again to insert what was said at the caret. The first
  * time, it offers the model download (it stays on this computer). Escape drops a recording.
  */
-export function DictationButton({ onText, onError, disabled }: { onText: (text: string) => void; onError: (message: string | null) => void; disabled?: boolean }) {
+export function DictationButton({ onText, onError, disabled, prefer }: { onText: (text: string) => void; onError: (message: string | null) => void; disabled?: boolean; prefer: "up" | "down" }) {
   const t = useT();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  /** The popup with the offer, then the download, which goes on once it is closed. */
+  const [asking, setAsking] = useState(false);
   const [level, setLevel] = useState(0);
   const [seconds, setSeconds] = useState(0);
+  const button = useRef<HTMLButtonElement>(null);
   const recorder = useRef<Recorder | null>(null);
+  const waiting = useRef(asking);
+  waiting.current = asking;
 
   useEffect(() => {
     if (phase.kind !== "listening") return;
@@ -52,25 +58,36 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
     };
   }, [phase.kind]);
 
-  // A recording never outlives the composer.
-  useEffect(() => () => void recorder.current?.cancel(), []);
+  // A recording never outlives the composer, nor starts after it.
+  useEffect(
+    () => () => {
+      waiting.current = false;
+      void recorder.current?.cancel();
+    },
+    [],
+  );
 
-  const { value: dialog, closing } = useLingering(phase.kind === "offer" || phase.kind === "downloading" ? phase : null);
   if (!dictationAvailable()) return null;
 
   const listen = async () => {
     onError(null);
-    const model = savedModel();
-    const info = (await listModels()).find((m) => m.id === model);
-    if (!info?.installed) return setPhase({ kind: "offer", megabytes: info?.megabytes ?? 0 });
-    const rec = new Recorder((l) => setLevel(l));
+    // A second click would open another microphone, and nothing would ever close the first.
+    setPhase({ kind: "opening" });
+    const rec = (recorder.current = new Recorder((l) => setLevel(l)));
     try {
+      const model = savedModel();
+      const info = (await listModels()).find((m) => m.id === model);
+      if (!info?.installed) {
+        setAsking(true);
+        if (downloading(model)) return await download();
+        return setPhase({ kind: "offer", megabytes: info?.megabytes ?? 0 });
+      }
       await rec.start();
     } catch (e) {
+      setPhase({ kind: "idle" });
       onError(e instanceof DOMException && e.name === "NotAllowedError" ? t.dictation.noMic : t.dictation.failed(errorText(e)));
       return;
     }
-    recorder.current = rec;
     setSeconds(0);
     setPhase({ kind: "listening" });
   };
@@ -95,23 +112,32 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
     try {
       await downloadModel(savedModel(), (fraction) => setPhase({ kind: "downloading", fraction }));
       setPhase({ kind: "idle" });
-      onError(null);
-      await listen();
+      // The microphone only opens for who still waits for it.
+      if (waiting.current) await listen();
     } catch (e) {
       setPhase({ kind: "idle" });
       onError(t.dictation.failed(errorText(e)));
     }
+    setAsking(false);
+  };
+
+  const click = () => {
+    if (phase.kind === "listening") void finish();
+    else if (asking) setAsking(false);
+    else if (phase.kind === "downloading") setAsking(true);
+    else if (phase.kind !== "opening") void listen();
   };
 
   const listening = phase.kind === "listening";
-  const busy = phase.kind === "writing" || phase.kind === "downloading";
+  const fraction = phase.kind === "downloading" ? phase.fraction : 1;
   const label = listening ? t.dictation.stop : t.dictation.start;
   return (
     <div className="relative flex shrink-0 items-center group-data-[tight~=mic]/bar:hidden">
       <button
+        ref={button}
         type="button"
-        onClick={() => void (listening ? finish() : phase.kind === "idle" ? listen() : undefined)}
-        disabled={disabled || busy}
+        onClick={click}
+        disabled={disabled || phase.kind === "writing"}
         aria-label={label}
         aria-pressed={listening}
         title={listening ? `${label} (${kbd("Esc")}${t.common.colon}${t.common.cancel})` : `${label}. ${t.dictation.hint}`}
@@ -135,30 +161,28 @@ export function DictationButton({ onText, onError, disabled }: { onText: (text: 
           {listening ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : t.dictation.writing}
         </span>
       )}
-      {dialog && (
-        <div role="dialog" inert={closing} data-closing={closing || undefined} aria-label={t.dictation.label} className="yume-pop origin-bottom-left absolute bottom-full left-0 z-20 mb-2 w-72 rounded-control bg-cloud-warm p-3 text-xs text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade">
-          {dialog.kind === "offer" ? (
-            <>
-              <p className="text-ink-soft">{t.dictation.needModel(dialog.megabytes)}</p>
-              <div className="mt-2.5 flex justify-end gap-1.5">
-                <button type="button" onClick={() => setPhase({ kind: "idle" })} className="h-7 rounded-chip px-2.5 font-medium text-ink-soft hover:bg-cloud-line">
-                  {t.common.cancel}
-                </button>
-                <button type="button" onClick={() => void download()} className="yume-press h-7 rounded-chip bg-sky px-2.5 font-medium text-white">
-                  {t.dictation.download}
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="text-ink-soft">{t.dictation.downloading(Math.round(dialog.fraction * 100))}</p>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-cloud-line" role="progressbar" aria-valuenow={Math.round(dialog.fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
-                <div className="h-full rounded-full bg-sky yume-progress" style={{ transform: `scaleX(${dialog.fraction})` }} />
-              </div>
-            </>
-          )}
-        </div>
-      )}
+      <Popover anchor={button} open={asking} onClose={() => setAsking(false)} width={288} prefer={prefer} label={t.dictation.label} className="p-3 text-xs">
+        {phase.kind === "offer" ? (
+          <>
+            <p className="text-ink-soft">{t.dictation.needModel(phase.megabytes)}</p>
+            <div className="mt-2.5 flex justify-end gap-1.5">
+              <button type="button" onClick={() => setAsking(false)} className="h-7 rounded-chip px-2.5 font-medium text-ink-soft hover:bg-cloud-line">
+                {t.common.cancel}
+              </button>
+              <button type="button" onClick={() => void download()} className="yume-press h-7 rounded-chip bg-sky px-2.5 font-medium text-white">
+                {t.dictation.download}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-ink-soft">{t.dictation.downloading(Math.round(fraction * 100))}</p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-cloud-line" role="progressbar" aria-valuenow={Math.round(fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-sky yume-progress" style={{ transform: `scaleX(${fraction})` }} />
+            </div>
+          </>
+        )}
+      </Popover>
     </div>
   );
 }
@@ -172,10 +196,6 @@ export function DictationSetting() {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () => listModels().then(setModels, (e: unknown) => setError(errorText(e)));
-  useEffect(() => void refresh(), []);
-  if (!dictationAvailable()) return null;
-
-  const current = models?.find((m) => m.id === model);
   const run = async (work: () => Promise<void>) => {
     setError(null);
     try {
@@ -186,7 +206,19 @@ export function DictationSetting() {
     setProgress(null);
     await refresh();
   };
+  const download = () => {
+    setProgress(0);
+    return run(() => downloadModel(model, setProgress));
+  };
 
+  useEffect(() => {
+    void refresh();
+    // Started before Settings was closed, or from the microphone.
+    if (downloading(model)) void download();
+  }, []);
+  if (!dictationAvailable()) return null;
+
+  const current = models?.find((m) => m.id === model);
   return (
     <div className="flex min-h-12 items-center gap-4 py-2.5">
       <div className="min-w-0 flex-1">
@@ -217,7 +249,7 @@ export function DictationSetting() {
             <button
               type="button"
               disabled={progress !== null}
-              onClick={() => void run(() => downloadModel(model, setProgress))}
+              onClick={() => void download()}
               className="yume-press h-7 rounded-chip bg-sky px-2.5 text-xs font-medium text-white disabled:opacity-60"
             >
               {t.dictation.download} · {t.dictation.size(current.megabytes)}

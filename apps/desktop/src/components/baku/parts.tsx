@@ -3,7 +3,6 @@ import { StreamingMark, cx } from "@yume/ui";
 import type { Baku, BakuCoat } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { moodOf, statusOf, type BakuMood } from "../../lib/baku.ts";
-import { isLoopback } from "../../lib/browser-url.ts";
 import { skyImage } from "../../lib/themes.ts";
 import { isUnheard, useBakus } from "../../state/bakus.ts";
 import { useApp } from "../../state/store.ts";
@@ -19,9 +18,6 @@ export function useBakuNow(baku: Baku) {
   const mood = moodOf(state, thread, asking);
   return { thread, state, unheard, mood, status: statusOf(mood, state, t) };
 }
-
-/** Whether Yume's service runs on this computer: only then can a Baku open a window the user sees. */
-export const useHere = () => useApp((s) => s.daemon?.mode === "local" && isLoopback(s.target?.url ?? ""));
 
 /** Its state in a few words: warm while it works or waits for the user. */
 export function StatusText({ mood, children, className }: { mood: BakuMood; children: ReactNode; className?: string }) {

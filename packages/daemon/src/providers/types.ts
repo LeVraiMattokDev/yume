@@ -17,8 +17,8 @@ import type {
  * The TurnRunner turns it into persisted messages and ThreadEvents.
  */
 export type ProviderEvent =
-  /** CLI session id, reused for the next turn. */
-  | { type: "session"; sessionId: string; model?: string }
+  /** CLI session id, reused for the next turn. `resumed`: its model may be one chosen earlier, not the agent's default. */
+  | { type: "session"; sessionId: string; model?: string; resumed?: boolean }
   /** Assistant text fragment (streaming). */
   | { type: "text.delta"; text: string }
   /** Complete assistant text block (if the CLI does not stream). */
@@ -88,6 +88,8 @@ export interface TurnContext {
   threadId: string;
   turnId: string;
   cwd: string;
+  /** Folder of the project, when `cwd` may be a worktree of it. Absent in tests. */
+  projectDir?: string;
   prompt: string;
   /** Compact the session instead of sending a prompt (only for `capabilities.compact`). */
   compact?: boolean;
@@ -139,12 +141,20 @@ export interface ProviderAdapter {
   readonly descriptor: ProviderDescriptor;
   /** Detects whether the CLI is installed and usable on the daemon's machine. */
   detect(): Promise<ProviderAvailability>;
+  /** How long an answer of `detect` holds, when asking is costly; 30 s otherwise. */
+  readonly checkEveryMs?: number;
+  /** How long a tool may take to answer before the agent gives up on it, in seconds; absent: long enough. */
+  readonly toolSeconds?: number;
   /** Offered models; defaults to the descriptor's. */
   listModels?(): Promise<ModelOption[]>;
+  /** The models, and the one it runs by default, of an agent that only tells them in a session: it is started for it. */
+  askModels?(): Promise<{ models: ModelOption[]; used?: string }>;
   /** Final touch on the merged model list (listed, announced over ACP, learned names). */
   shapeModels?(models: ModelOption[]): ModelOption[];
   /** Runs a full turn. Resolves when the turn ends, rejects on failure. */
   runTurn(ctx: TurnContext): Promise<void>;
+  /** Closes what stays open after a turn of this thread, or of every thread. Resolves once their folders are free. */
+  release?(threadId?: string): Promise<void>;
 }
 
 /** What `TurnContext.context` hands over: prompt prefixes, and the notice for the thread. */

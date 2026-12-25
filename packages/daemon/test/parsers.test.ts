@@ -194,6 +194,7 @@ describe("CursorStreamParser", () => {
 describe("classifyTool", () => {
   it("normalizes the tools of the various agents", () => {
     expect(classifyTool("Bash", { command: "pnpm test" })).toMatchObject({ category: "command", title: "Run · pnpm test" });
+    expect(classifyTool("PowerShell", { command: "Get-ChildItem src" })).toMatchObject({ category: "command", title: "Run · Get-ChildItem src" });
     expect(classifyTool("mcp__github__create_issue", {})).toMatchObject({ category: "mcp", title: "MCP · github · create_issue" });
     expect(classifyTool("grep_search", { Query: "TODO" })).toMatchObject({ category: "search" });
     expect(classifyTool("ToolSearch", { query: "select:mcp__yume__chat_ui_guide" })).toEqual({ title: "Find tools", category: "other" });

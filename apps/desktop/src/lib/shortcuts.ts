@@ -1,3 +1,5 @@
+import { hasMod } from "./kbd.ts";
+
 /**
  * Every keyboard shortcut of the app, in one list: the "?" overlay and the Settings page render it,
  * so a new shortcut only needs a line here (and its label in `t.shortcuts.items`).
@@ -10,6 +12,7 @@ export type ShortcutId =
   | "search"
   | "focusComposer"
   | "bakus"
+  | "settings"
   | "shortcuts"
   | "threadN"
   | "prevThread"
@@ -21,6 +24,8 @@ export type ShortcutId =
   | "files"
   | "browser"
   | "changes"
+  | "nextChange"
+  | "prevChange"
   | "artifacts"
   | "terminal"
   | "find"
@@ -39,6 +44,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "search", group: "general", keys: ["Mod+K"] },
   { id: "focusComposer", group: "general", keys: ["Mod+L"] },
   { id: "bakus", group: "general", keys: ["Mod+Shift+D"] },
+  { id: "settings", group: "general", keys: ["Mod+,"] },
   { id: "shortcuts", group: "general", keys: ["Mod+/", "?"] },
   { id: "threadN", group: "threads", keys: ["Mod+1…9"] },
   { id: "prevThread", group: "threads", keys: ["Alt+Up"] },
@@ -53,6 +59,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "files", group: "tools", keys: ["Mod+Shift+E"] },
   { id: "browser", group: "tools", keys: ["Mod+Shift+B"] },
   { id: "changes", group: "tools", keys: ["Mod+Shift+G"] },
+  { id: "nextChange", group: "tools", keys: ["F7"] },
+  { id: "prevChange", group: "tools", keys: ["Shift+F7"] },
   { id: "artifacts", group: "tools", keys: ["Mod+Shift+P"] },
   { id: "terminal", group: "tools", keys: ["Ctrl+`"] },
 ];
@@ -76,6 +84,9 @@ export function isTypingTarget(el: FocusLike): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el.isContentEditable);
 }
 
+/** Whether an input method takes the key, to write or confirm a word. Safari calls the word done before the Enter that confirms it: the code tells. */
+export const isComposing = (e: { isComposing: boolean; keyCode: number }): boolean => e.isComposing || e.keyCode === 229;
+
 /**
  * Whether Escape may stop the running agent: only with the focus on nothing in particular (the
  * page itself) or in the message box. Every other field keeps Escape for itself (search, rename,
@@ -85,6 +96,17 @@ export function escapeStopsAgent(el: FocusLike, body: unknown): boolean {
   if (!el || el === body || el.tagName.toUpperCase() === "BODY") return true;
   if (el.tagName.toUpperCase() !== "TEXTAREA") return false;
   return !el.closest?.(".xterm") && !el.closest?.('[role="dialog"]');
+}
+
+/**
+ * Whether a key pressed outside of any field is meant for the message box: a letter, or a paste.
+ * What opens over the page keeps its own, and Y and N answer the approval card that has the focus.
+ */
+export function goesToComposer(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }, focused: FocusLike): boolean {
+  if (e.altKey || isTypingTarget(focused) || focused?.closest?.('[role="dialog"], [role="menu"]')) return false;
+  if (hasMod(e)) return e.key.toLowerCase() === "v";
+  if (/^[yn]$/i.test(e.key) && focused?.closest?.("[data-approval-pending]")) return false;
+  return e.key.length === 1 && e.key !== " ";
 }
 
 /** Thread to open for a step (-1 up, +1 down, wraps around) or a 1 based position (Mod+1..9). */

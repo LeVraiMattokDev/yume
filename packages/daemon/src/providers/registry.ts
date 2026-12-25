@@ -1,4 +1,4 @@
-import { findModel, type ModelOption, type ProviderInfo } from "@yume/protocol";
+import { findModel, type ModelOption, type ProviderAvailability, type ProviderInfo } from "@yume/protocol";
 import type { SettingsService } from "../settings.ts";
 import { AntigravityProvider } from "./antigravity.ts";
 import { ClaudeCodeProvider } from "./claude-code.ts";
@@ -9,13 +9,23 @@ import { MistralVibeProvider } from "./mistral-vibe.ts";
 import { MockProvider } from "./mock.ts";
 import { applyResolutions, commonEfforts, prettyModelId, withVersion } from "./models.ts";
 import type { ProcessMode } from "./process.ts";
-import type { ProviderAdapter } from "./types.ts";
+import type { ProviderAdapter, ProviderDescriptor } from "./types.ts";
+
+const CHECK_EVERY_MS = 30_000;
+/** How long the list waits for the agents that still have to answer. */
+const PATIENCE_MS = 3000;
 
 export class ProviderRegistry {
   private readonly adapters = new Map<string, ProviderAdapter>();
-  private cache: { at: number; infos: ProviderInfo[] } | null = null;
-  private detecting: Promise<ProviderInfo[]> | null = null;
+  /** What each agent answered last; `at` 0: to be asked again. */
+  private readonly known = new Map<string, { info: ProviderInfo; at: number }>();
+  private readonly checks = new Map<string, Promise<void>>();
+  /** Agents listed as being checked. */
+  private readonly awaited = new Set<string>();
+  private readonly askedModels = new Set<string>();
   private settings: SettingsService | null = null;
+  /** An agent is not what the last list said. */
+  onChange: () => void = () => {};
 
   /** Enabled providers and the model names learned from the CLIs come from the settings. */
   useSettings(settings: SettingsService) {
@@ -32,48 +42,79 @@ export class ProviderRegistry {
     return this.adapters.get(id);
   }
 
-  /** Forgets the cached detection (after installing a CLI, for example). */
+  /** Closes what agents keep open after a turn of this thread, or of every thread. */
+  async release(threadId?: string): Promise<void> {
+    await Promise.all([...this.adapters.values()].map((a) => a.release?.(threadId)));
+  }
+
+  /** Has every agent asked again (after installing a CLI, for example). */
   invalidate() {
-    this.cache = null;
-    this.detecting = null;
+    this.checks.clear();
+    for (const last of this.known.values()) last.at = 0;
   }
 
-  /** Provider infos with CLI detection (cached for 30 s). */
-  async list(): Promise<ProviderInfo[]> {
-    if (this.cache && Date.now() - this.cache.at < 30_000) return this.withSettings(this.cache.infos);
-    const pending = this.detecting ??= this.detect();
-    try {
-      const infos = await pending;
-      if (this.detecting !== pending) return this.list();
-      this.cache = { at: Date.now(), infos };
-      return this.withSettings(infos);
-    } finally {
-      if (this.detecting === pending) this.detecting = null;
+  /**
+   * Every agent, with what is known of its CLI: the last answer stands while it is asked again. A first
+   * answer is worth a short wait, except from an agent that has to start for it; `patienceMs` waits for
+   * them all. Past it, an agent never heard of is listed as being checked, and `onChange` follows.
+   */
+  async list(patienceMs?: number): Promise<ProviderInfo[]> {
+    const adapters = [...this.adapters.values()];
+    const asked = adapters.filter((a) => !this.known.get(a.descriptor.id)?.at && (patienceMs !== undefined || !a.checkEveryMs));
+    const checks = adapters.map((a) => [a, this.check(a)] as const);
+    if (asked.length) {
+      let timer: NodeJS.Timeout | undefined;
+      const patience = new Promise((resolve) => (timer = setTimeout(resolve, patienceMs ?? PATIENCE_MS)));
+      await Promise.race([Promise.all(checks.filter(([a]) => asked.includes(a)).map(([, check]) => check)), patience]);
+      clearTimeout(timer);
     }
-  }
-
-  private detect() {
-    return Promise.all(
-      [...this.adapters.values()].map(async (a): Promise<ProviderInfo> => {
-        const [availability, models] = await Promise.all([a.detect(), a.listModels?.() ?? a.descriptor.models]);
-        const { installHint: _hint, ...descriptor } = a.descriptor;
-        return { ...descriptor, models, availability, enabled: true };
+    return this.withSettings(
+      adapters.map(({ descriptor }) => {
+        const known = this.known.get(descriptor.id);
+        if (known) return known.info;
+        this.awaited.add(descriptor.id);
+        return infoOf(descriptor, { state: "checking" });
       }),
     );
   }
 
+  private check(adapter: ProviderAdapter): Promise<void> {
+    const { id } = adapter.descriptor;
+    const running = this.checks.get(id);
+    if (running) return running;
+    const last = this.known.get(id);
+    if (last && Date.now() - last.at < (adapter.checkEveryMs ?? CHECK_EVERY_MS)) return Promise.resolve();
+    const check = detect(adapter).then((info) => {
+      // Asked again meanwhile: this answer may already be wrong.
+      if (this.checks.get(id) !== check) return;
+      this.checks.delete(id);
+      this.known.set(id, { info, at: Date.now() });
+      if (info.availability.state === "ready") this.askModels(adapter).catch(() => {});
+      if (this.awaited.delete(id) || (last && JSON.stringify(last.info) !== JSON.stringify(info))) this.onChange();
+    });
+    this.checks.set(id, check);
+    return check;
+  }
+
+  /** Once, as long as no session told them: a model can then be picked before the first message. */
+  private async askModels(adapter: ProviderAdapter) {
+    const { settings } = this;
+    const { id } = adapter.descriptor;
+    if (!adapter.askModels || !settings || settings.offeredModels(id).length || this.askedModels.has(id)) return;
+    this.askedModels.add(id);
+    const { models, used } = await adapter.askModels();
+    settings.recordOfferedModels(id, models);
+    if (used) settings.recordResolution(id, "", used);
+  }
+
   /**
    * Effort levels of a thread's model (null: the provider's default model), from the last detection
-   * when there is one, so that starting a turn never waits for every CLI to answer.
+   * when there is one, so that starting a turn never waits for its CLI to answer.
    */
   async efforts(providerId: string, model: string | null): Promise<string[] | undefined> {
     const adapter = this.adapters.get(providerId);
     if (!adapter) return undefined;
-    let info = this.cache?.infos.find((i) => i.id === providerId);
-    if (!info) {
-      const listed = await (adapter.listModels?.() ?? adapter.descriptor.models);
-      info = { ...adapter.descriptor, models: listed, availability: { state: "planned" }, enabled: true };
-    }
+    const info = this.known.get(providerId)?.info ?? infoOf(adapter.descriptor, { state: "checking" }, await adapter.listModels?.());
     const [{ models }] = this.withSettings([info]) as [ProviderInfo];
     const id = model ?? "";
     const found = findModel(models, id);
@@ -95,6 +136,16 @@ export class ProviderRegistry {
       return { ...info, enabled: settings ? settings.isEnabled(info.id) : true, models: shape ? shape(models) : models };
     });
   }
+}
+
+async function detect(adapter: ProviderAdapter): Promise<ProviderInfo> {
+  const failed = (err: Error): ProviderAvailability => ({ state: "unavailable", reason: err.message });
+  const [availability, models] = await Promise.all([adapter.detect().catch(failed), adapter.listModels?.().catch(() => undefined)]);
+  return infoOf(adapter.descriptor, availability, models);
+}
+
+function infoOf({ installHint: _hint, ...descriptor }: ProviderDescriptor, availability: ProviderAvailability, models = descriptor.models): ProviderInfo {
+  return { ...descriptor, models, availability, enabled: true };
 }
 
 /**
@@ -123,9 +174,9 @@ export function exactModels(
   const fallback = byId.get("");
   if (!fallback) return models;
   const used = resolved[""];
-  const usedEfforts = used ? models.find((m) => m.id === used || m.resolved === used)?.efforts : undefined;
-  const entry = used ? { ...fallback, hint: prettyModelId(used), resolved: used } : fallback;
-  return [withEfforts(entry, usedEfforts ?? commonEfforts(models)), ...models];
+  const same = used ? models.find((m) => m.id === used || m.resolved === used) : undefined;
+  const entry = used ? { ...fallback, hint: same?.label ?? prettyModelId(used), resolved: used } : fallback;
+  return [withEfforts(entry, same?.efforts ?? commonEfforts(models)), ...models];
 }
 
 export function createRegistry(opts: { processMode: ProcessMode; enableMock: boolean }): ProviderRegistry {

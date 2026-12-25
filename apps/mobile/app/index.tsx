@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Thread } from "@yume/protocol";
 import { t } from "../src/i18n/index.ts";
 import { ageOf, sectionsOf, type ThreadLine } from "../src/lib/format.ts";
-import { archiveThread, errorText, useApp } from "../src/state/store.ts";
+import { archiveThread, errorText, reopenThread, useApp } from "../src/state/store.ts";
+import { askArchive } from "../src/ui/archive.ts";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
 import { Button, Empty, FONT, IconButton, tap, Text } from "../src/ui/kit.tsx";
@@ -207,9 +208,11 @@ function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: T
   const c = useColors();
   const router = useRouter();
   const archived = thread.archivedAt !== null;
+  const failed = (e: unknown) => Alert.alert(t.common.error, errorText(e));
   const toggle = () => {
     tap();
-    archiveThread(thread.id, !archived).catch((e: unknown) => Alert.alert(t.common.error, errorText(e)));
+    if (archived) reopenThread(thread.id).catch(failed);
+    else askArchive(thread, () => void archiveThread(thread).catch(failed));
   };
   const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
   return (

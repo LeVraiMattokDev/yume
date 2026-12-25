@@ -2,17 +2,19 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
+import { ArtifactsTool } from "./components/ArtifactsTool.tsx";
 import { CompareView } from "./components/CompareView.tsx";
 import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { ImageView } from "./components/ImageView.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { Notice } from "./components/Notice.tsx";
 import { PairScreen } from "./components/PairScreen.tsx";
-import { PhoneShell } from "./components/PhoneShell.tsx";
+import { PhoneShell, useVisibleHeight } from "./components/PhoneShell.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { UpdateOverlay } from "./components/Update.tsx";
 import { ToolsPanel } from "./components/ToolsPanel.tsx";
@@ -23,7 +25,7 @@ import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
 import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
-import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
+import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isComposing, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
 import { usePhone } from "./lib/phone.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { isServedApp } from "./lib/served-app.ts";
@@ -32,7 +34,7 @@ import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
 import { stopComparison } from "./state/compare.ts";
-import { attempt, boot, getState, interrupt, openDen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
+import { attempt, boot, checkConnection, getState, interrupt, isHere, openDen, openScreen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, wakeConnection, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -79,6 +81,27 @@ function switchThread(move: { step: 1 | -1 } | { index: number }) {
   void (next.comparison ? selectComparison(next.id) : selectThread(next.id));
 }
 
+const CHECK_MS = 20_000;
+
+/**
+ * A phone suspends the app and its connection, and the computer it works on can fall asleep: neither
+ * closes anything. The connection is checked when the app is back on screen, and now and again.
+ */
+function useWake() {
+  useEffect(() => {
+    const away = () => document.visibilityState === "visible" && !isHere(getState());
+    const wake = () => away() && wakeConnection();
+    const timer = setInterval(() => away() && checkConnection(), CHECK_MS);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, []);
+}
+
 export function App() {
   const bootState = useApp((s) => s.boot);
   const activeThreadId = useApp((s) => s.activeThreadId);
@@ -93,6 +116,7 @@ export function App() {
   const theme = useApp((s) => s.theme);
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
+  const image = useLingering(useApp((s) => s.image));
   const thread = threads.find((t) => t.id === activeThreadId);
   const comparison = useApp((s) => s.comparisons.find((c) => c.id === s.activeComparisonId));
   const den = useApp((s) => s.den);
@@ -100,8 +124,10 @@ export function App() {
   const maker = useLingering(useBakus((d) => d.making));
   useBakuSync();
   useArtifactSync();
+  useWake();
   const phone = usePhone();
   const phoneList = useApp((s) => s.phoneList);
+  useVisibleHeight();
 
   // The command palette (and anyone else) opens the shortcuts list with this event.
   useEffect(() => {
@@ -132,6 +158,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isComposing(e)) return;
       const s = getState();
       const mod = hasMod(e);
       const key = e.key.toLowerCase();
@@ -175,15 +202,38 @@ export function App() {
       } else if (mod && e.shiftKey && !e.altKey && key === "d" && s.settings?.bakus) {
         e.preventDefault();
         openDen();
+      } else if (mod && !e.shiftKey && !e.altKey && key === ",") {
+        e.preventDefault();
+        openScreen("settings");
       } else if (e.key === "Escape" && !e.defaultPrevented && escapeStopsAgent(focused, document.body)) {
         // Only from the page or the message box: Escape in any other field is that field's.
         const t = s.threads.find((x) => x.id === s.activeThreadId);
         if (t?.status === "running") attempt(interrupt());
         else if (s.activeComparisonId) attempt(stopComparison(s.activeComparisonId));
+      } else if (!e.defaultPrevented && goesToComposer(e, focused)) {
+        // It has the focus before the letter is typed: none is lost.
+        window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // A file or a link dropped where nothing takes it would open in place of the app.
+  useEffect(() => {
+    const refuse = (e: DragEvent) => {
+      const files = e.dataTransfer!.types.includes("Files");
+      // Words dragged to a field are for the field.
+      if (e.defaultPrevented || (!files && isTypingTarget(e.target as Element))) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "none";
+    };
+    window.addEventListener("dragover", refuse);
+    window.addEventListener("drop", refuse);
+    return () => {
+      window.removeEventListener("dragover", refuse);
+      window.removeEventListener("drop", refuse);
+    };
   }, []);
 
   // Other panels can follow the sidebar's width (CSS var on the root).
@@ -213,7 +263,8 @@ export function App() {
   );
 
   return (
-    <div className="relative h-full overflow-hidden">
+    // Clip, not hidden: the sky is wider than a phone, and WebKit slides what is hidden as a field takes the focus.
+    <div className="relative h-full overflow-clip">
       <Sky theme={theme} shade={bootState === "ready" ? shade : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
@@ -260,6 +311,11 @@ export function App() {
       )}
       {connectOpen && bootState === "ready" && <ConnectDialog />}
       {shortcutsOpen && <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
+      {image.value && (
+        <PanelClosing.Provider value={image.closing}>
+          <ImageView {...image.value} />
+        </PanelClosing.Provider>
+      )}
       <ContextMenuHost />
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}
@@ -269,7 +325,17 @@ export function App() {
       {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (
         <PanelClosing.Provider value={screen.closing}>
           <Suspense fallback={null}>
-            {screen.value === "settings" ? <SettingsScreen /> : screen.value === "usage" ? <UsageScreen /> : screen.value === "artifacts" ? <ArtifactsScreen /> : <WhatsNew />}
+            {screen.value === "artifact" ? (
+              thread && <ArtifactsTool thread={thread} />
+            ) : screen.value === "settings" ? (
+              <SettingsScreen />
+            ) : screen.value === "usage" ? (
+              <UsageScreen />
+            ) : screen.value === "artifacts" ? (
+              <ArtifactsScreen />
+            ) : (
+              <WhatsNew />
+            )}
           </Suspense>
         </PanelClosing.Provider>
       )}
@@ -326,7 +392,7 @@ function SidebarResizer({ width, onChange }: { width: number; onChange: (width: 
       <span
         className={cx(
           "my-auto h-12 w-1 rounded-full transition-colors",
-          dragging ? "bg-white/80" : "bg-transparent group-hover:bg-white/40 group-focus-visible:bg-glow",
+          dragging ? "bg-white/80" : "bg-transparent group-hover:bg-white/40 group-focus-visible:bg-glow pointer-coarse:bg-white/40",
         )}
       />
     </div>

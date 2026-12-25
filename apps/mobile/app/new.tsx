@@ -1,6 +1,6 @@
 import { ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { useRouter } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../src/i18n/index.ts";
 import { useIsRepo } from "../src/lib/repo.ts";
@@ -12,9 +12,10 @@ import { Empty, Header, Text } from "../src/ui/kit.tsx";
 /** A new thread: where it works, with which agent, and its first message. */
 export default function New() {
   const router = useRouter();
+  const navigation = useNavigation();
   const { bottom } = useSafeAreaInsets();
   const next = useApp((s) => s.next);
-  const loaded = useApp((s) => s.loaded);
+  const known = useApp((s) => s.providers.length > 0);
   const project = useApp((s) => s.projects.find((p) => p.id === s.next.projectId));
   const isRepo = useIsRepo(next.projectId);
   const worktree = next.worktree && isRepo;
@@ -25,7 +26,7 @@ export default function New() {
       <ConnectionBar />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
-          {loaded && !next.providerId ? (
+          {known && !next.providerId ? (
             <Empty icon="alert" title={t.noAgent.title} hint={t.noAgent.install} />
           ) : (
             <Text size="xl" font="display" style={{ textAlign: "center", paddingHorizontal: 24 }}>
@@ -46,8 +47,8 @@ export default function New() {
             onSend={async () => {
               if (next.worktree !== worktree) set((s) => ({ next: { ...s.next, worktree } }));
               const id = await startThread();
-              // In its place: "back" leads to the list.
-              router.replace({ pathname: "/thread/[id]", params: { id } });
+              // In its place: "back" leads to the list. Unless the user went elsewhere meanwhile.
+              if (id && navigation.isFocused()) router.replace({ pathname: "/thread/[id]", params: { id } });
             }}
           />
         </View>

@@ -10,10 +10,10 @@ export function effortLabel(level: string, t: Messages) {
   return t.effort.levels[level] ?? level.charAt(0).toUpperCase() + level.slice(1);
 }
 
-const BARS: Record<string, number> = { minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, ultra: 5, persistent: 5 };
+const BARS: Record<string, number> = { off: 0, none: 0, minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, ultra: 5, persistent: 5 };
 
-/** Bars lit in the effort icon (0: the agent's own setting). */
-export const effortBars = (level: string | null) => (level ? (BARS[level] ?? 3) : 0);
+/** Bars lit in the effort icon (null: the agent's own setting). */
+export const effortBars = (level: string | null) => (level ? (BARS[level] ?? 3) : null);
 
 /**
  * Reasoning effort chip, next to the agent picker. Offers only the levels the model accepts
@@ -95,7 +95,7 @@ export function EffortPicker({
               >
                 <IconEffort level={effortBars(level)} width={16} height={16} className={cx("shrink-0", checked ? "text-white" : "text-ink-mute")} />
                 <span className="shrink-0 text-sm font-medium">{level ? effortLabel(level, t) : t.effort.auto}</span>
-                <span className={cx("min-w-0 flex-1 truncate text-right text-xs", checked ? "text-white/75" : "text-ink-mute")}>{level ? "" : t.effort.autoHint}</span>
+                <span className={cx("min-w-0 flex-1 truncate text-right text-xs", checked ? "text-white/85" : "text-ink-mute")}>{level ? "" : t.effort.autoHint}</span>
                 {checked && <IconCheck width={16} height={16} className="shrink-0" />}
               </button>
             );

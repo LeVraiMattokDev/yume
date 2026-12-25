@@ -85,10 +85,13 @@ describe("ACP: mapping session/update (real agy messages, paths anonymized)", ()
     expect(pickMode("full-access", agy)).toBe("auto");
     expect(pickMode("full-access", [{ id: "default" }, { id: "yolo" }])).toBe("yolo");
 
-    expect(autoPermission("full-access", "execute")).toBe("allow");
-    expect(autoPermission("auto-accept-edits", "edit")).toBe("allow");
-    expect(autoPermission("auto-accept-edits", "execute")).toBeNull();
-    expect(autoPermission("approval-required", "edit")).toBeNull();
+    const edit = (path: string) => ({ kind: "edit", locations: [{ path }] });
+    expect(autoPermission("full-access", { kind: "execute" }, CWD)).toBe("allow");
+    expect(autoPermission("auto-accept-edits", { kind: "edit" }, CWD)).toBe("allow");
+    expect(autoPermission("auto-accept-edits", edit(`${CWD}/src/a.ts`), CWD)).toBe("allow");
+    expect(autoPermission("auto-accept-edits", edit("/home/dev/.profile"), CWD)).toBeNull();
+    expect(autoPermission("auto-accept-edits", { kind: "execute" }, CWD)).toBeNull();
+    expect(autoPermission("approval-required", edit(`${CWD}/src/a.ts`), CWD)).toBeNull();
 
     const options = [
       { optionId: "allow", kind: "allow_once" },
@@ -100,7 +103,7 @@ describe("ACP: mapping session/update (real agy messages, paths anonymized)", ()
 
     const servers: McpServerConfig[] = [
       { id: "1", name: "notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"], env: { K: "V" } } },
-      { id: "2", name: "web site", enabled: true, transport: { type: "http", url: "https://x/mcp", headers: { A: "b" } } },
+      { id: "2", name: "web_site", enabled: true, transport: { type: "http", url: "https://x/mcp", headers: { A: "b" } } },
     ];
     const yume = { url: "http://127.0.0.1:7420/mcp", token: "t", approvalTool: "x", headers: { Authorization: "Bearer t" } };
     expect(acpMcpServers(servers, yume, true)).toEqual([

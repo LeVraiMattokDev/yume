@@ -5,7 +5,7 @@ import { useT } from "../i18n/index.ts";
 import { toolTitle } from "../lib/baku.ts";
 import { diffPath, splitFiles } from "../lib/diff.ts";
 import { relativeTo } from "../lib/paths.ts";
-import { commandOf, inputText, mcpInputOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
+import { commandOf, inputText, mcpInputOf, purposeOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -148,8 +148,7 @@ function StepLabel({ step, cwd, icon = false }: { step: Step; cwd?: string; icon
 
   const [verb, ...rest] = part.title.split(" · ");
   const target = relativeTo(rest.join(" · "), cwd);
-  // Claude Code says in a few words what a command is for.
-  const purpose = tool && shellCommand(tool) ? inputText(tool.input, "description") : undefined;
+  const purpose = purposeOf(part);
   const failed = hasFailed(step);
   const Icon = failed ? IconAlert : tool ? CATEGORY_ICON[tool.category ?? "other"] : IconShield;
   const refused = answer === "denied" || answer === "expired";
@@ -204,21 +203,27 @@ export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[
   // One of its steps was open when the others came: it stays in view.
   const open = opened[block] ?? keys.some((key) => opened[key]);
   const last = steps.at(-1)!.part;
-  const calls = steps.filter(({ part }) => part.kind !== "reasoning").length;
+  const calls = steps.filter(({ part }) => part.kind !== "reasoning");
   const now = live && (last.kind === "reasoning" ? t.message.thinking : relativeTo(toolTitle(last.title, t), cwd).replace(" · ", " "));
+  // With thoughts around it, a single call still says more than "ran 1 command".
+  const only = !live && calls.length === 1 ? calls[0] : undefined;
   return (
     <Line
       open={open}
       onToggle={() => onOpen(block, !open)}
       label={
-        <>
-          <span key={now || "done"} className={cx("min-w-0 truncate", live && "yume-tool-in")}>
-            {now || workSentence(steps, summary, t)}
-          </span>
-          {live && calls > 1 && <span className="shrink-0">{t.message.steps(calls)}</span>}
-          {!live && <Lines additions={summary.additions} deletions={summary.deletions} />}
-          <Failed count={summary.failed} />
-        </>
+        only ? (
+          <StepLabel step={only} cwd={cwd} />
+        ) : (
+          <>
+            <span key={now || "done"} className={cx("min-w-0 truncate", live && "yume-tool-in")}>
+              {now || workSentence(steps, summary, t)}
+            </span>
+            {live && calls.length > 1 && <span className="shrink-0">{t.message.steps(calls.length)}</span>}
+            {!live && <Lines additions={summary.additions} deletions={summary.deletions} />}
+            <Failed count={summary.failed} />
+          </>
+        )
       }
     >
       <div className="space-y-1 border-l border-cloud-shade pl-3.5">
@@ -229,6 +234,12 @@ export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[
               <p key={key} className="text-sm whitespace-pre-wrap text-ink-mute [overflow-wrap:anywhere]">
                 {step.part.text}
               </p>
+            );
+          if (step === only)
+            return (
+              <div key={key} className="space-y-2 py-1 empty:hidden">
+                {stepDetails(step, cwd)}
+              </div>
             );
           // A failed call opens by itself: its output says what went wrong.
           const shown = opened[key] ?? hasFailed(step);

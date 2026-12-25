@@ -120,6 +120,10 @@ describe("finding a CLI on Windows", () => {
     expect(findCommand("C:\\Bin\\agy.cmd", winCtx(["C:\\Bin\\agy.cmd"]))).toBe("C:\\Bin\\agy.cmd");
   });
 
+  it("gives a path written with slashes in a form cmd.exe can run", () => {
+    expect(findCommand("C:/Bin/agy.cmd", winCtx(["C:\\Bin\\agy.cmd"]))).toBe("C:\\Bin\\agy.cmd");
+  });
+
   it("falls back to where.exe, keeping launchable files only", () => {
     const out = "C:\\Odd\\claude\r\nC:\\Odd\\claude.cmd\r\nC:\\Else\\claude.exe\r\n";
     expect(parseWhereOutput(out)).toEqual(["C:\\Else\\claude.exe", "C:\\Odd\\claude.cmd"]);
@@ -230,6 +234,13 @@ describe("POSIX behaviour", () => {
     }
   });
 
+  it("finds an editor of macOS that is not in the PATH", () => {
+    const code = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+    const mac: ResolveContext = { platform: "darwin", env: { PATH: "/usr/bin", HOME: "/Users/jo" }, isFile: (p) => p === code };
+    expect(findCommand("code", mac)).toBe(code);
+    expect(findCommand("cursor", mac)).toBeNull();
+  });
+
   it("spawns the file as is", () => {
     expect(planSpawn("/usr/bin/claude", ["-p", "x y"], { platform: "linux", env: {}, isFile: () => true })).toEqual({
       command: "/usr/bin/claude",
@@ -273,6 +284,13 @@ describe("a program that leaves another one running", () => {
     process.kill(Number(lines[0]));
     expect(run).toMatchObject({ exitCode: 0, aborted: false });
     expect(Date.now() - start).toBeLessThan(10_000);
+  });
+});
+
+describe("a program that stops before it read its whole input", () => {
+  it("only fails on its own", async () => {
+    const run = await runProcess("pipe", { command: "node", args: ["-e", "process.exit(3)"], cwd: tmpdir(), stdin: "x".repeat(1_000_000), signal: new AbortController().signal, onLine: () => {} });
+    expect(run).toMatchObject({ exitCode: 3, aborted: false });
   });
 });
 

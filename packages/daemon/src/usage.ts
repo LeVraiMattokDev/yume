@@ -5,6 +5,7 @@ import type { ModelUsage, ProviderInfo, ProviderQuota, ProviderUsage, QuotaGroup
 import { cacheSavings, estimateCost, modelLabel, officialModel, priceOf, PRICES_AS_OF } from "./pricing.ts";
 import { claudeQuota } from "./providers/claude-code.ts";
 import { readCodexQuota } from "./providers/codex-app-server.ts";
+import { readVibeQuota } from "./providers/mistral-vibe.ts";
 import { captureOutput, killTree, LineSplitter, resolveCommand, spawnCommand } from "./providers/process.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
@@ -23,6 +24,7 @@ const FRESH_MS = 60_000;
  * - Codex: `account/rateLimits/read` on `codex app-server` (free, no model request);
  * - Antigravity: `agy usage --json` (free);
  * - Claude Code: `rate_limit_event` seen during turns; a check sends a tiny Haiku request;
+ * - Mistral Vibe: `_account/read` after each turn; a check is free but takes the time Vibe needs to start;
  * - Gemini CLI, Cursor Agent: no quota exposed, only what Yume counted locally.
  * Numbers are never estimated: without data, the status says so.
  */
@@ -38,16 +40,15 @@ export class UsageService {
     private readonly readers: Record<string, Reader> = READERS,
   ) {}
 
-  async list(opts: { refresh?: boolean; providerId?: string; timeZone?: string } = {}, now = Date.now()): Promise<ProviderUsage[]> {
-    const infos = (await this.providers.list()).filter((p) => p.id !== "mock");
+  async list(opts: { stored?: boolean; refresh?: boolean; providerId?: string; timeZone?: string } = {}, now = Date.now()): Promise<ProviderUsage[]> {
+    const infos = (await this.providers.list(opts.stored ? 0 : undefined)).filter((p) => p.id !== "mock");
     await Promise.all(
       infos.map((info) => {
-        if (opts.providerId && opts.providerId !== info.id) return;
-        const paid = info.id === "claude-code";
-        // A paid check (Claude) only on an explicit request for that provider.
-        if (paid && !(opts.refresh && opts.providerId === info.id)) return;
+        if (opts.stored || (opts.providerId && opts.providerId !== info.id)) return;
+        // A paid or slow check only on an explicit request for that provider.
+        if (REFRESH[info.id] !== "free") return opts.refresh && opts.providerId === info.id ? this.read(info) : undefined;
         const last = this.settings.quota(info.id);
-        if (!paid && !opts.refresh && last && now - last.checkedAt < FRESH_MS) return;
+        if (!opts.refresh && last && now - last.checkedAt < FRESH_MS) return;
         return this.read(info);
       }),
     );
@@ -136,7 +137,7 @@ export class UsageService {
   }
 
   private quotaOf(info: ProviderInfo): Pick<ProviderUsage, "status" | "quota" | "error"> {
-    if (info.availability.state !== "ready") return { status: "missing", quota: null };
+    if (!["ready", "checking"].includes(info.availability.state)) return { status: "missing", quota: null };
     if (!REFRESH[info.id]) return { status: "unsupported", quota: null };
     const quota = this.settings.quota(info.id);
     const error = this.errors.get(info.id);
@@ -177,6 +178,7 @@ const REFRESH: Record<string, ProviderUsage["refresh"]> = {
   codex: "free",
   antigravity: "free",
   "claude-code": "request",
+  "mistral-vibe": "slow",
 };
 
 export type Reader = (command: string, settings: SettingsService) => Promise<ProviderQuota | null>;
@@ -193,6 +195,7 @@ const READERS: Record<string, Reader> = {
     if (model) settings.recordResolution("claude-code", "haiku", model);
     return quota;
   },
+  "mistral-vibe": readVibeQuota,
 };
 
 /* ------------------------------------------------------------------ */

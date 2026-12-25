@@ -78,6 +78,8 @@ export class TunnelService {
   private child: ChildProcess | null = null;
   private gateway: Gateway | null = null;
   private starting: Promise<TunnelStatus> | null = null;
+  /** Ends the start in progress at once: its program takes a moment to go. */
+  private giveUp = () => {};
 
   constructor(private readonly opts: TunnelOptions) {}
 
@@ -88,13 +90,21 @@ export class TunnelService {
   /** Answers once the address leads here, or failed. That takes minutes: `get` and the events tell where it is. */
   start(): Promise<TunnelStatus> {
     if (this.status.state === "on") return Promise.resolve(this.status);
-    this.starting ??= this.open().finally(() => (this.starting = null));
+    this.starting ??= this.open()
+      .catch((err: unknown) => {
+        console.error("[tunnel]", err);
+        this.close();
+        return this.set({ state: "failed", url: null, problem: "refused" });
+      })
+      .finally(() => (this.starting = null));
     return this.starting;
   }
 
   stop(): TunnelStatus {
     this.close();
-    return this.set(OFF);
+    this.set(OFF);
+    this.giveUp();
+    return OFF;
   }
 
   private async open(): Promise<TunnelStatus> {
@@ -114,12 +124,13 @@ export class TunnelService {
     writeFileSync(config, "no-autoupdate: true\n");
 
     return new Promise((resolve) => {
+      this.giveUp = () => resolve(OFF);
       let output = "";
       let given = false;
       let child: ChildProcess;
       const fail = () => {
         clearTimeout(timer);
-        if (this.child !== child) return resolve(this.status);
+        if (this.child !== child) return;
         this.close();
         console.error(`[tunnel] ${output.trim().split("\n").slice(-5).join("\n")}`);
         resolve(this.set({ state: "failed", url: null, problem: "refused" }));

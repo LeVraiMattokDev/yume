@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
+import { touchOnly } from "../lib/phone.ts";
 import { IconClose } from "./icons.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
@@ -21,14 +23,15 @@ export const closeModals = () => stack.toReversed().forEach((modal) => modal.clo
 
 /**
  * Panel over the app (Settings, Usage, What's new): Escape or a click outside closes it.
- * The focus moves in on open (the field marked `data-autofocus`, else the panel), Tab stays inside, and the focus
- * goes back where it was on close. With `dirty`, closing asks first, so a half typed form survives.
+ * The focus moves in on open (the field marked `data-autofocus`, else the page, which the arrows then scroll),
+ * Tab stays inside, and the focus goes back where it was on close. With `dirty`, closing asks first, so a half typed form survives.
  */
 export function Modal({
   title,
   onClose,
   width = 640,
   tall = false,
+  steady = false,
   nav,
   actions,
   dirty = false,
@@ -39,7 +42,9 @@ export function Modal({
   width?: number;
   /** As tall as the window allows, whatever the content: it never resizes as the content changes. */
   tall?: boolean;
-  /** List of the panes, on the left of the one that shows. The panel then keeps one height. */
+  /** One height, for a page that changes as it is used: a search, a form that opens. */
+  steady?: boolean;
+  /** List of the panes, on the left of the one that shows. The panel is then steady. */
   nav?: ReactNode;
   /** Buttons next to the close button. */
   actions?: ReactNode;
@@ -50,6 +55,7 @@ export function Modal({
   const t = useT();
   const closing = useContext(PanelClosing);
   const box = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const latest = useRef({ dirty, asking, onClose });
@@ -61,13 +67,18 @@ export function Modal({
   };
   const requestRef = useRef(requestClose);
   requestRef.current = requestClose;
+  useBack(!closing, requestClose);
 
   useEffect(() => {
     if (!dirty) setAsking(false);
   }, [dirty]);
 
+  // The question takes the focus, and gives it back to the field when the answer is to keep editing.
   useEffect(() => {
-    if (asking) keep.current?.focus();
+    if (!asking) return;
+    const before = document.activeElement as HTMLElement | null;
+    keep.current?.focus();
+    return () => (box.current?.contains(before) ? before : box.current)?.focus({ preventScroll: true });
   }, [asking]);
 
   // Stack, Escape, initial focus and focus return.
@@ -78,8 +89,9 @@ export function Modal({
     const el = box.current;
     if (el && !el.contains(document.activeElement)) {
       // A form marks its first field with data-autofocus; a page of settings takes the focus itself.
-      const field = el.querySelector<HTMLElement>("[data-autofocus]");
-      (field ?? el).focus({ preventScroll: true });
+      // So does any window on a phone, whose keyboard would come up over half of it.
+      const field = touchOnly() ? null : el.querySelector<HTMLElement>("[data-autofocus]");
+      (field ?? body.current)?.focus({ preventScroll: true });
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || stack[stack.length - 1] !== me) return;
@@ -99,31 +111,32 @@ export function Modal({
 
   const trap = (e: ReactKeyboardEvent) => {
     const el = box.current;
-    if (e.key !== "Tab" || e.defaultPrevented || !el || !el.contains(e.target as Node)) return;
+    const from = e.target as Node;
+    if (e.key !== "Tab" || e.defaultPrevented || !el || !el.contains(from)) return;
     const stops = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
-    if (stops.length === 0) {
-      e.preventDefault();
-      return;
-    }
-    const first = stops[0]!;
-    const last = stops[stops.length - 1]!;
-    const active = document.activeElement;
-    if (e.shiftKey && (active === first || active === el)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && active === last) {
-      e.preventDefault();
-      first.focus();
-    }
+    // The browser finds the next one, unless the window has none left on that side.
+    const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+    if (stops.some((x) => from.compareDocumentPosition(x) & side)) return;
+    e.preventDefault();
+    stops.at(e.shiftKey ? -1 : 0)?.focus();
   };
 
-  const page = <div className={cx("yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-6 phone:px-4 phone:py-4", tall && "[scrollbar-gutter:stable]")}>{children}</div>;
+  const page = (
+    <div ref={body} tabIndex={-1} className={cx("yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-6 outline-none phone:px-4 phone:py-4", (tall || steady) && "[scrollbar-gutter:stable]")}>
+      {children}
+    </div>
+  );
 
   return (
     <div
       data-closing={closing || undefined}
-      className="yume-backdrop fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6 phone:px-2 phone:pt-[max(0.5rem,var(--safe-top))] phone:pb-[max(0.5rem,var(--safe-bottom))]"
-      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
+      className="yume-backdrop fixed inset-0 z-40 grid place-items-center bg-[rgb(9_24_61/0.35)] p-6 pointer-coarse:absolute phone:pt-[max(0.5rem,var(--safe-top))] phone:pr-[max(0.5rem,var(--safe-right))] phone:pb-[max(0.5rem,var(--safe-bottom))] phone:pl-[max(0.5rem,var(--safe-left))]"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        // The click would take the focus away from the question.
+        e.preventDefault();
+        requestClose();
+      }}
     >
       <section
         ref={box}
@@ -135,14 +148,14 @@ export function Modal({
         style={{ maxWidth: width }}
         className={cx(
           "yume-panel flex w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none",
-          nav ? "h-full max-h-160" : tall ? "h-full" : "max-h-full",
+          nav || steady ? "h-full max-h-160 phone:max-h-full" : tall ? "h-full" : "max-h-full",
         )}
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4 phone:px-4 phone:pt-3 phone:pb-3">
-          <h1 className="min-w-0 flex-1 truncate font-display text-xl font-medium text-ink">{title}</h1>
+          <h1 className={cx("min-w-0 flex-1 truncate font-display text-xl font-medium text-ink", asking && "phone:hidden")}>{title}</h1>
           {asking ? (
-            <div role="alert" className="flex items-center gap-2">
-              <span className="text-sm text-ink-soft">{t.modal.discard}</span>
+            <div role="alert" className="flex items-center gap-2 phone:flex-1">
+              <span className="text-sm text-ink-soft phone:flex-1">{t.modal.discard}</span>
               <button
                 ref={keep}
                 type="button"
@@ -204,7 +217,7 @@ export function Row({ label, hint, wide, children }: { label: string; hint?: Rea
         <div className="text-sm font-medium text-ink [overflow-wrap:anywhere]">{label}</div>
         {hint && <div className="text-xs text-ink-mute [overflow-wrap:anywhere]">{hint}</div>}
       </div>
-      <div className={cx("flex shrink-0 items-center gap-2 phone:-my-1 phone:ml-auto phone:max-w-full phone:overflow-x-auto phone:p-1", wide && "phone:w-full")}>{children}</div>
+      <div className={cx("flex shrink-0 items-center gap-2 phone:-my-1.5 phone:ml-auto phone:max-w-full phone:overflow-x-auto phone:overflow-y-hidden phone:p-1.5", wide && "phone:w-full")}>{children}</div>
     </div>
   );
 }

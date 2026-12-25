@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { soFar } from "./streaming.ts";
+import { soFar, stoppedReply } from "./streaming.ts";
 
 /** Everything a reply shows on its way, one character after the other. */
 const steps = (reply: string) => Array.from({ length: reply.length }, (_, i) => soFar(reply.slice(0, i + 1)));
@@ -77,5 +77,24 @@ describe("soFar", () => {
   it("ends as the reply is written", () => {
     const reply = "# Title\n\nA **bold** `word`, [a link](https://example.com).\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst a = 1;\n```\n\n1. One\n2. Two\n\nThe end.";
     expect(soFar(reply)).toBe(reply);
+  });
+});
+
+describe("stoppedReply", () => {
+  const said = (text: string) => stoppedReply(`${text}\n\n_Interrupted._`)?.said;
+
+  it("sets the line of the daemon apart from what was said", () => {
+    expect(stoppedReply("Half of it\n\n_Steered to a new message._")).toEqual({ said: "Half of it", ending: "Steered to a new message." });
+    expect(stoppedReply("_Interrupted._")).toEqual({ said: "", ending: "Interrupted." });
+    for (const text of ["All of it", "He was _Interrupted._", "The end.\n\n_Really._"]) expect(stoppedReply(text), text).toBeNull();
+  });
+
+  it("closes what the reply left open", () => {
+    expect(said("1. **Read the")).toBe("1. **Read the**");
+    expect(said("So:\n\n```ts\nconst a =")).toBe("So:\n\n```ts\nconst a =\n```");
+    expect(said("- One:\n  ~~~~\n  a")).toBe("- One:\n  ~~~~\n  a\n  ~~~~");
+    expect(said("- ```js\n  a")).toBe("- ```js\n  a\n  ```");
+    expect(said("> ```js\n> a")).toBe("> ```js\n> a\n> ```");
+    expect(said("```js\na\n```")).toBe("```js\na\n```");
   });
 });

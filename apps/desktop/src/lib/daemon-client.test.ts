@@ -41,6 +41,14 @@ describe("DaemonClient", () => {
     vi.advanceTimersByTime(60_000);
     expect(DeadSocket.opened).toBe(1);
   });
+
+  it("does not wait for a try that hangs once the phone is back", () => {
+    const client = new DaemonClient({ url: "ws://127.0.0.1:1/ws", token: "t" });
+    client.connect();
+    client.wake();
+    expect(DeadSocket.opened).toBe(2);
+    client.close();
+  });
 });
 
 describe("signing in", () => {
@@ -95,5 +103,34 @@ describe("signing in", () => {
   it("tells an older daemon from a wrong token", async () => {
     const { client } = listen((_, _send, close) => close(4401));
     await vi.waitFor(() => expect(client.status).toMatchObject({ state: "closed", reason: en.connection.incompatible }));
+  });
+
+  describe("then the computer falls asleep", () => {
+    const silent = async () => {
+      const { client, sent } = listen(async (frame, send) => {
+        if (frame.t === "challenge") send({ t: "proof", proof: await proofOf(token, `daemon:${frame.nonce}`), nonce: "theirs" });
+        else if (frame.t === "auth") send({ t: "hello", daemon: {} as never, protocol: 1 });
+      });
+      await vi.waitFor(() => expect(client.status.state).toBe("open"));
+      vi.useFakeTimers();
+      return { client, sent };
+    };
+
+    it("notices it, and tries again", async () => {
+      const { client } = await silent();
+      client.check();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(client.status.state).toBe("connecting");
+    });
+
+    it("leaves a heavy answer the time to arrive", async () => {
+      const { client, sent } = await silent();
+      client.call("threads.list", {}, 60_000).catch(() => {});
+      const before = sent.length;
+      client.check();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sent).toHaveLength(before);
+      expect(client.status.state).toBe("open");
+    });
   });
 });

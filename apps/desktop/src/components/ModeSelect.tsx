@@ -2,20 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ExecutionMode } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { toolTitle } from "../lib/requests.ts";
+import { attempt, call, useApp } from "../state/store.ts";
 import { IconCheck, IconShield } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 
 /** Labels and hints live in i18n: `t.modes[id]`. */
 export const MODES: ExecutionMode[] = ["approval-required", "auto-accept-edits", "full-access"];
 
-/** Execution mode chip, next to the agent picker. */
+/** Execution mode chip, next to the agent picker. With a `threadId`, its menu also takes back what was allowed for the whole thread. */
 export function ModeSelect({
+  threadId,
   value,
   onChange,
   disabled,
   prefer = "up",
   openRequest = 0,
 }: {
+  threadId?: string | null;
   value: ExecutionMode;
   onChange: (m: ExecutionMode) => void;
   disabled?: boolean;
@@ -30,6 +34,14 @@ export function ModeSelect({
     handled.current = openRequest;
     if (!disabled) setOpen(true);
   }, [openRequest, disabled]);
+  const [allowed, setAllowed] = useState<string[]>([]);
+  const connected = useApp((s) => s.connection.state === "open");
+  // An answer may have added one, on this device or another.
+  const asking = useApp((s) => s.approvals.filter((a) => a.threadId === threadId).length);
+  useEffect(() => {
+    // An older daemon does not know the question.
+    if (threadId && connected) void call("approvals.allowed", { threadId }).then(setAllowed, () => {});
+  }, [threadId, connected, asking, open]);
   const anchor = useRef<HTMLButtonElement>(null);
   const t = useT();
   const current = t.modes[MODES.includes(value) ? value : "auto-accept-edits"];
@@ -75,13 +87,31 @@ export function ModeSelect({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{m.label}</span>
-                  <span className={cx("block text-xs", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>
+                  <span className={cx("block text-xs", checked ? "text-white/85" : "text-ink-mute")}>{m.hint}</span>
                 </span>
                 {checked && <IconCheck width={16} height={16} className="shrink-0" />}
               </button>
             );
           })}
         </div>
+        {allowed.length > 0 && (
+          <div className="border-t border-cloud-line pt-2 pr-2 pb-3 pl-4">
+            <div className="flex items-center justify-between gap-2 text-xs text-ink-mute">
+              {t.baku.allowed.title}
+              <button
+                type="button"
+                onClick={() => {
+                  attempt(call("approvals.askAgain", { threadId: threadId! }));
+                  setOpen(false);
+                }}
+                className="shrink-0 rounded-chip px-2 py-1 font-medium text-sky-ink transition-colors hover:bg-sky/10 pointer-coarse:py-2.5"
+              >
+                {t.baku.allowed.remove}
+              </button>
+            </div>
+            <p className="line-clamp-2 pr-2 text-sm wrap-anywhere">{allowed.map((name) => toolTitle(name, t)).join(", ")}</p>
+          </div>
+        )}
       </Popover>
     </>
   );

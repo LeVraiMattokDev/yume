@@ -10,7 +10,7 @@ import { CodexItemMapper } from "../src/providers/codex-app-server.ts";
 import { CodexJsonParser } from "../src/providers/codex.ts";
 import { GeminiStreamParser } from "../src/providers/gemini.ts";
 import type { ProviderRegistry } from "../src/providers/registry.ts";
-import { readModelUsage, readTokens } from "../src/providers/tokens.ts";
+import { readAcpTokens, readModelUsage, readTokens } from "../src/providers/tokens.ts";
 import { SettingsService } from "../src/settings.ts";
 import { Store } from "../src/store.ts";
 import { UsageService } from "../src/usage.ts";
@@ -35,6 +35,8 @@ describe("model names", () => {
     expect(officialModel("Gemini 4 Neon (High)")).toBe("gemini-4-neon");
     expect(officialModel("gemini-4-neon-xhigh")).toBe("gemini-4-neon");
     expect(officialModel("models/gemini-3.1-pro-preview")).toBe("gemini-3.1-pro-preview");
+    expect(officialModel("mistral-large-4-0")).toBe("mistral-large-4");
+    expect(officialModel("mistral-5-0-flash")).toBe("mistral-5-flash");
   });
 
   it("keeps distinct models apart and knows when it does not know", () => {
@@ -88,7 +90,10 @@ describe("token reports", () => {
     expect(readTokens({ input_tokens: 10_000, cached_input_tokens: 7_000, output_tokens: 300 })).toEqual({ inputTokens: 3_000, outputTokens: 300, cacheReadTokens: 7_000 });
     expect(readTokens({ input_tokens: 500, cached: 200, output_tokens: 9 })).toEqual({ inputTokens: 300, outputTokens: 9, cacheReadTokens: 200 });
     // ACP.
-    expect(readTokens({ inputTokens: 5, outputTokens: 6, cachedReadTokens: 7, cachedWriteTokens: 8 })).toEqual({ inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8 });
+    expect(readAcpTokens({ inputTokens: 5, outputTokens: 6, cachedReadTokens: 7, cachedWriteTokens: 8 })).toEqual({ inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8 });
+    expect(readAcpTokens({ totalTokens: 18, inputTokens: 5, outputTokens: 6, cachedReadTokens: 7 })).toEqual({ inputTokens: 5, outputTokens: 6, cacheReadTokens: 7 });
+    // Vibe: inside the input.
+    expect(readAcpTokens({ totalTokens: 2100, inputTokens: 2000, outputTokens: 100, cachedReadTokens: 800 })).toEqual({ inputTokens: 1200, outputTokens: 100, cacheReadTokens: 800 });
     // Antigravity: reasoning apart from the output.
     expect(readTokens({ input_tokens: 14017, output_tokens: 306, thinking_tokens: 219, cache_read_tokens: 9303, total_tokens: 14323 })).toEqual({
       inputTokens: 14017,
@@ -318,6 +323,34 @@ describe("usage per model", () => {
       expect(card!.local.last7d.turns, timeZone).toBe(turns);
       expect(usage.report("7d", timeZone, now).agents, timeZone).toHaveLength(turns);
     }
+    sqlite.close();
+  });
+
+  it("reads the limits of an agent it must pay or start for only when asked", async () => {
+    const { db, sqlite } = openDb(join(dir, "limits.sqlite"));
+    const store = new Store(db);
+    const reads: string[] = [];
+    const ids = ["codex", "claude-code", "mistral-vibe"];
+    const infos = ids.map((id) => ({ id, label: id, command: id, availability: { state: "ready" } }));
+    const readers = Object.fromEntries(ids.map((id) => [id, async () => (reads.push(id), { groups: [], plan: "Pro", checkedAt: Date.now() })]));
+    const usage = new UsageService(store, new SettingsService(store), { list: async () => infos } as unknown as ProviderRegistry, readers);
+    expect((await usage.list()).map((u) => [u.refresh, u.status])).toEqual([["free", "ok"], ["request", "pending"], ["slow", "pending"]]);
+    await usage.list({ refresh: true });
+    await usage.list({ refresh: true, providerId: "mistral-vibe" });
+    expect(reads).toEqual(["codex", "codex", "mistral-vibe"]);
+    sqlite.close();
+  });
+
+  it("gives the limits it stored without waiting for an agent", async () => {
+    const { db, sqlite } = openDb(join(dir, "stored.sqlite"));
+    const store = new Store(db);
+    const settings = new SettingsService(store);
+    const quota = { groups: [], plan: "Pro", checkedAt: 1 };
+    settings.recordQuota("codex", quota);
+    const infos = ["codex", "antigravity"].map((id) => ({ id, label: id, command: id, availability: { state: "ready" } }));
+    const silent = () => new Promise<never>(() => {});
+    const usage = new UsageService(store, settings, { list: async () => infos } as unknown as ProviderRegistry, { codex: silent, antigravity: silent });
+    expect((await usage.list({ stored: true })).map((u) => [u.status, u.quota])).toEqual([["ok", quota], ["pending", null]]);
     sqlite.close();
   });
 

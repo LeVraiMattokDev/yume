@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fileIn } from "@yume/desktop/src/lib/paths.ts";
 import { t } from "../../../src/i18n/index.ts";
 import { threadRows, type ThreadRow } from "../../../src/lib/thread-rows.ts";
-import { archiveThread, errorText, openThread, sendDraft, useApp } from "../../../src/state/store.ts";
+import { errorText, openThread, reopenThread, sendDraft, useApp } from "../../../src/state/store.ts";
 import { ApprovalCard } from "../../../src/ui/Approval.tsx";
 import { Composer } from "../../../src/ui/Composer.tsx";
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
@@ -51,8 +51,8 @@ export default function ThreadScreen() {
 
   const onFile = useCallback(
     (href: string) => {
-      const path = fileIn(href, cwd);
-      if (path) router.push({ pathname: "/thread/[id]/files", params: { id, file: path } });
+      const file = fileIn(href, cwd);
+      if (file) router.push({ pathname: "/thread/[id]/files", params: { id, file: file.path } });
     },
     [cwd, id, router],
   );
@@ -133,7 +133,7 @@ export default function ThreadScreen() {
               <Text size="sm" tone="inkMute">
                 {t.thread.archivedNote}
               </Text>
-              <Button label={t.thread.reopen} onPress={() => void archiveThread(id, false).catch((e: unknown) => setError(errorText(e)))} />
+              <Button label={t.thread.reopen} onPress={() => void reopenThread(id).catch((e: unknown) => setError(errorText(e)))} />
             </View>
           ) : (
             <Composer
@@ -142,7 +142,7 @@ export default function ThreadScreen() {
               placeholder={t.mobile.placeholder}
               onSend={(delivery) => {
                 list.current?.scrollToOffset({ offset: 0, animated: true });
-                return sendDraft(id, delivery);
+                void sendDraft(id, delivery);
               }}
             />
           )}

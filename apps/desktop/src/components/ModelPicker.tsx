@@ -7,14 +7,16 @@ import { favoriteEntries, isFavorite, toggleFavorite } from "../lib/favorites.ts
 import { compactModel } from "../lib/models.ts";
 import { openScreen, refreshProviders, updateSettings, useApp, type Selection } from "../state/store.ts";
 import { IconCheck, IconChevron, IconSettings, IconStar } from "./icons.tsx";
-import { CheckProviders, InstallCommand, providerSetup } from "./NoAgent.tsx";
+import { canBeFixed, CheckProviders, InstallCommand, providerSetup } from "./NoAgent.tsx";
 import { Popover, listEntry } from "./Popover.tsx";
 
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
   if (!providers.length) return { provider: t.common.loading, model: "" };
   const p = providers.find((x) => x.id === sel.providerId);
-  const m = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
-  return { provider: p?.label ?? sel.providerId, model: m?.label ?? t.models.default };
+  const m: Partial<ModelOption> | undefined = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
+  // The default model goes by its name, once the agent told it.
+  const name = m?.id === "" && m.resolved ? m.hint : m?.label;
+  return { provider: p?.label ?? sel.providerId, model: name ?? t.models.default };
 }
 
 /** What tells a contender from the others: its model, or its agent when it runs the default one of that agent. */
@@ -215,7 +217,7 @@ export function ModelPicker({
         prefer={prefer}
         label={t.models.picker}
       >
-        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[190px_minmax(0,1fr)] phone:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div className="flex min-h-0 min-w-0 flex-col border-r border-cloud-line bg-cloud">
           <ul
             className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5"
@@ -229,7 +231,7 @@ export function ModelPicker({
             }}
           >
             {favorites.length > 0 && (
-              <li className="mb-1 border-b border-cloud-line pb-1">
+              <li role="presentation" className="mb-1 border-b border-cloud-line pb-1">
                 <button type="button" role="option" aria-selected={currentPinned} {...agentRow(FAVORITES)}>
                   <IconStar filled width={14} height={14} className="-mx-[3px] shrink-0 text-glow" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{t.models.favorites}</span>
@@ -240,7 +242,7 @@ export function ModelPicker({
             {providers.map((p, i) => {
               const ready = i < installed.length;
               return (
-                <li key={p.id} className={cx(i > 0 && i === installed.length && "mt-1 border-t border-cloud-line pt-1")}>
+                <li key={p.id} role="presentation" className={cx(i > 0 && i === installed.length && "mt-1 border-t border-cloud-line pt-1")}>
                   <button type="button" role="option" aria-selected={value.providerId === p.id && !currentPinned} title={statusText(p, t)} {...agentRow(p.id)}>
                     <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
                     <span className={cx("min-w-0 flex-1 truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
@@ -326,14 +328,14 @@ function ModelRow({
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{model.label}</span>
-          {hint && <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/75" : "text-ink-mute")}>{hint}</span>}
+          {hint && <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/85" : "text-ink-mute")}>{hint}</span>}
         </span>
         {/* In the place of the star, until the star shows. */}
         {checked && (
           <IconCheck
             width={16}
             height={16}
-            className={cx("shrink-0", !pinned && "-mr-6.5 transition-opacity group-focus-within/model:opacity-0 group-hover/model:opacity-0")}
+            className={cx("shrink-0", !pinned && "-mr-6.5 transition-opacity group-focus-within/model:opacity-0 group-hover/model:opacity-0 pointer-coarse:opacity-0")}
           />
         )}
       </button>
@@ -349,7 +351,7 @@ function ModelRow({
         className={cx(
           "yume-press absolute top-1/2 right-2 grid size-7 -translate-y-1/2 place-items-center rounded-icon transition-opacity",
           checked ? "hover:bg-white/15" : "hover:bg-cloud-shade",
-          pinned ? "text-glow" : cx("opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100", checked ? "text-white/75" : "text-ink-mute"),
+          pinned ? "text-glow" : cx("opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100 pointer-coarse:opacity-100", checked ? "text-white/75" : "text-ink-mute"),
         )}
       >
         <IconStar filled={pinned} width={16} height={16} />
@@ -367,7 +369,7 @@ function SetupHint({ provider }: { provider: ProviderInfo }) {
       <p className="font-medium text-ink">{setup.title}</p>
       {setup.hint && <p className="text-xs text-ink-soft">{setup.hint}</p>}
       {setup.command && <InstallCommand command={setup.command} />}
-      {provider.availability.state === "auth-required" && <CheckProviders />}
+      {canBeFixed(provider.availability) && <CheckProviders />}
     </div>
   );
 }

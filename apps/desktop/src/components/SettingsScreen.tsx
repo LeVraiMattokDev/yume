@@ -5,18 +5,18 @@ import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
 import { isTauri, saveConnection } from "../lib/connection.ts";
 import { isServedApp } from "../lib/served-app.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
+import { pickFolder } from "../lib/folder-picker.ts";
 import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp, type SettingsPane } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
-import { CheckProviders, providerSetup } from "./NoAgent.tsx";
+import { canBeFixed, CheckProviders, providerSetup } from "./NoAgent.tsx";
 import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
@@ -194,7 +194,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{o.label}</span>
-                  {o.hint && <span className={cx("block text-xs", checked ? "text-white/75" : "text-ink-mute")}>{o.hint}</span>}
+                  {o.hint && <span className={cx("block text-xs", checked ? "text-white/85" : "text-ink-mute")}>{o.hint}</span>}
                 </span>
                 {checked && <IconCheck width={16} height={16} className="shrink-0" />}
               </button>
@@ -292,7 +292,6 @@ function Agents() {
             </Row>
           );
         })}
-        {installed.some((p) => p.availability.state === "auth-required") && <CheckProviders />}
         {others.length > 0 && (
           <button type="button" aria-expanded={unfolded} onClick={() => setOpen(!unfolded)} className="group flex min-h-12 w-full items-center gap-4 py-2.5 text-left">
             <span className="min-w-0 flex-1">
@@ -309,6 +308,11 @@ function Agents() {
               {switchOf(p)}
             </Row>
           ))}
+        {(unfolded || installed.some((p) => canBeFixed(p.availability))) && (
+          <div className="-ml-2.5 py-1.5">
+            <CheckProviders />
+          </div>
+        )}
         <ErrorLine error={error} />
       </Section>
       <NewThreads />
@@ -379,7 +383,7 @@ function ChatsFolder() {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const homeDir = useApp((s) => s.daemon?.homeDir);
-  const canBrowse = canPickFolder(useApp((s) => s.target?.url), useApp((s) => s.daemon?.mode));
+  const canBrowse = useHere() && isTauri();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const current = settings?.scratchDir ?? null;
@@ -468,12 +472,13 @@ function Shortcuts() {
 
 function Connection() {
   const t = useT();
+  const here = useHere();
   const connection = useApp((s) => s.connection);
   const daemon = connection.state === "open" ? connection.daemon : null;
   return (
     <Section title={t.settings.connection}>
       <Row
-        label={daemon ? (daemon.mode === "remote" ? `${t.common.remote}, ${daemon.hostname}` : isServedApp() ? daemon.hostname : t.settings.thisComputer) : t.sidebar.offline}
+        label={daemon ? (here ? t.settings.thisComputer : daemon.hostname) : t.sidebar.offline}
         hint={daemon ? t.settings.service(daemon.version) : undefined}
       >
         <SoftButton
@@ -554,6 +559,7 @@ function Beta() {
 function About() {
   const t = useT();
   const update = useAppUpdate();
+  const running = useApp((s) => s.threads.filter((x) => x.status === "running").length);
   const status =
     update.kind === "unsupported"
       ? t.settings.desktopOnly
@@ -562,7 +568,7 @@ function About() {
         : update.kind === "current"
           ? t.settings.upToDate
           : update.kind === "available" || update.kind === "installing" || update.kind === "failed"
-            ? t.settings.available(update.version)
+            ? t.settings.available(update.version) + (running ? `. ${t.update.stops(running)}` : "")
             : update.kind === "error"
               ? t.settings.checkFailedWith(update.error)
               : null;

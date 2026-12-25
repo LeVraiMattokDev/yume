@@ -32,6 +32,16 @@ export function shortAge(ts: number, now = Date.now()): string {
   return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: locale === "en" ? "narrow" : "short" }).format(Math.max(1, Math.round(value)));
 }
 
+const moments = new Map<string, Intl.DateTimeFormat>();
+
+/** "December 25, 2026 at 2:45 AM". The formatter is kept: a long thread writes hundreds of them. */
+export function formatMoment(ts: number): string {
+  const locale = getLocale();
+  let moment = moments.get(locale);
+  if (!moment) moments.set(locale, (moment = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" })));
+  return moment.format(ts);
+}
+
 /** `toFixed` with the reader's decimal mark. */
 export function formatFixed(n: number, digits: number, locale = getLocale()): string {
   return new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(n);
@@ -43,6 +53,9 @@ export function formatTokens(n?: number, locale = getLocale()): string | null {
   if (n >= 1_000_000) return `${formatFixed(n / 1_000_000, n >= 10_000_000 ? 0 : 1, locale)}M`;
   return n >= 1000 ? `${formatFixed(n / 1000, n >= 10_000 ? 0 : 1, locale)}k` : String(n);
 }
+
+/** Graduation of a token axis: "5M" and "1.5M", where a figure says "5.0M". */
+export const formatTokensTick = (n: number, locale = getLocale()) => formatTokens(n, locale)!.replace(/\D0(?=\D)/, "");
 
 /** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. `narrowSymbol`: "0,14 $" where French writes "0,14 $US". */
 export function formatUsd(n: number, locale = getLocale(), currencyDisplay: "symbol" | "narrowSymbol" = "symbol"): string {
@@ -98,10 +111,12 @@ export function formatSlice(at: number, unit: UsageReport["unit"], length: "shor
   }
 }
 
-/** Time a reply takes, in whole seconds: "42 s", "3 min 5 s". */
+/** Time a reply takes: "42 s", "3 min 5 s", "2 h 30 min". */
 export function formatElapsed(ms: number): string {
   const s = Math.floor(ms / 1000);
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+  const minutes = Math.floor(s / 60);
+  if (s < 60) return `${s} s`;
+  return s < 3600 ? `${minutes} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${minutes % 60} min`;
 }
 
 /** Stopwatch for narrow places: "0:07", "12:40", "1:05:09". */

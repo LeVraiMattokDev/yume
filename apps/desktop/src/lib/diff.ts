@@ -15,6 +15,8 @@ export interface DiffLine {
   old?: number;
   new?: number;
   hunk?: Hunk;
+  /** Name the file had before it was renamed. */
+  from?: string;
   /** Changed character ranges [start, end) inside `text`, for a line paired with its counterpart. */
   words?: [number, number][];
 }
@@ -54,7 +56,8 @@ export function parseUnifiedDiff(diff: string): DiffLine[] {
       inHunk = true;
       out.push({ kind: "hunk", text: hunk.context, hunk });
     } else if (!inHunk) {
-      if (/^(Binary files|GIT binary patch|new file mode|deleted file mode|rename from|rename to)/.test(raw)) out.push({ kind: "meta", text: raw });
+      if (raw.startsWith("rename from ")) out.push({ kind: "meta", text: "", from: raw.slice("rename from ".length) });
+      else if (/^(Binary files|GIT binary patch|old mode|new mode)/.test(raw)) out.push({ kind: "meta", text: raw });
     } else if (raw.startsWith("+")) out.push({ kind: "add", text: raw.slice(1), new: newNo++ });
     else if (raw.startsWith("-")) out.push({ kind: "del", text: raw.slice(1), old: oldNo++ });
     else if (raw.startsWith("\\")) out.push({ kind: "meta", text: raw.slice(2) });
@@ -93,6 +96,28 @@ export function hunkRange(h: Hunk): [number, number] {
   return [start, start + Math.max(count, 1) - 1];
 }
 
+/** Columns of blank at the start of a line, not more than leaves room for its text in a narrow panel. */
+export function indentOf(text: string): number {
+  let columns = 0;
+  for (const char of text) {
+    if (char === "\t") columns += 4 - (columns % 4);
+    else if (char === " ") columns++;
+    else break;
+  }
+  return Math.min(columns, 12);
+}
+
+/**
+ * Where to scroll to reach the change after (or before) what is on screen, from the tops of the hunks.
+ * Null when the rest is in another file.
+ */
+export function stepHunk(tops: number[], { scrollTop, clientHeight, scrollHeight }: { scrollTop: number; clientHeight: number; scrollHeight: number }, way: 1 | -1): number | null {
+  if (way < 0) return scrollTop <= 0 ? null : (tops.findLast((top) => top < scrollTop - 1) ?? 0);
+  const atEnd = scrollTop + clientHeight >= scrollHeight - 1;
+  // The first one is on screen from the start, under the old name of a renamed file.
+  return atEnd ? null : (tops.slice(1).find((top) => top > scrollTop + 1) ?? null);
+}
+
 /* ------------------------------------------------------------------ */
 /* Word-level changes                                                  */
 /* ------------------------------------------------------------------ */
@@ -129,10 +154,13 @@ export function wordDiff(before: string, after: string): { old: [number, number]
   const shared = a.reduce((sum, tok, i) => sum + (keepA[i] && tok.trim() ? tok.length : 0), 0);
   const longest = Math.max(before.trim().length, after.trim().length);
   if (!longest || shared / longest < 0.4) return null;
-  return { old: ranges(a, keepA, before), new: ranges(b, keepB, after) };
+  const changed = { old: ranges(a, keepA), new: ranges(b, keepB) };
+  // Blank is not worth a mark next to a changed word. Alone, it is all there is to see.
+  const words = { old: changed.old.filter(([s, e]) => before.slice(s, e).trim()), new: changed.new.filter(([s, e]) => after.slice(s, e).trim()) };
+  return words.old.length || words.new.length ? words : changed;
 }
 
-function ranges(toks: string[], keep: boolean[], text: string): [number, number][] {
+function ranges(toks: string[], keep: boolean[]): [number, number][] {
   const out: [number, number][] = [];
   let pos = 0;
   toks.forEach((tok, i) => {
@@ -144,8 +172,7 @@ function ranges(toks: string[], keep: boolean[], text: string): [number, number]
     }
     pos = end;
   });
-  // Whitespace alone is not worth a mark.
-  return out.filter(([s, e]) => text.slice(s, e).trim());
+  return out;
 }
 
 /** Pairs each run of deleted lines with the added lines right after it, and marks their changed words. */

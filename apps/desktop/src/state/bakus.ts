@@ -122,8 +122,7 @@ function announce({ bakuId, said }: BakuState) {
   const baku = data.bakus?.find((b) => b.id === bakuId);
   if (!baku || !said) return;
   if (inRoom(baku) && document.hasFocus()) return;
-  const attention = { threadId: baku.threadId, title: baku.name, kind: "done", key: `said:${bakuId}:${said.at}` } as const;
-  notifyAttention(attention, plainText(said.text), showThread);
+  notifyAttention({ threadId: baku.threadId, title: baku.name, body: plainText(said.text), key: `said:${bakuId}:${said.at}` }, showThread);
 }
 
 /** Remembers that what the Baku said was read. */

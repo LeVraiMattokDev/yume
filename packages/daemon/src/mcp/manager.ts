@@ -1,10 +1,12 @@
 import type { ChildProcess } from "node:child_process";
+import { resolve } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { McpServerConfig, McpServerInfo, McpServerState, McpToolInfo, McpTransportConfig } from "@yume/protocol";
-import { killTree } from "../providers/process.ts";
+import { killTree, resolveCommand } from "../providers/process.ts";
 import type { Store } from "../store.ts";
 import type { EventBus } from "../turns.ts";
+import { lastWords, siteFailure } from "./failure.ts";
 
 interface Connection {
   client: Client;
@@ -20,12 +22,19 @@ function stopsWhole(transport: StdioClientTransport) {
   if (child) child.kill = (signal) => (killTree(child.pid, signal as NodeJS.Signals), true);
 }
 
+/** Looked for before it starts: left to Windows, a missing command is told in the language and the letters of its console. */
+function requireInstalled({ command, cwd, env }: Extract<McpTransportConfig, { type: "stdio" }>) {
+  const file = /[\\/]/.test(command) ? resolve(cwd ?? ".", command) : command;
+  if (!resolveCommand(file, { ...process.env, ...env }, true)) throw new Error(`Command not found: ${command}`);
+}
+
 /**
  * The daemon's native MCP client (official SDK). Servers declared in Yume are connected by the daemon
  * itself: the UI can list their tools and test them. Enabled servers are also injected into every
  * agent that supports it (Claude Code's `--mcp-config`, Codex's `mcp_servers`, Gemini CLI settings).
  */
 export class McpManager {
+  /** One per server, from the moment it starts to connect: closing it then ends the attempt. */
   private readonly connections = new Map<string, Connection>();
   private readonly states = new Map<string, McpServerState>();
 
@@ -35,8 +44,9 @@ export class McpManager {
     private readonly clientVersion: string,
   ) {}
 
+  /** The last added first, where the app shows it. */
   list(): McpServerInfo[] {
-    return this.store.listMcpServers().map((s) => this.info(s));
+    return this.store.listMcpServers().map((s) => this.info(s)).reverse();
   }
 
   add(input: Omit<McpServerConfig, "id">): McpServerInfo {
@@ -62,7 +72,7 @@ export class McpManager {
       this.setState(config, { status: "disconnected" });
     } else if ((patch.enabled === true && !before.enabled) || (patch.transport && config.enabled)) {
       // Turned on, or pointed somewhere else: connect again with the new settings.
-      return this.connect(id);
+      void this.connect(id).catch(() => {});
     } else {
       this.setState(config, this.states.get(id) ?? { status: "disconnected" });
     }
@@ -77,13 +87,25 @@ export class McpManager {
   async connect(id: string): Promise<McpServerInfo> {
     const config = this.store.listMcpServers().find((s) => s.id === id);
     if (!config) throw new Error("MCP server not found");
-    await this.disconnect(id);
-    this.setState(config, { status: "connecting" });
-
     const client = new Client({ name: "yume", version: this.clientVersion });
+    const conn: Connection = { client, tools: [] };
+    const last = this.connections.get(id);
+    this.connections.set(id, conn);
+    // No longer once the server is turned off, removed or connected again: this one is then closed, and has no say in its state.
+    const current = () => this.connections.get(id) === conn;
+    this.setState(config, { status: "connecting" });
+    await last?.client.close().catch(() => {});
+    if (!current()) return this.info(config);
+
     let said = "";
+    const failed = (reason: string) => {
+      this.connections.delete(id);
+      // Its last words tell more than "connection closed".
+      this.setState(config, { status: "error", error: lastWords(said) || reason });
+    };
+    const t = config.transport;
     try {
-      const t = config.transport;
+      if (t.type === "stdio") requireInstalled(t);
       const transport =
         t.type === "stdio"
           ? new StdioClientTransport({ command: t.command, args: t.args ?? [], env: t.env, cwd: t.cwd, stderr: "pipe" })
@@ -92,24 +114,22 @@ export class McpManager {
       if (transport instanceof StdioClientTransport) {
         stopsWhole(transport);
         // Read all along: a server that logs a lot would stop there otherwise.
-        transport.stderr?.on("data", (d: Buffer) => (said = (said + d.toString("utf8")).slice(-1000)));
+        transport.stderr?.on("data", (d: Buffer) => (said = (said + d.toString("utf8")).slice(-4000)));
       }
       await connected;
       const { tools } = await client.listTools();
-      const infos: McpToolInfo[] = tools.map((tool) => ({
+      conn.tools = tools.map((tool) => ({
         serverId: id,
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
       }));
-      this.connections.set(id, { client, tools: infos });
+      client.onclose = () => current() && failed("Connection closed");
       const version = client.getServerVersion();
-      this.setState(config, { status: "connected", toolCount: infos.length, serverVersion: version?.version });
+      if (current()) this.setState(config, { status: "connected", toolCount: conn.tools.length, serverVersion: version?.version });
     } catch (err) {
       await client.close().catch(() => {});
-      // Its last words tell more than "connection closed".
-      const why = [err instanceof Error ? err.message : String(err), ...said.trim().split("\n").slice(-3)];
-      this.setState(config, { status: "error", error: why.join("\n").trim() });
+      if (current()) failed(t.type === "http" ? siteFailure(err, t.url) : err instanceof Error ? err.message : String(err));
     }
     return this.info(config);
   }
@@ -132,7 +152,7 @@ export class McpManager {
 
   async callTool(serverId: string, name: string, args: Record<string, unknown> = {}) {
     const conn = this.connections.get(serverId);
-    if (!conn) throw new Error("MCP server not connected");
+    if (!conn || this.states.get(serverId)?.status !== "connected") throw new Error("MCP server not connected");
     const result = await conn.client.callTool({ name, arguments: args });
     return { content: result.content, isError: Boolean(result.isError) };
   }

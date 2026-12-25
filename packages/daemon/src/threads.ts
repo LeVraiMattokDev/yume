@@ -147,11 +147,8 @@ export class ThreadService {
     if (project.scratch) throw new RpcError("bad_request", "The built-in project cannot be removed");
     await turns.gate.remove(projectId, async () => {
       const list = store.listThreads({ projectId, includeArchived: true });
-      for (const t of list) {
-        turns.clearQueue(t.id);
-        turns.interrupt(t.id);
-      }
-      await Promise.all(list.map((t) => turns.waitForIdle(t.id)));
+      for (const t of list) turns.clearQueue(t.id);
+      await Promise.all(list.map((t) => turns.halt(t.id)));
       for (const t of list) terminals.closeThread(t.id);
       store.deleteProject(projectId);
       bus.publish({ type: "project.deleted", projectId });
@@ -246,8 +243,15 @@ export class ThreadService {
         }));
       const updated = store.updateThread(threadId, { archivedAt: null, updatedAt: thread.updatedAt, worktree, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
       bus.publish({ type: "thread.updated", thread: updated });
+      if (worktree) bus.publish({ type: "git.changed", threadId });
       return updated;
     });
+  }
+
+  /** Before a message: a worktree deleted by hand comes back too, or the thread could not go on. */
+  async bringBack(threadId: string): Promise<void> {
+    const thread = this.deps.store.getThread(threadId);
+    if (thread?.worktree && !thread.archivedAt && !existsSync(thread.worktree.path)) await this.reopen(threadId);
   }
 
   /**
@@ -320,8 +324,7 @@ export class ThreadService {
 
   /** A thread's last assistant reply, as text. */
   lastAssistantText(threadId: string): { text: string; state: Message["state"] | null } {
-    const messages = this.deps.store.listMessages(threadId);
-    const last = [...messages].reverse().find((m) => m.role === "assistant");
+    const last = this.deps.turns.messages(threadId).findLast((m) => m.role === "assistant");
     return { text: last ? messageText(last) : "", state: last?.state ?? null };
   }
 }

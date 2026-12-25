@@ -26,7 +26,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openInEditor, openFolderInEditor, revealFolder } from "./git.ts";
+import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -34,6 +34,7 @@ import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
+import { findFiles } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
 import { searchMessages } from "./search.ts";
@@ -91,11 +92,16 @@ interface Session {
 }
 
 const AUTH_TIMEOUT_MS = 5000;
+/** "Check again" gets its answer once every agent gave one, even the slowest. */
+const CHECK_PATIENCE_MS = 70_000;
 /**
- * A phone goes away without a word (no network, out of battery) and would pass for connected, so
- * its notifications would not be sent. Cloudflare also closes what stays silent for 100 s.
+ * A phone goes away without a word (no network, out of battery, asleep): it would pass for connected,
+ * its notifications would not be sent and all it misses would pile up here. Cloudflare also closes
+ * what stays silent for 100 s.
  */
 const HEARTBEAT_MS = 25_000;
+/** What a slow network brings between two beats. */
+const SLOW_BEAT_BYTES = 1024 * 1024;
 /** A client this far behind (slow network) skips pictures of a Baku's screen instead of piling them up. */
 const MAX_BEHIND_BYTES = 1024 * 1024;
 /** Largest frame through the public tunnel, where anybody can send one: the app shrinks its pictures. */
@@ -130,6 +136,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     return project;
   };
 
+  /** The folder of a thread, or the one a new thread would start in. */
+  const rootOf = (p: { threadId?: string; projectId?: string }) =>
+    p.threadId ? requireThread(p.threadId).cwd : p.projectId ? requireProject(p.projectId).path : settings.scratchDir();
+
   const worktreeOf = (thread: Thread) => {
     if (!thread.worktree) throw new RpcError("bad_request", "This thread works in the project folder, not in a worktree.");
     return { worktree: thread.worktree, project: requireProject(thread.projectId) };
@@ -146,16 +156,29 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (changes) bus.publish({ type: "git.changed", threadId });
     }
   };
+  /** The folder of a thread, opened in another app of this computer. */
+  const openFolder = (threadId: string, open: (cwd: string) => Promise<void>) => {
+    if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.");
+    return gitAction(
+      threadId,
+      async (thread) => {
+        await open(thread.cwd);
+        return { ok: true } as const;
+      },
+      false,
+    );
+  };
 
   const handlers: Handlers = {
     "daemon.info": () => info,
     "providers.list": ({ refresh }) => {
       if (refresh) providers.invalidate();
-      return providers.list();
+      return providers.list(refresh ? CHECK_PATIENCE_MS : undefined);
     },
     "projects.list": () => store.listProjects(),
     "projects.create": (p) => {
-      const project = store.createProject({ name: p.name, path: checkDir(p.path) });
+      const path = checkDir(p.path);
+      const project = store.projectAt(path) ?? store.createProject({ name: p.name, path });
       bus.publish({ type: "project.updated", project });
       return project;
     },
@@ -231,7 +254,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": (p) => {
+    "threads.send": async (p) => {
+      await threads.bringBack(p.threadId);
       const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
       const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo });
       const { bakuId } = requireThread(p.threadId);
@@ -240,16 +264,29 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return sent;
     },
     "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
-    "threads.dequeue": (p) => ({ ok: turns.dequeue(p.threadId, p.queueId) }),
+    "threads.dequeue": (p) => {
+      const attachments = p.files ? turns.queuedFiles(p.threadId, p.queueId) : undefined;
+      return { ok: turns.dequeue(p.threadId, p.queueId), attachments };
+    },
     "threads.promote": (p) => ({ ok: turns.promote(p.threadId, p.queueId) }),
     "approvals.list": (p) => turns.listApprovals(p.threadId),
+    "approvals.allowed": (p) => turns.allowedNames(p.threadId),
+    "approvals.askAgain": (p) => {
+      turns.askAgain(p.threadId);
+      return { ok: true };
+    },
     "threads.interrupt": (p) => ({ ok: turns.interrupt(p.threadId) }),
     "threads.compact": async (p) => ({ outcome: await turns.compact(p.threadId) }),
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision, p.remember) }),
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
-    "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
+    "git.diff": (p) => {
+      const thread = requireThread(p.threadId);
+      if (!p.committed) return gitDiff(thread.cwd, p.path, { oldPath: p.oldPath, images: p.images });
+      const { worktree, project } = worktreeOf(thread);
+      return committedDiff(project.path, worktree, p.path, { oldPath: p.oldPath, images: p.images });
+    },
     "git.discard": (p) => gitAction(p.threadId, async (thread) => {
       await gitDiscard(thread.cwd, p.path);
       return { ok: true } as const;
@@ -266,7 +303,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "git.branch": async (p) => {
       // Read only: no git.changed (the panel reads it again on each status).
       const { worktree, project } = worktreeOf(requireThread(p.threadId));
-      return { ahead: await branchAhead(project.path, worktree), base: worktree.baseRef, branch: worktree.branch };
+      const ahead = await branchAhead(project.path, worktree);
+      return { ahead, base: worktree.baseRef, branch: worktree.branch, files: ahead ? await committedFiles(project.path, worktree) : [] };
     },
     "git.merge": (p) =>
       gitAction(p.threadId, (thread) => {
@@ -280,35 +318,16 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return gitAction(
         p.threadId,
         async (thread) => {
-          await openInEditor(thread.cwd, p.path);
+          await openInEditor(thread.cwd, p.path, p.line);
           return { ok: true } as const;
         },
         false,
       );
     },
-    "files.reveal": (p) => {
-      if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.")
-      return gitAction(
-        p.threadId,
-        async (thread) => {
-          await revealFolder(thread.cwd);
-          return {ok: true} as const;
-        },
-        false,
-      );
-    },
-    "files.openInEditor": (p) => {
-      if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.")
-      return gitAction(
-        p.threadId,
-        async (thread) => {
-          await openFolderInEditor(thread.cwd);
-          return {ok: true} as const;
-        },
-        false,
-      );
-    },
-    "files.list": (p) => listFolder(requireThread(p.threadId).cwd, p.path),
+    "files.reveal": (p) => openFolder(p.threadId, revealFolder),
+    "files.openInEditor": (p) => openFolder(p.threadId, openFolderInEditor),
+    "files.list": (p) => listFolder(rootOf(p), p.path),
+    "files.find": (p) => findFiles(rootOf(p), p.query),
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
@@ -317,7 +336,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "compare.start": (p) => compare.start(p),
     "compare.rename": (p) => compare.rename(p.comparisonId, p.title),
     "compare.changes": (p) => compare.changes(p.comparisonId),
-    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path),
+    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path, { oldPath: p.oldPath, images: p.images }),
     "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
     "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
     "terminal.open": (p) => {
@@ -379,7 +398,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "tunnel.status": () => tunnel.get(),
     "tunnel.start": (_p, s) => {
       requireOwner(s);
-      tunnel.start().catch((err: unknown) => console.error("[tunnel]", err));
+      void tunnel.start();
       return tunnel.get();
     },
     "tunnel.stop": (_p, s) => {
@@ -529,7 +548,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return;
     }
     // The app, for the tailnet and this computer: never through Funnel.
-    if (config.webDir && (req.method === "GET" || req.method === "HEAD") && !overFunnel(req) && serveWeb(config.webDir, path, res)) return;
+    if (config.webDir && (req.method === "GET" || req.method === "HEAD") && !overFunnel(req) && serveWeb(config.webDir, path, req, res)) return;
     res.writeHead(404).end();
   });
 
@@ -636,12 +655,24 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     // A frame too large or malformed: ws closes that connection, the daemon goes on.
     ws.on("error", (err) => console.error(`[ws] ${err.message}`));
 
-    let answered = true;
-    ws.on("pong", () => (answered = true));
+    const { socket } = req;
+    /** Bytes it has read, as far as its last answer tells. */
+    let read = 0;
+    /** The ping that waits for its answer: the bytes sent before it, and the beats it may still take. */
+    let ping: { after: number; beats: number } | null = null;
+    ws.on("pong", () => {
+      if (ping) read = ping.after;
+      ping = null;
+      if (session.device && session.authed) devices.heard(session.device);
+    });
     const heartbeat = setInterval(() => {
-      if (!session.device || !session.authed) return;
-      if (!answered) return ws.terminate();
-      answered = false;
+      if (!session.authed) return;
+      if (ping) {
+        if (ping.beats-- <= 0) ws.terminate();
+        return;
+      }
+      // A heavy answer is read first, and nothing here tells a slow network from a phone that is gone.
+      ping = { after: socket.bytesWritten, beats: Math.floor((socket.bytesWritten - read) / SLOW_BEAT_BYTES) };
       ws.ping();
     }, heartbeatMs);
 
@@ -649,12 +680,14 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       clearTimeout(timer);
       clearInterval(heartbeat);
       sessions.delete(session);
-      if (session.device && session.authed) devices.left(session.device);
+      if (session.device && session.authed) devices.left(session.device, !ping);
       for (const bakuId of session.watching) void bakus.watch(bakuId, false).catch((err: unknown) => console.error("[baku]", err));
     });
   }
 
   function authenticate(session: Session) {
+    // Signed in already, or gone while it was signing in: a phone counted now would stay online for ever.
+    if (session.authed || !sessions.has(session)) return;
     // Removed while it was signing in.
     if (session.device && !devices.key(session.device)) return session.ws.close(CloseCodes.unauthorized, "removed");
     session.authed = true;

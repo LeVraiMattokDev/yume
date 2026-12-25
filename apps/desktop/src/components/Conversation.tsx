@@ -1,33 +1,30 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Message, Thread, EditorId } from "@yume/protocol";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { findRanges, scrollToRange, stepMatch } from "../lib/find.ts";
+import { closestMatch, findRanges, NEAR_PX, stepMatch } from "../lib/find.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
+import { touchOnly } from "../lib/phone.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
-import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { FOCUS_COMPOSER_EVENT, isComposing } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
+import { EDITORS, revealLabel } from "../lib/open-in.ts";
+import { PiecesContext, usePieces, type Pieces } from "../lib/pieces.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { attempt, getState, reopenThread, resend, selectThread, useApp, call } from "../state/store.ts";
+import { attempt, call, getState, isHere, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import type { MenuEntry } from "./ContextMenu.tsx";
-import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive, IconCode } from "./icons.tsx";
+import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCode, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
 
 const EMPTY: Message[] = [];
-
-const EDITORS: Record<EditorId, { name: string; Icon: typeof IconCode }> = {
-  code: { name: "VS Code", Icon: IconCode },
-  cursor: { name: "Cursor", Icon: IconCode },
-  windsurf: { name: "Windsurf", Icon: IconCode },
-};
 
 const FIND_EVENT = "yume:find";
 /** Opens the find bar of the conversation on screen, or focuses it when it is already open. */
@@ -37,10 +34,9 @@ export const findInConversation = () => window.dispatchEvent(new CustomEvent(FIN
 export function conversationMenu(thread: Thread, agent: string, t: Messages): MenuEntry[] {
   const messages = getState().messages[thread.id] ?? EMPTY;
   const markdown = () => threadToMarkdown(thread.title, messages, agent, t);
-  const editorId = getState().daemon?.editor;
-  const editor = editorId ? EDITORS[editorId] : null
-  return [
-    { id: "find", label: `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
+  const { platform, editor } = getState().daemon ?? {};
+  const entries: MenuEntry[] = [
+    { id: "find", label: touchOnly() ? t.thread.find : `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
     { id: "sep-1", separator: true },
     {
       id: "copy",
@@ -56,28 +52,14 @@ export function conversationMenu(thread: Thread, agent: string, t: Messages): Me
       disabled: !messages.length,
       onSelect: () => download(exportFileName(thread.title), markdown(), "text/markdown"),
     },
-    ...(getState().daemon?.mode === "local"
-      ? [
-          { id: "sep-2", separator: true } as const,
-          {
-            id: "reveal-in-explorer",
-            label: t.thread.revealInExplorer,
-            icon: <IconExplorer width={16} height={16} />,
-            onSelect: () => attempt(call("files.reveal", { threadId: thread.id })),
-          },
-          ...(editor
-            ? [
-                {
-                  id: "open-in-editor",
-                  label: t.thread.openIn(editor.name),
-                  icon: <editor.Icon width={16} height={16} />,
-                  onSelect: () => attempt(call("files.openInEditor", { threadId: thread.id })),
-                },
-              ]
-            : []),
-        ]
-      : []),
   ];
+  if (!isHere(getState())) return entries;
+  entries.push(
+    { id: "sep-2", separator: true },
+    { id: "reveal", label: revealLabel(platform, t), icon: <IconExplorer width={16} height={16} />, onSelect: () => attempt(call("files.reveal", { threadId: thread.id })) },
+  );
+  if (editor) entries.push({ id: "editor", label: t.thread.openIn(EDITORS[editor]), icon: <IconCode width={16} height={16} />, onSelect: () => attempt(call("files.openInEditor", { threadId: thread.id })) });
+  return entries;
 }
 
 /** The messages of a thread and the composer under them. */
@@ -108,27 +90,49 @@ export function Conversation({
 
   const content = useRef<HTMLDivElement>(null);
   const { box, stick, atBottom, settle, release } = useFollow();
+  const pieces = usePieces(box.ref);
   const [findOpen, setFindOpen] = useState(false);
 
-  // A message sent, or another thread: back to following the reply.
-  const lastRole = messages[messages.length - 1]?.role;
+  // Another thread, or a message the user sends: back to following the reply. A message that comes
+  // by itself (the queue, another agent) leaves the reader in place.
   const nothingYet = loaded?.length === 0;
+  const sent = useApp((s) => (s.sentTo?.threadId === thread.id ? s.sentTo : null));
   useLayoutEffect(() => {
-    stick.current = true;
-  }, [thread.id, stick]);
-  useLayoutEffect(() => {
-    if (lastRole === "user") stick.current = true;
     // What stands in for the messages reads from its top.
-    else if (nothingYet) stick.current = false;
-  }, [lastRole, messages.length, nothingYet, stick]);
-  useLayoutEffect(settle, [messages, settle]);
-  useMessageJump(thread.id, content, release);
+    stick.current = !nothingYet;
+  }, [thread.id, nothingYet, stick]);
+  useLayoutEffect(() => {
+    if (sent) stick.current = true;
+  }, [sent, stick]);
+  useLayoutEffect(settle, [messages, sent, settle]);
+  // Once React is done, and before the thread is painted.
+  const ready = Boolean(loaded);
+  useLayoutEffect(() => queueMicrotask(() => pieces.drawAround()), [pieces, thread.id, ready]);
+  useMessageJump(thread.id, content, pieces, release);
 
   const toLatest = () => {
     const el = box.ref.current;
     if (!el) return;
     stick.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? "instant" : "smooth" });
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > NEAR_PX;
+    el.scrollTo({ top: el.scrollHeight, behavior: far || prefersReducedMotion() ? "instant" : "smooth" });
+  };
+
+  /** Page Up and Page Down in the message box turn the pages of the conversation, unless a long draft has its own. */
+  const turnPage = (e: ReactKeyboardEvent) => {
+    const up = e.key === "PageUp";
+    const field = e.target as HTMLElement;
+    if ((!up && e.key !== "PageDown") || e.shiftKey || !field.matches("[data-composer]") || field.scrollHeight > field.clientHeight) return;
+    e.preventDefault();
+    if (up) release();
+    const el = box.ref.current!;
+    // Held down, a smooth scroll would start over at each repeat and hardly move.
+    el.scrollBy({ top: (up ? -0.9 : 0.9) * el.clientHeight, behavior: e.repeat || prefersReducedMotion() ? "instant" : "smooth" });
+  };
+
+  const closeFind = () => {
+    setFindOpen(false);
+    if (!touchOnly()) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
   };
 
   // Mod+F finds in the conversation (not from the terminal nor a dialog).
@@ -158,7 +162,7 @@ export function Conversation({
   return (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={release} />}
+        {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={closeFind} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] phone:px-4 phone:pt-5">
             {loadError && !loaded ? (
@@ -176,7 +180,9 @@ export function Conversation({
             ) : empty && !messages.length && !running ? (
               empty
             ) : (
-              <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
+              <PiecesContext value={pieces}>
+                <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
+              </PiecesContext>
             )}
             {error && !running && <TurnError error={error} asked={archived ? undefined : lastUser} />}
           </div>
@@ -184,6 +190,8 @@ export function Conversation({
         {!atBottom && loaded && messages.length > 0 && (
           <button
             type="button"
+            // The mouse leaves the focus where it was: in the message box, most often.
+            onMouseDown={(e) => e.preventDefault()}
             onClick={toLatest}
             className="yume-enter absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-cloud-line"
           >
@@ -194,7 +202,7 @@ export function Conversation({
         <ApprovalCards place="thread" />
       </div>
 
-      <div className="mx-auto w-full max-w-[808px] px-6 pb-4 phone:px-2 phone:pb-2">
+      <div onKeyDown={turnPage} className="mx-auto w-full max-w-[808px] px-6 pb-4 phone:px-2 phone:pb-2">
         {archived ? (
           <ArchivedBar threadId={thread.id} />
         ) : (
@@ -208,7 +216,7 @@ export function Conversation({
               effort={thread.effort ?? null}
               thread={thread}
               running={running}
-              placeholder={running ? t.thread.queueFollowUp : placeholder}
+              placeholder={running ? t.thread.steer(agentName ?? label.provider, touchOnly() ? undefined : kbd("Mod+Enter")) : placeholder}
             />
           </>
         )}
@@ -312,15 +320,48 @@ const HIGHLIGHT = "yume-find";
 const HIGHLIGHT_CURRENT = "yume-find-current";
 /** CSS Custom Highlight API, where the WebView has it; otherwise only the current match is selected. */
 const highlights = typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined" ? CSS.highlights : null;
+/** Looking for the matches goes through the whole page: this often while it is still being drawn. */
+const RECOUNT_MS = 500;
 
-/** Find in thread: every match tinted, the current one brighter, Enter and Shift Enter move. */
-function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HTMLDivElement | null>; messages: Message[]; onClose: () => void; onJump: () => void }) {
+interface Found {
+  ranges: Range[];
+  /** The one shown, -1 when there are none. */
+  index: number;
+  /** What was looked for, once the whole thread was. */
+  words?: string;
+}
+
+/** The same match stays shown when others are found before it. */
+function indexAgain(ranges: Range[], { ranges: before, index }: Found): number {
+  const shown = before[index];
+  const again = ranges.findIndex((range) => range.startContainer === shown?.startContainer && range.startOffset === shown.startOffset);
+  return again >= 0 ? again : Math.min(Math.max(index, 0), ranges.length - 1);
+}
+
+/** Find in thread, from where the reader is: every match tinted, the current one brighter, Enter and Shift Enter move. */
+function FindBar({
+  root,
+  messages,
+  pieces,
+  onClose,
+  onJump,
+}: {
+  root: React.RefObject<HTMLDivElement | null>;
+  messages: Message[];
+  pieces: Pieces;
+  onClose: () => void;
+  onJump: () => void;
+}) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [ranges, setRanges] = useState<Range[]>([]);
-  const [index, setIndex] = useState(-1);
-  const searched = useRef("");
+  const words = query.trim();
+  const [found, setFound] = useState<Found>({ ranges: [], index: -1 });
+  const { ranges, index } = found;
+  /** The words a match was shown for. */
+  const shownFor = useRef("");
+  /** Pieces are still being drawn, which would stop a smooth scroll. */
+  const drawing = useRef(false);
 
   useEffect(() => {
     const focus = () => {
@@ -334,21 +375,31 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
 
   const reveal = (range: Range) => {
     onJump();
-    scrollToRange(range, prefersReducedMotion() ? "instant" : "smooth");
+    pieces.show(range, drawing.current || prefersReducedMotion() ? "instant" : "smooth");
   };
 
   // Matches follow the query and the conversation (a streaming reply adds some).
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const next = root.current ? findRanges(root.current, query.trim()) : [];
-      const other = query.trim() !== searched.current;
-      searched.current = query.trim();
-      setRanges(next);
-      setIndex((i) => (next.length ? (other ? 0 : Math.min(Math.max(i, 0), next.length - 1)) : -1));
-      if (other && next[0]) reveal(next[0]);
+    let counted = 0;
+    let timer = setTimeout(function search() {
+      drawing.current = pieces.drawMatches(words);
+      if (drawing.current) timer = setTimeout(search);
+      if (drawing.current && performance.now() - counted < RECOUNT_MS) return;
+      counted = performance.now();
+      const next = root.current ? findRanges(root.current, words) : [];
+      const again = words === shownFor.current;
+      const first = again ? undefined : next[closestMatch(next)];
+      setFound((before) => ({
+        ranges: next,
+        index: first ? next.indexOf(first) : indexAgain(next, before),
+        words: drawing.current ? undefined : words,
+      }));
+      if (again) return;
+      shownFor.current = first ? words : "";
+      if (first) reveal(first);
     }, 80);
     return () => clearTimeout(timer);
-  }, [query, messages, root]);
+  }, [words, messages, root, pieces]);
 
   const current = index >= 0 ? ranges[index] : undefined;
   useEffect(() => {
@@ -374,7 +425,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
 
   const jump = (step: 1 | -1) => {
     const next = stepMatch(index, ranges.length, step);
-    setIndex(next);
+    setFound({ ...found, index: next });
     const range = ranges[next];
     if (!range) return;
     reveal(range);
@@ -389,7 +440,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
   return (
     <div
       role="search"
-      className="yume-enter absolute top-3 right-4 z-10 flex items-center gap-1 rounded-bubble bg-cloud-warm py-1 pr-1 pl-3 shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade"
+      className="yume-enter absolute top-3 right-4 z-10 flex items-center gap-1 rounded-bubble bg-cloud-warm py-1 pr-1 pl-3 shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade phone:inset-x-3"
     >
       <IconSearch width={15} height={15} className="shrink-0 text-ink-mute" />
       <input
@@ -397,6 +448,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
+          if (isComposing(e.nativeEvent)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             jump(e.shiftKey ? -1 : 1);
@@ -409,10 +461,10 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         }}
         placeholder={t.thread.findPlaceholder}
         aria-label={t.thread.find}
-        className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
+        className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none phone:min-w-0 phone:flex-1"
       />
       <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute" aria-live="polite">
-        {query.trim() ? (count ? t.thread.findCount(index + 1, count) : t.thread.noMatches) : ""}
+        {words && (count ? t.thread.findCount(index + 1, count) : found.words === words ? t.thread.noMatches : "…")}
       </span>
       <button
         type="button"
@@ -420,7 +472,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         disabled={!count}
         aria-label={t.thread.prevMatch}
         title={`${t.thread.prevMatch} (${kbd("Shift+Enter")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
       >
         <IconChevron width={15} height={15} className="rotate-180" />
       </button>
@@ -430,7 +482,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         disabled={!count}
         aria-label={t.thread.nextMatch}
         title={`${t.thread.nextMatch} (${kbd("Enter")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
       >
         <IconChevron width={15} height={15} />
       </button>
@@ -439,7 +491,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         onClick={onClose}
         aria-label={t.common.close}
         title={`${t.common.close} (${kbd("Esc")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink"
+        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink phone:size-9"
       >
         <IconClose width={15} height={15} />
       </button>

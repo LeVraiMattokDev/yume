@@ -51,6 +51,7 @@ export async function startDaemon({ webDir = null, serveStatus, pushFetch = asyn
   const settings = new SettingsService(store);
   providers.useSettings(settings);
   settings.listen({ settings: (s) => bus.publish({ type: "settings.updated", settings: s }), models: () => bus.publish({ type: "providers.changed" }) });
+  providers.onChange = () => bus.publish({ type: "providers.changed" });
   let port = 0;
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: dir,
@@ -97,13 +98,13 @@ export async function startDaemon({ webDir = null, serveStatus, pushFetch = asyn
   const stop = async () => {
     tunnel.stop();
     turns.interruptAll();
-    await Promise.all([bakus.stop(), looker.stop()]);
+    await Promise.all([bakus.stop(), looker.stop(), providers.release()]);
     server.closeAllConnections();
     server.close();
     sqlite.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
-  return { dir, port, store, turns, bakus, providers, bus, devices, tunnel, stop, connect: () => connect(port) };
+  return { dir, port, sqlite, store, turns, bakus, providers, bus, devices, tunnel, stop, connect: () => connect(port) };
 }
 
 export type TestDaemon = Awaited<ReturnType<typeof startDaemon>>;

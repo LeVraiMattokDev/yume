@@ -1,10 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { isTauri, lastLaunchError, loadSavedConnection } from "../lib/connection.ts";
-import { connectLocal, useApp } from "../state/store.ts";
+import { connectLocal, lookAgain, useApp } from "../state/store.ts";
 import { Moon } from "./Moon.tsx";
 import { RemoteForm } from "./RemoteForm.tsx";
+
+/** The service may only be starting, or its computer waking up: the app opens once it answers. */
+export function useLookAgain(paused = false) {
+  useEffect(() => {
+    if (paused) return;
+    const id = setInterval(() => void lookAgain(), 5000);
+    return () => clearInterval(id);
+  }, [paused]);
+}
 
 /**
  * No Yume service answered: retry this computer's own, or connect to another computer.
@@ -14,6 +23,8 @@ export function ConnectScreen() {
   const t = useT();
   const connectError = useApp((s) => s.connectError);
   const [copied, setCopied] = useState(false);
+  const [typing, setTyping] = useState(false);
+  useLookAgain(typing);
   // A saved remote address failed: the local card offers to come back to this computer.
   const saved = loadSavedConnection();
   const launchError = isTauri() ? lastLaunchError : null;
@@ -74,7 +85,7 @@ export function ConnectScreen() {
 
         <div className="rounded-bubble bg-cloud-warm p-5 shadow-[var(--shadow-ink)]">
           <h2 className="mb-2.5 text-sm font-semibold text-ink">{t.connect.otherComputer}</h2>
-          <RemoteForm key={remoteError ?? ""} initialUrl={saved?.url ?? ""} initialError={remoteError} />
+          <RemoteForm key={remoteError ?? ""} saved={saved} initialError={remoteError} onDirty={setTyping} />
         </div>
       </div>
     </section>

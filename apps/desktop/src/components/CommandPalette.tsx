@@ -3,13 +3,15 @@ import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { SEARCH_MAX, type MessageHit } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
-import { usePhone } from "../lib/phone.ts";
+import { touchOnly, usePhone } from "../lib/phone.ts";
 import { usePresence } from "../lib/presence.ts";
+import { isComposing } from "../lib/shortcuts.ts";
 import { rowState, type RowState } from "../lib/sidebar.ts";
 import { THEMES } from "../lib/themes.ts";
 import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
@@ -38,7 +40,7 @@ import { startLineup } from "../state/compare.ts";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconMessage, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconClose, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconMessage, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
 import { RowMark } from "./SidebarRow.tsx";
 
@@ -136,14 +138,10 @@ function Panel({ closing }: { closing: boolean }) {
   const [active, setActive] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const before = useRef<Element | null>(null);
+  // The focus moves into the palette, and back where it was as it closes.
+  const [before] = useState(() => document.activeElement);
   const listId = useId();
-
-  // Focus moves into the palette, and back where it was when it closes without running anything.
-  useEffect(() => {
-    before.current = document.activeElement;
-    input.current?.focus();
-  }, []);
+  useEffect(() => input.current?.focus(), []);
 
   const { hits, pending, slow } = useMessageSearch(query);
   const items = useMemo<Item[]>(() => {
@@ -154,7 +152,7 @@ function Panel({ closing }: { closing: boolean }) {
       ...(archivable ? [{ id: "a:archive", label: t.archive.this, keys: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
       { id: "a:add-project", label: t.sidebar.addProject, keywords: "folder", icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("add") },
       { id: "a:projects", label: t.projects.manage, keywords: `${t.common.rename} ${t.sidebar.removeProject}`, icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("list") },
-      { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
+      { id: "a:settings", label: t.sidebar.settings, keys: kbd("Mod+,"), icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
       ...(artifacts?.length ? [{ id: "a:artifacts", label: t.artifacts.all, keywords: "artifacts pages drawings", icon: <IconArtifact width={16} height={16} />, run: openArtifacts }] : []),
       ...(compactable
@@ -298,14 +296,18 @@ function Panel({ closing }: { closing: boolean }) {
     list.current?.querySelector<HTMLElement>(`[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" });
   }, [current, currentId]);
 
-  const close = (restore: boolean) => {
+  const close = () => {
     setOpen(false);
-    if (restore && before.current instanceof HTMLElement && before.current.isConnected) before.current.focus();
+    // Kept here when nothing had it, the message box of the thread chosen would not take it.
+    input.current?.blur();
+    if (before instanceof HTMLElement && before.isConnected) before.focus();
   };
+  useBack(!closing, close);
 
   const runItem = (item: Item | undefined) => {
     if (!item) return;
-    close(false);
+    // Settings, opened from here, gives the focus back to what had it.
+    close();
     item.run();
   };
 
@@ -314,8 +316,8 @@ function Panel({ closing }: { closing: boolean }) {
   return (
     <div
       data-closing={closing || undefined}
-      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh] phone:absolute phone:px-2 phone:pt-[max(0.5rem,var(--safe-top))] phone:pb-[max(0.5rem,var(--safe-bottom))]"
-      onMouseDown={(e) => e.target === e.currentTarget && close(true)}
+      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh] pb-6 pointer-coarse:absolute phone:pt-[max(0.5rem,var(--safe-top))] phone:pr-[max(0.5rem,var(--safe-right))] phone:pb-[max(0.5rem,var(--safe-bottom))] phone:pl-[max(0.5rem,var(--safe-left))]"
+      onMouseDown={(e) => e.target === e.currentTarget && close()}
     >
       <div
         role="dialog"
@@ -324,7 +326,7 @@ function Panel({ closing }: { closing: boolean }) {
         data-closing={closing || undefined}
         // The focus stays in the field, whatever is clicked: Escape and the arrows keep working.
         onMouseDown={(e) => e.target !== input.current && e.preventDefault()}
-        className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
+        className="yume-pop flex max-h-[min(480px,100%)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
       >
         <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
           <IconSearch width={18} height={18} className="shrink-0 text-ink-mute" />
@@ -336,11 +338,12 @@ function Panel({ closing }: { closing: boolean }) {
               setActive(undefined);
             }}
             onKeyDown={(e) => {
+              if (isComposing(e.nativeEvent)) return;
               if (e.key === "Escape") {
                 // Never reaches the running agent (Esc interrupts it) nor a panel behind.
                 e.preventDefault();
                 e.stopPropagation();
-                close(true);
+                close();
               } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 setActive(items[moveActive(current, items.length, e.key)]?.id);
@@ -363,7 +366,13 @@ function Panel({ closing }: { closing: boolean }) {
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
           />
-          <kbd className="shrink-0 font-sans text-2xs text-ink-mute phone:hidden">{kbd("Esc")}</kbd>
+          {touchOnly() ? (
+            <button type="button" onClick={close} aria-label={t.common.close} className="-mr-2.5 grid size-10 shrink-0 place-items-center rounded-icon text-ink-mute">
+              <IconClose />
+            </button>
+          ) : (
+            <kbd className="shrink-0 font-sans text-2xs text-ink-mute">{kbd("Esc")}</kbd>
+          )}
         </div>
         <ul ref={list} id={listId} role="listbox" aria-label={t.palette.label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
           {/* The messages found come a moment after the titles: "No results" waits for them. */}
@@ -385,7 +394,7 @@ function Panel({ closing }: { closing: boolean }) {
                 onMouseMove={() => i !== current && setActive(item.id)}
                 onClick={() => runItem(item)}
                 className={cx(
-                  "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
+                  "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm phone:py-2.5",
                   i === current ? "bg-cloud-line text-ink" : "text-ink-soft",
                   item.dim && !item.hit && "opacity-60",
                 )}
@@ -397,7 +406,7 @@ function Panel({ closing }: { closing: boolean }) {
                     <span className="shrink-0 text-ink-mute">{item.icon}</span>
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
-                    {item.keys && <kbd className="shrink-0 font-sans text-xs text-ink-mute phone:hidden">{item.keys}</kbd>}
+                    {item.keys && <kbd className="shrink-0 font-sans text-xs text-ink-mute pointer-coarse:hidden">{item.keys}</kbd>}
                   </>
                 )}
               </li>
@@ -409,7 +418,7 @@ function Panel({ closing }: { closing: boolean }) {
             </li>
           )}
         </ul>
-        <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute phone:hidden" aria-hidden>
+        <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute pointer-coarse:hidden" aria-hidden>
           <span>
             <kbd className="font-sans">{kbd("Up")}</kbd> <kbd className="font-sans">{kbd("Down")}</kbd> {t.palette.move}
           </span>

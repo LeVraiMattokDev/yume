@@ -19,6 +19,7 @@ import {
   type Thread,
   type ThreadEvent,
 } from "@yume/protocol";
+import { familyOf } from "@yume/desktop/src/lib/sidebar.ts";
 import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from "../lib/client.ts";
 import { batcher } from "../lib/batch.ts";
 import { mergeAddresses, type Computer, type PairedComputer } from "../lib/pairing.ts";
@@ -37,6 +38,10 @@ export interface Picture {
 export interface Draft {
   text: string;
   pictures: Picture[];
+  /** What was in it is on its way. */
+  sending?: boolean;
+  /** Why it is still here. */
+  error?: string;
 }
 
 /** How the next thread starts. */
@@ -90,7 +95,6 @@ const EMPTY = {
   messages: {},
   queues: {},
   errors: {},
-  drafts: {},
   next: { projectId: null, providerId: null, model: null, effort: null, mode: "approval-required", worktree: false },
 } satisfies Partial<AppState>;
 
@@ -102,6 +106,7 @@ let state: AppState = {
   theme: "auto",
   notify: { approvals: true, finished: true },
   push: null,
+  drafts: {},
   ...EMPTY,
 };
 
@@ -138,14 +143,18 @@ export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
   };
 }
 
+/** Whether the computer is still there, while the app is on screen. */
+const CHECK_MS = 20_000;
+
 export async function boot() {
-  const [computers, computerId, theme, notify] = await Promise.all([
+  const [computers, computerId, theme, notify, texts] = await Promise.all([
     readJson<Computer[]>("computers", []),
     readJson<string | null>("computer", null),
     readJson<Theme>("theme", "auto"),
     readJson<NotifyChoices>("notify", state.notify),
+    readJson<Record<string, string>>("drafts", {}),
   ]);
-  set({ computers, theme, notify });
+  set({ computers, theme, notify, drafts: Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { ...NO_DRAFT, text }])) });
   const first = computers.find((c) => c.id === computerId) ?? computers[0];
   if (first) await switchComputer(first.id);
   set({ ready: true });
@@ -155,6 +164,7 @@ export async function boot() {
     if (now === "active") client?.resume();
     else if (now === "background") client?.pause();
   });
+  setInterval(() => client?.check(), CHECK_MS);
 }
 
 const nonce = () => hex(getRandomBytes(32));
@@ -234,39 +244,53 @@ export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeo
 export const isOffline = (error: unknown) => error instanceof DaemonError && error.code === "offline";
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** After each connection: everything again, since what happened meanwhile was not told. */
+/**
+ * After each connection: everything again, since what happened meanwhile was not told. Each list goes in
+ * as it comes: put in with the slowest one, it would undo what was told since.
+ */
 async function load(from: DaemonClient, url: string) {
-  const here = () => client === from;
+  const first = !state.loaded;
+  const put = (patch: Parameters<typeof set>[0]) => {
+    if (client === from) set(patch);
+  };
   // First of all, before the first event about them.
   for (const threadId of open.keys()) void loadThread(threadId).catch(() => {});
   void refreshAddresses(from, url);
-  const [projects, threads, providers, settings, approvals] = await Promise.all([
-    from.call("projects.list", {}),
-    from.call("threads.list", { includeArchived: true }),
-    from.call("providers.list", {}),
-    from.call("settings.get", {}),
-    from.call("approvals.list", {}),
-  ]);
-  if (!here()) return;
-  set((s) => ({ projects, threads, providers, settings, approvals, loaded: true, next: s.loaded ? s.next : firstChoices(projects, threads, providers, settings) }));
+  const lists = Promise.all([
+    from.call("approvals.list", {}).then((approvals) => put({ approvals })),
+    from.call("projects.list", {}).then((projects) => put({ projects })),
+    from.call("settings.get", {}).then((settings) => put({ settings })),
+    from.call("threads.list", { includeArchived: true }).then((threads) => put({ threads, loaded: true })),
+  ]).then(() => first && put((s) => ({ next: firstChoices(s) })));
+  // Later than the rest when the computer has to look for its agents.
+  const [providers] = await Promise.all([from.call("providers.list", {}), lists]);
+  put((s) => withProviders(s, providers));
 }
 
 /** Where the computer can be reached from now on. */
 async function refreshAddresses(from: DaemonClient, url: string) {
   const known = await from.call("remote.addresses", {}).catch(() => null);
-  if (client !== from || !known) return;
-  const addresses = mergeAddresses(url, known);
+  const computer = state.computers.find((c) => c.id === state.computerId);
+  if (client !== from || !known || !computer) return;
+  const addresses = mergeAddresses(url, known, computer.addresses);
   from.setUrls(addresses.map((a) => a.url));
-  saveComputers(state.computers.map((c) => (c.id === state.computerId ? { ...c, addresses } : c)));
+  saveComputers(state.computers.map((c) => (c === computer ? { ...c, addresses } : c)));
 }
 
-/** The agent of the settings, on the project of the latest thread. */
-function firstChoices(projects: Project[], threads: Thread[], providers: ProviderInfo[], settings: Settings): NewThread {
-  const ready = providers.filter((p) => p.enabled && p.availability.state === "ready");
-  const provider = ready.find((p) => p.id === settings.defaultProviderId) ?? ready[0];
+/** Those of the settings, on the project of the latest thread. */
+function firstChoices({ projects, threads, settings, next }: AppState): NewThread {
   const latest = threads.find((t) => !t.archivedAt && !t.bakuId)?.projectId;
   const project = projects.find((p) => p.id === latest && !p.scratch) ?? projects.find((p) => !p.scratch);
-  return { projectId: project?.id ?? null, providerId: provider?.id ?? null, model: provider?.defaultModel ?? null, effort: settings.defaultEffort, mode: settings.defaultMode, worktree: false };
+  return { ...next, projectId: project?.id ?? null, effort: settings?.defaultEffort ?? null, mode: settings?.defaultMode ?? next.mode };
+}
+
+/** The next thread keeps its agent as long as it can run, else takes the one of the settings. */
+function withProviders({ next, settings }: AppState, providers: ProviderInfo[]): Partial<AppState> {
+  // One still being looked for may well be ready.
+  const usable = ["ready", "checking"].flatMap((state) => providers.filter((p) => p.enabled && p.availability.state === state));
+  if (usable.some((p) => p.id === next.providerId)) return { providers };
+  const provider = usable.find((p) => p.id === settings?.defaultProviderId) ?? usable[0];
+  return { providers, next: { ...next, providerId: provider?.id ?? null, model: provider?.defaultModel ?? null } };
 }
 
 /* Events */
@@ -309,6 +333,7 @@ function onEvent(e: DaemonEvent) {
     case "thread.updated":
       return set((s) => ({ threads: latestFirst(upsert(s.threads, e.thread)) }));
     case "thread.deleted":
+      setDraft(e.threadId, NO_DRAFT);
       return set((s) => ({ threads: s.threads.filter((t) => t.id !== e.threadId) }));
     case "thread.queue":
       return set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue } }));
@@ -330,7 +355,7 @@ function onEvent(e: DaemonEvent) {
 }
 
 function refreshProviders() {
-  call("providers.list", {}).then((providers) => set({ providers }), () => {});
+  call("providers.list", {}).then((providers) => set((s) => withProviders(s, providers)), () => {});
 }
 
 /* Threads */
@@ -371,46 +396,65 @@ export const NO_DRAFT: Draft = { text: "", pictures: [] };
 
 export function setDraft(key: string, patch: Partial<Draft>) {
   set((s) => ({ drafts: { ...s.drafts, [key]: { ...(s.drafts[key] ?? NO_DRAFT), ...patch } } }));
+  saveDrafts();
+}
+
+let savingDrafts: ReturnType<typeof setTimeout> | undefined;
+
+/** What is typed outlives the app, once the typing pauses. Pictures are too heavy for that. */
+function saveDrafts() {
+  clearTimeout(savingDrafts);
+  savingDrafts = setTimeout(() => {
+    const texts = Object.entries(state.drafts).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
+    writeJson("drafts", Object.fromEntries(texts));
+  }, 300);
 }
 
 const attachmentsOf = (draft: Draft) => draft.pictures.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 }));
 
-/** Sends what is written in a thread. The draft is there again if it could not leave. */
+/** Sends what is written in a thread. What could not leave is there again, before what was written since. */
 export async function sendDraft(threadId: string, delivery: SendDelivery) {
   const draft = state.drafts[threadId] ?? NO_DRAFT;
-  setDraft(threadId, NO_DRAFT);
+  if (draft.sending) return;
+  setDraft(threadId, { ...NO_DRAFT, sending: true, error: undefined });
   try {
     await call("threads.send", { threadId, text: draft.text, attachments: attachmentsOf(draft), delivery }, 120_000);
+    setDraft(threadId, { sending: false });
   } catch (error) {
-    // Unless something else was written since.
-    if (!state.drafts[threadId]?.text) setDraft(threadId, draft);
-    throw error;
+    const since = state.drafts[threadId] ?? NO_DRAFT;
+    setDraft(threadId, { text: [draft.text, since.text.trim()].filter(Boolean).join("\n\n"), pictures: [...draft.pictures, ...since.pictures], sending: false, error: errorText(error) });
   }
 }
 
-/** Creates the thread and sends it its first message. */
-export async function startThread(): Promise<string> {
+/** Creates the thread, which then sends its first message. Null without a thread: the draft says why. */
+export async function startThread(): Promise<string | null> {
   const { next } = state;
-  const draft = state.drafts[NEW_DRAFT] ?? NO_DRAFT;
-  if (!next.providerId) throw new Error("No agent");
+  const { text, pictures, sending } = state.drafts[NEW_DRAFT] ?? NO_DRAFT;
+  if (!next.providerId || sending) return null;
+  setDraft(NEW_DRAFT, { sending: true, error: undefined });
   const worktree = next.worktree && next.projectId !== null;
-  const thread = await call(
-    "threads.create",
-    {
-      projectId: next.projectId ?? undefined,
-      providerId: next.providerId,
-      model: next.model,
-      effort: next.effort,
-      mode: next.mode,
-      workspace: worktree ? "worktree" : "root",
-      // Names the branch.
-      title: worktree ? (titleFrom(draft.text) ?? undefined) : undefined,
-    },
-    120_000,
-  );
-  set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: draft } }));
-  await sendDraft(thread.id, "auto");
-  return thread.id;
+  try {
+    const thread = await call(
+      "threads.create",
+      {
+        projectId: next.projectId ?? undefined,
+        providerId: next.providerId,
+        model: next.model,
+        effort: next.effort,
+        mode: next.mode,
+        workspace: worktree ? "worktree" : "root",
+        // Names the branch.
+        title: worktree ? (titleFrom(text) ?? undefined) : undefined,
+      },
+      120_000,
+    );
+    set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: { text, pictures } } }));
+    void sendDraft(thread.id, "auto");
+    return thread.id;
+  } catch (error) {
+    setDraft(NEW_DRAFT, { sending: false, error: errorText(error) });
+    return null;
+  }
 }
 
 /** Settings of a thread, or of the next one. */
@@ -425,7 +469,17 @@ function keep(thread: Thread) {
 }
 
 export const renameThread = async (threadId: string, title: string) => keep(await call("threads.update", { threadId, title }));
-export const archiveThread = async (threadId: string, archived: boolean) => keep(await call("threads.update", { threadId, archived }));
+export const reopenThread = async (threadId: string) => keep(await call("threads.update", { threadId, archived: false }, 150_000));
+
+/** What leaves the list with a thread: itself and the threads it started. */
+export const archivedWith = (thread: Thread) => familyOf(state.threads.filter((t) => !t.archivedAt), thread);
+
+/** Archives a thread with the ones it started, their agents stopped. */
+export async function archiveThread(thread: Thread) {
+  // The sub-threads first: without their parent they would jump to the top level for an instant.
+  for (const { id } of archivedWith(thread).reverse()) keep(await call("threads.settle", { threadId: id, removeWorktree: false }, 60_000));
+}
+
 export const deleteThread = (threadId: string) => call("threads.delete", { threadId }, 60_000);
 
 export async function answer(request: PendingApproval, decision: "allow" | "deny", remember = false) {

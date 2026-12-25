@@ -247,8 +247,7 @@ export class BakuService {
     const { turns } = this.deps;
     do {
       turns.clearQueue(threadId);
-      turns.interrupt(threadId);
-      await turns.waitForIdle(threadId);
+      await turns.halt(threadId);
       // What comes after a turn only starts now.
       await new Promise((next) => setImmediate(next));
       // A routine or another Baku may have written while it was stopping.
@@ -370,11 +369,11 @@ export class BakuService {
         pointer: (x, y, click) => bus.publish({ type: "baku.pointer", bakuId, x, y, click }),
         closed: () => {
           if (!browser || live.browser !== browser) return;
-          // Closed by Yume, by the user or by a crash: it comes back to the same page.
-          if (browser.url !== "about:blank") data.setLastUrl(bakuId, browser.url);
           live.browser = null;
           live.holder = "baku";
           this.publishState(bakuId);
+          // Closed by Yume, by the user or by a crash: it comes back to the same page.
+          if (browser.url !== "about:blank") data.setLastUrl(bakuId, browser.url);
         },
       },
     });
@@ -668,7 +667,7 @@ export class BakuService {
     }
     this.publishRoutines(bakuId);
     // The first look at a watched page is only for reference: no reason to wait for it.
-    if (input.enabled && input.trigger.kind === "watch") void this.run(bakuId, id);
+    if (input.enabled && input.trigger.kind === "watch") this.run(bakuId, id).catch((err: unknown) => console.error("[baku] routines", err));
     return data.routines(bakuId).find((r) => r.id === id)!;
   }
 
@@ -732,7 +731,8 @@ export class BakuService {
     try {
       const news = routine.trigger.kind === "watch" ? await this.look(bakuId, routine.id, routine.trigger.url, routine.seen) : "";
       if (news === null && !asked) outcome = "unchanged";
-      else if (turns.queue(baku.threadId).length) outcome = "busy";
+      // What a stopped turn left in the queue goes out after this one: it keeps nobody busy.
+      else if (turns.isBusy(baku.threadId) && turns.queue(baku.threadId).length) outcome = "busy";
       else {
         const text = [routine.prompt, routine.trigger.kind === "watch" ? `${routine.trigger.url}\n${news ?? "(no change since last time)"}` : ""].filter(Boolean).join("\n\n");
         turns.submit(baku.threadId, text, [], "queue", { origin: { by: "routine", name: routine.title } });

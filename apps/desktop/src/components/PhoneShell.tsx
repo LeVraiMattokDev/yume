@@ -1,22 +1,19 @@
 import { useEffect, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
-import { showList, useApp, wakeConnection } from "../state/store.ts";
+import { useBack } from "../lib/back.ts";
+import { touchOnly } from "../lib/phone.ts";
+import { goBack, useApp } from "../state/store.ts";
 import { IconChevron } from "./icons.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 
-/** Marks the history entry under which a screen is open, so that the back gesture closes it. */
-const OPEN = "yume.open";
-
-const back = () => (window.history.state === OPEN ? window.history.back() : showList());
-
-/** Back to the threads, on a phone only. */
+/** On a phone only. */
 export function BackButton({ className }: { className?: string }) {
   const t = useT();
   return (
     <button
       type="button"
-      onClick={back}
+      onClick={goBack}
       aria-label={t.phone.back}
       className={cx("yume-press hidden size-10 shrink-0 place-items-center rounded-full phone:grid", className)}
     >
@@ -25,30 +22,24 @@ export function BackButton({ className }: { className?: string }) {
   );
 }
 
-function useBackGesture(open: boolean) {
-  useEffect(() => {
-    if (!open) return;
-    if (window.history.state !== OPEN) window.history.pushState(OPEN, "");
-    window.addEventListener("popstate", showList);
-    return () => window.removeEventListener("popstate", showList);
-  }, [open]);
-}
-
 /**
  * iOS keeps the page as tall as without its keyboard and pans it, which hides the header: the app
- * follows what is visible instead.
+ * follows what is visible instead, on a phone and on a tablet.
  */
-function useVisibleHeight() {
+export function useVisibleHeight() {
   useEffect(() => {
     const view = window.visualViewport;
-    if (!view) return;
+    if (!view || !touchOnly()) return;
     const root = document.documentElement;
     const fit = () => {
       // Zoomed in, what is visible is a part of the page, not its size.
       if (view.scale > 1.01) return;
+      const keyboard = window.innerHeight - view.height > 120;
+      const comes = keyboard && !root.hasAttribute("data-keyboard");
       root.style.height = `${view.height}px`;
-      root.toggleAttribute("data-keyboard", window.innerHeight - view.height > 120);
+      root.toggleAttribute("data-keyboard", keyboard);
       window.scrollTo(0, 0);
+      if (comes) document.activeElement?.scrollIntoView({ block: "nearest" });
     };
     fit();
     view.addEventListener("resize", fit);
@@ -62,38 +53,23 @@ function useVisibleHeight() {
   }, []);
 }
 
-/** A phone suspends the app and its connection: both are checked when it comes back. */
-function useWake() {
-  useEffect(() => {
-    const wake = () => document.visibilityState === "visible" && wakeConnection();
-    document.addEventListener("visibilitychange", wake);
-    window.addEventListener("online", wake);
-    return () => {
-      document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("online", wake);
-    };
-  }, []);
-}
-
 /**
  * One screen at a time: the list of threads, or what was opened from it.
  * `header`: what is open brings its own back button.
  */
 export function PhoneShell({ header, children }: { header: boolean; children: ReactNode }) {
   const list = useApp((s) => s.phoneList);
-  useBackGesture(!list);
-  useVisibleHeight();
-  useWake();
+  useBack(!list, goBack);
 
   if (list) {
     return (
-      <div className="h-full pt-(--safe-top) pb-(--safe-bottom)">
+      <div className="h-full pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)">
         <Sidebar />
       </div>
     );
   }
   return (
-    <main className="flex h-full min-h-0 flex-col px-1.5 pt-[max(0.375rem,var(--safe-top))] pb-[max(0.375rem,var(--safe-bottom))]">
+    <main className="flex h-full min-h-0 flex-col pt-[max(0.375rem,var(--safe-top))] pr-[max(0.375rem,var(--safe-right))] pb-[max(0.375rem,var(--safe-bottom))] pl-[max(0.375rem,var(--safe-left))]">
       {!header && <BackButton className="bg-white/10 text-white" />}
       <div className="min-h-0 flex-1">{children}</div>
     </main>

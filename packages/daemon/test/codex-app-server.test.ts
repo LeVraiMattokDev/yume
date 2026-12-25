@@ -57,11 +57,11 @@ describe("Codex app-server: mapping notifications", () => {
     expect(plainCommand("powershell.exe -File build.ps1")).toBe("powershell.exe -File build.ps1");
     expect(
       codexMcpConfig({
-        mcpServers: [{ id: "1", name: "Personal notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"] } }],
+        mcpServers: [{ id: "1", name: "personal_notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"], cwd: "/srv/notes" } }],
         yumeMcp: { url: "http://127.0.0.1:7420/mcp", token: "t", approvalTool: "x", headers: { Authorization: "Bearer t" } },
       }),
     ).toEqual({
-      "mcp_servers.personal_notes": { command: "node", args: ["s.js"] },
+      "mcp_servers.personal_notes": { command: "node", args: ["s.js"], cwd: "/srv/notes" },
       "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700, tools: Object.fromEntries(FREE_TOOLS.map((name) => [name, { approval_mode: "approve" }])) },
     });
   });
@@ -138,7 +138,8 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(outside.approvals.map((a) => a.toolName)).toEqual(["shell", "file_change"]);
     expect(outside.text).toContain("file=decline");
     const retry = await turn({ mode: "auto-accept-edits", decision: "deny", prompt: "Retry unsandboxed" });
-    expect(retry.approvals[1]?.title).toBe("Edit · notes.md (retry without sandbox)");
+    expect(retry.approvals.map((a) => a.title)).toEqual(["Run · ls -1", "Edit · notes.md (retry without sandbox)"]);
+    expect(retry.approvals[0]?.input).toMatchObject({ command: "ls -1", reason: "retry without sandbox" });
 
     expect(editsStayIn(dir, ["src/a.ts", join(dir, "b.ts"), "..notes.md"])).toBe(true);
     expect(editsStayIn(dir, ["src/a.ts", "../b.ts"])).toBe(false);
@@ -170,5 +171,12 @@ describe("Codex app-server: full turn with a fake server", () => {
     const r = await turn({ mode: "auto-accept-edits", decision: "allow", prompt: "wait", abortAfterMs: 300 });
     expect(Date.now() - t0).toBeLessThan(4000);
     expect(r.text).toBe("");
+  });
+
+  it("stops at once a Codex that hangs before the turn", async () => {
+    const t0 = Date.now();
+    const r = await turn({ mode: "auto-accept-edits", decision: "allow", sessionId: "thr-silent", abortAfterMs: 300 });
+    expect(Date.now() - t0).toBeLessThan(4000);
+    expect(r.events.some((e) => e.type === "session")).toBe(false);
   });
 });

@@ -150,13 +150,16 @@ export function acpModels(session: unknown): ModelOption[] {
   const add = (id: unknown, m: { name?: unknown; description?: unknown; _meta?: { thinking_levels?: unknown } }) => {
     if (typeof id !== "string" || !id) return;
     const name = typeof m.name === "string" && m.name.trim() ? m.name.trim() : prettyModelId(id);
+    const text = typeof m.description === "string" ? m.description.trim() : "";
+    // Vibe describes a model by its id.
+    const hint = /^\S*[-\d]\S*$/.test(text) ? "" : text.slice(0, 60);
     const levels = m._meta?.thinking_levels;
     const efforts = Array.isArray(levels) ? levels.filter((v): v is string => typeof v === "string" && !!v) : [];
     models.set(id, {
       ...models.get(id),
       id,
       label: withVersion(id, name),
-      ...(typeof m.description === "string" && m.description.trim() ? { hint: m.description.trim().slice(0, 60) } : {}),
+      ...(hint ? { hint } : {}),
       ...(efforts.length ? { efforts } : {}),
     });
   };

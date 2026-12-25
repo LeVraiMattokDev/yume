@@ -6,7 +6,7 @@ import { hasMod } from "../lib/kbd.ts";
 import { usePhone } from "../lib/phone.ts";
 import { compactModel } from "../lib/models.ts";
 import { displayPath } from "../lib/paths.ts";
-import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
+import { FOCUS_COMPOSER_EVENT, isComposing, isTypingTarget } from "../lib/shortcuts.ts";
 import { getState, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
 import { ComparisonChip } from "./ComparisonChip.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
@@ -51,13 +51,14 @@ export function ThreadView({ thread }: { thread: Thread }) {
     };
   }, [panels.terminal]);
 
-  // F2 renames the thread (not from the terminal, a field or a dialog).
+  // F2 renames the thread (not from the terminal, a dialog or a field, the message box aside).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.key !== "F2" || hasMod(e)) return;
       const s = getState();
       if (s.screen || s.mcpOpen || document.querySelector('[role="dialog"]')) return;
-      if (isTypingTarget(e.target instanceof HTMLElement ? e.target : null)) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (isTypingTarget(target) && !target?.matches("[data-composer]")) return;
       e.preventDefault();
       setRenaming(true);
     };
@@ -145,12 +146,14 @@ function Title({ thread, editing, setEditing }: { thread: Thread; editing: boole
   const t = useT();
   const [value, setValue] = useState(thread.title);
   const button = useRef<HTMLButtonElement>(null);
+  /** What had the focus before: the message box when F2 was pressed there. */
+  const from = useRef<HTMLElement | null>(null);
   const refocus = useRef(false);
   useEffect(() => setValue(thread.title), [thread.title]);
   useEffect(() => {
     if (!editing && refocus.current) {
       refocus.current = false;
-      button.current?.focus();
+      (from.current ?? button.current)?.focus();
     }
   }, [editing]);
   const commit = () => {
@@ -162,11 +165,15 @@ function Title({ thread, editing, setEditing }: { thread: Thread; editing: boole
   return editing ? (
     <input
       autoFocus
-      onFocus={(e) => e.currentTarget.select()}
+      onFocus={(e) => {
+        from.current = e.relatedTarget as HTMLElement | null;
+        e.currentTarget.select();
+      }}
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
+        if (isComposing(e.nativeEvent)) return;
         if (e.key === "Enter") {
           e.preventDefault();
           refocus.current = true;
@@ -329,7 +336,7 @@ function TerminalArea({ thread, section, autoFocus }: { thread: Thread; section:
         }}
         className="group absolute -top-1.5 right-3 left-3 z-10 flex h-3 cursor-row-resize items-center justify-center outline-none"
       >
-        <span className={cx("h-1 w-12 rounded-full transition-colors", live !== null ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow")} />
+        <span className={cx("h-1 w-12 rounded-full transition-colors", live !== null ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow pointer-coarse:bg-cloud-shade")} />
       </div>
       <Suspense fallback={<div className="h-full rounded-[calc(var(--radius-panel)-0.75rem)] bg-night" />}>
         <TerminalPanel thread={thread} autoFocus={autoFocus} />

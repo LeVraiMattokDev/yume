@@ -61,6 +61,8 @@ export class LineSplitter {
 
   push(chunk: string) {
     this.buffer += chunk;
+    // A picture is one line in hundreds of pieces: it is not gone through again at each of them.
+    if (!chunk.includes("\n")) return;
     let idx: number;
     while ((idx = this.buffer.indexOf("\n")) !== -1) {
       const line = this.buffer.slice(0, idx).replace(/\r$/, "");
@@ -179,7 +181,7 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
 /** The path of a command that has to be there. Its bare name would do on Windows too, but any folder it runs in could then stand in for it. */
 function requireCommand(command: string, env: NodeJS.ProcessEnv): string {
   const file = resolveCommand(command, env);
-  if (!file) throw new Error(`"${command}" is not installed, or not in the daemon's PATH`);
+  if (!file) throw new Error(`"${command}" is not installed on the computer that runs Yume, or not in its PATH`);
   return file;
 }
 
@@ -198,7 +200,10 @@ export function spawnCommand(command: string, args: string[], options: SpawnOpti
     readFile: readText,
     findNode: () => resolveCommand("node", env),
   });
-  return spawnRaw(plan.command, plan.args, { ...options, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim });
+  const child = spawnRaw(plan.command, plan.args, { ...options, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim });
+  // An agent may stop before it read everything: its exit tells. Unheard, this error would end the daemon.
+  child.stdin?.on("error", () => {});
+  return child;
 }
 
 /** Common CLI environment: UTF-8 everywhere, no colors or pager (JSON output). */

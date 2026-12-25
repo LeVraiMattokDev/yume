@@ -6,14 +6,13 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
 } from "react";
 import { cx } from "@yume/ui";
 import { fold, MAX_MESSAGE, type DesignKind, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
-import { getT, useT } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
 import { inOrder } from "../lib/baku.ts";
@@ -22,6 +21,8 @@ import { kbd } from "../lib/kbd.ts";
 import { touchOnly, usePhone } from "../lib/phone.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
+import { isComposing } from "../lib/shortcuts.ts";
+import { answerCard } from "../lib/use-approval.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
   attempt,
@@ -30,6 +31,7 @@ import {
   draftKeyOf,
   getState,
   interrupt,
+  isNoProject,
   openScreen,
   selectedModel,
   sendDraft,
@@ -49,6 +51,7 @@ import { EffortPicker } from "./EffortPicker.tsx";
 import { DesignPicker, DesignTag } from "./DesignPicker.tsx";
 import { DictationButton } from "./Dictation.tsx";
 import { IconClose, IconFile, IconFolder, IconPaperclip, IconQueue, IconSend, IconSteer, IconStop } from "./icons.tsx";
+import { ImageButton } from "./ImageView.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NoAgent, noAgentReady } from "./NoAgent.tsx";
@@ -59,6 +62,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
+/** Pause in the typing after an "@" before the whole project is searched. */
+const FIND_MS = 80;
 /** Under this width, the hint says nothing of "@" and "/": it would be cut. */
 const HINT_PX = 500;
 /** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named by the reply it writes. */
@@ -71,7 +76,7 @@ export const FOCUS_COMPOSER = "yume:focus-composer";
 function readFile(file: File): Promise<OutgoingAttachment> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error(getT().composer.readError));
+    reader.onerror = () => reject(reader.error);
     reader.onload = () => {
       const url = String(reader.result);
       resolve({
@@ -95,7 +100,7 @@ export interface ComposerTarget {
   controls?: ReactNode;
   /** Shown while the message waits for the worktrees. */
   creating?: string;
-  /** Thread whose files "@" lists. */
+  /** Thread whose files "@" lists; absent: the project's. */
   filesOf?: string;
 }
 
@@ -126,8 +131,8 @@ function focusIsBusy() {
  * composer's own width and stays on one line down to the smallest window.
  *
  * What is typed lives in the store per thread (and apart for the next thread), so switching
- * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the thread's files,
- * and Up on an empty field recalls earlier prompts.
+ * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the files of the thread
+ * or of the project it will start in, and Up on an empty field recalls earlier prompts.
  */
 export function Composer({
   selection,
@@ -186,11 +191,12 @@ export function Composer({
   const box = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
-    const el = box.current!;
+    const el = box.current;
+    if (!el) return;
     const observer = new ResizeObserver(() => setNarrow(el.clientWidth < HINT_PX));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [noAgent]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
@@ -249,6 +255,8 @@ export function Composer({
       setCaret(nextCaret.current);
       nextCaret.current = null;
     }
+    // A long text that comes in at once (a quote, an earlier prompt) would show its start.
+    if (el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
   }, [text]);
 
   // The lines wrap again when the tools panel opens or the window is resized.
@@ -275,8 +283,13 @@ export function Composer({
     }
     setHistoryAt(null);
     setDismissed(null);
+    const el = ref.current;
     // On a touch screen the focus brings the keyboard up, over the thread just opened.
-    if (!focusIsBusy() && !touchOnly()) focusField();
+    if (!el || focusIsBusy() || touchOnly()) return;
+    focusField();
+    // A draft goes on where it stopped.
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.scrollTop = el.scrollHeight;
   }, [key]);
 
   useEffect(() => {
@@ -295,14 +308,15 @@ export function Composer({
   const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
   const listings = useRef(new Map<string, FileEntry[]>());
   const filesOf = threadId ?? target?.filesOf;
-  const listingKey = filesOf && mention ? `${filesOf}:${dir}` : null;
+  const projectId = useApp((s) => (filesOf || isNoProject(s) ? undefined : (s.activeProjectId ?? undefined)));
+  const listingKey = mention ? `${filesOf ?? projectId}:${dir}` : null;
 
   useEffect(() => {
-    if (!listingKey || !filesOf) return;
+    if (!listingKey) return;
     const cached = listings.current.get(listingKey);
     if (cached) return setListing({ at: listingKey, entries: cached });
     let live = true;
-    call("files.list", { threadId: filesOf, path: dir })
+    call("files.list", { threadId: filesOf, projectId, path: dir })
       .then((res) => {
         listings.current.set(listingKey, res.entries);
         if (live) setListing({ at: listingKey, entries: res.entries });
@@ -311,7 +325,21 @@ export function Composer({
     return () => {
       live = false;
     };
-  }, [listingKey, filesOf, dir]);
+  }, [listingKey, filesOf, projectId, dir]);
+
+  // A name is also looked for further down. What the letters before it found stays until the answer.
+  const [found, setFound] = useState<{ query: string; entries: FileEntry[] } | null>(null);
+  const query = mention && partial ? mention.query : null;
+  useEffect(() => {
+    if (!query) return setFound(null);
+    let live = true;
+    const show = (entries: FileEntry[]) => live && setFound({ query, entries });
+    const timer = setTimeout(() => call("files.find", { threadId: filesOf, projectId, query }).then(show, () => show([])), FIND_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query, filesOf, projectId]);
 
   // Listings go stale once the agent works: read again on the next "@".
   const mentioning = mention !== null;
@@ -406,35 +434,38 @@ export function Composer({
         group: i === 0 ? t.baku.title : undefined,
         run: () => pickBaku(b.name),
       }));
-      if (!filesOf) menu = { label: t.composer.files, items: callable, note: t.composer.filesLater };
-      else {
-        const entries = listing?.at === listingKey ? listing.entries : null;
-        const items = matchEntries(
-          (entries ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
-          partial,
-        ).map((e, i) => ({
-          id: e.path,
-          label: e.kind === "dir" ? `${e.name}/` : e.name,
-          hint: dir || undefined,
-          icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
-          group: callable.length && i === 0 ? t.composer.files : undefined,
-          run: () => pickEntry(e),
-        }));
-        menu = {
-          label: t.composer.files,
-          items: [...callable, ...items],
-          note: entries === null ? t.common.loading : callable.length || items.length ? undefined : t.composer.noMatch,
-        };
-      }
+      const listed = listing?.at === listingKey ? listing.entries : null;
+      const here = matchEntries(
+        (listed ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
+        partial,
+      );
+      const below = matchEntries(found?.entries ?? [], partial).filter((e) => !here.some((h) => h.path === e.path));
+      const entries = [...here, ...below].map((e, i) => ({
+        id: e.path,
+        label: e.kind === "dir" ? `${e.name}/` : e.name,
+        hint: e.path.slice(0, -e.name.length - 1) || undefined,
+        icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
+        group: callable.length && i === 0 ? t.composer.files : undefined,
+        run: () => pickEntry(e),
+      }));
+      const looking = listed === null || (query !== null && found?.query !== query && !entries.length);
+      menu = {
+        label: t.composer.files,
+        items: [...callable, ...entries],
+        note: looking ? t.common.loading : callable.length || entries.length ? undefined : t.composer.noMatch,
+      };
     }
   }
   const menuOpen = menu !== null;
-  const [menuRoom, setMenuRoom] = useState(MENU_PX);
+  const [menuPlace, setMenuPlace] = useState({ up: !hero, room: MENU_PX });
   useLayoutEffect(() => {
     if (!menuOpen || !box.current) return;
     const { top, bottom } = box.current.getBoundingClientRect();
+    // The keyboard of a phone takes what is under the message box of the home screen.
+    const below = document.body.clientHeight - bottom;
+    const up = !hero || (below < 240 && top > below);
     // Less the title of the menu and the space around it.
-    setMenuRoom(Math.min(MENU_PX, (hero ? window.innerHeight - bottom : top) - 56));
+    setMenuPlace({ up, room: Math.min(MENU_PX, (up ? top : below) - 56) });
   }, [menuOpen, hero]);
   const items = menu?.items ?? [];
   const activeIndex = Math.min(active, Math.max(0, items.length - 1));
@@ -446,21 +477,22 @@ export function Composer({
   async function addFiles(list: FileList | File[]) {
     const incoming = [...list];
     if (!incoming.length) return;
-    // A file too large or one too many is left out alone: the others still come in.
+    // A file too large, one too many or a folder is left out alone: the others still come in.
     const tooBig = incoming.filter((f) => f.size > MAX_BYTES);
     const fitting = incoming.filter((f) => f.size <= MAX_BYTES);
     const room = Math.max(0, MAX_FILES - files.length);
     const taken = fitting.slice(0, room);
-    const problems = [tooBig.length ? t.composer.tooBig(tooBig.map((f) => f.name).join(", ")) : null, fitting.length > room ? t.composer.maxFiles(MAX_FILES) : null];
+    const read = await Promise.all(taken.map((f) => readFile(f).catch(() => null)));
+    const unread = taken.filter((_, i) => !read[i]);
+    const names = (list: File[]) => list.map((f) => f.name).join(", ");
+    const problems = [
+      tooBig.length ? t.composer.tooBig(names(tooBig)) : null,
+      unread.length ? t.composer.readError(names(unread)) : null,
+      fitting.length > room ? t.composer.maxFiles(MAX_FILES) : null,
+    ];
     setError(problems.filter(Boolean).join(". ") || null);
-    if (!taken.length) return;
-    try {
-      const read = await Promise.all(taken.map(readFile));
-      const current = getState().drafts[key]?.files ?? [];
-      setComposerDraft(key, { files: [...current, ...read] });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    const current = getState().drafts[key]?.files ?? [];
+    setComposerDraft(key, { files: [...current, ...read.filter((f) => f !== null)] });
   }
   // The end of an AppShot (or any other part of the app) hands files to the composer on screen.
   const addFilesRef = useRef(addFiles);
@@ -471,6 +503,35 @@ export function Composer({
     return () => window.removeEventListener(ATTACH_FILES_EVENT, onAttach);
   }, []);
 
+  // Files come in from anywhere around the composer. An image of the thread itself has to be dropped on it.
+  useEffect(() => {
+    const area = box.current?.closest("main");
+    if (!area) return;
+    let ours = false;
+    const takes = (e: DragEvent) => e.dataTransfer!.types.includes("Files") && (!ours || box.current!.contains(e.target as Node));
+    const onOver = (e: DragEvent) => {
+      const taken = takes(e);
+      if (taken) e.preventDefault();
+      setDragging(taken);
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!area.contains(e.relatedTarget as Node)) setDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      setDragging(false);
+      if (!takes(e)) return;
+      e.preventDefault();
+      void addFilesRef.current(e.dataTransfer!.files);
+    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    area.addEventListener("dragstart", () => (ours = true), { signal });
+    area.addEventListener("dragend", () => (ours = false), { signal });
+    area.addEventListener("dragover", onOver, { signal });
+    area.addEventListener("dragleave", onLeave, { signal });
+    area.addEventListener("drop", onDrop, { signal });
+    return () => listeners.abort();
+  }, [noAgent]);
 
   /* Sending --------------------------------------------------------------------------------- */
 
@@ -478,8 +539,11 @@ export function Composer({
   async function submit(delivery: "auto" | "steer" = "auto") {
     if (!canSend) return;
     if (text.length > MAX_MESSAGE) return setError(t.composer.tooLong);
+    // A message taken back to the composer adds its own to those already there.
+    if (files.length > MAX_FILES) return setError(t.composer.maxFiles(MAX_FILES));
     setError(null);
     setHistoryAt(null);
+    if (delivery === "steer" && !files.length && answerCard(key, text)) return setText("");
     await sendDraft(key, delivery, recipient ? askBaku(key, recipient.baku) : target?.send);
     if (shownKey.current === key) focusField();
   }
@@ -495,7 +559,7 @@ export function Composer({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.nativeEvent.isComposing) return;
+    if (isComposing(e.nativeEvent)) return;
     if (menu) {
       if (e.key === "Escape") {
         // Closes the menu only: never stops the agent.
@@ -538,10 +602,12 @@ export function Composer({
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const { files: pasted, types } = e.clipboardData;
+    const words = e.clipboardData.getData("text/plain");
     // Word and Excel add a picture of the text they copy: the text is what is wanted.
-    if (!pasted.length || (types.includes("text/plain") && types.includes("text/html"))) return;
+    const written = !pasted.length || (types.includes("text/plain") && types.includes("text/html"));
+    if (written && text.length + words.length <= MAX_MESSAGE) return;
     e.preventDefault();
-    void addFiles(pasted);
+    void addFiles(written ? [new File([words], "pasted.txt", { type: "text/plain" })] : pasted);
   }
 
   /** A click on the composer's padding or the toolbar's gaps puts the caret in the field. */
@@ -551,23 +617,6 @@ export function Composer({
     e.preventDefault();
     focusField();
   }
-
-  const dragProps = {
-    onDragOver: (e: DragEvent) => {
-      if (e.dataTransfer.types.includes("Files")) {
-        e.preventDefault();
-        setDragging(true);
-      }
-    },
-    onDragLeave: (e: DragEvent) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
-    },
-    onDrop: (e: DragEvent) => {
-      e.preventDefault();
-      setDragging(false);
-      void addFiles(e.dataTransfer.files);
-    },
-  };
 
   if (noAgent) return <NoAgent providers={providers} />;
 
@@ -581,7 +630,6 @@ export function Composer({
     <div
       ref={box}
       data-popover-edge
-      {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
         "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
@@ -589,7 +637,7 @@ export function Composer({
       )}
     >
       {dragging && (
-        <div className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded-[calc(var(--radius-bubble)-4px)] border-2 border-dashed border-sky/50 bg-cloud-warm/90 text-sm font-medium text-sky-ink">
+        <div data-dropping="" className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded-[calc(var(--radius-bubble)-4px)] border-2 border-dashed border-sky/50 bg-cloud-warm/90 text-sm font-medium text-sky-ink">
           {t.composer.dropFiles}
         </div>
       )}
@@ -597,12 +645,12 @@ export function Composer({
         <div
           className={cx(
             "absolute inset-x-0 z-20 overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade",
-            hero ? "top-full mt-2" : "bottom-full mb-2",
+            menuPlace.up ? "bottom-full mb-2" : "top-full mt-2",
           )}
         >
           {!items[0]?.group && <p className="px-4 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">{menu.label}</p>}
           {items.length > 0 && (
-            <ul id={listId} role="listbox" aria-label={menu.label} style={{ maxHeight: menuRoom }} className="yume-scroll overflow-y-auto p-1.5 pt-0">
+            <ul id={listId} role="listbox" aria-label={menu.label} style={{ maxHeight: menuPlace.room }} className="yume-scroll overflow-y-auto p-1.5 pt-0">
               {items.map((item, i) => (
                 <Fragment key={item.id}>
                   {item.group && (
@@ -639,13 +687,15 @@ export function Composer({
           {files.map((f, i) => (
             <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
               {f.previewUrl ? (
-                <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 shrink-0 rounded-icon object-cover" />
+                <ImageButton name={f.name} className="shrink-0 rounded-icon">
+                  <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 rounded-icon object-cover" />
+                </ImageButton>
               ) : (
                 <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
                   <IconFile width={16} height={16} />
                 </span>
               )}
-              <span className="min-w-0">
+              <span className="min-w-0" title={f.name}>
                 <span className="block truncate font-medium">{f.name}</span>
                 <span className="block text-2xs text-ink-mute">{formatBytes(f.size)}</span>
               </span>
@@ -655,8 +705,9 @@ export function Composer({
                 onClick={() => {
                   if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
                   setFiles(files.filter((_, j) => j !== i));
+                  setError(null);
                 }}
-                className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
+                className="yume-press absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
                 aria-label={t.composer.removeFile(f.name)}
               >
                 <IconClose width={14} height={14} />
@@ -728,7 +779,7 @@ export function Composer({
           <IconPaperclip width={18} height={18} />
         </button>
         {designs && <DesignPicker value={design} onChange={setDesign} disabled={sending} prefer={prefer} openRequest={openDesign} field={ref} />}
-        <DictationButton onText={insertText} onError={setError} disabled={sending} />
+        <DictationButton onText={insertText} onError={setError} disabled={sending} prefer={prefer} />
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-cloud-shade group-data-[tight~=divider]/bar:hidden" />
         {recipient && (
           <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">
@@ -765,6 +816,7 @@ export function Composer({
           />
           {!baku && (
             <ModeSelect
+              threadId={threadId}
               value={mode}
               onChange={(m) => {
                 attempt(setMode(m));

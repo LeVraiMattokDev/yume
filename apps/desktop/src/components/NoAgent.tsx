@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ProviderAvailability, ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
@@ -6,8 +6,11 @@ import { copyText } from "../lib/clipboard.ts";
 import { refreshProviders } from "../state/store.ts";
 import { IconCheck, IconCopy, IconRefresh } from "./icons.tsx";
 
-/** Whether no agent can run a turn yet (the list is loaded and none is installed). */
-export const noAgentReady = (providers: ProviderInfo[]) => providers.length > 0 && !providers.some((p) => p.availability.state === "ready");
+/** Whether no agent can run a turn yet: the list is loaded and none is installed, or may turn out to be. */
+export const noAgentReady = (providers: ProviderInfo[]) => providers.length > 0 && !providers.some((p) => ["ready", "checking"].includes(p.availability.state));
+
+/** Whether another check may find the agent ready: the user signs in, or updates it. */
+export const canBeFixed = ({ state }: ProviderAvailability) => state === "auth-required" || state === "unavailable";
 
 export function providerSetup(availability: ProviderAvailability, t: Messages): { title: string; hint?: string; command?: string } | null {
   switch (availability.state) {
@@ -17,6 +20,8 @@ export function providerSetup(availability: ProviderAvailability, t: Messages): 
       return { title: t.models.notInstalled, command: availability.installHint };
     case "unavailable":
       return { title: t.models.unavailable, hint: availability.reason };
+    case "checking":
+      return { title: t.noAgent.checking };
     case "planned":
       return { title: t.models.soon };
     case "ready":
@@ -64,6 +69,14 @@ export function CheckProviders({ primary = false }: { primary?: boolean }) {
     }
   }
 
+  // Back from the terminal where the agent was installed, or signed in.
+  useEffect(() => {
+    if (checking) return;
+    const back = () => void check();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [checking]);
+
   return (
     <button
       type="button"
@@ -83,17 +96,21 @@ export function CheckProviders({ primary = false }: { primary?: boolean }) {
 /** First run without a ready coding agent, in place of the composer. */
 export function NoAgent({ providers }: { providers: ProviderInfo[] }) {
   const t = useT();
-  const setup = providers.flatMap((p) => {
-    const info = providerSetup(p.availability, t);
-    return info && (info.hint || info.command) ? [{ ...info, id: p.id, label: p.label }] : [];
-  });
+  // The installed ones first: they are the closest to ready.
+  const setup = [...providers]
+    .sort((a, b) => Number(canBeFixed(b.availability)) - Number(canBeFixed(a.availability)))
+    .flatMap((p) => {
+      const info = providerSetup(p.availability, t);
+      return info && (info.hint || info.command) ? [{ ...info, id: p.id, label: p.label }] : [];
+    });
   return (
     <section aria-labelledby="no-agent-title" className="rounded-bubble bg-cloud-warm p-5 text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade/70">
       <h2 id="no-agent-title" className="text-base font-semibold">
         {t.noAgent.title}
       </h2>
       <p className="mt-0.5 text-sm text-ink-soft">{t.noAgent.install}</p>
-      <ul className="mt-3 space-y-2">
+      {/* All of them would push the button out of the window: the home screen gives the card its lower half. */}
+      <ul className="yume-scroll mt-3 max-h-[calc(53vh-10rem)] space-y-2 overflow-y-auto">
         {setup.map((p) => (
           <li key={p.id}>
             <p className="mb-1 text-xs font-medium text-ink-soft">{p.label}</p>

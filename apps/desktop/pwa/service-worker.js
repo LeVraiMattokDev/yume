@@ -2,7 +2,7 @@
 const CACHE = "yume-shell-__VERSION__";
 const SHELL = __SHELL__;
 /** Painted pictures and fonts are kept as they are first used. */
-const KEPT = /^\/(assets|icons|skies|bakus)\/|^\/yume-moon\.png$/;
+const KEPT = /^\/(assets|icons|skies|bakus)\//;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -23,9 +23,9 @@ async function keep(request, response) {
   return response;
 }
 
-/** The page from the daemon, so that an update shows at once; the kept one while it cannot be reached. */
+/** The page from the daemon, so that an update shows at once; the kept one while it cannot be reached. A computer that sleeps never says so. */
 const page = () =>
-  fetch("/", { cache: "no-store" })
+  fetch("/", { cache: "no-store", signal: AbortSignal.timeout(3000) })
     .then((response) => keep("/", response))
     .catch(() => caches.match("/"));
 

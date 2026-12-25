@@ -58,7 +58,7 @@ export function ArchiveButton({ busy, onArchive }: { busy: () => boolean; onArch
         onClick={onClick}
         aria-label={label}
         data-armed={armed ? "" : undefined}
-        className={armed ? "yume-item flex h-6 shrink-0 items-center rounded-icon bg-ember px-2 text-xs font-medium whitespace-nowrap text-white" : cx(ROW_BUTTON, "phone:hidden")}
+        className={armed ? "yume-item flex h-6 shrink-0 items-center rounded-icon bg-ember px-2 text-xs font-medium whitespace-nowrap text-white" : cx(ROW_BUTTON, "pointer-coarse:hidden")}
       >
         {armed ? t.archive.stop : <IconArchive width={16} height={16} />}
       </button>
@@ -89,12 +89,12 @@ export function RowMark({ state }: { state: RowState }) {
  */
 export function Slot({ info, children }: { info: ReactNode; children: ReactNode }) {
   return (
-    // A phone has no hover: the info and the buttons stand side by side there.
-    <span className="mr-1 grid h-6 shrink-0 items-center justify-items-end phone:flex phone:h-9">
+    // A finger hovers over nothing: the info and the buttons stand side by side for it.
+    <span className="mr-1 grid h-6 shrink-0 items-center justify-items-end phone:h-9 pointer-coarse:flex">
       <span className="pointer-events-none flex items-center justify-end gap-1.5 pr-1 whitespace-nowrap transition-opacity [grid-area:1/1] group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 group-data-[menu-open]:opacity-0 group-has-[[data-menu-open]]:opacity-0">
         {info}
       </span>
-      <span className="flex opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100 phone:opacity-100">
+      <span className="flex opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100 pointer-coarse:opacity-100">
         {children}
       </span>
     </span>

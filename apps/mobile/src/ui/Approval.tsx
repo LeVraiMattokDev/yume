@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { Message, PendingApproval } from "@yume/protocol";
+import { clickCounts } from "@yume/desktop/src/lib/context-menu.ts";
 import { relativeTo } from "@yume/desktop/src/lib/paths.ts";
-import { askOf, toolTitle } from "@yume/desktop/src/lib/requests.ts";
-import { groupParts, type ToolPart } from "@yume/desktop/src/lib/work.ts";
-import { t } from "../i18n/index.ts";
+import { askOf, siteOf, toolTitle, triggerText } from "@yume/desktop/src/lib/requests.ts";
+import { groupParts, purposeOf, type ToolPart } from "@yume/desktop/src/lib/work.ts";
+import { locale, t } from "../i18n/index.ts";
 import { answer, errorText } from "../state/store.ts";
 import { Icon } from "./Icon.tsx";
 import { Button, success, tap, Text, useOnce } from "./kit.tsx";
@@ -28,12 +29,19 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
   const { height } = useWindowDimensions();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shownAt] = useState(Date.now);
   const once = useOnce();
   const about = useMemo(() => callAbout(messages, request.requestId), [messages, request.requestId]);
   const ask = askOf(request);
+  const purpose = purposeOf(request);
+  // It takes the mouse of its browser, on the computer: from here it can only be skipped.
+  const handedOver = ask?.kind === "hand_over";
+  const hint = [ask && siteOf(ask), handedOver && t.mobile.onComputer, more > 0 && t.approvals.more(more)].filter(Boolean).join(" · ");
 
   const decide = (decision: "allow" | "deny", remember = false) =>
     void once(async () => {
+      // Once a request is answered the next one comes under the finger: a second tap is not for it.
+      if (!clickCounts(shownAt, Date.now())) return;
       setBusy(true);
       setError(null);
       if (decision === "deny") tap();
@@ -54,19 +62,28 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
           <Icon name="shield" size={18} color={c.ink} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text size="sm" font={ask ? "medium" : "mono"} numberOfLines={3}>
-            {ask ? `${t.baku.ask[ask.kind]} ${ask.about}` : relativeTo(toolTitle(request.title, t), cwd)}
+          <Text size="sm" font={ask || purpose ? "medium" : "mono"} numberOfLines={3}>
+            {ask ? `${t.baku.ask[ask.kind]}${handedOver ? " · " : " "}${ask.about}` : (purpose ?? relativeTo(toolTitle(request.title, t), cwd))}
           </Text>
-          {(more > 0 || ask?.site) && (
+          {hint !== "" && (
             <Text size="2xs" tone="inkMute">
-              {[ask?.site, more > 0 && t.approvals.more(more)].filter(Boolean).join(" · ")}
+              {hint}
             </Text>
           )}
         </View>
       </View>
-      {!ask && (
-        <ScrollView style={{ maxHeight: height * 0.3 }} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 12 }}>
-          <AskedDetails part={request} about={about} />
+      {(!ask || ask.kind === "routine") && (
+        <ScrollView style={{ maxHeight: height * 0.3 }} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 12, gap: 6 }}>
+          {ask ? (
+            <>
+              {ask.trigger && <Text size="sm">{triggerText(ask.trigger, t, locale)}</Text>}
+              <Text size="sm" tone="inkSoft">
+                {ask.prompt}
+              </Text>
+            </>
+          ) : (
+            <AskedDetails part={request} about={about} />
+          )}
         </ScrollView>
       )}
       {error && (
@@ -76,8 +93,8 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
       )}
       <View style={{ gap: 8, padding: 10, borderTopWidth: 1, borderTopColor: c.cloudLine }}>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <Button label={ask ? t.baku.ask.no : t.message.deny} disabled={busy} onPress={() => decide("deny")} grow />
-          <Button label={ask ? t.baku.ask.yes : t.message.allow} kind="main" disabled={busy} onPress={() => decide("allow")} grow />
+          <Button label={handedOver ? t.baku.ask.skip : ask ? t.baku.ask.no : t.message.deny} disabled={busy} onPress={() => decide("deny")} grow />
+          {!handedOver && <Button label={ask?.kind === "routine" ? t.baku.ask.save : ask ? t.baku.ask.yes : t.message.allow} kind="main" disabled={busy} onPress={() => decide("allow")} grow />}
         </View>
         {/* A purchase is asked for each time. */}
         {!ask && <Button label={t.message.allowThread} kind="plain" disabled={busy} onPress={() => decide("allow", true)} style={{ minHeight: 40 }} />}

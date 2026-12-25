@@ -7,9 +7,11 @@ import type {
   PendingApproval,
   QueuedMessage,
   DaemonInfo,
+  FileEntry,
   FileListing,
   FilePreview,
   GitDiff,
+  GitFileChange,
   GitStatus,
   McpServerInfo,
   McpToolInfo,
@@ -28,12 +30,8 @@ import type {
 } from "./entities.ts";
 import { PUSH_LOCALES, type Device, type RemoteAddress, type TunnelStatus } from "./devices.ts";
 import type { DaemonEvent } from "./events.ts";
+import { MAX_MESSAGE, PROMPT_NAME_MAX, PROMPT_TEXT_MAX, SEARCH_MAX } from "./limits.ts";
 import type { PairingOffer } from "./pairing.ts";
-
-export const PROTOCOL_VERSION = 1;
-
-/** Longest message an agent is sent, in characters. */
-export const MAX_MESSAGE = 200_000;
 
 /* ------------------------------------------------------------------ */
 /* Parameter schemas (validated by the daemon)                        */
@@ -45,13 +43,6 @@ const timeZone = z.string().min(1).max(64);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
 /** Reasoning effort level ("high"); null: the agent's own setting. */
 const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
-
-/** Longest text to search for. */
-export const SEARCH_MAX = 200;
-
-/** Longest name and text of a saved prompt. */
-export const PROMPT_NAME_MAX = 60;
-export const PROMPT_TEXT_MAX = 50_000;
 
 /** Attachment sent with a message (10 MB max per file). */
 export const SEND_DELIVERIES = ["auto", "now", "queue", "steer"] as const;
@@ -117,6 +108,9 @@ const bakuInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(100_000) }),
 ]);
 
+/** The folder of a thread, or the one a new thread would start in: a project's, else the `scratchDir` setting. */
+const root = { threadId: id.optional(), projectId: id.optional() };
+
 export const rpcParamSchemas = {
   "daemon.info": z.object({}),
   "providers.list": z.object({ refresh: z.boolean().optional() }),
@@ -179,7 +173,8 @@ export const rpcParamSchemas = {
     delivery: sendDelivery.optional(),
   }),
   "threads.queue": z.object({ threadId: id }),
-  "threads.dequeue": z.object({ threadId: id, queueId: id }),
+  /** `files`: gives those of the message back, to write it again. */
+  "threads.dequeue": z.object({ threadId: id, queueId: id, files: z.boolean().optional() }),
   "threads.promote": z.object({ threadId: id, queueId: id }),
   "threads.interrupt": z.object({ threadId: id }),
   /** Has the agent summarize its session to free its context window; answers once it is done. */
@@ -191,28 +186,44 @@ export const rpcParamSchemas = {
   /** `remember` with "allow": later requests of the same tool on this thread are allowed without asking. */
   "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]), remember: z.boolean().optional() }),
   "approvals.list": z.object({ threadId: id.optional() }),
+  /** What `remember` lets through on this thread, as its cards named it: "Run", "MCP · notes · write". */
+  "approvals.allowed": z.object({ threadId: id }),
+  /** Asks again about all of it. */
+  "approvals.askAgain": z.object({ threadId: id }),
   "git.status": z.object({ threadId: id }),
-  "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /**
+   * `oldPath`: the name a renamed file had, to tell what changed in it. `committed` (worktree threads): what its
+   * commits did to the file, instead of what is not committed yet. `images`: with both versions of an image.
+   */
+  "git.diff": z.object({
+    threadId: id,
+    path: z.string().min(1).max(4096),
+    oldPath: z.string().min(1).max(4096).optional(),
+    committed: z.boolean().optional(),
+    images: z.boolean().optional(),
+  }),
   /** Puts one file back as in HEAD (edits undone, new file deleted). Only inside the thread's folder. */
   "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
   "git.discardAll": z.object({ threadId: id }),
   /** Commits `paths` (all changed files of the thread's folder when omitted). */
   "git.commit": z.object({ threadId: id, message: z.string().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).max(5000).optional() }),
-  /** Worktree thread: commits ahead of its base branch. */
+  /** Worktree thread: commits ahead of its base branch, and the files they change. */
   "git.branch": z.object({ threadId: id }),
   /** Worktree thread: merges its branch into the base branch, in the project folder. */
   "git.merge": z.object({ threadId: id }),
   /** Worktree thread: pushes its branch and opens a pull request (gh CLI, else the compare page). */
   "git.pullRequest": z.object({ threadId: id }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
-  "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
-  /** Opens folder of the thread in file explorer */
-  "files.reveal": z.object({ threadId: id}),
-    /** Opens folder of the thread in editor */
-  "files.openInEditor": z.object({ threadId: id}),
-  /** Folder of the thread ("" for its root); paths always relative, never outside it. */
-  "files.list": z.object({ threadId: id, path: z.string().max(4096) }),
+  "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096), line: z.number().int().positive().optional() }),
+  /** Shows the thread's folder in the file manager of the system (daemon on this computer only). */
+  "files.reveal": z.object({ threadId: id }),
+  /** Opens the thread's folder in an editor (daemon on this computer only). */
+  "files.openInEditor": z.object({ threadId: id }),
+  /** What a folder holds ("" for the root); paths always relative, never outside the root. */
+  "files.list": z.object({ ...root, path: z.string().max(4096) }),
+  /** Files and folders whose name holds what is typed, at any depth, the closest first. */
+  "files.find": z.object({ ...root, query: z.string().min(1).max(4096) }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** A file sent with a message of the thread, by its name in the thread's attachments folder (images come back as a data URL). */
   "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),
@@ -232,7 +243,13 @@ export const rpcParamSchemas = {
   "compare.rename": z.object({ comparisonId: id, title: z.string().trim().min(1).max(200) }),
   "compare.changes": z.object({ comparisonId: id }),
   /** One contender's version of a file, against the commit they all started from. */
-  "compare.diff": z.object({ comparisonId: id, threadId: id, path: z.string().min(1).max(4096) }),
+  "compare.diff": z.object({
+    comparisonId: id,
+    threadId: id,
+    path: z.string().min(1).max(4096),
+    oldPath: z.string().min(1).max(4096).optional(),
+    images: z.boolean().optional(),
+  }),
   /** Commits the contender's pending changes with `message`, then merges its branch into the base branch. */
   "compare.keep": z.object({ comparisonId: id, threadId: id, message: z.string().trim().min(1).max(10_000) }),
   /** Settles contenders. Before a worktree is removed, its pending changes are committed to its branch. */
@@ -276,10 +293,11 @@ export const rpcParamSchemas = {
   /** Brings in those that are not here yet. T3 Code's files are only read. */
   "t3.import": z.object({}),
   /**
+   * `stored`: the quotas as they were last read, without asking any agent.
    * `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check).
    * `timeZone`: as in `usage.report`, the daemon's by default.
    */
-  "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional(), timeZone: timeZone.optional() }),
+  "usage.list": z.object({ stored: z.boolean().optional(), refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional(), timeZone: timeZone.optional() }),
   "usage.report": z.object({ period: z.enum(["24h", "7d", "30d", "90d", "all"]), timeZone }),
   /** The report as apps up to 0.5.0 ask for it. */
   "usage.models": z.object({ period: z.enum(["7d", "30d", "all"]) }),
@@ -372,6 +390,9 @@ export interface BakuList {
   browser: string | null;
 }
 
+/** A file sent with a message that goes back to the composer. */
+export type ReturnedFile = z.infer<typeof attachmentInput> & { size: number };
+
 /** Result of a send: turn started right away, or message queued. */
 export type SendResult =
   | { status: "started"; turnId: string; messageId: string }
@@ -407,13 +428,13 @@ export interface RpcResults {
   "threads.messages": Message[];
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */
-  "threads.rewind": { text: string; design?: DesignKind; attachments?: (z.infer<typeof attachmentInput> & { size: number })[]; restored: boolean };
+  "threads.rewind": { text: string; design?: DesignKind; attachments?: ReturnedFile[]; restored: boolean };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
   "threads.send": SendResult;
   "threads.queue": QueuedMessage[];
-  "threads.dequeue": { ok: boolean };
+  "threads.dequeue": { ok: boolean; attachments?: ReturnedFile[] };
   "threads.promote": { ok: boolean };
   "threads.interrupt": { ok: boolean };
   "threads.compact": { outcome: CompactOutcome };
@@ -421,18 +442,22 @@ export interface RpcResults {
   "threads.failure": { error: string | null };
   "approvals.respond": { ok: boolean };
   "approvals.list": PendingApproval[];
+  "approvals.allowed": string[];
+  "approvals.askAgain": { ok: true };
   "git.status": GitStatus;
   "git.diff": GitDiff;
   "git.discard": { ok: true };
   "git.discardAll": { ok: true };
   "git.commit": { commit: string; files: number };
-  "git.branch": { ahead: number; base: string; branch: string };
+  /** `files`: absent from an older daemon. */
+  "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[] };
   "git.merge": { base: string; commits: number };
   "git.pullRequest": { url: string; created: boolean };
   "files.open": { ok: true };
   "files.reveal": { ok: true };
   "files.openInEditor": { ok: true };
   "files.list": FileListing;
+  "files.find": FileEntry[];
   "files.read": FilePreview;
   "attachments.read": FilePreview;
   "browser.probe": PageProbe;
@@ -562,10 +587,3 @@ export interface EventFrame {
 }
 
 export type ServerFrame = ProofFrame | HelloFrame | ResponseFrame | EventFrame;
-
-/** Yume-specific WebSocket close codes. */
-export const CloseCodes = {
-  unauthorized: 4401,
-  authTimeout: 4408,
-  protocolMismatch: 4426,
-} as const;

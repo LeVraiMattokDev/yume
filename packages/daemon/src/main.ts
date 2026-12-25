@@ -1,14 +1,17 @@
 #!/usr/bin/env -S npx tsx
+import { once } from "node:events";
+import { createServer } from "node:net";
 import type { DaemonInfo } from "@yume/protocol";
 import { ArtifactService } from "./artifacts.ts";
 import { BakuService } from "./baku/service.ts";
 import { BakuStore } from "./baku/store.ts";
 import { describeBakuTool } from "./baku/tools.ts";
-import { loadConfig, removeConnectionFile, writeConnectionFile } from "./config.ts";
+import { loadConfig, removeConnectionFile, writeConnectionFile, type DaemonConfig } from "./config.ts";
 import { CompareService } from "./compare.ts";
 import { openDb } from "./db/index.ts";
 import { DeviceService } from "./devices.ts";
 import { Looker } from "./design/look.ts";
+import { findEditor } from "./git.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
@@ -25,14 +28,14 @@ import { ThreadService } from "./threads.ts";
 import { TunnelService } from "./tunnel.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
-import { findEditor } from "./git.ts";
-
-const VERSION = "0.6.2";
+import { VERSION } from "./version.ts";
 
 async function main() {
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
   augmentPath();
   const config = loadConfig();
+  // Opening the database ends the turns it finds: not those of a daemon that already runs.
+  await assertAlone(config);
   const { sqlite, db } = openDb(config.dbPath);
   const store = new Store(db);
   const bus = new EventBus();
@@ -43,6 +46,7 @@ async function main() {
     settings: (s) => bus.publish({ type: "settings.updated", settings: s }),
     models: () => bus.publish({ type: "providers.changed" }),
   });
+  providers.onChange = () => bus.publish({ type: "providers.changed" });
   const usage = new UsageService(store, settings, providers);
   const priceFeed = config.disablePriceFeed ? null : new PriceFeed(store);
   const connectHost = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
@@ -133,6 +137,14 @@ async function main() {
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+/** Fails when another daemon holds the port. */
+async function assertAlone({ port, host }: DaemonConfig) {
+  const probe = createServer().listen(port, host);
+  await once(probe, "listening");
+  probe.close();
+  await once(probe, "close");
 }
 
 main().catch((err) => {

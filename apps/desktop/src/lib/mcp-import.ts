@@ -40,6 +40,38 @@ function transportOf(entry: Json): McpTransportConfig | null {
   return null;
 }
 
+/** The name, with a number when another server has it. */
+export function freeName(name: string, taken: readonly string[]): string {
+  let free = name;
+  for (let n = 2; taken.includes(free); n++) free = `${name} ${n}`;
+  return free;
+}
+
+/** Programs that run the server their arguments name. */
+const RUNNERS = /^(npx|npm|pnpm|pnpx|yarn|bunx?|node|deno|tsx|uvx?|pipx|py|python[\d.]*|docker|podman|cmd)$/i;
+/** Words that name no server: the folder or the package before them does. */
+const VAGUE = /^(index|main|server|run|start|cli|bin|build|dist|src|mcp|mcp-server)$/i;
+
+/** A name for a server that was given none: its site, its package or its script, not the program that runs it. */
+export function nameFor(t: McpTransportConfig): string {
+  if (t.type === "http") return new URL(t.url).hostname;
+  const words = (path: string) =>
+    path
+      .split(/[\\/]/)
+      .map((word) => word.replace(/^@/, "").replace(/@.*$/, "").replace(/\.(exe|cmd|bat|jar|sh|py|[cm]?[jt]s)$/i, ""))
+      .filter(Boolean);
+  const program = words(t.command).at(-1) ?? t.command;
+  const args = (t.args ?? []).filter((a) => !a.startsWith("-"));
+  // An option's value comes before the package too: the name of a variable is the usual one.
+  const target = RUNNERS.test(program) ? (args.find((a) => /[-./\\_]/.test(a) && !/^[A-Z\d_]+(=|$)/.test(a)) ?? args.at(-1)) : undefined;
+  const path = target ? words(target) : [program];
+  const word = path.findLast((w) => !VAGUE.test(w)) ?? path.at(-1) ?? program;
+  // A bridge to a remote server: its site tells which.
+  const site = word === "mcp-remote" && args.find((a) => /^https?:/.test(a));
+  if (site) return new URL(site).hostname;
+  return (word.replace(/^(mcp[-_])?(server[-_])?/i, "").replace(/[-_]mcp([-_]server)?$/i, "") || word).slice(0, 80);
+}
+
 /**
  * Servers from a pasted JSON config: `{ "mcpServers": { name: {...} } }` (Claude, Cursor),
  * `{ "servers": {...} }` (VS Code), a bare `{ name: {...} }` map, a lone `"name": {...}` entry,
@@ -62,7 +94,7 @@ export function parseMcpJson(text: string): ImportedServer[] {
   if (!isObject(data)) throw new Error("json");
   const single = transportOf(data);
   if (single) {
-    const name = typeof data.name === "string" && data.name ? data.name : single.type === "stdio" ? single.command.split(/[\\/]/).pop()! : new URL(single.url).hostname;
+    const name = typeof data.name === "string" && data.name ? data.name : nameFor(single);
     return [{ name: name.slice(0, 80), transport: single }];
   }
   const map = isObject(data.mcpServers) ? data.mcpServers : isObject(data.servers) ? data.servers : data;

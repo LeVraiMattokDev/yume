@@ -95,7 +95,7 @@ export function SplitHandle({
         className={cx(
           "rounded-full transition-colors",
           axis === "x" ? "h-12 w-1" : "h-1 w-12",
-          dragging ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow",
+          dragging ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow pointer-coarse:bg-cloud-shade",
         )}
       />
     </div>

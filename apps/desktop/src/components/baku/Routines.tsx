@@ -5,14 +5,13 @@ import { useLocale, useT, type Messages } from "../../i18n/index.ts";
 import { interval, moment, triggerText, weekdays } from "../../lib/baku.ts";
 import { normalizeUrl } from "../../lib/browser-url.ts";
 import { useDraft } from "../../lib/use-draft.ts";
-import { attempt, call, onDaemonEvent, useApp } from "../../state/store.ts";
+import { attempt, call, onDaemonEvent, useApp, useHere } from "../../state/store.ts";
 import { openMenuFrom } from "../ContextMenu.tsx";
 import { Field, FIELD } from "../Field.tsx";
 import { IconMore, IconPencil, IconPlay, IconPlus, IconTrash } from "../icons.tsx";
 import { Toggle } from "../Modal.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { Empty, FieldGroup, leaveField } from "./fields.tsx";
-import { useHere } from "./parts.tsx";
 
 /** What a Baku does on its own, and when. */
 export function Routines({ baku }: { baku: Baku }) {
@@ -76,6 +75,10 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
   const run = () => attempt(call("bakus.runRoutine", { bakuId, routineId }, 60_000));
   const icon = { width: 16, height: 16 };
   const last = routine.lastAt && routine.lastOutcome && t.baku.routine.last(moment(routine.lastAt, locale), outcomeText(routine.lastOutcome, t));
+  // "Every day at 9:00 AM" says when it runs next, and so does the time of a single run.
+  const told = trigger.kind === "once" || (trigger.kind === "daily" && !trigger.days);
+  const next = routine.nextAt && !told && t.baku.routine.next(moment(routine.nextAt, locale));
+  const soon = enabled ? next : t.baku.routine.paused;
 
   return (
     <article className="yume-enter rounded-control bg-cloud-warm px-4 py-3 ring-1 ring-cloud-shade">
@@ -92,7 +95,7 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
               { id: "delete", label: t.common.delete, icon: <IconTrash {...icon} />, danger: true, confirm: t.sidebar.deleteConfirm, onSelect: () => attempt(call("bakus.deleteRoutine", { bakuId, routineId })) },
             ])
           }
-          className="grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line"
+          className="yume-press grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line"
         >
           <IconMore width={16} height={16} />
         </button>
@@ -100,14 +103,16 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
       </div>
       <p className="mt-0.5 text-sm text-ink-soft">{triggerText(trigger, t, locale)}</p>
       <p className="mt-1.5 line-clamp-2 text-xs text-ink-mute wrap-anywhere">{prompt}</p>
-      <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-mute">
-        <span>{enabled && routine.nextAt ? t.baku.routine.next(moment(routine.nextAt, locale)) : t.baku.routine.paused}</span>
-        {last && (
-          <span title={last} className="min-w-0 truncate">
-            {last}
-          </span>
-        )}
-      </p>
+      {(soon || last) && (
+        <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-mute">
+          {soon && <span>{soon}</span>}
+          {last && (
+            <span title={last} className="min-w-0 truncate">
+              {last}
+            </span>
+          )}
+        </p>
+      )}
     </article>
   );
 }

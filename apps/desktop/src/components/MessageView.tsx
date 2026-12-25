@@ -1,37 +1,36 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
-import { useT, type Messages } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
 import { askOf, toolTitle } from "../lib/baku.ts";
-import { formatElapsed, formatTokens } from "../lib/format.ts";
+import { formatElapsed, formatMoment, formatTokens } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { stoppedReply } from "../lib/streaming.ts";
 import { useApproval } from "../lib/use-approval.ts";
-import { groupParts, type ApprovalPart, type ToolPart } from "../lib/work.ts";
+import { textHeight } from "../lib/pieces.ts";
+import { groupParts, placeOf, purposeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
 import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
 import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconBrush, IconCheck, IconChevron, IconClock, IconCompact, IconFile, IconHand, IconMessage, IconPencil, IconShield } from "./icons.tsx";
+import { ImageButton } from "./ImageView.tsx";
 import { Markdown, ReplyText } from "./Markdown.tsx";
+import { WhenNear } from "./WhenNear.tsx";
 import { Work, askedDetails, type Opened } from "./Work.tsx";
 
 type AttachmentPart = Extract<MessagePart, { kind: "attachment" }>;
 
-/** Text of a message's text parts, as the clipboard and the composer get it. */
-function messageText(message: Message, separator: string) {
-  return message.parts
-    .flatMap((p) => (p.kind === "text" && p.text.trim() ? [p.text.trim()] : []))
-    .join(separator);
-}
-
-/** The daemon ends a stopped reply with "_Interrupted._": the same line in the reader's language. */
-function withLocalEnding(text: string, t: Messages) {
-  return text.replace(/_([^_]+)_$/, (line, ending: string) => (t.message.endings[ending] ? `_${t.message.endings[ending]}_` : line));
-}
+/** What a reply says, as the clipboard gets it. */
+const replyText = (message: Message) =>
+  message.parts
+    .flatMap((p) => (p.kind === "text" ? (stoppedReply(p.text)?.said ?? p.text).trim() || [] : []))
+    .join("\n\n");
 
 /** Where a user message can rewind to: how many messages follow it, and whether files can come back. */
 export interface RewindOptions {
@@ -140,9 +139,11 @@ function sentImage(threadId: string, path: string): Promise<string | null> {
   return read;
 }
 
-/** A file in a sent message: images show as a preview, the rest (or an image that cannot load) as a chip. */
-function SentAttachment({ threadId, file }: { threadId: string; file: AttachmentPart }) {
-  const image = file.mime.startsWith("image/");
+const isImage = (file: AttachmentPart) => file.mime.startsWith("image/");
+
+/** A file in a sent message: images show as a preview, smaller when there are several, the rest (or an image that cannot load) as a chip. */
+function SentAttachment({ threadId, file, small }: { threadId: string; file: AttachmentPart; small: boolean }) {
+  const image = isImage(file);
   // undefined while loading, null when there is nothing to show.
   const [src, setSrc] = useState<string | null | undefined>(image ? undefined : null);
   useEffect(() => {
@@ -155,11 +156,14 @@ function SentAttachment({ threadId, file }: { threadId: string; file: Attachment
   }, [image, threadId, file.path]);
   const label = `${file.name}, ${formatBytes(file.size)}`;
 
-  if (src === undefined) return <li className="h-24 w-32 animate-pulse rounded-control bg-cloud-shade" aria-label={label} />;
+  if (src === undefined) return <li className={cx("animate-pulse rounded-control bg-cloud-shade", small ? "h-24 w-40" : "h-48 w-64")} aria-label={label} />;
   if (src)
     return (
       <li className="max-w-full">
-        <img src={src} alt={file.name} title={label} className="block max-h-48 max-w-full rounded-control object-contain" />
+        <ImageButton name={file.name} title={label} className="max-w-full rounded-control">
+          {/* A very wide or very tall one is cropped: whole, it would be a line. */}
+          <img src={src} alt="" className={cx("block min-w-12 rounded-control object-cover", small ? "h-24 max-w-48" : "max-h-48 min-h-12 max-w-full")} />
+        </ImageButton>
       </li>
     );
   return (
@@ -193,6 +197,41 @@ function SentBy({ origin, text }: { origin: Extract<MessagePart, { kind: "origin
   );
 }
 
+/** Lines from which a message shows its start only, and letters on a line, more or less. */
+const LONG_LINES = 20;
+const LINE = 75;
+const isLong = (text: string) => text.split("\n").reduce((lines, line) => lines + (Math.ceil(line.length / LINE) || 1), 0) > LONG_LINES;
+
+/** The user's words. A log or a file pasted there would push the replies screens apart: it opens on demand. */
+function UserText({ text }: { text: string }) {
+  const t = useT();
+  const long = useMemo(() => isLong(text), [text]);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p data-folded={(long && !open) || undefined} className="text-pretty whitespace-pre-wrap [overflow-wrap:anywhere] data-folded:line-clamp-12">
+        {text}
+      </p>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={(e) => {
+            if (!open) return setOpen(true);
+            const message = e.currentTarget.parentElement!;
+            flushSync(() => setOpen(false));
+            // Folded from its end: its start is far above.
+            message.scrollIntoView({ block: "nearest" });
+          }}
+          className="mt-1 -ml-1.5 rounded-icon px-1.5 py-0.5 text-xs font-medium text-ink-soft hover:bg-cloud-shade hover:text-ink"
+        >
+          {open ? t.message.less : t.message.more}
+        </button>
+      )}
+    </>
+  );
+}
+
 /** User message, attachments included. */
 function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOptions }) {
   const t = useT();
@@ -201,25 +240,31 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   // Text parts only: the attachments would add empty lines under it.
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
+  const several = files.filter(isImage).length > 1;
   const design = message.parts.find((p) => p.kind === "design");
   const answer = message.parts.some((p) => p.kind === "answer");
   const origin = message.parts.find((p) => p.kind === "origin");
   if (origin) return <SentBy origin={origin} text={text} />;
   return (
     <div className="space-y-2">
-      <div className="group/msg flex items-end justify-end gap-1">
-        {rewind && text.trim() && !confirming && (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            title={t.message.editHint}
-            className="flex shrink-0 items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute opacity-0 transition-opacity group-hover/msg:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100"
-          >
-            <IconPencil width={14} height={14} />
-            {t.message.edit}
-          </button>
-        )}
-        <div data-select-root className="max-w-[min(82%,620px)] rounded-bubble rounded-br-icon bg-cloud-line px-4 py-2.5 leading-relaxed text-ink">
+      {/* A finger hovers over nothing: the actions stay in view, under the words instead of beside them. */}
+      <div className="group/msg flex items-end justify-end gap-1 pointer-coarse:flex-col-reverse">
+        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/msg:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:-mb-4 pointer-coarse:opacity-100">
+          {text && <CopyButton text={text} label={t.message.copyMessage} />}
+          {rewind && !confirming && (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              aria-expanded={false}
+              title={t.message.editHint}
+              className="yume-press flex items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
+            >
+              <IconPencil width={14} height={14} />
+              {t.message.edit}
+            </button>
+          )}
+        </div>
+        <div data-select-root className="max-w-[min(82%,620px)] scroll-mt-6 rounded-bubble rounded-br-icon bg-cloud-line px-4 py-2.5 leading-relaxed text-ink">
           {design && (
             <p className="mb-1 flex items-center gap-1.5 text-xs text-ink-soft">
               <IconBrush width={14} height={14} />
@@ -232,11 +277,11 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
               {t.chatUi.answer}
             </p>
           )}
-          {text && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
+          {text && <UserText text={text} />}
           {files.length > 0 && (
             <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>
               {files.map((f, i) => (
-                <SentAttachment key={i} threadId={message.threadId} file={f} />
+                <SentAttachment key={i} threadId={message.threadId} file={f} small={several} />
               ))}
             </ul>
           )}
@@ -252,6 +297,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
   const t = useT();
   const { card, busy, decide } = useApproval(threadId, part.requestId, true);
   const title = relativeTo(toolTitle(part.title, t), cwd);
+  const purpose = purposeOf(part);
   const details = askedDetails(part, cwd, about);
   return (
     <div
@@ -269,8 +315,8 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
         <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-chip bg-glow/30 text-ink">
           <IconShield width={16} height={16} />
         </span>
-        <p className="min-w-0 flex-1 truncate pt-1 font-mono text-sm text-ink" title={title}>
-          {title}
+        <p className={cx("min-w-0 flex-1 pt-1 text-sm text-ink", purpose ? "wrap-anywhere" : "truncate font-mono phone:wrap-anywhere phone:whitespace-normal")} title={title}>
+          {purpose ?? title}
         </p>
       </div>
       {details && <div className="px-4 pb-3">{details}</div>}
@@ -279,10 +325,10 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           type="button"
           disabled={busy}
           onClick={() => void decide("deny")}
-          className="flex items-center gap-2 rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+          className="flex items-center gap-2 rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60 pointer-coarse:py-2.5"
         >
           {t.message.deny}
-          <kbd className="font-sans text-2xs text-ink-mute phone:hidden">{kbd("N")}</kbd>
+          <kbd className="font-sans text-2xs text-ink-mute pointer-coarse:hidden">{kbd("N")}</kbd>
         </button>
         <button
           type="button"
@@ -290,7 +336,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           onClick={() => void decide("allow", true)}
           title={t.message.allowThreadHint}
           // In a narrow column (Compare) the two short answers stay together, this one goes under them.
-          className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 @max-sm/approval:order-last @max-sm/approval:w-full"
+          className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 @max-sm/approval:order-last @max-sm/approval:w-full pointer-coarse:py-2.5"
         >
           {t.message.allowThread}
         </button>
@@ -298,10 +344,10 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           type="button"
           disabled={busy}
           onClick={() => void decide("allow")}
-          className="flex items-center gap-2 rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
+          className="flex items-center gap-2 rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60 pointer-coarse:py-2.5"
         >
           {t.message.allow}
-          <kbd className="font-sans text-2xs text-white/75 phone:hidden">{kbd("Y")}</kbd>
+          <kbd className="font-sans text-2xs text-white/85 pointer-coarse:hidden">{kbd("Y")}</kbd>
         </button>
       </div>
     </div>
@@ -372,55 +418,125 @@ function NothingNew({ threadId }: { threadId: string }) {
   );
 }
 
+interface InReply {
+  /** The agent is on it, or on the last of them. */
+  live: boolean;
+  /** How many parts the reply had when it was first shown: the others came while the reader was there. */
+  initialParts: number;
+  threadId: string;
+  messageId: string;
+  /** When the reply started. */
+  since: number;
+  cwd?: string;
+  opened: Opened;
+  onOpen: (key: string, open: boolean) => void;
+}
+
+/** What can change once a block is there. The rest is the reply's. */
+const sameState = (a: InReply, b: InReply) => a.live === b.live && a.cwd === b.cwd && a.opened === b.opened;
+
+/** One block of a reply. */
+const ReplyPart = memo(
+  function ReplyPart({ group, live, initialParts, threadId, messageId, since, cwd, opened, onOpen }: InReply & { group: Group }) {
+    const t = useT();
+    if (group.kind === "work") return <Work {...group} cwd={cwd} live={live} opened={opened} onOpen={onOpen} />;
+    const { part, index } = group;
+    const entering = index >= initialParts;
+    switch (part.kind) {
+      case "text": {
+        if (part.text.trim() === NOTHING_NEW) return <NothingNew threadId={threadId} />;
+        const stopped = stoppedReply(part.text);
+        const text = stopped?.said ?? part.text;
+        return (
+          <>
+            {text && <ReplyText text={text} caret={live} threadId={threadId} messageId={messageId} part={index} />}
+            {stopped && <p className="text-sm text-ink-mute">{t.message.endings[stopped.ending] ?? stopped.ending}</p>}
+          </>
+        );
+      }
+      case "approval": {
+        const ask = askOf(part);
+        const props = { part, threadId, entering };
+        return ask ? <AskCard ask={ask} {...props} /> : <ApprovalCard cwd={cwd} about={group.about} {...props} />;
+      }
+      case "context":
+        return <ContextNotice entering={entering} part={part} />;
+      case "artifact":
+        return <ArtifactCard part={part} threadId={threadId} entering={entering} />;
+      case "tool":
+        return (
+          <MakingArtifact part={part}>
+            <Elapsed since={since} />
+          </MakingArtifact>
+        );
+      case "compaction":
+        return <CompactionNotice entering={entering} part={part} />;
+      default:
+        return null;
+    }
+  },
+  (before, after) => sameState(before, after) && sameGroup(before.group, after.group),
+);
+
+/** About how tall a block is. */
+function heightOf(group: Group): number {
+  if (group.kind === "work") return 24;
+  return group.part.kind === "text" ? textHeight(group.part.text) : 90;
+}
+
+/** Blocks of a reply in a row. The ones already written are left alone while it grows: a long turn has thousands. */
+const Stretch = memo(
+  function Stretch({ groups, live, ...reply }: InReply & { groups: Group[] }) {
+    const last = groups.at(-1)!;
+    const waits = groups.some((group) => group.kind === "single" && isBusy(group.part));
+    return (
+      <WhenNear
+        className="space-y-3"
+        now={waits || placeOf(last) >= reply.initialParts}
+        text={() => groups.flatMap((group) => (group.kind === "single" && group.part.kind === "text" ? [group.part.text] : [])).join("\n\n")}
+        height={() => groups.reduce((height, group) => height + heightOf(group) + 12, -12)}
+      >
+        {groups.map((group) => (
+          <ReplyPart key={keyOf(group)} group={group} live={live && group === last} {...reply} />
+        ))}
+      </WhenNear>
+    );
+  },
+  (before, after) => sameState(before, after) && before.groups.length === after.groups.length && before.groups.every((group, i) => sameGroup(group, after.groups[i]!)),
+);
+
+function keyOf(group: Group): string | number {
+  if (group.kind === "work") return group.start;
+  const { part, index } = group;
+  return part.kind === "approval" ? part.requestId : part.kind === "artifact" ? part.artifactId : part.kind === "tool" ? part.toolId : index;
+}
+
 function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { entering: boolean; latest: boolean; message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const [initialParts] = useState(entering ? 0 : message.parts.length);
   const [opened, setOpened] = useState<Opened>({});
-  const onOpen = (key: string, open: boolean) => setOpened((all) => ({ ...all, [key]: open }));
+  const onOpen = useCallback((key: string, open: boolean) => setOpened((all) => ({ ...all, [key]: open })), []);
   const streaming = message.state === "streaming";
-  const groups = groupParts(message.parts, streaming);
-  const lastGroup = groups.at(-1);
-  const lastPart = message.parts.at(-1);
+  const stretches = stretchesOf(groupParts(message.parts, streaming));
+  const lastGroup = stretches.at(-1)?.at(-1);
+  const live = streaming && (lastGroup?.kind === "work" || lastGroup?.part === message.parts.at(-1));
 
   return (
     <div className="group/msg space-y-3">
-      {groups.map((group) => {
-        if (group.kind === "work") return <Work key={group.start} {...group} cwd={cwd} live={streaming && group === lastGroup} opened={opened} onOpen={onOpen} />;
-        const { part, index: i } = group;
-        switch (part.kind) {
-          case "text":
-            if (part.text.trim() === NOTHING_NEW) return <NothingNew key={i} threadId={message.threadId} />;
-            return (
-              <ReplyText
-                key={i}
-                text={withLocalEnding(part.text, t)}
-                caret={streaming && part === lastPart}
-                threadId={message.threadId}
-                messageId={message.id}
-                part={i}
-              />
-            );
-          case "approval": {
-            const ask = askOf(part);
-            const props = { part, threadId: message.threadId, entering: i >= initialParts };
-            return ask ? <AskCard key={part.requestId} ask={ask} {...props} /> : <ApprovalCard key={part.requestId} cwd={cwd} about={group.about} {...props} />;
-          }
-          case "context":
-            return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
-          case "artifact":
-            return <ArtifactCard key={part.artifactId} part={part} threadId={message.threadId} entering={i >= initialParts} />;
-          case "tool":
-            return (
-              <MakingArtifact key={part.toolId} part={part}>
-                <Elapsed since={message.createdAt} />
-              </MakingArtifact>
-            );
-          case "compaction":
-            return <CompactionNotice entering={i >= initialParts} key={i} part={part} />;
-          default:
-            return null;
-        }
-      })}
+      {stretches.map((groups, i) => (
+        <Stretch
+          key={i}
+          groups={groups}
+          live={live && i === stretches.length - 1}
+          initialParts={initialParts}
+          threadId={message.threadId}
+          messageId={message.id}
+          since={message.createdAt}
+          cwd={cwd}
+          opened={opened}
+          onOpen={onOpen}
+        />
+      ))}
       {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">{t.message.noReply}</p>}
       <ReplyFooter message={message} providerLabel={providerLabel} latest={latest} quiet={lastGroup?.kind === "single" && isBusy(lastGroup.part)} />
     </div>
@@ -447,12 +563,16 @@ function ReplyFooter({ message, providerLabel, latest, quiet }: { message: Messa
       </div>
     );
   }
-  const reply = withLocalEnding(messageText(message, "\n\n"), t);
+  const reply = replyText(message);
   const took = message.updatedAt - message.createdAt;
   return (
-    <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100")} data-find-skip>
+    <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100")} data-find-skip>
       {reply && <CopyButton text={reply} label={t.message.copyReply} className="-ml-2" />}
-      {took >= 1000 && formatElapsed(took)}
+      {took >= 1000 && (
+        <span className="select-none" title={formatMoment(message.updatedAt)}>
+          {formatElapsed(took)}
+        </span>
+      )}
     </div>
   );
 }

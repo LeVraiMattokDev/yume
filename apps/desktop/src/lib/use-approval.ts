@@ -30,6 +30,15 @@ function answersApproval(e: KeyboardEvent, card: HTMLElement): boolean {
   return !target || target === document.body || card.contains(target);
 }
 
+const SENT_LETTER_EVENT = "yume:sent-letter";
+
+/** Y or N sent alone from the message box: a card that waits in the thread takes it as its answer. False when none does. */
+export function answerCard(threadId: string, text: string): boolean {
+  const key = text.trim().toLowerCase();
+  if (key !== "y" && key !== "n") return false;
+  return !window.dispatchEvent(new CustomEvent(SENT_LETTER_EVENT, { detail: { threadId, key }, cancelable: true }));
+}
+
 /**
  * Behavior of an approval card in a conversation: the focus, the Y and N keys, the answer.
  * `ready` is false while the user has something to do before saying yes.
@@ -70,6 +79,7 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
     if (!pending) return;
     const shownAt = performance.now();
     let typedAt = -Infinity;
+    const answer = (key: string) => void decideRef.current(key === "y" ? "allow" : "deny");
     const onKey = (e: KeyboardEvent) => {
       const el = card.current;
       const key = e.key.toLowerCase();
@@ -78,11 +88,21 @@ export function useApproval(threadId: string, requestId: string, pending: boolea
       if (key.length === 1) typedAt = now;
       if (!alone || !el || (key !== "y" && key !== "n") || (key === "y" && !ready) || !answersApproval(e, el)) return;
       e.preventDefault();
-      void decideRef.current(key === "y" ? "allow" : "deny");
+      answer(key);
+    };
+    const onSent = (e: Event) => {
+      const { detail } = e as CustomEvent<{ threadId: string; key: string }>;
+      if (e.defaultPrevented || detail.threadId !== threadId || performance.now() - shownAt < READ_MS || (detail.key === "y" && !ready)) return;
+      e.preventDefault();
+      answer(detail.key);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pending, ready]);
+    window.addEventListener(SENT_LETTER_EVENT, onSent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(SENT_LETTER_EVENT, onSent);
+    };
+  }, [threadId, pending, ready]);
 
   return { card, busy, decide };
 }

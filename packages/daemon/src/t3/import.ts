@@ -87,8 +87,7 @@ export class T3ImportService {
     const { store, threads, bus } = this.deps;
     if (!t3.project) return threads.scratchProject();
     const path = resolve(t3.project.path);
-    const same = (other: string) => (process.platform === "win32" ? resolve(other).toLowerCase() === path.toLowerCase() : resolve(other) === path);
-    const known = store.listProjects().find((p) => !p.scratch && same(p.path));
+    const known = store.projectAt(path);
     if (known) return known;
     const project = store.createProject({ name: t3.project.title.slice(0, 120), path });
     bus.publish({ type: "project.updated", project });

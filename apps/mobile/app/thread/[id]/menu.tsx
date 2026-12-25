@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { t } from "../../../src/i18n/index.ts";
-import { archiveThread, deleteThread, errorText, renameThread, useApp } from "../../../src/state/store.ts";
+import { archiveThread, deleteThread, errorText, renameThread, reopenThread, useApp } from "../../../src/state/store.ts";
+import { askArchive } from "../../../src/ui/archive.ts";
 import { ask, Button, Card, ErrorNote, Field, Row, useOnce } from "../../../src/ui/kit.tsx";
 
 /** All that can be done with a thread, besides writing to it. */
@@ -31,6 +32,7 @@ export default function ThreadMenu() {
     router.push({ pathname: `/thread/[id]/${screen}`, params: { id } });
   };
   const archived = thread.archivedAt !== null;
+  const toggle = () => (archived ? run(() => reopenThread(id), close) : askArchive(thread, () => run(() => archiveThread(thread), () => router.dismissTo("/"))));
   const remove = () =>
     ask(t.sidebar.deleteTitle, thread.worktree ? t.sidebar.deleteNote : undefined, t.common.delete, () => run(() => deleteThread(id), () => router.dismissTo("/")), true);
 
@@ -55,10 +57,13 @@ export default function ThreadMenu() {
         <Row icon="folder" title={t.tools.files} onPress={() => go("files")} />
         <Row icon="terminal" title={t.thread.terminal} onPress={() => go("terminal")} />
       </Card>
-      <Card>
-        <Row icon="archive" title={archived ? t.sidebar.reopen : t.sidebar.archive} onPress={() => run(() => archiveThread(id, !archived), () => (archived ? close() : router.dismissTo("/")))} />
-        <Row icon="trash" title={t.common.delete} danger onPress={remove} />
-      </Card>
+      {/* A Baku keeps its conversation as long as it lives. */}
+      {!thread.bakuId && (
+        <Card>
+          <Row icon="archive" title={archived ? t.sidebar.reopen : t.sidebar.archive} onPress={toggle} />
+          <Row icon="trash" title={t.common.delete} danger onPress={remove} />
+        </Card>
+      )}
     </ScrollView>
   );
 }

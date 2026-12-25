@@ -318,6 +318,8 @@ export type ProviderAvailability =
   | { state: "missing"; reason: string; installHint?: string }
   | { state: "auth-required"; loginCommand: string }
   | { state: "unavailable"; reason: string }
+  /** Not known yet: it takes long to answer. `providers.changed` follows. */
+  | { state: "checking" }
   | { state: "planned" };
 
 /** What Yume can do with a given provider. */
@@ -554,8 +556,8 @@ export interface ProviderUsage {
   status: "ok" | "pending" | "unsupported" | "missing" | "error";
   quota: ProviderQuota | null;
   error?: string;
-  /** How a refresh works: free call, a tiny model request (Claude Code), or not possible. */
-  refresh: "free" | "request" | "none";
+  /** How a refresh works: free call, a tiny model request (Claude Code), free but some seconds long (Mistral Vibe), or not possible. */
+  refresh: "free" | "request" | "slow" | "none";
   local: { last5h: LocalUsage; last7d: LocalUsage };
 }
 
@@ -587,6 +589,7 @@ export interface McpToolInfo {
   inputSchema?: unknown;
 }
 
+/** Command of an editor that opens a folder. */
 export type EditorId = "code" | "cursor" | "windsurf";
 
 export interface DaemonInfo {
@@ -609,7 +612,7 @@ export interface DaemonInfo {
   frame?: boolean;
   /** Serves the app itself, for a phone to open and pair. */
   web?: boolean;
-
+  /** The first editor found on its computer. */
   editor?: EditorId | null;
   /** Pairs the mobile app, each phone with its own key. Absent on older daemons. */
   devices?: boolean;
@@ -632,13 +635,18 @@ export interface GitFileChange {
 
 export interface GitStatus {
   isRepo: boolean;
+  /** The thread's folder is gone. */
+  missing?: boolean;
   /** Why git will not open the repository, when there is one (it belongs to another user, for instance). */
   refusal?: string | null;
   branch: string | null;
   upstream: string | null;
   ahead: number;
   behind: number;
+  /** Changed files of the thread's folder, by their path in the repository. */
   files: GitFileChange[];
+  /** Where that folder is in the repository: "packages/app/", or "" for its root. Absent from an older daemon. */
+  prefix?: string;
   /** Timestamp of the read ("live" status). */
   at: number;
 }
@@ -650,6 +658,8 @@ export interface GitDiff {
   binary: boolean;
   /** The daemon reached its preview limit and returned only the start of the diff. */
   truncated?: boolean;
+  /** Both versions of an image as data URLs, when they are asked for. Without one that does not exist or is too large. */
+  images?: { before?: string; after?: string };
 }
 
 /* ------------------------------------------------------------------ */
@@ -662,9 +672,11 @@ export interface TerminalSession {
   cwd: string;
   /** "pty": real terminal (node-pty). "pipe": fallback without a pseudo-terminal (no TUIs). */
   backend: "pty" | "pipe";
+  /** Build of Windows that runs the pty: it draws the screen again when the size changes. Absent elsewhere. */
+  windowsBuild?: number;
   shell: string;
   /** Output already emitted, to redraw the terminal after a UI reload. */
   backlog: string;
+  /** Sizes the backlog was printed for, in order, each with its number of characters. Absent from an older daemon. */
+  sizes?: { cols: number; rows: number; length: number }[];
 }
-
-

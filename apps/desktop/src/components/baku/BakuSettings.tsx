@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { Baku, BakuAllowed } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { useBakus } from "../../state/bakus.ts";
-import { attempt, call, useApp } from "../../state/store.ts";
+import { attempt, call, useApp, useHere } from "../../state/store.ts";
 import { Row, SoftButton, Toggle } from "../Modal.tsx";
 import { RemoveButton } from "../RemoveButton.tsx";
 import { JobField, LookFields, TrustField, type BakuTraits } from "./fields.tsx";
-import { useBakuNow, useHere } from "./parts.tsx";
+import { useBakuNow } from "./parts.tsx";
 
 /** Typing settles this long before it is saved. */
 const SAVE_MS = 600;
