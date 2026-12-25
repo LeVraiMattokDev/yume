@@ -297,6 +297,8 @@ function Panel({ closing }: { closing: boolean }) {
 
   const close = () => {
     setOpen(false);
+    // Kept here when nothing had it, the message box of the thread chosen would not take it.
+    input.current?.blur();
     if (before instanceof HTMLElement && before.isConnected) before.focus();
   };
   useBack(!closing, close);
