@@ -190,11 +190,12 @@ export function Composer({
   const box = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
-    const el = box.current!;
+    const el = box.current;
+    if (!el) return;
     const observer = new ResizeObserver(() => setNarrow(el.clientWidth < HINT_PX));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [noAgent]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
