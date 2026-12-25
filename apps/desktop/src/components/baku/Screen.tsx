@@ -59,14 +59,16 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
 
   return (
     <div className="mb-3 flex min-w-0 flex-1 items-center gap-3 @max-[480px]:flex-wrap @max-[480px]:gap-2">
-      <p
-        // Not each step of its work: the conversation tells the outcome.
-        role={mood === "busy" ? undefined : "status"}
-        title={words}
-        className="relative line-clamp-2 min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)]"
-      >
-        {words}
-      </p>
+      {mood !== "asleep" && (
+        <p
+          // Not each step of its work: the conversation tells the outcome.
+          role={mood === "busy" ? undefined : "status"}
+          title={words}
+          className="relative line-clamp-2 min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)]"
+        >
+          {words}
+        </p>
+      )}
       <div className="ml-auto shrink-0">
         {signin ? (
           <Action onClick={() => attempt(call("bakus.signIn", { bakuId: baku.id, open: false }))}>{t.baku.screen.signinDone}</Action>
@@ -272,7 +274,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
         draggable={false}
         hidden={!seen}
         onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => onRatio(naturalWidth / naturalHeight)}
-        className={cx("size-full transition-[filter] duration-300 select-none", browser !== "on" && "brightness-[0.45] saturate-50")}
+        className={cx("size-full transition-[filter] duration-300 select-none", browser !== "on" && "scale-102 blur-xs brightness-[0.45] saturate-50")}
       />
       {blank && <p className="absolute inset-0 grid place-items-center bg-cloud-warm text-sm text-ink-mute">{t.baku.screen.emptyTab}</p>}
       {pointer && browser === "on" && !held && !blank && <Cursor baku={baku} {...pointer} />}
