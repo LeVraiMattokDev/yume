@@ -235,7 +235,6 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       </header>
       {error && <p role="alert" className="px-3.5 pb-1 text-xs text-night-ink">{error}</p>}
       <div
-        ref={host}
         className="yume-term min-h-0 flex-1 px-3 pb-2"
         onContextMenu={(e) => {
           // xterm keeps its own selection: Yume's menu acts on it.
@@ -255,7 +254,10 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
             { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: () => term.selectAll() },
           ]);
         }}
-      />
+      >
+        {/* Without padding of its own, which xterm would count as room for text. */}
+        <div ref={host} className="h-full" />
+      </div>
     </section>
   );
 }
