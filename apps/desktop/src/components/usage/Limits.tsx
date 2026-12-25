@@ -34,7 +34,7 @@ export function Limits({ hidden }: { hidden: string[] }) {
         .toSorted((a, b) => Number(a.status === "unsupported") - Number(b.status === "unsupported"))
         .map((u) => (
           <li key={u.providerId} className="mb-5 break-inside-avoid">
-            <ProviderCard usage={u} busy={busy === u.providerId} />
+            <ProviderCard usage={u} busy={busy.includes(u.providerId)} />
           </li>
         ))}
     </ul>
@@ -47,7 +47,7 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
   const week = local.last7d;
   return (
     <article className="rounded-bubble bg-cloud-warm px-6 py-5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
-      <header className="flex min-h-8 items-center gap-3">
+      <header className="flex min-h-8.5 items-center gap-3">
         <AgentMark id={usage.providerId} size={26} />
         <h2 className="min-w-0 truncate text-base font-semibold text-ink">{usage.label}</h2>
         {quota?.plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{quota.plan}</span>}

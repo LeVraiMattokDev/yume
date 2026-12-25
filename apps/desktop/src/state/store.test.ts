@@ -344,9 +344,24 @@ describe("Usage limits", () => {
     daemon.answers["usage.list"] = ({ stored }) => (stored ? [{ providerId: "codex", status: "pending" }] : new Promise((r) => (answer = r)));
     store.openScreen("usage");
     await vi.waitFor(() => expect(answer).toBeDefined());
-    expect(store.getState()).toMatchObject({ usage: [{ status: "pending" }], usageBusy: "all" });
+    expect(store.getState()).toMatchObject({ usage: [{ status: "pending" }], usageBusy: ["all"] });
     answer([{ providerId: "codex", status: "ok" }]);
-    await vi.waitFor(() => expect(store.getState()).toMatchObject({ usage: [{ status: "ok" }], usageBusy: null }));
+    await vi.waitFor(() => expect(store.getState()).toMatchObject({ usage: [{ status: "ok" }], usageBusy: [] }));
+  });
+
+  it("keeps an agent busy until its own check answers, and says when it fails", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const answers: Record<string, (list: unknown) => void> = {};
+    daemon.answers["usage.list"] = ({ providerId = "all" }) => new Promise((r) => (answers[providerId as string] = r));
+    const all = store.loadUsage({ refresh: true });
+    const check = store.loadUsage({ refresh: true, providerId: "claude-code" });
+    answers["all"]!([]);
+    await all;
+    expect(store.getState().usageBusy).toEqual(["claude-code"]);
+    answers["claude-code"]!([{ providerId: "claude-code", error: "Claude Code did not answer" }]);
+    await expect(check).rejects.toThrow("Claude Code did not answer");
+    expect(store.getState().usageBusy).toEqual([]);
   });
 });
 

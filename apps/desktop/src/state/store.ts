@@ -147,8 +147,8 @@ export interface AppState {
   settings: Settings | null;
   /** Subscription usage per provider (Usage screen), null until first loaded. */
   usage: ProviderUsage[] | null;
-  /** Usage read in progress: "all" or one provider id. */
-  usageBusy: string | null;
+  /** Usage reads in progress: "all", or the id of a provider being checked. */
+  usageBusy: string[];
   /** Usage screen, null until loaded. Of the previous period (see `period`) while `usagePeriod` loads. */
   usageReport: UsageReport | null;
   /** Why the report could not be loaded (an older daemon, a lost connection): shown with Retry. */
@@ -232,7 +232,7 @@ const initial: AppState = {
   theme: readTheme(),
   settings: null,
   usage: null,
-  usageBusy: null,
+  usageBusy: [],
   usageReport: null,
   usageReportError: null,
   usagePeriod: readPeriod(),
@@ -1288,7 +1288,7 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string; 
   const { silent, ...asked } = opts;
   const query = { ...asked, timeZone: timeZone() };
   if (silent) {
-    if (state.usageBusy !== null) return;
+    if (state.usageBusy.length) return;
     try {
       set({ usage: await rpc().call("usage.list", query, 90_000) });
     } catch {
@@ -1296,13 +1296,17 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string; 
     }
     return;
   }
-  set({ usageBusy: opts.providerId ?? "all" });
+  const read = opts.providerId ?? "all";
+  set((s) => ({ usageBusy: [...s.usageBusy, read] }));
   try {
     // An agent takes seconds to answer: until then, what the daemon already knows.
     if (!opts.refresh) set({ usage: await rpc().call("usage.list", { ...query, stored: true }, 90_000) });
-    set({ usage: await rpc().call("usage.list", query, 90_000) });
+    const usage = await rpc().call("usage.list", query, 90_000);
+    set({ usage });
+    const error = usage.find((u) => u.providerId === opts.providerId)?.error;
+    if (error) throw new Error(`${getT().usage.failed}${getT().common.colon}${error}`);
   } finally {
-    set({ usageBusy: null });
+    set((s) => ({ usageBusy: s.usageBusy.filter((id) => id !== read) }));
   }
 }
 

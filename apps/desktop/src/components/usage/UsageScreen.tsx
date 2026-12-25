@@ -101,10 +101,10 @@ export function UsageScreen() {
               attempt(loadUsage({ refresh: true }));
               void loadUsageReport();
             }}
-            disabled={busy !== null}
+            disabled={busy.length > 0}
             title={t.common.refresh}
           >
-            <IconRefresh width={16} height={16} className={cx(busy === "all" && "animate-spin")} />
+            <IconRefresh width={16} height={16} className={cx(busy.includes("all") && "animate-spin")} />
             <span className="sr-only">{t.common.refresh}</span>
           </SoftButton>
         </>
