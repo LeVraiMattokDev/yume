@@ -171,7 +171,7 @@ function TargetPicker() {
           onClick={() => openProjectPicker("add")}
           aria-haspopup="dialog"
           aria-expanded={open && adding}
-          className="yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-sky pr-3.5 pl-3 text-sm font-medium whitespace-nowrap text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
+          className="yume-press flex h-[34px] items-center gap-1.5 rounded-full bg-cloud pr-3.5 pl-3 text-sm font-medium whitespace-nowrap text-sky-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-transform hover:-translate-y-px"
         >
           <IconPlus width={15} height={15} />
           {t.welcome.addProject}
