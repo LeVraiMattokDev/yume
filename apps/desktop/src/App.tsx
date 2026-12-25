@@ -239,7 +239,8 @@ export function App() {
   );
 
   return (
-    <div className="relative h-full overflow-hidden">
+    // Clip, not hidden: the sky is wider than a phone, and WebKit slides what is hidden as a field takes the focus.
+    <div className="relative h-full overflow-clip">
       <Sky theme={theme} shade={bootState === "ready" ? shade : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
