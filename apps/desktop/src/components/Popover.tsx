@@ -87,7 +87,8 @@ export function Popover({
       let left = align === "start" ? a.left : a.right - w;
       left = Math.max(margin, Math.min(left, vw - w - margin));
       const above = a.top - gap - margin;
-      const below = vh - bottom - gap - margin;
+      // The page of a phone is as tall as its keyboard lets it be, the window is not.
+      const below = document.body.clientHeight - bottom - gap - margin;
       const up = prefer === "up" ? above >= 240 || above >= below : !(below >= 240 || below >= above);
       // Grows out of the trigger: origin on the side and at the horizontal center of the anchor.
       const x = Math.max(0, Math.min(w, a.left + a.width / 2 - left));
@@ -101,9 +102,11 @@ export function Popover({
     };
     place();
     window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
     window.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [open, anchor, width, prefer, align]);

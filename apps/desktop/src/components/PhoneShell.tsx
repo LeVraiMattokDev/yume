@@ -33,9 +33,12 @@ function useVisibleHeight() {
     const fit = () => {
       // Zoomed in, what is visible is a part of the page, not its size.
       if (view.scale > 1.01) return;
+      const keyboard = window.innerHeight - view.height > 120;
+      const comes = keyboard && !root.hasAttribute("data-keyboard");
       root.style.height = `${view.height}px`;
-      root.toggleAttribute("data-keyboard", window.innerHeight - view.height > 120);
+      root.toggleAttribute("data-keyboard", keyboard);
       window.scrollTo(0, 0);
+      if (comes) document.activeElement?.scrollIntoView({ block: "nearest" });
     };
     fit();
     view.addEventListener("resize", fit);
