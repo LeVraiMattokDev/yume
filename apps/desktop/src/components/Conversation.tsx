@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Message, Thread } from "@yume/protocol";
+import type { Message, Thread, EditorId } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { findRanges, scrollToRange, stepMatch } from "../lib/find.ts";
@@ -10,18 +10,24 @@ import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { attempt, getState, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { attempt, getState, reopenThread, resend, selectThread, useApp, call } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import type { MenuEntry } from "./ContextMenu.tsx";
-import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCopy, IconDownload, IconRefresh, IconSearch, IconUnarchive } from "./icons.tsx";
+import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive, IconCode } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
 
 const EMPTY: Message[] = [];
+
+const EDITORS: Record<EditorId, { name: string; Icon: typeof IconCode }> = {
+  code: { name: "VS Code", Icon: IconCode },
+  cursor: { name: "Cursor", Icon: IconCode },
+  windsurf: { name: "Windsurf", Icon: IconCode },
+};
 
 const FIND_EVENT = "yume:find";
 /** Opens the find bar of the conversation on screen, or focuses it when it is already open. */
@@ -31,9 +37,11 @@ export const findInConversation = () => window.dispatchEvent(new CustomEvent(FIN
 export function conversationMenu(thread: Thread, agent: string, t: Messages): MenuEntry[] {
   const messages = getState().messages[thread.id] ?? EMPTY;
   const markdown = () => threadToMarkdown(thread.title, messages, agent, t);
+  const editorId = getState().daemon?.editor;
+  const editor = editorId ? EDITORS[editorId] : null
   return [
     { id: "find", label: `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
-    { id: "sep", separator: true },
+    { id: "sep-1", separator: true },
     {
       id: "copy",
       label: t.thread.copyMarkdown,
@@ -48,6 +56,27 @@ export function conversationMenu(thread: Thread, agent: string, t: Messages): Me
       disabled: !messages.length,
       onSelect: () => download(exportFileName(thread.title), markdown(), "text/markdown"),
     },
+    ...(getState().daemon?.mode === "local"
+      ? [
+          { id: "sep-2", separator: true } as const,
+          {
+            id: "reveal-in-explorer",
+            label: t.thread.revealInExplorer,
+            icon: <IconExplorer width={16} height={16} />,
+            onSelect: () => attempt(call("files.reveal", { threadId: thread.id })),
+          },
+          ...(editor
+            ? [
+                {
+                  id: "open-in-editor",
+                  label: t.thread.openIn(editor.name),
+                  icon: <editor.Icon width={16} height={16} />,
+                  onSelect: () => attempt(call("files.openInEditor", { threadId: thread.id })),
+                },
+              ]
+            : []),
+        ]
+      : []),
   ];
 }
 

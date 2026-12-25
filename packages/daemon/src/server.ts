@@ -26,7 +26,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openInEditor } from "./git.ts";
+import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openInEditor, openFolderInEditor, revealFolder } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -282,6 +282,28 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         async (thread) => {
           await openInEditor(thread.cwd, p.path);
           return { ok: true } as const;
+        },
+        false,
+      );
+    },
+    "files.reveal": (p) => {
+      if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.")
+      return gitAction(
+        p.threadId,
+        async (thread) => {
+          await revealFolder(thread.cwd);
+          return {ok: true} as const;
+        },
+        false,
+      );
+    },
+    "files.openInEditor": (p) => {
+      if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.")
+      return gitAction(
+        p.threadId,
+        async (thread) => {
+          await openFolderInEditor(thread.cwd);
+          return {ok: true} as const;
         },
         false,
       );

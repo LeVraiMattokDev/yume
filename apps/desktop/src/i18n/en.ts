@@ -169,6 +169,8 @@ export const en = {
     nextMatch: "Next match",
     copyMarkdown: "Copy as Markdown",
     exportMarkdown: "Export as Markdown",
+    revealInExplorer: "Reveal in File Explorer",
+    openIn: (app: string) => `Open in ${app}`,
     latest: "Latest",
     copyError: "Copy error",
     loadFailed: "Could not open this thread.",

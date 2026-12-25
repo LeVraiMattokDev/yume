@@ -25,6 +25,7 @@ import { ThreadService } from "./threads.ts";
 import { TunnelService } from "./tunnel.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
+import { findEditor } from "./git.ts";
 
 const VERSION = "0.6.2";
 
@@ -96,6 +97,7 @@ async function main() {
     publicMcpUrl: config.publicUrl ? `${config.publicUrl}/mcp` : null,
     frame: true,
     web: config.webDir !== null,
+    editor: findEditor(),
     devices: true,
   };
 

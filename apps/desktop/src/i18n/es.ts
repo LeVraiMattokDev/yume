@@ -165,6 +165,8 @@ export const es: Messages = {
     nextMatch: "Resultado siguiente",
     copyMarkdown: "Copiar como Markdown",
     exportMarkdown: "Exportar como Markdown",
+    revealInExplorer: "Abrir en el Explorador de archivos",
+    openIn: (app: string) => `Abrir en ${app}`,
     latest: "Lo último",
     copyError: "Copiar error",
     loadFailed: "No se pudo abrir este hilo.",

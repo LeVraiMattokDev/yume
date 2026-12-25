@@ -165,6 +165,8 @@ export const de: Messages = {
     nextMatch: "Nächster Treffer",
     copyMarkdown: "Als Markdown kopieren",
     exportMarkdown: "Als Markdown exportieren",
+    revealInExplorer: "Im Datei-Explorer öffnen",
+    openIn: (app: string) => `In ${app} öffnen`,
     latest: "Neueste",
     copyError: "Fehler kopieren",
     loadFailed: "Dieser Thread konnte nicht geöffnet werden.",
