@@ -124,7 +124,6 @@ export const es: Messages = {
     commands: "Comandos",
     files: "Archivos",
     noMatch: "Sin resultados",
-    filesLater: "Los archivos aparecen cuando el hilo empieza",
     cmd: {
       new: "Empezar un hilo nuevo",
       model: "Elegir agente y modelo",

@@ -124,7 +124,6 @@ export const fr: Messages = {
     commands: "Commandes",
     files: "Fichiers",
     noMatch: "Aucun résultat",
-    filesLater: "Les fichiers s'affichent une fois le fil lancé",
     cmd: {
       new: "Démarrer un nouveau fil",
       model: "Choisir l'agent et le modèle",

@@ -30,6 +30,7 @@ import {
   draftKeyOf,
   getState,
   interrupt,
+  isNoProject,
   openScreen,
   selectedModel,
   sendDraft,
@@ -59,6 +60,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
+/** Pause in the typing after an "@" before the whole project is searched. */
+const FIND_MS = 80;
 /** Under this width, the hint says nothing of "@" and "/": it would be cut. */
 const HINT_PX = 500;
 /** What the toolbar drops first when it is short of room. During a turn the agent is locked, and named by the reply it writes. */
@@ -95,7 +98,7 @@ export interface ComposerTarget {
   controls?: ReactNode;
   /** Shown while the message waits for the worktrees. */
   creating?: string;
-  /** Thread whose files "@" lists. */
+  /** Thread whose files "@" lists; absent: the project's. */
   filesOf?: string;
 }
 
@@ -126,8 +129,8 @@ function focusIsBusy() {
  * composer's own width and stays on one line down to the smallest window.
  *
  * What is typed lives in the store per thread (and apart for the next thread), so switching
- * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the thread's files,
- * and Up on an empty field recalls earlier prompts.
+ * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the files of the thread
+ * or of the project it will start in, and Up on an empty field recalls earlier prompts.
  */
 export function Composer({
   selection,
@@ -300,14 +303,15 @@ export function Composer({
   const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
   const listings = useRef(new Map<string, FileEntry[]>());
   const filesOf = threadId ?? target?.filesOf;
-  const listingKey = filesOf && mention ? `${filesOf}:${dir}` : null;
+  const projectId = useApp((s) => (filesOf || isNoProject(s) ? undefined : (s.activeProjectId ?? undefined)));
+  const listingKey = mention ? `${filesOf ?? projectId}:${dir}` : null;
 
   useEffect(() => {
-    if (!listingKey || !filesOf) return;
+    if (!listingKey) return;
     const cached = listings.current.get(listingKey);
     if (cached) return setListing({ at: listingKey, entries: cached });
     let live = true;
-    call("files.list", { threadId: filesOf, path: dir })
+    call("files.list", { threadId: filesOf, projectId, path: dir })
       .then((res) => {
         listings.current.set(listingKey, res.entries);
         if (live) setListing({ at: listingKey, entries: res.entries });
@@ -316,7 +320,21 @@ export function Composer({
     return () => {
       live = false;
     };
-  }, [listingKey, filesOf, dir]);
+  }, [listingKey, filesOf, projectId, dir]);
+
+  // A name is also looked for further down. What the letters before it found stays until the answer.
+  const [found, setFound] = useState<{ query: string; entries: FileEntry[] } | null>(null);
+  const query = mention && partial ? mention.query : null;
+  useEffect(() => {
+    if (!query) return setFound(null);
+    let live = true;
+    const show = (entries: FileEntry[]) => live && setFound({ query, entries });
+    const timer = setTimeout(() => call("files.find", { threadId: filesOf, projectId, query }).then(show, () => show([])), FIND_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query, filesOf, projectId]);
 
   // Listings go stale once the agent works: read again on the next "@".
   const mentioning = mention !== null;
@@ -411,26 +429,26 @@ export function Composer({
         group: i === 0 ? t.baku.title : undefined,
         run: () => pickBaku(b.name),
       }));
-      if (!filesOf) menu = { label: t.composer.files, items: callable, note: t.composer.filesLater };
-      else {
-        const entries = listing?.at === listingKey ? listing.entries : null;
-        const items = matchEntries(
-          (entries ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
-          partial,
-        ).map((e, i) => ({
-          id: e.path,
-          label: e.kind === "dir" ? `${e.name}/` : e.name,
-          hint: dir || undefined,
-          icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
-          group: callable.length && i === 0 ? t.composer.files : undefined,
-          run: () => pickEntry(e),
-        }));
-        menu = {
-          label: t.composer.files,
-          items: [...callable, ...items],
-          note: entries === null ? t.common.loading : callable.length || items.length ? undefined : t.composer.noMatch,
-        };
-      }
+      const listed = listing?.at === listingKey ? listing.entries : null;
+      const here = matchEntries(
+        (listed ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
+        partial,
+      );
+      const below = matchEntries(found?.entries ?? [], partial).filter((e) => !here.some((h) => h.path === e.path));
+      const entries = [...here, ...below].map((e, i) => ({
+        id: e.path,
+        label: e.kind === "dir" ? `${e.name}/` : e.name,
+        hint: e.path.slice(0, -e.name.length - 1) || undefined,
+        icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
+        group: callable.length && i === 0 ? t.composer.files : undefined,
+        run: () => pickEntry(e),
+      }));
+      const looking = listed === null || (query !== null && found?.query !== query && !entries.length);
+      menu = {
+        label: t.composer.files,
+        items: [...callable, ...entries],
+        note: looking ? t.common.loading : callable.length || entries.length ? undefined : t.composer.noMatch,
+      };
     }
   }
   const menuOpen = menu !== null;

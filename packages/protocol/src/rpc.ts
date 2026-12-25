@@ -7,6 +7,7 @@ import type {
   PendingApproval,
   QueuedMessage,
   DaemonInfo,
+  FileEntry,
   FileListing,
   FilePreview,
   GitDiff,
@@ -117,6 +118,9 @@ const bakuInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(100_000) }),
 ]);
 
+/** The folder of a thread, or the one a new thread would start in: a project's, else the `scratchDir` setting. */
+const root = { threadId: id.optional(), projectId: id.optional() };
+
 export const rpcParamSchemas = {
   "daemon.info": z.object({}),
   "providers.list": z.object({ refresh: z.boolean().optional() }),
@@ -218,8 +222,10 @@ export const rpcParamSchemas = {
   "git.pullRequest": z.object({ threadId: id }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
   "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096), line: z.number().int().positive().optional() }),
-  /** Folder of the thread ("" for its root); paths always relative, never outside it. */
-  "files.list": z.object({ threadId: id, path: z.string().max(4096) }),
+  /** What a folder holds ("" for the root); paths always relative, never outside the root. */
+  "files.list": z.object({ ...root, path: z.string().max(4096) }),
+  /** Files and folders whose name holds what is typed, at any depth, the closest first. */
+  "files.find": z.object({ ...root, query: z.string().min(1).max(4096) }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** A file sent with a message of the thread, by its name in the thread's attachments folder (images come back as a data URL). */
   "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),
@@ -433,6 +439,7 @@ export interface RpcResults {
   "git.pullRequest": { url: string; created: boolean };
   "files.open": { ok: true };
   "files.list": FileListing;
+  "files.find": FileEntry[];
   "files.read": FilePreview;
   "attachments.read": FilePreview;
   "browser.probe": PageProbe;

@@ -124,7 +124,6 @@ export const de: Messages = {
     commands: "Befehle",
     files: "Dateien",
     noMatch: "Kein Treffer",
-    filesLater: "Dateien erscheinen, sobald der Thread läuft",
     cmd: {
       new: "Neuen Thread starten",
       model: "Agent und Modell wählen",

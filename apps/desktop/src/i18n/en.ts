@@ -128,7 +128,6 @@ export const en = {
     commands: "Commands",
     files: "Files",
     noMatch: "No match",
-    filesLater: "Files show once the thread starts",
     cmd: {
       new: "Start a new thread",
       model: "Pick the agent and model",

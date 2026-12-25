@@ -32,6 +32,7 @@ import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
+import { findFiles } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
 import { searchMessages } from "./search.ts";
@@ -106,6 +107,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (!project) throw new RpcError("not_found", "Project not found");
     return project;
   };
+
+  /** The folder of a thread, or the one a new thread would start in. */
+  const rootOf = (p: { threadId?: string; projectId?: string }) =>
+    p.threadId ? requireThread(p.threadId).cwd : p.projectId ? requireProject(p.projectId).path : settings.scratchDir();
 
   const worktreeOf = (thread: Thread) => {
     if (!thread.worktree) throw new RpcError("bad_request", "This thread works in the project folder, not in a worktree.");
@@ -274,7 +279,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         false,
       );
     },
-    "files.list": (p) => listFolder(requireThread(p.threadId).cwd, p.path),
+    "files.list": (p) => listFolder(rootOf(p), p.path),
+    "files.find": (p) => findFiles(rootOf(p), p.query),
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
