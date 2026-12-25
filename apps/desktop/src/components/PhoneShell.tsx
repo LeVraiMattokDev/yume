@@ -3,17 +3,17 @@ import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { useBack } from "../lib/back.ts";
 import { touchOnly } from "../lib/phone.ts";
-import { showList, useApp } from "../state/store.ts";
+import { goBack, useApp } from "../state/store.ts";
 import { IconChevron } from "./icons.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 
-/** Back to the threads, on a phone only. */
+/** On a phone only. */
 export function BackButton({ className }: { className?: string }) {
   const t = useT();
   return (
     <button
       type="button"
-      onClick={showList}
+      onClick={goBack}
       aria-label={t.phone.back}
       className={cx("yume-press hidden size-10 shrink-0 place-items-center rounded-full phone:grid", className)}
     >
@@ -59,7 +59,7 @@ export function useVisibleHeight() {
  */
 export function PhoneShell({ header, children }: { header: boolean; children: ReactNode }) {
   const list = useApp((s) => s.phoneList);
-  useBack(!list, showList);
+  useBack(!list, goBack);
 
   if (list) {
     return (

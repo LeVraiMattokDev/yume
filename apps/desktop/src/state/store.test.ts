@@ -893,6 +893,44 @@ describe("Bakus", () => {
   });
 });
 
+describe("Going back on a phone", () => {
+  const threads = [{ id: "thr_1" }, { id: "thr_2", parentThreadId: "thr_1" }, { id: "thr_3" }, { id: "thr_b", bakuId: "baku_1" }].map((t) => ({ projectId: "prj_1", status: "idle", archivedAt: null, ...t }));
+
+  it("leads to what the thread was opened from, then to the list", async () => {
+    daemon.answers["threads.list"] = () => threads;
+    daemon.answers["compare.list"] = () => [{ id: "cmp_1", projectId: "prj_1", threadIds: ["thr_3"] }];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().comparisons).toHaveLength(1));
+    const list = { phoneList: true, den: false, activeThreadId: null, activeComparisonId: null };
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
+
+    store.openDen();
+    await store.selectThread("thr_b");
+    store.goBack();
+    expect(store.getState()).toMatchObject({ den: true, activeThreadId: null });
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
+
+    await store.selectComparison("cmp_1");
+    await store.selectThread("thr_3");
+    store.goBack();
+    expect(store.getState()).toMatchObject({ activeComparisonId: "cmp_1", activeThreadId: null });
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
+
+    await store.selectThread("thr_1");
+    await store.selectThread("thr_2");
+    // Opened again where it is, from a notification.
+    await store.selectThread("thr_2");
+    store.goBack();
+    expect(store.getState()).toMatchObject({ phoneList: false, activeThreadId: "thr_1" });
+    store.goBack();
+    expect(store.getState()).toMatchObject(list);
+  });
+});
+
 describe("Sidebar", () => {
   const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "prj_1", title: id, status: "idle", archivedAt: null, parentThreadId: null, bakuId: null, updatedAt: 1, ...more }) as Thread;
 

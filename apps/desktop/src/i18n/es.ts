@@ -507,7 +507,7 @@ export const es: Messages = {
     unpairHint: "Olvida su acceso al equipo",
     ask: "Pregunta lo que quieras",
     unpair: "Desvincular",
-    back: "Volver a los hilos",
+    back: "Volver",
   },
   connect: {
     offline: "Servicio de Yume sin conexión",

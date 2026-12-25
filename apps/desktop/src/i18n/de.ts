@@ -507,7 +507,7 @@ export const de: Messages = {
     unpairHint: "Vergisst den Zugang zum Computer",
     ask: "Frag etwas",
     unpair: "Entkoppeln",
-    back: "Zurück zu den Threads",
+    back: "Zurück",
   },
   connect: {
     offline: "Yume-Dienst offline",

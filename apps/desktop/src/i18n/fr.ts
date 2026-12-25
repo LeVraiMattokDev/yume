@@ -506,7 +506,7 @@ export const fr: Messages = {
     unpairHint: "Oublie son accès à l'ordinateur",
     ask: "Demandez ce que vous voulez",
     unpair: "Dissocier",
-    back: "Retour aux fils",
+    back: "Retour",
   },
   connect: {
     offline: "Service Yume hors ligne",

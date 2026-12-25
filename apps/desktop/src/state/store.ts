@@ -517,9 +517,14 @@ export function checkConnection() {
   client?.check();
 }
 
-/** The list of threads on a phone: nothing else is on screen any more. */
-export function showList() {
-  set({ phoneList: true, activeThreadId: null, activeComparisonId: null, den: false });
+/** What the thread on screen was opened from, when it was not the list. */
+let reopen: (() => void) | null = null;
+
+/** Goes back on a phone: to what the thread was opened from, else to the list of threads, with nothing else on screen. */
+export function goBack() {
+  if (reopen) reopen();
+  else set({ phoneList: true, activeThreadId: null, activeComparisonId: null, den: false });
+  reopen = null;
 }
 
 /** Shows or hides the "Connect to another computer" dialog. */
@@ -780,12 +785,17 @@ function markRead(threadIds: string[]) {
 
 /** Shows the Bakus. */
 export function openDen() {
+  reopen = null;
   set({ den: true, activeThreadId: null, activeComparisonId: null, phoneList: false });
 }
 
 const ofBaku = (threadId: string) => Boolean(state.threads.find((t) => t.id === threadId)?.bakuId);
 
 export async function selectThread(threadId: string) {
+  const { den, activeComparisonId, activeThreadId } = state;
+  if (den) reopen = openDen;
+  else if (activeComparisonId) reopen = () => void selectComparison(activeComparisonId);
+  else if (activeThreadId !== threadId) reopen = activeThreadId ? () => void selectThread(activeThreadId) : null;
   const thread = state.threads.find((t) => t.id === threadId);
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
@@ -804,6 +814,7 @@ export function showThread(threadId: string) {
 export async function selectComparison(comparisonId: string) {
   const comparison = state.comparisons.find((c) => c.id === comparisonId);
   if (!comparison) return;
+  reopen = null;
   set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, phoneList: false, activeProjectId: comparison.projectId });
   markRead(comparison.threadIds);
   await Promise.all(comparison.threadIds.map(loadThread));

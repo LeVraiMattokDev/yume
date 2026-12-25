@@ -459,7 +459,7 @@ export const en = {
     unpairHint: "Forgets its access to the computer",
     ask: "Ask anything",
     unpair: "Unpair",
-    back: "Back to threads",
+    back: "Back",
   },
   connect: {
     offline: "Yume service offline",
