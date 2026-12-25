@@ -5,6 +5,7 @@ import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releas
 import { isTheme, type Theme } from "../lib/themes.ts";
 import type { Contender } from "../lib/compare.ts";
 import { finishedSince, prunePins, toggleId } from "../lib/sidebar.ts";
+import { inBatches } from "../lib/batches.ts";
 import {
   applyMessageEvent,
   findModel,
@@ -630,19 +631,16 @@ function onEvent(e: DaemonEvent) {
     case "turn.failed":
       set((s) => ({ turnErrors: { ...s.turnErrors, [e.threadId]: e.error } }));
       return;
-    case "message.created":
     case "message.delta":
     case "message.part":
-    case "message.completed":
-    case "messages.removed": {
-      const threadId = e.type === "message.created" ? e.message.threadId : e.threadId;
-      set((s) => {
-        const current = s.messages[threadId];
-        if (!current) return {};
-        return { messages: { ...s.messages, [threadId]: applyMessageEvent(current, e) } };
-      });
+      written.add(e);
       return;
-    }
+    case "message.created":
+    case "message.completed":
+    case "messages.removed":
+      written.flush();
+      applyToMessages([e]);
+      return;
     case "settings.updated":
       set({ settings: e.settings });
       // Enabled agents changed: reload the list (the `enabled` flags).
@@ -661,6 +659,27 @@ function onEvent(e: DaemonEvent) {
       return;
   }
 }
+
+type MessageEvent = Extract<DaemonEvent, { type: `message.${string}` | "messages.removed" }>;
+
+function applyToMessages(events: MessageEvent[]) {
+  set((s) => {
+    const messages = { ...s.messages };
+    for (const e of events) {
+      const threadId = e.type === "message.created" ? e.message.threadId : e.threadId;
+      const current = messages[threadId];
+      if (current) messages[threadId] = applyMessageEvent(current, e);
+    }
+    return { messages };
+  });
+}
+
+/** What the agents write. Each update goes through the whole reply: one of thousands of blocks gets a few per second, the others every word. */
+const written = inBatches<MessageEvent & { type: "message.delta" | "message.part" }>((events) => {
+  applyToMessages(events);
+  const blocks = events.map((e) => state.messages[e.threadId]?.find((m) => m.id === e.messageId)?.parts.length ?? 0);
+  return Math.min(Math.max(...blocks) / 40, 150);
+});
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   const i = list.findIndex((x) => x.id === item.id);
@@ -753,7 +772,11 @@ export async function loadThread(threadId: string) {
     if (state.panels.tools) void refreshGit(threadId);
     // Each answer goes in as it comes: the events that follow it build on it.
     await Promise.all([
-      c.call("threads.messages", { threadId }).then((messages) => set((s) => ({ messages: { ...s.messages, [threadId]: messages } }))),
+      c.call("threads.messages", { threadId }).then((messages) => {
+        // These messages have it already.
+        written.flush();
+        set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
+      }),
       c.call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }))),
     ]);
     if (thread?.status === "error" && !state.turnErrors[threadId]) {

@@ -431,6 +431,38 @@ describe("Opening a running thread", () => {
   });
 });
 
+describe("A very long reply", () => {
+  const delta = (text: string) => daemon.emit!({ type: "message.delta", threadId: "thr_1", messageId: "msg_1", partIndex: 0, kind: "text", text });
+
+  it("gets its words together, and all of them before it ends or is read again", async () => {
+    const thread = { id: "thr_1", projectId: "prj_1", title: "All night", status: "running", archivedAt: null, updatedAt: 1 } as Thread;
+    const steps = Array.from({ length: 4000 }, () => ({ kind: "reasoning", text: "Hm." }));
+    const reply = (text: string) => ({ id: "msg_1", threadId: "thr_1", turnId: "trn_1", role: "assistant", state: "streaming", parts: [{ kind: "text", text }, ...steps], createdAt: 0, updatedAt: 0 });
+    daemon.answers["threads.messages"] = () => [reply("One")];
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.emit!({ type: "thread.updated", thread });
+    await store.selectThread("thr_1");
+    const text = () => (store.getState().messages.thr_1![0]!.parts[0] as { text: string }).text;
+
+    delta(" two");
+    delta(" three");
+    delta(" four");
+    expect(text()).toBe("One two");
+    await vi.waitFor(() => expect(text()).toBe("One two three four"));
+    delta(" five");
+    daemon.emit!({ type: "message.completed", threadId: "thr_1", messageId: "msg_1", state: "complete" });
+    expect(text()).toBe("One two three four five");
+
+    delta(" six");
+    delta(" seven");
+    daemon.answers["threads.messages"] = () => [reply("One to seven")];
+    await store.selectThread("thr_1");
+    await new Promise((r) => setTimeout(r, 250));
+    expect(text()).toBe("One to seven");
+  });
+});
+
 describe("Opening a thread whose last turn failed", () => {
   it("asks why when it was not there to hear it", async () => {
     daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", title: "Failed", status: "error", archivedAt: null, updatedAt: 1 }];
