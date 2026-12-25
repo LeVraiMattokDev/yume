@@ -31,6 +31,7 @@ export function Modal({
   onClose,
   width = 640,
   tall = false,
+  steady = false,
   nav,
   actions,
   dirty = false,
@@ -41,7 +42,9 @@ export function Modal({
   width?: number;
   /** As tall as the window allows, whatever the content: it never resizes as the content changes. */
   tall?: boolean;
-  /** List of the panes, on the left of the one that shows. The panel then keeps one height. */
+  /** One height, for a page that changes as it is used: a search, a form that opens. */
+  steady?: boolean;
+  /** List of the panes, on the left of the one that shows. The panel is then steady. */
   nav?: ReactNode;
   /** Buttons next to the close button. */
   actions?: ReactNode;
@@ -119,7 +122,7 @@ export function Modal({
   };
 
   const page = (
-    <div ref={body} tabIndex={-1} className={cx("yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-6 outline-none phone:px-4 phone:py-4", tall && "[scrollbar-gutter:stable]")}>
+    <div ref={body} tabIndex={-1} className={cx("yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-6 outline-none phone:px-4 phone:py-4", (tall || steady) && "[scrollbar-gutter:stable]")}>
       {children}
     </div>
   );
@@ -145,7 +148,7 @@ export function Modal({
         style={{ maxWidth: width }}
         className={cx(
           "yume-panel flex w-full flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)] outline-none",
-          nav ? "h-full max-h-160" : tall ? "h-full" : "max-h-full",
+          nav || steady ? "h-full max-h-160 phone:max-h-full" : tall ? "h-full" : "max-h-full",
         )}
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4 phone:px-4 phone:pt-3 phone:pb-3">

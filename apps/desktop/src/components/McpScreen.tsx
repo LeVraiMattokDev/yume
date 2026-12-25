@@ -65,7 +65,7 @@ export function McpScreen() {
   }, [form]);
 
   return (
-    <Modal title={t.mcp.title} onClose={() => openMcp(false)} width={880} dirty={dirty}>
+    <Modal title={t.mcp.title} onClose={() => openMcp(false)} width={880} steady dirty={dirty}>
       <p className="-mt-2 mb-5 text-sm text-ink-soft">{t.mcp.subtitle}</p>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_300px]">
         <div ref={list} className="min-w-0 space-y-3">

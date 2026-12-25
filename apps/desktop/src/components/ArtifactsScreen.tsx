@@ -28,7 +28,7 @@ export function ArtifactsScreen() {
   const found = rows.filter(({ artifact, thread, project }) => fold(`${artifact.title}\n${thread.title}\n${project}`).includes(wanted));
 
   return (
-    <Modal title={t.artifacts.title} onClose={() => openScreen(null)}>
+    <Modal title={t.artifacts.title} onClose={() => openScreen(null)} steady>
       {rows.length === 0 ? (
         <p className="py-8 text-center text-sm text-ink-mute">{t.artifacts.none}</p>
       ) : (
