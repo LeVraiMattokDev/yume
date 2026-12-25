@@ -58,8 +58,13 @@ export async function pairWith(url: string, code: string, device: { name: string
   };
 }
 
-/** What the computer says of its addresses, with the one in use first. That one stays even if the computer does not know it. */
-export function mergeAddresses(current: string, known: RemoteAddress[]): Computer["addresses"] {
-  const used = known.find((a) => a.url === current) ?? { kind: null, url: current };
-  return [used, ...known.filter((a) => a.url !== current)];
+/**
+ * What the computer says of its addresses, with the one in use first. That one stays even if the computer
+ * does not know it, and so does one of a kind that is missing: its Tailscale may be off for the moment.
+ * An old tunnel never leads there again.
+ */
+export function mergeAddresses(current: string, known: RemoteAddress[], before: Computer["addresses"]): Computer["addresses"] {
+  const used = [...known, ...before].find((a) => a.url === current) ?? { kind: null, url: current };
+  const missing = before.filter((a) => a.kind !== "tunnel" && a.url !== current && !known.some((k) => k.kind === a.kind || k.url === a.url));
+  return [used, ...known.filter((a) => a.url !== current), ...missing];
 }

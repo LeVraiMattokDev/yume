@@ -270,10 +270,11 @@ async function load(from: DaemonClient, url: string) {
 /** Where the computer can be reached from now on. */
 async function refreshAddresses(from: DaemonClient, url: string) {
   const known = await from.call("remote.addresses", {}).catch(() => null);
-  if (client !== from || !known) return;
-  const addresses = mergeAddresses(url, known);
+  const computer = state.computers.find((c) => c.id === state.computerId);
+  if (client !== from || !known || !computer) return;
+  const addresses = mergeAddresses(url, known, computer.addresses);
   from.setUrls(addresses.map((a) => a.url));
-  saveComputers(state.computers.map((c) => (c.id === state.computerId ? { ...c, addresses } : c)));
+  saveComputers(state.computers.map((c) => (c === computer ? { ...c, addresses } : c)));
 }
 
 /** Those of the settings, on the project of the latest thread. */
