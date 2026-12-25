@@ -275,7 +275,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     },
     async ({ path, name }) => {
       const dir = checkDir(path);
-      const existing = store.listProjects().find((p) => p.path === dir);
+      const existing = store.projectAt(dir);
       if (existing) return text({ ...existing, alreadyKnown: true });
       const project = store.createProject({ name: name ?? basename(dir), path: dir });
       bus.publish({ type: "project.updated", project });
