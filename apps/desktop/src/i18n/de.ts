@@ -803,6 +803,7 @@ export const de: Messages = {
     mcpHint: "Zusätzliche Tools für deine Agenten",
     import: "Importieren",
     importAction: "Importieren",
+    importFrom: "Aus T3 Code importieren",
     importing: "Wird importiert…",
     toImport: (n) => (n === 1 ? "1 Thread für Yume" : `${n} Threads für Yume`),
     imported: (n) => (n === 1 ? "1 Thread importiert" : `${n} Threads importiert`),

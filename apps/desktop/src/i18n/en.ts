@@ -757,6 +757,7 @@ export const en = {
     mcpHint: "Extra tools your agents can use",
     import: "Import",
     importAction: "Import",
+    importFrom: "Import from T3 Code",
     importing: "Importing…",
     toImport: (n: number) => (n === 1 ? "1 thread to bring into Yume" : `${n} threads to bring into Yume`),
     imported: (n: number) => (n === 1 ? "1 thread imported" : `${n} threads imported`),

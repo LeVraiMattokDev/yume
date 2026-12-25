@@ -15,6 +15,7 @@ import { DaemonStatus } from "./DaemonStatus.tsx";
 import { IconGauge, IconPin, IconPlug, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
 import { Moon } from "./Moon.tsx";
 import { RowList } from "./RowList.tsx";
+import { T3Offer } from "./T3Import.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 import { UpdateCard } from "./Update.tsx";
@@ -57,9 +58,9 @@ function useGroups() {
   }, []);
   const hold = useCallback(() => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(release, HOLD_MS);
     // An empty list has nothing to keep still, and its first threads are what the user waits for.
     if (!latest.current.recent.length) return;
+    timer.current = setTimeout(release, HOLD_MS);
     setHeld((h) => h ?? { order: latest.current.recent.map((g) => g.key), threads: new Set(latest.current.all.map((t) => t.id)) });
   }, [release]);
   useEffect(() => release, [release]);
@@ -147,7 +148,10 @@ export function Sidebar() {
               {draw}
             </RowList>
             {lists.pinned.length + lists.recent.length === 0 && (
-              <p className="yume-enter px-2 py-1 text-sm text-white/75 [animation-delay:400ms] [animation-fill-mode:backwards]">{t.sidebar.empty}</p>
+              <>
+                <p className="yume-enter px-2 py-1 text-sm text-white/75 [animation-delay:400ms] [animation-fill-mode:backwards]">{t.sidebar.empty}</p>
+                {lists.archived.length === 0 && <T3Offer />}
+              </>
             )}
           </div>
         </div>

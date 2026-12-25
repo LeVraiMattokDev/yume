@@ -803,6 +803,7 @@ export const es: Messages = {
     mcpHint: "Herramientas extra para tus agentes",
     import: "Importar",
     importAction: "Importar",
+    importFrom: "Importar de T3 Code",
     importing: "Importando…",
     toImport: (n) => (n === 1 ? "1 hilo para traer a Yume" : `${n} hilos para traer a Yume`),
     imported: (n) => (n === 1 ? "1 hilo importado" : `${n} hilos importados`),
