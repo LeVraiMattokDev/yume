@@ -97,6 +97,7 @@ export function extraDirs(ctx: ResolveContext, name?: string): string[] {
       under(local, "Yarn", "bin"),
       under(local, "Microsoft", "WinGet", "Links"),
       under(local, "cursor-agent"),
+      under(local, "agy", "bin"),
       under(local, "Programs", "cursor", "resources", "app", "bin"),
       under(local, "Programs", "Antigravity", "bin"),
       under(local, "Programs", "Antigravity"),

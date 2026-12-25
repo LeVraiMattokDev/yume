@@ -34,7 +34,7 @@ export class AntigravityProvider extends CliProvider {
     models: [{ id: "", label: "Default model", hint: "agy setting" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
-    installHint: "Install Antigravity CLI, then run `agy install` (adds agy to the PATH)",
+    installHint: process.platform === "win32" ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   };
 
   protected override readonly acp: AcpSupport = {
