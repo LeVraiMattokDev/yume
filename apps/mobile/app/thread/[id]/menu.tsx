@@ -57,10 +57,13 @@ export default function ThreadMenu() {
         <Row icon="folder" title={t.tools.files} onPress={() => go("files")} />
         <Row icon="terminal" title={t.thread.terminal} onPress={() => go("terminal")} />
       </Card>
-      <Card>
-        <Row icon="archive" title={archived ? t.sidebar.reopen : t.sidebar.archive} onPress={toggle} />
-        <Row icon="trash" title={t.common.delete} danger onPress={remove} />
-      </Card>
+      {/* A Baku keeps its conversation as long as it lives. */}
+      {!thread.bakuId && (
+        <Card>
+          <Row icon="archive" title={archived ? t.sidebar.reopen : t.sidebar.archive} onPress={toggle} />
+          <Row icon="trash" title={t.common.delete} danger onPress={remove} />
+        </Card>
+      )}
     </ScrollView>
   );
 }

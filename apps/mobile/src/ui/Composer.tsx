@@ -153,7 +153,8 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
           <Chip title={t.models.picker} label={modelLabel(providers, choice, t)} onPress={() => choose("model")} />
           {effort && <Chip title={t.effort.label} label={effort} onPress={() => choose("effort")} />}
-          <Chip title={t.modes.label} label={t.modes[choice.mode].label} onPress={() => choose("mode")} />
+          {/* That of a Baku keeps it to its own folder. */}
+          {!thread?.bakuId && <Chip title={t.modes.label} label={t.modes[choice.mode].label} onPress={() => choose("mode")} />}
         </ScrollView>
         {busy && written && <Round icon="queue" quiet label={t.composer.queueHint} disabled={!canSend} onPress={() => send("queue")} />}
         {running && !written ? (
