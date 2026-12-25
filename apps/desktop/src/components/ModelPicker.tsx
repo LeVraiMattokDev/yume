@@ -217,7 +217,7 @@ export function ModelPicker({
         prefer={prefer}
         label={t.models.picker}
       >
-        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[190px_minmax(0,1fr)]">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[190px_minmax(0,1fr)] phone:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div className="flex min-h-0 min-w-0 flex-col border-r border-cloud-line bg-cloud">
           <ul
             className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5"
@@ -335,7 +335,7 @@ function ModelRow({
           <IconCheck
             width={16}
             height={16}
-            className={cx("shrink-0", !pinned && "-mr-6.5 transition-opacity group-focus-within/model:opacity-0 group-hover/model:opacity-0")}
+            className={cx("shrink-0", !pinned && "-mr-6.5 transition-opacity group-focus-within/model:opacity-0 group-hover/model:opacity-0 pointer-coarse:opacity-0")}
           />
         )}
       </button>
@@ -351,7 +351,7 @@ function ModelRow({
         className={cx(
           "yume-press absolute top-1/2 right-2 grid size-7 -translate-y-1/2 place-items-center rounded-icon transition-opacity",
           checked ? "hover:bg-white/15" : "hover:bg-cloud-shade",
-          pinned ? "text-glow" : cx("opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100", checked ? "text-white/75" : "text-ink-mute"),
+          pinned ? "text-glow" : cx("opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100 pointer-coarse:opacity-100", checked ? "text-white/75" : "text-ink-mute"),
         )}
       >
         <IconStar filled={pinned} width={16} height={16} />
