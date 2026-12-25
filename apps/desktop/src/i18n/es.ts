@@ -153,7 +153,7 @@ export const es: Messages = {
     renameHint: "Clic o F2 para renombrar",
     worktreeFrom: (ref) => `Worktree desde ${ref}`,
     terminal: "Terminal",
-    queueFollowUp: "Encolar un mensaje",
+    steer: (agent, queueKeys) => `Redirigir a ${agent}${queueKeys ? `, ${queueKeys} para encolar` : ""}`,
     you: "Tú",
     attached: (name) => `Adjunto: ${name}`,
     more: "Más",

@@ -153,7 +153,7 @@ export const de: Messages = {
     renameHint: "Klicken oder F2 zum Umbenennen",
     worktreeFrom: (ref) => `Worktree von ${ref}`,
     terminal: "Terminal",
-    queueFollowUp: "Nachricht einreihen",
+    steer: (agent, queueKeys) => `${agent} umlenken${queueKeys ? `, ${queueKeys} reiht ein` : ""}`,
     you: "Du",
     attached: (name) => `Anhang: ${name}`,
     more: "Mehr",

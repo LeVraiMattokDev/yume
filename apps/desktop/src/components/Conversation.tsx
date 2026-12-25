@@ -5,6 +5,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { closestMatch, findRanges, NEAR_PX, stepMatch } from "../lib/find.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
+import { touchOnly } from "../lib/phone.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
@@ -187,7 +188,7 @@ export function Conversation({
               effort={thread.effort ?? null}
               thread={thread}
               running={running}
-              placeholder={running ? t.thread.queueFollowUp : placeholder}
+              placeholder={running ? t.thread.steer(agentName ?? label.provider, touchOnly() ? undefined : kbd("Mod+Enter")) : placeholder}
             />
           </>
         )}

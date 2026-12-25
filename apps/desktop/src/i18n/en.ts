@@ -157,7 +157,8 @@ export const en = {
     renameHint: "Click or press F2 to rename",
     worktreeFrom: (ref: string) => `Worktree from ${ref}`,
     terminal: "Terminal",
-    queueFollowUp: "Queue a follow-up",
+    /** What Enter does while the agent works, then the keys that queue instead (none on a touch screen). */
+    steer: (agent: string, queueKeys?: string) => `Steer ${agent}${queueKeys ? `, ${queueKeys} to queue` : ""}`,
     you: "You",
     attached: (name: string) => `Attached: ${name}`,
     more: "More",

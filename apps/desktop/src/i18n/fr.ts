@@ -153,7 +153,7 @@ export const fr: Messages = {
     renameHint: "Clic ou F2 pour renommer",
     worktreeFrom: (ref) => `Worktree depuis ${ref}`,
     terminal: "Terminal",
-    queueFollowUp: "Ajouter à la file",
+    steer: (agent, queueKeys) => `Réorienter ${agent}${queueKeys ? `, ${queueKeys} pour la file` : ""}`,
     you: "Vous",
     attached: (name) => `Pièce jointe\u00a0: ${name}`,
     more: "Plus",
