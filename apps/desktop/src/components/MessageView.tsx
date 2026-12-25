@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
@@ -9,7 +9,8 @@ import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { useApproval } from "../lib/use-approval.ts";
-import { groupParts, type ApprovalPart, type ToolPart } from "../lib/work.ts";
+import { textHeight } from "../lib/pieces.ts";
+import { groupParts, placeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
 import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
@@ -17,6 +18,7 @@ import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconBrush, IconCheck, IconChevron, IconClock, IconCompact, IconFile, IconHand, IconMessage, IconPencil, IconShield } from "./icons.tsx";
 import { Markdown, ReplyText } from "./Markdown.tsx";
+import { WhenNear } from "./WhenNear.tsx";
 import { Work, askedDetails, type Opened } from "./Work.tsx";
 
 type AttachmentPart = Extract<MessagePart, { kind: "attachment" }>;
@@ -372,55 +374,117 @@ function NothingNew({ threadId }: { threadId: string }) {
   );
 }
 
+interface InReply {
+  /** The agent is on it, or on the last of them. */
+  live: boolean;
+  /** How many parts the reply had when it was first shown: the others came while the reader was there. */
+  initialParts: number;
+  threadId: string;
+  messageId: string;
+  /** When the reply started. */
+  since: number;
+  cwd?: string;
+  opened: Opened;
+  onOpen: (key: string, open: boolean) => void;
+}
+
+/** What can change once a block is there. The rest is the reply's. */
+const sameState = (a: InReply, b: InReply) => a.live === b.live && a.cwd === b.cwd && a.opened === b.opened;
+
+/** One block of a reply. */
+const ReplyPart = memo(
+  function ReplyPart({ group, live, initialParts, threadId, messageId, since, cwd, opened, onOpen }: InReply & { group: Group }) {
+    const t = useT();
+    if (group.kind === "work") return <Work {...group} cwd={cwd} live={live} opened={opened} onOpen={onOpen} />;
+    const { part, index } = group;
+    const entering = index >= initialParts;
+    switch (part.kind) {
+      case "text":
+        if (part.text.trim() === NOTHING_NEW) return <NothingNew threadId={threadId} />;
+        return <ReplyText text={withLocalEnding(part.text, t)} caret={live} threadId={threadId} messageId={messageId} part={index} />;
+      case "approval": {
+        const ask = askOf(part);
+        const props = { part, threadId, entering };
+        return ask ? <AskCard ask={ask} {...props} /> : <ApprovalCard cwd={cwd} about={group.about} {...props} />;
+      }
+      case "context":
+        return <ContextNotice entering={entering} part={part} />;
+      case "artifact":
+        return <ArtifactCard part={part} threadId={threadId} entering={entering} />;
+      case "tool":
+        return (
+          <MakingArtifact part={part}>
+            <Elapsed since={since} />
+          </MakingArtifact>
+        );
+      case "compaction":
+        return <CompactionNotice entering={entering} part={part} />;
+      default:
+        return null;
+    }
+  },
+  (before, after) => sameState(before, after) && sameGroup(before.group, after.group),
+);
+
+/** About how tall a block is. */
+function heightOf(group: Group): number {
+  if (group.kind === "work") return 24;
+  return group.part.kind === "text" ? textHeight(group.part.text) : 90;
+}
+
+/** Blocks of a reply in a row. The ones already written are left alone while it grows: a long turn has thousands. */
+const Stretch = memo(
+  function Stretch({ groups, live, ...reply }: InReply & { groups: Group[] }) {
+    const last = groups.at(-1)!;
+    const waits = groups.some((group) => group.kind === "single" && isBusy(group.part));
+    return (
+      <WhenNear
+        className="space-y-3"
+        now={waits || placeOf(last) >= reply.initialParts}
+        text={() => groups.flatMap((group) => (group.kind === "single" && group.part.kind === "text" ? [group.part.text] : [])).join("\n\n")}
+        height={() => groups.reduce((height, group) => height + heightOf(group) + 12, -12)}
+      >
+        {groups.map((group) => (
+          <ReplyPart key={keyOf(group)} group={group} live={live && group === last} {...reply} />
+        ))}
+      </WhenNear>
+    );
+  },
+  (before, after) => sameState(before, after) && before.groups.length === after.groups.length && before.groups.every((group, i) => sameGroup(group, after.groups[i]!)),
+);
+
+function keyOf(group: Group): string | number {
+  if (group.kind === "work") return group.start;
+  const { part, index } = group;
+  return part.kind === "approval" ? part.requestId : part.kind === "artifact" ? part.artifactId : part.kind === "tool" ? part.toolId : index;
+}
+
 function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { entering: boolean; latest: boolean; message: Message; providerLabel: string; cwd?: string }) {
   const t = useT();
   const [initialParts] = useState(entering ? 0 : message.parts.length);
   const [opened, setOpened] = useState<Opened>({});
-  const onOpen = (key: string, open: boolean) => setOpened((all) => ({ ...all, [key]: open }));
+  const onOpen = useCallback((key: string, open: boolean) => setOpened((all) => ({ ...all, [key]: open })), []);
   const streaming = message.state === "streaming";
-  const groups = groupParts(message.parts, streaming);
-  const lastGroup = groups.at(-1);
-  const lastPart = message.parts.at(-1);
+  const stretches = stretchesOf(groupParts(message.parts, streaming));
+  const lastGroup = stretches.at(-1)?.at(-1);
+  const live = streaming && (lastGroup?.kind === "work" || lastGroup?.part === message.parts.at(-1));
 
   return (
     <div className="group/msg space-y-3">
-      {groups.map((group) => {
-        if (group.kind === "work") return <Work key={group.start} {...group} cwd={cwd} live={streaming && group === lastGroup} opened={opened} onOpen={onOpen} />;
-        const { part, index: i } = group;
-        switch (part.kind) {
-          case "text":
-            if (part.text.trim() === NOTHING_NEW) return <NothingNew key={i} threadId={message.threadId} />;
-            return (
-              <ReplyText
-                key={i}
-                text={withLocalEnding(part.text, t)}
-                caret={streaming && part === lastPart}
-                threadId={message.threadId}
-                messageId={message.id}
-                part={i}
-              />
-            );
-          case "approval": {
-            const ask = askOf(part);
-            const props = { part, threadId: message.threadId, entering: i >= initialParts };
-            return ask ? <AskCard key={part.requestId} ask={ask} {...props} /> : <ApprovalCard key={part.requestId} cwd={cwd} about={group.about} {...props} />;
-          }
-          case "context":
-            return <ContextNotice entering={i >= initialParts} key={i} part={part} />;
-          case "artifact":
-            return <ArtifactCard key={part.artifactId} part={part} threadId={message.threadId} entering={i >= initialParts} />;
-          case "tool":
-            return (
-              <MakingArtifact key={part.toolId} part={part}>
-                <Elapsed since={message.createdAt} />
-              </MakingArtifact>
-            );
-          case "compaction":
-            return <CompactionNotice entering={i >= initialParts} key={i} part={part} />;
-          default:
-            return null;
-        }
-      })}
+      {stretches.map((groups, i) => (
+        <Stretch
+          key={i}
+          groups={groups}
+          live={live && i === stretches.length - 1}
+          initialParts={initialParts}
+          threadId={message.threadId}
+          messageId={message.id}
+          since={message.createdAt}
+          cwd={cwd}
+          opened={opened}
+          onOpen={onOpen}
+        />
+      ))}
       {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">{t.message.noReply}</p>}
       <ReplyFooter message={message} providerLabel={providerLabel} latest={latest} quiet={lastGroup?.kind === "single" && isBusy(lastGroup.part)} />
     </div>

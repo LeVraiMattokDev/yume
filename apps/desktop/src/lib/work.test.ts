@@ -5,7 +5,7 @@ import { en } from "../i18n/en.ts";
 import { es } from "../i18n/es.ts";
 import { fr } from "../i18n/fr.ts";
 import type { Messages } from "../i18n/index.ts";
-import { groupParts, mcpInputOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "./work.ts";
+import { groupParts, mcpInputOf, placeOf, sameGroup, stretchesOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "./work.ts";
 
 let calls = 0;
 const tool = (title: string, category: ToolPart["category"], patch: Partial<ToolPart> = {}): ToolPart => ({ kind: "tool", toolId: `t${++calls}`, name: "tool", title, category, status: "done", ...patch });
@@ -86,6 +86,34 @@ describe("groupParts", () => {
     expect(shape([run("ls"), making("running")])).toEqual([["Run · ls"]]);
     expect(shape([run("ls"), making("done"), run("pwd")])).toEqual([["Run · ls", "Run · pwd"]]);
     expect(shape([making("error")])).toEqual([["Artifact · Page"]]);
+  });
+});
+
+describe("stretchesOf", () => {
+  it("cuts a long reply at the same places while it grows", () => {
+    const parts = Array.from({ length: 450 }, (_, i) => (i % 3 ? run(`step ${i}`) : text(`Word ${i}.`)));
+    const [before, after] = [260, 450].map((length) => stretchesOf(groupParts(parts.slice(0, length), true)));
+    expect(after!.map((groups) => placeOf(groups[0]!))).toEqual([0, 100, 201, 300, 400]);
+    expect(after!.flat()).toEqual(groupParts(parts, true));
+    expect(before!.slice(0, 2)).toEqual(after!.slice(0, 2));
+  });
+});
+
+describe("sameGroup", () => {
+  const call = run("ls", { toolId: "x" });
+  const first = (...parts: MessagePart[]) => groupParts(parts, true)[0]!;
+
+  it("knows a group that was made again", () => {
+    expect(sameGroup(first(call), first(call, text("Done.")))).toBe(true);
+    const words = text("Hi.");
+    expect(sameGroup(first(words), first(words, call))).toBe(true);
+  });
+
+  it("sees a step, a result, an answer or words that came", () => {
+    expect(sameGroup(first(call), first(call, run("pwd")))).toBe(false);
+    expect(sameGroup(first(call), first({ ...call, output: "a.ts" }))).toBe(false);
+    expect(sameGroup(first(call), first(call, about("x", asked("Run · ls", "allowed"))))).toBe(false);
+    expect(sameGroup(first(text("Hi")), first(text("Hi.")))).toBe(false);
   });
 });
 

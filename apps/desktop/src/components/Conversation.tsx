@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { findRanges, scrollToRange, stepMatch } from "../lib/find.ts";
+import { closestMatch, findRanges, NEAR_PX, stepMatch } from "../lib/find.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
+import { PiecesContext, usePieces, type Pieces } from "../lib/pieces.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
 import { attempt, getState, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
@@ -79,6 +80,7 @@ export function Conversation({
 
   const content = useRef<HTMLDivElement>(null);
   const { box, stick, atBottom, settle, release } = useFollow();
+  const pieces = usePieces(box.ref);
   const [findOpen, setFindOpen] = useState(false);
 
   // A message sent, or another thread: back to following the reply.
@@ -93,13 +95,17 @@ export function Conversation({
     else if (nothingYet) stick.current = false;
   }, [lastRole, messages.length, nothingYet, stick]);
   useLayoutEffect(settle, [messages, settle]);
-  useMessageJump(thread.id, content, release);
+  // Once React is done, and before the thread is painted.
+  const ready = Boolean(loaded);
+  useLayoutEffect(() => queueMicrotask(() => pieces.drawAround()), [pieces, thread.id, ready]);
+  useMessageJump(thread.id, content, pieces, release);
 
   const toLatest = () => {
     const el = box.ref.current;
     if (!el) return;
     stick.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? "instant" : "smooth" });
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > NEAR_PX;
+    el.scrollTo({ top: el.scrollHeight, behavior: far || prefersReducedMotion() ? "instant" : "smooth" });
   };
 
   // Mod+F finds in the conversation (not from the terminal nor a dialog).
@@ -129,7 +135,7 @@ export function Conversation({
   return (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {findOpen && <FindBar root={content} messages={messages} onClose={() => setFindOpen(false)} onJump={release} />}
+        {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={() => setFindOpen(false)} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] phone:px-4 phone:pt-5">
             {loadError && !loaded ? (
@@ -147,7 +153,9 @@ export function Conversation({
             ) : empty && !messages.length && !running ? (
               empty
             ) : (
-              <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
+              <PiecesContext value={pieces}>
+                <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
+              </PiecesContext>
             )}
             {error && !running && <TurnError error={error} asked={archived ? undefined : lastUser} />}
           </div>
@@ -283,15 +291,48 @@ const HIGHLIGHT = "yume-find";
 const HIGHLIGHT_CURRENT = "yume-find-current";
 /** CSS Custom Highlight API, where the WebView has it; otherwise only the current match is selected. */
 const highlights = typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined" ? CSS.highlights : null;
+/** Looking for the matches goes through the whole page: this often while it is still being drawn. */
+const RECOUNT_MS = 500;
 
-/** Find in thread: every match tinted, the current one brighter, Enter and Shift Enter move. */
-function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HTMLDivElement | null>; messages: Message[]; onClose: () => void; onJump: () => void }) {
+interface Found {
+  ranges: Range[];
+  /** The one shown, -1 when there are none. */
+  index: number;
+  /** What was looked for, once the whole thread was. */
+  words?: string;
+}
+
+/** The same match stays shown when others are found before it. */
+function indexAgain(ranges: Range[], { ranges: before, index }: Found): number {
+  const shown = before[index];
+  const again = ranges.findIndex((range) => range.startContainer === shown?.startContainer && range.startOffset === shown.startOffset);
+  return again >= 0 ? again : Math.min(Math.max(index, 0), ranges.length - 1);
+}
+
+/** Find in thread, from where the reader is: every match tinted, the current one brighter, Enter and Shift Enter move. */
+function FindBar({
+  root,
+  messages,
+  pieces,
+  onClose,
+  onJump,
+}: {
+  root: React.RefObject<HTMLDivElement | null>;
+  messages: Message[];
+  pieces: Pieces;
+  onClose: () => void;
+  onJump: () => void;
+}) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [ranges, setRanges] = useState<Range[]>([]);
-  const [index, setIndex] = useState(-1);
-  const searched = useRef("");
+  const words = query.trim();
+  const [found, setFound] = useState<Found>({ ranges: [], index: -1 });
+  const { ranges, index } = found;
+  /** The words a match was shown for. */
+  const shownFor = useRef("");
+  /** Pieces are still being drawn, which would stop a smooth scroll. */
+  const drawing = useRef(false);
 
   useEffect(() => {
     const focus = () => {
@@ -305,21 +346,31 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
 
   const reveal = (range: Range) => {
     onJump();
-    scrollToRange(range, prefersReducedMotion() ? "instant" : "smooth");
+    pieces.show(range, drawing.current || prefersReducedMotion() ? "instant" : "smooth");
   };
 
   // Matches follow the query and the conversation (a streaming reply adds some).
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const next = root.current ? findRanges(root.current, query.trim()) : [];
-      const other = query.trim() !== searched.current;
-      searched.current = query.trim();
-      setRanges(next);
-      setIndex((i) => (next.length ? (other ? 0 : Math.min(Math.max(i, 0), next.length - 1)) : -1));
-      if (other && next[0]) reveal(next[0]);
+    let counted = 0;
+    let timer = setTimeout(function search() {
+      drawing.current = pieces.drawMatches(words);
+      if (drawing.current) timer = setTimeout(search);
+      if (drawing.current && performance.now() - counted < RECOUNT_MS) return;
+      counted = performance.now();
+      const next = root.current ? findRanges(root.current, words) : [];
+      const again = words === shownFor.current;
+      const first = again ? undefined : next[closestMatch(next)];
+      setFound((before) => ({
+        ranges: next,
+        index: first ? next.indexOf(first) : indexAgain(next, before),
+        words: drawing.current ? undefined : words,
+      }));
+      if (again) return;
+      shownFor.current = first ? words : "";
+      if (first) reveal(first);
     }, 80);
     return () => clearTimeout(timer);
-  }, [query, messages, root]);
+  }, [words, messages, root, pieces]);
 
   const current = index >= 0 ? ranges[index] : undefined;
   useEffect(() => {
@@ -345,7 +396,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
 
   const jump = (step: 1 | -1) => {
     const next = stepMatch(index, ranges.length, step);
-    setIndex(next);
+    setFound({ ...found, index: next });
     const range = ranges[next];
     if (!range) return;
     reveal(range);
@@ -383,7 +434,7 @@ function FindBar({ root, messages, onClose, onJump }: { root: React.RefObject<HT
         className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
       />
       <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute" aria-live="polite">
-        {query.trim() ? (count ? t.thread.findCount(index + 1, count) : t.thread.noMatches) : ""}
+        {words && (count ? t.thread.findCount(index + 1, count) : found.words === words ? t.thread.noMatches : "…")}
       </span>
       <button
         type="button"
