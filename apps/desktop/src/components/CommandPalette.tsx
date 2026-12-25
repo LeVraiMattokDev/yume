@@ -39,7 +39,7 @@ import { startLineup } from "../state/compare.ts";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconArtifact, IconBranch, IconCamera, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconMessage, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconClose, IconCompact, IconCompare, IconFolder, IconGauge, IconHome, IconMessage, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
 import { RowMark } from "./SidebarRow.tsx";
 
@@ -362,7 +362,13 @@ function Panel({ closing }: { closing: boolean }) {
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
           />
-          <kbd className="shrink-0 font-sans text-2xs text-ink-mute phone:hidden">{kbd("Esc")}</kbd>
+          {phone ? (
+            <button type="button" onClick={close} aria-label={t.common.close} className="-mr-2.5 grid size-10 shrink-0 place-items-center rounded-icon text-ink-mute">
+              <IconClose />
+            </button>
+          ) : (
+            <kbd className="shrink-0 font-sans text-2xs text-ink-mute">{kbd("Esc")}</kbd>
+          )}
         </div>
         <ul ref={list} id={listId} role="listbox" aria-label={t.palette.label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
           {/* The messages found come a moment after the titles: "No results" waits for them. */}
@@ -384,7 +390,7 @@ function Panel({ closing }: { closing: boolean }) {
                 onMouseMove={() => i !== current && setActive(item.id)}
                 onClick={() => runItem(item)}
                 className={cx(
-                  "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm",
+                  "flex cursor-default items-center gap-2.5 rounded-item px-3 py-2 text-sm phone:py-2.5",
                   i === current ? "bg-cloud-line text-ink" : "text-ink-soft",
                   item.dim && !item.hit && "opacity-60",
                 )}
