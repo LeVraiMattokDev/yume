@@ -596,6 +596,7 @@ export const es: Messages = {
     discard: "Descartar",
     discardFile: "Descartar los cambios de este archivo",
     discardConfirm: (name: string) => `¿Descartar todos los cambios de ${name}? No se puede deshacer.`,
+    showInFiles: "Ver en Archivos",
     openInEditor: "Abrir en el editor",
     diffFailed: "No se pudo cargar el diff",
     statusFailed: "No se pudieron cargar los cambios",

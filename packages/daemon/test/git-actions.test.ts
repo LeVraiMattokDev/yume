@@ -152,7 +152,8 @@ describe("git actions", () => {
     writeFileSync(join(repo, "a.txt"), "changed\n");
     writeFileSync(join(sub, "c.txt"), "changed\n");
     writeFileSync(join(sub, "new.txt"), "1\n2\n3\n");
-    const { files } = await gitStatus(sub);
+    const { files, prefix } = await gitStatus(sub);
+    expect(prefix).toBe("sub/");
     // Same files as the actions take: a.txt is not the thread's.
     expect(files.map((f) => [f.path, f.additions])).toEqual([["sub/c.txt", 1], ["sub/new.txt", 3]]);
     expect((await gitDiff(sub, "sub/c.txt")).diff).toContain("+changed");
@@ -424,6 +425,7 @@ describe("git actions", () => {
 describe("opening a file", () => {
   it("takes the first editor installed", () => {
     expect(openingOf("C:\\a b.ts", true, (name) => name !== "code", "win32")).toEqual({ command: "cursor", args: ["--goto", "C:\\a b.ts"] });
+    expect(openingOf("/a.ts", true, () => true, "linux", 12)).toEqual({ command: "code", args: ["--goto", "/a.ts:12"] });
   });
 
   it("never runs a script when there is no editor", () => {

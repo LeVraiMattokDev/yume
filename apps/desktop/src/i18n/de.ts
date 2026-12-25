@@ -596,6 +596,7 @@ export const de: Messages = {
     discard: "Verwerfen",
     discardFile: "Änderungen dieser Datei verwerfen",
     discardConfirm: (name: string) => `Alle Änderungen an ${name} verwerfen? Das lässt sich nicht rückgängig machen.`,
+    showInFiles: "In Dateien zeigen",
     openInEditor: "Im Editor öffnen",
     diffFailed: "Diff konnte nicht geladen werden",
     statusFailed: "Änderungen konnten nicht geladen werden",

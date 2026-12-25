@@ -285,7 +285,7 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
       f.additions = countLines(join(cwd, f.path.slice(prefix.length)));
     }
   }
-  return { ...result, at: Date.now() };
+  return { ...result, prefix, at: Date.now() };
 }
 
 export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
@@ -700,9 +700,9 @@ interface Opening {
  * How to open a file: in an editor, else in the plain text one of the system, or in its folder when it is not
  * text. Never in its default app: on Windows and macOS, the one of a script runs it.
  */
-export function openingOf(target: string, isText: boolean, installed: (command: string) => boolean, platform = process.platform): Opening {
+export function openingOf(target: string, isText: boolean, installed: (command: string) => boolean, platform = process.platform, line?: number): Opening {
   const editor = EDITORS.find(installed);
-  if (editor) return { command: editor, args: ["--goto", target] };
+  if (editor) return { command: editor, args: ["--goto", line ? `${target}:${line}` : target] };
   if (platform === "darwin") return { command: "open", args: [isText ? "-t" : "-R", target] };
   if (platform !== "win32") return { command: "xdg-open", args: [target] };
   if (isText) return { command: "notepad.exe", args: [`"${target}"`], windows: true };
@@ -710,8 +710,8 @@ export function openingOf(target: string, isText: boolean, installed: (command: 
   return { command: "explorer.exe", args: [`/select,"${target}"`], windows: true };
 }
 
-/** Opens a file of the thread in an editor. */
-export async function openInEditor(cwd: string, path: string): Promise<void> {
+/** Opens a file of the thread in an editor, at `line` when the editor can. */
+export async function openInEditor(cwd: string, path: string, line?: number): Promise<void> {
   const base = await realpath(cwd);
   const clean = path.replace(/\\/g, "/");
   if (!clean || clean.includes("\0") || clean.startsWith("/") || /^[a-zA-Z]:/.test(clean) || clean.split("/").includes("..")) throw new GitError("Invalid path");
@@ -719,7 +719,7 @@ export async function openInEditor(cwd: string, path: string): Promise<void> {
   if (!target) throw new GitError("File not found");
   if (!inside(base, target)) throw new GitError("This file is outside the thread's folder.");
   const isText = (await readPreview(base, clean).catch(() => null))?.kind === "text";
-  const { command, args, windows } = openingOf(target, isText, (name) => Boolean(resolveCommand(name)));
+  const { command, args, windows } = openingOf(target, isText, (name) => Boolean(resolveCommand(name)), process.platform, line);
   const file = resolveCommand(command);
   if (!file) throw new GitError(`Could not open an editor: ${command} not found`);
   // Not from the folder of the thread, which Windows would then keep from being deleted.

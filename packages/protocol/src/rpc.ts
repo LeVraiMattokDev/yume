@@ -210,7 +210,7 @@ export const rpcParamSchemas = {
   /** Worktree thread: pushes its branch and opens a pull request (gh CLI, else the compare page). */
   "git.pullRequest": z.object({ threadId: id }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
-  "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096), line: z.number().int().positive().optional() }),
   /** Folder of the thread ("" for its root); paths always relative, never outside it. */
   "files.list": z.object({ threadId: id, path: z.string().max(4096) }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),

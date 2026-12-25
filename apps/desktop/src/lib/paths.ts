@@ -18,17 +18,18 @@ export function relativeTo(path: string, cwd: string | undefined): string {
   return path.split(root + "/").join("").split(root + "\\").join("");
 }
 
-/** The file of a folder that a link of a reply leads to, relative to it. Null for a web address or a place outside. Agents often add the line. */
-export function fileIn(href: string, cwd: string): string | null {
+/** The file of a folder that a link of a reply leads to, relative to it, with the line agents often add. Null for a web address or a place outside. */
+export function fileIn(href: string, cwd: string): { path: string; line?: number } | null {
   let path = href;
   try {
     path = decodeURIComponent(href);
   } catch {
     // A "%" in the name of a file.
   }
+  const at = /#L?(\d+).*$|:(\d+)(:\d+)*$/i.exec(path);
   path = path
+    .slice(0, at?.index)
     .replace(/^file:\/\//i, "")
-    .replace(/#L?\d.*$|(:\d+)+$/i, "")
     .replaceAll("\\", "/")
     .replace(/^\/(?=[a-z]:\/)/i, "");
   const root = `${cwd.replaceAll("\\", "/").replace(/\/+$/, "")}/`;
@@ -38,7 +39,7 @@ export function fileIn(href: string, cwd: string): string | null {
     path = path.slice(root.length);
   } else if (/^([a-z][a-z\d+-]*:|#)/i.test(path)) return null;
   path = path.replace(/^(\.\/)+/, "");
-  return !path || path.endsWith("/") || path.split("/").includes("..") ? null : path;
+  return !path || path.endsWith("/") || path.split("/").includes("..") ? null : { path, line: at ? Number(at[1] ?? at[2]) : undefined };
 }
 
 export function formatBytes(n: number): string {

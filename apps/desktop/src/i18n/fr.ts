@@ -595,6 +595,7 @@ export const fr: Messages = {
     discard: "Abandonner",
     discardFile: "Abandonner les modifications de ce fichier",
     discardConfirm: (name: string) => `Abandonner toutes les modifications de ${name}\u00a0? C'est définitif.`,
+    showInFiles: "Voir dans Fichiers",
     openInEditor: "Ouvrir dans l'éditeur",
     diffFailed: "Impossible de charger le diff",
     statusFailed: "Impossible de charger les modifications",

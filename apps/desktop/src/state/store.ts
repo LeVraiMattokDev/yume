@@ -117,7 +117,7 @@ export interface AppState {
   /** Worktrees the last archived contenders keep, and why. */
   worktreesLeft: WorktreeLeft[];
   /** File a reply leads to, until the Files tool shows it. */
-  fileToShow: { threadId: string; path: string } | null;
+  fileToShow: { threadId: string; path: string; line?: number } | null;
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
@@ -1169,9 +1169,9 @@ export function openTool(tool: Tool, toggle = true) {
   togglePanel("tools", true);
 }
 
-/** Shows a file of the thread on screen in the Files tool. */
-export function showFile(threadId: string, path: string) {
-  set({ fileToShow: { threadId, path } });
+/** Shows a file of the thread on screen in the Files tool, at a line of it. */
+export function showFile(threadId: string, path: string, line?: number) {
+  set({ fileToShow: { threadId, path, line } });
   openTool("files", false);
 }
 

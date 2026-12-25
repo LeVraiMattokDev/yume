@@ -7,10 +7,10 @@ import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
-import { call, refreshGit, showDiff, useApp } from "../state/store.ts";
+import { call, refreshGit, showDiff, showFile, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
 import { FilePath } from "./FilePath.tsx";
-import { IconBranch, IconCheck, IconChevron, IconExternal, IconRefresh, IconTrash } from "./icons.tsx";
+import { IconBranch, IconCheck, IconChevron, IconExternal, IconFile, IconRefresh, IconTrash } from "./icons.tsx";
 import { modalOpen } from "./Modal.tsx";
 import { onRadioKey } from "./Segmented.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
@@ -89,6 +89,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const same = rows.filter((r) => r.file.path === shown?.path);
   const current = same.find((r) => r.committed === shown!.committed) ?? same[0] ?? rows[0];
   const show = (row: Row) => showDiff(thread.id, row.file.path, row.committed);
+  /** The file on screen, by its path in the thread's folder, and the line of the change in front. */
+  const place = () => ({ path: current!.file.path.slice(status?.prefix?.length ?? 0), line: lineOnScreen(diff.current) });
   const at = status?.at;
 
   // Worktree threads: commits not yet in the base branch, and their files.
@@ -322,11 +324,19 @@ export function GitPanel({ thread }: { thread: Thread }) {
               <IconButton label={t.shortcuts.items.nextChange} keys="F7" onClick={() => step(1)}>
                 <IconChevron width={15} height={15} />
               </IconButton>
-              {local && current.file.status !== "deleted" && (
+              {current.file.status !== "deleted" && (
                 <IconButton
-                  label={t.git.openInEditor}
-                  onClick={() => void call("files.open", { threadId: thread.id, path: current.file.path }).catch((e) => setNotice({ text: errorText(e), error: true }))}
+                  label={t.git.showInFiles}
+                  onClick={() => {
+                    const { path, line } = place();
+                    showFile(thread.id, path, line);
+                  }}
                 >
+                  <IconFile width={15} height={15} />
+                </IconButton>
+              )}
+              {local && current.file.status !== "deleted" && (
+                <IconButton label={t.git.openInEditor} onClick={() => void call("files.open", { threadId: thread.id, ...place() }).catch((e) => setNotice({ text: errorText(e), error: true }))}>
                   <IconExternal width={15} height={15} />
                 </IconButton>
               )}
@@ -407,6 +417,15 @@ function SelectedDiff({ threadId, row, at, scroller }: { threadId: string; row: 
 function hunkTops(box: HTMLElement): number[] {
   const origin = box.getBoundingClientRect().top - box.scrollTop;
   return [...box.querySelectorAll('[data-kind="hunk"]')].map((hunk) => hunk.getBoundingClientRect().top - origin);
+}
+
+/** Line of the first change in view, in the file as it is now: where lines were removed, the one that follows them. */
+function lineOnScreen(box: HTMLElement | null): number | undefined {
+  const top = box?.getBoundingClientRect().top ?? 0;
+  const lines = [...(box?.querySelectorAll<HTMLTableRowElement>('[data-kind="add"], [data-kind="del"], [data-kind="ctx"]') ?? [])];
+  const first = lines.findIndex((r) => r.dataset.kind !== "ctx" && r.getBoundingClientRect().bottom > top);
+  const row = lines.find((r, i) => i >= first && r.dataset.kind !== "del") ?? lines.findLast((r) => r.dataset.kind !== "del");
+  return row && Number(row.cells[0]!.textContent);
 }
 
 async function readDiff(file: { threadId: string; path: string; oldPath?: string; committed: boolean }): Promise<GitDiff | { error: string }> {

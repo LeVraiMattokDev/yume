@@ -549,6 +549,7 @@ export const en = {
     discard: "Discard",
     discardFile: "Discard changes to this file",
     discardConfirm: (name: string) => `Discard all changes to ${name}? This cannot be undone.`,
+    showInFiles: "Show in Files",
     openInEditor: "Open in editor",
     diffFailed: "Could not load the diff",
     statusFailed: "Could not load changes",

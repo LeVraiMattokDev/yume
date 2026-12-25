@@ -634,7 +634,10 @@ export interface GitStatus {
   upstream: string | null;
   ahead: number;
   behind: number;
+  /** Changed files of the thread's folder, by their path in the repository. */
   files: GitFileChange[];
+  /** Where that folder is in the repository: "packages/app/", or "" for its root. Absent from an older daemon. */
+  prefix?: string;
   /** Timestamp of the read ("live" status). */
   at: number;
 }

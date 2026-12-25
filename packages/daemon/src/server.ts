@@ -264,7 +264,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return gitAction(
         p.threadId,
         async (thread) => {
-          await openInEditor(thread.cwd, p.path);
+          await openInEditor(thread.cwd, p.path, p.line);
           return { ok: true } as const;
         },
         false,

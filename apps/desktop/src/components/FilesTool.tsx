@@ -7,9 +7,9 @@ import { type Folder, flatten, inert } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { call, onDaemonEvent, set, useApp } from "../state/store.ts";
+import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
 import { FilePath } from "./FilePath.tsx";
-import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+import { IconChevron, IconClose, IconCopy, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
 /**
@@ -20,7 +20,7 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const t = useT();
   const [folders, setFolders] = useState<Map<string, Folder>>(() => new Map());
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Place | null>(null);
   const connected = useApp((s) => s.connection.state === "open");
   const openRef = useRef(open);
   openRef.current = open;
@@ -76,11 +76,11 @@ export function FilesTool({ thread }: { thread: Thread }) {
     });
   };
 
-  // A link in a reply: its folders open and its content shows.
-  const asked = useApp((s) => (s.fileToShow?.threadId === thread.id ? s.fileToShow.path : null));
+  // A link in a reply, or a file of Changes: its folders open and its content shows.
+  const asked = useApp((s) => (s.fileToShow?.threadId === thread.id ? s.fileToShow : null));
   useEffect(() => {
     if (!asked) return;
-    const names = asked.split("/").slice(0, -1);
+    const names = asked.path.split("/").slice(0, -1);
     const parents = names.map((_, i) => names.slice(0, i + 1).join("/"));
     setOpen((s) => new Set([...s, ...parents]));
     for (const path of parents) void load(path, true);
@@ -134,9 +134,9 @@ export function FilesTool({ thread }: { thread: Thread }) {
                 entry={row.entry}
                 depth={row.depth}
                 open={open.has(row.entry.path)}
-                selected={selected === row.entry.path}
+                selected={selected?.path === row.entry.path}
                 onToggle={() => toggle(row.entry.path)}
-                onSelect={() => setSelected(row.entry.path)}
+                onSelect={() => setSelected({ path: row.entry.path })}
               />
             ),
           )
@@ -144,10 +144,16 @@ export function FilesTool({ thread }: { thread: Thread }) {
       </div>
 
       {selected && <SplitHandle container={column} split={split} label={t.files.resize} />}
-      {selected && <Preview key={JSON.stringify([thread.id, selected])} threadId={thread.id} path={selected} onClose={() => setSelected(null)} />}
+      {selected && <Preview key={JSON.stringify([thread.id, selected.path])} threadId={thread.id} place={selected} onClose={() => setSelected(null)} />}
       </div>
     </div>
   );
+}
+
+/** A file, and the line to show in it. */
+interface Place {
+  path: string;
+  line?: number;
 }
 
 const indent = (depth: number) => 8 + depth * 14;
@@ -170,9 +176,14 @@ function TreeRow({
   const t = useT();
   const dir = entry.kind === "dir";
   const off = inert(entry);
+  const row = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (selected) row.current!.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   const why = entry.kind === "outside" ? t.files.outside : entry.kind === "loop" ? t.files.loop : entry.kind === "special" ? t.files.special : null;
   return (
     <button
+      ref={row}
       type="button"
       role="treeitem"
       aria-expanded={dir ? open : undefined}
@@ -201,8 +212,10 @@ function TreeRow({
   );
 }
 
-function Preview({ threadId, path, onClose }: { threadId: string; path: string; onClose: () => void }) {
+function Preview({ threadId, place, onClose }: { threadId: string; place: Place; onClose: () => void }) {
   const t = useT();
+  const { path, line } = place;
+  const local = useApp((s) => s.daemon?.mode === "local");
   const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
   const [version, setVersion] = useState(0);
 
@@ -233,6 +246,17 @@ function Preview({ threadId, path, onClose }: { threadId: string; path: string; 
       <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
         <FilePath path={path} className="text-xs" />
         {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
+        {local && (
+          <button
+            type="button"
+            onClick={() => attempt(call("files.open", { threadId, path, line }))}
+            className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+            aria-label={t.git.openInEditor}
+            title={t.git.openInEditor}
+          >
+            <IconExternal width={15} height={15} />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void copyText(path)}
@@ -266,7 +290,7 @@ function Preview({ threadId, path, onClose }: { threadId: string; path: string; 
             <img src={preview.dataUrl} alt={path} className="max-h-full max-w-full object-contain" />
           </div>
         ) : (
-          <Code text={preview.content ?? ""} html={html} truncated={preview.truncated ? t.files.truncated : null} />
+          <Code text={preview.content ?? ""} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} />
         )}
       </div>
     </section>
@@ -277,22 +301,35 @@ function Notice({ children }: { children: React.ReactNode }) {
   return <p className="rounded-control bg-cloud-warm px-4 py-3 text-sm text-ink-soft ring-1 ring-cloud-line">{children}</p>;
 }
 
-/** Code on a piece of night sky, with line numbers. */
-export function Code({ text, html, truncated = null }: { text: string; html: string | null; truncated?: string | null }) {
+/** Code on a piece of night sky, with line numbers. It scrolls to the line of `place`, which stays lit. */
+export function Code({ text, html, truncated = null, place }: { text: string; html: string | null; truncated?: string | null; place?: Place }) {
   const lines = useMemo(() => {
     const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-    return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1).join("\n");
+    return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1);
   }, [text]);
+  const box = useRef<HTMLDivElement>(null);
+  const lit = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (lit.current) box.current!.scrollTop = lit.current.offsetTop - box.current!.clientHeight / 3;
+  }, [place]);
   return (
-    <div className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">
-      <div className="flex min-w-max font-mono text-[0.8125rem] leading-[1.65]">
+    <div ref={box} className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">
+      <div className="relative flex min-w-max font-mono text-[0.8125rem] leading-[1.65]">
         <pre aria-hidden className="sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right text-night-mute/60 select-none">
-          {lines}
+          {lines.join("\n")}
         </pre>
         {html !== null ? (
           <pre className="yume-code py-3 pr-5 text-night-ink" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
           <pre className="py-3 pr-5 text-night-ink">{text}</pre>
+        )}
+        {place?.line && (
+          <span
+            ref={lit}
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 h-[1.65em] bg-glow/15"
+            style={{ top: `calc(0.75rem + ${(Math.min(place.line, lines.length) - 1) * 1.65}em)` }}
+          />
         )}
       </div>
       {truncated && <p className="sticky left-0 px-4 pb-3 text-xs text-night-mute">{truncated}</p>}

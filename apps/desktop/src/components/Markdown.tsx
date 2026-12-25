@@ -84,11 +84,11 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
   if (!web && !file) return <span title={href || undefined}>{children}</span>;
   const follow = (e: MouseEvent) => {
     e.preventDefault();
-    if (file) showFile(threadId!, file);
+    if (file) showFile(threadId!, file.path, file.line);
     else void openExternal(href).catch(() => {});
   };
   return (
-    <a href={href} title={file ?? href} onClick={follow} onAuxClick={(e) => e.button === 1 && follow(e)}>
+    <a href={href} title={file?.path ?? href} onClick={follow} onAuxClick={(e) => e.button === 1 && follow(e)}>
       {children}
     </a>
   );
