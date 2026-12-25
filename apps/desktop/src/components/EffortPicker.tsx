@@ -95,7 +95,7 @@ export function EffortPicker({
               >
                 <IconEffort level={effortBars(level)} width={16} height={16} className={cx("shrink-0", checked ? "text-white" : "text-ink-mute")} />
                 <span className="shrink-0 text-sm font-medium">{level ? effortLabel(level, t) : t.effort.auto}</span>
-                <span className={cx("min-w-0 flex-1 truncate text-right text-xs", checked ? "text-white/75" : "text-ink-mute")}>{level ? "" : t.effort.autoHint}</span>
+                <span className={cx("min-w-0 flex-1 truncate text-right text-xs", checked ? "text-white/85" : "text-ink-mute")}>{level ? "" : t.effort.autoHint}</span>
                 {checked && <IconCheck width={16} height={16} className="shrink-0" />}
               </button>
             );

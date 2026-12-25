@@ -342,7 +342,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           className="flex items-center gap-2 rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60 pointer-coarse:py-2.5"
         >
           {t.message.allow}
-          <kbd className="font-sans text-2xs text-white/75 phone:hidden">{kbd("Y")}</kbd>
+          <kbd className="font-sans text-2xs text-white/85 phone:hidden">{kbd("Y")}</kbd>
         </button>
       </div>
     </div>

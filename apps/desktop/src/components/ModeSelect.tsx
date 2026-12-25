@@ -75,7 +75,7 @@ export function ModeSelect({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{m.label}</span>
-                  <span className={cx("block text-xs", checked ? "text-white/75" : "text-ink-mute")}>{m.hint}</span>
+                  <span className={cx("block text-xs", checked ? "text-white/85" : "text-ink-mute")}>{m.hint}</span>
                 </span>
                 {checked && <IconCheck width={16} height={16} className="shrink-0" />}
               </button>

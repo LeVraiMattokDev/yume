@@ -604,7 +604,7 @@ body:has([data-dropping]) iframe {
 .yume-code-paper .hljs-number,
 .yume-code-paper .hljs-literal,
 .yume-code-paper .hljs-symbol {
-  color: color-mix(in srgb, var(--color-ember) 80%, var(--color-ink));
+  color: color-mix(in srgb, var(--color-ember) 75%, var(--color-ink));
 }
 .yume-code-paper .hljs-title,
 .yume-code-paper .hljs-section,

@@ -328,7 +328,7 @@ function ModelRow({
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{model.label}</span>
-          {hint && <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/75" : "text-ink-mute")}>{hint}</span>}
+          {hint && <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/85" : "text-ink-mute")}>{hint}</span>}
         </span>
         {/* In the place of the star, until the star shows. */}
         {checked && (

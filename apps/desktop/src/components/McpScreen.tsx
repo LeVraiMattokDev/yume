@@ -151,7 +151,7 @@ function ServerCard({ server, onEdit, locked }: { server: McpServerInfo; onEdit:
   }
 
   return (
-    <div className={cx("rounded-bubble bg-cloud-warm ring-1 ring-cloud-shade", !server.enabled && "opacity-75")}>
+    <div className="rounded-bubble bg-cloud-warm ring-1 ring-cloud-shade">
       <div className="flex items-center gap-3 px-4 py-3 phone:flex-wrap phone:gap-y-1.5">
         <Switch
           checked={server.enabled}
@@ -160,7 +160,7 @@ function ServerCard({ server, onEdit, locked }: { server: McpServerInfo; onEdit:
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium text-ink">{server.name}</span>
+            <span className={cx("truncate text-sm font-medium", server.enabled ? "text-ink" : "text-ink-mute")}>{server.name}</span>
             <span className="shrink-0 rounded-full bg-cloud-line px-1.5 py-px font-mono text-2xs text-ink-mute uppercase">{server.transport.type}</span>
           </div>
           <p className="truncate font-mono text-xs text-ink-mute" title={summary}>
@@ -484,7 +484,7 @@ function YumeServerCard() {
       <h2 className="text-sm font-semibold">{t.mcp.yumeServer}</h2>
       <dl className="space-y-2 text-xs">
         <div>
-          <dt className="text-white/65">{t.common.url}</dt>
+          <dt className="text-white/85">{t.common.url}</dt>
           <dd className="flex items-center gap-1.5 font-mono">
             <span className="min-w-0 truncate">{url}</span>
             <button type="button" onClick={() => copy("url", url)} className="grid size-7 shrink-0 place-items-center rounded-icon text-white/70 hover:bg-white/12 hover:text-white" aria-label={t.mcp.copyUrl}>
@@ -493,7 +493,7 @@ function YumeServerCard() {
           </dd>
         </div>
         <div>
-          <dt className="text-white/65">{t.common.token}</dt>
+          <dt className="text-white/85">{t.common.token}</dt>
           <dd className="flex items-center gap-1.5 font-mono">
             <span className="min-w-0 truncate">{reveal ? token : masked}</span>
             <button type="button" onClick={() => setReveal((v) => !v)} className="grid size-7 shrink-0 place-items-center rounded-icon text-white/70 hover:bg-white/12 hover:text-white" aria-label={reveal ? t.mcp.hideToken : t.mcp.showToken}>
@@ -508,7 +508,7 @@ function YumeServerCard() {
       <button
         type="button"
         onClick={() => copy("config", config(token))}
-        className="flex w-full items-center justify-center gap-1.5 rounded-chip bg-white/14 px-3 py-1.5 text-xs font-medium hover:bg-white/20"
+        className="flex w-full items-center justify-center gap-1.5 rounded-chip bg-white/8 px-3 py-1.5 text-xs font-medium hover:bg-white/16"
       >
         {copied === "config" ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
         {t.mcp.copyConfig}

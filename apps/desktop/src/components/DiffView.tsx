@@ -76,7 +76,7 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             }
             return (
               <tr key={i} className={cx(l.kind === "add" && "bg-[var(--diff-add)]", l.kind === "del" && "bg-[var(--diff-del)]")} data-kind={l.kind}>
-                <td className="w-[1%] pt-px pr-2 pl-3 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? l.old}</td>
+                <td className="w-[1%] pt-px pr-2 pl-3 text-right align-top text-2xs text-ink-mute tabular-nums select-none">{l.new ?? l.old}</td>
                 {/* What wraps starts under the code of its line, never under the sign. */}
                 <td
                   className="relative pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"
