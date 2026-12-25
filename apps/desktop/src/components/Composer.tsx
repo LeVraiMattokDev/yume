@@ -275,8 +275,13 @@ export function Composer({
     }
     setHistoryAt(null);
     setDismissed(null);
+    const el = ref.current;
     // On a touch screen the focus brings the keyboard up, over the thread just opened.
-    if (!focusIsBusy() && !touchOnly()) focusField();
+    if (!el || focusIsBusy() || touchOnly()) return;
+    focusField();
+    // A draft goes on where it stopped.
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.scrollTop = el.scrollHeight;
   }, [key]);
 
   useEffect(() => {
