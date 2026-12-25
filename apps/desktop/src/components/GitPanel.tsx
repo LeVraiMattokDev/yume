@@ -147,7 +147,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
     });
   const askPr = () =>
     setPending({
-      question: t.git.prConfirm,
+      question: files.length > 0 ? `${t.git.prConfirm} ${t.git.prWithout(files.length)}` : t.git.prConfirm,
       confirm: t.git.createPr,
       run: async () => {
         const r = await call("git.pullRequest", { threadId: thread.id }, 200_000);
@@ -208,27 +208,27 @@ export function GitPanel({ thread }: { thread: Thread }) {
         </IconButton>
       </header>
 
-      {status?.isRepo && (worktree || files.length > 0) && (
+      {status?.isRepo && (files.length > 0 || ahead > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-cloud-line px-3 py-2">
           {files.length > 0 && (
             <ActionButton primary onClick={() => setCommitting((v) => !v)} disabled={busy} pressed={committing}>
               {t.git.commitOpen}
             </ActionButton>
           )}
-          {worktree && (
+          {ahead > 0 && (
             <>
-              <ActionButton onClick={askMerge} disabled={busy || ahead === 0 || files.length > 0} title={files.length > 0 ? t.git.commitFirst : ahead === 0 ? t.git.nothingToMerge : undefined}>
+              <ActionButton onClick={askMerge} disabled={busy || files.length > 0} title={files.length > 0 ? t.git.commitFirst : undefined}>
                 {t.git.mergeInto(base)}
               </ActionButton>
-              <ActionButton onClick={askPr} disabled={busy || ahead === 0} title={ahead === 0 ? t.git.nothingToMerge : t.git.prHint}>
+              <ActionButton onClick={askPr} disabled={busy} title={t.git.prHint}>
                 {t.git.createPr}
               </ActionButton>
-              {files.length > 0 && (
-                <ActionButton onClick={askUndoAll} disabled={busy} danger>
-                  {t.git.undoAll}
-                </ActionButton>
-              )}
             </>
+          )}
+          {worktree && files.length > 0 && (
+            <ActionButton onClick={askUndoAll} disabled={busy} danger>
+              {t.git.undoAll}
+            </ActionButton>
           )}
         </div>
       )}
