@@ -352,6 +352,12 @@ export async function boot() {
   if (error) set({ boot: "no-daemon", target, connectError: error });
 }
 
+/** Looks again for a service that did not answer, without leaving the connect screen: the app opens as soon as it does. */
+export async function lookAgain() {
+  const target = await resolveConnection(false);
+  if (target && state.boot === "no-daemon") await connectTo(target);
+}
+
 /** How long a first connection may take before it counts as unreachable. */
 const CONNECT_TIMEOUT = 10_000;
 
