@@ -6,6 +6,7 @@ import { totalsOf } from "../lib/compare.ts";
 import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
+import { useDraft } from "../lib/use-draft.ts";
 import { call, refreshGit, showDiff, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
 import { IconBranch, IconCheck, IconChevron, IconExternal, IconRefresh, IconTrash } from "./icons.tsx";
@@ -56,9 +57,11 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [message, setMessage, forgetMessage] = useDraft(`commit:${thread.id}`, () => "");
   const [committing, setCommitting] = useState(false);
   // Undefined until it is read, null when it cannot be.
   const [branch, setBranch] = useState<{ ahead: number; base: string; files: GitFileChange[] } | null>();
+  const panel = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const diff = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.gitSplit", 0.38);
@@ -116,6 +119,14 @@ export function GitPanel({ thread }: { thread: Thread }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // Once a question or the commit form closes, what had the focus is gone: the next Escape would stop the agent.
+  const asking = committing || pending !== null;
+  const asked = useRef(asking);
+  useEffect(() => {
+    if (asked.current && !asking && document.activeElement === document.body) panel.current!.focus();
+    asked.current = asking;
+  }, [asking]);
 
   const act = async (run: () => Promise<string | null>) => {
     setBusy(true);
@@ -177,7 +188,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
     });
 
   return (
-    <div className="flex h-full min-h-0 flex-col" aria-label={t.tools.changes}>
+    <div ref={panel} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none" aria-label={t.tools.changes}>
       <header className="flex min-w-0 items-center gap-2 border-b border-cloud-line px-4 py-2.5">
         {status?.isRepo ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink-soft">
@@ -236,11 +247,14 @@ export function GitPanel({ thread }: { thread: Thread }) {
       {committing && files.length > 0 && (
         <CommitForm
           count={files.length}
+          message={message}
+          onMessage={setMessage}
           busy={busy}
           onCancel={() => setCommitting(false)}
-          onCommit={(message) =>
+          onCommit={() =>
             void act(async () => {
-              const r = await call("git.commit", { threadId: thread.id, message }, 60_000);
+              const r = await call("git.commit", { threadId: thread.id, message: message.trim() }, 60_000);
+              forgetMessage();
               setCommitting(false);
               return t.git.committed(r.files, r.commit);
             })
@@ -471,19 +485,32 @@ function ActionButton({
   );
 }
 
-function CommitForm({ count, busy, onCommit, onCancel }: { count: number; busy: boolean; onCommit: (message: string) => void; onCancel: () => void }) {
+function CommitForm({
+  count,
+  message,
+  onMessage,
+  busy,
+  onCommit,
+  onCancel,
+}: {
+  count: number;
+  message: string;
+  onMessage: (message: string) => void;
+  busy: boolean;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
   const t = useT();
-  const [message, setMessage] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (message.trim()) onCommit(message.trim());
+    if (message.trim()) onCommit();
   };
   return (
     <form onSubmit={submit} className="flex items-center gap-1.5 border-b border-cloud-line px-3 py-2">
       <input
         autoFocus
         value={message}
-        onChange={(e) => setMessage(e.target.value)}
+        onChange={(e) => onMessage(e.target.value)}
         onKeyDown={(e) => {
           // Escape closes the form and never reaches the agent.
           if (e.key === "Escape") {
