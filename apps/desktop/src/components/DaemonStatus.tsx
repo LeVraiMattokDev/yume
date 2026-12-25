@@ -1,15 +1,14 @@
 import { useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
-import { isServedApp } from "../lib/served-app.ts";
 import { compareVersions, APP_VERSION } from "../lib/whats-new.ts";
-import { openConnect, useApp } from "../state/store.ts";
+import { openConnect, useApp, useHere } from "../state/store.ts";
 import { Popover } from "./Popover.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
 /**
- * Connection pill at the bottom of the sidebar: "This computer", or the host name of a remote
- * Yume service. A click shows the details in place (state, host, version, address); switching
+ * Connection pill at the bottom of the sidebar: "This computer", or the name of the one it is linked
+ * to. A click shows the details in place (state, host, version, address); switching
  * computer opens a dialog over the app and keeps this connection until the new one answers.
  */
 export function DaemonStatus() {
@@ -20,8 +19,8 @@ export function DaemonStatus() {
   const anchor = useRef<HTMLButtonElement>(null);
   const daemon = connection.state === "open" ? connection.daemon : null;
   const outdated = daemon ? compareVersions(daemon.version, APP_VERSION) < 0 : false;
-  // Served to a phone, "this computer" is not the one in the hand: it goes by its name.
-  const place = daemon ? (daemon.mode === "remote" || isServedApp() ? daemon.hostname : t.connect.thisComputer) : null;
+  const here = useHere();
+  const place = daemon ? (here ? t.connect.thisComputer : daemon.hostname) : null;
 
   const dot = connection.state === "open" ? (outdated ? "bg-glow" : "bg-leaf") : connection.state === "connecting" ? "bg-glow" : "bg-ember";
   const stateLabel =
@@ -54,7 +53,7 @@ export function DaemonStatus() {
           <div className="flex items-center gap-2">
             <span className={cx("size-2 shrink-0 rounded-full", dot)} />
             <span className="font-medium text-ink">{stateLabel}</span>
-            {daemon && <span className="ml-auto text-xs text-ink-mute">{daemon.mode === "remote" ? t.common.remote : t.common.local}</span>}
+            {daemon && <span className="ml-auto text-xs text-ink-mute">{here ? t.common.local : t.common.remote}</span>}
           </div>
           <dl className="space-y-1.5 text-xs">
             {daemon && <Line label={t.connection.host} value={daemon.hostname} />}

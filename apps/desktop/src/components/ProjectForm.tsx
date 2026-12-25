@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n/index.ts";
-import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
-import { createProject, useApp } from "../state/store.ts";
+import { isTauri } from "../lib/connection.ts";
+import { pickFolder } from "../lib/folder-picker.ts";
+import { createProject, useApp, useHere } from "../state/store.ts";
 import { IconFolder } from "./icons.tsx";
 
 /** Registers a working folder (path on the daemon machine, local or remote). */
@@ -35,7 +36,7 @@ export function ProjectForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Native picker in the app with a local daemon; typing the path always works (web, remote daemon).
-  const canBrowse = canPickFolder(useApp((s) => s.target?.url), useApp((s) => s.daemon?.mode));
+  const canBrowse = useHere() && isTauri();
 
   async function browse() {
     try {

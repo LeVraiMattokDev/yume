@@ -5,12 +5,12 @@ import { LOCALES, setLocale, useLocale, useT } from "../i18n/index.ts";
 import { isTauri, saveConnection } from "../lib/connection.ts";
 import { isServedApp } from "../lib/served-app.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { canPickFolder, pickFolder } from "../lib/folder-picker.ts";
+import { pickFolder } from "../lib/folder-picker.ts";
 import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp, type SettingsPane } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
@@ -383,7 +383,7 @@ function ChatsFolder() {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const homeDir = useApp((s) => s.daemon?.homeDir);
-  const canBrowse = canPickFolder(useApp((s) => s.target?.url), useApp((s) => s.daemon?.mode));
+  const canBrowse = useHere() && isTauri();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const current = settings?.scratchDir ?? null;
@@ -472,12 +472,13 @@ function Shortcuts() {
 
 function Connection() {
   const t = useT();
+  const here = useHere();
   const connection = useApp((s) => s.connection);
   const daemon = connection.state === "open" ? connection.daemon : null;
   return (
     <Section title={t.settings.connection}>
       <Row
-        label={daemon ? (daemon.mode === "remote" ? `${t.common.remote}, ${daemon.hostname}` : isServedApp() ? daemon.hostname : t.settings.thisComputer) : t.sidebar.offline}
+        label={daemon ? (here ? t.settings.thisComputer : daemon.hostname) : t.sidebar.offline}
         hint={daemon ? t.settings.service(daemon.version) : undefined}
       >
         <SoftButton

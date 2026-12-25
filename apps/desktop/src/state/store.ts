@@ -340,8 +340,11 @@ export function useApp<T>(selector: (s: AppState) => T): T {
 
 export const getState = () => state;
 
-/** Whether Yume's service runs on this computer: only then can it open a window, a file or a folder the user sees. */
-export const isHere = (s: AppState) => s.daemon?.mode === "local" && isLoopback(s.target?.url ?? "");
+/**
+ * Whether Yume's service runs on this computer: only then can it open a window, a file or a folder the
+ * user sees. One reached through an SSH tunnel also answers on 127.0.0.1, but its mode is "remote".
+ */
+export const isHere = (s: Pick<AppState, "daemon" | "target">) => s.daemon?.mode === "local" && isLoopback(s.target?.url ?? "");
 export const useHere = () => useApp(isHere);
 
 function rpc() {

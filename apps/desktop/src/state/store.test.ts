@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonEvent, GitStatus, PendingApproval, Thread } from "@yume/protocol";
+import type { DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
@@ -130,6 +130,18 @@ describe("What's new after an update", () => {
     store.openMcp();
     store.openMcp(false);
     expect(store.getState().screen).toBeNull();
+  });
+});
+
+describe("Whether the service runs on this computer", () => {
+  it("takes a local address and a service in local mode", async () => {
+    const { store } = await startFresh();
+    const here = (url: string, mode?: DaemonInfo["mode"]) => store.isHere({ target: { url, token: "t" }, daemon: mode ? ({ mode } as DaemonInfo) : null });
+    for (const url of ["ws://127.0.0.1:7420/ws", "ws://localhost:7420/ws", "ws://[::1]:7420/ws"]) expect(here(url, "local"), url).toBe(true);
+    expect(here("wss://my-pc.tail1234.ts.net/ws", "local")).toBe(false);
+    // Through an SSH tunnel.
+    expect(here("ws://127.0.0.1:7420/ws", "remote")).toBe(false);
+    expect(here("ws://127.0.0.1:7420/ws")).toBe(false);
   });
 });
 
