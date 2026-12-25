@@ -263,7 +263,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
 
   return (
     <div className="relative overflow-hidden" style={{ aspectRatio: ratio }}>
-      {!seen && (
+      {(!seen || browser !== "on") && (
         <div className="absolute -inset-px">
           <DreamSky coat={baku.look.coat} />
         </div>
@@ -274,7 +274,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
         draggable={false}
         hidden={!seen}
         onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => onRatio(naturalWidth / naturalHeight)}
-        className={cx("size-full transition-[filter] duration-300 select-none", browser !== "on" && "scale-102 blur-xs brightness-[0.45] saturate-50")}
+        className={cx("relative size-full transition-[filter,opacity] duration-300 select-none", browser !== "on" && "opacity-20 blur-xs")}
       />
       {blank && <p className="absolute inset-0 grid place-items-center bg-cloud-warm text-sm text-ink-mute">{t.baku.screen.emptyTab}</p>}
       {pointer && browser === "on" && !held && !blank && <Cursor baku={baku} {...pointer} />}
@@ -295,7 +295,7 @@ function Page({ baku, state, held, free, ratio, onRatio }: PageProps) {
 /** Words over a screen with nothing to show. */
 function Veil({ title, note, mark }: { title: string; note?: string; mark?: boolean }) {
   return (
-    <div className="absolute inset-0 grid place-content-center justify-items-center gap-1 px-6 text-center text-white">
+    <div className="absolute inset-0 grid place-content-center justify-items-center gap-1 bg-night/40 px-6 text-center text-white">
       {mark && <StreamingMark label="" className="mb-1" />}
       <p className="font-display text-lg font-medium">{title}</p>
       {note && <p className="text-sm text-white/80">{note}</p>}

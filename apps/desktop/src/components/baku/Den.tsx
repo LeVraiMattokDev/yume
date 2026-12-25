@@ -93,11 +93,9 @@ function Card({ baku }: { baku: Baku }) {
     >
       <button type="button" onClick={() => openBaku(baku)} title={baku.name} aria-label={[baku.name, status, unheard && t.baku.unread].filter(Boolean).join(", ")} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
       <div className="relative aspect-[16/9] overflow-hidden bg-night">
-        {shot ? (
-          <img src={shot} alt="" className={cx("size-full object-cover object-top transition-[filter]", mood === "asleep" && "brightness-75 saturate-50")} />
-        ) : (
-          <DreamSky coat={baku.look.coat} />
-        )}
+        <DreamSky coat={baku.look.coat} />
+        {/* Asleep, it dreams of its last page. */}
+        {shot && <img src={shot} alt="" className={cx("relative size-full object-cover object-top transition-opacity duration-300", mood === "asleep" && "opacity-40")} />}
         <StatusText mood={mood} className="absolute top-3 right-3 max-w-[calc(100%-1.5rem)] rounded-full bg-cloud/95 px-2.5 py-1 text-2xs font-medium text-ink-soft shadow-[var(--shadow-ink-sm)]">
           {status}
         </StatusText>
