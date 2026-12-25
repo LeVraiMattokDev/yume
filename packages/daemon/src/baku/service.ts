@@ -369,11 +369,11 @@ export class BakuService {
         pointer: (x, y, click) => bus.publish({ type: "baku.pointer", bakuId, x, y, click }),
         closed: () => {
           if (!browser || live.browser !== browser) return;
-          // Closed by Yume, by the user or by a crash: it comes back to the same page.
-          if (browser.url !== "about:blank") data.setLastUrl(bakuId, browser.url);
           live.browser = null;
           live.holder = "baku";
           this.publishState(bakuId);
+          // Closed by Yume, by the user or by a crash: it comes back to the same page.
+          if (browser.url !== "about:blank") data.setLastUrl(bakuId, browser.url);
         },
       },
     });
@@ -667,7 +667,7 @@ export class BakuService {
     }
     this.publishRoutines(bakuId);
     // The first look at a watched page is only for reference: no reason to wait for it.
-    if (input.enabled && input.trigger.kind === "watch") void this.run(bakuId, id);
+    if (input.enabled && input.trigger.kind === "watch") this.run(bakuId, id).catch((err: unknown) => console.error("[baku] routines", err));
     return data.routines(bakuId).find((r) => r.id === id)!;
   }
 

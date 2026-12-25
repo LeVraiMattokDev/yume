@@ -357,6 +357,15 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
       expect((await play(baku, step("read"))).at(-1)!.output).toMatch(/^Contact/);
     });
 
+    it("closes its browser while the disk is full, and opens it again", async () => {
+      await play(baku, step("open", { url: url("/") }));
+      daemon.sqlite.pragma("query_only = 1");
+      await daemon.bakus.sleep(baku.id);
+      daemon.sqlite.pragma("query_only = 0");
+      expect(daemon.bakus.state(baku.id).browser).toBe("off");
+      expect((await play(baku, step("open", { url: url("/") }))).at(-1)!.status).toBe("done");
+    });
+
     it("comes back to its page after a rest", async () => {
       await play(baku, step("open", { url: url("/long") }));
       await client.call("bakus.sleep", { bakuId: baku.id });
