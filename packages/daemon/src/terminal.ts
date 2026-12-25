@@ -16,9 +16,46 @@ interface Backend {
 }
 
 interface Live {
-  session: Omit<TerminalSession, "backlog">;
-  backlog: string;
+  session: Omit<TerminalSession, "backlog" | "sizes">;
+  backlog: Backlog;
   backend: Backend;
+}
+
+/** What a terminal printed last, in one part for each size it had: drawn at another one, its history is a jumble. */
+export class Backlog {
+  private readonly parts: { cols: number; rows: number; data: string }[];
+
+  constructor(cols: number, rows: number) {
+    this.parts = [{ cols, rows, data: "" }];
+  }
+
+  add(data: string) {
+    this.parts.at(-1)!.data += data;
+    let extra = this.parts.reduce((length, part) => length + part.data.length, 0) - BACKLOG_MAX;
+    while (extra > 0) {
+      const first = this.parts[0]!;
+      const cut = Math.min(extra, first.data.length);
+      first.data = first.data.slice(cut);
+      extra -= cut;
+      if (!first.data) this.parts.shift();
+    }
+  }
+
+  /** Whether the size changed. */
+  resize(cols: number, rows: number): boolean {
+    const last = this.parts.at(-1)!;
+    if (last.cols === cols && last.rows === rows) return false;
+    if (!last.data) this.parts.pop();
+    this.parts.push({ cols, rows, data: "" });
+    return true;
+  }
+
+  read(): Pick<TerminalSession, "backlog" | "sizes"> {
+    return {
+      backlog: this.parts.map((part) => part.data).join(""),
+      sizes: this.parts.map(({ cols, rows, data }) => ({ cols, rows, length: data.length })),
+    };
+  }
 }
 
 type PtyModule = typeof import("node-pty");
@@ -68,8 +105,8 @@ export class TerminalManager {
   async open(threadId: string, cwd: string, cols: number, rows: number): Promise<TerminalSession> {
     for (const t of this.terminals.values()) {
       if (t.session.threadId === threadId) {
-        t.backend.resize(cols, rows);
-        return { ...t.session, backlog: t.backlog };
+        this.resize(t.session.terminalId, cols, rows);
+        return { ...t.session, ...t.backlog.read() };
       }
     }
     if (!existsSync(cwd)) throw new Error(`Folder not found: ${cwd}`);
@@ -82,7 +119,7 @@ export class TerminalManager {
 
     let live!: Live;
     const onData = (data: string) => {
-      live.backlog = (live.backlog + data).slice(-BACKLOG_MAX);
+      live.backlog.add(data);
       this.bus.publish({ type: "terminal.data", threadId, terminalId, data });
     };
     const onExit = (exitCode: number | null) => {
@@ -122,10 +159,10 @@ export class TerminalManager {
     }
 
     const windowsBuild = pty && process.platform === "win32" ? Number(release().split(".")[2]) : undefined;
-    live = { session: { terminalId, threadId, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: "", backend };
+    live = { session: { terminalId, threadId, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: new Backlog(cols, rows), backend };
     this.terminals.set(terminalId, live);
     if (kind === "pipe") onData("\x1b[2m(basic terminal: node-pty unavailable, no full-screen programs)\x1b[0m\r\n");
-    return { ...live.session, backlog: live.backlog };
+    return { ...live.session, ...live.backlog.read() };
   }
 
   private spawnPipe(
@@ -189,7 +226,8 @@ export class TerminalManager {
   }
 
   resize(terminalId: string, cols: number, rows: number) {
-    this.terminals.get(terminalId)?.backend.resize(cols, rows);
+    const t = this.terminals.get(terminalId);
+    if (t?.backlog.resize(cols, rows)) t.backend.resize(cols, rows);
   }
 
   close(terminalId: string) {

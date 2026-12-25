@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { Thread } from "@yume/protocol";
+import type { TerminalSession, Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import { displayPath } from "../lib/paths.ts";
@@ -116,6 +116,24 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
     let terminalId: string | null = null;
     let exited = false;
     let disposed = false;
+    /** What the shell printed before is on screen: the rest waits for it. */
+    let drawn = Promise.resolve();
+
+    const print = async (text: string) => {
+      await drawn;
+      if (!disposed) term.write(text);
+    };
+
+    /** Draws the backlog at the sizes it was printed for. The last one is the size of this panel, where the lines wrap again. */
+    const draw = async ({ backlog, sizes }: TerminalSession) => {
+      let from = 0;
+      for (const { cols, rows, length } of sizes ?? [{ cols: term.cols, rows: term.rows, length: backlog.length }]) {
+        if (disposed) return;
+        term.resize(cols, rows);
+        const part = backlog.slice(from, (from += length));
+        await new Promise<void>((done) => term.write(part, done));
+      }
+    };
 
     const start = async () => {
       setError(null);
@@ -127,7 +145,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
         setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
         // Else the lines that come back in view when the terminal grows are lost under the screen that Windows draws again.
         if (session.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
-        if (session.backlog) term.write(session.backlog);
+        drawn = draw(session);
         if (takeFocus.current) term.focus();
         takeFocus.current = false;
       } catch (err) {
@@ -137,11 +155,11 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
 
     // Data received before the terminal.open reply is already in the returned history.
     const off = onDaemonEvent((e) => {
-      if (e.type === "terminal.data" && e.terminalId === terminalId) term.write(e.data);
+      if (e.type === "terminal.data" && e.terminalId === terminalId) void print(e.data);
       else if (e.type === "terminal.exit" && e.terminalId === terminalId) {
         exited = true;
         terminalId = null;
-        term.write(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
+        void print(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
       }
     });
 
@@ -158,14 +176,17 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
     });
 
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver(async () => {
+      await drawn;
+      if (disposed) return;
       try {
         fit.fit();
       } catch {
         return;
       }
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
+      resizeTimer = setTimeout(async () => {
+        await drawn;
         if (terminalId) void call("terminal.resize", { terminalId, cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) }).catch(() => {});
       }, 120);
     });

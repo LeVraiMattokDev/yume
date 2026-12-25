@@ -670,4 +670,6 @@ export interface TerminalSession {
   shell: string;
   /** Output already emitted, to redraw the terminal after a UI reload. */
   backlog: string;
+  /** Sizes the backlog was printed for, in order, each with its number of characters. Absent from an older daemon. */
+  sizes?: { cols: number; rows: number; length: number }[];
 }

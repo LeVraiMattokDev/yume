@@ -172,7 +172,7 @@ In the app, `ChatUi.tsx` creates the frame when the block is less than a screen 
 
 ## Terminal (`src/terminal.ts`)
 
-One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel; on reopen, the daemon sends back the last 256 KB. Without node-pty, it falls back to pipes with local echo, and `Ctrl+C` is forwarded to child processes.
+One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel; on reopen, the daemon sends back the last 256 KB with the sizes they were printed for, and the interface draws each part at its own size before it takes the size of the panel. Without node-pty, it falls back to pipes with local echo, and `Ctrl+C` is forwarded to child processes.
 
 ## Settings, no project mode, models and usage
 
