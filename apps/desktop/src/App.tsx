@@ -65,17 +65,21 @@ const amongBakus = () => {
  */
 function switchThread(move: { step: 1 | -1 } | { index: number }) {
   const s = getState();
+  
   if (amongBakus()) {
     const next = pickThread(inOrder(getBakus().bakus ?? []).map((b) => ({ id: b.threadId })), s.activeThreadId, move);
     if (next && next.id !== s.activeThreadId) void selectThread(next.id);
     return;
   }
+  
   const rows = threadsOnScreen();
   // A contender without a row of its own stands where its comparison is.
   const comparison = s.comparisons.find((c) => c.threadIds.includes(s.activeThreadId ?? ""));
   const here = s.activeComparisonId ?? (comparison && !rows.some((r) => r.id === s.activeThreadId) ? comparison.id : s.activeThreadId);
   const next = pickThread(rows, here, move);
+  
   if (!next || next.id === (s.activeComparisonId ?? s.activeThreadId)) return;
+  
   void (next.comparison ? selectComparison(next.id) : selectThread(next.id));
 }
 
