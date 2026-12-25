@@ -109,6 +109,11 @@ export function Conversation({
     el.scrollTo({ top: el.scrollHeight, behavior: far || prefersReducedMotion() ? "instant" : "smooth" });
   };
 
+  const closeFind = () => {
+    setFindOpen(false);
+    if (!touchOnly()) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+  };
+
   // Mod+F finds in the conversation (not from the terminal nor a dialog).
   useEffect(() => {
     const open = () => setFindOpen(true);
@@ -136,7 +141,7 @@ export function Conversation({
   return (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={() => setFindOpen(false)} onJump={release} />}
+        {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={closeFind} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] phone:px-4 phone:pt-5">
             {loadError && !loaded ? (
@@ -164,6 +169,8 @@ export function Conversation({
         {!atBottom && loaded && messages.length > 0 && (
           <button
             type="button"
+            // The mouse leaves the focus where it was: in the message box, most often.
+            onMouseDown={(e) => e.preventDefault()}
             onClick={toLatest}
             className="yume-enter absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-cloud-line"
           >
