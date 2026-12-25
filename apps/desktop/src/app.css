@@ -71,6 +71,10 @@ body {
     outline: 2px solid var(--color-glow);
     outline-offset: 2px;
   }
+  /* A text is copied without the buttons that stand in it. */
+  button {
+    user-select: none;
+  }
 }
 
 ::selection {
