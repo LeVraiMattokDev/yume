@@ -1,0 +1,176 @@
+import { useState } from "react";
+import { ActionSheetIOS, ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Image } from "expo-image";
+import { useRouter } from "expo-router";
+import { MAX_MESSAGE, type SendDelivery, type Thread } from "@yume/protocol";
+import { t } from "../i18n/index.ts";
+import { choiceOf, effortLabel, modelLabel } from "../lib/choices.ts";
+import { openSystemSettings } from "../lib/notifications.ts";
+import { MAX_PICTURES, pickPhotos, takePhoto } from "../lib/pictures.ts";
+import { call, errorText, getState, NO_DRAFT, setDraft, useApp, type Picture } from "../state/store.ts";
+import { Icon, type IconName } from "./Icon.tsx";
+import { ask, FONT, IconButton, tap, Text, useOnce } from "./kit.tsx";
+import { RADIUS } from "./palette.ts";
+import { useColors } from "./theme.tsx";
+
+/** A choice of the thread, in a word. */
+export function Chip({ icon, label, title, onPress }: { icon?: IconName; label: string; title: string; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}: ${label}`}
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 34, maxWidth: 220, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.full, backgroundColor: pressed ? c.cloudShade : c.cloudLine })}
+    >
+      {icon && <Icon name={icon} size={15} color={c.inkMute} />}
+      <Text size="xs" font="medium" tone="inkSoft" numberOfLines={1} style={{ flexShrink: 1 }}>
+        {label}
+      </Text>
+      <Icon name="down" size={14} color={c.inkMute} />
+    </Pressable>
+  );
+}
+
+/** Round button on the right: what the thumb is there for. `waiting`: what it asked for is on its way (a worktree takes a while to check out). */
+function Round({ icon, label, disabled, quiet, waiting, onPress }: { icon: IconName; label: string; disabled?: boolean; quiet?: boolean; waiting?: boolean; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled, busy: waiting }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", backgroundColor: quiet ? c.cloudLine : c.sky, opacity: waiting ? 1 : disabled ? 0.4 : pressed ? 0.75 : 1 })}
+    >
+      {waiting ? <ActivityIndicator color="#ffffff" /> : <Icon name={icon} size={22} color={quiet ? c.inkSoft : "#ffffff"} />}
+    </Pressable>
+  );
+}
+
+/** Asks where a picture comes from. */
+function askSource(onCamera: () => void, onLibrary: () => void) {
+  const { photo, library } = t.mobile;
+  if (Platform.OS === "ios") {
+    ActionSheetIOS.showActionSheetWithOptions({ options: [photo, library, t.common.cancel], cancelButtonIndex: 2 }, (i) => (i === 0 ? onCamera() : i === 1 && onLibrary()));
+  } else Alert.alert(t.composer.attachments, undefined, [{ text: t.common.cancel, style: "cancel" }, { text: library, onPress: onLibrary }, { text: photo, onPress: onCamera }], { cancelable: true });
+}
+
+/** Writes to a thread, or starts one. `onSend` rejects when the message could not leave: it is still here then. */
+export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, onSend }: { draftKey: string; /** None yet for a new one. */ thread?: Thread; placeholder: string; autoFocus?: boolean; disabled?: boolean; onSend: (delivery: SendDelivery) => Promise<unknown> }) {
+  const c = useColors();
+  const router = useRouter();
+  const draft = useApp((s) => s.drafts[draftKey]) ?? NO_DRAFT;
+  const providers = useApp((s) => s.providers);
+  const next = useApp((s) => s.next);
+  const connected = useApp((s) => s.connection.state === "open");
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const once = useOnce();
+
+  const running = thread?.status === "running";
+  const busy = running || thread?.status === "compacting";
+  const written = draft.text.trim() !== "" || draft.pictures.length > 0;
+  const tooLong = draft.text.length > MAX_MESSAGE;
+  const canSend = written && connected && !disabled && !sending && !tooLong;
+  const choice = choiceOf(thread, next);
+  const effort = effortLabel(providers, choice, t);
+
+  const choose = (what: "model" | "effort" | "mode") => {
+    Keyboard.dismiss();
+    router.push({ pathname: "/choose", params: { what, ...(thread ? { threadId: thread.id } : {}) } });
+  };
+
+  const send = (delivery: SendDelivery) =>
+    void once(async () => {
+      tap();
+      setError(null);
+      setSending(true);
+      try {
+        await onSend(delivery);
+      } catch (e) {
+        setError(errorText(e));
+      } finally {
+        setSending(false);
+      }
+    });
+
+  const attach = async (pick: () => Promise<Picture[] | null>) => {
+    setError(null);
+    try {
+      const pictures = await pick();
+      if (!pictures) return ask(t.mobile.cameraOff, undefined, t.mobile.openSettings, openSystemSettings);
+      if (pictures.length) setDraft(draftKey, { pictures: [...(getState().drafts[draftKey] ?? NO_DRAFT).pictures, ...pictures].slice(0, MAX_PICTURES) });
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const stop = () => {
+    tap();
+    call("threads.interrupt", { threadId: thread!.id }).catch((e: unknown) => setError(errorText(e)));
+  };
+
+  return (
+    <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: c.cloudShade, backgroundColor: c.cloudWarm, padding: 6 }}>
+      {(error ?? tooLong) && (
+        <Text size="xs" tone="emberInk" accessibilityRole="alert" style={{ paddingHorizontal: 12, paddingTop: 6 }}>
+          {error ?? t.composer.tooLong}
+        </Text>
+      )}
+      {draft.pictures.length > 0 && (
+        <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, padding: 8 }}>
+          {draft.pictures.map((picture, i) => (
+            <View key={picture.uri}>
+              <Image source={{ uri: picture.uri }} style={{ width: 64, height: 64, borderRadius: RADIUS.control }} contentFit="cover" accessibilityLabel={picture.name} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.composer.removeFile(picture.name)}
+                hitSlop={10}
+                onPress={() => setDraft(draftKey, { pictures: draft.pictures.filter((_, at) => at !== i) })}
+                style={{ position: "absolute", top: -6, right: -6, width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: c.ink }}
+              >
+                <Icon name="close" size={14} color={c.cloud} />
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+      <TextInput
+        value={draft.text}
+        onChangeText={(text) => setDraft(draftKey, { text })}
+        placeholder={placeholder}
+        placeholderTextColor={c.inkMute}
+        selectionColor={c.skyInk}
+        multiline
+        autoFocus={autoFocus}
+        maxFontSizeMultiplier={1.6}
+        accessibilityLabel={t.composer.message}
+        style={{ minHeight: 44, maxHeight: 180, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 8, fontFamily: FONT.regular, fontSize: 16, lineHeight: 23, color: c.ink, textAlignVertical: "top" }}
+      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <IconButton
+          icon="plus"
+          label={t.composer.attachFiles}
+          disabled={draft.pictures.length >= MAX_PICTURES}
+          style={{ width: 40, height: 40 }}
+          onPress={() => askSource(() => void attach(takePhoto), () => void attach(() => pickPhotos(MAX_PICTURES - draft.pictures.length)))}
+        />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
+          <Chip title={t.models.picker} label={modelLabel(providers, choice, t)} onPress={() => choose("model")} />
+          {effort && <Chip title={t.effort.label} label={effort} onPress={() => choose("effort")} />}
+          <Chip title={t.modes.label} label={t.modes[choice.mode].label} onPress={() => choose("mode")} />
+        </ScrollView>
+        {busy && written && <Round icon="queue" quiet label={t.composer.queueHint} disabled={!canSend} onPress={() => send("queue")} />}
+        {running && !written ? (
+          <Round icon="stop" label={t.composer.stop} disabled={!connected} onPress={stop} />
+        ) : (
+          <Round icon={running ? "steer" : "send"} label={running ? t.composer.steerHint : t.composer.send} waiting={sending} disabled={!canSend} onPress={() => send(running ? "steer" : "auto")} />
+        )}
+      </View>
+    </View>
+  );
+}

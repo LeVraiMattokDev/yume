@@ -9,19 +9,23 @@ import { describeBakuTool } from "./baku/tools.ts";
 import { loadConfig, removeConnectionFile, writeConnectionFile, type DaemonConfig } from "./config.ts";
 import { CompareService } from "./compare.ts";
 import { openDb } from "./db/index.ts";
+import { DeviceService } from "./devices.ts";
 import { Looker } from "./design/look.ts";
+import { findEditor } from "./git.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
 import { PriceFeed } from "./price-feed.ts";
 import { augmentPath } from "./providers/process.ts";
 import { createRegistry } from "./providers/registry.ts";
+import { PushService } from "./push.ts";
 import { startServer } from "./server.ts";
 import { SettingsService } from "./settings.ts";
 import { Store } from "./store.ts";
 import { T3ImportService } from "./t3/import.ts";
 import { TerminalManager } from "./terminal.ts";
 import { ThreadService } from "./threads.ts";
+import { TunnelService } from "./tunnel.ts";
 import { EventBus, TurnRunner } from "./turns.ts";
 import { UsageService } from "./usage.ts";
 import { VERSION } from "./version.ts";
@@ -75,6 +79,10 @@ async function main() {
   const artifacts = new ArtifactService({ db, turns, bus });
   const looker = new Looker();
   const t3 = new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: config.dataDir });
+  const devices = new DeviceService({ db, bus, token: config.token, hostname: config.hostname });
+  const tunnel = new TunnelService({ bus, dataDir: config.dataDir });
+  const push = new PushService({ store, devices, queued: (threadId) => turns.queue(threadId).length > 0 });
+  bus.on("event", (event) => push.onEvent(event));
   turns.baku = {
     brief: (thread) => bakus.brief(thread),
     describeTool: (thread, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(thread.bakuId!, ref)),
@@ -93,13 +101,15 @@ async function main() {
     publicMcpUrl: config.publicUrl ? `${config.publicUrl}/mcp` : null,
     frame: true,
     web: config.webDir !== null,
+    editor: findEditor(),
+    devices: true,
   };
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN?.trim()) {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);
   }
 
-  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker, t3 });
+  const server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker, t3, devices, tunnel });
   const connectionFile = writeConnectionFile(config);
   mcp.connectEnabled();
   priceFeed?.start();
@@ -115,6 +125,7 @@ async function main() {
     closing = true;
     removeConnectionFile(connectionFile);
     priceFeed?.stop();
+    tunnel.stop();
     turns.interruptAll();
     terminals.closeAll();
     // Closed properly, their browsers keep the sites they are signed in to.

@@ -1,0 +1,61 @@
+import { normalizePairingCode, PAIR_PATH, PAIRING_CODE_LENGTH, type DevicePlatform, type PairedDevice, type RemoteAddress } from "@yume/protocol";
+
+/** A computer this phone is paired with. */
+export interface Computer {
+  /** The same for every pairing with it. */
+  id: string;
+  name: string;
+  deviceId: string;
+  /** Where it can be reached, the last one that worked first. */
+  addresses: { kind: RemoteAddress["kind"] | null; url: string }[];
+}
+
+export interface PairedComputer {
+  computer: Computer;
+  /** Key of this phone, for the keychain. */
+  token: string;
+}
+
+/**
+ * - code: wrong, used or expired;
+ * - unreachable: nothing answers there;
+ * - old: Yume on that computer cannot pair the app yet.
+ */
+export class PairingError extends Error {
+  constructor(readonly reason: "code" | "unreachable" | "old") {
+    super(reason);
+  }
+}
+
+export const isCode = (text: string) => normalizePairingCode(text).length === PAIRING_CODE_LENGTH;
+
+/** Trades the code shown by a computer for a key of this phone. */
+export async function pairWith(url: string, code: string, device: { name: string; platform: DevicePlatform }, request: typeof fetch = fetch): Promise<PairedComputer> {
+  let res: Response;
+  try {
+    res = await request(url + PAIR_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: normalizePairingCode(code), device }),
+    });
+  } catch {
+    throw new PairingError("unreachable");
+  }
+  if (res.status === 403) throw new PairingError("code");
+  // Before 0.6.2, /pair is a page like any other.
+  if (res.status === 404 || res.status === 405) throw new PairingError("old");
+  if (!res.ok) throw new PairingError("unreachable");
+  const paired = (await res.json().catch(() => null)) as Partial<PairedDevice> | null;
+  // A daemon that only knows browsers gives its own token: it is not kept.
+  if (!paired?.deviceId || !paired.token || !paired.computerId) throw new PairingError("old");
+  return {
+    computer: { id: paired.computerId, name: paired.computerName || new URL(url).hostname, deviceId: paired.deviceId, addresses: [{ kind: null, url }] },
+    token: paired.token,
+  };
+}
+
+/** What the computer says of its addresses, with the one in use first. That one stays even if the computer does not know it. */
+export function mergeAddresses(current: string, known: RemoteAddress[]): Computer["addresses"] {
+  const used = known.find((a) => a.url === current) ?? { kind: null, url: current };
+  return [used, ...known.filter((a) => a.url !== current)];
+}

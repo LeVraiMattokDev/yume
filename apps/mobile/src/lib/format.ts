@@ -1,0 +1,75 @@
+import type { Thread } from "@yume/protocol";
+import type { Messages } from "../i18n/index.ts";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** "5m", "3h", then the date. Written by hand: not every engine has `Intl.RelativeTimeFormat`. */
+export function ageOf(at: number, now: number, t: Messages): string {
+  const ms = Math.max(0, now - at);
+  const { age } = t.mobile;
+  if (ms < 45_000) return t.time.now;
+  if (ms < HOUR) return age.minutes(Math.max(1, Math.round(ms / MINUTE)));
+  if (ms < DAY) return age.hours(Math.round(ms / HOUR));
+  if (ms < 7 * DAY) return age.days(Math.round(ms / DAY));
+  const date = new Date(at);
+  return `${date.getDate()}/${date.getMonth() + 1}`;
+}
+
+export function bytesOf(n: number, t: Messages): string {
+  const { units } = t;
+  if (n < 1024) return `${n} ${units.b}`;
+  return n < 1024 * 1024 ? `${Math.round(n / 1024)} ${units.kb}` : `${(n / 1024 / 1024).toFixed(1)} ${units.mb}`;
+}
+
+/** Whether every word is somewhere in the text, whatever the accents and the case. */
+export function matches(text: string, query: string): boolean {
+  const bare = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const inside = bare(text);
+  return bare(query).split(/\s+/).every((word) => inside.includes(word));
+}
+
+export interface ThreadLine {
+  thread: Thread;
+  /** Started by the thread above. */
+  nested: boolean;
+}
+
+export interface ThreadSection {
+  key: "today" | "earlier" | "archive";
+  lines: ThreadLine[];
+}
+
+/**
+ * The list of threads: sub-agents under the thread that started them, latest activity first, those
+ * of today apart. The conversations of the Bakus have their own place on the computer.
+ */
+export function sectionsOf(threads: Thread[], query: string, now: number): ThreadSection[] {
+  const shown = threads.filter((t) => !t.bakuId);
+  if (query.trim()) {
+    const found = shown.filter((t) => matches(t.title, query)).map((thread) => ({ thread, nested: false }));
+    return [
+      { key: "earlier" as const, lines: found.filter((l) => !l.thread.archivedAt) },
+      { key: "archive" as const, lines: found.filter((l) => l.thread.archivedAt) },
+    ].filter((s) => s.lines.length);
+  }
+  const active = shown.filter((t) => !t.archivedAt);
+  const ids = new Set(active.map((t) => t.id));
+  const childrenOf = (id: string): Thread[] => active.filter((t) => t.parentThreadId === id).sort((a, b) => a.createdAt - b.createdAt).flatMap((t) => [t, ...childrenOf(t.id)]);
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const today: ThreadLine[] = [];
+  const earlier: ThreadLine[] = [];
+  for (const thread of active) {
+    if (thread.parentThreadId && ids.has(thread.parentThreadId)) continue;
+    const family = childrenOf(thread.id);
+    const latest = Math.max(thread.updatedAt, ...family.map((t) => t.updatedAt));
+    (latest >= midnight ? today : earlier).push({ thread, nested: false }, ...family.map((t) => ({ thread: t, nested: true })));
+  }
+  const archived = shown.filter((t) => t.archivedAt).sort((a, b) => b.archivedAt! - a.archivedAt!);
+  return [
+    { key: "today" as const, lines: today },
+    { key: "earlier" as const, lines: earlier },
+    { key: "archive" as const, lines: archived.map((thread) => ({ thread, nested: false })) },
+  ].filter((s) => s.lines.length);
+}

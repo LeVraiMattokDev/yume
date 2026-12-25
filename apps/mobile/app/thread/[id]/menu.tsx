@@ -1,0 +1,64 @@
+import { useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { t } from "../../../src/i18n/index.ts";
+import { archiveThread, deleteThread, errorText, renameThread, useApp } from "../../../src/state/store.ts";
+import { ask, Button, Card, ErrorNote, Field, Row, useOnce } from "../../../src/ui/kit.tsx";
+
+/** All that can be done with a thread, besides writing to it. */
+export default function ThreadMenu() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const thread = useApp((s) => s.threads.find((x) => x.id === id));
+  const [title, setTitle] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const once = useOnce();
+  if (!thread) return null;
+
+  const run = (action: () => Promise<unknown>, after: () => void) =>
+    void once(async () => {
+      setError(null);
+      try {
+        await action();
+        after();
+      } catch (e) {
+        setError(errorText(e));
+      }
+    });
+  const close = () => router.back();
+  const go = (screen: "changes" | "files" | "terminal") => {
+    close();
+    router.push({ pathname: `/thread/[id]/${screen}`, params: { id } });
+  };
+  const archived = thread.archivedAt !== null;
+  const remove = () =>
+    ask(t.sidebar.deleteTitle, thread.worktree ? t.sidebar.deleteNote : undefined, t.common.delete, () => run(() => deleteThread(id), () => router.dismissTo("/")), true);
+
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: 28, gap: 16 }}>
+      {title === null ? (
+        <Card>
+          <Row icon="pencil" title={t.common.rename} hint={thread.title} onPress={() => setTitle(thread.title)} />
+        </Card>
+      ) : (
+        <View style={{ gap: 10 }}>
+          <Field value={title} onChangeText={setTitle} autoFocus selectTextOnFocus maxLength={200} accessibilityLabel={t.thread.title} returnKeyType="done" onSubmitEditing={() => title.trim() && run(() => renameThread(id, title.trim()), () => setTitle(null))} />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button label={t.common.cancel} grow onPress={() => setTitle(null)} />
+            <Button label={t.common.save} kind="main" grow disabled={!title.trim()} onPress={() => run(() => renameThread(id, title.trim()), () => setTitle(null))} />
+          </View>
+        </View>
+      )}
+      {error && <ErrorNote text={error} />}
+      <Card>
+        <Row icon="diff" title={t.tools.changes} onPress={() => go("changes")} />
+        <Row icon="folder" title={t.tools.files} onPress={() => go("files")} />
+        <Row icon="terminal" title={t.thread.terminal} onPress={() => go("terminal")} />
+      </Card>
+      <Card>
+        <Row icon="archive" title={archived ? t.sidebar.reopen : t.sidebar.archive} onPress={() => run(() => archiveThread(id, !archived), () => (archived ? close() : router.dismissTo("/")))} />
+        <Row icon="trash" title={t.common.delete} danger onPress={remove} />
+      </Card>
+    </ScrollView>
+  );
+}

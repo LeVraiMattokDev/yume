@@ -98,7 +98,10 @@ export function extraDirs(ctx: ResolveContext, name?: string): string[] {
       under(local, "Programs", "Antigravity", "bin"),
       under(local, "Programs", "Antigravity"),
     );
-    if (name && /^[\w.-]+$/.test(name)) dirs.push(under(local, "Programs", name), under(local, "Programs", name, "bin"));
+    if (name && /^[\w.-]+$/.test(name)) {
+      // The last two: cloudflared, whose installer changes a PATH this process does not see.
+      dirs.push(under(local, "Programs", name), under(local, "Programs", name, "bin"), under(get("ProgramFiles"), name), under(get("ProgramFiles(x86)"), name));
+    }
   } else {
     const home = get("HOME") ?? ctx.home;
     dirs.push(

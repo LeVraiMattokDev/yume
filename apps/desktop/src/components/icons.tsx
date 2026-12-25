@@ -617,3 +617,11 @@ export const IconShrink = (p: P) => (
     <path d="M7.75 4v1.75a2 2 0 0 1-2 2H4M12.25 4v1.75a2 2 0 0 0 2 2H16M16 12.25h-1.75a2 2 0 0 0-2 2V16M7.75 16v-1.75a2 2 0 0 0-2-2H4" />
   </Icon>
 );
+
+/** File explorer: the folder held in its stand, as in the Windows app. */
+export const IconExplorer = (p: P) => (
+  <Icon {...p}>
+    <path d="M3.25 6.25A2.25 2.25 0 0 1 5.5 4h2.1c.55 0 1.05.25 1.4.65l.85 1.1h4.65a2.25 2.25 0 0 1 2.25 2.25v5.75A2.25 2.25 0 0 1 14.5 16h-9a2.25 2.25 0 0 1-2.25-2.25v-7.5Z" />
+    <path d="M6.75 16v-2a2 2 0 0 1 2-2h2.5a2 2 0 0 1 2 2v2" />
+  </Icon>
+);

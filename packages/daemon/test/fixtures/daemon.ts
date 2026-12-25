@@ -11,10 +11,12 @@ import { describeBakuTool } from "../../src/baku/tools.ts";
 import { CompareService } from "../../src/compare.ts";
 import { loadConfig } from "../../src/config.ts";
 import { openDb } from "../../src/db/index.ts";
+import { DeviceService } from "../../src/devices.ts";
 import { Looker } from "../../src/design/look.ts";
 import { McpManager } from "../../src/mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "../../src/mcp/yume-server.ts";
 import { createRegistry } from "../../src/providers/registry.ts";
+import { PushService } from "../../src/push.ts";
 import { startServer } from "../../src/server.ts";
 import type { readServeStatus } from "../../src/tailscale.ts";
 import { SettingsService } from "../../src/settings.ts";
@@ -22,13 +24,23 @@ import { Store } from "../../src/store.ts";
 import { T3ImportService } from "../../src/t3/import.ts";
 import { TerminalManager } from "../../src/terminal.ts";
 import { ThreadService } from "../../src/threads.ts";
+import { TunnelService, type TunnelOptions } from "../../src/tunnel.ts";
 import { EventBus, TurnRunner } from "../../src/turns.ts";
 import { UsageService } from "../../src/usage.ts";
 
 export const TOKEN = "t".repeat(43);
 
+export interface DaemonOptions {
+  webDir?: string | null;
+  serveStatus?: typeof readServeStatus;
+  /** The push service: never the real one. */
+  pushFetch?: typeof fetch;
+  tunnelOptions?: Pick<TunnelOptions, "spawn" | "installed" | "nameExists">;
+  heartbeatMs?: number;
+}
+
 /** A whole daemon on a free port with the demo agent, wired as in main.ts. */
-export async function startDaemon({ webDir = null, serveStatus }: { webDir?: string | null; serveStatus?: typeof readServeStatus } = {}) {
+export async function startDaemon({ webDir = null, serveStatus, pushFetch = async () => Response.json({}), tunnelOptions, heartbeatMs }: DaemonOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), "yume-daemon-"));
   // Never the app of the repository: whether it is built must not change a test.
   const config = { ...loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv), webDir };
@@ -54,6 +66,10 @@ export async function startDaemon({ webDir = null, serveStatus }: { webDir?: str
   const threads = new ThreadService({ store, providers, turns, terminals, bus, settings, dataDir: dir });
   const bakus = new BakuService({ store, data: new BakuStore(db), providers, settings, threads, turns, bus, dataDir: dir, remote: false });
   turns.baku = { brief: (t) => bakus.brief(t), describeTool: (t, name, args) => describeBakuTool(name, args, (ref) => bakus.nameOf(t.bakuId!, ref)) };
+  const devices = new DeviceService({ db, bus, token: TOKEN, hostname: "test" });
+  const tunnel = new TunnelService({ bus, dataDir: dir, installed: () => false, nameExists: async () => {}, ...tunnelOptions });
+  const push = new PushService({ store, devices, queued: (threadId) => turns.queue(threadId).length > 0, fetch: pushFetch });
+  bus.on("event", (event) => push.onEvent(event));
   const looker = new Looker();
   const server = await startServer({
     config,
@@ -72,11 +88,15 @@ export async function startDaemon({ webDir = null, serveStatus }: { webDir?: str
     artifacts: new ArtifactService({ db, turns, bus }),
     looker,
     t3: new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: dir, home: join(dir, "t3") }),
+    devices,
+    tunnel,
+    heartbeatMs,
     serveStatus,
   });
   port = (server.address() as AddressInfo).port;
 
   const stop = async () => {
+    tunnel.stop();
     turns.interruptAll();
     await Promise.all([bakus.stop(), looker.stop(), providers.release()]);
     server.closeAllConnections();
@@ -84,7 +104,7 @@ export async function startDaemon({ webDir = null, serveStatus }: { webDir?: str
     sqlite.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
-  return { dir, port, store, turns, bakus, providers, stop, connect: () => connect(port) };
+  return { dir, port, store, turns, bakus, providers, bus, devices, tunnel, stop, connect: () => connect(port) };
 }
 
 export type TestDaemon = Awaited<ReturnType<typeof startDaemon>>;

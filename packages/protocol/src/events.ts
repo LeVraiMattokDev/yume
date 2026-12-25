@@ -1,6 +1,7 @@
 import type { Artifact } from "./artifacts.ts";
 import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import type { Comparison } from "./compare.ts";
+import type { Device, TunnelStatus } from "./devices.ts";
 import type { Id, Message, MessagePart, PendingApproval, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
@@ -17,7 +18,8 @@ export type ThreadEvent =
   /** Full replacement (or addition) of a part: useful for tools whose state changes. */
   | { type: "message.part"; threadId: Id; messageId: Id; partIndex: number; part: MessagePart }
   | { type: "message.completed"; threadId: Id; messageId: Id; state: Message["state"] }
-  | { type: "turn.completed"; threadId: Id; turnId: Id; usage?: TurnUsage; at: number }
+  /** `interrupted`: the user stopped it, or steered it elsewhere. */
+  | { type: "turn.completed"; threadId: Id; turnId: Id; usage?: TurnUsage; at: number; interrupted?: boolean }
   | { type: "turn.failed"; threadId: Id; turnId: Id; error: string; at: number }
   /** Raw unstructured output from the agent CLI (stderr, non-JSON lines). */
   | { type: "terminal.output"; threadId: Id; turnId: Id; data: string }
@@ -48,6 +50,9 @@ export type GlobalEvent =
   /** Made, renamed, or given a new version. */
   | { type: "artifact.updated"; artifact: Artifact }
   | { type: "artifact.deleted"; artifactId: Id; threadId: Id }
+  /** A phone was paired, removed, came or left. */
+  | { type: "devices.updated"; devices: Device[] }
+  | { type: "tunnel.updated"; tunnel: TunnelStatus }
   | { type: "baku.updated"; baku: Baku }
   | { type: "baku.deleted"; bakuId: Id }
   | { type: "baku.state"; state: BakuState }

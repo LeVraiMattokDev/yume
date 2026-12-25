@@ -2,7 +2,7 @@ import { spawn, type SpawnOptions } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
+import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
 import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
@@ -703,7 +703,7 @@ export async function gitPullRequest(worktree: ThreadWorktree): Promise<{ url: s
 }
 
 /** Editors that take `--goto`. */
-const EDITORS = ["code", "cursor", "windsurf"];
+const EDITORS: EditorId[] = ["code", "cursor", "windsurf"];
 
 interface Opening {
   command: string;
@@ -726,6 +726,23 @@ export function openingOf(target: string, isText: boolean, installed: (command: 
   return { command: "explorer.exe", args: [`/select,"${target}"`], windows: true };
 }
 
+/** Starts a program of the system and lets it live on its own. */
+async function launch({ command, args, windows }: Opening, what: string): Promise<void> {
+  const file = resolveCommand(command);
+  if (!file) throw new GitError(`Could not open ${what}: ${command} not found`);
+  // Not from the folder of the thread, which Windows would then keep from being deleted.
+  const options: SpawnOptions = { detached: true, stdio: "ignore", cwd: dirname(file) };
+  const child = windows ? spawn(file, args, { ...options, windowsVerbatimArguments: true }) : spawnCommand(command, args, options);
+  await new Promise<void>((done, fail) => {
+    child.once("error", (e) => fail(new GitError(`Could not open ${what}: ${e.message}`)));
+    child.once("spawn", () => done());
+  });
+  child.unref();
+}
+
+/** The first editor installed on this computer. */
+export const findEditor = (): EditorId | null => EDITORS.find((name) => Boolean(resolveCommand(name))) ?? null;
+
 /** Opens a file of the thread in an editor, at `line` when the editor can. */
 export async function openInEditor(cwd: string, path: string, line?: number): Promise<void> {
   const base = await realpath(cwd);
@@ -735,15 +752,27 @@ export async function openInEditor(cwd: string, path: string, line?: number): Pr
   if (!target) throw new GitError("File not found");
   if (!inside(base, target)) throw new GitError("This file is outside the thread's folder.");
   const isText = (await readPreview(base, clean).catch(() => null))?.kind === "text";
-  const { command, args, windows } = openingOf(target, isText, (name) => Boolean(resolveCommand(name)), process.platform, line);
-  const file = resolveCommand(command);
-  if (!file) throw new GitError(`Could not open an editor: ${command} not found`);
-  // Not from the folder of the thread, which Windows would then keep from being deleted.
-  const options: SpawnOptions = { detached: true, stdio: "ignore", cwd: dirname(file) };
-  const child = windows ? spawn(file, args, { ...options, windowsVerbatimArguments: true }) : spawnCommand(command, args, options);
-  await new Promise<void>((done, fail) => {
-    child.once("error", (e) => fail(new GitError(`Could not open an editor: ${e.message}`)));
-    child.once("spawn", () => done());
-  });
-  child.unref();
+  await launch(openingOf(target, isText, (name) => Boolean(resolveCommand(name)), process.platform, line), "an editor");
+}
+
+/** How to show a folder in the file manager of the system. */
+export function folderOpeningOf(target: string, platform = process.platform): Opening {
+  if (platform === "win32") return { command: "explorer.exe", args: [`"${target}"`], windows: true };
+  return { command: platform === "darwin" ? "open" : "xdg-open", args: [target] };
+}
+
+/** Shows the thread's folder in the file manager of the system. */
+export async function revealFolder(cwd: string): Promise<void> {
+  const target = await realpath(cwd).catch(() => null);
+  if (!target) throw new GitError("Folder not found");
+  await launch(folderOpeningOf(target), "the folder");
+}
+
+/** Opens the thread's folder in an editor. */
+export async function openFolderInEditor(cwd: string): Promise<void> {
+  const target = await realpath(cwd).catch(() => null);
+  if (!target) throw new GitError("Folder not found");
+  const editor = findEditor();
+  if (!editor) throw new GitError("No editor found (VS Code, Cursor or Windsurf)");
+  await launch({ command: editor, args: [target] }, "an editor");
 }

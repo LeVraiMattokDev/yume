@@ -28,6 +28,7 @@ import type {
   UsageReport,
   UsageTotals,
 } from "./entities.ts";
+import { PUSH_LOCALES, type Device, type RemoteAddress, type TunnelStatus } from "./devices.ts";
 import type { DaemonEvent } from "./events.ts";
 import { MAX_MESSAGE, PROMPT_NAME_MAX, PROMPT_TEXT_MAX, SEARCH_MAX } from "./limits.ts";
 import type { PairingOffer } from "./pairing.ts";
@@ -211,6 +212,10 @@ export const rpcParamSchemas = {
   "git.pullRequest": z.object({ threadId: id }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
   "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096), line: z.number().int().positive().optional() }),
+  /** Shows the thread's folder in the file manager of the system (daemon on this computer only). */
+  "files.reveal": z.object({ threadId: id }),
+  /** Opens the thread's folder in an editor (daemon on this computer only). */
+  "files.openInEditor": z.object({ threadId: id }),
   /** What a folder holds ("" for the root); paths always relative, never outside the root. */
   "files.list": z.object({ ...root, path: z.string().max(4096) }),
   /** Files and folders whose name holds what is typed, at any depth, the closest first. */
@@ -250,6 +255,22 @@ export const rpcParamSchemas = {
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.close": z.object({ terminalId: id }),
   "pairing.start": z.object({}),
+  "devices.list": z.object({}),
+  /** Shuts a phone out at once. A phone can only remove itself. */
+  "devices.remove": z.object({ deviceId: id }),
+  /** From a phone: where to send its notifications, and which ones. `token` null: none. */
+  "devices.push": z.object({
+    token: z.string().regex(/^(Expo|Exponent)PushToken\[[\w-]{1,128}\]$/).nullable(),
+    locale: z.enum(PUSH_LOCALES),
+    approvals: z.boolean(),
+    finished: z.boolean(),
+  }),
+  /** Every address that leads to this daemon now, for a phone to keep. */
+  "remote.addresses": z.object({}),
+  "tunnel.status": z.object({}),
+  /** Opens a public address for paired phones (Cloudflare quick tunnel). It takes minutes: `tunnel.updated` tells the rest. */
+  "tunnel.start": z.object({}),
+  "tunnel.stop": z.object({}),
   "settings.get": z.object({}),
   "settings.update": z.object({
     enabledProviders: z.array(z.string().min(1).max(64)).max(32).nullable().optional(),
@@ -427,6 +448,8 @@ export interface RpcResults {
   "git.merge": { base: string; commits: number };
   "git.pullRequest": { url: string; created: boolean };
   "files.open": { ok: true };
+  "files.reveal": { ok: true };
+  "files.openInEditor": { ok: true };
   "files.list": FileListing;
   "files.find": FileEntry[];
   "files.read": FilePreview;
@@ -444,6 +467,13 @@ export interface RpcResults {
   "terminal.resize": { ok: true };
   "terminal.close": { ok: true };
   "pairing.start": PairingOffer;
+  "devices.list": Device[];
+  "devices.remove": { ok: true };
+  "devices.push": { ok: true };
+  "remote.addresses": RemoteAddress[];
+  "tunnel.status": TunnelStatus;
+  "tunnel.start": TunnelStatus;
+  "tunnel.stop": TunnelStatus;
   "settings.get": Settings;
   "settings.update": Settings;
   "t3.status": T3Status | null;
@@ -500,6 +530,8 @@ export type RpcResult<M extends RpcMethod> = RpcResults[M];
 export interface ChallengeFrame {
   t: "challenge";
   nonce: string;
+  /** A paired phone: both sides sign with its own key instead of the token. */
+  device?: string;
 }
 
 /** Answer to a challenge: `proof` signs "daemon:<nonce of the client>", and `nonce` is for the client to sign. */

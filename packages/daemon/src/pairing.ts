@@ -1,6 +1,7 @@
 import { randomInt, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { normalizePairingCode, PAIRING_ALPHABET, PAIRING_CODE_LENGTH } from "@yume/protocol";
+import { normalizePairingCode, PAIRING_ALPHABET, PAIRING_CODE_LENGTH, type PairedDevice } from "@yume/protocol";
+import { readDevice, type NewDevice } from "./devices.ts";
 
 /** Time to add the app to the home screen and type the code. */
 export const PAIRING_TTL_MS = 10 * 60_000;
@@ -33,10 +34,17 @@ export class Pairing {
   }
 }
 
-const MAX_BODY = 256;
+const MAX_BODY = 1024;
 
-/** `POST /pair`: the token for a right code. */
-export function handlePair(req: IncomingMessage, res: ServerResponse, pairing: Pairing, token: string) {
+export interface PairOptions {
+  pairing: Pairing;
+  /** Null: only the mobile app pairs here. */
+  token: string | null;
+  pairDevice: (device: NewDevice) => Promise<PairedDevice>;
+}
+
+/** `POST /pair`: for a right code, the token, or a key of its own for the mobile app. */
+export function handlePair(req: IncomingMessage, res: ServerResponse, { pairing, token, pairDevice }: PairOptions) {
   const reply = (status: number, body: object) => res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
   if (req.method !== "POST") return reply(405, { error: "method" });
   // A page of another site cannot send this type without a preflight, which is never answered.
@@ -50,12 +58,25 @@ export function handlePair(req: IncomingMessage, res: ServerResponse, pairing: P
   });
   req.on("end", () => {
     let code: unknown;
+    let named: unknown;
     try {
-      code = (JSON.parse(body) as { code?: unknown } | null)?.code;
+      const given = JSON.parse(body) as { code?: unknown; device?: unknown } | null;
+      code = given?.code;
+      named = given?.device;
     } catch {
       return reply(400, { error: "body" });
     }
+    const device = readDevice(named);
+    // Before the code is used up.
+    if (!device && (named !== undefined || token === null)) return reply(400, { error: "device" });
     if (typeof code !== "string" || !pairing.claim(code)) return reply(403, { error: "code" });
-    reply(200, { token });
+    if (!device) return reply(200, { token });
+    pairDevice(device).then(
+      (paired) => reply(200, paired),
+      (err: unknown) => {
+        console.error("[pair]", err);
+        reply(500, { error: "internal" });
+      },
+    );
   });
 }

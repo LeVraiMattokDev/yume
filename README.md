@@ -28,7 +28,7 @@ The desktop app is built with Tauri v2. It talks to a Node daemon that runs the 
 - **Built-in terminal.** One shell per thread on the daemon side (node-pty, with a pipe fallback), rendered with xterm.js. It survives closing the panel and keeps its scrollback. Click an address it prints: your dev server opens in **Browser**, next to the thread.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to agents on each turn, without touching their global config.
 - **MCP server.** The daemon exposes `/mcp` so a remote assistant can drive Yume: projects, agents, threads, queued or steered messages, waiting on a turn, paged reads, approvals and closing threads. A Grok Bot and OpenBot section gives the URL, the header and a config to copy, with short Tailscale, Cloudflare and VPS guides.
-- **On your phone.** The daemon serves the app over your tailnet: follow your threads, write to the agents and answer their requests. See [below](#on-your-phone).
+- **On your phone.** A native app for Android and iPhone, paired with a QR code: follow your threads, write to the agents, answer their requests, commit, use the terminal, from your tailnet or through a tunnel, with notifications. Or the browser of the phone, over your tailnet. See [below](#on-your-phone).
 - **Bakus (beta).** Small bots with a web browser of their own, which you name, dress and give a job. See [below](#bakus-beta).
 - **Saved prompts.** Keep the prompts you write often in Settings, with a name. Type `/` in the composer to find one next to the commands: its text lands in your message, nothing is sent.
 - **Replies first.** Text, code and tables read like a page. What the agent did between them is one quiet line ("Read 2 files, ran 1 command"): click it for each step, with its output or its diff.
@@ -135,15 +135,49 @@ In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailsc
 
 ## On your phone
 
-The daemon also serves the app, so a phone on your tailnet can follow your threads, write to the agents and answer permission requests. Install [Tailscale](https://tailscale.com) on the computer and on the phone, then:
+Two ways in: the mobile app, or the browser of the phone over Tailscale. Both open with a code from **Settings**, then **Pair a phone**, on the computer. A code works once, for 10 minutes, and is never sent as part of an address.
+
+### The mobile app
+
+A native app for Android and iPhone (`apps/mobile`): threads and their search, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. The Bakus, artifacts, comparisons, usage and MCP screens stay on the computer.
+
+The phone reaches the computer in one of these ways, and moves between those it knows by itself:
+
+- **Tailscale**: private, with an address that never changes. `tailscale serve --bg 7420` on the computer, once.
+- **Public tunnel**: from anywhere, without an account or anything to install on the phone. It needs [cloudflared](https://github.com/cloudflare/cloudflared/releases) on the computer, and is closed until you press **Open the tunnel**. Its address is new each time and can take a few minutes to exist, so a phone that only knows the tunnel pairs again after it was closed. Only the pairing and the connection of the app go through it, not `/mcp` nor the web app. The traffic is encrypted up to Cloudflare, which could read it.
+- **Your own address**, given to the daemon with `YUME_PUBLIC_URL`: type it in the app with the code.
+
+Each phone gets a key of its own, listed under **Paired phones**: remove it there and that phone is out at once. While it is paired, it can do what you can do in the app, terminal included.
+
+**Notifications** say that an agent needs your permission or is done, while the app is closed. They go through Expo, then Google or Apple, with the title of the thread and nothing of what was said. They need a build made with your own Expo project (below).
+
+| | | | |
+| --- | --- | --- | --- |
+| ![The threads in the mobile app, one waits for an answer](docs/screenshots/46-app-threads.png) | ![A permission request in the mobile app](docs/screenshots/47-app-approval.png) | ![The changes of a thread in the mobile app](docs/screenshots/48-app-changes.png) | ![The terminal in the mobile app](docs/screenshots/49-app-terminal.png) |
+
+The app is not in the stores: build it from the source. Android needs JDK 17 or 21 and the Android SDK, iOS needs a Mac with Xcode.
+
+```bash
+pnpm install
+pnpm --filter @yume/mobile android     # builds, installs and starts it on a phone or an emulator
+pnpm --filter @yume/mobile ios
+```
+
+Or in the cloud with [EAS](https://docs.expo.dev/build/introduction/), from `apps/mobile`: `npx eas-cli build --profile preview --platform android` gives an APK. For notifications, set `EAS_PROJECT_ID` to your Expo project and, on Android, `GOOGLE_SERVICES_JSON` to the path of your Firebase file, both when the app is built.
+
+On Windows, the native build fails past 260 characters in a path: keep the repository in a short folder (`C:\y`), with `node-linker=hoisted` in `.npmrc`.
+
+### In the browser
+
+The daemon also serves the desktop app, so a phone on your tailnet can follow your threads, write to the agents and answer permission requests without installing Yume. Install [Tailscale](https://tailscale.com) on the computer and on the phone, then:
 
 1. On the computer, once: `tailscale serve --bg 7420`. It gives the daemon an HTTPS address that only your tailnet reaches. If `tailscale serve status` already shows `http://127.0.0.1:7420`, there is nothing to do.
 2. In Yume, open **Settings > Connection**, then **Pair a phone**, and scan the QR code with the phone's camera.
 3. On an iPhone, tap **Share**, then **Add to Home Screen**, open Yume from the home screen and type the code shown on the computer: an app on the home screen does not share Safari's storage. Other phones pair as soon as the link opens.
 
-A code works once, for 10 minutes. The token is never in the QR code nor in an address. Use `serve`, not `funnel`: the daemon refuses to serve the app or to pair over Funnel. Running from the source, `pnpm -r build` builds the app the daemon serves.
+The token is never in the QR code nor in an address. Use `serve`, not `funnel`: the daemon refuses to serve the app or to pair over Funnel. Running from the source, `pnpm -r build` builds the app the daemon serves.
 
-The phone has the threads, their conversations and artifacts, new threads and permission requests. The terminal, files, browser and changes stay on the computer, and there are no push notifications: a request waits until you open the app. A paired phone holds the daemon's token. **Unpair** in its Settings makes it forget it; to shut a lost phone out, delete `~/.yume/token` and restart the daemon.
+The browser has the threads, their conversations and artifacts, new threads and permission requests. The terminal, files, browser and changes stay on the computer, and there are no push notifications: a request waits until you open it. A phone paired this way holds the daemon's token. **Unpair** in its Settings makes it forget it; to shut a lost phone out, delete `~/.yume/token` and restart the daemon.
 
 | | | | |
 | --- | --- | --- | --- |
@@ -224,6 +258,7 @@ Declare the public address so the UI shows it: `YUME_PUBLIC_URL=https://yume.exa
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
 | `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
 | `pnpm check:ui` | Browser checks in four languages: the composer stays on one line, pickers work from the keyboard, the Usage screen and the sidebar hold in the smallest window (demo daemon and Vite running) |
+| `pnpm --filter @yume/mobile android` (or `ios`) | Build the mobile app and start it on a phone or an emulator |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
 
 Shortcuts: `Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `F7` and `Shift+F7` next and previous change, `Ctrl+Shift+P` artifacts, `Ctrl+Shift+A` archive the thread, `Ctrl+Shift+D` the Bakus, `Ctrl+,` settings, `Esc` closes the open panel.

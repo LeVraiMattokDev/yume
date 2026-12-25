@@ -504,9 +504,9 @@ function Connection() {
 function Phone() {
   const t = useT();
   const served = isServedApp();
-  const web = useApp((s) => s.daemon?.web);
+  const pairs = useApp((s) => s.daemon?.web || s.daemon?.devices);
   const [open, setOpen] = useState(false);
-  if (!served && !web) return null;
+  if (!served && !pairs) return null;
   return (
     <>
       {served ? (
