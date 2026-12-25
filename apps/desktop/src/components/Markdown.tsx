@@ -1,4 +1,4 @@
-import { createContext, isValidElement, memo, useContext, useMemo, type MouseEvent, type ReactNode } from "react";
+import { createContext, isValidElement, memo, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cx } from "@yume/ui";
@@ -8,7 +8,7 @@ import { openExternal } from "../lib/open-external.ts";
 import { fileIn } from "../lib/paths.ts";
 import { soFar } from "../lib/streaming.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { showFile, useApp } from "../state/store.ts";
+import { call, showFile, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconCheck } from "./icons.tsx";
@@ -94,11 +94,32 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
   );
 }
 
+/** An image of the thread's folder shows. The app loads none from the web: its words lead there. */
+function Picture({ src = "", alt }: { src?: string; alt?: string }) {
+  const threadId = useContext(ReplyContext)?.threadId;
+  const cwd = useApp((s) => s.threads.find((t) => t.id === threadId)?.cwd);
+  const path = cwd && fileIn(src, cwd)?.path;
+  const [image, setImage] = useState<string>();
+  useEffect(() => {
+    if (!threadId || !path) return;
+    let live = true;
+    call("files.read", { threadId, path }).then(
+      (file) => live && setImage(file.dataUrl),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [threadId, path]);
+  return <Link href={src}>{image ? <img src={image} alt={alt} className="inline-block max-h-96 max-w-full rounded-control object-contain align-top" /> : alt || src}</Link>;
+}
+
 /** Keeps the paths of files, which look like unknown protocols ("C:/a.ts", "a.ts:12"). */
-const urlTransform = (url: string, key: string) => (key === "href" && /^(file:|[a-z]:[\\/%])|^[^:]+\.\w+(:\d+)+$/i.test(url) ? url : defaultUrlTransform(url));
+const urlTransform = (url: string, key: string) => (/^(href|src)$/.test(key) && /^(file:|[a-z]:[\\/%])|^[^:]+\.\w+(:\d+)+$/i.test(url) ? url : defaultUrlTransform(url));
 
 const components: Components = {
   a: ({ href, children }) => <Link href={href}>{children}</Link>,
+  img: ({ src, alt }) => <Picture src={src} alt={alt} />,
   pre: ({ children, node }) => (
     <Fence from={node!.position!.start.offset!} to={node!.position!.end.offset!}>
       {children}
