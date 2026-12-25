@@ -23,9 +23,9 @@ async function keep(request, response) {
   return response;
 }
 
-/** The page from the daemon, so that an update shows at once; the kept one while it cannot be reached. */
+/** The page from the daemon, so that an update shows at once; the kept one while it cannot be reached. A computer that sleeps never says so. */
 const page = () =>
-  fetch("/", { cache: "no-store" })
+  fetch("/", { cache: "no-store", signal: AbortSignal.timeout(3000) })
     .then((response) => keep("/", response))
     .catch(() => caches.match("/"));
 
