@@ -478,6 +478,7 @@ export const en = {
       newThread: "New thread",
       search: "Search",
       focusComposer: "Focus message box",
+      settings: "Settings",
       shortcuts: "Shortcuts",
       bakus: "Bakus",
       threadN: "Open thread 1 to 9",

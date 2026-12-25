@@ -526,6 +526,7 @@ export const es: Messages = {
       newThread: "Nuevo hilo",
       search: "Buscar",
       focusComposer: "Ir al cuadro de texto",
+      settings: "Ajustes",
       shortcuts: "Atajos",
       bakus: "Bakus",
       threadN: "Abrir hilo 1 a 9",

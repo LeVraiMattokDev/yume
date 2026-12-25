@@ -525,6 +525,7 @@ export const fr: Messages = {
       newThread: "Nouveau fil",
       search: "Rechercher",
       focusComposer: "Aller à la zone de saisie",
+      settings: "Réglages",
       shortcuts: "Raccourcis",
       bakus: "Bakus",
       threadN: "Ouvrir le fil 1 à 9",

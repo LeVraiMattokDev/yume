@@ -154,7 +154,7 @@ function Panel({ closing }: { closing: boolean }) {
       ...(archivable ? [{ id: "a:archive", label: t.archive.this, keys: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
       { id: "a:add-project", label: t.sidebar.addProject, keywords: "folder", icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("add") },
       { id: "a:projects", label: t.projects.manage, keywords: `${t.common.rename} ${t.sidebar.removeProject}`, icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("list") },
-      { id: "a:settings", label: t.sidebar.settings, icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
+      { id: "a:settings", label: t.sidebar.settings, keys: kbd("Mod+,"), icon: <IconSettings width={16} height={16} />, run: () => openScreen("settings") },
       { id: "a:usage", label: t.sidebar.usage, icon: <IconGauge width={16} height={16} />, run: () => openScreen("usage") },
       ...(artifacts?.length ? [{ id: "a:artifacts", label: t.artifacts.all, keywords: "artifacts pages drawings", icon: <IconArtifact width={16} height={16} />, run: openArtifacts }] : []),
       ...(compactable

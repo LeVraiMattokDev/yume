@@ -32,7 +32,7 @@ import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
 import { stopComparison } from "./state/compare.ts";
-import { attempt, boot, getState, interrupt, openDen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
+import { attempt, boot, getState, interrupt, openDen, openScreen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -175,6 +175,9 @@ export function App() {
       } else if (mod && e.shiftKey && !e.altKey && key === "d" && s.settings?.bakus) {
         e.preventDefault();
         openDen();
+      } else if (mod && !e.shiftKey && !e.altKey && key === ",") {
+        e.preventDefault();
+        openScreen("settings");
       } else if (e.key === "Escape" && !e.defaultPrevented && escapeStopsAgent(focused, document.body)) {
         // Only from the page or the message box: Escape in any other field is that field's.
         const t = s.threads.find((x) => x.id === s.activeThreadId);

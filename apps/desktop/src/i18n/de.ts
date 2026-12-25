@@ -526,6 +526,7 @@ export const de: Messages = {
       newThread: "Neuer Thread",
       search: "Suchen",
       focusComposer: "Zum Eingabefeld",
+      settings: "Einstellungen",
       shortcuts: "Tastenkürzel",
       bakus: "Bakus",
       threadN: "Thread 1 bis 9 öffnen",

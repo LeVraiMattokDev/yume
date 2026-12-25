@@ -10,6 +10,7 @@ export type ShortcutId =
   | "search"
   | "focusComposer"
   | "bakus"
+  | "settings"
   | "shortcuts"
   | "threadN"
   | "prevThread"
@@ -39,6 +40,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "search", group: "general", keys: ["Mod+K"] },
   { id: "focusComposer", group: "general", keys: ["Mod+L"] },
   { id: "bakus", group: "general", keys: ["Mod+Shift+D"] },
+  { id: "settings", group: "general", keys: ["Mod+,"] },
   { id: "shortcuts", group: "general", keys: ["Mod+/", "?"] },
   { id: "threadN", group: "threads", keys: ["Mod+1…9"] },
   { id: "prevThread", group: "threads", keys: ["Alt+Up"] },
