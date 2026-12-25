@@ -34,7 +34,7 @@ import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
 import { stopComparison } from "./state/compare.ts";
-import { attempt, boot, getState, interrupt, openDen, openScreen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, type Tool } from "./state/store.ts";
+import { attempt, boot, checkConnection, getState, interrupt, isHere, openDen, openScreen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, wakeConnection, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -81,6 +81,27 @@ function switchThread(move: { step: 1 | -1 } | { index: number }) {
   void (next.comparison ? selectComparison(next.id) : selectThread(next.id));
 }
 
+const CHECK_MS = 20_000;
+
+/**
+ * A phone suspends the app and its connection, and the computer it works on can fall asleep: neither
+ * closes anything. The connection is checked when the app is back on screen, and now and again.
+ */
+function useWake() {
+  useEffect(() => {
+    const away = () => document.visibilityState === "visible" && !isHere(getState());
+    const wake = () => away() && wakeConnection();
+    const timer = setInterval(() => away() && checkConnection(), CHECK_MS);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, []);
+}
+
 export function App() {
   const bootState = useApp((s) => s.boot);
   const activeThreadId = useApp((s) => s.activeThreadId);
@@ -103,6 +124,7 @@ export function App() {
   const maker = useLingering(useBakus((d) => d.making));
   useBakuSync();
   useArtifactSync();
+  useWake();
   const phone = usePhone();
   const phoneList = useApp((s) => s.phoneList);
 

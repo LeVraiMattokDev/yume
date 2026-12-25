@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { useBack } from "../lib/back.ts";
-import { checkConnection, showList, useApp, wakeConnection } from "../state/store.ts";
+import { showList, useApp } from "../state/store.ts";
 import { IconChevron } from "./icons.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 
@@ -52,23 +52,6 @@ function useVisibleHeight() {
   }, []);
 }
 
-const CHECK_MS = 20_000;
-
-/** A phone suspends the app and its connection: both are checked when it comes back, and now and again since the computer may sleep too. */
-function useWake() {
-  useEffect(() => {
-    const wake = () => document.visibilityState === "visible" && wakeConnection();
-    const timer = setInterval(() => document.visibilityState === "visible" && checkConnection(), CHECK_MS);
-    document.addEventListener("visibilitychange", wake);
-    window.addEventListener("online", wake);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("online", wake);
-    };
-  }, []);
-}
-
 /**
  * One screen at a time: the list of threads, or what was opened from it.
  * `header`: what is open brings its own back button.
@@ -77,7 +60,6 @@ export function PhoneShell({ header, children }: { header: boolean; children: Re
   const list = useApp((s) => s.phoneList);
   useBack(!list, showList);
   useVisibleHeight();
-  useWake();
 
   if (list) {
     return (
