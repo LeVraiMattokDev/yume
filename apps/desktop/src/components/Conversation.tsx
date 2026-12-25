@@ -42,7 +42,7 @@ export function conversationMenu(thread: Thread, agent: string, t: Messages): Me
   const editorId = getState().daemon?.editor;
   const editor = editorId ? EDITORS[editorId] : null
   return [
-    { id: "find", label: `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
+    { id: "find", label: touchOnly() ? t.thread.find : `${t.thread.find} (${kbd("Mod+F")})`, icon: <IconSearch width={16} height={16} />, onSelect: findInConversation },
     { id: "sep-1", separator: true },
     {
       id: "copy",
@@ -460,7 +460,7 @@ function FindBar({
   return (
     <div
       role="search"
-      className="yume-enter absolute top-3 right-4 z-10 flex items-center gap-1 rounded-bubble bg-cloud-warm py-1 pr-1 pl-3 shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade"
+      className="yume-enter absolute top-3 right-4 z-10 flex items-center gap-1 rounded-bubble bg-cloud-warm py-1 pr-1 pl-3 shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade phone:inset-x-3"
     >
       <IconSearch width={15} height={15} className="shrink-0 text-ink-mute" />
       <input
@@ -480,7 +480,7 @@ function FindBar({
         }}
         placeholder={t.thread.findPlaceholder}
         aria-label={t.thread.find}
-        className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
+        className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none phone:min-w-0 phone:flex-1"
       />
       <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute" aria-live="polite">
         {words && (count ? t.thread.findCount(index + 1, count) : found.words === words ? t.thread.noMatches : "…")}
@@ -491,7 +491,7 @@ function FindBar({
         disabled={!count}
         aria-label={t.thread.prevMatch}
         title={`${t.thread.prevMatch} (${kbd("Shift+Enter")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
       >
         <IconChevron width={15} height={15} className="rotate-180" />
       </button>
@@ -501,7 +501,7 @@ function FindBar({
         disabled={!count}
         aria-label={t.thread.nextMatch}
         title={`${t.thread.nextMatch} (${kbd("Enter")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
       >
         <IconChevron width={15} height={15} />
       </button>
@@ -510,7 +510,7 @@ function FindBar({
         onClick={onClose}
         aria-label={t.common.close}
         title={`${t.common.close} (${kbd("Esc")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink"
+        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink phone:size-9"
       >
         <IconClose width={15} height={15} />
       </button>
