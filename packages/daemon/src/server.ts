@@ -132,7 +132,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     },
     "projects.list": () => store.listProjects(),
     "projects.create": (p) => {
-      const project = store.createProject({ name: p.name, path: checkDir(p.path) });
+      const path = checkDir(p.path);
+      const project = store.projectAt(path) ?? store.createProject({ name: p.name, path });
       bus.publish({ type: "project.updated", project });
       return project;
     },

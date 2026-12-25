@@ -622,8 +622,8 @@ describe("Yume MCP server", () => {
     );
     const parse = (r: Awaited<ReturnType<typeof client.callTool>>) => JSON.parse((r.content as { text: string }[])[0]!.text);
 
-    const projects = parse(await client.callTool({ name: "list_projects", arguments: {} })) as { id: string; name: string }[];
-    const project = projects.find((p) => p.name === "Yume")!;
+    const projects = parse(await client.callTool({ name: "list_projects", arguments: {} })) as { id: string; path: string }[];
+    const project = projects.find((p) => p.path === dir)!;
     const { thread } = parse(await client.callTool({ name: "create_thread", arguments: { projectId: project.id, providerId: "mock", model: "cloud" } }));
     const sent = parse(await client.callTool({ name: "send_message", arguments: { threadId: thread.id, text: "Summarize the project" } }));
     expect(sent.status).toBe("idle");
@@ -750,6 +750,15 @@ describe("v0.2.2: renaming and removing a project", () => {
     await expect(add(join(dir, "nope"))).rejects.toThrow("Folder not found");
     await expect(add(join(repo, "a.txt"))).rejects.toThrow("Folder not found");
     await expect(add("projects/app")).rejects.toThrow("absolute path");
+    c.ws.close();
+  });
+
+  it("keeps one project per folder", async () => {
+    const c = connect();
+    await c.ready;
+    const folder = mkdtempSync(join(dir, "once-"));
+    const first = await c.call<{ id: string }>("projects.create", { name: "First", path: folder });
+    expect(await c.call("projects.create", { name: "Again", path: `${folder}/` })).toMatchObject({ id: first.id, name: "First" });
     c.ws.close();
   });
 
