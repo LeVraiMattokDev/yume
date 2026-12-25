@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
+import { ArtifactsTool } from "./components/ArtifactsTool.tsx";
 import { CompareView } from "./components/CompareView.tsx";
 import { ConnectDialog } from "./components/ConnectDialog.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
@@ -299,7 +300,17 @@ export function App() {
       {screen.value && (bootState === "ready" || screen.value === "whatsNew") && (
         <PanelClosing.Provider value={screen.closing}>
           <Suspense fallback={null}>
-            {screen.value === "settings" ? <SettingsScreen /> : screen.value === "usage" ? <UsageScreen /> : screen.value === "artifacts" ? <ArtifactsScreen /> : <WhatsNew />}
+            {screen.value === "artifact" ? (
+              thread && <ArtifactsTool thread={thread} />
+            ) : screen.value === "settings" ? (
+              <SettingsScreen />
+            ) : screen.value === "usage" ? (
+              <UsageScreen />
+            ) : screen.value === "artifacts" ? (
+              <ArtifactsScreen />
+            ) : (
+              <WhatsNew />
+            )}
           </Suspense>
         </PanelClosing.Provider>
       )}

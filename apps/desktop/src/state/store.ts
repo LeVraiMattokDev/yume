@@ -81,7 +81,8 @@ export const NEW_DRAFT = "__new__";
 /** Target of a new thread that has no project yet (it runs in the scratch folder). */
 export const NO_PROJECT = "__no_project__";
 
-export type Screen = "settings" | "usage" | "whatsNew" | "artifacts";
+/** `artifact`: the one the open thread shows, on a phone, which has no tools panel to put it beside. */
+export type Screen = "settings" | "usage" | "whatsNew" | "artifacts" | "artifact";
 export type SettingsPane = "general" | "agents" | "prompts" | "shortcuts" | "connection" | "about";
 
 export interface AppState {

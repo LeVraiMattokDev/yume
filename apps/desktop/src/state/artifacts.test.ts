@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Artifact, DaemonEvent } from "@yume/protocol";
 
 const app = vi.hoisted(() => ({
   emit: (_: DaemonEvent) => {},
   saved: [] as Artifact[],
   failure: null as Error | null,
-  state: { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false }, connection: { state: "open" } },
+  state: { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false }, screen: null as string | null, connection: { state: "open" } },
 }));
 
 vi.mock("./store.ts", () => ({
@@ -15,7 +15,7 @@ vi.mock("./store.ts", () => ({
   },
   getState: () => app.state,
   onDaemonEvent: (fn: typeof app.emit) => void (app.emit = fn),
-  openScreen: () => {},
+  openScreen: (screen: string) => void (app.state.screen = screen),
   openTool: (tool: string) => {
     app.state.tool = tool;
     app.state.panels.tools = true;
@@ -44,13 +44,15 @@ const shown = () => (app.state.panels.tools && app.state.tool === "artifacts" ? 
 
 beforeEach(async () => {
   vi.stubGlobal("window", { innerWidth: 1440 });
-  app.state = { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false }, connection: { state: "open" } };
+  app.state = { activeThreadId: "thr_1", tool: "files", panels: { tools: false, terminal: false }, screen: null, connection: { state: "open" } };
   app.failure = null;
   app.saved = [artifact("art_old", { threadId: "thr_2" })];
   vi.resetModules();
   state = await import("./artifacts.ts");
   await state.loadArtifacts();
 });
+
+afterEach(() => void vi.unstubAllGlobals());
 
 describe("an artifact just made", () => {
   it("opens the panel, and the next one takes its place", () => {
@@ -106,6 +108,18 @@ describe("a list that cannot be read", () => {
     await state.loadArtifacts();
     expect(ids()).toEqual([]);
   });
+});
+
+it("covers the thread on a phone, and only when asked", () => {
+  vi.stubGlobal("window", { innerWidth: 390 });
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  // As the computer left them: a phone has no such panel.
+  app.state.tool = "artifacts";
+  app.state.panels.tools = true;
+  made(artifact("art_1"));
+  expect(app.state.screen).toBeNull();
+  state.showArtifact("thr_1", "art_1");
+  expect(app.state.screen).toBe("artifact");
 });
 
 it("opens the thread that made it", () => {

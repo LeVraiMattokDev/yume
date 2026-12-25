@@ -143,7 +143,7 @@ The daemon also serves the app, so a phone on your tailnet can follow your threa
 
 A code works once, for 10 minutes. The token is never in the QR code nor in an address. Use `serve`, not `funnel`: the daemon refuses to serve the app or to pair over Funnel. Running from the source, `pnpm -r build` builds the app the daemon serves.
 
-The phone has the threads, their conversations, new threads and permission requests. The terminal, files, browser, changes and artifacts stay on the computer, and there are no push notifications: a request waits until you open the app. A paired phone holds the daemon's token. **Unpair** in its Settings makes it forget it; to shut a lost phone out, delete `~/.yume/token` and restart the daemon.
+The phone has the threads, their conversations and artifacts, new threads and permission requests. The terminal, files, browser and changes stay on the computer, and there are no push notifications: a request waits until you open the app. A paired phone holds the daemon's token. **Unpair** in its Settings makes it forget it; to shut a lost phone out, delete `~/.yume/token` and restart the daemon.
 
 | | | | |
 | --- | --- | --- | --- |

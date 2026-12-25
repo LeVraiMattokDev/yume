@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Artifact, DaemonEvent } from "@yume/protocol";
 import { unknownMethod } from "../lib/daemon-client.ts";
+import { isPhone } from "../lib/phone.ts";
 import { call, getState, onDaemonEvent, openScreen, openTool, selectThread, useApp } from "./store.ts";
 
 /** Pages, drawings and documents the agents made. Their contents are read when they show. */
@@ -101,17 +102,18 @@ const ROOM_FOR_BOTH = 1024;
 function present({ id, threadId }: Artifact) {
   const s = getState();
   if (s.activeThreadId !== threadId) return;
-  const inFront = s.panels.tools && s.tool === "artifacts";
+  const inFront = isPhone() ? s.screen === "artifact" : s.panels.tools && s.tool === "artifacts";
   // An older version on screen was chosen: it stays.
   if (inFront ? data.shown[threadId]?.version != null : seen.has(threadId) || window.innerWidth < ROOM_FOR_BOTH) return;
   showArtifact(threadId, id);
 }
 
-/** Opens an artifact in the tools panel, beside the thread that made it. */
+/** Opens an artifact in the tools panel, beside the thread that made it, or over it on a phone. */
 export function showArtifact(threadId: string, artifactId: string, version: number | null = null) {
   set({ shown: { ...data.shown, [threadId]: { artifactId, version } } });
   if (getState().activeThreadId !== threadId) void selectThread(threadId);
-  openTool("artifacts", false);
+  if (isPhone()) openScreen("artifact");
+  else openTool("artifacts", false);
 }
 
 export function setFull(full: boolean) {

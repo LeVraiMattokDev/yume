@@ -3,12 +3,13 @@ import { cx } from "@yume/ui";
 import { ARTIFACT_TITLE_MAX, type Artifact, type ArtifactVersionInfo, type FromFrame, type Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { artifactFileName, fitPage, framedDocument, isPageError, languageOfArtifact, type PageWidth } from "../lib/artifacts.ts";
+import { useBack } from "../lib/back.ts";
 import { download } from "../lib/download.ts";
 import { relativeTime } from "../lib/format.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { openArtifacts, restoreVersion, setFull, showArtifact, useArtifacts, useContent } from "../state/artifacts.ts";
-import { attempt, call, send, useApp } from "../state/store.ts";
+import { attempt, call, openScreen, send, useApp } from "../state/store.ts";
 import { useSize } from "./ApprovalCards.tsx";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
@@ -113,7 +114,11 @@ function Viewer({
 }) {
   const t = useT();
   const { id, threadId, kind } = artifact;
-  const full = useArtifacts((d) => d.full);
+  // On a phone it is a screen of its own, over the thread.
+  const phone = useApp((s) => s.screen === "artifact");
+  const full = useArtifacts((d) => d.full) || phone;
+  const leave = () => (phone ? openScreen(null) : setFull(false));
+  useBack(phone, leave);
   // An older service has no page to run these in: their code shows instead.
   const framed = useApp((s) => Boolean(s.daemon?.frame)) && (kind === "html" || kind === "svg");
   const { content, error, retry } = useContent(id, version);
@@ -128,7 +133,7 @@ function Viewer({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
-      setFull(false);
+      leave();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -154,14 +159,16 @@ function Viewer({
             icon: <IconTrash width={16} height={16} />,
             danger: true,
             ask: { title: t.artifacts.deleteTitle(artifact.title), note: t.artifacts.deleteNote, action: t.common.delete },
-            onSelect: () => attempt(call("artifacts.delete", { artifactId: id })),
+            onSelect: () => attempt(call("artifacts.delete", { artifactId: id }).then(() => phone && leave())),
           },
         ]),
   ];
 
+  // They fit on a phone, without the page widths beside them.
+  const word = phone ? undefined : "@max-[25rem]/artifact:hidden";
   const views: SegmentOption<View>[] = [
-    { id: "preview", icon: <IconEye />, name: t.artifacts.preview, label: <span className="@max-[25rem]/artifact:hidden">{t.artifacts.preview}</span>, title: t.artifacts.preview },
-    { id: "code", icon: <IconCode />, name: t.artifacts.code, label: <span className="@max-[25rem]/artifact:hidden">{t.artifacts.code}</span>, title: t.artifacts.code },
+    { id: "preview", icon: <IconEye />, name: t.artifacts.preview, label: <span className={word}>{t.artifacts.preview}</span>, title: t.artifacts.preview },
+    { id: "code", icon: <IconCode />, name: t.artifacts.code, label: <span className={word}>{t.artifacts.code}</span>, title: t.artifacts.code },
   ];
   const names = t.artifacts.widths;
   const widths: SegmentOption<PageWidth>[] = [
@@ -173,7 +180,7 @@ function Viewer({
 
   const askToFix = async (message: string) => {
     await send(threadId, { text: t.artifacts.fixRequest(artifact.title, version, message), files: [] });
-    setFull(false);
+    leave();
   };
 
   return (
@@ -181,16 +188,21 @@ function Viewer({
       role={full ? "dialog" : undefined}
       aria-modal={full || undefined}
       aria-label={artifact.title}
-      className={cx("@container/artifact flex flex-col bg-cloud", full ? "yume-tool-in fixed inset-0" : "h-full")}
+      className={cx("@container/artifact flex flex-col bg-cloud", full ? "yume-tool-in fixed inset-0" : "h-full", phone && "inset-x-1.5 top-[max(0.375rem,var(--safe-top))] bottom-[max(0.375rem,var(--safe-bottom))] overflow-hidden rounded-panel")}
     >
       <div className={cx("px-3 py-2.5", previewed ? "@min-[44rem]/artifact:flex @min-[44rem]/artifact:gap-6" : "flex")}>
         <div className="flex min-w-0 flex-1 items-center gap-1">
+          {phone && (
+            <ToolButton label={t.common.close} onClick={leave}>
+              <IconChevron width={20} height={20} className="rotate-90" />
+            </ToolButton>
+          )}
           {renaming ? <Rename artifact={artifact} onDone={() => setRenaming(false)} /> : <Title artifact={artifact} own={own} />}
           <Versions artifact={artifact} version={version} />
           {content ? (
-            <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0" />
+            <CopyButton text={content.text} label={t.common.copy} className="size-8 shrink-0 phone:size-9" />
           ) : (
-            <span className="size-8 shrink-0" />
+            <span className="size-8 shrink-0 phone:size-9" />
           )}
           <ToolButton label={t.artifacts.actions} onClick={(e) => openMenuFrom(e.currentTarget, t.artifacts.actions, menu())}>
             <IconMore width={17} height={17} />
@@ -199,15 +211,17 @@ function Viewer({
         <div className={cx("flex min-w-0 items-center gap-1 @max-[20rem]/artifact:gap-0.5", previewed && "pt-1 @min-[44rem]/artifact:pt-0")}>
           {previewed && <Segmented<View> label={t.artifacts.view} value={view} onChange={onView} options={views} />}
           {previewed && <span className="flex-1" />}
-          {kind === "html" && !showsCode && <Segmented<PageWidth> label={t.artifacts.width} value={width} onChange={onWidth} options={widths} />}
+          {kind === "html" && !showsCode && !phone && <Segmented<PageWidth> label={t.artifacts.width} value={width} onChange={onWidth} options={widths} />}
           {framed && !showsCode && (
             <ToolButton label={t.artifacts.reload} onClick={() => setReloads((n) => n + 1)}>
               <IconRefresh width={17} height={17} />
             </ToolButton>
           )}
-          <ToolButton label={full ? t.artifacts.leaveFull : t.artifacts.full} onClick={() => setFull(!full)}>
-            {full ? <IconShrink width={17} height={17} /> : <IconExpand width={17} height={17} />}
-          </ToolButton>
+          {!phone && (
+            <ToolButton label={full ? t.artifacts.leaveFull : t.artifacts.full} onClick={() => setFull(!full)}>
+              {full ? <IconShrink width={17} height={17} /> : <IconExpand width={17} height={17} />}
+            </ToolButton>
+          )}
         </div>
       </div>
       {version < artifact.version && <Older artifact={artifact} version={version} archived={archived} />}
@@ -222,7 +236,7 @@ function Viewer({
                   artifact={artifact}
                   text={content.text}
                   width={kind === "html" ? width : "fit"}
-                  onEscape={() => (full ? setFull(false) : body.current?.focus())}
+                  onEscape={() => (full ? leave() : body.current?.focus())}
                   onFix={archived || version < artifact.version ? undefined : askToFix}
                 />
               </div>
@@ -533,7 +547,7 @@ function ToolButton({ label, onClick, children }: { label: string; onClick: (e: 
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="grid size-8 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink @max-[20rem]/artifact:w-7 data-[menu-open]:bg-cloud-line data-[menu-open]:text-ink"
+      className="grid size-8 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink @max-[20rem]/artifact:w-7 phone:size-9 data-[menu-open]:bg-cloud-line data-[menu-open]:text-ink"
     >
       {children}
     </button>
