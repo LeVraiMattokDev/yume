@@ -1,3 +1,5 @@
+import { hasMod } from "./kbd.ts";
+
 /**
  * Every keyboard shortcut of the app, in one list: the "?" overlay and the Settings page render it,
  * so a new shortcut only needs a line here (and its label in `t.shortcuts.items`).
@@ -91,6 +93,17 @@ export function escapeStopsAgent(el: FocusLike, body: unknown): boolean {
   if (!el || el === body || el.tagName.toUpperCase() === "BODY") return true;
   if (el.tagName.toUpperCase() !== "TEXTAREA") return false;
   return !el.closest?.(".xterm") && !el.closest?.('[role="dialog"]');
+}
+
+/**
+ * Whether a key pressed outside of any field is meant for the message box: a letter, or a paste.
+ * What opens over the page keeps its own, and Y and N answer the approval card that has the focus.
+ */
+export function goesToComposer(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }, focused: FocusLike): boolean {
+  if (e.altKey || isTypingTarget(focused) || focused?.closest?.('[role="dialog"], [role="menu"]')) return false;
+  if (hasMod(e)) return e.key.toLowerCase() === "v";
+  if (/^[yn]$/i.test(e.key) && focused?.closest?.("[data-approval-pending]")) return false;
+  return e.key.length === 1 && e.key !== " ";
 }
 
 /** Thread to open for a step (-1 up, +1 down, wraps around) or a 1 based position (Mod+1..9). */

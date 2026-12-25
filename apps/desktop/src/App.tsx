@@ -23,7 +23,7 @@ import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
 import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
-import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
+import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
 import { usePhone } from "./lib/phone.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { isServedApp } from "./lib/served-app.ts";
@@ -183,6 +183,9 @@ export function App() {
         const t = s.threads.find((x) => x.id === s.activeThreadId);
         if (t?.status === "running") attempt(interrupt());
         else if (s.activeComparisonId) attempt(stopComparison(s.activeComparisonId));
+      } else if (!e.defaultPrevented && goesToComposer(e, focused)) {
+        // It has the focus before the letter is typed: none is lost.
+        window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
       }
     };
     window.addEventListener("keydown", onKey);

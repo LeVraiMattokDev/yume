@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { kbd } from "./kbd.ts";
-import { escapeStopsAgent, groupedShortcuts, isTypingTarget, pickThread, SHORTCUTS } from "./shortcuts.ts";
+import { escapeStopsAgent, goesToComposer, groupedShortcuts, isTypingTarget, pickThread, SHORTCUTS } from "./shortcuts.ts";
 
 const el = (tagName: string, inside: string[] = []) => ({ tagName, closest: (sel: string) => (inside.includes(sel) ? {} : null) });
 
@@ -16,6 +16,29 @@ describe("escapeStopsAgent", () => {
     expect(escapeStopsAgent(el("BUTTON"), body)).toBe(false);
     expect(escapeStopsAgent(el("TEXTAREA", [".xterm"]), body)).toBe(false);
     expect(escapeStopsAgent(el("TEXTAREA", ['[role="dialog"]']), body)).toBe(false);
+  });
+});
+
+describe("goesToComposer", () => {
+  const press = (key: string, mods: { ctrlKey?: boolean; altKey?: boolean } = {}) => ({ key, ctrlKey: false, metaKey: false, altKey: false, ...mods });
+  it("takes letters and pastes from the page and its buttons", () => {
+    for (const focused of [null, el("BODY"), el("BUTTON")]) {
+      expect(goesToComposer(press("w"), focused)).toBe(true);
+      expect(goesToComposer(press("v", { ctrlKey: true }), focused)).toBe(true);
+    }
+  });
+  it("leaves what moves, clicks or copies, and what is typed elsewhere", () => {
+    for (const key of [" ", "Enter", "ArrowUp", "Dead"]) expect(goesToComposer(press(key), el("BUTTON"))).toBe(false);
+    expect(goesToComposer(press("c", { ctrlKey: true }), el("BODY"))).toBe(false);
+    expect(goesToComposer(press("w", { altKey: true }), el("BODY"))).toBe(false);
+    expect(goesToComposer(press("w"), el("INPUT"))).toBe(false);
+    expect(goesToComposer(press("w"), el("LI", ['[role="dialog"], [role="menu"]']))).toBe(false);
+  });
+  it("lets Y and N answer the card that has the focus", () => {
+    const card = el("DIV", ["[data-approval-pending]"]);
+    expect(goesToComposer(press("y"), card)).toBe(false);
+    expect(goesToComposer(press("w"), card)).toBe(true);
+    expect(goesToComposer(press("y"), el("BODY"))).toBe(true);
   });
 });
 
