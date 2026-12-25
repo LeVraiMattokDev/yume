@@ -71,6 +71,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "initialized":
       return;
     case "thread/resume":
+      if (params.threadId === "thr-silent") return;
       if (params.threadId !== "thr-known") return send({ id, error: { code: -32600, message: "thread not found" } });
       resumed = true;
       thread = { ...params, id: params.threadId };

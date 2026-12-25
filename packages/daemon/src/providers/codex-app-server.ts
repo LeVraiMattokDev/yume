@@ -430,8 +430,16 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
 
   const onAbort = () => {
     for (const cancel of pendingApprovals) cancel();
-    if (threadId && turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
-    setTimeout(() => turnDone(new Error("interrupted")), INTERRUPT_TIMEOUT_MS).unref();
+    // What Codex has not answered ends too: it may hang at any point.
+    const end = () => {
+      const err = new Error("interrupted");
+      conn.close(err);
+      turnDone(err);
+    };
+    // Nothing runs yet, so there is nothing to wait for.
+    if (!threadId) return end();
+    if (turnId) conn.request("turn/interrupt", { threadId, turnId }).catch(() => {});
+    setTimeout(end, INTERRUPT_TIMEOUT_MS).unref();
   };
   ctx.signal.addEventListener("abort", onAbort, { once: true });
 

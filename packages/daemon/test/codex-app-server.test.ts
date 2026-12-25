@@ -171,4 +171,11 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(Date.now() - t0).toBeLessThan(4000);
     expect(r.text).toBe("");
   });
+
+  it("stops at once a Codex that hangs before the turn", async () => {
+    const t0 = Date.now();
+    const r = await turn({ mode: "auto-accept-edits", decision: "allow", sessionId: "thr-silent", abortAfterMs: 300 });
+    expect(Date.now() - t0).toBeLessThan(4000);
+    expect(r.events.some((e) => e.type === "session")).toBe(false);
+  });
 });
