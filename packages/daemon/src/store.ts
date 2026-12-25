@@ -349,7 +349,7 @@ export class Store {
     return this.db
       .select({ id: mcpServers.id, name: mcpServers.name, transport: mcpServers.transport, enabled: mcpServers.enabled })
       .from(mcpServers)
-      .orderBy(asc(mcpServers.createdAt))
+      .orderBy(desc(mcpServers.createdAt))
       .all();
   }
 
