@@ -95,10 +95,13 @@ const AUTH_TIMEOUT_MS = 5000;
 /** "Check again" gets its answer once every agent gave one, even the slowest. */
 const CHECK_PATIENCE_MS = 70_000;
 /**
- * A phone goes away without a word (no network, out of battery) and would pass for connected, so
- * its notifications would not be sent. Cloudflare also closes what stays silent for 100 s.
+ * A phone goes away without a word (no network, out of battery, asleep): it would pass for connected,
+ * its notifications would not be sent and all it misses would pile up here. Cloudflare also closes
+ * what stays silent for 100 s.
  */
 const HEARTBEAT_MS = 25_000;
+/** What a slow network brings between two beats. */
+const SLOW_BEAT_BYTES = 1024 * 1024;
 /** A client this far behind (slow network) skips pictures of a Baku's screen instead of piling them up. */
 const MAX_BEHIND_BYTES = 1024 * 1024;
 /** Largest frame through the public tunnel, where anybody can send one: the app shrinks its pictures. */
@@ -647,12 +650,23 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     // A frame too large or malformed: ws closes that connection, the daemon goes on.
     ws.on("error", (err) => console.error(`[ws] ${err.message}`));
 
-    let answered = true;
-    ws.on("pong", () => (answered = true));
+    const { socket } = req;
+    /** Bytes it has read, as far as its last answer tells. */
+    let read = 0;
+    /** The ping that waits for its answer: the bytes sent before it, and the beats it may still take. */
+    let ping: { after: number; beats: number } | null = null;
+    ws.on("pong", () => {
+      if (ping) read = ping.after;
+      ping = null;
+    });
     const heartbeat = setInterval(() => {
-      if (!session.device || !session.authed) return;
-      if (!answered) return ws.terminate();
-      answered = false;
+      if (!session.authed) return;
+      if (ping) {
+        if (ping.beats-- <= 0) ws.terminate();
+        return;
+      }
+      // A heavy answer is read first, and nothing here tells a slow network from a phone that is gone.
+      ping = { after: socket.bytesWritten, beats: Math.floor((socket.bytesWritten - read) / SLOW_BEAT_BYTES) };
       ws.ping();
     }, heartbeatMs);
 
