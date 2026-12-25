@@ -448,6 +448,24 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     expect((await messages(baku)).filter((m) => m.role === "user")).toHaveLength(1);
   });
 
+  it("goes on with its routines when a turn that stopped left one waiting", async () => {
+    const baku = await newBaku("Yoru");
+    const { data } = daemon.bakus["deps"];
+    const { id } = await client.call("bakus.saveRoutine", { bakuId: baku.id, title: "Morning", prompt: "say Good morning", trigger: { kind: "daily", time: "08:00", days: null }, enabled: true });
+    const due = () => {
+      data.updateRoutine(id, { nextAt: Date.now() - 1000 });
+      return daemon.bakus["tick"]();
+    };
+    await send(baku, step("wait", { seconds: 5 }));
+    await due();
+    await client.call("threads.interrupt", { threadId: baku.threadId });
+    await idle(baku);
+    await due();
+    await idle(baku);
+    expect(data.routine(baku.id, id)?.lastOutcome).toBe("ran");
+    expect(daemon.turns.queue(baku.threadId)).toEqual([]);
+  });
+
   it("leaves the mouse to the user when a routine is due", async () => {
     const baku = await newBaku("Kumo");
     const routine = await client.call("bakus.saveRoutine", { bakuId: baku.id, title: "Morning", prompt: "say Good morning", trigger: { kind: "daily", time: "08:00", days: null }, enabled: true });

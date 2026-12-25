@@ -731,7 +731,8 @@ export class BakuService {
     try {
       const news = routine.trigger.kind === "watch" ? await this.look(bakuId, routine.id, routine.trigger.url, routine.seen) : "";
       if (news === null && !asked) outcome = "unchanged";
-      else if (turns.queue(baku.threadId).length) outcome = "busy";
+      // What a stopped turn left in the queue goes out after this one: it keeps nobody busy.
+      else if (turns.isBusy(baku.threadId) && turns.queue(baku.threadId).length) outcome = "busy";
       else {
         const text = [routine.prompt, routine.trigger.kind === "watch" ? `${routine.trigger.url}\n${news ?? "(no change since last time)"}` : ""].filter(Boolean).join("\n\n");
         turns.submit(baku.threadId, text, [], "queue", { origin: { by: "routine", name: routine.title } });
