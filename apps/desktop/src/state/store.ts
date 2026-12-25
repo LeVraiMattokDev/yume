@@ -119,6 +119,8 @@ export interface AppState {
   worktreesLeft: WorktreeLeft[];
   /** File a reply leads to, until the Files tool shows it. */
   fileToShow: { threadId: string; path: string; line?: number } | null;
+  /** Address of a page of this machine, until the Browser tool shows it. */
+  pageToShow: string | null;
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
@@ -225,6 +227,7 @@ const initial: AppState = {
   lineup: null,
   worktreesLeft: [],
   fileToShow: null,
+  pageToShow: null,
   // Ask until the settings load: a new install starts there (the daemon keeps a saved choice).
   draft: { providerId: "claude-code", model: "opus", mode: "approval-required", effort: null, workspace: "root" },
   daemon: null,
@@ -1228,6 +1231,12 @@ export function openTool(tool: Tool, toggle = true) {
 export function showFile(threadId: string, path: string, line?: number) {
   set({ fileToShow: { threadId, path, line } });
   openTool("files", false);
+}
+
+/** Shows a page in the Browser tool, beside the thread on screen. */
+export function showPage(url: string) {
+  set({ pageToShow: url });
+  openTool("browser", false);
 }
 
 export type { Theme };

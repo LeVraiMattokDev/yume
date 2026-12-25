@@ -15,6 +15,11 @@ describe("normalizeUrl", () => {
     expect(normalizeUrl("app.localhost")).toBe("http://app.localhost/");
   });
 
+  it("goes to localhost for a server that listens everywhere", () => {
+    expect(normalizeUrl("0.0.0.0:8000")).toBe("http://localhost:8000/");
+    expect(normalizeUrl("http://[::]:8000/a")).toBe("http://localhost:8000/a");
+  });
+
   it("opens web hosts over https", () => {
     expect(normalizeUrl("example.com")).toBe("https://example.com/");
     expect(normalizeUrl("developer.mozilla.org/en-US/")).toBe("https://developer.mozilla.org/en-US/");
@@ -42,7 +47,7 @@ describe("displayUrl", () => {
 
 describe("isLoopback", () => {
   it("knows this machine", () => {
-    for (const url of ["http://localhost:5173/", "http://127.0.0.1:8080", "http://[::1]:3000/", "http://app.localhost/"]) expect(isLoopback(url), url).toBe(true);
+    for (const url of ["http://localhost:5173/", "http://127.0.0.1:8080", "http://[::1]:3000/", "http://[::]:8000/", "http://app.localhost/"]) expect(isLoopback(url), url).toBe(true);
     for (const url of ["https://example.com/", "http://192.168.1.20/", "not a url"]) expect(isLoopback(url), url).toBe(false);
   });
 });

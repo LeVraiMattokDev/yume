@@ -4,9 +4,12 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
+import { isLoopback } from "../lib/browser-url.ts";
 import { displayPath } from "../lib/paths.ts";
-import { call, onDaemonEvent, togglePanel, useApp } from "../state/store.ts";
+import { call, onDaemonEvent, showPage, togglePanel, useApp } from "../state/store.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
+import { openExternal } from "../lib/open-external.ts";
+import { addressesAt } from "../lib/terminal-links.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
@@ -64,6 +67,13 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
   useEffect(() => {
     const el = host.current;
     if (!el) return;
+    /** A page of this machine opens beside the thread, the others in the system browser. */
+    const follow = (e: MouseEvent, address: string) => {
+      // The end of a selection and a right click are not a click on the address.
+      if (e.button !== 0 || term.hasSelection()) return;
+      if (isLoopback(address)) showPage(address);
+      else void openExternal(address).catch(() => {});
+    };
     const term = new Terminal({
       theme: terminalTheme(),
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace",
@@ -72,6 +82,8 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       cursorBlink: true,
       scrollback: 5000,
       allowProposedApi: false,
+      // A program can print an address behind another text: it shows before the click.
+      linkHandler: { activate: follow, hover: (_, address) => (el.title = address), leave: () => (el.title = "") },
     });
     termRef.current = term;
     const fit = new FitAddon();
@@ -83,6 +95,9 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       // container not measured yet
     }
 
+    term.registerLinkProvider({
+      provideLinks: (row, found) => found(addressesAt(term.buffer.active, row).map((link) => ({ ...link, activate: follow }))),
+    });
     term.attachCustomKeyEventHandler((e) => {
       // Ctrl+C and Ctrl+V belong to the shell, except on Windows, where a terminal copies what is selected and pastes.
       const mod = isMac ? e.metaKey : e.ctrlKey && !e.altKey && (isWindows || e.shiftKey);

@@ -22,6 +22,8 @@ export function normalizeUrl(input: string): string | null {
   try {
     const url = new URL(candidate);
     if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) return null;
+    // What a server that listens everywhere prints: nothing answers there on Windows.
+    if (url.hostname === "0.0.0.0" || url.hostname === "[::]") url.hostname = "localhost";
     return url.href;
   } catch {
     return null;
@@ -38,7 +40,7 @@ export function displayUrl(url: string): string {
   }
 }
 
-const LOOPBACK = /^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/i;
+const LOOPBACK = /^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\])$/i;
 
 /** Whether the address points at the machine that opens it (a dev server, say). */
 export function isLoopback(url: string): boolean {

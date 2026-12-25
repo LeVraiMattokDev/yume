@@ -4,7 +4,7 @@ import type { PageProbe } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { displayUrl, isLoopback, normalizeUrl } from "../lib/browser-url.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { call, useApp } from "../state/store.ts";
+import { call, set, useApp } from "../state/store.ts";
 import { IconBack, IconExternal, IconForward, IconGlobe, IconRefresh, IconShield } from "./icons.tsx";
 
 /** After this long without a load event, the frame says why it may stay empty. */
@@ -105,6 +105,14 @@ export function BrowserTool({ projectId }: { projectId: string }) {
     setHistory((h) => [...h.slice(0, index + 1), next]);
     setIndex(index + 1);
   };
+
+  // An address followed in the terminal.
+  const asked = useApp((s) => s.pageToShow);
+  useEffect(() => {
+    if (!asked) return;
+    go(asked);
+    set({ pageToShow: null });
+  }, [asked]);
 
   const external = () => {
     if (url) void openExternal(url).catch(() => {});
