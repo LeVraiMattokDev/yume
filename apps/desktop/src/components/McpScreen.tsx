@@ -168,38 +168,41 @@ function ServerCard({ server, onEdit, locked }: { server: McpServerInfo; onEdit:
           </p>
         </div>
         {/* On a phone, on a line of their own under the name. */}
-        <div className="flex shrink-0 items-center gap-3 phone:w-full phone:gap-2 phone:pl-12">
-          <StatusPill server={server} />
-          <button
-            type="button"
-            onClick={() => void test()}
-            disabled={busy || !server.enabled}
-            className="shrink-0 rounded-chip px-2.5 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50 phone:ml-auto"
-          >
-            {busy ? t.mcp.testing : t.mcp.test}
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            disabled={state.status !== "connected"}
-            className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
-            aria-expanded={open}
-            aria-label={t.mcp.showTools}
-            title={t.mcp.showTools}
-          >
-            <IconChevron width={16} height={16} className={cx("transition-transform", open && "rotate-180")} />
-          </button>
-          <button
-            type="button"
-            data-opens={server.id}
-            onClick={onEdit}
-            disabled={locked}
-            className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
-            aria-label={t.mcp.edit(server.name)}
-            title={t.mcp.edit(server.name)}
-          >
-            <IconPencil width={15} height={15} />
-          </button>
+        <div className="group/actions flex shrink-0 items-center gap-3 phone:w-full phone:justify-end phone:gap-2 phone:pl-12">
+          {/* They leave their place to the question of the last one: the name of the server stays in full. */}
+          <div className="contents group-has-[[data-armed]]/actions:hidden">
+            <StatusPill server={server} />
+            <button
+              type="button"
+              onClick={() => void test()}
+              disabled={busy || !server.enabled}
+              className="shrink-0 rounded-chip px-2.5 py-1 text-sm font-medium text-sky-ink hover:bg-sky/8 disabled:opacity-50 phone:ml-auto"
+            >
+              {busy ? t.mcp.testing : t.mcp.test}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              disabled={state.status !== "connected"}
+              className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+              aria-expanded={open}
+              aria-label={t.mcp.showTools}
+              title={t.mcp.showTools}
+            >
+              <IconChevron width={16} height={16} className={cx("transition-transform", open && "rotate-180")} />
+            </button>
+            <button
+              type="button"
+              data-opens={server.id}
+              onClick={onEdit}
+              disabled={locked}
+              className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+              aria-label={t.mcp.edit(server.name)}
+              title={t.mcp.edit(server.name)}
+            >
+              <IconPencil width={15} height={15} />
+            </button>
+          </div>
           <RemoveButton label={t.mcp.remove(server.name)} confirm={t.mcp.removeConfirm} onRemove={() => attempt(removeMcpServer(server.id))} />
         </div>
       </div>

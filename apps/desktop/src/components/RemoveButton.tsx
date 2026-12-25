@@ -15,6 +15,7 @@ export function RemoveButton({ label, confirm, onRemove }: { label: string; conf
   return (
     <button
       type="button"
+      data-armed={armed || undefined}
       onClick={() => {
         if (!armed) {
           armedAt.current = performance.now();
