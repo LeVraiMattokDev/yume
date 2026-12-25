@@ -1,8 +1,9 @@
 import type { ChildProcess } from "node:child_process";
+import { resolve } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { McpServerConfig, McpServerInfo, McpServerState, McpToolInfo, McpTransportConfig } from "@yume/protocol";
-import { killTree } from "../providers/process.ts";
+import { killTree, resolveCommand } from "../providers/process.ts";
 import type { Store } from "../store.ts";
 import type { EventBus } from "../turns.ts";
 
@@ -18,6 +19,12 @@ interface Connection {
 function stopsWhole(transport: StdioClientTransport) {
   const child: ChildProcess | undefined = transport["_process"];
   if (child) child.kill = (signal) => (killTree(child.pid, signal as NodeJS.Signals), true);
+}
+
+/** Looked for before it starts: left to Windows, a missing command is told in the language and the letters of its console. */
+function requireInstalled({ command, cwd, env }: Extract<McpTransportConfig, { type: "stdio" }>) {
+  const file = /[\\/]/.test(command) ? resolve(cwd ?? ".", command) : command;
+  if (!resolveCommand(file, { ...process.env, ...env }, true)) throw new Error(`Command not found: ${command}`);
 }
 
 /**
@@ -96,6 +103,7 @@ export class McpManager {
     };
     try {
       const t = config.transport;
+      if (t.type === "stdio") requireInstalled(t);
       const transport =
         t.type === "stdio"
           ? new StdioClientTransport({ command: t.command, args: t.args ?? [], env: t.env, cwd: t.cwd, stderr: "pipe" })

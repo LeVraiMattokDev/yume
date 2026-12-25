@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import type { DaemonEvent } from "@yume/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "../src/db/index.ts";
@@ -61,6 +61,21 @@ describe("MCP servers Yume starts", () => {
   it("tells why a server does not start", async () => {
     const { state } = await start(process.execPath, [script(`console.error("Set API_KEY first"); process.exit(1);`)]);
     expect(state).toEqual({ status: "error", error: expect.stringContaining("Set API_KEY first") });
+  });
+
+  it("tells that a command is not installed", async () => {
+    expect((await start("yume-no-such-command", ["--stdio"])).state).toEqual({ status: "error", error: "Command not found: yume-no-such-command" });
+    expect((await start("./no-such-script", [])).state).toEqual({ status: "error", error: "Command not found: ./no-such-script" });
+  });
+
+  it("starts a command from the folder and the PATH of the server", async () => {
+    const windows = process.platform === "win32";
+    const file = windows ? "here.cmd" : "here";
+    const server = script(SERVER);
+    writeFileSync(join(dir, file), windows ? `@"${process.execPath}" "${server}"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${server}"\n`, { mode: 0o755 });
+    const connect = (transport: { command: string; cwd?: string; env?: Record<string, string> }) => mcp.connect(mcp.add({ name: "s", enabled: false, transport: { type: "stdio", ...transport } }).id);
+    expect((await connect({ command: `./${file}`, cwd: dir })).state).toMatchObject({ status: "connected" });
+    expect((await connect({ command: "here", env: { PATH: [dir, process.env.PATH].join(delimiter) } })).state).toMatchObject({ status: "connected" });
   });
 
   it("tells that a server stopped by itself", async () => {
