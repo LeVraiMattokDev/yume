@@ -120,6 +120,10 @@ describe("finding a CLI on Windows", () => {
     expect(findCommand("C:\\Bin\\agy.cmd", winCtx(["C:\\Bin\\agy.cmd"]))).toBe("C:\\Bin\\agy.cmd");
   });
 
+  it("gives a path written with slashes in a form cmd.exe can run", () => {
+    expect(findCommand("C:/Bin/agy.cmd", winCtx(["C:\\Bin\\agy.cmd"]))).toBe("C:\\Bin\\agy.cmd");
+  });
+
   it("falls back to where.exe, keeping launchable files only", () => {
     const out = "C:\\Odd\\claude\r\nC:\\Odd\\claude.cmd\r\nC:\\Else\\claude.exe\r\n";
     expect(parseWhereOutput(out)).toEqual(["C:\\Else\\claude.exe", "C:\\Odd\\claude.cmd"]);

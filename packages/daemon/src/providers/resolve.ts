@@ -144,7 +144,8 @@ export function findCommand(command: string, ctx: ResolveContext): string | null
   const inDir = (dir: string) => candidates(p.join(dir, command)).find(ctx.isFile) ?? null;
 
   if (p.isAbsolute(command) || command.includes("/") || (win && command.includes("\\"))) {
-    return candidates(command).find(ctx.isFile) ?? null;
+    // cmd.exe would take what follows a slash for an option.
+    return candidates(win ? command.replaceAll("/", "\\") : command).find(ctx.isFile) ?? null;
   }
   const dirs = (envValue(ctx.env, "PATH", ctx.platform) ?? "").split(p.delimiter).map((d) => d.trim().replace(/^"(.*)"$/, "$1"));
   for (const dir of [...dirs, ...extraDirs(ctx, command)]) {
