@@ -83,7 +83,7 @@ export abstract class CliProvider implements ProviderAdapter {
     if (!path) {
       return {
         state: "missing",
-        reason: `"${this.descriptor.command}" not found in the daemon's PATH`,
+        reason: `"${this.descriptor.command}" is not in the PATH of the computer that runs Yume`,
         installHint: this.descriptor.installHint,
       };
     }

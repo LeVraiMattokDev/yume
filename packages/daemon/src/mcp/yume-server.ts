@@ -140,7 +140,7 @@ const attachmentSchema = z
     name: z.string().min(1).max(200).optional().describe("File name (derived from the path if omitted)"),
     mime: z.string().min(1).max(120).optional().describe("MIME type (derived from the extension if omitted)"),
     dataBase64: z.string().max(14_000_000).optional().describe("Base64-encoded content"),
-    path: z.string().min(1).max(4096).optional().describe("Or: absolute path of a file on the daemon's machine"),
+    path: z.string().min(1).max(4096).optional().describe("Or: absolute path of a file on the computer that runs Yume"),
   })
   .describe("Attachment: either dataBase64 (+ name) or path");
 
@@ -154,7 +154,7 @@ function resolveAttachments(list: AttachmentArg[] | undefined): AttachmentInput[
     }
     if (!a.path) throw new Error("Attachment: provide dataBase64 or path.");
     const file = resolve(a.path);
-    if (!isAbsolute(a.path) || !existsSync(file) || !statSync(file).isFile()) throw new Error(`File not found on the daemon's machine: ${a.path}`);
+    if (!isAbsolute(a.path) || !existsSync(file) || !statSync(file).isFile()) throw new Error(`File not found on the computer that runs Yume: ${a.path}`);
     if (statSync(file).size > MAX_ATTACHMENT_BYTES) throw new Error(`File too large (10 MB max): ${a.path}`);
     const name = a.name ?? basename(file);
     return { name, mime: a.mime ?? MIME_BY_EXT[extname(name).toLowerCase()] ?? "application/octet-stream", dataBase64: readFileSync(file).toString("base64") };
@@ -254,7 +254,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
 
   server.registerTool(
     "list_projects",
-    { description: "Lists the projects (code folders on the daemon's machine) known to Yume.", inputSchema: z.object({}) },
+    { description: "Lists the projects of Yume: code folders on the computer that runs it.", inputSchema: z.object({}) },
     async () =>
       text(
         store.listProjects().map((p) => ({
@@ -270,7 +270,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   server.registerTool(
     "add_project",
     {
-      description: "Adds a project: an existing folder on the daemon's machine (absolute path).",
+      description: "Adds a project: an existing folder on the computer that runs Yume (absolute path).",
       inputSchema: z.object({ path: z.string().min(1).max(4096), name: z.string().min(1).max(120).optional() }),
     },
     async ({ path, name }) => {

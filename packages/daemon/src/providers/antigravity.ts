@@ -40,7 +40,7 @@ export class AntigravityProvider extends CliProvider {
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/^\s+acp\s/m.test(help) ? ["acp"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    loginHint: "Antigravity is not signed in: run `agy login` on the daemon's machine.",
+    loginHint: "Antigravity is not signed in: run `agy login` on the computer that runs Yume.",
     acceptsHttpMcp: true,
     preferResume: true,
     env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true" },

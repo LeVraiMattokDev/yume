@@ -179,7 +179,7 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
 /** The path of a command that has to be there. Its bare name would do on Windows too, but any folder it runs in could then stand in for it. */
 function requireCommand(command: string, env: NodeJS.ProcessEnv): string {
   const file = resolveCommand(command, env);
-  if (!file) throw new Error(`"${command}" is not installed, or not in the daemon's PATH`);
+  if (!file) throw new Error(`"${command}" is not installed on the computer that runs Yume, or not in its PATH`);
   return file;
 }
 

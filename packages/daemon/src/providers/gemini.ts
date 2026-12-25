@@ -37,7 +37,7 @@ export class GeminiProvider extends CliProvider {
   protected override readonly acp: AcpSupport = {
     detectArgs: (help) => (/--acp\b/.test(help) ? ["--acp"] : /--experimental-acp\b/.test(help) ? ["--experimental-acp"] : null),
     capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
-    loginHint: "Gemini CLI is not signed in: run `gemini` once on the daemon's machine to sign in.",
+    loginHint: "Gemini CLI is not signed in: run `gemini` once on the computer that runs Yume.",
   };
 
   readonly descriptor = {

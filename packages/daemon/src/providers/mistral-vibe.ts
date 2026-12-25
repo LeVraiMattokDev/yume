@@ -14,7 +14,7 @@ import { VERSION } from "../version.ts";
 
 const ID = "mistral-vibe";
 const LOGIN_COMMAND = "vibe --setup";
-const LOGIN_HINT = "Run `vibe --setup` on the daemon's machine and sign in with your Mistral account using a browser or device code.";
+const LOGIN_HINT = "Run `vibe --setup` on the computer that runs Yume and sign in with your Mistral account using a browser or device code.";
 const UPDATE_HINT = "Update Mistral Vibe to 3.2.9 or newer: `uv tool upgrade mistral-vibe`.";
 const ACP_DISABLED = "Remove Mistral Vibe from YUME_NO_ACP to enable it.";
 const CLIENT = { clientVersion: VERSION, clientMeta: { "auth-status-cli-oidc": true } };
@@ -120,7 +120,7 @@ export class MistralVibeProvider implements ProviderAdapter {
   async runTurn(ctx: TurnContext): Promise<void> {
     if (acpDisabled(ID)) throw new Error(ACP_DISABLED);
     const path = findVibe(this.descriptor.command);
-    if (!path) throw new Error("`vibe-acp` is missing. Install it with `uv tool install --upgrade mistral-vibe` on the daemon's machine.");
+    if (!path) throw new Error("`vibe-acp` is missing. Install it with `uv tool install --upgrade mistral-vibe` on the computer that runs Yume.");
     await runAcpTurn(ctx, {
       ...CLIENT,
       launch: launchVibe(path, ctx.confined),
