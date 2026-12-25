@@ -206,7 +206,7 @@ function UserText({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <p data-folded={(long && !open) || undefined} className="whitespace-pre-wrap [overflow-wrap:anywhere] data-folded:line-clamp-12">
+      <p data-folded={(long && !open) || undefined} className="text-pretty whitespace-pre-wrap [overflow-wrap:anywhere] data-folded:line-clamp-12">
         {text}
       </p>
       {long && (
