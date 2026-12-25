@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -109,6 +109,18 @@ export function Conversation({
     el.scrollTo({ top: el.scrollHeight, behavior: far || prefersReducedMotion() ? "instant" : "smooth" });
   };
 
+  /** Page Up and Page Down in the message box turn the pages of the conversation, unless a long draft has its own. */
+  const turnPage = (e: ReactKeyboardEvent) => {
+    const up = e.key === "PageUp";
+    const field = e.target as HTMLElement;
+    if ((!up && e.key !== "PageDown") || e.shiftKey || !field.matches("[data-composer]") || field.scrollHeight > field.clientHeight) return;
+    e.preventDefault();
+    if (up) release();
+    const el = box.ref.current!;
+    // Held down, a smooth scroll would start over at each repeat and hardly move.
+    el.scrollBy({ top: (up ? -0.9 : 0.9) * el.clientHeight, behavior: e.repeat || prefersReducedMotion() ? "instant" : "smooth" });
+  };
+
   const closeFind = () => {
     setFindOpen(false);
     if (!touchOnly()) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
@@ -181,7 +193,7 @@ export function Conversation({
         <ApprovalCards place="thread" />
       </div>
 
-      <div className="mx-auto w-full max-w-[808px] px-6 pb-4 phone:px-2 phone:pb-2">
+      <div onKeyDown={turnPage} className="mx-auto w-full max-w-[808px] px-6 pb-4 phone:px-2 phone:pb-2">
         {archived ? (
           <ArchivedBar threadId={thread.id} />
         ) : (
