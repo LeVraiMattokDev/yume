@@ -21,6 +21,7 @@ import { kbd } from "../lib/kbd.ts";
 import { touchOnly, usePhone } from "../lib/phone.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
+import { isComposing } from "../lib/shortcuts.ts";
 import { answerCard } from "../lib/use-approval.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
@@ -558,7 +559,7 @@ export function Composer({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.nativeEvent.isComposing) return;
+    if (isComposing(e.nativeEvent)) return;
     if (menu) {
       if (e.key === "Escape") {
         // Closes the menu only: never stops the agent.

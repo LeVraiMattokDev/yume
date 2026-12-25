@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Baku, BakuNote } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
+import { isComposing } from "../../lib/shortcuts.ts";
 import { useDraft } from "../../lib/use-draft.ts";
 import { attempt, call, onDaemonEvent, useApp } from "../../state/store.ts";
 import { FIELD } from "../Field.tsx";
@@ -87,7 +88,7 @@ function Note({ note }: { note: BakuNote }) {
         onChange={(e) => setText(e.target.value)}
         onBlur={save}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.key === "Enter" && !e.shiftKey && !isComposing(e.nativeEvent)) {
             e.preventDefault();
             e.currentTarget.blur();
           } else leaveField(e);

@@ -11,6 +11,7 @@ import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
 import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { touchOnly, usePhone } from "../lib/phone.ts";
 import { usePresence } from "../lib/presence.ts";
+import { isComposing } from "../lib/shortcuts.ts";
 import { rowState, type RowState } from "../lib/sidebar.ts";
 import { THEMES } from "../lib/themes.ts";
 import { APPSHOT_ERROR_EVENT, takeAppShot } from "../lib/appshot.ts";
@@ -337,6 +338,7 @@ function Panel({ closing }: { closing: boolean }) {
               setActive(undefined);
             }}
             onKeyDown={(e) => {
+              if (isComposing(e.nativeEvent)) return;
               if (e.key === "Escape") {
                 // Never reaches the running agent (Esc interrupts it) nor a panel behind.
                 e.preventDefault();

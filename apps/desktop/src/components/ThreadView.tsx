@@ -6,7 +6,7 @@ import { hasMod } from "../lib/kbd.ts";
 import { usePhone } from "../lib/phone.ts";
 import { compactModel } from "../lib/models.ts";
 import { displayPath } from "../lib/paths.ts";
-import { FOCUS_COMPOSER_EVENT, isTypingTarget } from "../lib/shortcuts.ts";
+import { FOCUS_COMPOSER_EVENT, isComposing, isTypingTarget } from "../lib/shortcuts.ts";
 import { getState, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
 import { ComparisonChip } from "./ComparisonChip.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
@@ -173,6 +173,7 @@ function Title({ thread, editing, setEditing }: { thread: Thread; editing: boole
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
+        if (isComposing(e.nativeEvent)) return;
         if (e.key === "Enter") {
           e.preventDefault();
           refocus.current = true;

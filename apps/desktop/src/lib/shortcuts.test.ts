@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { kbd } from "./kbd.ts";
-import { escapeStopsAgent, goesToComposer, groupedShortcuts, isTypingTarget, pickThread, SHORTCUTS } from "./shortcuts.ts";
+import { escapeStopsAgent, goesToComposer, groupedShortcuts, isComposing, isTypingTarget, pickThread, SHORTCUTS } from "./shortcuts.ts";
 
 const el = (tagName: string, inside: string[] = []) => ({ tagName, closest: (sel: string) => (inside.includes(sel) ? {} : null) });
 
@@ -39,6 +39,14 @@ describe("goesToComposer", () => {
     expect(goesToComposer(press("y"), card)).toBe(false);
     expect(goesToComposer(press("w"), card)).toBe(true);
     expect(goesToComposer(press("y"), el("BODY"))).toBe(true);
+  });
+});
+
+describe("isComposing", () => {
+  it("knows the Enter that confirms a word, in Safari too", () => {
+    expect(isComposing({ isComposing: true, keyCode: 13 })).toBe(true);
+    expect(isComposing({ isComposing: false, keyCode: 229 })).toBe(true);
+    expect(isComposing({ isComposing: false, keyCode: 13 })).toBe(false);
   });
 });
 

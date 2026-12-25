@@ -84,6 +84,9 @@ export function isTypingTarget(el: FocusLike): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el.isContentEditable);
 }
 
+/** Whether an input method takes the key, to write or confirm a word. Safari calls the word done before the Enter that confirms it: the code tells. */
+export const isComposing = (e: { isComposing: boolean; keyCode: number }): boolean => e.isComposing || e.keyCode === 229;
+
 /**
  * Whether Escape may stop the running agent: only with the focus on nothing in particular (the
  * page itself) or in the message box. Every other field keeps Escape for itself (search, rename,

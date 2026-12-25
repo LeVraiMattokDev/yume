@@ -25,7 +25,7 @@ import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
 import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
-import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
+import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isComposing, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
 import { usePhone } from "./lib/phone.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { isServedApp } from "./lib/served-app.ts";
@@ -158,6 +158,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isComposing(e)) return;
       const s = getState();
       const mod = hasMod(e);
       const key = e.key.toLowerCase();

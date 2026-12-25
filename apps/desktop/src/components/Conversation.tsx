@@ -7,7 +7,7 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { touchOnly } from "../lib/phone.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
-import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { FOCUS_COMPOSER_EVENT, isComposing } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
 import { EDITORS, revealLabel } from "../lib/open-in.ts";
@@ -448,6 +448,7 @@ function FindBar({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
+          if (isComposing(e.nativeEvent)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             jump(e.shiftKey ? -1 : 1);
