@@ -29,15 +29,16 @@ async function playTurn(turnId, params) {
   notify("turn/plan/updated", { ...base, explanation: null, plan: [{ step: "List", status: "inProgress" }, { step: "Write", status: "pending" }] });
   const cmd = { type: "commandExecution", id: "exec-1", command: "/bin/bash -lc 'ls -1'", cwd: thread.cwd, status: "inProgress", commandActions: [{ type: "listFiles", command: "ls -1", path: null }], aggregatedOutput: null, exitCode: null };
   notify("item/started", { ...base, item: cmd });
+  const reason = text.includes("unsandboxed") ? "retry without sandbox" : null;
   let cmdDecision = "auto";
-  if (thread.approvalPolicy === "untrusted") cmdDecision = (await ask("item/commandExecution/requestApproval", { ...base, itemId: "exec-1", command: cmd.command, cwd: thread.cwd })).decision;
+  if (thread.approvalPolicy === "untrusted") cmdDecision = (await ask("item/commandExecution/requestApproval", { ...base, itemId: "exec-1", command: cmd.command, cwd: thread.cwd, reason })).decision;
   const ran = cmdDecision === "auto" || cmdDecision === "accept";
   notify("item/completed", { ...base, item: { ...cmd, status: ran ? "completed" : "declined", aggregatedOutput: ran ? "notes.md\n" : null, exitCode: ran ? 0 : null } });
 
   const change = { type: "fileChange", id: "patch-1", status: "inProgress", changes: [{ path: `${thread.cwd}/${text.includes("outside") ? "../" : ""}notes.md`, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-before\n+after\n" }] };
   notify("item/started", { ...base, item: change });
   let fileDecision = "auto";
-  if (thread.approvalPolicy !== "never") fileDecision = (await ask("item/fileChange/requestApproval", { ...base, itemId: "patch-1", reason: text.includes("unsandboxed") ? "retry without sandbox" : null })).decision;
+  if (thread.approvalPolicy !== "never") fileDecision = (await ask("item/fileChange/requestApproval", { ...base, itemId: "patch-1", reason })).decision;
   notify("item/completed", { ...base, item: { ...change, status: fileDecision === "decline" ? "declined" : "completed" } });
 
   const mcp = { type: "mcpToolCall", id: "mcp-1", server: "yume", tool: "list_projects", status: "inProgress", arguments: {}, result: null, error: null };

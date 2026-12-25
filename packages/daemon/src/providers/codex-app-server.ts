@@ -397,8 +397,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     switch (method) {
       case "item/commandExecution/requestApproval": {
         const command = plainCommand(String(p.command ?? ""));
-        const title = `${p.reason ? `${p.reason}: ` : ""}Run · ${short(command)}`;
-        return decision(await ask("shell", title, { command, cwd: p.cwd, reason: p.reason ?? undefined }, p.itemId));
+        return decision(await ask("shell", `Run · ${short(command)}`, { command, cwd: p.cwd, reason: p.reason ?? undefined }, p.itemId));
       }
       case "item/fileChange/requestApproval": {
         const paths = mapper.filesOf(String(p.itemId));

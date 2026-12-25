@@ -138,7 +138,8 @@ describe("Codex app-server: full turn with a fake server", () => {
     expect(outside.approvals.map((a) => a.toolName)).toEqual(["shell", "file_change"]);
     expect(outside.text).toContain("file=decline");
     const retry = await turn({ mode: "auto-accept-edits", decision: "deny", prompt: "Retry unsandboxed" });
-    expect(retry.approvals[1]?.title).toBe("Edit · notes.md (retry without sandbox)");
+    expect(retry.approvals.map((a) => a.title)).toEqual(["Run · ls -1", "Edit · notes.md (retry without sandbox)"]);
+    expect(retry.approvals[0]?.input).toMatchObject({ command: "ls -1", reason: "retry without sandbox" });
 
     expect(editsStayIn(dir, ["src/a.ts", join(dir, "b.ts"), "..notes.md"])).toBe(true);
     expect(editsStayIn(dir, ["src/a.ts", "../b.ts"])).toBe(false);

@@ -33,7 +33,7 @@ describe("mcpInputOf", () => {
 describe("purposeOf", () => {
   it("says what a command is for, when the agent does", () => {
     expect(purposeOf({ title: "Run · npm test", input: { command: "npm test", description: "Run the tests" } })).toBe("Run the tests");
-    expect(purposeOf({ title: "Open a port?: Run · npm test", input: { command: "npm test", reason: "Open a port?" } })).toBe("Open a port?");
+    expect(purposeOf({ title: "Run · npm test", input: { command: "npm test", reason: "Open a port?" } })).toBe("Open a port?");
     expect(purposeOf({ title: "Run · npm test", input: { command: "npm test" } })).toBeUndefined();
     expect(purposeOf({ title: "Subagent · Find it", input: { description: "Find it", prompt: "Look for it" } })).toBeUndefined();
     expect(purposeOf({ title: "MCP · jobs · add", input: { command: "ls", description: "List" } })).toBeUndefined();

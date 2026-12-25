@@ -3,7 +3,7 @@ import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { Message, PendingApproval } from "@yume/protocol";
 import { relativeTo } from "@yume/desktop/src/lib/paths.ts";
 import { askOf, toolTitle } from "@yume/desktop/src/lib/requests.ts";
-import { groupParts, type ToolPart } from "@yume/desktop/src/lib/work.ts";
+import { groupParts, purposeOf, type ToolPart } from "@yume/desktop/src/lib/work.ts";
 import { t } from "../i18n/index.ts";
 import { answer, errorText } from "../state/store.ts";
 import { Icon } from "./Icon.tsx";
@@ -31,6 +31,7 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
   const once = useOnce();
   const about = useMemo(() => callAbout(messages, request.requestId), [messages, request.requestId]);
   const ask = askOf(request);
+  const purpose = purposeOf(request);
 
   const decide = (decision: "allow" | "deny", remember = false) =>
     void once(async () => {
@@ -54,8 +55,8 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
           <Icon name="shield" size={18} color={c.ink} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text size="sm" font={ask ? "medium" : "mono"} numberOfLines={3}>
-            {ask ? `${t.baku.ask[ask.kind]} ${ask.about}` : relativeTo(toolTitle(request.title, t), cwd)}
+          <Text size="sm" font={ask || purpose ? "medium" : "mono"} numberOfLines={3}>
+            {ask ? `${t.baku.ask[ask.kind]} ${ask.about}` : (purpose ?? relativeTo(toolTitle(request.title, t), cwd))}
           </Text>
           {(more > 0 || ask?.site) && (
             <Text size="2xs" tone="inkMute">
