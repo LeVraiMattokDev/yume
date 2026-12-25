@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -496,6 +495,36 @@ export function Composer({
     return () => window.removeEventListener(ATTACH_FILES_EVENT, onAttach);
   }, []);
 
+  // Files come in from anywhere around the composer. An image of the thread itself has to be dropped on it.
+  useEffect(() => {
+    const area = box.current?.closest("main");
+    if (!area) return;
+    let ours = false;
+    const takes = (e: DragEvent) => e.dataTransfer!.types.includes("Files") && (!ours || box.current!.contains(e.target as Node));
+    const onOver = (e: DragEvent) => {
+      const taken = takes(e);
+      if (taken) e.preventDefault();
+      setDragging(taken);
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!area.contains(e.relatedTarget as Node)) setDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      setDragging(false);
+      if (!takes(e)) return;
+      e.preventDefault();
+      void addFilesRef.current(e.dataTransfer!.files);
+    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    area.addEventListener("dragstart", () => (ours = true), { signal });
+    area.addEventListener("dragend", () => (ours = false), { signal });
+    area.addEventListener("dragover", onOver, { signal });
+    area.addEventListener("dragleave", onLeave, { signal });
+    area.addEventListener("drop", onDrop, { signal });
+    return () => listeners.abort();
+  }, [noAgent]);
+
 
   /* Sending --------------------------------------------------------------------------------- */
 
@@ -578,23 +607,6 @@ export function Composer({
     focusField();
   }
 
-  const dragProps = {
-    onDragOver: (e: DragEvent) => {
-      if (e.dataTransfer.types.includes("Files")) {
-        e.preventDefault();
-        setDragging(true);
-      }
-    },
-    onDragLeave: (e: DragEvent) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
-    },
-    onDrop: (e: DragEvent) => {
-      e.preventDefault();
-      setDragging(false);
-      void addFiles(e.dataTransfer.files);
-    },
-  };
-
   if (noAgent) return <NoAgent providers={providers} />;
 
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
@@ -607,7 +619,6 @@ export function Composer({
     <div
       ref={box}
       data-popover-edge
-      {...dragProps}
       onMouseDown={onMouseDown}
       className={cx(
         "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",

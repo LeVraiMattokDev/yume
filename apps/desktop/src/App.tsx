@@ -192,6 +192,23 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // A file or a link dropped where nothing takes it would open in place of the app.
+  useEffect(() => {
+    const refuse = (e: DragEvent) => {
+      const files = e.dataTransfer!.types.includes("Files");
+      // Words dragged to a field are for the field.
+      if (e.defaultPrevented || (!files && isTypingTarget(e.target as Element))) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "none";
+    };
+    window.addEventListener("dragover", refuse);
+    window.addEventListener("drop", refuse);
+    return () => {
+      window.removeEventListener("dragover", refuse);
+      window.removeEventListener("drop", refuse);
+    };
+  }, []);
+
   // Other panels can follow the sidebar's width (CSS var on the root).
   useEffect(() => {
     document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
