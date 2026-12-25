@@ -136,14 +136,10 @@ function Panel({ closing }: { closing: boolean }) {
   const [active, setActive] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const before = useRef<Element | null>(null);
+  // The focus moves into the palette, and back where it was as it closes.
+  const [before] = useState(() => document.activeElement);
   const listId = useId();
-
-  // Focus moves into the palette, and back where it was when it closes without running anything.
-  useEffect(() => {
-    before.current = document.activeElement;
-    input.current?.focus();
-  }, []);
+  useEffect(() => input.current?.focus(), []);
 
   const { hits, pending, slow } = useMessageSearch(query);
   const items = useMemo<Item[]>(() => {
@@ -298,14 +294,15 @@ function Panel({ closing }: { closing: boolean }) {
     list.current?.querySelector<HTMLElement>(`[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" });
   }, [current, currentId]);
 
-  const close = (restore: boolean) => {
+  const close = () => {
     setOpen(false);
-    if (restore && before.current instanceof HTMLElement && before.current.isConnected) before.current.focus();
+    if (before instanceof HTMLElement && before.isConnected) before.focus();
   };
 
   const runItem = (item: Item | undefined) => {
     if (!item) return;
-    close(false);
+    // Settings, opened from here, gives the focus back to what had it.
+    close();
     item.run();
   };
 
@@ -315,7 +312,7 @@ function Panel({ closing }: { closing: boolean }) {
     <div
       data-closing={closing || undefined}
       className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh] phone:absolute phone:px-2 phone:pt-[max(0.5rem,var(--safe-top))] phone:pb-[max(0.5rem,var(--safe-bottom))]"
-      onMouseDown={(e) => e.target === e.currentTarget && close(true)}
+      onMouseDown={(e) => e.target === e.currentTarget && close()}
     >
       <div
         role="dialog"
@@ -340,7 +337,7 @@ function Panel({ closing }: { closing: boolean }) {
                 // Never reaches the running agent (Esc interrupts it) nor a panel behind.
                 e.preventDefault();
                 e.stopPropagation();
-                close(true);
+                close();
               } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 setActive(items[moveActive(current, items.length, e.key)]?.id);
