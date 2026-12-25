@@ -161,7 +161,7 @@ export interface AppState {
   settingsPane: SettingsPane | null;
   /** Versions shown by "What's new" (newest first). */
   whatsNew: Release[];
-  /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). */
+  /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). The texts are remembered on this computer. */
   drafts: Record<string, ComposerDraft | undefined>;
   /** Drafts on their way to the agent, with what their send is doing now (same keys). */
   sending: Record<string, SendPhase | undefined>;
@@ -242,7 +242,7 @@ const initial: AppState = {
   screen: null,
   settingsPane: null,
   whatsNew: [],
-  drafts: {},
+  drafts: readDrafts(),
   sending: {},
   sendErrors: {},
   notice: null,
@@ -269,6 +269,11 @@ export function readJson<T>(key: string, fallback: T): T {
 function readIds(key: string): string[] {
   const saved = readJson<unknown>(key, []);
   return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : [];
+}
+
+function readDrafts(): AppState["drafts"] {
+  const texts = readJson<Record<string, string>>("yume.drafts", {});
+  return Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { text, files: [] }]));
 }
 
 function readPeriod(): UsagePeriod {
@@ -618,6 +623,7 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt) }));
       return;
     case "thread.deleted":
+      setComposerDraft(e.threadId, { text: "", files: [], design: undefined });
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
@@ -1001,12 +1007,24 @@ export type DraftSender = (message: ComposerDraft, delivery: "auto" | "steer", o
 /** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
 export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
 
+let savingDrafts: ReturnType<typeof setTimeout> | undefined;
+
+/** What is typed outlives the app, once the typing pauses. Files are too heavy for that. */
+function saveDrafts() {
+  clearTimeout(savingDrafts);
+  savingDrafts = setTimeout(() => {
+    const texts = Object.entries(state.drafts).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
+    writeJson("yume.drafts", Object.fromEntries(texts));
+  }, 300);
+}
+
 export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   set((s) => {
     const next = { text: "", files: [], ...s.drafts[key], ...patch };
     const empty = !next.text && !next.files.length && !next.design;
     return { drafts: { ...s.drafts, [key]: empty ? undefined : next } };
   });
+  saveDrafts();
 }
 
 /** Puts a message back in a draft, before what was written there meanwhile. */

@@ -721,6 +721,17 @@ describe("First send of a new thread", () => {
   });
 });
 
+describe("Drafts", () => {
+  it("find their text again at the next start, without their files, until their thread is deleted", async () => {
+    const { store, connect } = await startFresh({ "yume.drafts": { thr_1: "Half a thought" } });
+    await connect();
+    expect(store.getState().drafts.thr_1).toEqual({ text: "Half a thought", files: [] });
+    store.setComposerDraft("thr_2", { text: "Look at this", files: [{ name: "a.png", mime: "image/png", dataBase64: "", size: 0 }] });
+    daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });
+    await vi.waitFor(() => expect(store.readJson("yume.drafts", {})).toEqual({ thr_2: "Look at this" }));
+  });
+});
+
 describe("A message sent from a thread", () => {
   it("brings its conversation back to the bottom, unless it waits its turn", async () => {
     daemon.answers["threads.send"] = () => ({ status: "queued" });
