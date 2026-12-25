@@ -1,13 +1,17 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { ModelUsage, UsageReport } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { formatPrice, formatShare, formatSlice, formatTokens, formatUsd } from "../../lib/format.ts";
 import { addAmounts, agentColor, amountIn, flexShare, sliceAmounts, totalTokens, type Amount, type Metric, type UsageSummary } from "../../lib/usage.ts";
+import { useSize } from "../ApprovalCards.tsx";
 import { IconArrowDown, IconChevron } from "../icons.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { UsageChart } from "./UsageChart.tsx";
+
+/** Narrower than this, the rank and the share leave their room to the names. */
+const EVERY_COLUMN = 512;
 
 type Column = "name" | Metric;
 
@@ -26,6 +30,8 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
   const [by, setBy] = useState<"model" | "time">("model");
   const [sort, setSort] = useState<{ column: Column; up: boolean } | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
+  const area = useRef<HTMLElement>(null);
+  const narrow = useSize(area).width < EVERY_COLUMN;
 
   const rows = by === "model" ? modelRows(summary, metric) : sliceRows(report, summary, metric);
   const { column, up } = sort ?? { column: by === "model" ? metric : "name", up: false };
@@ -51,7 +57,7 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
   );
 
   return (
-    <section>
+    <section ref={area}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-ink">{t.usage.breakdown}</h2>
         <Segmented<"model" | "time">
@@ -70,16 +76,20 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
       <table className="w-full table-fixed text-sm tabular-nums">
         <thead>
           <tr className="border-b border-cloud-line text-left text-xs text-ink-mute">
-            <th scope="col" className="w-9 py-2 font-medium">
-              <span className="sr-only">{t.usage.cols.rank}</span>
-              <span aria-hidden>#</span>
-            </th>
+            {!narrow && (
+              <th scope="col" className="w-9 py-2 font-medium">
+                <span className="sr-only">{t.usage.cols.rank}</span>
+                <span aria-hidden>#</span>
+              </th>
+            )}
             {header("name", by === "model" ? t.usage.by.model : t.usage.by[report.unit])}
-            {header("cost", t.usage.views.cost, "w-28 text-right")}
-            <th scope="col" className="hidden w-20 py-2 text-right font-medium @lg:table-cell">
-              {t.usage.cols.share}
-            </th>
-            {header("tokens", t.usage.views.tokens, "w-24 text-right")}
+            {header("cost", t.usage.views.cost, cx("text-right", narrow ? "w-20" : "w-28"))}
+            {!narrow && (
+              <th scope="col" className="w-20 py-2 text-right font-medium">
+                {t.usage.cols.share}
+              </th>
+            )}
+            {header("tokens", t.usage.views.tokens, cx("text-right", narrow ? "w-16" : "w-24"))}
           </tr>
         </thead>
         <tbody>
@@ -89,7 +99,7 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
             return (
               <Fragment key={row.key}>
                 <tr className={cx("relative border-b border-cloud-line/70", row.model && "hover:bg-cloud-line/50 has-focus-visible:bg-cloud-line/50", open && "border-transparent")}>
-                  <td className="py-2.5 align-top text-xs leading-5 text-ink-mute">{i + 1}</td>
+                  {!narrow && <td className="py-2.5 align-top text-xs leading-5 text-ink-mute">{i + 1}</td>}
                   <td className="py-2.5 pr-4 align-top">
                     {row.model ? (
                       <ModelName row={row} open={open} agent={agentName(row.model.providerId)} onToggle={() => setOpened(open ? null : row.key)} />
@@ -101,13 +111,13 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
                   <td className="py-2.5 text-right align-top font-medium text-ink">
                     {row.costUsd === null && row.tokens > 0 ? <span className="text-xs font-normal text-ink-mute">{t.usage.noPrice}</span> : formatUsd(row.costUsd ?? 0)}
                   </td>
-                  <td className="hidden py-2.5 text-right align-top text-ink-soft @lg:table-cell">{formatShare(whole ? value / whole : 0)}</td>
+                  {!narrow && <td className="py-2.5 text-right align-top text-ink-soft">{formatShare(whole ? value / whole : 0)}</td>}
                   <td className="py-2.5 text-right align-top text-ink-soft">{formatTokens(row.tokens)}</td>
                 </tr>
                 {open && row.model && (
                   <tr className="border-b border-cloud-line/70">
-                    <td />
-                    <td colSpan={4} className="pt-4 pb-8">
+                    {!narrow && <td />}
+                    <td colSpan={narrow ? 3 : 4} className="pt-4 pb-8">
                       <ModelDetail model={row.model} report={report} metric={metric} agent={agentName(row.model.providerId)} />
                     </td>
                   </tr>
@@ -147,7 +157,7 @@ function ModelName({ row, open, agent, onToggle }: { row: Row; open: boolean; ag
   return (
     <button type="button" aria-expanded={open} onClick={onToggle} title={row.model!.model ?? undefined} className="flex w-full items-center gap-2 text-left outline-offset-4 after:absolute after:inset-0">
       <AgentMark id={row.model!.providerId} />
-      <span className="truncate font-medium text-ink">{row.label || t.usage.unknownModel}</span>
+      <span className="font-medium text-ink @lg:truncate">{row.label || t.usage.unknownModel}</span>
       <span className="hidden truncate text-xs text-ink-mute @lg:block">{agent}</span>
       <IconChevron width={12} height={12} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
     </button>
