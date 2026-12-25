@@ -57,11 +57,11 @@ describe("Codex app-server: mapping notifications", () => {
     expect(plainCommand("powershell.exe -File build.ps1")).toBe("powershell.exe -File build.ps1");
     expect(
       codexMcpConfig({
-        mcpServers: [{ id: "1", name: "personal_notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"] } }],
+        mcpServers: [{ id: "1", name: "personal_notes", enabled: true, transport: { type: "stdio", command: "node", args: ["s.js"], cwd: "/srv/notes" } }],
         yumeMcp: { url: "http://127.0.0.1:7420/mcp", token: "t", approvalTool: "x", headers: { Authorization: "Bearer t" } },
       }),
     ).toEqual({
-      "mcp_servers.personal_notes": { command: "node", args: ["s.js"] },
+      "mcp_servers.personal_notes": { command: "node", args: ["s.js"], cwd: "/srv/notes" },
       "mcp_servers.yume": { url: "http://127.0.0.1:7420/mcp", http_headers: { Authorization: "Bearer t" }, tool_timeout_sec: 3700, tools: Object.fromEntries(FREE_TOOLS.map((name) => [name, { approval_mode: "approve" }])) },
     });
   });

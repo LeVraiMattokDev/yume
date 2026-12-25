@@ -32,7 +32,7 @@ export function codexMcpOverrides(ctx: TurnContext): string[] {
     for (const [k, v] of Object.entries(value)) if (v !== undefined) args.push("-c", `mcp_servers.${name}.${k}=${toml(v)}`);
   };
   for (const s of ctx.mcpServers) {
-    if (s.transport.type === "stdio") add(s.name, { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env });
+    if (s.transport.type === "stdio") add(s.name, { command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env, cwd: s.transport.cwd });
     else add(s.name, { url: s.transport.url, http_headers: s.transport.headers });
   }
   if (ctx.yumeMcp) add("yume", codexYumeServer(ctx.yumeMcp));

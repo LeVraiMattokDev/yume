@@ -65,7 +65,7 @@ export function codexMcpConfig(ctx: Pick<TurnContext, "mcpServers" | "yumeMcp" |
   for (const s of ctx.mcpServers) {
     config[`mcp_servers.${s.name}`] =
       s.transport.type === "stdio"
-        ? clean({ command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env })
+        ? clean({ command: s.transport.command, args: s.transport.args ?? [], env: s.transport.env, cwd: s.transport.cwd })
         : clean({ url: s.transport.url, http_headers: s.transport.headers });
   }
   if (ctx.yumeMcp) config["mcp_servers.yume"] = codexYumeServer(ctx.yumeMcp, ctx.confined);
