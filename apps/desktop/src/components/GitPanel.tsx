@@ -413,7 +413,11 @@ function Counts({ additions, deletions }: { additions: number | null; deletions:
 function FileRow({ row: { id, file }, selected, onSelect, onMenu }: { row: Row; selected: boolean; onSelect: () => void; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (selected) button.current!.scrollIntoView({ block: "nearest" });
+    if (!selected) return;
+    const row = button.current!;
+    row.scrollIntoView({ block: "nearest" });
+    // F7 went to another file: the focus follows, if it was on the list.
+    if (row.closest("[role=listbox]")!.contains(document.activeElement)) row.focus();
   }, [selected]);
   return (
     <button
