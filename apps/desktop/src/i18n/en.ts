@@ -1075,6 +1075,7 @@ export const en = {
     cut: "Cut",
     copy: "Copy",
     paste: "Paste",
+    quote: "Quote",
     selectAll: "Select all",
   },
   compare: {

@@ -1122,6 +1122,7 @@ export const de: Messages = {
     cut: "Ausschneiden",
     copy: "Kopieren",
     paste: "Einfügen",
+    quote: "Zitieren",
     selectAll: "Alles auswählen",
   },
   compare: {

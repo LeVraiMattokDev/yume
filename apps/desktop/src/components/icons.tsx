@@ -271,6 +271,14 @@ export const IconClipboard = (p: P) => (
   </Icon>
 );
 
+/** Quote: the bar of a quotation beside its lines. */
+export const IconQuote = (p: P) => (
+  <Icon {...p}>
+    <path d="M4.5 5v10" />
+    <path d="M8.5 6.75h7M8.5 10h7M8.5 13.25h4" />
+  </Icon>
+);
+
 /** Select all: the corners of a selection around two lines. */
 export const IconSelectAll = (p: P) => (
   <Icon {...p}>

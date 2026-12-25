@@ -99,6 +99,9 @@ export function insertPrompt(text: string, caret: number, prompt: string): { tex
   return { text: prompt + (touching ? " " : "") + after, caret: prompt.length };
 }
 
+/** Words of a conversation as the user's message quotes them. */
+export const quote = (words: string) => words.replace(/^/gm, "> ").replace(/^> $/gm, ">");
+
 export interface SlashCommand {
   id: string;
   /** What is typed after "/". */

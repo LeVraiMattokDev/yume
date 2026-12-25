@@ -1124,6 +1124,7 @@ export const fr: Messages = {
     cut: "Couper",
     copy: "Copier",
     paste: "Coller",
+    quote: "Citer",
     selectAll: "Tout sélectionner",
   },
   compare: {

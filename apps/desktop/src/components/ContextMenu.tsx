@@ -3,9 +3,12 @@ import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
+import { quote } from "../lib/composer-input.ts";
 import { clickCounts, confirmStep, cutSelection, menuKeyAction, type Armed } from "../lib/context-menu.ts";
 import { usePresence } from "../lib/presence.ts";
-import { IconClipboard, IconCopy, IconScissors, IconSelectAll } from "./icons.tsx";
+import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { draftKeyOf, getState, setComposerDraft } from "../state/store.ts";
+import { IconClipboard, IconCopy, IconQuote, IconScissors, IconSelectAll } from "./icons.tsx";
 
 /**
  * Yume's own right-click menu. The WebView menu is blocked everywhere; rows (projects, threads)
@@ -143,6 +146,14 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
       })
       .catch(() => restore());
   };
+  // Words of the conversation go under what is already typed, and the answer to them comes below.
+  const quotable = !field && target instanceof Element && target.closest("[data-message]") && document.querySelector("[data-composer]");
+  const quoteIt = () => {
+    const key = draftKeyOf(getState());
+    const typed = getState().drafts[key]?.text.trimEnd();
+    setComposerDraft(key, { text: `${typed ? `${typed}\n\n` : ""}${quote(selected.trim())}\n\n` });
+    window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+  };
   const selectAll = () => {
     if (isField(field)) {
       field.focus();
@@ -161,9 +172,10 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
   };
 
   return [
-    { id: "cut", label: t.menu.cut, icon: <IconScissors width={16} height={16} />, onSelect: cut, disabled: !writable || !selected },
+    ...(field ? [{ id: "cut", label: t.menu.cut, icon: <IconScissors width={16} height={16} />, onSelect: cut, disabled: !writable || !selected }] : []),
     { id: "copy", label: t.menu.copy, icon: <IconCopy width={16} height={16} />, onSelect: copy, disabled: !selected },
     ...(field ? [{ id: "paste", label: t.menu.paste, icon: <IconClipboard width={16} height={16} />, onSelect: paste, disabled: !writable }] : []),
+    ...(quotable ? [{ id: "quote", label: t.menu.quote, icon: <IconQuote width={16} height={16} />, onSelect: quoteIt }] : []),
     { id: "sep", separator: true as const },
     { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: selectAll },
   ];
