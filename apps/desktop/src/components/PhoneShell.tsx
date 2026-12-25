@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { useBack } from "../lib/back.ts";
+import { touchOnly } from "../lib/phone.ts";
 import { showList, useApp } from "../state/store.ts";
 import { IconChevron } from "./icons.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -23,12 +24,12 @@ export function BackButton({ className }: { className?: string }) {
 
 /**
  * iOS keeps the page as tall as without its keyboard and pans it, which hides the header: the app
- * follows what is visible instead.
+ * follows what is visible instead, on a phone and on a tablet.
  */
-function useVisibleHeight() {
+export function useVisibleHeight() {
   useEffect(() => {
     const view = window.visualViewport;
-    if (!view) return;
+    if (!view || !touchOnly()) return;
     const root = document.documentElement;
     const fit = () => {
       // Zoomed in, what is visible is a part of the page, not its size.
@@ -59,7 +60,6 @@ function useVisibleHeight() {
 export function PhoneShell({ header, children }: { header: boolean; children: ReactNode }) {
   const list = useApp((s) => s.phoneList);
   useBack(!list, showList);
-  useVisibleHeight();
 
   if (list) {
     return (

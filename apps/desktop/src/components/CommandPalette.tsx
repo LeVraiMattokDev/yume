@@ -313,7 +313,7 @@ function Panel({ closing }: { closing: boolean }) {
   return (
     <div
       data-closing={closing || undefined}
-      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh] phone:absolute phone:pt-[max(0.5rem,var(--safe-top))] phone:pr-[max(0.5rem,var(--safe-right))] phone:pb-[max(0.5rem,var(--safe-bottom))] phone:pl-[max(0.5rem,var(--safe-left))]"
+      className="yume-backdrop fixed inset-0 z-50 flex justify-center bg-[rgb(9_24_61/0.25)] px-6 pt-[12vh] pb-6 pointer-coarse:absolute phone:pt-[max(0.5rem,var(--safe-top))] phone:pr-[max(0.5rem,var(--safe-right))] phone:pb-[max(0.5rem,var(--safe-bottom))] phone:pl-[max(0.5rem,var(--safe-left))]"
       onMouseDown={(e) => e.target === e.currentTarget && close()}
     >
       <div
@@ -323,7 +323,7 @@ function Panel({ closing }: { closing: boolean }) {
         data-closing={closing || undefined}
         // The focus stays in the field, whatever is clicked: Escape and the arrows keep working.
         onMouseDown={(e) => e.target !== input.current && e.preventDefault()}
-        className="yume-pop flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
+        className="yume-pop flex max-h-[min(480px,100%)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
       >
         <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
           <IconSearch width={18} height={18} className="shrink-0 text-ink-mute" />

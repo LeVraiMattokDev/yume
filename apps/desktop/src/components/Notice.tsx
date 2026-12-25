@@ -16,7 +16,7 @@ export function Notice() {
     <div
       role="alert"
       onClick={dismissNotice}
-      className="yume-enter fixed bottom-5 left-1/2 z-[95] max-w-md -translate-x-1/2 rounded-control bg-night px-4 py-2.5 text-sm break-words text-night-ink shadow-[var(--shadow-ink-lg)] phone:inset-x-3 phone:top-[max(0.75rem,var(--safe-top))] phone:bottom-auto phone:max-w-none phone:translate-x-0"
+      className="yume-enter fixed bottom-5 left-1/2 z-[95] max-w-md -translate-x-1/2 rounded-control bg-night px-4 py-2.5 text-sm break-words text-night-ink shadow-[var(--shadow-ink-lg)] pointer-coarse:absolute phone:inset-x-3 phone:top-[max(0.75rem,var(--safe-top))] phone:bottom-auto phone:max-w-none phone:translate-x-0"
     >
       {notice.text}
     </div>

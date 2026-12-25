@@ -14,7 +14,7 @@ import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { Notice } from "./components/Notice.tsx";
 import { PairScreen } from "./components/PairScreen.tsx";
-import { PhoneShell } from "./components/PhoneShell.tsx";
+import { PhoneShell, useVisibleHeight } from "./components/PhoneShell.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { UpdateOverlay } from "./components/Update.tsx";
 import { ToolsPanel } from "./components/ToolsPanel.tsx";
@@ -127,6 +127,7 @@ export function App() {
   useWake();
   const phone = usePhone();
   const phoneList = useApp((s) => s.phoneList);
+  useVisibleHeight();
 
   // The command palette (and anyone else) opens the shortcuts list with this event.
   useEffect(() => {

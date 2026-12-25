@@ -28,12 +28,15 @@
   --safe-bottom: 0px;
 }
 
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+@media (pointer: coarse) {
   body {
     position: relative;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   /* Below 16 px, iOS zooms into a field as it takes the focus. */
   input,
   textarea,
