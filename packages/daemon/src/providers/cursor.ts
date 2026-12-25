@@ -28,7 +28,7 @@ export class CursorProvider extends CliProvider {
     models: [{ id: "", label: "Default model", hint: "Cursor setting" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },
-    installHint: "curl https://cursor.com/install -fsS | bash  (Windows: irm 'https://cursor.com/install?win32=true' | iex)",
+    installHint: process.platform === "win32" ? "irm 'https://cursor.com/install?win32=true' | iex" : "curl https://cursor.com/install -fsS | bash",
   };
 
   protected override readonly acp: AcpSupport = {
