@@ -142,7 +142,11 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
     void readClipboardText()
       .then((text) => {
         restore();
-        pasteText(text, (command, value) => document.execCommand(command, false, value));
+        // The composer takes a long text as a file: it is asked first, as with Ctrl+V.
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        const taken = !field!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+        if (!taken) pasteText(text, (command, value) => document.execCommand(command, false, value));
       })
       .catch(() => restore());
   };

@@ -602,10 +602,12 @@ export function Composer({
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const { files: pasted, types } = e.clipboardData;
+    const words = e.clipboardData.getData("text/plain");
     // Word and Excel add a picture of the text they copy: the text is what is wanted.
-    if (!pasted.length || (types.includes("text/plain") && types.includes("text/html"))) return;
+    const written = !pasted.length || (types.includes("text/plain") && types.includes("text/html"));
+    if (written && text.length + words.length <= MAX_MESSAGE) return;
     e.preventDefault();
-    void addFiles(pasted);
+    void addFiles(written ? [new File([words], "pasted.txt", { type: "text/plain" })] : pasted);
   }
 
   /** A click on the composer's padding or the toolbar's gaps puts the caret in the field. */
