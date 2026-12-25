@@ -751,6 +751,31 @@ describe("First send of a new thread", () => {
     await sent;
     expect(asked).toHaveBeenCalledOnce();
   });
+
+  it("is not left to send again when only its answer was lost with the connection", async () => {
+    daemon.answers["threads.list"] = () => [other];
+    const { store, connect } = await startFresh();
+    await connect();
+    const said = (id: string) => ({ id, threadId: "thr_other", role: "user", parts: [{ kind: "text", text: "Go on" }] });
+    const sendAndDrop = async (after: unknown[]) => {
+      daemon.answers["threads.send"] = async () => {
+        daemon.lose!(500);
+        throw new Error("Connection closed.");
+      };
+      store.setComposerDraft("thr_other", { text: "Go on" });
+      await store.sendDraft("thr_other");
+      expect(store.getState().sendErrors.thr_other).toBe("Connection closed.");
+      daemon.answers["threads.messages"] = () => after;
+      daemon.open!();
+      await vi.waitFor(() => expect(store.getState().messages.thr_other).toEqual(after));
+    };
+    await sendAndDrop([said("msg_1")]);
+    expect(store.getState().drafts.thr_other).toBeUndefined();
+    expect(store.getState().sendErrors.thr_other).toBeUndefined();
+    // Said again, and this time it never went out.
+    await sendAndDrop([said("msg_1")]);
+    expect(store.getState().drafts.thr_other!.text).toBe("Go on");
+  });
 });
 
 describe("Drafts", () => {

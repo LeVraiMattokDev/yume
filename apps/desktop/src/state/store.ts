@@ -837,6 +837,7 @@ export async function loadThread(threadId: string) {
       }),
       c.call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }))),
     ]);
+    dropIfSent(threadId);
     if (thread?.status === "error" && !state.turnErrors[threadId]) {
       const { error } = await c.call("threads.failure", { threadId }).catch(() => ({ error: null }));
       if (error) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: error } }));
@@ -1077,6 +1078,23 @@ function clearDraft(key: string, sent: ComposerDraft) {
   });
 }
 
+/** Drafts whose answer was lost with the connection, by thread, and what it held before. */
+const unanswered = new Map<string, { draft: ComposerDraft; before: Set<string> }>();
+
+/** A thread was read again: a draft it has as a message did go out, and is not left to send twice. */
+function dropIfSent(threadId: string) {
+  const lost = unanswered.get(threadId);
+  if (!lost) return;
+  unanswered.delete(threadId);
+  const text = lost.draft.text.trim();
+  const sent =
+    state.messages[threadId]?.some((m) => m.role === "user" && !lost.before.has(m.id) && m.parts.some((p) => p.kind === "text" && p.text === text)) ||
+    state.queues[threadId]?.some((m) => !lost.before.has(m.id) && m.text === text);
+  if (!sent) return;
+  clearDraft(threadId, lost.draft);
+  set((s) => ({ sendErrors: { ...s.sendErrors, [threadId]: undefined } }));
+}
+
 /**
  * Sends the draft under `key` and clears it only once the daemon took it. If the first send of a
  * new thread fails after the thread was made, the draft follows it there, so nothing is lost.
@@ -1091,6 +1109,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
   let threadId = via || key === NEW_DRAFT ? null : key;
+  const before = new Set([...(state.messages[key] ?? []), ...(state.queues[key] ?? [])].map((m) => m.id));
   try {
     if (via) {
       setPhase("sending");
@@ -1106,6 +1125,8 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
       returnToDraft(holder, draft);
       clearDraft(key, draft);
     }
+    // Not again for a second try without a connection: it never left.
+    if (state.connection.state !== "open" && !unanswered.has(holder)) unanswered.set(holder, { draft, before });
     set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
     return;
   } finally {
