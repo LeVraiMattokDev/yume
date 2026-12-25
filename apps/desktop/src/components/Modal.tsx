@@ -21,8 +21,8 @@ export const closeModals = () => stack.toReversed().forEach((modal) => modal.clo
 
 /**
  * Panel over the app (Settings, Usage, What's new): Escape or a click outside closes it.
- * The focus moves in on open (the field marked `data-autofocus`, else the panel), Tab stays inside, and the focus
- * goes back where it was on close. With `dirty`, closing asks first, so a half typed form survives.
+ * The focus moves in on open (the field marked `data-autofocus`, else the page, which the arrows then scroll),
+ * Tab stays inside, and the focus goes back where it was on close. With `dirty`, closing asks first, so a half typed form survives.
  */
 export function Modal({
   title,
@@ -50,6 +50,7 @@ export function Modal({
   const t = useT();
   const closing = useContext(PanelClosing);
   const box = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const latest = useRef({ dirty, asking, onClose });
@@ -83,7 +84,7 @@ export function Modal({
     if (el && !el.contains(document.activeElement)) {
       // A form marks its first field with data-autofocus; a page of settings takes the focus itself.
       const field = el.querySelector<HTMLElement>("[data-autofocus]");
-      (field ?? el).focus({ preventScroll: true });
+      (field ?? body.current)?.focus({ preventScroll: true });
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || stack[stack.length - 1] !== me) return;
@@ -103,25 +104,21 @@ export function Modal({
 
   const trap = (e: ReactKeyboardEvent) => {
     const el = box.current;
-    if (e.key !== "Tab" || e.defaultPrevented || !el || !el.contains(e.target as Node)) return;
+    const from = e.target as Node;
+    if (e.key !== "Tab" || e.defaultPrevented || !el || !el.contains(from)) return;
     const stops = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
-    if (stops.length === 0) {
-      e.preventDefault();
-      return;
-    }
-    const first = stops[0]!;
-    const last = stops[stops.length - 1]!;
-    const active = document.activeElement;
-    if (e.shiftKey && (active === first || active === el)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && active === last) {
-      e.preventDefault();
-      first.focus();
-    }
+    // The browser finds the next one, unless the window has none left on that side.
+    const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+    if (stops.some((x) => from.compareDocumentPosition(x) & side)) return;
+    e.preventDefault();
+    stops.at(e.shiftKey ? -1 : 0)?.focus();
   };
 
-  const page = <div className={cx("yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-6 phone:px-4 phone:py-4", tall && "[scrollbar-gutter:stable]")}>{children}</div>;
+  const page = (
+    <div ref={body} tabIndex={-1} className={cx("yume-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-6 outline-none phone:px-4 phone:py-4", tall && "[scrollbar-gutter:stable]")}>
+      {children}
+    </div>
+  );
 
   return (
     <div
