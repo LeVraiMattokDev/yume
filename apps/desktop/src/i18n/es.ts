@@ -95,7 +95,7 @@ export const es: Messages = {
   composer: {
     askAnything: "Pregunta lo que quieras. @ archivos, / comandos",
     askAnythingBakus: "Pregunta lo que quieras. @ archivos o Baku, / comandos",
-    readError: "No se pudo leer el archivo",
+    readError: (name) => `No se pudo leer ${name}`,
     tooBig: (name) => `${name} supera los 10 MB`,
     maxFiles: (n) => `${n} archivos máx.`,
     tooLong: "Demasiado largo: adjúntalo como archivo",

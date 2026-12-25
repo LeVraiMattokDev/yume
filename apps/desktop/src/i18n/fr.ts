@@ -95,7 +95,7 @@ export const fr: Messages = {
   composer: {
     askAnything: "Demandez ce que vous voulez. @ fichiers, / commandes",
     askAnythingBakus: "Demandez ce que vous voulez. @ fichiers ou Baku, / commandes",
-    readError: "Lecture du fichier impossible",
+    readError: (name) => `Lecture impossible\u00a0: ${name}`,
     tooBig: (name) => `${name} dépasse 10 Mo`,
     maxFiles: (n) => `${n} fichiers max`,
     tooLong: "Trop long\u00a0: joignez-le en fichier",

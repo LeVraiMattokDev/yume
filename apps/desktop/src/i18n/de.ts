@@ -95,7 +95,7 @@ export const de: Messages = {
   composer: {
     askAnything: "Frag etwas. @ für Dateien, / für Befehle",
     askAnythingBakus: "Frag etwas. @ für Dateien oder einen Baku, / für Befehle",
-    readError: "Datei nicht lesbar",
+    readError: (name) => `${name} ist nicht lesbar`,
     tooBig: (name) => `${name} ist größer als 10 MB`,
     maxFiles: (n) => `Max. ${n} Dateien`,
     tooLong: "Zu lang: als Datei anhängen",

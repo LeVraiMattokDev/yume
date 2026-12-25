@@ -12,7 +12,7 @@ import {
 } from "react";
 import { cx } from "@yume/ui";
 import { fold, MAX_MESSAGE, type DesignKind, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
-import { getT, useT } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
 import { inOrder } from "../lib/baku.ts";
@@ -75,7 +75,7 @@ export const FOCUS_COMPOSER = "yume:focus-composer";
 function readFile(file: File): Promise<OutgoingAttachment> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error(getT().composer.readError));
+    reader.onerror = () => reject(reader.error);
     reader.onload = () => {
       const url = String(reader.result);
       resolve({
@@ -471,21 +471,22 @@ export function Composer({
   async function addFiles(list: FileList | File[]) {
     const incoming = [...list];
     if (!incoming.length) return;
-    // A file too large or one too many is left out alone: the others still come in.
+    // A file too large, one too many or a folder is left out alone: the others still come in.
     const tooBig = incoming.filter((f) => f.size > MAX_BYTES);
     const fitting = incoming.filter((f) => f.size <= MAX_BYTES);
     const room = Math.max(0, MAX_FILES - files.length);
     const taken = fitting.slice(0, room);
-    const problems = [tooBig.length ? t.composer.tooBig(tooBig.map((f) => f.name).join(", ")) : null, fitting.length > room ? t.composer.maxFiles(MAX_FILES) : null];
+    const read = await Promise.all(taken.map((f) => readFile(f).catch(() => null)));
+    const unread = taken.filter((_, i) => !read[i]);
+    const names = (list: File[]) => list.map((f) => f.name).join(", ");
+    const problems = [
+      tooBig.length ? t.composer.tooBig(names(tooBig)) : null,
+      unread.length ? t.composer.readError(names(unread)) : null,
+      fitting.length > room ? t.composer.maxFiles(MAX_FILES) : null,
+    ];
     setError(problems.filter(Boolean).join(". ") || null);
-    if (!taken.length) return;
-    try {
-      const read = await Promise.all(taken.map(readFile));
-      const current = getState().drafts[key]?.files ?? [];
-      setComposerDraft(key, { files: [...current, ...read] });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    const current = getState().drafts[key]?.files ?? [];
+    setComposerDraft(key, { files: [...current, ...read.filter((f) => f !== null)] });
   }
   // The end of an AppShot (or any other part of the app) hands files to the composer on screen.
   const addFilesRef = useRef(addFiles);
@@ -525,7 +526,6 @@ export function Composer({
     area.addEventListener("drop", onDrop, { signal });
     return () => listeners.abort();
   }, [noAgent]);
-
 
   /* Sending --------------------------------------------------------------------------------- */
 

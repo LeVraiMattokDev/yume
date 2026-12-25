@@ -99,7 +99,7 @@ export const en = {
   composer: {
     askAnything: "Ask anything. @ for files, / for commands",
     askAnythingBakus: "Ask anything. @ for files or a Baku, / for commands",
-    readError: "Could not read file",
+    readError: (name: string) => `Could not read ${name}`,
     tooBig: (name: string) => `${name} is over 10 MB`,
     maxFiles: (n: number) => `${n} files max`,
     tooLong: "Too long: attach it as a file",
