@@ -79,6 +79,7 @@ export const en = {
     remove: "Remove",
     newThreadIn: (name: string) => `New thread in ${name}`,
     mcp: "MCP servers",
+    mcpDown: (n: number) => `MCP servers: ${n} not responding`,
     pinned: "Pinned",
     pin: "Pin",
     unpin: "Unpin",

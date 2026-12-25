@@ -75,6 +75,7 @@ export const fr: Messages = {
     remove: "Retirer",
     newThreadIn: (name: string) => `Nouveau fil dans ${name}`,
     mcp: "Serveurs MCP",
+    mcpDown: (n) => `Serveurs MCP\u00a0: ${n} sans réponse`,
     pinned: "Épinglés",
     pin: "Épingler",
     unpin: "Désépingler",

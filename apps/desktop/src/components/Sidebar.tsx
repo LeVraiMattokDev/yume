@@ -164,7 +164,7 @@ export function Sidebar() {
           <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
             <IconGauge width={18} height={18} />
           </FooterButton>
-          <FooterButton label={t.sidebar.mcp} onClick={() => openMcp()}>
+          <FooterButton label={mcpFailing > 0 ? t.sidebar.mcpDown(mcpFailing) : t.sidebar.mcp} count={mcpCount} onClick={() => openMcp()}>
             <IconPlug width={18} height={18} />
             {mcpCount > 0 && (
               <span
@@ -187,14 +187,14 @@ export function Sidebar() {
   );
 }
 
-function FooterButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function FooterButton({ label, count, onClick, children }: { label: string; count?: number; onClick: () => void; children: ReactNode }) {
   return (
     <Tooltip label={label}>
       <button
         type="button"
         onClick={onClick}
         className="yume-press relative grid size-8 shrink-0 place-items-center rounded-full phone:size-10 text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink active:bg-cloud-shade active:text-ink"
-        aria-label={label}
+        aria-label={count ? `${label}, ${count}` : label}
       >
         {children}
       </button>

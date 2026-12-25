@@ -75,6 +75,7 @@ export const de: Messages = {
     remove: "Entfernen",
     newThreadIn: (name: string) => `Neuer Thread in ${name}`,
     mcp: "MCP-Server",
+    mcpDown: (n) => `MCP-Server: ${n} ohne Antwort`,
     pinned: "Angeheftet",
     pin: "Anheften",
     unpin: "Lösen",

@@ -75,6 +75,7 @@ export const es: Messages = {
     remove: "Quitar",
     newThreadIn: (name: string) => `Nuevo hilo en ${name}`,
     mcp: "Servidores MCP",
+    mcpDown: (n) => `Servidores MCP: ${n} sin respuesta`,
     pinned: "Fijados",
     pin: "Fijar",
     unpin: "Desfijar",
