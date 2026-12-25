@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatClock, formatPrice, formatShare, formatSlice, formatTokens, formatUsdTick, shortAge } from "./format.ts";
+import { formatClock, formatPrice, formatShare, formatSlice, formatTokens, formatTokensTick, formatUsdTick, shortAge } from "./format.ts";
 
 describe("formatTokens", () => {
   it("shortens, with the reader's decimal mark", () => {
@@ -17,6 +17,7 @@ describe("usage figures", () => {
   it("writes shares and graduations with the digits they need", () => {
     expect([0, 0.004, 0.126, 1].map((n) => formatShare(n, "en"))).toEqual(["0%", "< 1%", "13%", "100%"]);
     expect([formatUsdTick(0.5, 0.5, "en"), formatUsdTick(15, 5, "en"), formatUsdTick(150_000, 50_000, "en")]).toEqual(["$0.50", "$15", "$150K"]);
+    expect([0, 2_000, 1_500_000, 5_000_000, 10_000_000].map((n) => formatTokensTick(n, "fr"))).toEqual(["0", "2k", "1,5M", "5M", "10M"]);
   });
 
   it("names a slice by its unit", () => {

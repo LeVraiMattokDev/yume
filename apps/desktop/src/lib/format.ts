@@ -44,6 +44,9 @@ export function formatTokens(n?: number, locale = getLocale()): string | null {
   return n >= 1000 ? `${formatFixed(n / 1000, n >= 10_000 ? 0 : 1, locale)}k` : String(n);
 }
 
+/** Graduation of a token axis: "5M" and "1.5M", where a figure says "5.0M". */
+export const formatTokensTick = (n: number, locale = getLocale()) => formatTokens(n, locale)!.replace(/\D0(?=\D)/, "");
+
 /** US dollars in the reader's format; cents below a dollar, "< $0.01" for crumbs. `narrowSymbol`: "0,14 $" where French writes "0,14 $US". */
 export function formatUsd(n: number, locale = getLocale(), currencyDisplay: "symbol" | "narrowSymbol" = "symbol"): string {
   const money = (v: number, digits: number) =>

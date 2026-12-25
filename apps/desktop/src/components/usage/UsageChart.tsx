@@ -2,7 +2,7 @@ import { Fragment, useState, type KeyboardEvent, type PointerEvent } from "react
 import { cx } from "@yume/ui";
 import type { UsageReport } from "@yume/protocol";
 import { useT, type Messages } from "../../i18n/index.ts";
-import { formatCount, formatSlice, formatTokens, formatUsd, formatUsdTick } from "../../lib/format.ts";
+import { formatCount, formatSlice, formatTokensTick, formatUsd, formatUsdTick } from "../../lib/format.ts";
 import { addAmounts, amountIn, axisTicks, flexShare, labelledSlices, type Amount, type Metric } from "../../lib/usage.ts";
 
 export interface Series {
@@ -57,7 +57,7 @@ export function UsageChart({ report, series, metric, minHeight = 260 }: { report
       <div aria-hidden className="flex flex-col-reverse justify-between">
         {ticks.map((tick) => (
           <span key={tick} className="flex h-0 items-center justify-end text-2xs text-ink-mute">
-            {metric === "cost" ? formatUsdTick(tick, ticks[1]!) : formatTokens(tick)}
+            {metric === "cost" ? formatUsdTick(tick, ticks[1]!) : formatTokensTick(tick)}
           </span>
         ))}
       </div>
