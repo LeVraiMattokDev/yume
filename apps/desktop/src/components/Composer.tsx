@@ -456,12 +456,15 @@ export function Composer({
     }
   }
   const menuOpen = menu !== null;
-  const [menuRoom, setMenuRoom] = useState(MENU_PX);
+  const [menuPlace, setMenuPlace] = useState({ up: !hero, room: MENU_PX });
   useLayoutEffect(() => {
     if (!menuOpen || !box.current) return;
     const { top, bottom } = box.current.getBoundingClientRect();
+    // The keyboard of a phone takes what is under the message box of the home screen.
+    const below = document.body.clientHeight - bottom;
+    const up = !hero || (below < 240 && top > below);
     // Less the title of the menu and the space around it.
-    setMenuRoom(Math.min(MENU_PX, (hero ? window.innerHeight - bottom : top) - 56));
+    setMenuPlace({ up, room: Math.min(MENU_PX, (up ? top : below) - 56) });
   }, [menuOpen, hero]);
   const items = menu?.items ?? [];
   const activeIndex = Math.min(active, Math.max(0, items.length - 1));
@@ -639,12 +642,12 @@ export function Composer({
         <div
           className={cx(
             "absolute inset-x-0 z-20 overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade",
-            hero ? "top-full mt-2" : "bottom-full mb-2",
+            menuPlace.up ? "bottom-full mb-2" : "top-full mt-2",
           )}
         >
           {!items[0]?.group && <p className="px-4 pt-2.5 pb-1 text-xs font-semibold text-ink-mute">{menu.label}</p>}
           {items.length > 0 && (
-            <ul id={listId} role="listbox" aria-label={menu.label} style={{ maxHeight: menuRoom }} className="yume-scroll overflow-y-auto p-1.5 pt-0">
+            <ul id={listId} role="listbox" aria-label={menu.label} style={{ maxHeight: menuPlace.room }} className="yume-scroll overflow-y-auto p-1.5 pt-0">
               {items.map((item, i) => (
                 <Fragment key={item.id}>
                   {item.group && (
