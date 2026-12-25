@@ -53,7 +53,7 @@ export function Welcome() {
   }, [isRepo, draft.workspace]);
 
   return (
-    <section className="flex h-full flex-col items-center px-6">
+    <section className="yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
       {/* What comes and goes up there never moves the composer. */}
       <div className="flex w-full flex-[47] flex-col items-center justify-end">
         <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
