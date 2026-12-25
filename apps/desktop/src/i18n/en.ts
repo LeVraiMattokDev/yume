@@ -739,6 +739,7 @@ export const en = {
     title: "Usage",
     left: (pct: number) => `${pct}% left`,
     resets: (when: string) => `resets ${when}`,
+    wasReset: (when: string) => `reset ${when}`,
     underPace: (points: number) => `${points}% under pace`,
     overPace: (points: number) => `${points}% over pace`,
     onPace: "On pace",

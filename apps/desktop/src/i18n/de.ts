@@ -787,6 +787,7 @@ export const de: Messages = {
     title: "Nutzung",
     left: (pct) => `${pct} % übrig`,
     resets: (when) => `wird ${when} zurückgesetzt`,
+    wasReset: (when) => `${when} zurückgesetzt`,
     underPace: (points) => `${points} % unter dem Tempo`,
     overPace: (points) => `${points} % über dem Tempo`,
     onPace: "Im Tempo",

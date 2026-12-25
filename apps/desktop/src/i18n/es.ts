@@ -787,6 +787,7 @@ export const es: Messages = {
     title: "Uso",
     left: (pct) => `${pct} % restante`,
     resets: (when) => `se reinicia ${when}`,
+    wasReset: (when) => `se reinició ${when}`,
     underPace: (points) => `${points} % por debajo del ritmo`,
     overPace: (points) => `${points} % por encima del ritmo`,
     onPace: "Al ritmo previsto",

@@ -98,8 +98,18 @@ function statusText(u: ProviderUsage, t: Messages) {
 /** One window: what is left, as a bar, with a mark where an even use would be, and when it resets. */
 function Window({ window: w }: { window: QuotaWindow }) {
   const t = useT();
-  const left = Math.round((1 - w.usedFraction) * 100);
   const name = w.scope ? (w.scope.name ?? t.usage.oneModel) : t.usage.windows[w.kind];
+  // A new window started since the last read: what was left of the old one says nothing about it.
+  if (w.resetsAt && w.resetsAt <= Date.now()) {
+    return (
+      <div>
+        <p className="text-sm text-ink-soft">{name}</p>
+        <div className="mt-2 h-3 rounded-full bg-sky/40" />
+        <p className="mt-2 text-right text-xs text-ink-mute">{t.usage.wasReset(relativeTime(w.resetsAt))}</p>
+      </div>
+    );
+  }
+  const left = Math.round((1 - w.usedFraction) * 100);
   const pace = quotaPace(w);
   const paceText = pace && (pace.margin > 0 ? t.usage.underPace(pace.margin) : pace.margin < 0 ? t.usage.overPace(-pace.margin) : t.usage.onPace);
   return (
