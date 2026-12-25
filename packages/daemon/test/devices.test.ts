@@ -96,6 +96,8 @@ describe("a paired device", () => {
     expect(first.token).not.toBe(TOKEN);
     expect(first.token).not.toBe(second.token);
     expect(first.computerId).toBe(second.computerId);
+    // Phones keep it: a pairing made by an older version is still the same computer.
+    expect(first.computerId).toBe((await proofOf(TOKEN, "computer")).slice(0, 32));
     expect(JSON.stringify(first)).not.toContain(TOKEN);
 
     const phone = await signIn(d.port, first);
@@ -352,7 +354,7 @@ describe("push notifications", () => {
     d.bus.publish({ type: "turn.completed", threadId: thread.id, turnId: "t", at: 1, interrupted: true });
     d.bus.publish({ type: "turn.completed", threadId: thread.id, turnId: "t", at: 1 });
     await until("both sent", () => sent.length === 2);
-    expect(sent[0]).toEqual({ to: EXPO, title: "Night mode", body: "A besoin de votre autorisation", data: { threadId: thread.id }, sound: "default", priority: "high", channelId: "approvals" });
+    expect(sent[0]).toEqual({ to: EXPO, title: "Night mode", body: "A besoin de votre autorisation", data: { threadId: thread.id, computerId: paired.computerId }, sound: "default", priority: "high", channelId: "approvals" });
     expect(sent[1]?.body).toBe("Terminé");
     expect(JSON.stringify(sent)).not.toContain("secret");
   });

@@ -1,6 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
-import { DEVICE_NAME_MAX, DEVICE_PLATFORMS, proofOf, type Device, type DevicePlatform, type PairedDevice, type RpcParams } from "@yume/protocol";
+import { DEVICE_NAME_MAX, DEVICE_PLATFORMS, type Device, type DevicePlatform, type PairedDevice, type RpcParams } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
 import { devices } from "./db/schema.ts";
 import { newId } from "./store.ts";
@@ -26,8 +26,12 @@ export function readDevice(value: unknown): NewDevice | null {
 /** Paired phones and their keys. `online` counts their open connections, in memory. */
 export class DeviceService {
   private online = new Map<string, number>();
+  /** Tells one daemon from another without saying anything of its token. */
+  readonly computerId: string;
 
-  constructor(private readonly deps: { db: Db; bus: EventBus; token: string; hostname: string }) {}
+  constructor(private readonly deps: { db: Db; bus: EventBus; token: string; hostname: string }) {
+    this.computerId = createHmac("sha256", deps.token).update("computer").digest("hex").slice(0, 32);
+  }
 
   list(): Device[] {
     return this.deps.db
@@ -51,11 +55,9 @@ export class DeviceService {
     const now = Date.now();
     const id = newId("dev");
     const key = randomBytes(32).toString("base64url");
-    // Tells one daemon from another without saying anything of its token.
-    const computerId = (await proofOf(this.deps.token, "computer")).slice(0, 32);
     this.deps.db.insert(devices).values({ id, name, platform, key, createdAt: now, seenAt: now }).run();
     this.changed();
-    return { deviceId: id, token: key, computerId, computerName: this.deps.hostname };
+    return { deviceId: id, token: key, computerId: this.computerId, computerName: this.deps.hostname };
   }
 
   remove(id: string): boolean {

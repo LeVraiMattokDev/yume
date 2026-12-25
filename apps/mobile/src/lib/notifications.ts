@@ -4,7 +4,7 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import { locale, t } from "../i18n/index.ts";
-import { call, getState, set, useApp } from "../state/store.ts";
+import { call, getState, set, switchComputer, useApp } from "../state/store.ts";
 
 /** Given by whoever builds the app (see `app.config.ts`): without it there is nobody to send notifications. */
 const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
@@ -62,10 +62,14 @@ export function useNotifications() {
 
   useEffect(() => {
     const id = response?.notification.request.identifier;
-    const threadId = response?.notification.request.content.data?.threadId;
+    const { threadId, computerId } = response?.notification.request.content.data ?? {};
     if (!ready || !id || opened.current === id || typeof threadId !== "string") return;
     opened.current = id;
     Notifications.clearLastNotificationResponse();
+    if (typeof computerId === "string" && computerId !== getState().computerId) {
+      router.dismissTo("/");
+      void switchComputer(computerId);
+    }
     router.navigate({ pathname: "/thread/[id]", params: { id: threadId } });
   }, [ready, response, router]);
 }

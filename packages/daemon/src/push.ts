@@ -20,7 +20,8 @@ export interface PushMessage {
   to: string;
   title: string;
   body: string;
-  data: { threadId: string };
+  /** The phone may be paired with several computers. */
+  data: { threadId: string; computerId: string };
   sound: "default";
   priority: "high";
   channelId: "approvals" | "replies";
@@ -58,7 +59,7 @@ export class PushService {
         to: d.pushToken,
         title: thread.title,
         body: TEXTS[d.pushLocale][kind],
-        data: { threadId },
+        data: { threadId, computerId: this.deps.devices.computerId },
         sound: "default",
         priority: "high",
         channelId: kind === "approval" ? "approvals" : "replies",

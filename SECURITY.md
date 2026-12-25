@@ -38,7 +38,7 @@ These areas are the most sensitive:
 - **Phone pairing.** `POST /pair` gives the daemon token for a one time code. Guessing or reusing a code, pairing or loading the app through Tailscale Funnel, reading files outside the built app and another site passing the origin check are in scope.
 - **Phone keys.** The mobile app gets a key of its own from `POST /pair`, never the token. Signing in with a removed key, a phone that starts a pairing, opens the tunnel or removes another phone, and a key that leaks to an address that is not the daemon are in scope. A paired phone is trusted like the desktop app: it answers requests and has the terminal.
 - **Public tunnel.** Closed until the user opens it, it leads to a gateway that only pairs phones and connects them. Reaching anything else through it (`/mcp`, the web app, the token over the WebSocket) is in scope.
-- **Notifications.** They go through Expo, Google and Apple. Anything more than the title and the id of a thread in them is in scope.
+- **Notifications.** They go through Expo, Google and Apple. Anything more than the title and the id of a thread, and the id of the computer, in them is in scope.
 - **Remote mode.** With `--remote` the daemon listens on `0.0.0.0` and must sit behind TLS. Issues with origin filtering (`--allow-origin`) or with the documented tunnel and reverse proxy setups are in scope.
 
 Out of scope: actions taken by an agent you ran in **Full access** mode, and issues in the agent CLIs themselves (report those to their vendors).
