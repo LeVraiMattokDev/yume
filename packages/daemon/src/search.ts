@@ -7,6 +7,8 @@ const PAGE = 100;
 const HITS_PER_THREAD = 3;
 const BEFORE = 40;
 const AFTER = 160;
+/** Around the match, while the signs are taken out: a link can start before it and end after it. */
+const EDGE = "\uE000";
 
 /**
  * Finds text in the messages of every thread, latest first, ignoring case and accents. The history is
@@ -49,17 +51,21 @@ function excerptOf(texts: string[], pattern: RegExp): Pick<MessageHit, "before" 
     const end = sourceOffset(text, m.index + m[0].length);
     const from = Math.max(0, start - BEFORE);
     // Cut between two words, on both sides.
-    const before = from > 0 ? "…" + text.slice(from, start).replace(/^\S*\s+/, "") : "\n" + text.slice(0, start);
-    const after = end + AFTER < text.length ? text.slice(end, end + AFTER).replace(/\s+\S*$/, "") + "…" : text.slice(end);
-    return { before: oneLine(before).trimStart(), match: text.slice(start, end), after: oneLine(after) };
+    const head = from > 0 ? "…" + text.slice(from, start).replace(/^\S*\s+/, "") : "\n" + text.slice(0, start);
+    const tail = end + AFTER < text.length ? text.slice(end, end + AFTER).replace(/\s+\S*$/, "") + "…" : text.slice(end);
+    const match = text.slice(start, end);
+    const [before = "", , after = ""] = oneLine(head + EDGE + match + EDGE + tail).split(EDGE);
+    return { before: before.trimStart(), match, after };
   }
   return null;
 }
 
-/** On one line, without the signs of the Markdown the reader never sees. */
+/** On one line, without the signs of the Markdown the reader never sees, nor where its links lead. */
 const oneLine = (s: string) =>
   s
     .replace(/\n\s*(?:#{1,6}|[-*+>])\s+/g, " ")
+    // Not `handlers[name](event)`: a link does not touch the word before it.
+    .replace(/(?<!\w)!?\[([^\]\n]*)\]\((?:<[^>\uE000]*>|[^()\s\uE000]*)\)/g, "$1")
     .replace(/```\w*|\*\*|`/g, "")
     .replace(/\s+/g, " ");
 
