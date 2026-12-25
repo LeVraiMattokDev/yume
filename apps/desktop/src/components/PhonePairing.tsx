@@ -246,6 +246,7 @@ function Closed({ tunnel: { state, problem }, onStart, onStop }: { tunnel: Tunne
       {problem === "refused" && note("text-ember-ink", t.phone.tunnel.refused)}
       {state === "starting" ? (
         <div role="status" className="flex items-center gap-3">
+          <StreamingMark label="" className="shrink-0" />
           <p className="min-w-0 flex-1 text-sm text-ink">{t.phone.tunnel.starting}</p>
           <SoftButton onClick={onStop}>{t.common.cancel}</SoftButton>
         </div>
