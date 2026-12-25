@@ -117,6 +117,13 @@ describe("a phone", () => {
     expect(script.headers["cache-control"]).toContain("immutable");
   });
 
+  it("gets it compressed when it can read that", async () => {
+    const script = await fetch(`http://127.0.0.1:${daemon.port}/assets/app.js`);
+    expect(script.headers.get("content-encoding")).toBe("gzip");
+    expect(await script.text()).toBe("export {};");
+    expect(await ask("/assets/app.js")).toMatchObject({ body: "export {};", headers: { vary: "accept-encoding" } });
+  });
+
   it("gets nothing outside of it, nor other kinds of files", async () => {
     for (const path of ["/../yume-outside.json", "/%2e%2e%2fyume-outside.json", "/assets/..%5c..%5cyume-outside.json", "/notes.txt", "/assets", "/%", "/%00.js"]) {
       expect((await ask(path)).status, path).toBe(404);

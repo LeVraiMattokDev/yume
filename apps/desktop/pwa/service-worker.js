@@ -2,7 +2,7 @@
 const CACHE = "yume-shell-__VERSION__";
 const SHELL = __SHELL__;
 /** Painted pictures and fonts are kept as they are first used. */
-const KEPT = /^\/(assets|icons|skies|bakus)\/|^\/yume-moon\.png$/;
+const KEPT = /^\/(assets|icons|skies|bakus)\//;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

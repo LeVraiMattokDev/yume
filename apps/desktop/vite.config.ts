@@ -41,7 +41,7 @@ function yumeServiceWorker(): Plugin {
     apply: "build",
     generateBundle(_, bundle) {
       const files = Object.keys(bundle).filter((file) => /\.(js|css)$/.test(file)).sort();
-      const shell = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/yume-moon.png", ...files.map((file) => `/${file}`)];
+      const shell = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/moon.webp", ...files.map((file) => `/${file}`)];
       const source = readFileSync(new URL("./pwa/service-worker.js", import.meta.url), "utf8");
       this.emitFile({
         type: "asset",

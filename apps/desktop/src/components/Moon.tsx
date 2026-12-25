@@ -7,7 +7,7 @@ import { cx } from "@yume/ui";
 export function Moon({ size = 32, floating = false, className }: { size?: number; floating?: boolean; className?: string }) {
   const img = (
     <img
-      src="/yume-moon.png"
+      src="/icons/moon.webp"
       alt=""
       width={size}
       height={size}

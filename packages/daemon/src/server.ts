@@ -462,7 +462,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return;
     }
     // The app, for the tailnet and this computer: never through Funnel.
-    if (config.webDir && (req.method === "GET" || req.method === "HEAD") && !overFunnel(req) && serveWeb(config.webDir, path, res)) return;
+    if (config.webDir && (req.method === "GET" || req.method === "HEAD") && !overFunnel(req) && serveWeb(config.webDir, path, req, res)) return;
     res.writeHead(404).end();
   });
 

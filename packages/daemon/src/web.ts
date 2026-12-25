@@ -1,7 +1,8 @@
 import { createReadStream, statSync } from "node:fs";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { pipeline } from "node:stream";
+import { createGzip } from "node:zlib";
 
 /** What the built app is made of: nothing else is served. */
 const TYPES: Record<string, string> = {
@@ -15,6 +16,9 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
 };
+
+/** Sent compressed: pictures and fonts already are. */
+const TEXT = new Set([".html", ".js", ".css", ".webmanifest", ".svg"]);
 
 /** The page holds the token: it runs its own scripts only, and nobody frames it. */
 const POLICY = [
@@ -41,18 +45,21 @@ function fileOf(root: string, path: string): string | null {
 }
 
 /** Serves one file of the built app; false when there is none at this address. */
-export function serveWeb(root: string, path: string, res: ServerResponse): boolean {
+export function serveWeb(root: string, path: string, req: IncomingMessage, res: ServerResponse): boolean {
   const file = fileOf(root, path);
   const type = file && TYPES[extname(file)];
   if (!file || !type) return false;
+  const zipped = TEXT.has(extname(file)) && /\bgzip\b/.test(String(req.headers["accept-encoding"]));
   res.writeHead(200, {
     "content-type": type,
+    ...(zipped ? { "content-encoding": "gzip" } : {}),
+    vary: "accept-encoding",
     // Vite names them by their content.
     "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
     "content-security-policy": POLICY,
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
   });
-  pipeline(createReadStream(file), res, () => {});
+  pipeline([createReadStream(file), ...(zipped ? [createGzip()] : []), res], () => {});
   return true;
 }
