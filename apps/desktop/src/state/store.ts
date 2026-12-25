@@ -650,7 +650,8 @@ function onEvent(e: DaemonEvent) {
       void refreshProviders().catch(() => {});
       return;
     case "mcp.updated":
-      set((s) => ({ mcpServers: upsert(s.mcpServers, e.server) }));
+      // Connected again, it may offer other tools: its card reads them when it is open.
+      set((s) => ({ mcpServers: upsert(s.mcpServers, e.server), mcpTools: { ...s.mcpTools, [e.server.id]: undefined } }));
       return;
     case "git.changed":
       if (state.panels.tools && e.threadId === state.activeThreadId) scheduleGitRefresh(e.threadId);
@@ -1235,9 +1236,7 @@ export async function removeMcpServer(serverId: string) {
 
 export async function testMcpServer(serverId: string) {
   // Longer than the daemon waits for the server, which then says why. The state itself comes as an event.
-  const server = await rpc().call("mcp.connect", { serverId }, 150_000);
-  if (server.state.status === "connected") await loadMcpTools(serverId);
-  return server;
+  return rpc().call("mcp.connect", { serverId }, 150_000);
 }
 
 export async function loadMcpTools(serverId: string) {
