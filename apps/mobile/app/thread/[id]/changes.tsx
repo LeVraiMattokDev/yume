@@ -182,14 +182,14 @@ function ChangedFile({ threadId, file, at, open, onToggle, onDiscard }: { thread
     if (!open) return;
     let live = true;
     setFailed(false);
-    call("git.diff", { threadId, path: file.path }).then(
+    call("git.diff", { threadId, path: file.path, oldPath: file.oldPath }).then(
       (d) => live && setDiff(d),
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
-  }, [open, threadId, file.path, at]);
+  }, [open, threadId, file.path, file.oldPath, at]);
 
   const slash = file.path.lastIndexOf("/");
   const gone = file.status === "deleted" || file.status === "conflicted";
