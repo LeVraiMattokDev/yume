@@ -109,7 +109,8 @@ export function NoAgent({ providers }: { providers: ProviderInfo[] }) {
         {t.noAgent.title}
       </h2>
       <p className="mt-0.5 text-sm text-ink-soft">{t.noAgent.install}</p>
-      <ul className="mt-3 space-y-2">
+      {/* All of them would push the button out of the window: the home screen gives the card its lower half. */}
+      <ul className="yume-scroll mt-3 max-h-[calc(53vh-10rem)] space-y-2 overflow-y-auto">
         {setup.map((p) => (
           <li key={p.id}>
             <p className="mb-1 text-xs font-medium text-ink-soft">{p.label}</p>
