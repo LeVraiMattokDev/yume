@@ -54,6 +54,11 @@ describe("thread export", () => {
     expect(md).toBe("# T\n\n## Codex\n\n- Commande · pnpm build (Refusé)\n");
   });
 
+  it("closes the code of a stopped reply", () => {
+    const md = threadToMarkdown("T", [msg("assistant", [{ kind: "text", text: "So:\n\n```ts\nconst a =\n\n_Interrupted._" }]), msg("user", [{ kind: "text", text: "Go on" }])], "Codex", fr);
+    expect(md).toBe("# T\n\n## Codex\n\nSo:\n\n```ts\nconst a =\n```\n\n_Interrompu._\n\n## Vous\n\nGo on\n");
+  });
+
   it("names the file after the title", () => {
     expect(exportFileName("Réparer le build: étape 2")).toBe("reparer-le-build-etape-2.md");
     expect(exportFileName("???")).toBe("thread.md");

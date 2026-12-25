@@ -1,6 +1,7 @@
 import type { Message } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
 import { toolTitle } from "./baku.ts";
+import { stoppedReply } from "./streaming.ts";
 
 /** Fence that never closes early: one backtick more than the longest run inside the text. */
 function fence(text: string): string {
@@ -23,7 +24,11 @@ export function threadToMarkdown(title: string, messages: Message[], agent: stri
         if (m.role === "user") {
           const f = fence(p.text);
           body.push(/^\s*[#>*\-`|]/m.test(p.text) ? `${f}text\n${p.text}\n${f}` : p.text.trim());
-        } else body.push(p.text.trim());
+        } else {
+          // Left open, the code of a stopped reply would take in the rest of the document.
+          const stopped = stoppedReply(p.text);
+          body.push(stopped ? `${stopped.said}\n\n_${t.message.endings[stopped.ending] ?? stopped.ending}_`.trim() : p.text.trim());
+        }
       } else if (p.kind === "attachment") body.push(`- ${t.thread.attached(p.name)}`);
       else if (p.kind === "tool") body.push(`- ${toolTitle(p.title, t)}${p.status === "error" ? ` (${t.notify.failed})` : ""}`);
       else if (p.kind === "approval") body.push(`- ${toolTitle(p.title, t)} (${p.status === "pending" ? t.notify.approval : t.message[p.status]})`);

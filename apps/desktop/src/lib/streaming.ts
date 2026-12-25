@@ -3,9 +3,9 @@
  * Read as it is, it would show marks for an instant, then change shape as the rest comes.
  */
 
-/** Where the text goes on after its last block of code; null when it ends inside one. */
-function afterFences(text: string): number | null {
-  let open: { mark: string; depth: number } | null = null;
+/** Where the text goes on after its last block of code, and the line that would close the one it ends in. */
+function fences(text: string): { after: number; closing?: string } {
+  let open: { mark: string; depth: number; closing: string } | null = null;
   let at = 0;
   let after = 0;
   for (const line of text.split("\n")) {
@@ -18,13 +18,13 @@ function afterFences(text: string): number | null {
     }
     at += line.length + 1;
     if (!mark) continue;
-    if (!open) open = { mark, depth };
+    if (!open) open = { mark, depth, closing: start! + " ".repeat(item?.length ?? 0) + mark };
     else if (!item && depth === open.depth && mark.startsWith(open.mark) && !rest!.trim()) {
       open = null;
       after = Math.min(at, text.length);
     }
   }
-  return open ? null : after;
+  return { after, closing: open?.closing };
 }
 
 /** Without what may become a table, until its second line is complete: it would read as text. */
@@ -73,10 +73,22 @@ export function soFar(reply: string): string {
   const written = reply.replaceAll("\r", "");
   // A fence, until its language is known: it would flash as text, then as code. The same for the one that closes, until it does.
   const text = written.replace(/(^|\n)[ \t>]*(`{1,2}|`{3,}(ui?)?)$/, "$1");
-  const after = afterFences(text);
-  if (after === null) return afterFences(written) === null ? text : written;
+  const { after, closing } = fences(text);
+  if (closing) return fences(written).closing ? text : written;
   const start = Math.max(after, text.length - text.split(/\n[ \t]*\n/).at(-1)!.length);
   // The mark of an item alone reads as something else: "1" ends the sentence above, and "-" makes it a title.
   const block = text.slice(start).replace(/(^|\n)[ \t>]*(\d{1,3}[.)]?|[-*+=]+)[ \t]*$/, "");
   return text.slice(0, start) + closeMarks(withoutHalfLink(withoutHalfTable(block)));
+}
+
+/** The line the daemon ends a reply with when it was stopped. */
+const ENDING = /(?:^|\n\n)_(Interrupted\.|Steered to a new message\.|The agent refused to continue\.|Turn stopped: agent limit reached\.)_$/;
+
+/** What a stopped reply had said, its last block of code closed too, and why it ends there ("Interrupted."). */
+export function stoppedReply(text: string): { said: string; ending: string } | null {
+  const end = ENDING.exec(text);
+  if (!end) return null;
+  const said = soFar(text.slice(0, end.index));
+  const { closing } = fences(said);
+  return { said: closing ? `${said.trimEnd()}\n${closing}` : said, ending: end[1]! };
 }

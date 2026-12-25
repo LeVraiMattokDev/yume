@@ -1,13 +1,14 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
-import { useT, type Messages } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
 import { askOf, toolTitle } from "../lib/baku.ts";
 import { formatElapsed, formatTokens } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { stoppedReply } from "../lib/streaming.ts";
 import { useApproval } from "../lib/use-approval.ts";
 import { textHeight } from "../lib/pieces.ts";
 import { groupParts, placeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
@@ -23,17 +24,11 @@ import { Work, askedDetails, type Opened } from "./Work.tsx";
 
 type AttachmentPart = Extract<MessagePart, { kind: "attachment" }>;
 
-/** Text of a message's text parts, as the clipboard and the composer get it. */
-function messageText(message: Message, separator: string) {
-  return message.parts
-    .flatMap((p) => (p.kind === "text" && p.text.trim() ? [p.text.trim()] : []))
-    .join(separator);
-}
-
-/** The daemon ends a stopped reply with "_Interrupted._": the same line in the reader's language. */
-function withLocalEnding(text: string, t: Messages) {
-  return text.replace(/_([^_]+)_$/, (line, ending: string) => (t.message.endings[ending] ? `_${t.message.endings[ending]}_` : line));
-}
+/** What a reply says, as the clipboard gets it. */
+const replyText = (message: Message) =>
+  message.parts
+    .flatMap((p) => (p.kind === "text" ? (stoppedReply(p.text)?.said ?? p.text).trim() || [] : []))
+    .join("\n\n");
 
 /** Where a user message can rewind to: how many messages follow it, and whether files can come back. */
 export interface RewindOptions {
@@ -399,9 +394,17 @@ const ReplyPart = memo(
     const { part, index } = group;
     const entering = index >= initialParts;
     switch (part.kind) {
-      case "text":
+      case "text": {
         if (part.text.trim() === NOTHING_NEW) return <NothingNew threadId={threadId} />;
-        return <ReplyText text={withLocalEnding(part.text, t)} caret={live} threadId={threadId} messageId={messageId} part={index} />;
+        const stopped = stoppedReply(part.text);
+        const text = stopped?.said ?? part.text;
+        return (
+          <>
+            {text && <ReplyText text={text} caret={live} threadId={threadId} messageId={messageId} part={index} />}
+            {stopped && <p className="text-sm text-ink-mute">{t.message.endings[stopped.ending] ?? stopped.ending}</p>}
+          </>
+        );
+      }
       case "approval": {
         const ask = askOf(part);
         const props = { part, threadId, entering };
@@ -511,7 +514,7 @@ function ReplyFooter({ message, providerLabel, latest, quiet }: { message: Messa
       </div>
     );
   }
-  const reply = withLocalEnding(messageText(message, "\n\n"), t);
+  const reply = replyText(message);
   const took = message.updatedAt - message.createdAt;
   return (
     <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100")} data-find-skip>
