@@ -81,6 +81,13 @@ describe("the conversation", () => {
     expect(new Set(next.map((r) => r.key)).size).toBe(next.length);
     expect(textOf(reply)).toBe("Looking\n\nDone");
   });
+
+  it("copies what a stopped reply said, and has a line for one that said nothing", () => {
+    expect(textOf(message("a", { parts: [{ kind: "text", text: "Two **steps\n\n_Interrupted._" }] }))).toBe("Two **steps**");
+    const failed = message("b", { state: "error" });
+    expect(threadRows([failed])).toEqual([{ key: "b", message: failed, group: null, last: true }]);
+    expect(threadRows([message("c", { state: "streaming" })])).toEqual([]);
+  });
 });
 
 describe("code", () => {
