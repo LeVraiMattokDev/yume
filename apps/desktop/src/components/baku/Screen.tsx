@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Baku, BakuDialog, BakuInput, BakuState, BakuTab, Message } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
@@ -30,14 +30,20 @@ export function Screen({ baku }: { baku: Baku }) {
   return (
     <div className="relative h-full overflow-hidden [container-type:size]">
       <DreamSky coat={baku.look.coat} />
-      <div className="relative mx-auto flex h-full flex-col justify-center" style={{ width: `min(100cqw - 2rem, (100cqh - ${browser ? 14.75 : 20.25}rem) * ${ratio})` }}>
-        {!browser && <NoBrowser />}
-        <div className="flex items-end gap-3 px-2">
-          {/* Sitting on the window, its paws over the edge. */}
-          <BakuFigure look={baku.look} mood={mood} size={124} curious className="z-10 -mb-2 text-white" />
-          <Bubble baku={baku} state={state} />
+      <div
+        // With little height the window comes first: the Baku leaves while the user types on a phone, and sits beside it on a phone on its side.
+        className="relative mx-auto flex h-full w-(--window) flex-col justify-center [--above:14.75rem] in-data-keyboard:[--above:8.25rem] short:w-auto short:flex-row short:items-center short:gap-3 short:px-4 short:[--above:5.75rem]"
+        style={{ "--window": `min(100cqw - 2rem, (100cqh - var(--above) - ${browser ? 0 : 5.5}rem) * ${ratio})` } as CSSProperties}
+      >
+        <div className="short:min-w-0 short:flex-1">
+          {!browser && <NoBrowser />}
+          <div className="flex items-end gap-3 px-2 short:items-center">
+            {/* Sitting on the window, its paws over the edge. */}
+            <BakuFigure look={baku.look} mood={mood} size={124} curious className="z-10 -mb-2 text-white in-data-keyboard:hidden!" />
+            <Bubble baku={baku} state={state} />
+          </div>
         </div>
-        <div className={cx("relative overflow-hidden rounded-control bg-cloud shadow-[var(--shadow-ink-lg)] transition-shadow", held && "ring-3 ring-glow")}>
+        <div className={cx("relative overflow-hidden rounded-control bg-cloud shadow-[var(--shadow-ink-lg)] transition-shadow short:w-(--window) short:shrink-0", held && "ring-3 ring-glow")}>
           {state && state.tabs.length > 1 && <Tabs baku={baku} tabs={state.tabs} active={state.activeTab} disabled={!free} />}
           <AddressBar baku={baku} state={state} disabled={!free || !browser} />
           <Page baku={baku} state={state} held={held} free={free} ratio={ratio} onRatio={setRatio} />
@@ -59,15 +65,15 @@ function Bubble({ baku, state }: { baku: Baku; state: BakuState | undefined }) {
   const words = turn ? askOf(turn)!.about : signin ? t.baku.screen.signinHint : held ? t.baku.screen.yours : mood === "busy" && step ? toolTitle(step, t) : status;
 
   return (
-    <div className="mb-3 flex min-w-0 flex-1 items-center gap-3 @max-[480px]:flex-wrap @max-[480px]:gap-2">
+    <div className="mb-3 flex min-w-0 flex-1 items-center gap-3 @max-[480px]:flex-wrap @max-[480px]:gap-2 short:flex-wrap short:gap-2">
       {mood !== "asleep" && (
         <p
           // Not each step of its work: the conversation tells the outcome.
           role={mood === "busy" ? undefined : "status"}
           title={words}
-          className="relative line-clamp-2 min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)]"
+          className="relative min-w-0 rounded-bubble rounded-bl-icon bg-cloud px-3.5 py-2 text-sm wrap-anywhere text-ink shadow-[var(--shadow-ink-sm)] in-data-keyboard:hidden"
         >
-          {words}
+          <span className="line-clamp-2 phone:line-clamp-none">{words}</span>
         </p>
       )}
       <div className="ml-auto shrink-0">
