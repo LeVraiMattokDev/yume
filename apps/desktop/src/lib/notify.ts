@@ -1,25 +1,30 @@
-import type { DaemonEvent, Thread } from "@yume/protocol";
+import type { DaemonEvent } from "@yume/protocol";
+import type { AppState } from "../state/store.ts";
 
 export type Attention = { threadId: string; title: string; kind: "done" | "failed" | "approval"; key: string };
 
 /**
- * Whether an event deserves a desktop notification: a turn that ends (the thread leaves
- * "running") or an approval that starts waiting. `threads` is the list before the event.
+ * Whether an event deserves a desktop notification: an agent that is done (its thread leaves
+ * "running") or an approval that starts waiting. `s` is the state before the event.
  */
-export function attentionFor(e: DaemonEvent, threads: readonly Thread[]): Attention | null {
+export function attentionFor(e: DaemonEvent, s: Pick<AppState, "threads" | "queues">): Attention | null {
   if (e.type === "thread.updated") {
-    const before = threads.find((t) => t.id === e.thread.id);
+    const before = s.threads.find((t) => t.id === e.thread.id);
     if (before?.status !== "running" || e.thread.status === "running" || e.thread.archivedAt) return null;
     const kind = e.thread.status === "error" ? "failed" : "done";
     // What a Baku says is told in its own words, when it has something to say (see bakus.ts).
     if (e.thread.bakuId && kind === "done") return null;
+    // The agent goes on with the messages that wait.
+    if (s.queues[e.thread.id] && kind === "done") return null;
+    // The one that started a sub-agent tells when all is done.
+    if (s.threads.find((t) => t.id === e.thread.parentThreadId)?.status === "running") return null;
     return { threadId: e.thread.id, title: e.thread.title, kind, key: `${kind}:${e.thread.id}:${e.thread.updatedAt}` };
   }
   if (e.type !== "thread.approvals") return null;
   // The latest one: the others were there before.
   const ask = e.approvals.at(-1);
   if (!ask) return null;
-  const title = threads.find((t) => t.id === e.threadId)?.title ?? ask.title;
+  const title = s.threads.find((t) => t.id === e.threadId)?.title ?? ask.title;
   return { threadId: e.threadId, title, kind: "approval", key: `approval:${ask.requestId}` };
 }
 

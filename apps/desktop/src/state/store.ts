@@ -632,7 +632,7 @@ function pickDefault(providers: ProviderInfo[], settings: Settings | null): Sele
 function onEvent(e: DaemonEvent) {
   for (const fn of eventListeners) fn(e);
   // A turn ended or an approval waits while Yume is in the background: a desktop notification.
-  const attention = attentionFor(e, state.threads);
+  const attention = attentionFor(e, state);
   if (attention) {
     notifyAttention(attention, getT().notify[attention.kind], showThread);
   }
