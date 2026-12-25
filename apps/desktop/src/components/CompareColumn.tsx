@@ -9,6 +9,7 @@ import { useDraft } from "../lib/use-draft.ts";
 import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
 import { call, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { BinaryDiff } from "./BinaryDiff.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAlert, IconArchive, IconCheck, IconExternal, IconMessage, IconRefresh, IconStop, IconUnarchive } from "./icons.tsx";
@@ -303,7 +304,7 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
           {t.git.diffFailed}. {error}
         </p>
       ) : diff?.path !== path ? null : diff.binary ? (
-        <p className="px-5 text-xs text-ink-mute">{t.git.binary}</p>
+        <BinaryDiff key={path} diff={diff.diff} read={() => call("compare.diff", { comparisonId, threadId, path, oldPath: change.oldPath, images: true })} className="px-5 text-xs" />
       ) : (
         <DiffView key={path} diff={diff.diff} path={path} truncated={diff.truncated} className="yume-tool-in min-h-0 flex-1" />
       )}

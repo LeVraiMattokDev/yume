@@ -8,6 +8,7 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { call, refreshGit, showDiff, showFile, useApp } from "../state/store.ts";
+import { BinaryDiff } from "./BinaryDiff.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { IconBranch, IconCheck, IconChevron, IconExternal, IconFile, IconRefresh, IconTrash } from "./icons.tsx";
@@ -409,7 +410,7 @@ function SelectedDiff({ threadId, row, at, scroller }: { threadId: string; row: 
   if (read?.id !== id) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
   const { result } = read;
   if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={() => setRead(undefined)} />;
-  if (result.binary) return <p className="px-4 text-sm text-ink-mute">{t.git.binary}</p>;
+  if (result.binary) return <BinaryDiff key={id} diff={result.diff} read={() => call("git.diff", { threadId, path, oldPath, committed, images: true })} className="px-4 text-sm" />;
   return <DiffView key={id} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
 }
 

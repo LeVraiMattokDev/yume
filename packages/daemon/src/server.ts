@@ -229,9 +229,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
     "git.diff": (p) => {
       const thread = requireThread(p.threadId);
-      if (!p.committed) return gitDiff(thread.cwd, p.path, { oldPath: p.oldPath });
+      if (!p.committed) return gitDiff(thread.cwd, p.path, { oldPath: p.oldPath, images: p.images });
       const { worktree, project } = worktreeOf(thread);
-      return committedDiff(project.path, worktree, p.path, p.oldPath);
+      return committedDiff(project.path, worktree, p.path, { oldPath: p.oldPath, images: p.images });
     },
     "git.discard": (p) => gitAction(p.threadId, async (thread) => {
       await gitDiscard(thread.cwd, p.path);
@@ -279,7 +279,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "compare.start": (p) => compare.start(p),
     "compare.rename": (p) => compare.rename(p.comparisonId, p.title),
     "compare.changes": (p) => compare.changes(p.comparisonId),
-    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path, p.oldPath),
+    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path, { oldPath: p.oldPath, images: p.images }),
     "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
     "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
     "terminal.open": (p) => {

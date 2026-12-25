@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, s
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
-import { readPreview } from "./files.ts";
+import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
 export class GitError extends Error {}
@@ -23,7 +23,7 @@ const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 const STOPPED = 124;
 
 /** Runs git without a shell or pager, raw output (paths may contain anything). */
-export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string; maxStdoutBytes?: number } = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string; maxStdoutBytes?: number; encoding?: "base64" } = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     // By its full path: on Windows, a bare name would first be looked for in `cwd`.
     const file = resolveCommand("git");
@@ -43,7 +43,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     let stdoutTruncated = false;
     const end = (code: number, why?: string) => {
       clearTimeout(timer);
-      const r = { code, stdout: Buffer.concat(out).toString("utf8"), stderr: why ?? withoutEolWarnings(Buffer.concat(err).toString("utf8")), stdoutTruncated };
+      const r = { code, stdout: Buffer.concat(out).toString(opts.encoding), stderr: why ?? withoutEolWarnings(Buffer.concat(err).toString("utf8")), stdoutTruncated };
       if (r.code !== 0 && !opts.allowFail) reject(new GitError(r.stderr.trim() || `git ${args[0]}: code ${r.code}`));
       else resolve(r);
     };
@@ -362,7 +362,7 @@ function countLines(path: string): number {
 const MAX_DIFF_BYTES = 400_000;
 
 /** Diff of a file (as `gitStatus` names it) against HEAD, or against the commit `since` (index + working tree), including untracked files. */
-export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEAD" }: { oldPath?: string; since?: string } = {}): Promise<GitDiff> {
+export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEAD", images = false }: { oldPath?: string; since?: string; images?: boolean } = {}): Promise<GitDiff> {
   const top = await topLevel(cwd);
   const rel = await ownPath(cwd, top, path);
   // Git needs both names to see a rename. A file that comes from outside the thread's folder is new there.
@@ -375,23 +375,39 @@ export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEA
     // Untracked file: diff against an empty file (code 1 = differences found).
     const result = await git(top, [...DIFF, "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true, maxStdoutBytes: MAX_DIFF_BYTES });
     if (result.code > 1 || (result.code === 1 && !result.stdout)) throw new GitError(result.stderr.trim() || `Could not diff ${path}`);
-    return asGitDiff(path, result);
+    return asGitDiff(top, path, result, images && "disk");
   }
   const args = head.code === 0 ? [...DIFF, "-M", "--no-color", since, "--", before, rel] : [...DIFF, "--no-color", "--cached", "--", rel];
-  return asGitDiff(path, await git(top, [LITERAL, ...args], { maxStdoutBytes: MAX_DIFF_BYTES }));
+  return asGitDiff(top, path, await git(top, [LITERAL, ...args], { maxStdoutBytes: MAX_DIFF_BYTES }), images && "disk");
 }
 
-function asGitDiff(path: string, { stdout, stdoutTruncated }: GitResult): GitDiff {
+/** `images`: where the new version of an image is, when both are wanted. */
+async function asGitDiff(top: string, path: string, { stdout, stdoutTruncated }: GitResult, images: "disk" | "commit" | false): Promise<GitDiff> {
   // Drop a partial line, including any partial UTF-8 character at the byte limit.
   const diff = stdoutTruncated ? stdout.slice(0, stdout.lastIndexOf("\n") + 1) : stdout;
   const binary = /^Binary files .* differ$/m.test(diff) || /^GIT binary patch$/m.test(diff);
-  return { path, diff, binary, ...(stdoutTruncated && { truncated: true }) };
+  const type = images && binary && imageType(path);
+  return { path, diff, binary, ...(stdoutTruncated && { truncated: true }), ...(type && { images: await imagesOf(top, path, diff, type, images) }) };
+}
+
+/** Both versions of an image, which its diff names by their hash. Git does not have the one that is not committed. */
+async function imagesOf(top: string, path: string, diff: string, type: string, from: "disk" | "commit"): Promise<GitDiff["images"]> {
+  const [, before, after] = /^index (\w+)\.\.(\w+)/m.exec(diff)!;
+  const committed = async (hash: string) => {
+    if (/^0+$/.test(hash)) return undefined;
+    const { stdout, stdoutTruncated } = await git(top, ["cat-file", "blob", hash], { maxStdoutBytes: MAX_IMAGE_BYTES, encoding: "base64" });
+    return stdoutTruncated ? undefined : `data:${type};base64,${stdout}`;
+  };
+  const onDisk = async () => (await readPreview(top, path).catch(() => null))?.dataUrl;
+  const [old, now] = await Promise.all([committed(before!), from === "disk" ? onDisk() : committed(after!)]);
+  return { before: old, after: now };
 }
 
 /** Diff of a file between two commits of the repository. */
-export async function gitDiffBetween(repo: string, path: string, from: string, to: string, oldPath = path): Promise<GitDiff> {
-  const r = await git(await topLevel(repo), [LITERAL, ...DIFF, "-M", "--no-color", from, to, "--", oldPath, path], { maxStdoutBytes: MAX_DIFF_BYTES });
-  return asGitDiff(path, r);
+export async function gitDiffBetween(repo: string, path: string, from: string, to: string, { oldPath = path, images = false }: { oldPath?: string; images?: boolean } = {}): Promise<GitDiff> {
+  const top = await topLevel(repo);
+  const r = await git(top, [LITERAL, ...DIFF, "-M", "--no-color", from, to, "--", oldPath, path], { maxStdoutBytes: MAX_DIFF_BYTES });
+  return asGitDiff(top, path, r, images && "commit");
 }
 
 /**
@@ -559,8 +575,8 @@ const forkPoint = async (repo: string, { baseRef, branch }: ThreadWorktree) => (
 export const committedFiles = async (repo: string, worktree: ThreadWorktree) => changesSince(repo, await forkPoint(repo, worktree), worktree.branch);
 
 /** What those commits did to one of them. */
-export const committedDiff = async (repo: string, worktree: ThreadWorktree, path: string, oldPath?: string) =>
-  gitDiffBetween(repo, path, await forkPoint(repo, worktree), worktree.branch, oldPath);
+export const committedDiff = async (repo: string, worktree: ThreadWorktree, path: string, options?: { oldPath?: string; images?: boolean }) =>
+  gitDiffBetween(repo, path, await forkPoint(repo, worktree), worktree.branch, options);
 
 /** Commit a branch is on, null when there is no such branch. */
 async function branchHead(repo: string, name: string): Promise<string | null> {

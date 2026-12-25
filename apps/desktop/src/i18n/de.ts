@@ -572,6 +572,8 @@ export const de: Messages = {
     clean: "Sauber",
     changedFiles: "Geänderte Dateien",
     binary: "Binärdatei",
+    before: "Vorher",
+    after: "Nachher",
     noChanges: "Keine Änderungen.",
     emptyFile: "Leere Datei",
     renamedFrom: (path: string) => `Umbenannt von ${path}`,

@@ -194,9 +194,15 @@ export const rpcParamSchemas = {
   "git.status": z.object({ threadId: id }),
   /**
    * `oldPath`: the name a renamed file had, to tell what changed in it. `committed` (worktree threads): what its
-   * commits did to the file, instead of what is not committed yet.
+   * commits did to the file, instead of what is not committed yet. `images`: with both versions of an image.
    */
-  "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096), oldPath: z.string().min(1).max(4096).optional(), committed: z.boolean().optional() }),
+  "git.diff": z.object({
+    threadId: id,
+    path: z.string().min(1).max(4096),
+    oldPath: z.string().min(1).max(4096).optional(),
+    committed: z.boolean().optional(),
+    images: z.boolean().optional(),
+  }),
   /** Puts one file back as in HEAD (edits undone, new file deleted). Only inside the thread's folder. */
   "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
@@ -232,7 +238,13 @@ export const rpcParamSchemas = {
   "compare.rename": z.object({ comparisonId: id, title: z.string().trim().min(1).max(200) }),
   "compare.changes": z.object({ comparisonId: id }),
   /** One contender's version of a file, against the commit they all started from. */
-  "compare.diff": z.object({ comparisonId: id, threadId: id, path: z.string().min(1).max(4096), oldPath: z.string().min(1).max(4096).optional() }),
+  "compare.diff": z.object({
+    comparisonId: id,
+    threadId: id,
+    path: z.string().min(1).max(4096),
+    oldPath: z.string().min(1).max(4096).optional(),
+    images: z.boolean().optional(),
+  }),
   /** Commits the contender's pending changes with `message`, then merges its branch into the base branch. */
   "compare.keep": z.object({ comparisonId: id, threadId: id, message: z.string().trim().min(1).max(10_000) }),
   /** Settles contenders. Before a worktree is removed, its pending changes are committed to its branch. */

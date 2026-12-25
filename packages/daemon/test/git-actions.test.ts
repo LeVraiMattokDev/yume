@@ -177,7 +177,24 @@ describe("git actions", () => {
     // A thread of the subfolder does not see where it comes from.
     expect((await gitDiff(join(repo, "sub"), "sub/moved.txt", { oldPath: "long.txt" })).diff).toContain("+1\n+2");
     await gitCommit(repo, "move");
-    expect((await gitDiffBetween(repo, "sub/moved.txt", "HEAD^", "HEAD", "long.txt")).diff).toMatch(only);
+    expect((await gitDiffBetween(repo, "sub/moved.txt", "HEAD^", "HEAD", { oldPath: "long.txt" })).diff).toMatch(only);
+  });
+
+  it("gives both versions of an image, committed or not", async () => {
+    const image = (text: string) => Buffer.from(`\0${text}`);
+    const url = (text: string) => `data:image/png;base64,${image(text).toString("base64")}`;
+    const file = join(repo, "a.png");
+    const read = async () => (await gitDiff(repo, "a.png", { images: true })).images;
+    writeFileSync(file, image("one"));
+    expect(await read()).toEqual({ after: url("one") });
+    await gitCommit(repo, "image");
+    writeFileSync(file, image("two"));
+    expect(await read()).toEqual({ before: url("one"), after: url("two") });
+    expect((await gitDiff(repo, "a.png")).images).toBeUndefined();
+    await gitCommit(repo, "other image");
+    expect((await gitDiffBetween(repo, "a.png", "HEAD^", "HEAD", { images: true })).images).toEqual({ before: url("one"), after: url("two") });
+    rmSync(file);
+    expect(await read()).toEqual({ before: url("two") });
   });
 
   it("limits diffs from the worktree and commits to complete UTF-8 lines", async () => {
@@ -395,7 +412,7 @@ describe("git actions", () => {
       { path: "moved.txt", oldPath: "b.txt", status: "renamed" },
     ]);
     expect((await committedDiff(repo, wt, "a.txt")).diff).toContain("-one\n+from thread\n");
-    expect((await committedDiff(repo, wt, "moved.txt", "b.txt")).diff).toContain("rename from b.txt");
+    expect((await committedDiff(repo, wt, "moved.txt", { oldPath: "b.txt" })).diff).toContain("rename from b.txt");
 
     run(wt.path, "checkout", "--quiet", "a.txt");
     await gitMerge(repo, wt);

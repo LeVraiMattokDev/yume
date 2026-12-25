@@ -524,6 +524,8 @@ export const en = {
     clean: "Clean",
     changedFiles: "Changed files",
     binary: "Binary file",
+    before: "Before",
+    after: "After",
     noChanges: "No changes.",
     emptyFile: "Empty file",
     renamedFrom: (path: string) => `Renamed from ${path}`,

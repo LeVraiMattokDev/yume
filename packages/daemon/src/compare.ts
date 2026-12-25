@@ -112,12 +112,12 @@ export class CompareService {
     );
   }
 
-  async diff(comparisonId: string, threadId: string, path: string, oldPath?: string): Promise<GitDiff> {
+  async diff(comparisonId: string, threadId: string, path: string, options?: { oldPath?: string; images?: boolean }): Promise<GitDiff> {
     const { comparison, project } = this.require(comparisonId);
     const { worktree } = this.contender(comparison, threadId);
     return (await hasWorktree(worktree))
-      ? gitDiff(worktree.path, path, { oldPath, since: comparison.baseCommit })
-      : gitDiffBetween(project.path, path, comparison.baseCommit, worktree.branch, oldPath);
+      ? gitDiff(worktree.path, path, { ...options, since: comparison.baseCommit })
+      : gitDiffBetween(project.path, path, comparison.baseCommit, worktree.branch, options);
   }
 
   /** Merges a contender into the base branch, its pending changes committed first. The others are left alone. */

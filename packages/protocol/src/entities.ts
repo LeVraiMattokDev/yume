@@ -649,6 +649,8 @@ export interface GitDiff {
   binary: boolean;
   /** The daemon reached its preview limit and returned only the start of the diff. */
   truncated?: boolean;
+  /** Both versions of an image as data URLs, when they are asked for. Without one that does not exist or is too large. */
+  images?: { before?: string; after?: string };
 }
 
 /* ------------------------------------------------------------------ */

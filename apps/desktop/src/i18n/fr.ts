@@ -571,6 +571,8 @@ export const fr: Messages = {
     clean: "Propre",
     changedFiles: "Fichiers modifiés",
     binary: "Fichier binaire",
+    before: "Avant",
+    after: "Après",
     noChanges: "Aucune modification.",
     emptyFile: "Fichier vide",
     renamedFrom: (path: string) => `Renommé depuis ${path}`,

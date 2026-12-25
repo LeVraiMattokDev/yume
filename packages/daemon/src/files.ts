@@ -27,6 +27,9 @@ const IMAGES: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
+/** MIME type of an image, by the extension of its name. */
+export const imageType = (path: string): string | undefined => IMAGES[extname(path).slice(1).toLowerCase()];
+
 /** Folders never listed: Git's own data. */
 const HIDDEN = new Set([".git"]);
 
@@ -180,7 +183,7 @@ export async function readPreview(root: string, rel: string): Promise<FilePrevie
     if (!st.isFile()) throw notRegular();
     return withFile(at.base, at.real, async (handle, size) => {
       const path = at.path;
-      const image = IMAGES[extname(at.real).slice(1).toLowerCase()];
+      const image = imageType(at.real);
       if (image) {
         if (size > MAX_IMAGE_BYTES) return { path, size, kind: "large" };
         const bytes = await readStart(handle, size);
