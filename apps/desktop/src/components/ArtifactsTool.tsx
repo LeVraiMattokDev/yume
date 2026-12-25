@@ -457,13 +457,13 @@ function Page({
 
   return (
     <div ref={box} className="absolute inset-0 overflow-hidden bg-cloud-line/60">
-      <div className={cx("mx-auto h-full overflow-hidden", artifact.kind === "html" && "bg-white", w * scale < room.width && "ring-1 ring-cloud-shade")} style={{ width: w * scale }}>
+      <div className={cx("mx-auto h-full overflow-hidden", w * scale < room.width && "ring-1 ring-cloud-shade")} style={{ width: w * scale }}>
         <SandboxFrame
           kind="artifact"
           content={page}
           title={artifact.title}
           onMessage={listen}
-          className="origin-top-left border-0"
+          className={cx("origin-top-left border-0", artifact.kind === "html" && "bg-white")}
           style={{
             width: w,
             height: h,

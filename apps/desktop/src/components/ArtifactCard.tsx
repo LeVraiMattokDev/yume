@@ -88,7 +88,7 @@ function Preview({ artifactId, version, kind }: { artifactId: string; version: n
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   return (
-    <div ref={box} aria-hidden inert className={cx("relative h-56 overflow-hidden border-b border-cloud-line", kind === "html" ? "bg-white" : "bg-cloud-line/60")}>
+    <div ref={box} aria-hidden inert className="relative h-56 overflow-hidden border-b border-cloud-line bg-cloud-line/60">
       {near && <Picture artifactId={artifactId} version={version} kind={kind} />}
     </div>
   );
@@ -106,7 +106,7 @@ function Picture({ artifactId, version, kind }: { artifactId: string; version: n
       content={framedDocument(kind, content.text)}
       title=""
       // Wider than the card by a scrollbar, so the one of a long page stays out of the picture.
-      className="yume-tool-in pointer-events-none absolute top-0 left-0 h-[calc(100%/0.35)] w-[calc(100%/0.35+17px)] origin-top-left scale-[0.35] border-0"
+      className="pointer-events-none absolute top-0 left-0 h-[calc(100%/0.35)] w-[calc(100%/0.35+17px)] origin-top-left scale-[0.35] border-0 bg-white"
     />
   );
 }
