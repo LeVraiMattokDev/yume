@@ -418,10 +418,10 @@ export const IconAlert = (p: P) => (
  * Reasoning effort: five rising bars, lit up to the level (1 to 5). No level (the agent's own
  * setting): every bar half lit.
  */
-export const IconEffort = ({ level, ...p }: P & { level: number }) => (
+export const IconEffort = ({ level, ...p }: P & { level: number | null }) => (
   <Icon {...p}>
     {[13.5, 11.5, 9.5, 7.5, 5.5].map((top, i) => (
-      <path key={top} d={`M${3 + i * 3.5} 16V${top}`} strokeWidth="1.9" opacity={level === 0 ? 0.6 : i < level ? 1 : 0.25} />
+      <path key={top} d={`M${3 + i * 3.5} 16V${top}`} strokeWidth="1.9" opacity={level === null ? 0.6 : i < level ? 1 : 0.25} />
     ))}
   </Icon>
 );
