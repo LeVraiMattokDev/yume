@@ -6,6 +6,10 @@ type Answer = (params: Record<string, unknown>) => unknown;
 /** The fake daemon opens when the test says so, like a slow first connection; `answers` replaces its replies per method. */
 const daemon = vi.hoisted(() => ({
   open: null as null | (() => void),
+  lose: null as null | ((retryInMs: number) => void),
+  /** Times the app looked for it, which starts it in the desktop app. */
+  sought: 0,
+  desktop: false,
   emit: null as null | ((e: DaemonEvent) => void),
   approvals: [] as PendingApproval[],
   usageAnswer: null as null | (() => Promise<unknown>),
@@ -13,8 +17,9 @@ const daemon = vi.hoisted(() => ({
 }));
 
 vi.mock("../lib/connection.ts", () => ({
-  isTauri: () => false,
-  resolveConnection: async () => ({ url: "ws://127.0.0.1:7421/ws", token: "t" }),
+  isTauri: () => daemon.desktop,
+  loadSavedConnection: () => null,
+  resolveConnection: async () => (daemon.sought++, { url: "ws://127.0.0.1:7421/ws", token: "t" }),
   saveConnection: () => undefined,
 }));
 
@@ -40,6 +45,13 @@ vi.mock("../lib/daemon-client.ts", () => ({
         for (const fn of [...this.statusFns]) fn(this.status);
         for (const fn of this.openFns) fn();
       };
+      daemon.lose = (retryInMs) => {
+        this.status = { state: "closed" };
+        for (const fn of [...this.statusFns]) fn({ state: "closed", reason: "Unreachable", retryInMs });
+      };
+    }
+    wake() {
+      this.connect();
     }
     close() {}
     async call(method: string, params: Record<string, unknown>) {
@@ -72,6 +84,8 @@ async function startFresh(saved: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   daemon.open = null;
+  daemon.sought = 0;
+  daemon.desktop = false;
   daemon.approvals = [];
   daemon.usageAnswer = null;
   daemon.answers = {};
@@ -259,6 +273,40 @@ describe("Requests waiting for an answer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("A service that does not answer", () => {
+  it("opens the app when it does at last", async () => {
+    const { store } = await startFresh();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    daemon.lose!(1000);
+    await vi.waitFor(() => expect(store.getState()).toMatchObject({ boot: "no-daemon", connectError: "Unreachable" }));
+    daemon.open = null;
+    const again = store.lookAgain();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    expect(store.getState().boot).toBe("no-daemon");
+    daemon.open!();
+    await again;
+    expect(store.getState()).toMatchObject({ boot: "ready", connectError: null });
+  });
+
+  it("is started again by the desktop app, once, and not under an update", async () => {
+    daemon.desktop = true;
+    const { connect } = await startFresh();
+    await connect();
+    const setUpdate = (globalThis as { __yumeSetUpdate?: (state: unknown) => void }).__yumeSetUpdate!;
+    setUpdate({ kind: "installing", version: "1.0.0", phase: "install", progress: 1 });
+    daemon.lose!(2000);
+    setUpdate({ kind: "failed", version: "1.0.0", error: "No space left" });
+    daemon.lose!(500);
+    expect(daemon.sought).toBe(1);
+    daemon.lose!(2000);
+    daemon.lose!(4000);
+    expect(daemon.sought).toBe(2);
+    daemon.open!();
+    daemon.lose!(2000);
+    expect(daemon.sought).toBe(3);
   });
 });
 

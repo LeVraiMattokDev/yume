@@ -38,10 +38,11 @@ import {
   type UsageReport,
   type WorktreeLeft,
 } from "@yume/protocol";
-import { resolveConnection, saveConnection } from "../lib/connection.ts";
+import { isTauri, loadSavedConnection, resolveConnection, saveConnection } from "../lib/connection.ts";
 import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
+import { getUpdateState } from "../lib/updater.ts";
 
 export interface Selection {
   providerId: string;
@@ -402,7 +403,11 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
   client = next;
   // Listeners of a replaced client stay quiet: its last "closed" must not reach the new state.
   next.onStatus((connection) => {
-    if (client === next) set(connection.state === "open" ? { connection, daemon: connection.daemon } : { connection });
+    if (client !== next) return;
+    set(connection.state === "open" ? { connection, daemon: connection.daemon } : { connection });
+    if (connection.state === "open") startedAgain = false;
+    // Not at the first tries: it may be coming back by itself.
+    else if (connection.state === "closed" && (connection.retryInMs ?? 0) >= 2000) void startAgain();
   });
   next.onEvent((e) => {
     if (client === next) onEvent(e);
@@ -454,6 +459,17 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
     connection,
     ...(connection.state === "open" ? { daemon: connection.daemon } : {}),
   });
+}
+
+/** Started again, and not heard of since: a service that cannot run is not started over and over. */
+let startedAgain = false;
+
+/** Starts this computer's service when it stopped under the desktop app: nothing else would. */
+async function startAgain() {
+  // An update stops it on purpose.
+  if (startedAgain || !isTauri() || loadSavedConnection() || getUpdateState().kind === "installing") return;
+  startedAgain = true;
+  if (await resolveConnection()) client?.wake();
 }
 
 /** Back to this computer's own Yume service: the saved remote address is forgotten. */
