@@ -62,6 +62,12 @@ const LANGUAGES = {
   yaml,
 };
 for (const [name, language] of Object.entries(LANGUAGES)) hljs.registerLanguage(name, language);
+// Other names agents give to a block.
+hljs.registerAliases(["shell", "console", "fish"], { languageName: "bash" });
+hljs.registerAliases(["vue", "svelte"], { languageName: "xml" });
+hljs.registerAliases(["env", "conf"], { languageName: "ini" });
+hljs.registerAliases("sass", { languageName: "scss" });
+hljs.registerAliases("mdx", { languageName: "markdown" });
 
 /** Past this size the preview stays plain: coloring would make the panel stutter. */
 export const MAX_HIGHLIGHT_CHARS = 200_000;
