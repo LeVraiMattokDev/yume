@@ -813,6 +813,8 @@ export async function selectComparison(comparisonId: string) {
 export async function loadThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
   if (state.loadErrors[threadId]) set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
+  // It went on while the connection was lost.
+  if (thread?.status !== "error" && state.turnErrors[threadId]) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
   try {
     const c = rpc();
     if (!subscribed.has(threadId)) {
@@ -836,7 +838,7 @@ export async function loadThread(threadId: string) {
       c.call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }))),
     ]);
     dropIfSent(threadId);
-    if (thread?.status === "error" && !state.turnErrors[threadId]) {
+    if (thread?.status === "error") {
       const { error } = await c.call("threads.failure", { threadId }).catch(() => ({ error: null }));
       if (error) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: error } }));
     }

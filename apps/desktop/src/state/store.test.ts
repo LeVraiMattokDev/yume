@@ -592,6 +592,23 @@ describe("Opening a thread whose last turn failed", () => {
     await connect();
     await vi.waitFor(() => expect(store.getState().turnErrors.thr_1).toBe("Not logged in"));
   });
+
+  it("does not keep the reason of a turn before the connection was lost", async () => {
+    const thread = { id: "thr_1", projectId: "prj_1", title: "Failed", status: "error", archivedAt: null, updatedAt: 1 };
+    daemon.answers["threads.list"] = () => [thread];
+    daemon.answers["threads.failure"] = () => ({ error: "Not logged in" });
+    const { store, connect } = await startFresh();
+    await connect();
+    const reason = () => store.getState().turnErrors.thr_1;
+    await vi.waitFor(() => expect(reason()).toBe("Not logged in"));
+
+    daemon.answers["threads.failure"] = () => ({ error: "Usage limit reached" });
+    daemon.open!();
+    await vi.waitFor(() => expect(reason()).toBe("Usage limit reached"));
+    daemon.answers["threads.list"] = () => [{ ...thread, status: "idle" }];
+    daemon.open!();
+    await vi.waitFor(() => expect(reason()).toBeUndefined());
+  });
 });
 
 describe("First send of a new thread", () => {
