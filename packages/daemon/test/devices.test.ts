@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
@@ -331,6 +332,8 @@ describe("push notifications", () => {
     }) as typeof fetch;
     return { sent, pushFetch };
   };
+  const ask = (d: TestDaemon, threadId: string, ...ids: string[]) =>
+    d.bus.publish({ type: "thread.approvals", threadId, approvals: ids.map((requestId) => ({ threadId, turnId: "t", requestId, toolName: "x", title: "x", createdAt: 1 })) });
 
   it("reach a phone whose app is closed, with the title of the thread only", async () => {
     const { sent, pushFetch } = recorder();
@@ -357,6 +360,47 @@ describe("push notifications", () => {
     expect(sent[0]).toEqual({ to: EXPO, title: "Night mode", body: "A besoin de votre autorisation", data: { threadId: thread.id, computerId: paired.computerId }, sound: "default", priority: "high", channelId: "approvals" });
     expect(sent[1]?.body).toBe("Terminé");
     expect(JSON.stringify(sent)).not.toContain("secret");
+  });
+
+  it("reach a phone that was gone without a word when they came", async () => {
+    const { sent, pushFetch } = recorder();
+    // Room for a slow machine: an answer read late would pass for a missing one.
+    const d = await start({ pushFetch, heartbeatMs: 250 });
+    const phone = await signIn(d.port, await pairPhone(d));
+    await phone.call("devices.push", { token: EXPO, locale: "en", approvals: true, finished: true });
+    const { id } = await phone.call("threads.create", { providerId: "mock", title: "T" });
+    ask(d, id, "shown");
+    phone.ws.pong();
+    // Answered after what came before it.
+    await phone.call("daemon.info", {});
+    phone.ws.pong = () => {};
+    await once(phone.ws, "ping");
+    ask(d, id, "shown", "missed");
+    await phone.closed;
+    await until("it is told", () => sent.length > 0);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("leave out what the app shows, and what was answered on the computer", async () => {
+    const { sent, pushFetch } = recorder();
+    const d = await start({ pushFetch });
+    const { deviceId } = await pairPhone(d);
+    d.devices.setPush(deviceId, { token: EXPO, locale: "en", approvals: true, finished: true });
+    const owner = await d.connect();
+    const waits = await owner.call("threads.create", { providerId: "mock", title: "Waits" });
+    const answered = await owner.call("threads.create", { providerId: "mock", title: "Answered" });
+    // It changed networks: the connection it had is dead, the app shows the request with the other one.
+    for (let i = 0; i < 2; i++) d.devices.came(deviceId);
+    ask(d, waits.id, "shown");
+    d.devices.left(deviceId, false);
+    d.devices.heard(deviceId);
+    ask(d, waits.id, "shown", "missed");
+    ask(d, answered.id, "r");
+    ask(d, answered.id);
+    d.devices.left(deviceId, false);
+    await until("it is told", () => sent.length > 0);
+    expect(sent.map((m) => m.title)).toEqual(["Waits"]);
+    owner.ws.close();
   });
 
   it("follow what the phone asked for, and stop once the app is gone from it", async () => {

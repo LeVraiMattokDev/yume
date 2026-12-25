@@ -663,6 +663,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     ws.on("pong", () => {
       if (ping) read = ping.after;
       ping = null;
+      if (session.device && session.authed) devices.heard(session.device);
     });
     const heartbeat = setInterval(() => {
       if (!session.authed) return;
@@ -679,7 +680,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       clearTimeout(timer);
       clearInterval(heartbeat);
       sessions.delete(session);
-      if (session.device && session.authed) devices.left(session.device);
+      if (session.device && session.authed) devices.left(session.device, !ping);
       for (const bakuId of session.watching) void bakus.watch(bakuId, false).catch((err: unknown) => console.error("[baku]", err));
     });
   }
