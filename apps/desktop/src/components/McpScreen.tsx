@@ -657,7 +657,7 @@ function CopyBlock({ label, text, id, copied, copy }: { label: string; text: str
     <div>
       <p className="mb-1 text-2xs font-medium text-ink-mute">{label}</p>
       <div className="relative">
-        <pre className="rounded-chip bg-night px-3 py-2.5 pr-9 font-mono text-2xs leading-relaxed whitespace-pre-wrap text-night-ink">{text}</pre>
+        <pre className="rounded-chip bg-night px-3 py-2.5 pr-9 font-mono text-2xs leading-relaxed break-words whitespace-pre-wrap text-night-ink">{text}</pre>
         <button
           type="button"
           onClick={() => copy(id, text)}
