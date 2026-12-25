@@ -4,7 +4,7 @@ import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { askOf, toolTitle } from "../lib/baku.ts";
-import { formatElapsed, formatTokens } from "../lib/format.ts";
+import { formatElapsed, formatMoment, formatTokens } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
@@ -559,7 +559,11 @@ function ReplyFooter({ message, providerLabel, latest, quiet }: { message: Messa
   return (
     <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100")} data-find-skip>
       {reply && <CopyButton text={reply} label={t.message.copyReply} className="-ml-2" />}
-      {took >= 1000 && <span className="select-none">{formatElapsed(took)}</span>}
+      {took >= 1000 && (
+        <span className="select-none" title={formatMoment(message.updatedAt)}>
+          {formatElapsed(took)}
+        </span>
+      )}
     </div>
   );
 }

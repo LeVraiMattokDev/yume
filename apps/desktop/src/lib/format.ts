@@ -32,6 +32,16 @@ export function shortAge(ts: number, now = Date.now()): string {
   return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: locale === "en" ? "narrow" : "short" }).format(Math.max(1, Math.round(value)));
 }
 
+const moments = new Map<string, Intl.DateTimeFormat>();
+
+/** "December 25, 2026 at 2:45 AM". The formatter is kept: a long thread writes hundreds of them. */
+export function formatMoment(ts: number): string {
+  const locale = getLocale();
+  let moment = moments.get(locale);
+  if (!moment) moments.set(locale, (moment = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" })));
+  return moment.format(ts);
+}
+
 /** `toFixed` with the reader's decimal mark. */
 export function formatFixed(n: number, digits: number, locale = getLocale()): string {
   return new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(n);
