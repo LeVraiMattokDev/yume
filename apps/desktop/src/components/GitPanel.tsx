@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefOb
 import { cx } from "@yume/ui";
 import type { GitDiff, GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { totalsOf } from "../lib/compare.ts";
 import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
@@ -28,6 +29,15 @@ const ARM_GUARD_MS = 400;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** A line of the list. A file changed again since its commit has two. */
+interface Row {
+  id: string;
+  file: GitFileChange;
+  committed: boolean;
+}
+
+const rowsOf = (files: GitFileChange[], committed: boolean): Row[] => files.map((file) => ({ id: `${committed}:${file.path}`, file, committed }));
+
 /** Action waiting for its confirm click, shown as a strip above the list. */
 interface Pending {
   question: string;
@@ -36,18 +46,19 @@ interface Pending {
   run: () => Promise<string | null>;
 }
 
-/** Changes tool: branch, changed files and diff, refreshed live, with commit, discard, merge and pull request. */
+/** Changes tool: branch, changed files (then those its commits changed) and diff, refreshed live, with commit, discard, merge and pull request. */
 export function GitPanel({ thread }: { thread: Thread }) {
   const t = useT();
   const status = useApp((s) => s.git[thread.id]);
   const statusError = useApp((s) => s.gitErrors[thread.id]);
-  const selected = useApp((s) => s.diffPath[thread.id]);
+  const shown = useApp((s) => s.diffFile[thread.id]);
   const local = useApp((s) => s.daemon?.mode === "local");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [committing, setCommitting] = useState(false);
-  const [branch, setBranch] = useState<{ ahead: number; base: string } | null>(null);
+  // Undefined until it is read, null when it cannot be.
+  const [branch, setBranch] = useState<{ ahead: number; base: string; files: GitFileChange[] } | null>();
   const column = useRef<HTMLDivElement>(null);
   const diff = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.gitSplit", 0.38);
@@ -67,16 +78,22 @@ export function GitPanel({ thread }: { thread: Thread }) {
   }, [thread.id]);
 
   const files = status?.files ?? [];
-  const current = files.find((f) => f.path === selected) ?? files[0];
+  const pendingRows = rowsOf(files, false);
+  const committedRows = rowsOf(branch?.files ?? [], true);
+  const rows = [...pendingRows, ...committedRows];
+  // Once committed, the file on screen stays there.
+  const same = rows.filter((r) => r.file.path === shown?.path);
+  const current = same.find((r) => r.committed === shown!.committed) ?? same[0] ?? rows[0];
+  const show = (row: Row) => showDiff(thread.id, row.file.path, row.committed);
   const at = status?.at;
 
-  // Worktree threads: commits not yet in the base branch, for Merge and Create PR.
+  // Worktree threads: commits not yet in the base branch, and their files.
   const worktree = thread.worktree;
   useEffect(() => {
     if (!worktree) return;
     let cancelled = false;
     call("git.branch", { threadId: thread.id })
-      .then((b) => !cancelled && setBranch({ ahead: b.ahead, base: b.base }))
+      .then((b) => !cancelled && setBranch({ ahead: b.ahead, base: b.base, files: b.files ?? [] }))
       .catch(() => !cancelled && setBranch(null));
     return () => {
       cancelled = true;
@@ -88,7 +105,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
     const box = diff.current;
     const top = box && stepHunk(hunkTops(box), box, way);
     if (box && top !== null) box.scrollTop = top;
-    else if (current) showDiff(thread.id, files[(files.indexOf(current) + way + files.length) % files.length]!.path);
+    else if (current) show(rows[(rows.indexOf(current) + way + rows.length) % rows.length]!);
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -115,7 +132,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
     }
   };
 
-  const totals = files.reduce((acc, f) => ({ a: acc.a + (f.additions ?? 0), d: acc.d + (f.deletions ?? 0) }), { a: 0, d: 0 });
+  const totals = totalsOf(files);
   const base = branch?.base ?? worktree?.baseRef ?? "";
   const ahead = branch?.ahead ?? 0;
 
@@ -183,7 +200,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         )}
         {files.length > 0 && (
           <span className="shrink-0 font-mono text-xs tabular-nums">
-            <span className="text-leaf-ink">+{totals.a}</span> <span className="text-ember-ink">−{totals.d}</span>
+            <span className="text-leaf-ink">+{totals.additions}</span> <span className="text-ember-ink">−{totals.deletions}</span>
           </span>
         )}
         <IconButton label={t.common.refresh} onClick={() => void refreshGit(thread.id)}>
@@ -254,48 +271,59 @@ export function GitPanel({ thread }: { thread: Thread }) {
         </div>
       ) : !status.isRepo ? (
         <p className="px-5 py-4 text-sm text-ink-mute">{t.git.notRepo}</p>
-      ) : files.length === 0 ? (
-        <p className="px-5 py-6 text-sm text-ink-mute">{t.git.clean}</p>
+      ) : !current ? (
+        <p className="px-5 py-6 text-sm text-ink-mute">{worktree && branch === undefined ? t.common.loading : t.git.clean}</p>
       ) : (
         <div ref={column} className="flex min-h-0 flex-1 flex-col">
           <div
             role="listbox"
             aria-label={t.git.changedFiles}
-            onKeyDown={(e) => onRadioKey(e, files.map((f) => f.path), current!.path, (path) => showDiff(thread.id, path))}
+            onKeyDown={(e) => onRadioKey(e, rows.map((r) => r.id), current.id, (id) => show(rows.find((r) => r.id === id)!))}
             className="yume-scroll shrink-0 overflow-y-auto border-b border-cloud-line p-1.5"
             style={{ height: `${split.value * 100}%` }}
           >
-            {files.map((f) => (
-              <FileRow key={f.path} file={f} selected={f === current} onSelect={() => showDiff(thread.id, f.path)} />
+            {pendingRows.map((row) => (
+              <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} />
             ))}
+            {committedRows.length > 0 && (
+              <div role="group" aria-label={t.git.inCommits}>
+                <p aria-hidden className={cx("flex items-baseline justify-between px-2 pb-1 text-xs font-medium text-ink-mute", files.length > 0 ? "pt-3" : "pt-1")}>
+                  {t.git.inCommits}
+                  <Counts {...totalsOf(branch!.files)} />
+                </p>
+                {committedRows.map((row) => (
+                  <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} />
+                ))}
+              </div>
+            )}
           </div>
           <SplitHandle container={column} split={split} label={t.git.resize} />
           <div className="flex min-h-0 flex-1 flex-col">
-            {current && (
-              <div className="flex min-w-0 items-center gap-1 py-1.5 pr-2 pl-4 text-xs">
-                <span className="min-w-0 flex-1 truncate font-mono text-ink" title={current.path}>
-                  {current.path}
-                </span>
-                <IconButton label={t.shortcuts.items.prevChange} keys="Shift+F7" onClick={() => step(-1)}>
-                  <IconChevron width={15} height={15} className="rotate-180" />
+            <div className="flex min-w-0 items-center gap-1 py-1.5 pr-2 pl-4 text-xs">
+              <span className="min-w-0 flex-1 truncate font-mono text-ink" title={current.file.path}>
+                {current.file.path}
+              </span>
+              <IconButton label={t.shortcuts.items.prevChange} keys="Shift+F7" onClick={() => step(-1)}>
+                <IconChevron width={15} height={15} className="rotate-180" />
+              </IconButton>
+              <IconButton label={t.shortcuts.items.nextChange} keys="F7" onClick={() => step(1)}>
+                <IconChevron width={15} height={15} />
+              </IconButton>
+              {local && current.file.status !== "deleted" && (
+                <IconButton
+                  label={t.git.openInEditor}
+                  onClick={() => void call("files.open", { threadId: thread.id, path: current.file.path }).catch((e) => setNotice({ text: errorText(e), error: true }))}
+                >
+                  <IconExternal width={15} height={15} />
                 </IconButton>
-                <IconButton label={t.shortcuts.items.nextChange} keys="F7" onClick={() => step(1)}>
-                  <IconChevron width={15} height={15} />
-                </IconButton>
-                {local && current.status !== "deleted" && (
-                  <IconButton
-                    label={t.git.openInEditor}
-                    onClick={() => void call("files.open", { threadId: thread.id, path: current.path }).catch((e) => setNotice({ text: errorText(e), error: true }))}
-                  >
-                    <IconExternal width={15} height={15} />
-                  </IconButton>
-                )}
-                <IconButton label={t.git.discardFile} onClick={() => askDiscard(current)} disabled={busy} danger>
+              )}
+              {!current.committed && (
+                <IconButton label={t.git.discardFile} onClick={() => askDiscard(current.file)} disabled={busy} danger>
                   <IconTrash width={15} height={15} />
                 </IconButton>
-              </div>
-            )}
-            {current && <SelectedDiff threadId={thread.id} file={current} at={status.at} scroller={diff} />}
+              )}
+            </div>
+            <SelectedDiff threadId={thread.id} row={current} at={status.at} scroller={diff} />
           </div>
         </div>
       )}
@@ -303,22 +331,30 @@ export function GitPanel({ thread }: { thread: Thread }) {
   );
 }
 
-function FileRow({ file, selected, onSelect }: { file: GitFileChange; selected: boolean; onSelect: () => void }) {
+function Counts({ additions, deletions }: { additions: number | null; deletions: number | null }) {
+  return (
+    <span className="shrink-0 font-mono text-2xs font-normal tabular-nums">
+      {(additions ?? 0) > 0 && <span className="text-leaf-ink">+{additions}</span>} {(deletions ?? 0) > 0 && <span className="text-ember-ink">−{deletions}</span>}
+    </span>
+  );
+}
+
+function FileRow({ row: { id, file }, selected, onSelect }: { row: Row; selected: boolean; onSelect: () => void }) {
   const t = useT();
-  const row = useRef<HTMLButtonElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const { letter, className } = LETTER[file.status];
   const slash = file.path.lastIndexOf("/");
   useEffect(() => {
-    if (selected) row.current!.scrollIntoView({ block: "nearest" });
+    if (selected) button.current!.scrollIntoView({ block: "nearest" });
   }, [selected]);
   return (
     <button
-      ref={row}
+      ref={button}
       type="button"
       role="option"
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
-      data-radio={file.path}
+      data-radio={id}
       onClick={onSelect}
       className={cx("yume-item flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60")}
       title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
@@ -331,33 +367,32 @@ function FileRow({ file, selected, onSelect }: { file: GitFileChange; selected: 
         {slash > 0 && <span className="text-ink-mute">{file.path.slice(0, slash + 1)}</span>}
         <span className="text-ink">{file.path.slice(slash + 1)}</span>
       </span>
-      <span className="shrink-0 font-mono text-2xs tabular-nums">
-        {(file.additions ?? 0) > 0 && <span className="text-leaf-ink">+{file.additions}</span>}{" "}
-        {(file.deletions ?? 0) > 0 && <span className="text-ember-ink">−{file.deletions}</span>}
-      </span>
+      <Counts additions={file.additions} deletions={file.deletions} />
     </button>
   );
 }
 
-function SelectedDiff({ threadId, file: { path, oldPath }, at, scroller }: { threadId: string; file: GitFileChange; at: number; scroller: RefObject<HTMLDivElement | null> }) {
+function SelectedDiff({ threadId, row, at, scroller }: { threadId: string; row: Row; at: number; scroller: RefObject<HTMLDivElement | null> }) {
   const t = useT();
-  const [read, setRead] = useState<{ path: string; at: number; result: GitDiff | { error: string } }>();
+  const { id, committed } = row;
+  const { path, oldPath } = row.file;
+  const [read, setRead] = useState<{ id: string; at: number; result: GitDiff | { error: string } }>();
   const reading = useRef(false);
   useEffect(() => {
     // One read at a time, or the polls and the files gone through would pile up on a slow repository.
-    if (reading.current || (read?.path === path && read.at === at)) return;
+    if (reading.current || (read?.id === id && read.at === at)) return;
     reading.current = true;
-    void readDiff(threadId, path, oldPath).then((result) => {
+    void readDiff({ threadId, path, oldPath, committed }).then((result) => {
       reading.current = false;
-      setRead({ path, at, result });
+      setRead({ id, at, result });
     });
-  }, [threadId, path, oldPath, at, read]);
+  }, [threadId, id, path, oldPath, committed, at, read]);
   // A late answer never shows under another file. The word waits: most diffs come before it is read.
-  if (read?.path !== path) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
+  if (read?.id !== id) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
   const { result } = read;
   if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={() => setRead(undefined)} />;
   if (result.binary) return <p className="px-4 text-sm text-ink-mute">{t.git.binary}</p>;
-  return <DiffView key={path} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
+  return <DiffView key={id} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
 }
 
 /** Tops of the hunks in the scroll area of a diff. */
@@ -366,9 +401,9 @@ function hunkTops(box: HTMLElement): number[] {
   return [...box.querySelectorAll('[data-kind="hunk"]')].map((hunk) => hunk.getBoundingClientRect().top - origin);
 }
 
-async function readDiff(threadId: string, path: string, oldPath?: string): Promise<GitDiff | { error: string }> {
+async function readDiff(file: { threadId: string; path: string; oldPath?: string; committed: boolean }): Promise<GitDiff | { error: string }> {
   try {
-    return await call("git.diff", { threadId, path, oldPath });
+    return await call("git.diff", file);
   } catch (error) {
     return { error: errorText(error) };
   }

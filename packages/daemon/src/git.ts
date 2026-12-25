@@ -552,6 +552,16 @@ export async function branchAhead(repo: string, worktree: ThreadWorktree): Promi
   return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
 }
 
+/** Where a worktree left its base branch: what the base got since is not the thread's work. */
+const forkPoint = async (repo: string, { baseRef, branch }: ThreadWorktree) => (await git(repo, ["merge-base", baseRef, branch])).stdout.trim();
+
+/** Files changed by the commits of a worktree that its base branch does not have. */
+export const committedFiles = async (repo: string, worktree: ThreadWorktree) => changesSince(repo, await forkPoint(repo, worktree), worktree.branch);
+
+/** What those commits did to one of them. */
+export const committedDiff = async (repo: string, worktree: ThreadWorktree, path: string, oldPath?: string) =>
+  gitDiffBetween(repo, path, await forkPoint(repo, worktree), worktree.branch, oldPath);
+
 /** Commit a branch is on, null when there is no such branch. */
 async function branchHead(repo: string, name: string): Promise<string | null> {
   if (!existsSync(repo)) return null;

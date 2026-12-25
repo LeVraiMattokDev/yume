@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changesSince, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -377,6 +377,29 @@ describe("git actions", () => {
     await expect(gitMerge(repo, wt)).rejects.toThrow(/Merge conflict in b\.txt/);
     expect(run(repo, "rev-parse", "HEAD")).toBe(head);
     expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("tells what the commits of a worktree changed, until they are merged", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    writeFileSync(join(wt.path, "a.txt"), "from thread\n");
+    run(wt.path, "mv", "b.txt", "moved.txt");
+    await gitCommit(wt.path, "thread work");
+    // Neither what the base got since nor what is not committed yet.
+    writeFileSync(join(repo, "sub", "c.txt"), "main\n");
+    run(repo, "commit", "--quiet", "-am", "main work");
+    writeFileSync(join(wt.path, "a.txt"), "again\n");
+
+    expect(await committedFiles(repo, wt)).toMatchObject([
+      { path: "a.txt", status: "modified", additions: 1, deletions: 1 },
+      { path: "moved.txt", oldPath: "b.txt", status: "renamed" },
+    ]);
+    expect((await committedDiff(repo, wt, "a.txt")).diff).toContain("-one\n+from thread\n");
+    expect((await committedDiff(repo, wt, "moved.txt", "b.txt")).diff).toContain("rename from b.txt");
+
+    run(wt.path, "checkout", "--quiet", "a.txt");
+    await gitMerge(repo, wt);
+    expect(await branchAhead(repo, wt)).toBe(0);
+    expect(await committedFiles(repo, wt)).toEqual([]);
   });
 
   it("drops every change of a worktree, ignored files kept", async () => {

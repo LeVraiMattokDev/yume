@@ -24,7 +24,7 @@ import type { CompareService } from "./compare.ts";
 import type { DaemonConfig } from "./config.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, branchAhead, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openInEditor } from "./git.ts";
+import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openInEditor } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -227,7 +227,12 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
-    "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path, { oldPath: p.oldPath }),
+    "git.diff": (p) => {
+      const thread = requireThread(p.threadId);
+      if (!p.committed) return gitDiff(thread.cwd, p.path, { oldPath: p.oldPath });
+      const { worktree, project } = worktreeOf(thread);
+      return committedDiff(project.path, worktree, p.path, p.oldPath);
+    },
     "git.discard": (p) => gitAction(p.threadId, async (thread) => {
       await gitDiscard(thread.cwd, p.path);
       return { ok: true } as const;
@@ -244,7 +249,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "git.branch": async (p) => {
       // Read only: no git.changed (the panel reads it again on each status).
       const { worktree, project } = worktreeOf(requireThread(p.threadId));
-      return { ahead: await branchAhead(project.path, worktree), base: worktree.baseRef, branch: worktree.branch };
+      const ahead = await branchAhead(project.path, worktree);
+      return { ahead, base: worktree.baseRef, branch: worktree.branch, files: ahead ? await committedFiles(project.path, worktree) : [] };
     },
     "git.merge": (p) =>
       gitAction(p.threadId, (thread) => {

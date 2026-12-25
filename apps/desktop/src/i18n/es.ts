@@ -590,6 +590,7 @@ export const es: Messages = {
     commitMessage: "Mensaje del commit",
     commitPlaceholder: (n: number) => `¿Qué cambia? (${n} ${n === 1 ? "archivo" : "archivos"})`,
     committed: (n: number, hash: string) => `${n} ${n === 1 ? "archivo" : "archivos"} en el commit ${hash}`,
+    inCommits: "Con commit",
     commitFirst: "Haz commit o descarta los cambios primero",
     discard: "Descartar",
     discardFile: "Descartar los cambios de este archivo",

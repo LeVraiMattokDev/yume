@@ -590,6 +590,7 @@ export const de: Messages = {
     commitMessage: "Commit-Nachricht",
     commitPlaceholder: (n: number) => `Was ändert sich? (${n} ${n === 1 ? "Datei" : "Dateien"})`,
     committed: (n: number, hash: string) => `${n} ${n === 1 ? "Datei" : "Dateien"} committet als ${hash}`,
+    inCommits: "Committet",
     commitFirst: "Änderungen zuerst committen oder verwerfen",
     discard: "Verwerfen",
     discardFile: "Änderungen dieser Datei verwerfen",

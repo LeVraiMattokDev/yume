@@ -10,6 +10,7 @@ import type {
   FileListing,
   FilePreview,
   GitDiff,
+  GitFileChange,
   GitStatus,
   McpServerInfo,
   McpToolInfo,
@@ -191,15 +192,18 @@ export const rpcParamSchemas = {
   "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]), remember: z.boolean().optional() }),
   "approvals.list": z.object({ threadId: id.optional() }),
   "git.status": z.object({ threadId: id }),
-  /** `oldPath`: the name a renamed file had, to tell what changed in it. */
-  "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096), oldPath: z.string().min(1).max(4096).optional() }),
+  /**
+   * `oldPath`: the name a renamed file had, to tell what changed in it. `committed` (worktree threads): what its
+   * commits did to the file, instead of what is not committed yet.
+   */
+  "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096), oldPath: z.string().min(1).max(4096).optional(), committed: z.boolean().optional() }),
   /** Puts one file back as in HEAD (edits undone, new file deleted). Only inside the thread's folder. */
   "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
   "git.discardAll": z.object({ threadId: id }),
   /** Commits `paths` (all changed files of the thread's folder when omitted). */
   "git.commit": z.object({ threadId: id, message: z.string().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).max(5000).optional() }),
-  /** Worktree thread: commits ahead of its base branch. */
+  /** Worktree thread: commits ahead of its base branch, and the files they change. */
   "git.branch": z.object({ threadId: id }),
   /** Worktree thread: merges its branch into the base branch, in the project folder. */
   "git.merge": z.object({ threadId: id }),
@@ -407,7 +411,8 @@ export interface RpcResults {
   "git.discard": { ok: true };
   "git.discardAll": { ok: true };
   "git.commit": { commit: string; files: number };
-  "git.branch": { ahead: number; base: string; branch: string };
+  /** `files`: absent from an older daemon. */
+  "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[] };
   "git.merge": { base: string; commits: number };
   "git.pullRequest": { url: string; created: boolean };
   "files.open": { ok: true };

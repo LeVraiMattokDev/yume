@@ -589,6 +589,7 @@ export const fr: Messages = {
     commitMessage: "Message de commit",
     commitPlaceholder: (n: number) => `Qu'est-ce qui change\u00a0? (${n} ${n === 1 ? "fichier" : "fichiers"})`,
     committed: (n: number, hash: string) => `${n} ${n === 1 ? "fichier commité" : "fichiers commités"}\u00a0: ${hash}`,
+    inCommits: "Commités",
     commitFirst: "Commitez ou abandonnez d'abord les modifications",
     discard: "Abandonner",
     discardFile: "Abandonner les modifications de ce fichier",

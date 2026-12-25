@@ -542,6 +542,8 @@ export const en = {
     commitMessage: "Commit message",
     commitPlaceholder: (n: number) => `What changed? (${n} ${n === 1 ? "file" : "files"})`,
     committed: (n: number, hash: string) => `Committed ${n} ${n === 1 ? "file" : "files"} as ${hash}`,
+    /** Title of the files the commits of a worktree changed. */
+    inCommits: "Committed",
     commitFirst: "Commit or undo the changes first",
     discard: "Discard",
     discardFile: "Discard changes to this file",

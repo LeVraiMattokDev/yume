@@ -127,8 +127,8 @@ export interface AppState {
   tool: Tool;
   git: Record<string, GitStatus | undefined>;
   gitErrors: Record<string, string | undefined>;
-  /** File shown in the diff viewer, per thread. */
-  diffPath: Record<string, string | undefined>;
+  /** File shown in the diff viewer, per thread. `committed`: what the commits did to it, not what changed since. */
+  diffFile: Record<string, { path: string; committed: boolean } | undefined>;
   mcpOpen: boolean;
   mcpServers: McpServerInfo[];
   mcpTools: Record<string, McpToolInfo[] | undefined>;
@@ -220,7 +220,7 @@ const initial: AppState = {
   tool: readTool(),
   git: {},
   gitErrors: {},
-  diffPath: {},
+  diffFile: {},
   mcpOpen: false,
   mcpServers: [],
   mcpTools: {},
@@ -443,7 +443,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           justArchived: null,
           git: {},
           gitErrors: {},
-          diffPath: {},
+          diffFile: {},
           mcpServers: [],
           mcpTools: {},
           settings: null,
@@ -1213,8 +1213,8 @@ export async function refreshGit(threadId: string) {
   }
 }
 
-export function showDiff(threadId: string, path: string | undefined) {
-  set((s) => ({ diffPath: { ...s.diffPath, [threadId]: path } }));
+export function showDiff(threadId: string, path: string, committed: boolean) {
+  set((s) => ({ diffFile: { ...s.diffFile, [threadId]: { path, committed } } }));
 }
 
 /* MCP */
