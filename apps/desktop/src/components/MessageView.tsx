@@ -253,7 +253,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
               onClick={() => setConfirming(true)}
               aria-expanded={false}
               title={t.message.editHint}
-              className="flex items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
+              className="yume-press flex items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
             >
               <IconPencil width={14} height={14} />
               {t.message.edit}
@@ -310,7 +310,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
         <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-chip bg-glow/30 text-ink">
           <IconShield width={16} height={16} />
         </span>
-        <p className="min-w-0 flex-1 truncate pt-1 font-mono text-sm text-ink" title={title}>
+        <p className="min-w-0 flex-1 truncate pt-1 font-mono text-sm text-ink phone:wrap-anywhere phone:whitespace-normal" title={title}>
           {title}
         </p>
       </div>
@@ -320,7 +320,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           type="button"
           disabled={busy}
           onClick={() => void decide("deny")}
-          className="flex items-center gap-2 rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+          className="flex items-center gap-2 rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-60 pointer-coarse:py-2.5"
         >
           {t.message.deny}
           <kbd className="font-sans text-2xs text-ink-mute phone:hidden">{kbd("N")}</kbd>
@@ -331,7 +331,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           onClick={() => void decide("allow", true)}
           title={t.message.allowThreadHint}
           // In a narrow column (Compare) the two short answers stay together, this one goes under them.
-          className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 @max-sm/approval:order-last @max-sm/approval:w-full"
+          className="rounded-chip px-3.5 py-1.5 text-sm font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 @max-sm/approval:order-last @max-sm/approval:w-full pointer-coarse:py-2.5"
         >
           {t.message.allowThread}
         </button>
@@ -339,7 +339,7 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           type="button"
           disabled={busy}
           onClick={() => void decide("allow")}
-          className="flex items-center gap-2 rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60"
+          className="flex items-center gap-2 rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60 pointer-coarse:py-2.5"
         >
           {t.message.allow}
           <kbd className="font-sans text-2xs text-white/75 phone:hidden">{kbd("Y")}</kbd>

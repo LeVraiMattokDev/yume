@@ -52,7 +52,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
             <button
               type="button"
               onClick={act(() => sendQueuedNow(threadId, q.id))}
-              className="shrink-0 rounded-chip px-2 py-1 text-xs font-medium text-sky-ink transition-colors hover:bg-sky/10"
+              className="shrink-0 rounded-chip px-2 py-1 text-xs font-medium text-sky-ink transition-colors hover:bg-sky/10 phone:py-2.5"
               title={t.queue.sendNowTitle}
             >
               {t.queue.sendNow}
@@ -63,7 +63,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
                 await editQueued(threadId, q);
                 window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
               })}
-              className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
+              className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink phone:size-9"
               aria-label={t.queue.edit(q.text.slice(0, 40))}
               title={t.message.edit}
             >
@@ -72,7 +72,7 @@ export function QueueStrip({ threadId }: { threadId: string }) {
             <button
               type="button"
               onClick={act(() => removeQueued(threadId, q.id))}
-              className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
+              className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink phone:size-9"
               aria-label={t.queue.remove(q.text.slice(0, 40))}
             >
               <IconClose width={14} height={14} />

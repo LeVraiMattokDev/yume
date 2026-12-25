@@ -259,7 +259,7 @@ function ProjectChoice({ project, checked, onChoose, onRemoved }: { project: Pro
         title={t.sidebar.projectActions}
         aria-haspopup="menu"
         onClick={(e) => openMenuFrom(e.currentTarget, t.sidebar.projectActions, entries())}
-        className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-icon text-ink-mute opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 hover:bg-cloud-shade hover:text-ink data-[menu-open]:bg-cloud-shade data-[menu-open]:opacity-100 pointer-coarse:opacity-100"
+        className="yume-press absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-icon text-ink-mute opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 hover:bg-cloud-shade hover:text-ink data-[menu-open]:bg-cloud-shade data-[menu-open]:opacity-100 pointer-coarse:opacity-100"
       >
         <IconMore width={16} height={16} />
       </button>

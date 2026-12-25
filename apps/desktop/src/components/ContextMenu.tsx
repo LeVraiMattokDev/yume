@@ -364,7 +364,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
               onClick={() => run(entry)}
               onMouseEnter={() => setActive(items.indexOf(entry))}
               className={cx(
-                "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-1.5 text-left outline-none disabled:opacity-40",
+                "flex w-full items-center gap-2.5 rounded-item yume-item px-2.5 py-1.5 text-left outline-none disabled:opacity-40 pointer-coarse:py-2.5 short:py-1.5",
                 armed?.id === entry.id
                   ? "bg-ember text-white"
                   : entry.danger

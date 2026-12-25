@@ -212,7 +212,7 @@ export function Row({ label, hint, wide, children }: { label: string; hint?: Rea
         <div className="text-sm font-medium text-ink [overflow-wrap:anywhere]">{label}</div>
         {hint && <div className="text-xs text-ink-mute [overflow-wrap:anywhere]">{hint}</div>}
       </div>
-      <div className={cx("flex shrink-0 items-center gap-2 phone:-my-1 phone:ml-auto phone:max-w-full phone:overflow-x-auto phone:p-1", wide && "phone:w-full")}>{children}</div>
+      <div className={cx("flex shrink-0 items-center gap-2 phone:-my-1.5 phone:ml-auto phone:max-w-full phone:overflow-x-auto phone:overflow-y-hidden phone:p-1.5", wide && "phone:w-full")}>{children}</div>
     </div>
   );
 }

@@ -19,7 +19,7 @@ export function CopyButton({ text, label, className }: { text: string; label: st
       onClick={() => void copyText(text).then(() => setDone(true), () => {})}
       aria-label={done ? t.common.copied : label}
       title={done ? t.common.copied : label}
-      className={cx("grid size-7 place-items-center rounded-chip text-ink-mute transition-[opacity,color,background-color] hover:bg-cloud-line hover:text-ink", className)}
+      className={cx("yume-press grid size-7 place-items-center rounded-chip text-ink-mute transition-[opacity,color,background-color] hover:bg-cloud-line hover:text-ink", className)}
     >
       {done ? <IconCheck width={15} height={15} /> : <IconCopy width={15} height={15} />}
     </button>

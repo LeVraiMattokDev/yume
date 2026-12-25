@@ -58,7 +58,7 @@ export function SavedPrompts({ onDirty }: { onDirty: (dirty: boolean) => void })
                   type="button"
                   onClick={() => setEditing(p)}
                   disabled={editing !== null}
-                  className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40"
+                  className="grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
                   aria-label={t.prompts.edit(p.name)}
                   title={t.prompts.edit(p.name)}
                 >

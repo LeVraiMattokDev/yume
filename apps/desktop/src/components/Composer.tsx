@@ -701,7 +701,7 @@ export function Composer({
                   setFiles(files.filter((_, j) => j !== i));
                   setError(null);
                 }}
-                className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
+                className="yume-press absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
                 aria-label={t.composer.removeFile(f.name)}
               >
                 <IconClose width={14} height={14} />

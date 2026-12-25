@@ -22,7 +22,7 @@ export function RemoveButton({ label, confirm, onRemove }: { label: string; conf
         } else if (performance.now() - armedAt.current >= 400) onRemove();
       }}
       className={cx(
-        "yume-press flex h-7 min-w-7 shrink-0 items-center justify-center gap-1.5 rounded-icon text-xs font-medium",
+        "yume-press flex h-7 min-w-7 shrink-0 items-center justify-center gap-1.5 rounded-icon text-xs font-medium phone:h-9 phone:min-w-9",
         armed ? "bg-ember px-2 text-white" : "text-ink-mute hover:bg-ember/10 hover:text-ember-ink",
       )}
       aria-label={armed ? confirm : label}

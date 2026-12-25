@@ -188,7 +188,7 @@ export function DesignTag({ kind, onRemove, disabled }: { kind: DesignKind; onRe
           onClick={onRemove}
           aria-label={t.design.remove}
           title={t.design.remove}
-          className="grid size-6 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
+          className="yume-press grid size-6 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
         >
           <IconClose width={14} height={14} />
         </button>

@@ -96,7 +96,7 @@ function Card({ routine, onEdit }: { routine: BakuRoutine; onEdit: () => void })
               { id: "delete", label: t.common.delete, icon: <IconTrash {...icon} />, danger: true, confirm: t.sidebar.deleteConfirm, onSelect: () => attempt(call("bakus.deleteRoutine", { bakuId, routineId })) },
             ])
           }
-          className="grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line"
+          className="yume-press grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line"
         >
           <IconMore width={16} height={16} />
         </button>

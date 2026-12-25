@@ -236,7 +236,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
           onClick={onSettled(() => postponeApproval(requestId))}
           aria-label={t.approvals.later}
           title={t.approvals.later}
-          className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink"
+          className="yume-press grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute hover:bg-cloud-line hover:text-ink"
         >
           <IconClose width={14} height={14} />
         </button>
@@ -258,7 +258,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
       )}
       {/* The mouse leaves the focus where it was: in the middle of a message, typing goes on. */}
       <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5" onMouseDown={(e) => e.preventDefault()}>
-        <button type="button" onClick={onSettled(open)} className="mr-auto rounded-chip px-2.5 py-1 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink">
+        <button type="button" onClick={onSettled(open)} className="mr-auto rounded-chip px-2.5 py-1 font-medium text-ink-soft hover:bg-cloud-line hover:text-ink pointer-coarse:py-2">
           {t.approvals.open}
         </button>
         {!handOver && (
@@ -267,7 +267,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
               type="button"
               disabled={busy}
               onClick={onSettled(() => void answer("deny"))}
-              className="rounded-chip px-2.5 py-1 font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60"
+              className="rounded-chip px-2.5 py-1 font-medium text-ink-soft ring-1 ring-cloud-shade hover:bg-cloud-line hover:text-ink disabled:opacity-60 pointer-coarse:px-4 pointer-coarse:py-2"
             >
               {t.message.deny}
             </button>
@@ -275,7 +275,7 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
               type="button"
               disabled={busy}
               onClick={onSettled(() => void answer("allow"))}
-              className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60"
+              className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60 pointer-coarse:px-4 pointer-coarse:py-2"
             >
               {t.message.allow}
             </button>
