@@ -138,6 +138,26 @@ describe("a paired device", () => {
     other.ws.close();
   });
 
+  it("is gone once it left, even while it signed in or after it did so twice", async () => {
+    const d = await start();
+    const paired = await pairPhone(d);
+    for (const [times, leave] of [[1, "terminate"], [2, "close"]] as const) {
+      const ws = new WebSocket(`ws://127.0.0.1:${d.port}/ws`);
+      const nonce = newNonce();
+      ws.on("open", () => ws.send(JSON.stringify({ t: "challenge", nonce, device: paired.deviceId })));
+      ws.on("message", async (raw) => {
+        const f = JSON.parse(String(raw)) as ServerFrame;
+        if (f.t !== "proof") return;
+        const auth = JSON.stringify({ t: "auth", proof: await proofOf(paired.token, `client:${nonce}:${f.nonce}`), client: "test", protocol: PROTOCOL_VERSION });
+        for (let i = 0; i < times; i++) ws.send(auth);
+        ws[leave]();
+      });
+      await new Promise((done) => ws.on("close", done));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(d.devices.isOnline(paired.deviceId)).toBe(false);
+    }
+  });
+
   it("gives access to nobody else, and removes only itself", async () => {
     const d = await start();
     const mine = await pairPhone(d);

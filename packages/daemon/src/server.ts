@@ -680,6 +680,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   }
 
   function authenticate(session: Session) {
+    // Signed in already, or gone while it was signing in: a phone counted now would stay online for ever.
+    if (session.authed || !sessions.has(session)) return;
     // Removed while it was signing in.
     if (session.device && !devices.key(session.device)) return session.ws.close(CloseCodes.unauthorized, "removed");
     session.authed = true;
