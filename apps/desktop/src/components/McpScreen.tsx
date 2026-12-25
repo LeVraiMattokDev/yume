@@ -4,7 +4,7 @@ import type { McpServerInfo, McpTransportConfig } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
-import { parseMcpJson } from "../lib/mcp-import.ts";
+import { freeName, nameFor, parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
 import { addMcpServer, attempt, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { Field, FIELD } from "./Field.tsx";
@@ -291,13 +291,17 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
   const start = useRef({ type, name, command, env, url, headers });
   const dirty = JSON.stringify({ type, name, command, env, url, headers }) !== JSON.stringify(start.current);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const others = useApp((s) => s.mcpServers).filter((s) => s.id !== server?.id);
+  const [cmd, ...args] = splitArgs(command);
+  /** Its name when the field stays empty. */
+  const given = (transport: McpTransportConfig) => freeName(nameFor(transport), others.map((s) => s.name));
+  const suggested = type === "stdio" ? cmd && given({ type, command: cmd, args }) : URL.canParse(url) && given({ type, url });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     let transport: McpTransportConfig;
     if (type === "stdio") {
-      const [cmd, ...args] = splitArgs(command);
       if (!cmd) return setError(t.mcp.commandRequired);
       transport = { type: "stdio", command: cmd, args, env: parsePairs(env, /^([^=]+)=(.*)$/) };
       if (initial?.type === "stdio" && initial.cwd) transport.cwd = initial.cwd;
@@ -309,7 +313,7 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
       }
       transport = { type: "http", url, headers: parsePairs(headers, /^([^:]+):(.*)$/) };
     }
-    const finalName = name.trim() || (transport.type === "stdio" ? transport.command : new URL(transport.url).hostname);
+    const finalName = name.trim() || given(transport);
     setBusy(true);
     try {
       if (server) {
@@ -335,7 +339,7 @@ function ServerForm({ server, onDone, onDirty }: { server?: McpServerInfo; onDon
     >
       <div className="flex items-end gap-2">
         <Field label={t.mcp.name} className="flex-1">
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t.mcp.namePlaceholder} className={FIELD} />
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={suggested || t.mcp.namePlaceholder} className={FIELD} />
         </Field>
         <Segmented
           label={t.mcp.transport}
