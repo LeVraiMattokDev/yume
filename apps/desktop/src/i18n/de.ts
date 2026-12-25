@@ -681,6 +681,7 @@ export const de: Messages = {
     special: "Pipe, Socket oder Gerät, nicht geöffnet",
     tooDeep: "Zu tief verschachtelt",
     copyPath: "Pfad kopieren",
+    showInChanges: "In Änderungen zeigen",
     closePreview: "Vorschau schließen",
     binary: "Binärdatei, keine Vorschau",
     large: (size: string) => `Zu groß für die Vorschau (${size})`,

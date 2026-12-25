@@ -13,20 +13,11 @@ import { BinaryDiff } from "./BinaryDiff.tsx";
 import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { FilePath } from "./FilePath.tsx";
+import { FileStatus } from "./FileStatus.tsx";
 import { IconBranch, IconCheck, IconChevron, IconCopy, IconExternal, IconFile, IconRefresh, IconTrash } from "./icons.tsx";
 import { modalOpen } from "./Modal.tsx";
 import { onRadioKey } from "./Segmented.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
-
-/** Labels live in i18n: `t.git.status[status]`. */
-const LETTER: Record<GitFileChange["status"], { letter: string; className: string }> = {
-  added: { letter: "A", className: "bg-leaf/14 text-leaf-ink" },
-  untracked: { letter: "U", className: "bg-leaf/14 text-leaf-ink" },
-  modified: { letter: "M", className: "bg-sky/12 text-sky-ink" },
-  deleted: { letter: "D", className: "bg-ember/12 text-ember-ink" },
-  renamed: { letter: "R", className: "bg-sky/12 text-sky-ink" },
-  conflicted: { letter: "!", className: "bg-glow/30 text-ink" },
-};
 
 const POLL_MS = 4000;
 /** A confirm button armed by a click ignores clicks this soon after, so a double click never confirms. */
@@ -420,9 +411,7 @@ function Counts({ additions, deletions }: { additions: number | null; deletions:
 }
 
 function FileRow({ row: { id, file }, selected, onSelect, onMenu }: { row: Row; selected: boolean; onSelect: () => void; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
-  const t = useT();
   const button = useRef<HTMLButtonElement>(null);
-  const { letter, className } = LETTER[file.status];
   useEffect(() => {
     if (selected) button.current!.scrollIntoView({ block: "nearest" });
   }, [selected]);
@@ -438,10 +427,7 @@ function FileRow({ row: { id, file }, selected, onSelect, onMenu }: { row: Row; 
       onContextMenu={onMenu}
       className={cx("yume-item flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60 data-[menu-open]:bg-cloud-line/60")}
     >
-      <span className={cx("grid size-5 shrink-0 place-items-center rounded-icon font-mono text-2xs font-semibold", className)} title={t.git.status[file.status]}>
-        <span aria-hidden>{letter}</span>
-        <span className="sr-only">{t.git.status[file.status]}</span>
-      </span>
+      <FileStatus status={file.status} className="size-5" />
       <FilePath path={file.path} />
       <Counts additions={file.additions} deletions={file.deletions} />
     </button>

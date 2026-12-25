@@ -680,6 +680,7 @@ export const fr: Messages = {
     special: "Tube, socket ou périphérique, non ouvert",
     tooDeep: "Trop profond pour être affiché",
     copyPath: "Copier le chemin",
+    showInChanges: "Voir dans Modifications",
     closePreview: "Fermer l'aperçu",
     binary: "Fichier binaire, pas d'aperçu",
     large: (size: string) => `Trop lourd pour l'aperçu (${size})`,

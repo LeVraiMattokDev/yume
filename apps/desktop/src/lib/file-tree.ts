@@ -1,4 +1,4 @@
-import type { FileEntry } from "@yume/protocol";
+import type { FileEntry, GitFileChange } from "@yume/protocol";
 
 /** A folder of the tree: its entries once listed, while listing, or why it could not be. */
 export type Folder = { entries: FileEntry[]; truncated: boolean } | "loading" | { error: string };
@@ -63,6 +63,13 @@ export function treeStep(key: string, rows: { entry: FileEntry; depth: number }[
     default:
       return null;
   }
+}
+
+/** What changed, by its path in the tree, and the folders that lead to it. A deleted file has no row there. */
+export function changesIn(files: GitFileChange[], prefix: string) {
+  const changed = new Map(files.filter((f) => f.status !== "deleted").map((f) => [f.path.slice(prefix.length), f.status]));
+  const leading = new Set([...changed.keys()].flatMap((path) => path.split("/").map((_, i, names) => names.slice(0, i).join("/"))));
+  return { changed, leading };
 }
 
 /** Rows a click cannot open: links out of the project or back up, pipes and devices. */

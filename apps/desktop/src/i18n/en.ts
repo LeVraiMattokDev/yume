@@ -635,6 +635,7 @@ export const en = {
     special: "Pipe, socket or device, not opened",
     tooDeep: "Too deep to show",
     copyPath: "Copy path",
+    showInChanges: "Show in Changes",
     closePreview: "Close preview",
     binary: "Binary file, no preview",
     large: (size: string) => `Too large to preview (${size})`,

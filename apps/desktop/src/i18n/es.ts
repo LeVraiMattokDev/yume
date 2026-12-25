@@ -681,6 +681,7 @@ export const es: Messages = {
     special: "Tubería, socket o dispositivo, no se abre",
     tooDeep: "Demasiado profundo para mostrarlo",
     copyPath: "Copiar ruta",
+    showInChanges: "Ver en Cambios",
     closePreview: "Cerrar vista previa",
     binary: "Archivo binario, sin vista previa",
     large: (size: string) => `Demasiado grande para la vista previa (${size})`,

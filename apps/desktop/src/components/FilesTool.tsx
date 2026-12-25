@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cx } from "@yume/ui";
-import type { FileEntry, FilePreview, Thread } from "@yume/protocol";
+import type { FileEntry, FilePreview, GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { type Folder, flatten, inert, treeStep } from "../lib/file-tree.ts";
+import { changesIn, type Folder, flatten, inert, treeStep } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
+import { attempt, call, onDaemonEvent, openTool, set, showDiff, useApp } from "../state/store.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { FilePath } from "./FilePath.tsx";
-import { IconChevron, IconClose, IconCopy, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+import { FileStatus } from "./FileStatus.tsx";
+import { IconChevron, IconClose, IconCopy, IconDiff, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
 /**
@@ -93,6 +94,14 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const rows = useMemo(() => flatten(folders, open), [folders, open]);
   const root = folders.get("");
 
+  const files = useApp((s) => s.git[thread.id]?.files);
+  const prefix = useApp((s) => s.git[thread.id]?.prefix ?? "");
+  const { changed, leading } = useMemo(() => changesIn(files ?? [], prefix), [files, prefix]);
+  const showChange = (path: string) => {
+    showDiff(thread.id, prefix + path, false);
+    openTool("git", false);
+  };
+
   // One stop for the Tab key, on the row last reached. The arrows go from row to row.
   const tree = useRef<HTMLDivElement>(null);
   const [reached, setReached] = useState<string>();
@@ -112,7 +121,8 @@ export function FilesTool({ thread }: { thread: Thread }) {
     e.preventDefault();
     const copy = { id: "copy", label: t.files.copyPath, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(path) };
     const edit = { id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => attempt(call("files.open", { threadId: thread.id, path })) };
-    openContextMenu(menuPoint(e), path, local && kind === "file" ? [edit, copy] : [copy], e.currentTarget);
+    const change = { id: "change", label: t.files.showInChanges, icon: <IconDiff width={16} height={16} />, onSelect: () => showChange(path) };
+    openContextMenu(menuPoint(e), path, [...(changed.has(path) ? [change] : []), ...(local && kind === "file" ? [edit] : []), copy], e.currentTarget);
   };
 
   return (
@@ -161,6 +171,8 @@ export function FilesTool({ thread }: { thread: Thread }) {
                 depth={row.depth}
                 open={open.has(row.entry.path)}
                 selected={selected?.path === row.entry.path}
+                status={changed.get(row.entry.path)}
+                leads={leading.has(row.entry.path)}
                 tabStop={row.entry.path === stop}
                 onFocus={() => setReached(row.entry.path)}
                 onToggle={() => toggle(row.entry.path)}
@@ -173,7 +185,15 @@ export function FilesTool({ thread }: { thread: Thread }) {
       </div>
 
       {selected && <SplitHandle container={column} split={split} label={t.files.resize} />}
-      {selected && <Preview key={JSON.stringify([thread.id, selected.path])} threadId={thread.id} place={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <Preview
+          key={JSON.stringify([thread.id, selected.path])}
+          threadId={thread.id}
+          place={selected}
+          onShowChange={changed.has(selected.path) ? () => showChange(selected.path) : undefined}
+          onClose={() => setSelected(null)}
+        />
+      )}
       </div>
     </div>
   );
@@ -192,6 +212,8 @@ function TreeRow({
   depth,
   open,
   selected,
+  status,
+  leads,
   tabStop,
   onFocus,
   onToggle,
@@ -202,6 +224,9 @@ function TreeRow({
   depth: number;
   open: boolean;
   selected: boolean;
+  status?: GitFileChange["status"];
+  /** A folder with changes further down. */
+  leads: boolean;
   tabStop: boolean;
   onFocus: () => void;
   onToggle: () => void;
@@ -242,16 +267,23 @@ function TreeRow({
       </span>
       {dir || entry.kind === "loop" ? (
         <IconFolder width={16} height={16} className="shrink-0 text-sky-ink/80" />
+      ) : status ? (
+        <FileStatus status={status} className="size-4" />
       ) : (
         <IconFile width={16} height={16} className="shrink-0 text-ink-mute" />
       )}
       <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+      {leads && !open && (
+        <span className="mr-1 size-1.5 shrink-0 rounded-full bg-sky">
+          <span className="sr-only">{t.tools.changes}</span>
+        </span>
+      )}
       {entry.kind === "file" && entry.size !== undefined && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(entry.size)}</span>}
     </button>
   );
 }
 
-function Preview({ threadId, place, onClose }: { threadId: string; place: Place; onClose: () => void }) {
+function Preview({ threadId, place, onShowChange, onClose }: { threadId: string; place: Place; onShowChange?: () => void; onClose: () => void }) {
   const t = useT();
   const { path, line } = place;
   const local = useApp((s) => s.daemon?.mode === "local");
@@ -285,6 +317,17 @@ function Preview({ threadId, place, onClose }: { threadId: string; place: Place;
       <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
         <FilePath path={path} className="text-xs" />
         {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
+        {onShowChange && (
+          <button
+            type="button"
+            onClick={onShowChange}
+            className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+            aria-label={t.files.showInChanges}
+            title={t.files.showInChanges}
+          >
+            <IconDiff width={15} height={15} />
+          </button>
+        )}
         {local && (
           <button
             type="button"
