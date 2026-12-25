@@ -29,12 +29,8 @@ import type {
   UsageTotals,
 } from "./entities.ts";
 import type { DaemonEvent } from "./events.ts";
+import { MAX_MESSAGE, PROMPT_NAME_MAX, PROMPT_TEXT_MAX, SEARCH_MAX } from "./limits.ts";
 import type { PairingOffer } from "./pairing.ts";
-
-export const PROTOCOL_VERSION = 1;
-
-/** Longest message an agent is sent, in characters. */
-export const MAX_MESSAGE = 200_000;
 
 /* ------------------------------------------------------------------ */
 /* Parameter schemas (validated by the daemon)                        */
@@ -46,13 +42,6 @@ const timeZone = z.string().min(1).max(64);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
 /** Reasoning effort level ("high"); null: the agent's own setting. */
 const effort = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).nullable();
-
-/** Longest text to search for. */
-export const SEARCH_MAX = 200;
-
-/** Longest name and text of a saved prompt. */
-export const PROMPT_NAME_MAX = 60;
-export const PROMPT_TEXT_MAX = 50_000;
 
 /** Attachment sent with a message (10 MB max per file). */
 export const SEND_DELIVERIES = ["auto", "now", "queue", "steer"] as const;
@@ -560,10 +549,3 @@ export interface EventFrame {
 }
 
 export type ServerFrame = ProofFrame | HelloFrame | ResponseFrame | EventFrame;
-
-/** Yume-specific WebSocket close codes. */
-export const CloseCodes = {
-  unauthorized: 4401,
-  authTimeout: 4408,
-  protocolMismatch: 4426,
-} as const;

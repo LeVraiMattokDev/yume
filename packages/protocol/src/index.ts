@@ -4,6 +4,7 @@ export * from "./compare.ts";
 export * from "./entities.ts";
 export * from "./events.ts";
 export * from "./frame.ts";
+export * from "./limits.ts";
 export * from "./pairing.ts";
 export * from "./proof.ts";
 export * from "./rpc.ts";
