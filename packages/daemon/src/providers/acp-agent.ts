@@ -134,7 +134,6 @@ export class AcpAgent {
       if (child.stdin?.writable) child.stdin.write(line + "\n");
     });
     this.conn = conn;
-    child.stdin?.on("error", (err) => conn.close(err));
     const lines = new LineSplitter((line) => conn.handleLine(line));
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (d: string) => lines.push(d));

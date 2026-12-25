@@ -280,6 +280,13 @@ describe("a program that leaves another one running", () => {
   });
 });
 
+describe("a program that stops before it read its whole input", () => {
+  it("only fails on its own", async () => {
+    const run = await runProcess("pipe", { command: "node", args: ["-e", "process.exit(3)"], cwd: tmpdir(), stdin: "x".repeat(1_000_000), signal: new AbortController().signal, onLine: () => {} });
+    expect(run).toMatchObject({ exitCode: 3, aborted: false });
+  });
+});
+
 describe("a command that is not installed", () => {
   it.skipIf(process.platform === "win32")("fails instead of running its namesake in the folder", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "yume-missing-"));

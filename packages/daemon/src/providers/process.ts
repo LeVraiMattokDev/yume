@@ -198,7 +198,10 @@ export function spawnCommand(command: string, args: string[], options: SpawnOpti
     readFile: readText,
     findNode: () => resolveCommand("node", env),
   });
-  return spawnRaw(plan.command, plan.args, { ...options, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim });
+  const child = spawnRaw(plan.command, plan.args, { ...options, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim });
+  // An agent may stop before it read everything: its exit tells. Unheard, this error would end the daemon.
+  child.stdin?.on("error", () => {});
+  return child;
 }
 
 /** Common CLI environment: UTF-8 everywhere, no colors or pager (JSON output). */
