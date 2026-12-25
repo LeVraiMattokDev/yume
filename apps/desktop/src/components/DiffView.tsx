@@ -1,7 +1,7 @@
 import { memo, useMemo, useState, type Ref } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
-import { diffPath, escapeHtml, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
+import { diffPath, escapeHtml, hunkRange, indentOf, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 
 export { diffStats, parseUnifiedDiff } from "../lib/diff.ts";
@@ -57,7 +57,7 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
               return (
                 <tr key={i} data-kind="hunk">
                   {/* max-w-0: a long header is cut, it never widens the table (the code lines wrap). */}
-                  <td colSpan={3} title={l.text || undefined} className="max-w-0 truncate bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
+                  <td colSpan={2} title={l.text || undefined} className="max-w-0 truncate bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
                     <span className="font-sans font-medium text-ink-soft">{from === to ? t.git.line(from) : t.git.lines(from, to)}</span>
                     {l.text && <span className="ml-2">{l.text}</span>}
                   </td>
@@ -67,7 +67,7 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             if (l.kind === "meta" || l.kind === "hunk") {
               return (
                 <tr key={i}>
-                  <td colSpan={3} className="bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none [overflow-wrap:anywhere]">
+                  <td colSpan={2} className="bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none [overflow-wrap:anywhere]">
                     {l.from ? t.git.renamedFrom(l.from) : l.text}
                   </td>
                 </tr>
@@ -75,18 +75,16 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             }
             return (
               <tr key={i} className={cx(l.kind === "add" && "bg-[var(--diff-add)]", l.kind === "del" && "bg-[var(--diff-del)]")} data-kind={l.kind}>
-                <td className="w-[1%] px-2 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.old ?? ""}</td>
-                <td className="w-[1%] px-2 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? ""}</td>
-                <td className="pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
-                  <span
-                    className={cx(
-                      "mr-2 inline-block w-2 select-none",
-                      l.kind === "add" ? "text-leaf-ink" : l.kind === "del" ? "text-ember-ink" : "text-transparent",
-                    )}
-                  >
-                    {l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}
-                  </span>
-                  {l.text ? <span dangerouslySetInnerHTML={{ __html: html[i]! }} /> : " "}
+                <td className="w-[1%] pr-2 pl-3 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? l.old}</td>
+                {/* What wraps starts under the code of its line, never under the sign. */}
+                <td
+                  className="relative pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"
+                  style={{ paddingLeft: `calc(1rem + ${indentOf(l.text)}ch)`, textIndent: `-${indentOf(l.text)}ch` }}
+                >
+                  {l.kind !== "ctx" && (
+                    <span className={cx("absolute left-0 indent-0 select-none", l.kind === "add" ? "text-leaf-ink" : "text-ember-ink")}>{l.kind === "add" ? "+" : "−"}</span>
+                  )}
+                  {l.text ? <span dangerouslySetInnerHTML={{ __html: html[i]! }} /> : <br />}
                 </td>
               </tr>
             );

@@ -96,6 +96,17 @@ export function hunkRange(h: Hunk): [number, number] {
   return [start, start + Math.max(count, 1) - 1];
 }
 
+/** Columns of blank at the start of a line, not more than leaves room for its text in a narrow panel. */
+export function indentOf(text: string): number {
+  let columns = 0;
+  for (const char of text) {
+    if (char === "\t") columns += 4 - (columns % 4);
+    else if (char === " ") columns++;
+    else break;
+  }
+  return Math.min(columns, 12);
+}
+
 /**
  * Where to scroll to reach the change after (or before) what is on screen, from the tops of the hunks.
  * Null when the rest is in another file.

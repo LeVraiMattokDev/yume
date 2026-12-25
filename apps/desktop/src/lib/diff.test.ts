@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffPath, diffStats, hunkRange, markRanges, markWordChanges, parseUnifiedDiff, splitFiles, splitHighlightedLines, stepHunk, wordDiff } from "./diff.ts";
+import { diffPath, diffStats, hunkRange, indentOf, markRanges, markWordChanges, parseUnifiedDiff, splitFiles, splitHighlightedLines, stepHunk, wordDiff } from "./diff.ts";
 
 const DIFF = `diff --git a/src/app.ts b/src/app.ts
 index 1..2 100644
@@ -35,6 +35,13 @@ describe("parseUnifiedDiff", () => {
   it("reads the path from the headers", () => {
     expect(diffPath(DIFF)).toBe("src/app.ts");
     expect(diffPath("--- a/x.py\n+++ /dev/null\n")).toBe("x.py");
+  });
+
+  it("aligns what wraps with the code of its line", () => {
+    expect(indentOf("return a;")).toBe(0);
+    expect(indentOf("    return a;")).toBe(4);
+    expect(indentOf("  \treturn a;")).toBe(4);
+    expect(indentOf(" ".repeat(40))).toBe(12);
   });
 
   it("tells once where a renamed file comes from", () => {
