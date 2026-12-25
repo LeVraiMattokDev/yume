@@ -40,7 +40,8 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
  * at the end of its messages (`place="thread"`), clear of the composer, the terminal and the tools.
  * Under the list of threads of a phone (`place="list"`), which makes room for them.
  * Anywhere else, in the corner of the window, under the menus of the home screen's composer.
- * Folded to a line over a comparison, whose columns may have cards of their own to answer, and over a panel.
+ * Folded to a line over a comparison, whose columns may have cards of their own to answer, over a panel,
+ * and over a thread that asks something itself: its own card needs the room.
  */
 export function ApprovalCards({ place }: { place: Place }) {
   const artifact = useArtifacts((d) => d.full);
@@ -52,14 +53,15 @@ export function ApprovalCards({ place }: { place: Place }) {
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
+  const asking = approvals.some((a) => a.threadId === inFront);
   const overPanel = panel || artifact;
   const here: Place = inFront || comparison ? "thread" : phone && phoneList && !overPanel ? "list" : "window";
   // On a phone a panel is the whole screen: the line would cover the end of it, one step away from the list.
   if (!connected || !waiting.length || place !== here || (phone && overPanel)) return null;
-  return <Stack waiting={waiting} place={place} overPanel={overPanel} folded={overPanel || Boolean(comparison)} />;
+  return <Stack waiting={waiting} place={place} overPanel={overPanel} folded={overPanel || Boolean(comparison)} asking={asking} />;
 }
 
-function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval[]; place: Place; overPanel: boolean; folded: boolean }) {
+function Stack({ waiting, place, overPanel, folded, asking }: { waiting: PendingApproval[]; place: Place; overPanel: boolean; folded: boolean; asking: boolean }) {
   const t = useT();
   const later = useApp((s) => s.laterApprovals);
   const [all, setAll] = useState(false);
@@ -71,7 +73,7 @@ function Stack({ waiting, place, overPanel, folded }: { waiting: PendingApproval
   const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
   const tight = inThread ? height < ROOM_PX : window.innerHeight < WINDOW_PX;
-  const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : 1;
+  const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : asking ? 0 : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
   const unfolded = !rest && shown.length > most;

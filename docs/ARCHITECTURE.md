@@ -108,7 +108,7 @@ Every request goes through `TurnRunner.requestApproval()`, which adds a card to 
 
 An agent that calls Yume's MCP server from a thread never gets more freedom than that thread has: it cannot start, change or write to a thread in a freer mode, and only answers the requests of its sub-threads. A client without a thread, the user's own assistant, has no such limit.
 
-Every client knows what waits in every thread without polling: it reads `approvals.list` when it connects, then the global `thread.approvals` event carries the requests left in a thread each time one is asked, answered or expired. The app shows those of the threads out of sight in the bottom right corner (`ApprovalCards.tsx`), never the one on screen: the oldest as a card and the others behind a count, up to three cards where they stand beside the text, the count alone over a panel or in a thread with no room to spare; the sidebar badge and the notifications read the same list.
+Every client knows what waits in every thread without polling: it reads `approvals.list` when it connects, then the global `thread.approvals` event carries the requests left in a thread each time one is asked, answered or expired. The app shows those of the threads out of sight in the bottom right corner (`ApprovalCards.tsx`), never the one on screen: the oldest as a card and the others behind a count, up to three cards where they stand beside the text, the count alone over a panel or in a thread that asks something itself or has no room to spare; the sidebar badge and the notifications read the same list.
 
 ## Queue and steer (`src/turns.ts`)
 
