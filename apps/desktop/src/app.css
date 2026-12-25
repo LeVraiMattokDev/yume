@@ -275,6 +275,10 @@ body {
   outline: 2px solid var(--color-glow);
   outline-offset: 6px;
 }
+/* Files dragged over the conversation are for the composer: the frame would keep those that fall on it. */
+body:has([data-dropping]) iframe {
+  pointer-events: none;
+}
 
 /* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */
 :root {
