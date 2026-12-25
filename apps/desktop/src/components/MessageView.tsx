@@ -139,9 +139,11 @@ function sentImage(threadId: string, path: string): Promise<string | null> {
   return read;
 }
 
-/** A file in a sent message: images show as a preview, the rest (or an image that cannot load) as a chip. */
-function SentAttachment({ threadId, file }: { threadId: string; file: AttachmentPart }) {
-  const image = file.mime.startsWith("image/");
+const isImage = (file: AttachmentPart) => file.mime.startsWith("image/");
+
+/** A file in a sent message: images show as a preview, smaller when there are several, the rest (or an image that cannot load) as a chip. */
+function SentAttachment({ threadId, file, small }: { threadId: string; file: AttachmentPart; small: boolean }) {
+  const image = isImage(file);
   // undefined while loading, null when there is nothing to show.
   const [src, setSrc] = useState<string | null | undefined>(image ? undefined : null);
   useEffect(() => {
@@ -154,12 +156,13 @@ function SentAttachment({ threadId, file }: { threadId: string; file: Attachment
   }, [image, threadId, file.path]);
   const label = `${file.name}, ${formatBytes(file.size)}`;
 
-  if (src === undefined) return <li className="h-24 w-32 animate-pulse rounded-control bg-cloud-shade" aria-label={label} />;
+  if (src === undefined) return <li className={cx("animate-pulse rounded-control bg-cloud-shade", small ? "h-24 w-40" : "h-48 w-64")} aria-label={label} />;
   if (src)
     return (
       <li className="max-w-full">
         <ImageButton name={file.name} title={label} className="max-w-full rounded-control">
-          <img src={src} alt="" className="block max-h-48 max-w-full rounded-control object-contain" />
+          {/* A very wide or very tall one is cropped: whole, it would be a line. */}
+          <img src={src} alt="" className={cx("block min-w-12 rounded-control object-cover", small ? "h-24 max-w-48" : "max-h-48 min-h-12 max-w-full")} />
         </ImageButton>
       </li>
     );
@@ -237,6 +240,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   // Text parts only: the attachments would add empty lines under it.
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const files = message.parts.filter((p): p is AttachmentPart => p.kind === "attachment");
+  const several = files.filter(isImage).length > 1;
   const design = message.parts.find((p) => p.kind === "design");
   const answer = message.parts.some((p) => p.kind === "answer");
   const origin = message.parts.find((p) => p.kind === "origin");
@@ -277,7 +281,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
           {files.length > 0 && (
             <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>
               {files.map((f, i) => (
-                <SentAttachment key={i} threadId={message.threadId} file={f} />
+                <SentAttachment key={i} threadId={message.threadId} file={f} small={several} />
               ))}
             </ul>
           )}
