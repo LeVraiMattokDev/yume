@@ -607,6 +607,8 @@ export interface DaemonInfo {
   frame?: boolean;
   /** Serves the app itself, for a phone to open and pair. */
   web?: boolean;
+  /** Pairs the mobile app, each phone with its own key. Absent on older daemons. */
+  devices?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

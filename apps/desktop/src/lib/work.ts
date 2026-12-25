@@ -1,8 +1,8 @@
 import type { MessagePart } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
 import { isArtifactWrite } from "./artifacts.ts";
-import { askOf } from "./baku.ts";
 import { diffStats } from "./diff.ts";
+import { askOf } from "./requests.ts";
 
 export type ToolPart = Extract<MessagePart, { kind: "tool" }>;
 export type ApprovalPart = Extract<MessagePart, { kind: "approval" }>;

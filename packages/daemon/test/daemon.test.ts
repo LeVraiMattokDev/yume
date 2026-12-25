@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, proofOf, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { ArtifactService } from "../src/artifacts.ts";
+import { DeviceService } from "../src/devices.ts";
 import { Looker } from "../src/design/look.ts";
 import { BakuService } from "../src/baku/service.ts";
 import { BakuStore } from "../src/baku/store.ts";
@@ -24,6 +25,7 @@ import { Store } from "../src/store.ts";
 import { T3ImportService } from "../src/t3/import.ts";
 import { TerminalManager } from "../src/terminal.ts";
 import { ThreadService } from "../src/threads.ts";
+import { TunnelService } from "../src/tunnel.ts";
 import { SettingsService } from "../src/settings.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
 import { UsageService } from "../src/usage.ts";
@@ -87,7 +89,7 @@ beforeAll(async () => {
     port: 0,
     publicMcpUrl: null,
   };
-  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker: new Looker(), t3: new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: dir, home: join(dir, "t3") }) });
+  server = await startServer({ config, info, store, providers, turns, threads, compare, terminals, mcp, bus, settings, usage, bakus, artifacts, looker: new Looker(), t3: new T3ImportService({ store, providers, settings, threads, turns, bus, dataDir: dir, home: join(dir, "t3") }), devices: new DeviceService({ db, bus, token: config.token, hostname: "test" }), tunnel: new TunnelService({ bus, dataDir: dir, installed: () => false }) });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
   url = `ws://127.0.0.1:${port}/ws`;

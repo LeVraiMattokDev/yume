@@ -176,6 +176,21 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (artifact_id, version)
   );
   `,
+  // v9: paired phones, each with its own key.
+  `
+  CREATE TABLE devices (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    key TEXT NOT NULL,
+    push_token TEXT,
+    push_locale TEXT NOT NULL DEFAULT 'en',
+    push_approvals INTEGER NOT NULL DEFAULT 1,
+    push_finished INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    seen_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

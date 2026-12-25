@@ -3,7 +3,7 @@
  * is never in a QR code nor in an address.
  */
 
-/** `POST` with `{ code }`: the daemon answers with the token, once. */
+/** `POST` with `{ code }`: the daemon answers with the token, once. With a `device` too: with a key made for it (`PairedDevice`). */
 export const PAIR_PATH = "/pair";
 
 /** Without 0/O and 1/I/L: the code is often typed by hand. */

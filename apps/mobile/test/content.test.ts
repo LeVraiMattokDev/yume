@@ -1,0 +1,163 @@
+import { Terminal } from "@xterm/headless";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Message, Thread } from "@yume/protocol";
+import { en as desktop } from "@yume/desktop/src/i18n/en.ts";
+import { de } from "../src/i18n/de.ts";
+import { en, type MobileMessages } from "../src/i18n/en.ts";
+import { es } from "../src/i18n/es.ts";
+import { fr } from "../src/i18n/fr.ts";
+import { batcher } from "../src/lib/batch.ts";
+import { ageOf, bytesOf, matches, sectionsOf } from "../src/lib/format.ts";
+import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
+import { paletteColor, runsOf } from "../src/lib/terminal.ts";
+import { textOf, threadRows } from "../src/lib/thread-rows.ts";
+
+const t = { ...desktop, mobile: en };
+const NOW = new Date(2026, 5, 15, 14).getTime();
+const HOUR = 3_600_000;
+
+const thread = (id: string, patch: Partial<Thread> = {}): Thread => ({
+  id,
+  projectId: "p",
+  title: id,
+  providerId: "mock",
+  model: null,
+  status: "idle",
+  mode: "approval-required",
+  effort: null,
+  cwd: "/work",
+  worktree: null,
+  parentThreadId: null,
+  bakuId: null,
+  archivedAt: null,
+  providerSessionId: null,
+  sessions: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+  ...patch,
+});
+
+describe("the list of threads", () => {
+  it("puts sub-agents under their thread, and those of today first", () => {
+    const list = [thread("old", { updatedAt: NOW - 48 * HOUR }), thread("today"), thread("child", { parentThreadId: "old", updatedAt: NOW - HOUR }), thread("gone", { archivedAt: NOW }), thread("baku", { bakuId: "b" })];
+    const shape = sectionsOf(list, "", NOW).map((s) => [s.key, s.lines.map((l) => (l.nested ? `> ${l.thread.id}` : l.thread.id))]);
+    // A sub-agent at work brings its thread to today.
+    expect(shape).toEqual([
+      ["today", ["old", "> child", "today"]],
+      ["archive", ["gone"]],
+    ]);
+  });
+
+  it("shows a sub-agent whose thread is archived on its own", () => {
+    const [today] = sectionsOf([thread("parent", { archivedAt: NOW }), thread("child", { parentThreadId: "parent" })], "", NOW);
+    expect(today!.lines).toMatchObject([{ thread: { id: "child" }, nested: false }]);
+  });
+
+  it("finds titles whatever the accents and the order of the words", () => {
+    expect(matches("Réparer la connexion", "connexion reparer")).toBe(true);
+    expect(matches("Réparer la connexion", "connexion mobile")).toBe(false);
+    expect(sectionsOf([thread("a", { title: "Été" }), thread("b", { title: "Hiver", archivedAt: 1 })], "ete", NOW).map((s) => s.key)).toEqual(["earlier"]);
+  });
+
+  it("says how long ago, and how large", () => {
+    expect([10_000, 50_000, 5 * 60_000, 3 * HOUR, 50 * HOUR].map((ago) => ageOf(NOW - ago, NOW, t))).toEqual(["now", "1m", "5m", "3h", "2d"]);
+    expect(ageOf(NOW - 240 * HOUR, NOW, t)).toBe("5/6");
+    expect([512, 20_480, 3 * 1024 * 1024].map((n) => bytesOf(n, t))).toEqual(["512 B", "20 KB", "3.0 MB"]);
+  });
+});
+
+describe("the conversation", () => {
+  const message = (id: string, patch: Partial<Message>): Message => ({ id, threadId: "t", turnId: null, role: "assistant", parts: [], state: "complete", createdAt: 0, updatedAt: 0, ...patch });
+  const tool = { kind: "tool", toolId: "1", name: "Read", title: "Read · a.ts", category: "read", status: "done" } as const;
+
+  it("is cut into lines, latest first, that stay the same while their message does", () => {
+    const asked = message("u", { role: "user", parts: [{ kind: "text", text: "Hi" }] });
+    const reply = message("a", { parts: [{ kind: "text", text: "Looking" }, tool, tool, { kind: "text", text: "Done" }] });
+    const rows = threadRows([asked, reply]);
+    expect(rows.map((r) => r.key)).toEqual(["a:3:single", "a:1:work", "a:0:single", "u"]);
+    expect(rows.map((r) => r.last)).toEqual([true, false, false, true]);
+    const next = threadRows([asked, { ...reply, parts: [...reply.parts, tool] }]);
+    expect(next.at(-1)).toBe(rows.at(-1));
+    expect(new Set(next.map((r) => r.key)).size).toBe(next.length);
+    expect(textOf(reply)).toBe("Looking\n\nDone");
+  });
+});
+
+describe("code", () => {
+  it("is colored, and loses nothing of its text", () => {
+    const code = `const a = "<b> & 'c'"; // 1 < 2\nreturn 42;`;
+    const spans = codeSpans("ts", code);
+    expect(spans.map((s) => s.text).join("")).toBe(code);
+    expect(spans.find((s) => s.text.startsWith("const"))?.tone).toBe("keyword");
+    expect(spans.find((s) => s.text.includes("<b>"))?.tone).toBe("string");
+    expect(spans.find((s) => s.text.includes("1 < 2"))?.tone).toBe("comment");
+  });
+
+  it("keeps the color of a span around an unknown one", () => {
+    expect(spansOf('<span class="hljs-string">a<span class="hljs-subst">b</span></span>c')).toEqual([
+      { text: "ab", tone: "string" },
+      { text: "c", tone: null },
+    ]);
+  });
+
+  it("is cut into lines", () => {
+    expect(linesOf([{ text: "a\n\nb", tone: "comment" }, { text: "c", tone: null }])).toEqual([[{ text: "a", tone: "comment" }], [], [{ text: "b", tone: "comment" }, { text: "c", tone: null }]]);
+  });
+});
+
+describe("the terminal", () => {
+  const colors = { night: "#000001", ink: "#eeeeee", cursor: "#ffcc00" };
+  const print = async (data: string) => {
+    const term = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });
+    await new Promise<void>((done) => term.write(data, done));
+    return term;
+  };
+
+  it("reads colors, styles and the cursor", async () => {
+    const term = await print("\x1b[1;31mred\x1b[0m plain \x1b[7minv\x1b[0m");
+    const runs = runsOf(term, 0, colors);
+    expect(runs.map((r) => r.text)).toEqual(["red", " plain ", "inv", " "]);
+    expect(runs[0]).toMatchObject({ bold: true, color: paletteColor(1) });
+    expect(runs[2]).toMatchObject({ color: colors.night, background: colors.ink });
+    expect(runs[3]).toMatchObject({ background: colors.cursor });
+  });
+
+  it("drops the empty end of a line, and keeps wide characters whole", async () => {
+    const term = await print("日本\r\n");
+    expect(runsOf(term, 0, colors).map((r) => r.text)).toEqual(["日本"]);
+    expect(runsOf(term, 2, colors)).toEqual([]);
+  });
+
+  it("knows the 256 colors", () => {
+    expect([16, 196, 231, 232, 255].map(paletteColor)).toEqual(["#000000", "#ff0000", "#ffffff", "#080808", "#eeeeee"]);
+  });
+});
+
+describe("events that come in a burst", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("are handed over together, without those dropped meanwhile", () => {
+    const seen: number[][] = [];
+    const batch = batcher<number>((items) => seen.push(items), 60);
+    for (const n of [1, 2, 3]) batch.push(n);
+    batch.drop((n) => n === 2);
+    vi.advanceTimersByTime(60);
+    batch.push(4);
+    vi.advanceTimersByTime(60);
+    expect(seen).toEqual([[1, 3], [4]]);
+  });
+});
+
+describe("the translations", () => {
+  const leaves = (value: unknown, path = ""): string[] => (value && typeof value === "object" ? Object.entries(value).flatMap(([k, v]) => leaves(v, `${path}.${k}`)) : [path]);
+  const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : typeof value === "function" ? [String(value("x"))] : Object.values(value as object).flatMap(texts));
+
+  it.each(Object.entries({ en, fr, de, es } satisfies Record<string, MobileMessages>))("say everything in %s, without long dashes", (_, messages) => {
+    expect(leaves(messages)).toEqual(leaves(en));
+    for (const text of texts(messages)) {
+      expect(text.trim()).not.toBe("");
+      expect(text).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+});
