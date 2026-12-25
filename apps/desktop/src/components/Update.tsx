@@ -6,8 +6,8 @@ import { IconAlert, IconClose, IconDownload } from "./icons.tsx";
 
 /**
  * Sidebar card above the footer, shown only when a new version is ready (or its install failed).
- * Full width on its own line, so it never squeezes the connection pill. "Later" hides it until
- * a newer version shows up; Settings still offers the update.
+ * Full width on its own line, so it never squeezes the connection pill. "Later" hides it, failed or
+ * not, until a newer version shows up; Settings still offers the update.
  */
 export function UpdateCard() {
   const t = useT();
@@ -15,7 +15,7 @@ export function UpdateCard() {
   const dismissed = useDismissedUpdate();
   const running = useApp((s) => s.threads.filter((x) => x.status === "running").length);
   if (update.kind !== "available" && update.kind !== "failed") return null;
-  if (update.kind === "available" && dismissed === update.version) return null;
+  if (dismissed === update.version) return null;
 
   const failed = update.kind === "failed";
   return (
@@ -29,17 +29,15 @@ export function UpdateCard() {
           {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
         </span>
         <p className="min-w-0 flex-1 truncate text-xs font-semibold">{failed ? t.update.failed : t.update.ready}</p>
-        {!failed && (
-          <button
-            type="button"
-            onClick={() => dismissUpdate(update.version)}
-            aria-label={t.update.later}
-            title={t.update.later}
-            className="yume-press -my-1 grid size-6 shrink-0 place-items-center rounded-full text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
-          >
-            <IconClose width={14} height={14} />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => dismissUpdate(update.version)}
+          aria-label={t.update.later}
+          title={t.update.later}
+          className="yume-press -my-1 grid size-6 shrink-0 place-items-center rounded-full text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
+        >
+          <IconClose width={14} height={14} />
+        </button>
       </div>
       <div className="mt-1.5 flex items-end gap-2">
         <p className="line-clamp-2 min-w-0 flex-1 text-[0.6875rem] leading-snug text-ink-mute">
