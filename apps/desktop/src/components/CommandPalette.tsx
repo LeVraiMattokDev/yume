@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { SEARCH_MAX, type MessageHit } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
@@ -298,6 +299,7 @@ function Panel({ closing }: { closing: boolean }) {
     setOpen(false);
     if (before instanceof HTMLElement && before.isConnected) before.focus();
   };
+  useBack(!closing, close);
 
   const runItem = (item: Item | undefined) => {
     if (!item) return;

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { IconClose } from "./icons.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
@@ -62,6 +63,7 @@ export function Modal({
   };
   const requestRef = useRef(requestClose);
   requestRef.current = requestClose;
+  useBack(!closing, requestClose);
 
   useEffect(() => {
     if (!dirty) setAsking(false);

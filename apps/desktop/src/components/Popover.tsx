@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
+import { useBack } from "../lib/back.ts";
 import { usePresence } from "../lib/presence.ts";
 import { contextMenuOpen } from "./ContextMenu.tsx";
 
@@ -65,6 +66,7 @@ export function Popover({
   const panel = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number; origin: string } | null>(null);
   const { mounted, closing } = usePresence(open);
+  useBack(open, onClose);
   const placed = pos !== null;
   const trigger = () => (anchor.current && !shown(anchor.current) && fallback?.current) || anchor.current;
   // Give the focus back to the trigger on close, unless the user clicked somewhere else.

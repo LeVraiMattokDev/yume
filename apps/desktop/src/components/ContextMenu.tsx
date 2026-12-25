@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { quote } from "../lib/composer-input.ts";
 import { clickCounts, confirmStep, cutSelection, menuKeyAction, type Armed } from "../lib/context-menu.ts";
@@ -210,6 +211,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
   const panel = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<MenuState | null>(menu);
   const { mounted, closing } = usePresence(menu !== null);
+  useBack(menu !== null, closeContextMenu);
   const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
   const [active, setActive] = useState(-1);
   const [asking, setAsking] = useState<string | null>(null);

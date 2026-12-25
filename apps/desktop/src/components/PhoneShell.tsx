@@ -1,14 +1,10 @@
 import { useEffect, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { showList, useApp, wakeConnection } from "../state/store.ts";
 import { IconChevron } from "./icons.tsx";
 import { Sidebar } from "./Sidebar.tsx";
-
-/** Marks the history entry under which a screen is open, so that the back gesture closes it. */
-const OPEN = "yume.open";
-
-const back = () => (window.history.state === OPEN ? window.history.back() : showList());
 
 /** Back to the threads, on a phone only. */
 export function BackButton({ className }: { className?: string }) {
@@ -16,22 +12,13 @@ export function BackButton({ className }: { className?: string }) {
   return (
     <button
       type="button"
-      onClick={back}
+      onClick={showList}
       aria-label={t.phone.back}
       className={cx("yume-press hidden size-10 shrink-0 place-items-center rounded-full phone:grid", className)}
     >
       <IconChevron width={20} height={20} className="rotate-90" />
     </button>
   );
-}
-
-function useBackGesture(open: boolean) {
-  useEffect(() => {
-    if (!open) return;
-    if (window.history.state !== OPEN) window.history.pushState(OPEN, "");
-    window.addEventListener("popstate", showList);
-    return () => window.removeEventListener("popstate", showList);
-  }, [open]);
 }
 
 /**
@@ -81,7 +68,7 @@ function useWake() {
  */
 export function PhoneShell({ header, children }: { header: boolean; children: ReactNode }) {
   const list = useApp((s) => s.phoneList);
-  useBackGesture(!list);
+  useBack(!list, showList);
   useVisibleHeight();
   useWake();
 
