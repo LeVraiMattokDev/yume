@@ -1153,6 +1153,10 @@ export const en = {
     fixed: "Fixed",
     ok: "Got it",
     notes: {
+      "0.7.0": {
+        added: ["Mistral Vibe, through your Mistral subscription: install the Vibe CLI and sign in to pick its models, and see what is left in Usage, under Limits", "An app for Android and iOS, to build from the sources: pair it in Settings, over Tailscale or a public tunnel, with notifications once your build is set up for them", "Open the folder of a thread in your file manager or your editor", "F7 goes from one change to the next, a changed image shows both versions, and you can review what a worktree has committed before merging it", "Quote or copy messages, drop files anywhere on the conversation, and find a file by its name after an @"],
+        fixed: ["Long threads open much faster, and very long replies are smoother", "The terminal keeps its history when it changes size. On Windows, Ctrl+C copies the selected text there and Ctrl+V pastes", "Every MCP server now reaches the agent, each under its own name, and Yume says why one does not connect", "A Baku goes on with its routines after a turn that failed", "Limits shows the stored figures at once, and says when a check fails", "A rewind only writes the files that changed, so an unchanged file open in another program no longer stops it"],
+      },
       "0.6.2": {
         added: ["Yume and its service prove who they are to each other, and your token no longer travels. Update a remote service before you connect to it", "Approval cards show everything an MCP tool is asked to do"],
         fixed: ["Typing a message no longer answers an approval card: Y and N need the card selected", "An agent cannot give a thread more freedom than its own, nor answer for threads it did not start", "Allow for this thread covers one MCP tool, not the commands after it", "Bakus ask before a purchase in more cases, and name the site that gets your files", "A folder you open can no longer run a program of its own through Git"],
