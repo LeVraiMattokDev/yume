@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
-import { applyMessageEvent, PROTOCOL_VERSION, proofOf, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame } from "@yume/protocol";
+import { applyMessageEvent, PROTOCOL_VERSION, proofOf, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame, type TerminalSession } from "@yume/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { ArtifactService } from "../src/artifacts.ts";
 import { Looker } from "../src/design/look.ts";
@@ -498,8 +498,9 @@ describe("daemon WebSocket", () => {
     const project = await c.call<{ id: string }>("projects.create", { name: "Terminal", path: repo });
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock" });
     await c.call("threads.subscribe", { threadId: thread.id });
-    const term = await c.call<{ terminalId: string; backend: string; cwd: string }>("terminal.open", { threadId: thread.id, cols: 80, rows: 24 });
+    const term = await c.call<TerminalSession>("terminal.open", { threadId: thread.id, cols: 80, rows: 24 });
     expect(term.cwd).toBe(repo);
+    expect(term.windowsBuild !== undefined).toBe(process.platform === "win32" && term.backend === "pty");
     await c.call("terminal.input", { terminalId: term.terminalId, data: "echo yume-$((40+2))\r" });
     const output = () =>
       c.events

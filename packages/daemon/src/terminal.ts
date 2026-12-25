@@ -1,5 +1,6 @@
 import { spawn as spawnRaw, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { release } from "node:os";
 import type { TerminalSession } from "@yume/protocol";
 import { childEnv, killTree, resolveCommand } from "./providers/process.ts";
 import { systemTool } from "./providers/resolve.ts";
@@ -120,7 +121,8 @@ export class TerminalManager {
       kind = "pipe";
     }
 
-    live = { session: { terminalId, threadId, cwd, backend: kind, shell: shell.file }, backlog: "", backend };
+    const windowsBuild = pty && process.platform === "win32" ? Number(release().split(".")[2]) : undefined;
+    live = { session: { terminalId, threadId, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: "", backend };
     this.terminals.set(terminalId, live);
     if (kind === "pipe") onData("\x1b[2m(basic terminal: node-pty unavailable, no full-screen programs)\x1b[0m\r\n");
     return { ...live.session, backlog: live.backlog };

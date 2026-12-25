@@ -665,6 +665,8 @@ export interface TerminalSession {
   cwd: string;
   /** "pty": real terminal (node-pty). "pipe": fallback without a pseudo-terminal (no TUIs). */
   backend: "pty" | "pipe";
+  /** Build of Windows that runs the pty: it draws the screen again when the size changes. Absent elsewhere. */
+  windowsBuild?: number;
   shell: string;
   /** Output already emitted, to redraw the terminal after a UI reload. */
   backlog: string;

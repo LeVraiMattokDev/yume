@@ -125,6 +125,8 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
         if (disposed) return;
         terminalId = session.terminalId;
         setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
+        // Else the lines that come back in view when the terminal grows are lost under the screen that Windows draws again.
+        if (session.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
         if (session.backlog) term.write(session.backlog);
         if (takeFocus.current) term.focus();
         takeFocus.current = false;
