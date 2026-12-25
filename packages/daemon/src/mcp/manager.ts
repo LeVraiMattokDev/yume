@@ -6,6 +6,7 @@ import type { McpServerConfig, McpServerInfo, McpServerState, McpToolInfo, McpTr
 import { killTree, resolveCommand } from "../providers/process.ts";
 import type { Store } from "../store.ts";
 import type { EventBus } from "../turns.ts";
+import { lastWords, siteFailure } from "./failure.ts";
 
 interface Connection {
   client: Client;
@@ -43,8 +44,8 @@ export class McpManager {
     private readonly clientVersion: string,
   ) {}
 
-  list(): McpServerInfo[] {
   /** The last added first, where the app shows it. */
+  list(): McpServerInfo[] {
     return this.store.listMcpServers().map((s) => this.info(s)).reverse();
   }
 
@@ -100,10 +101,10 @@ export class McpManager {
     const failed = (reason: string) => {
       this.connections.delete(id);
       // Its last words tell more than "connection closed".
-      this.setState(config, { status: "error", error: [reason, ...said.trim().split("\n").slice(-3)].join("\n").trim() });
+      this.setState(config, { status: "error", error: lastWords(said) || reason });
     };
+    const t = config.transport;
     try {
-      const t = config.transport;
       if (t.type === "stdio") requireInstalled(t);
       const transport =
         t.type === "stdio"
@@ -113,7 +114,7 @@ export class McpManager {
       if (transport instanceof StdioClientTransport) {
         stopsWhole(transport);
         // Read all along: a server that logs a lot would stop there otherwise.
-        transport.stderr?.on("data", (d: Buffer) => (said = (said + d.toString("utf8")).slice(-1000)));
+        transport.stderr?.on("data", (d: Buffer) => (said = (said + d.toString("utf8")).slice(-4000)));
       }
       await connected;
       const { tools } = await client.listTools();
@@ -128,7 +129,7 @@ export class McpManager {
       if (current()) this.setState(config, { status: "connected", toolCount: conn.tools.length, serverVersion: version?.version });
     } catch (err) {
       await client.close().catch(() => {});
-      if (current()) failed(err instanceof Error ? err.message : String(err));
+      if (current()) failed(t.type === "http" ? siteFailure(err, t.url) : err instanceof Error ? err.message : String(err));
     }
     return this.info(config);
   }
