@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isCode, mergeAddresses, pairWith } from "../src/lib/pairing.ts";
 
 const URL_ = "https://pc.tail1.ts.net";
@@ -25,6 +25,13 @@ describe("pairing", () => {
     await expect(pairWith(URL_, "x", PHONE, answer(502))).rejects.toMatchObject({ reason: "unreachable" });
     const down = (async () => Promise.reject(new TypeError("Network request failed"))) as unknown as typeof fetch;
     await expect(pairWith(URL_, "x", PHONE, down)).rejects.toMatchObject({ reason: "unreachable" });
+  });
+
+  it("gives up on an address that never answers", async () => {
+    const patience = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    const silence = ((_url: string, { signal }: RequestInit) => new Promise((_, reject) => signal?.aborted && reject(signal.reason))) as unknown as typeof fetch;
+    await expect(pairWith(URL_, "x", PHONE, silence)).rejects.toMatchObject({ reason: "unreachable" });
+    patience.mockRestore();
   });
 
   it("refuses the token of a daemon that does not know phones", async () => {

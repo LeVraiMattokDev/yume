@@ -27,6 +27,9 @@ export class PairingError extends Error {
   }
 }
 
+/** Android waits for minutes for an address that does not answer: Tailscale off on the phone, for example. */
+const PATIENCE_MS = 15_000;
+
 export const isCode = (text: string) => normalizePairingCode(text).length === PAIRING_CODE_LENGTH;
 
 /** Trades the code shown by a computer for a key of this phone. */
@@ -37,6 +40,7 @@ export async function pairWith(url: string, code: string, device: { name: string
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: normalizePairingCode(code), device }),
+      signal: AbortSignal.timeout(PATIENCE_MS),
     });
   } catch {
     throw new PairingError("unreachable");
