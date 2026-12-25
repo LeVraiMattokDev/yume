@@ -5,6 +5,7 @@ import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import { fenceClosed } from "../lib/chat-ui.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { fileIn } from "../lib/paths.ts";
 import { isPhone } from "../lib/phone.ts";
@@ -12,8 +13,9 @@ import { soFar } from "../lib/streaming.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { call, showFile, showPage, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
+import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { CopyButton } from "./CopyButton.tsx";
-import { IconCheck } from "./icons.tsx";
+import { IconCheck, IconCopy } from "./icons.tsx";
 
 /** Plain text of a code element's children (react-markdown gives strings). */
 function textOf(node: ReactNode): string {
@@ -78,6 +80,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
 
 /** Links open a file or a page of this machine beside the thread, or leave for the system browser; the webview never navigates away. */
 function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
+  const t = useT();
   const threadId = useContext(ReplyContext)?.threadId;
   // Only a thread on screen has tools beside it: neither a comparison, a Baku nor a phone does.
   const cwd = useApp((s) => (threadId === s.activeThreadId && !isPhone() ? s.threads.find((t) => t.id === threadId && !t.bakuId)?.cwd : undefined));
@@ -90,8 +93,17 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
     else if (cwd && isLoopback(href)) showPage(href);
     else void openExternal(href).catch(() => {});
   };
+  const place = file?.path ?? href;
+  const menu = (e: MouseEvent<HTMLElement>) => {
+    // On selected words, theirs opens.
+    const selection = getSelection()!;
+    if (!selection.isCollapsed && selection.containsNode(e.currentTarget, true)) return;
+    e.preventDefault();
+    const copy = { id: "copy", label: file ? t.files.copyPath : t.phone.copyAddress, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(place) };
+    openContextMenu(menuPoint(e), place, [copy], e.currentTarget);
+  };
   return (
-    <a href={href} title={file?.path ?? href} onClick={follow} onAuxClick={(e) => e.button === 1 && follow(e)}>
+    <a href={href} title={place} onClick={follow} onAuxClick={(e) => e.button === 1 && follow(e)} onContextMenu={menu}>
       {children}
     </a>
   );
