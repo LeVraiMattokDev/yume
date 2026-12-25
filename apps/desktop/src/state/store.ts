@@ -632,10 +632,8 @@ function pickDefault(providers: ProviderInfo[], settings: Settings | null): Sele
 function onEvent(e: DaemonEvent) {
   for (const fn of eventListeners) fn(e);
   // A turn ended or an approval waits while Yume is in the background: a desktop notification.
-  const attention = attentionFor(e, state);
-  if (attention) {
-    notifyAttention(attention, getT().notify[attention.kind], showThread);
-  }
+  const attention = attentionFor(e, state, getT());
+  if (attention) notifyAttention(attention, showThread);
   switch (e.type) {
     case "project.updated":
       set((s) => ({ projects: upsert(s.projects, e.project).sort((a, b) => b.updatedAt - a.updatedAt) }));
