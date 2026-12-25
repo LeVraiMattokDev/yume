@@ -8,6 +8,7 @@ import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { call, onDaemonEvent, set, useApp } from "../state/store.ts";
+import { FilePath } from "./FilePath.tsx";
 import { IconChevron, IconClose, IconCopy, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
@@ -227,14 +228,10 @@ function Preview({ threadId, path, onClose }: { threadId: string; path: string; 
   const highlighter = useHighlighter(Boolean(text));
   const html = useMemo(() => text ? highlighter?.highlight(path, text) ?? null : null, [highlighter, path, text]);
 
-  const slash = path.lastIndexOf("/");
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label={path}>
       <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs" title={path}>
-          {slash > 0 && <span className="text-ink-mute">{path.slice(0, slash + 1)}</span>}
-          <span className="text-ink">{path.slice(slash + 1)}</span>
-        </span>
+        <FilePath path={path} className="text-xs" />
         {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
         <button
           type="button"

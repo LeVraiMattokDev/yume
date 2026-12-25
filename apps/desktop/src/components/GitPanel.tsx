@@ -9,6 +9,7 @@ import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { call, refreshGit, showDiff, useApp } from "../state/store.ts";
 import { DiffView } from "./DiffView.tsx";
+import { FilePath } from "./FilePath.tsx";
 import { IconBranch, IconCheck, IconChevron, IconExternal, IconRefresh, IconTrash } from "./icons.tsx";
 import { modalOpen } from "./Modal.tsx";
 import { onRadioKey } from "./Segmented.tsx";
@@ -314,9 +315,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <SplitHandle container={column} split={split} label={t.git.resize} />
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex min-w-0 items-center gap-1 py-1.5 pr-2 pl-4 text-xs">
-              <span className="min-w-0 flex-1 truncate font-mono text-ink" title={current.file.path}>
-                {current.file.path}
-              </span>
+              <FilePath path={current.file.path} />
               <IconButton label={t.shortcuts.items.prevChange} keys="Shift+F7" onClick={() => step(-1)}>
                 <IconChevron width={15} height={15} className="rotate-180" />
               </IconButton>
@@ -357,7 +356,6 @@ function FileRow({ row: { id, file }, selected, onSelect }: { row: Row; selected
   const t = useT();
   const button = useRef<HTMLButtonElement>(null);
   const { letter, className } = LETTER[file.status];
-  const slash = file.path.lastIndexOf("/");
   useEffect(() => {
     if (selected) button.current!.scrollIntoView({ block: "nearest" });
   }, [selected]);
@@ -371,16 +369,12 @@ function FileRow({ row: { id, file }, selected, onSelect }: { row: Row; selected
       data-radio={id}
       onClick={onSelect}
       className={cx("yume-item flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60")}
-      title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
     >
       <span className={cx("grid size-5 shrink-0 place-items-center rounded-icon font-mono text-2xs font-semibold", className)} title={t.git.status[file.status]}>
         <span aria-hidden>{letter}</span>
         <span className="sr-only">{t.git.status[file.status]}</span>
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono">
-        {slash > 0 && <span className="text-ink-mute">{file.path.slice(0, slash + 1)}</span>}
-        <span className="text-ink">{file.path.slice(slash + 1)}</span>
-      </span>
+      <FilePath path={file.path} />
       <Counts additions={file.additions} deletions={file.deletions} />
     </button>
   );
