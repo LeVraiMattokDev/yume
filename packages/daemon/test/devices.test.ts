@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { request } from "node:http";
+import { join } from "node:path";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import { appPairLink, CloseCodes, newNonce, parsePairLink, PROTOCOL_VERSION, proofOf, remoteOrigin, type PairedDevice, type RpcMethod, type RpcParams, type RpcResults, type ServerFrame } from "@yume/protocol";
@@ -311,6 +313,10 @@ describe("the public tunnel", () => {
     await d.stop();
     const refused = await start({ tunnelOptions: fakeTunnel(["ERR failed to request quick Tunnel"], false) });
     expect(await refused.tunnel.start()).toEqual({ state: "failed", url: null, problem: "refused" });
+    await refused.stop();
+    const unwritable = await start({ tunnelOptions: fakeTunnel(UP) });
+    mkdirSync(join(unwritable.dir, "cloudflared.yml"));
+    expect(await unwritable.tunnel.start()).toEqual({ state: "failed", url: null, problem: "refused" });
   });
 });
 

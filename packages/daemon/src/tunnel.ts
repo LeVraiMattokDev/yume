@@ -90,7 +90,13 @@ export class TunnelService {
   /** Answers once the address leads here, or failed. That takes minutes: `get` and the events tell where it is. */
   start(): Promise<TunnelStatus> {
     if (this.status.state === "on") return Promise.resolve(this.status);
-    this.starting ??= this.open().finally(() => (this.starting = null));
+    this.starting ??= this.open()
+      .catch((err: unknown) => {
+        console.error("[tunnel]", err);
+        this.close();
+        return this.set({ state: "failed", url: null, problem: "refused" });
+      })
+      .finally(() => (this.starting = null));
     return this.starting;
   }
 

@@ -393,7 +393,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "tunnel.status": () => tunnel.get(),
     "tunnel.start": (_p, s) => {
       requireOwner(s);
-      tunnel.start().catch((err: unknown) => console.error("[tunnel]", err));
+      void tunnel.start();
       return tunnel.get();
     },
     "tunnel.stop": (_p, s) => {
