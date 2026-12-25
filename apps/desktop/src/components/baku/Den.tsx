@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Baku } from "@yume/protocol";
 import { useLocale, useT } from "../../i18n/index.ts";
-import { inOrder, moment, plainText, TEMPLATES } from "../../lib/baku.ts";
+import { askOf, inOrder, moment, plainText, siteOf, TEMPLATES } from "../../lib/baku.ts";
 import { loadBakus, makeBaku, openBaku, useBakus, useShot } from "../../state/bakus.ts";
 import { attempt, useApp } from "../../state/store.ts";
 import { IconAlert, IconClock, IconMore, IconPlus } from "../icons.tsx";
@@ -80,6 +80,8 @@ function Card({ baku }: { baku: Baku }) {
   const menu = useBakuMenu();
   const agent = thread && modelLabel(providers, { providerId: thread.providerId, model: thread.model }, t);
   const said = state?.said && plainText(state.said.text);
+  const request = useApp((s) => s.approvals.find((a) => a.threadId === baku.threadId));
+  const ask = request && askOf(request);
 
   return (
     <article
@@ -113,9 +115,18 @@ function Card({ baku }: { baku: Baku }) {
             <IconMore width={16} height={16} />
           </button>
         </div>
-        <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
-          {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky-ink align-[0.08em]" />}
-          {said || baku.job || t.baku.noJob}
+        <p className={cx("mt-1.5 line-clamp-3 min-h-[3.9em] text-sm wrap-anywhere", ask ? "text-ink-soft" : said ? (unheard ? "font-medium text-ink" : "text-ink-soft") : "text-ink-mute")}>
+          {ask ? (
+            <>
+              <span className="block font-medium text-ink">{t.baku.ask[ask.kind]}</span>
+              {[ask.about, siteOf(ask)].filter(Boolean).join(" · ")}
+            </>
+          ) : (
+            <>
+              {unheard && <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-sky-ink align-[0.08em]" />}
+              {said || baku.job || t.baku.noJob}
+            </>
+          )}
         </p>
         <p className="mt-auto flex items-center gap-1.5 pt-3 text-xs text-ink-mute">
           {state?.nextRunAt ? (
