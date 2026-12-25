@@ -57,7 +57,8 @@ export function notifyAttention(a: Attention, open: (threadId: string) => void) 
   seen.add(a.key);
   const show = () => {
     try {
-      const n = new Notification(a.title || "Yume", { body: a.body, tag: a.threadId });
+      // It takes the place of the last one of the thread: in silence without `renotify`, which TypeScript does not know.
+      const n = new Notification(a.title || "Yume", { body: a.body, tag: a.threadId, renotify: true } as NotificationOptions);
       n.onclick = () => {
         window.focus();
         open(a.threadId);
