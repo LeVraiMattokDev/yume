@@ -341,6 +341,19 @@ describe("usage per model", () => {
     sqlite.close();
   });
 
+  it("gives the limits it stored without waiting for an agent", async () => {
+    const { db, sqlite } = openDb(join(dir, "stored.sqlite"));
+    const store = new Store(db);
+    const settings = new SettingsService(store);
+    const quota = { groups: [], plan: "Pro", checkedAt: 1 };
+    settings.recordQuota("codex", quota);
+    const infos = ["codex", "antigravity"].map((id) => ({ id, label: id, command: id, availability: { state: "ready" } }));
+    const silent = () => new Promise<never>(() => {});
+    const usage = new UsageService(store, settings, { list: async () => infos } as unknown as ProviderRegistry, { codex: silent, antigravity: silent });
+    expect((await usage.list({ stored: true })).map((u) => [u.status, u.quota])).toEqual([["ok", quota], ["pending", null]]);
+    sqlite.close();
+  });
+
   it("keeps the total cost a turn reported when its models carry none", () => {
     const { db, sqlite } = openDb(join(dir, "global-cost.sqlite"));
     const store = new Store(db);

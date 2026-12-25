@@ -255,10 +255,11 @@ export const rpcParamSchemas = {
   /** Brings in those that are not here yet. T3 Code's files are only read. */
   "t3.import": z.object({}),
   /**
+   * `stored`: the quotas as they were last read, without asking any agent.
    * `refresh`: re-read the quotas now (free calls only, unless `providerId` asks for a paid check).
    * `timeZone`: as in `usage.report`, the daemon's by default.
    */
-  "usage.list": z.object({ refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional(), timeZone: timeZone.optional() }),
+  "usage.list": z.object({ stored: z.boolean().optional(), refresh: z.boolean().optional(), providerId: z.string().min(1).max(64).optional(), timeZone: timeZone.optional() }),
   "usage.report": z.object({ period: z.enum(["24h", "7d", "30d", "90d", "all"]), timeZone }),
   /** The report as apps up to 0.5.0 ask for it. */
   "usage.models": z.object({ period: z.enum(["7d", "30d", "all"]) }),

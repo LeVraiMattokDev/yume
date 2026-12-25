@@ -40,11 +40,11 @@ export class UsageService {
     private readonly readers: Record<string, Reader> = READERS,
   ) {}
 
-  async list(opts: { refresh?: boolean; providerId?: string; timeZone?: string } = {}, now = Date.now()): Promise<ProviderUsage[]> {
-    const infos = (await this.providers.list()).filter((p) => p.id !== "mock");
+  async list(opts: { stored?: boolean; refresh?: boolean; providerId?: string; timeZone?: string } = {}, now = Date.now()): Promise<ProviderUsage[]> {
+    const infos = (await this.providers.list(opts.stored ? 0 : undefined)).filter((p) => p.id !== "mock");
     await Promise.all(
       infos.map((info) => {
-        if (opts.providerId && opts.providerId !== info.id) return;
+        if (opts.stored || (opts.providerId && opts.providerId !== info.id)) return;
         // A paid or slow check only on an explicit request for that provider.
         if (REFRESH[info.id] !== "free") return opts.refresh && opts.providerId === info.id ? this.read(info) : undefined;
         const last = this.settings.quota(info.id);

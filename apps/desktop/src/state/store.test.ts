@@ -336,6 +336,20 @@ describe("Usage report", () => {
   });
 });
 
+describe("Usage limits", () => {
+  it("shows what the daemon stored while the agents are asked", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let answer!: (list: unknown) => void;
+    daemon.answers["usage.list"] = ({ stored }) => (stored ? [{ providerId: "codex", status: "pending" }] : new Promise((r) => (answer = r)));
+    store.openScreen("usage");
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(store.getState()).toMatchObject({ usage: [{ status: "pending" }], usageBusy: "all" });
+    answer([{ providerId: "codex", status: "ok" }]);
+    await vi.waitFor(() => expect(store.getState()).toMatchObject({ usage: [{ status: "ok" }], usageBusy: null }));
+  });
+});
+
 describe("Loading", () => {
   const thread = { id: "thr_1", projectId: "prj_1", title: "Latest", status: "idle", archivedAt: null, updatedAt: 1 };
 

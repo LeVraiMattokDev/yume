@@ -1298,8 +1298,9 @@ export async function loadUsage(opts: { refresh?: boolean; providerId?: string; 
   }
   set({ usageBusy: opts.providerId ?? "all" });
   try {
-    const usage = await rpc().call("usage.list", query, 90_000);
-    set({ usage });
+    // An agent takes seconds to answer: until then, what the daemon already knows.
+    if (!opts.refresh) set({ usage: await rpc().call("usage.list", { ...query, stored: true }, 90_000) });
+    set({ usage: await rpc().call("usage.list", query, 90_000) });
   } finally {
     set({ usageBusy: null });
   }
