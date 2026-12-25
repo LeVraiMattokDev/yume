@@ -6,7 +6,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
 import { freeName, nameFor, parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
-import { addMcpServer, attempt, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
+import { addMcpServer, attempt, getState, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { Field, FIELD } from "./Field.tsx";
 import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlus } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
@@ -415,7 +415,12 @@ function PasteForm({ onDone, onDirty }: { onDone: () => void; onDirty: (dirty: b
     }
     setBusy(true);
     try {
-      for (const s of servers) await addMcpServer(s.name, s.transport);
+      const known = getState().mcpServers;
+      for (const { name, transport } of servers) {
+        // Pasted again, a config brings its changes.
+        const same = known.find((s) => s.name === name);
+        await (same ? updateMcpServer(same.id, { enabled: true, transport }) : addMcpServer(name, transport));
+      }
       onDirty(false);
       onDone();
     } catch (err) {
