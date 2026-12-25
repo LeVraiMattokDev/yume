@@ -92,6 +92,12 @@ describe("word diff", () => {
     expect(wordDiff("alpha beta", "gamma delta")).toBeNull();
   });
 
+  it("marks blank only when nothing else changed", () => {
+    expect(wordDiff("  run(a);", "    run(b);")).toEqual({ old: [[6, 7]], new: [[8, 9]] });
+    expect(wordDiff("  run(a);", "    run(a);")).toEqual({ old: [[0, 2]], new: [[0, 4]] });
+    expect(wordDiff("run(a);", "run(a);  ")).toEqual({ old: [], new: [[7, 9]] });
+  });
+
   it("pairs deleted runs with the added lines that follow", () => {
     const lines = markWordChanges(parseUnifiedDiff(DIFF));
     expect(lines.find((l) => l.kind === "del" && l.old === 11)?.words).toEqual([[22, 27]]);

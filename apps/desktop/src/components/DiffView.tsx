@@ -16,7 +16,8 @@ const COLOR_CHARS = 100_000;
  * block comment keeps its color across lines), then changed words marked on top.
  */
 function renderLines(lines: DiffLine[], path: string | null, highlight?: (path: string, text: string) => string | null): string[] {
-  const render = (line: DiffLine, html = escapeHtml(line.text)) => line.words ? markRanges(html, line.words) : html;
+  // The end of a line has no width: one that changed is drawn (app.css).
+  const render = (line: DiffLine, html = escapeHtml(line.text)) => line.words ? markRanges(html, line.words).replace("\r</mark>", '<i class="yume-cr"></i></mark>') : html;
   if (!highlight || !path) return lines.map((line) => render(line));
   const side = (pick: (l: DiffLine) => boolean) => {
     const idx = lines.flatMap((l, i) => (pick(l) ? [i] : []));
@@ -45,7 +46,7 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
   const highlight = useHighlighter(Boolean(file && lines.length && color))?.highlight;
   const html = useMemo(() => renderLines(lines, file, highlight), [lines, file, highlight]);
   const limited = truncated || diff.endsWith("\n... (diff truncated)");
-  if (!lines.length && !limited) return <p className="px-3 py-2 text-xs text-ink-mute">{t.git.noChanges}</p>;
+  if (!lines.length && !limited) return <p className="px-3 py-2 text-xs text-ink-mute">{/^(new|deleted) file mode/m.test(diff) ? t.git.emptyFile : t.git.noChanges}</p>;
   return (
     <div ref={ref} className={cx("yume-scroll yume-diff yume-code-paper overflow-auto font-mono text-[0.8125rem] leading-[1.55]", className)} style={maxHeight ? { maxHeight } : undefined}>
       {limited && <p role="status" className="border-b border-cloud-line px-3 py-1.5 font-sans text-xs text-ink-soft">{t.git.diffTruncated}</p>}
@@ -75,7 +76,7 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             }
             return (
               <tr key={i} className={cx(l.kind === "add" && "bg-[var(--diff-add)]", l.kind === "del" && "bg-[var(--diff-del)]")} data-kind={l.kind}>
-                <td className="w-[1%] pr-2 pl-3 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? l.old}</td>
+                <td className="w-[1%] pt-px pr-2 pl-3 text-right align-top text-2xs text-ink-mute/70 tabular-nums select-none">{l.new ?? l.old}</td>
                 {/* What wraps starts under the code of its line, never under the sign. */}
                 <td
                   className="relative pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"

@@ -607,6 +607,12 @@ body {
   color: inherit;
   border-radius: 3px;
 }
+.yume-diff .yume-cr::after {
+  content: "CR";
+  padding-inline: 3px;
+  font-size: 0.625rem;
+  font-style: normal;
+}
 .yume-diff tr[data-kind="add"] .yume-word {
   background: color-mix(in srgb, var(--color-leaf) 26%, transparent);
 }

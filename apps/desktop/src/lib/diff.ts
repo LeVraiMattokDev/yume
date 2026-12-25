@@ -57,7 +57,7 @@ export function parseUnifiedDiff(diff: string): DiffLine[] {
       out.push({ kind: "hunk", text: hunk.context, hunk });
     } else if (!inHunk) {
       if (raw.startsWith("rename from ")) out.push({ kind: "meta", text: "", from: raw.slice("rename from ".length) });
-      else if (/^(Binary files|GIT binary patch|new file mode|deleted file mode)/.test(raw)) out.push({ kind: "meta", text: raw });
+      else if (/^(Binary files|GIT binary patch|old mode|new mode)/.test(raw)) out.push({ kind: "meta", text: raw });
     } else if (raw.startsWith("+")) out.push({ kind: "add", text: raw.slice(1), new: newNo++ });
     else if (raw.startsWith("-")) out.push({ kind: "del", text: raw.slice(1), old: oldNo++ });
     else if (raw.startsWith("\\")) out.push({ kind: "meta", text: raw.slice(2) });
@@ -154,10 +154,13 @@ export function wordDiff(before: string, after: string): { old: [number, number]
   const shared = a.reduce((sum, tok, i) => sum + (keepA[i] && tok.trim() ? tok.length : 0), 0);
   const longest = Math.max(before.trim().length, after.trim().length);
   if (!longest || shared / longest < 0.4) return null;
-  return { old: ranges(a, keepA, before), new: ranges(b, keepB, after) };
+  const changed = { old: ranges(a, keepA), new: ranges(b, keepB) };
+  // Blank is not worth a mark next to a changed word. Alone, it is all there is to see.
+  const words = { old: changed.old.filter(([s, e]) => before.slice(s, e).trim()), new: changed.new.filter(([s, e]) => after.slice(s, e).trim()) };
+  return words.old.length || words.new.length ? words : changed;
 }
 
-function ranges(toks: string[], keep: boolean[], text: string): [number, number][] {
+function ranges(toks: string[], keep: boolean[]): [number, number][] {
   const out: [number, number][] = [];
   let pos = 0;
   toks.forEach((tok, i) => {
@@ -169,8 +172,7 @@ function ranges(toks: string[], keep: boolean[], text: string): [number, number]
     }
     pos = end;
   });
-  // Whitespace alone is not worth a mark.
-  return out.filter(([s, e]) => text.slice(s, e).trim());
+  return out;
 }
 
 /** Pairs each run of deleted lines with the added lines right after it, and marks their changed words. */
