@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { renderSVG } from "uqr";
+import { StreamingMark } from "@yume/ui";
 import { formatPairingCode, type PairingOffer } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { call } from "../state/store.ts";
@@ -25,34 +26,51 @@ export function PhonePairing({ onClose }: { onClose: () => void }) {
   const t = useT();
   const [offer, setOffer] = useState<PairingOffer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(true);
   const left = useLeft(offer?.expiresAt);
 
   const ask = useCallback(() => {
+    setAsking(true);
     setError(null);
-    call("pairing.start", {}).then(setOffer, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    call("pairing.start", {})
+      .then(setOffer, (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setAsking(false));
   }, []);
   useEffect(ask, [ask]);
 
   return createPortal(
     <Modal title={t.phone.pair} onClose={onClose} width={420}>
-      {error && (
-        <p role="alert" className="text-sm text-ember-ink">
-          {error}
-        </p>
+      {error ? (
+        <div className="space-y-3">
+          <p role="alert" className="text-sm text-ember-ink">
+            {error}
+          </p>
+          <Again label={t.common.retry} onClick={ask} />
+        </div>
+      ) : !offer ? (
+        // As tall as the code that comes.
+        <div className="grid h-92 place-items-center">
+          <StreamingMark label={t.common.loading} />
+        </div>
+      ) : offer.url ? (
+        <Code offer={offer} url={offer.url} left={left} asking={asking} onNew={ask} />
+      ) : (
+        <Setup offer={offer} asking={asking} onAgain={ask} />
       )}
-      {offer && (offer.url ? <Code offer={offer} url={offer.url} left={left} onNew={ask} /> : <Setup offer={offer} onAgain={ask} />)}
     </Modal>,
     document.body,
   );
 }
 
-function Code({ offer, url, left, onNew }: { offer: PairingOffer; url: string; left: number; onNew: () => void }) {
+function Code({ offer, url, left, asking, onNew }: { offer: PairingOffer; url: string; left: number; asking: boolean; onNew: () => void }) {
   const t = useT();
   if (left === 0) {
     return (
       <div className="flex flex-col items-center gap-3 py-6">
         <p className="text-sm text-ink-soft">{t.phone.expired}</p>
-        <SoftButton onClick={onNew}>{t.phone.newCode}</SoftButton>
+        <SoftButton onClick={onNew} disabled={asking}>
+          {t.phone.newCode}
+        </SoftButton>
       </div>
     );
   }
@@ -73,9 +91,14 @@ function Code({ offer, url, left, onNew }: { offer: PairingOffer; url: string; l
 }
 
 /** No address to give yet: what to run on this computer, once. */
-function Setup({ offer, onAgain }: { offer: PairingOffer; onAgain: () => void }) {
+function Setup({ offer, asking, onAgain }: { offer: PairingOffer; asking: boolean; onAgain: () => void }) {
   const t = useT();
   const command = `tailscale serve --bg ${offer.port}`;
+  // Back from the terminal where it was run.
+  useEffect(() => {
+    window.addEventListener("focus", onAgain);
+    return () => window.removeEventListener("focus", onAgain);
+  }, [onAgain]);
   return (
     <div className="space-y-3">
       <p className="text-sm text-ink">{t.phone.problem[offer.problem ?? "not-served"]}</p>
@@ -85,7 +108,16 @@ function Setup({ offer, onAgain }: { offer: PairingOffer; onAgain: () => void })
           <CopyButton text={command} label={t.models.copyCommand} className="text-night-mute hover:bg-white/10! hover:text-white!" />
         </p>
       )}
-      <SoftButton onClick={onAgain}>{t.phone.checkAgain}</SoftButton>
+      <Again label={asking ? t.settings.checking : t.phone.checkAgain} onClick={onAgain} disabled={asking} />
+    </div>
+  );
+}
+
+/** A soft button whose label starts where the text above it does. */
+function Again({ label, ...button }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <div className="-ml-2.5">
+      <SoftButton {...button}>{label}</SoftButton>
     </div>
   );
 }
