@@ -26,6 +26,7 @@ function stopsWhole(transport: StdioClientTransport) {
  * agent that supports it (Claude Code's `--mcp-config`, Codex's `mcp_servers`, Gemini CLI settings).
  */
 export class McpManager {
+  /** One per server, from the moment it starts to connect: closing it then ends the attempt. */
   private readonly connections = new Map<string, Connection>();
   private readonly states = new Map<string, McpServerState>();
 
@@ -62,7 +63,7 @@ export class McpManager {
       this.setState(config, { status: "disconnected" });
     } else if ((patch.enabled === true && !before.enabled) || (patch.transport && config.enabled)) {
       // Turned on, or pointed somewhere else: connect again with the new settings.
-      return this.connect(id);
+      void this.connect(id).catch(() => {});
     } else {
       this.setState(config, this.states.get(id) ?? { status: "disconnected" });
     }
@@ -77,11 +78,22 @@ export class McpManager {
   async connect(id: string): Promise<McpServerInfo> {
     const config = this.store.listMcpServers().find((s) => s.id === id);
     if (!config) throw new Error("MCP server not found");
-    await this.disconnect(id);
-    this.setState(config, { status: "connecting" });
-
     const client = new Client({ name: "yume", version: this.clientVersion });
+    const conn: Connection = { client, tools: [] };
+    const last = this.connections.get(id);
+    this.connections.set(id, conn);
+    // No longer once the server is turned off, removed or connected again: this one is then closed, and has no say in its state.
+    const current = () => this.connections.get(id) === conn;
+    this.setState(config, { status: "connecting" });
+    await last?.client.close().catch(() => {});
+    if (!current()) return this.info(config);
+
     let said = "";
+    const failed = (reason: string) => {
+      this.connections.delete(id);
+      // Its last words tell more than "connection closed".
+      this.setState(config, { status: "error", error: [reason, ...said.trim().split("\n").slice(-3)].join("\n").trim() });
+    };
     try {
       const t = config.transport;
       const transport =
@@ -96,20 +108,18 @@ export class McpManager {
       }
       await connected;
       const { tools } = await client.listTools();
-      const infos: McpToolInfo[] = tools.map((tool) => ({
+      conn.tools = tools.map((tool) => ({
         serverId: id,
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
       }));
-      this.connections.set(id, { client, tools: infos });
+      client.onclose = () => current() && failed("Connection closed");
       const version = client.getServerVersion();
-      this.setState(config, { status: "connected", toolCount: infos.length, serverVersion: version?.version });
+      if (current()) this.setState(config, { status: "connected", toolCount: conn.tools.length, serverVersion: version?.version });
     } catch (err) {
       await client.close().catch(() => {});
-      // Its last words tell more than "connection closed".
-      const why = [err instanceof Error ? err.message : String(err), ...said.trim().split("\n").slice(-3)];
-      this.setState(config, { status: "error", error: why.join("\n").trim() });
+      if (current()) failed(err instanceof Error ? err.message : String(err));
     }
     return this.info(config);
   }
@@ -132,7 +142,7 @@ export class McpManager {
 
   async callTool(serverId: string, name: string, args: Record<string, unknown> = {}) {
     const conn = this.connections.get(serverId);
-    if (!conn) throw new Error("MCP server not connected");
+    if (!conn || this.states.get(serverId)?.status !== "connected") throw new Error("MCP server not connected");
     const result = await conn.client.callTool({ name, arguments: args });
     return { content: result.content, isError: Boolean(result.isError) };
   }
