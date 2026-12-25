@@ -284,6 +284,7 @@ export const es: Messages = {
     details: "Detalles",
     copyCode: "Copiar código",
     copyReply: "Copiar respuesta",
+    copyMessage: "Copiar mensaje",
     more: "Mostrar más",
     less: "Mostrar menos",
     edit: "Editar",

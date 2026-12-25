@@ -283,6 +283,7 @@ export const fr: Messages = {
     details: "Détails",
     copyCode: "Copier le code",
     copyReply: "Copier la réponse",
+    copyMessage: "Copier le message",
     more: "Afficher plus",
     less: "Réduire",
     edit: "Modifier",
