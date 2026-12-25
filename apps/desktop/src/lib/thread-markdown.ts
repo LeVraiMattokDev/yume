@@ -1,6 +1,6 @@
 import type { Message } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
-import { toolTitle } from "./baku.ts";
+import { toolTitle } from "./requests.ts";
 
 /** Fence that never closes early: one backtick more than the longest run inside the text. */
 function fence(text: string): string {
