@@ -974,6 +974,12 @@ export async function send(threadId: string, { text, files, design, answerTo }: 
   );
 }
 
+/** Whether a merge stopped because both sides changed the same lines. */
+export const isConflict = (error: string) => error.startsWith("Merge conflict in ");
+
+/** The agent brings the base branch into its worktree and solves the conflict: the next merge goes through. */
+export const askToSolve = (threadId: string, conflict: string, base: string) => send(threadId, { text: getT().git.conflictRequest(conflict, base), files: [] });
+
 /** Sends a message of the user again, with its files. */
 export async function resend(message: Message) {
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");

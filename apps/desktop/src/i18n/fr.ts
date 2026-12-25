@@ -609,6 +609,7 @@ export const fr: Messages = {
     mergeInto: (base: string) => `Fusionner dans ${base}`,
     mergeConfirm: (n: number, base: string) => `Fusionner ${n} ${n === 1 ? "commit" : "commits"} dans ${base}, dans le dossier du projet\u00a0?`,
     merged: (n: number, base: string) => `${n} ${n === 1 ? "commit fusionné" : "commits fusionnés"} dans ${base}`,
+    conflictRequest: (conflict, base) => `${conflict}\n\nFusionne ${base} dans cette branche, résous les conflits et valide, s'il te plaît.`,
     createPr: "Créer une PR",
     prHint: "Pousser cette branche et ouvrir une pull request",
     prConfirm: "Pousser cette branche vers le dépôt distant et ouvrir une pull request\u00a0?",

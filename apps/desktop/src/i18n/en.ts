@@ -563,6 +563,7 @@ export const en = {
     mergeInto: (base: string) => `Merge into ${base}`,
     mergeConfirm: (n: number, base: string) => `Merge ${n} ${n === 1 ? "commit" : "commits"} into ${base} in your project folder?`,
     merged: (n: number, base: string) => `Merged ${n} ${n === 1 ? "commit" : "commits"} into ${base}`,
+    conflictRequest: (conflict: string, base: string) => `${conflict}\n\nPlease merge ${base} into this branch, solve the conflicts and commit.`,
     createPr: "Create PR",
     prHint: "Push this branch and open a pull request",
     prConfirm: "Push this branch to the remote and open a pull request?",

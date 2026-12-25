@@ -8,7 +8,7 @@ import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
-import { call, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { askToSolve, call, isConflict, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
@@ -324,6 +324,7 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
   useEffect(() => {
     if (!busy) cancel.current?.focus();
   }, [busy]);
+  const conflict = error !== null && isConflict(error);
   const question = t.compare.keepQuestion(comparison.keptThreadId ? changes.uncommitted : changes.files!.length, comparison.baseRef);
 
   const submit = async (e: FormEvent) => {
@@ -332,7 +333,8 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
     setBusy(true);
     setError(null);
     try {
-      await keepContender(comparison.id, threadId, message.trim() || comparison.title);
+      if (conflict) await askToSolve(threadId, error, comparison.baseRef);
+      else await keepContender(comparison.id, threadId, message.trim() || comparison.title);
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -375,7 +377,7 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
           {t.common.cancel}
         </button>
         <button type="submit" disabled={busy} className="yume-press h-8 rounded-chip bg-sky px-3 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60">
-          {busy ? t.git.working : t.git.merge}
+          {busy ? t.git.working : conflict ? t.artifacts.fix : t.git.merge}
         </button>
       </div>
     </form>

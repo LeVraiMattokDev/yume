@@ -8,7 +8,7 @@ import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
-import { call, refreshGit, reopenThread, showDiff, showFile, useApp } from "../state/store.ts";
+import { askToSolve, call, isConflict, refreshGit, reopenThread, showDiff, showFile, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
 import { DiffView } from "./DiffView.tsx";
@@ -313,12 +313,30 @@ export function GitPanel({ thread }: { thread: Thread }) {
       {pending && <ConfirmStrip pending={pending} busy={busy} onCancel={() => setPending(null)} onConfirm={() => void act(pending.run)} />}
 
       {notice && (
-        <p role={notice.error ? "alert" : "status"} className={cx("flex items-start gap-1.5 border-b border-cloud-line px-4 py-2 text-xs", notice.error ? "text-ember-ink" : "text-ink-soft")}>
-          {!notice.error && <IconCheck width={14} height={14} className="mt-px shrink-0 text-leaf-ink" />}
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} className="shrink-0 text-ink-mute hover:text-ink">
-            {t.common.close}
-          </button>
+        <p role={notice.error ? "alert" : "status"} className={cx("flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-cloud-line px-4 py-2 text-xs", notice.error ? "text-ember-ink" : "text-ink-soft")}>
+          <span className="flex min-w-44 flex-1 gap-1.5">
+            {!notice.error && <IconCheck width={14} height={14} className="mt-px shrink-0 text-leaf-ink" />}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{notice.text}</span>
+          </span>
+          <span className="ml-auto flex shrink-0 gap-3">
+            {isConflict(notice.text) && !thread.archivedAt && (
+              <button
+                type="button"
+                onClick={() =>
+                  void act(async () => {
+                    await askToSolve(thread.id, notice.text, base);
+                    return null;
+                  })
+                }
+                className="font-medium text-sky-ink hover:underline"
+              >
+                {t.artifacts.fix}
+              </button>
+            )}
+            <button type="button" onClick={() => setNotice(null)} className="text-ink-mute hover:text-ink">
+              {t.common.close}
+            </button>
+          </span>
         </p>
       )}
 

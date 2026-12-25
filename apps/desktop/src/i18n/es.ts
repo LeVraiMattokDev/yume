@@ -610,6 +610,7 @@ export const es: Messages = {
     mergeInto: (base: string) => `Fusionar en ${base}`,
     mergeConfirm: (n: number, base: string) => `¿Fusionar ${n} ${n === 1 ? "commit" : "commits"} en ${base}, en la carpeta del proyecto?`,
     merged: (n: number, base: string) => `${n} ${n === 1 ? "commit fusionado" : "commits fusionados"} en ${base}`,
+    conflictRequest: (conflict, base) => `${conflict}\n\nFusiona ${base} en esta rama, resuelve los conflictos y haz commit, por favor.`,
     createPr: "Crear PR",
     prHint: "Subir esta rama y abrir una pull request",
     prConfirm: "¿Subir esta rama al remoto y abrir una pull request?",

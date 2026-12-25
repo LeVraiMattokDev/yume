@@ -610,6 +610,7 @@ export const de: Messages = {
     mergeInto: (base: string) => `In ${base} mergen`,
     mergeConfirm: (n: number, base: string) => `${n} ${n === 1 ? "Commit" : "Commits"} im Projektordner in ${base} mergen?`,
     merged: (n: number, base: string) => `${n} ${n === 1 ? "Commit" : "Commits"} in ${base} gemergt`,
+    conflictRequest: (conflict, base) => `${conflict}\n\nBitte merge ${base} in diesen Branch, löse die Konflikte und committe.`,
     createPr: "PR erstellen",
     prHint: "Branch pushen und Pull Request öffnen",
     prConfirm: "Diesen Branch zum Remote pushen und einen Pull Request öffnen?",
