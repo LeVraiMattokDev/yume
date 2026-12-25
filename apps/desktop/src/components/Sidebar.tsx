@@ -58,6 +58,8 @@ function useGroups() {
   const hold = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = setTimeout(release, HOLD_MS);
+    // An empty list has nothing to keep still, and its first threads are what the user waits for.
+    if (!latest.current.recent.length) return;
     setHeld((h) => h ?? { order: latest.current.recent.map((g) => g.key), threads: new Set(latest.current.all.map((t) => t.id)) });
   }, [release]);
   useEffect(() => release, [release]);
