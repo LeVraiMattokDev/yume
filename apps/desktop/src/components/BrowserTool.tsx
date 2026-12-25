@@ -237,7 +237,7 @@ function Start({ onPick }: { onPick: (url: string) => void }) {
         <span className="grid size-11 place-items-center rounded-full bg-sky/10 text-sky-ink">
           <IconGlobe width={22} height={22} />
         </span>
-        <h3 className="mt-3 text-base font-semibold text-ink">{t.browser.startTitle}</h3>
+        <h2 className="mt-3 text-base font-semibold text-ink">{t.browser.startTitle}</h2>
         <p className="mt-1 text-sm text-ink-mute">{t.browser.startHint}</p>
         <div className="mt-4 flex flex-wrap justify-center gap-1.5">
           {SUGGESTIONS.map((s) => (
@@ -275,7 +275,7 @@ function Message({
     <div className="grid h-full place-items-center overflow-y-auto p-6" role="status">
       <div className="flex max-w-[320px] flex-col items-center text-center">
         <span className="grid size-11 place-items-center rounded-full bg-cloud-line text-ink-soft">{icon}</span>
-        <h3 className="mt-3 text-base font-semibold text-ink">{title}</h3>
+        <h2 className="mt-3 text-base font-semibold text-ink">{title}</h2>
         <p className="mt-1 text-sm text-ink-soft">{body}</p>
         {detail && <code className="mt-2 max-w-full truncate rounded-chip bg-cloud-line/70 px-2 py-0.5 font-mono text-2xs text-ink-mute">{detail}</code>}
         <div className="mt-4 flex flex-wrap justify-center gap-2">{actions}</div>

@@ -179,28 +179,33 @@ function TargetPicker() {
       )}
 
       <Popover anchor={anchor} open={open} onClose={closeProjectPicker} width={300} prefer="down" align="start" label={t.welcome.target}>
-        <div ref={list} className="yume-scroll min-h-0 overflow-y-auto p-1.5 text-sm" role="listbox" aria-label={t.welcome.target}>
-          <Choice
-            icon={<IconHome width={16} height={16} />}
-            label={t.welcome.noProject}
-            hint={scratchDir ? displayPath(scratchDir, homeDir) : "~"}
-            title={scratchDir ?? undefined}
-            checked={noProject}
-            onClick={() => selectProject(NO_PROJECT)}
-          />
-          {real.length > 0 && <div className="my-1 border-t border-cloud-line" />}
-          {real.map((p) => (
-            <ProjectChoice
-              key={p.id}
-              project={p}
-              checked={p.id === current?.id}
-              onChoose={() => selectProject(p.id)}
-              // The focus went away with its row: arrows and Tab start from it.
-              onRemoved={() => listEntry(list.current)?.focus()}
+        <div className="yume-scroll min-h-0 overflow-y-auto p-1.5 text-sm">
+          <div ref={list} role="listbox" aria-label={t.welcome.target}>
+            <Choice
+              icon={<IconHome width={16} height={16} />}
+              label={t.welcome.noProject}
+              hint={scratchDir ? displayPath(scratchDir, homeDir) : "~"}
+              title={scratchDir ?? undefined}
+              checked={noProject}
+              onClick={() => selectProject(NO_PROJECT)}
             />
-          ))}
-          <div className="my-1 border-t border-cloud-line" />
-          {adding ? (
+            {real.length > 0 && <div className="my-1 border-t border-cloud-line" />}
+            {real.map((p) => (
+              <ProjectChoice
+                key={p.id}
+                project={p}
+                checked={p.id === current?.id}
+                onChoose={() => selectProject(p.id)}
+                // The focus went away with its row: arrows and Tab start from it.
+                onRemoved={() => listEntry(list.current)?.focus()}
+              />
+            ))}
+            <div className="my-1 border-t border-cloud-line" />
+            {!adding && (
+              <Choice ref={addRow} icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => openProjectPicker("add")} />
+            )}
+          </div>
+          {adding && (
             <div className="p-1.5">
               <ProjectForm
                 onDone={closeProjectPicker}
@@ -210,8 +215,6 @@ function TargetPicker() {
                 }}
               />
             </div>
-          ) : (
-            <Choice ref={addRow} icon={<IconPlus width={16} height={16} />} label={t.sidebar.addProject} checked={false} onClick={() => openProjectPicker("add")} />
           )}
         </div>
       </Popover>

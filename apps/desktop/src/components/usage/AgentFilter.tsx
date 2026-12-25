@@ -18,7 +18,7 @@ export function AgentFilter({ agents, hidden, onChange }: { agents: { id: string
     onChange(agents.every((a) => next.includes(a.id)) ? [] : next);
   };
   const row = (key: string, checked: boolean, onClick: () => void, mark: React.ReactNode, label: string) => (
-    <li key={key}>
+    <li key={key} role="presentation">
       <button
         type="button"
         role="option"
@@ -49,7 +49,7 @@ export function AgentFilter({ agents, hidden, onChange }: { agents: { id: string
       <Popover anchor={button} open={open} onClose={() => setOpen(false)} width={240} prefer="down" label={t.usage.agents}>
         <ul role="listbox" aria-multiselectable aria-label={t.usage.agents} className="yume-scroll min-h-0 overflow-y-auto p-1.5">
           {row("all", all, () => onChange([]), null, t.usage.allAgents)}
-          <li role="separator" className="mx-2.5 my-1 h-px bg-cloud-line" />
+          <li role="presentation" className="mx-2.5 my-1 h-px bg-cloud-line" />
           {agents.map((a) => row(a.id, !hidden.includes(a.id), () => toggle(a.id), <AgentMark id={a.id} />, a.name))}
         </ul>
       </Popover>

@@ -81,7 +81,7 @@ function Empty({ others }: { others: boolean }) {
         <span className="grid size-11 place-items-center rounded-full bg-sky/10 text-sky-ink">
           <IconArtifact width={22} height={22} />
         </span>
-        <h3 className="mt-3 text-base font-semibold text-ink">{t.artifacts.emptyTitle}</h3>
+        <h2 className="mt-3 text-base font-semibold text-ink">{t.artifacts.emptyTitle}</h2>
         <p className="mt-1 text-sm text-ink-mute">{t.artifacts.emptyHint}</p>
         {others && (
           <button type="button" onClick={openArtifacts} className="yume-press mt-4 rounded-chip bg-cloud-line px-3 py-1.5 text-sm font-medium text-ink-soft hover:bg-cloud-shade hover:text-ink">

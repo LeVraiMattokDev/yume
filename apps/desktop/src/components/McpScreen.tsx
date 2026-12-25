@@ -480,7 +480,7 @@ function YumeServerCard() {
   const config = (tok: string) => JSON.stringify({ mcpServers: { yume: { type: "http", url, headers: { Authorization: `Bearer ${tok}` } } } }, null, 2);
 
   return (
-    <aside className="h-fit space-y-3 rounded-bubble bg-sky p-4 text-white shadow-[var(--shadow-ink)]">
+    <aside aria-label={t.mcp.yumeServer} className="h-fit space-y-3 rounded-bubble bg-sky p-4 text-white shadow-[var(--shadow-ink)]">
       <h2 className="text-sm font-semibold">{t.mcp.yumeServer}</h2>
       <dl className="space-y-2 text-xs">
         <div>

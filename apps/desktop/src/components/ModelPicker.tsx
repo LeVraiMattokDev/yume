@@ -231,7 +231,7 @@ export function ModelPicker({
             }}
           >
             {favorites.length > 0 && (
-              <li className="mb-1 border-b border-cloud-line pb-1">
+              <li role="presentation" className="mb-1 border-b border-cloud-line pb-1">
                 <button type="button" role="option" aria-selected={currentPinned} {...agentRow(FAVORITES)}>
                   <IconStar filled width={14} height={14} className="-mx-[3px] shrink-0 text-glow" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{t.models.favorites}</span>
@@ -242,7 +242,7 @@ export function ModelPicker({
             {providers.map((p, i) => {
               const ready = i < installed.length;
               return (
-                <li key={p.id} className={cx(i > 0 && i === installed.length && "mt-1 border-t border-cloud-line pt-1")}>
+                <li key={p.id} role="presentation" className={cx(i > 0 && i === installed.length && "mt-1 border-t border-cloud-line pt-1")}>
                   <button type="button" role="option" aria-selected={value.providerId === p.id && !currentPinned} title={statusText(p, t)} {...agentRow(p.id)}>
                     <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
                     <span className={cx("min-w-0 flex-1 truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
