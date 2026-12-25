@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARM_GUARD_MS, clickCounts, confirmStep, cutSelection, menuKeyAction, type CutCommands, type MenuKeyState } from "./context-menu.ts";
+import { ARM_GUARD_MS, clickCounts, confirmStep, cutSelection, menuKeyAction, pasteText, type CutCommands, type MenuKeyState } from "./context-menu.ts";
 
 /** A field holding "hello world" with "world" selected, and a page that records what ran. */
 function page(copy: CutCommands["copy"]) {
@@ -41,6 +41,25 @@ describe("cutSelection", () => {
     expect(p.field.value).toBe("hello world");
     expect(p.ran).not.toContain("delete");
     expect(p.ran).toEqual(["restore", "cut"]);
+  });
+});
+
+describe("pasteText", () => {
+  const ran = (text: string) => {
+    const commands: string[][] = [];
+    pasteText(text, (...command) => commands.push(command));
+    return commands;
+  };
+
+  it("types a short text", () => {
+    expect(ran("a <b>\n")).toEqual([["insertText", "a <b>\n"]]);
+    expect(ran("")).toEqual([]);
+  });
+
+  it("puts a long one in at once, its tags and entities as they are, then types its last line end", () => {
+    const lines = (line: string) => Array(200).fill(line).join("\n");
+    expect(ran(lines("a <b> &amp; c"))).toEqual([["insertHTML", lines("a &lt;b> &amp;amp; c")]]);
+    expect(ran(`${lines("log")}\n`)).toEqual([["insertHTML", lines("log")], ["insertText", "\n"]]);
   });
 });
 

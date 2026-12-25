@@ -23,6 +23,19 @@ export async function cutSelection(selected: string, cmd: CutCommands): Promise<
   return cmd.exec(copied ? "delete" : "cut");
 }
 
+/** "insertText" types the lines one after the other: a long log would freeze the window for seconds. */
+const MAX_TYPED_LINES = 100;
+
+/**
+ * Paste, by `document.execCommand`: it keeps the undo history and notifies React like typing does.
+ * A long text goes in at once as HTML, except its last line ends: the caret would stay before them, or they would be dropped.
+ */
+export function pasteText(text: string, exec: (command: "insertText" | "insertHTML", value: string) => void): void {
+  const end = text.split("\n").length > MAX_TYPED_LINES ? text.trimEnd().length : 0;
+  if (end) exec("insertHTML", text.slice(0, end).replaceAll("&", "&amp;").replaceAll("<", "&lt;"));
+  if (end < text.length) exec("insertText", text.slice(end));
+}
+
 export interface MenuKeyState {
   /** A confirmation with real buttons is shown: they handle their own keys. */
   asking: boolean;

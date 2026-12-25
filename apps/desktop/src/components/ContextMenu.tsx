@@ -5,7 +5,7 @@ import { useT } from "../i18n/index.ts";
 import { useBack } from "../lib/back.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { quote } from "../lib/composer-input.ts";
-import { clickCounts, confirmStep, cutSelection, menuKeyAction, type Armed } from "../lib/context-menu.ts";
+import { clickCounts, confirmStep, cutSelection, menuKeyAction, pasteText, type Armed } from "../lib/context-menu.ts";
 import { usePresence } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { draftKeyOf, getState, setComposerDraft } from "../state/store.ts";
@@ -142,8 +142,7 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
     void readClipboardText()
       .then((text) => {
         restore();
-        // insertText keeps the undo history and notifies React like typing does.
-        if (text) document.execCommand("insertText", false, text);
+        pasteText(text, (command, value) => document.execCommand(command, false, value));
       })
       .catch(() => restore());
   };
