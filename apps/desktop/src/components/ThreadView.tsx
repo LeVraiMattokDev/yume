@@ -51,13 +51,14 @@ export function ThreadView({ thread }: { thread: Thread }) {
     };
   }, [panels.terminal]);
 
-  // F2 renames the thread (not from the terminal, a field or a dialog).
+  // F2 renames the thread (not from the terminal, a dialog or a field, the message box aside).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.key !== "F2" || hasMod(e)) return;
       const s = getState();
       if (s.screen || s.mcpOpen || document.querySelector('[role="dialog"]')) return;
-      if (isTypingTarget(e.target instanceof HTMLElement ? e.target : null)) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (isTypingTarget(target) && !target?.matches("[data-composer]")) return;
       e.preventDefault();
       setRenaming(true);
     };
@@ -145,12 +146,14 @@ function Title({ thread, editing, setEditing }: { thread: Thread; editing: boole
   const t = useT();
   const [value, setValue] = useState(thread.title);
   const button = useRef<HTMLButtonElement>(null);
+  /** What had the focus before: the message box when F2 was pressed there. */
+  const from = useRef<HTMLElement | null>(null);
   const refocus = useRef(false);
   useEffect(() => setValue(thread.title), [thread.title]);
   useEffect(() => {
     if (!editing && refocus.current) {
       refocus.current = false;
-      button.current?.focus();
+      (from.current ?? button.current)?.focus();
     }
   }, [editing]);
   const commit = () => {
@@ -162,7 +165,10 @@ function Title({ thread, editing, setEditing }: { thread: Thread; editing: boole
   return editing ? (
     <input
       autoFocus
-      onFocus={(e) => e.currentTarget.select()}
+      onFocus={(e) => {
+        from.current = e.relatedTarget as HTMLElement | null;
+        e.currentTarget.select();
+      }}
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
