@@ -85,6 +85,22 @@ export const en = {
     needsApproval: "Needs approval",
     unread: "New reply",
   },
+  moon: {
+    label: "Moon",
+    stats: (lit: string, day: string) => `${lit} lit, day ${day}`,
+    week: "The Moon over the next seven days",
+    upcoming: "Next phases",
+    phases: {
+      new: "New moon",
+      waxingCrescent: "Waxing crescent",
+      firstQuarter: "First quarter",
+      waxingGibbous: "Waxing gibbous",
+      full: "Full moon",
+      waningGibbous: "Waning gibbous",
+      lastQuarter: "Last quarter",
+      waningCrescent: "Waning crescent",
+    },
+  },
   archive: {
     title: "Archived",
     undo: "Undo",
