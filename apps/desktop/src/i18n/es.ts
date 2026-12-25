@@ -1202,6 +1202,10 @@ export const es: Messages = {
     fixed: "Corregido",
     ok: "Entendido",
     notes: {
+      "0.7.0": {
+        added: ["Mistral Vibe, con tu suscripción de Mistral: instala la CLI Vibe e inicia sesión para elegir sus modelos, y mira lo que queda en Uso, en Límites", "Una app para Android e iOS, para compilar desde el código fuente: vincúlala en Ajustes, por Tailscale o un túnel público, y recibe notificaciones", "Abre la carpeta de un hilo en tu gestor de archivos o tu editor", "F7 pasa de un cambio al siguiente, una imagen modificada muestra sus dos versiones, y puedes revisar lo que un worktree ha confirmado antes de fusionarlo", "Cita o copia mensajes, suelta archivos en cualquier parte de la conversación y busca un archivo por su nombre después de una @"],
+        fixed: ["Los hilos largos se abren mucho más rápido, y una respuesta muy larga ya no ralentiza la app", "El terminal conserva su historial cuando cambia de tamaño, y Ctrl+C y Ctrl+V copian y pegan en él", "Los servidores MCP llegan a todos los agentes, y Yume dice por qué uno no se conecta", "Un Baku sigue con sus rutinas después de un turno fallido", "Límites muestra al momento las cifras guardadas, y avisa cuando una comprobación falla", "Rebobinar solo toca los archivos que cambiaron, y un archivo abierto en otro sitio ya no lo deja a medias"],
+      },
       "0.6.2": {
         added: ["Yume y su servicio verifican mutuamente su identidad, y tu token ya no se transmite. Actualiza un servicio remoto antes de conectarte", "Las tarjetas de aprobación muestran todo lo que se pide a una herramienta MCP"],
         fixed: ["Escribir un mensaje ya no responde a una tarjeta de aprobación: Y y N necesitan la tarjeta seleccionada", "Un agente no puede dar a un hilo más libertad que la suya, ni responder por hilos que no inició", "Permitir en este hilo cubre una herramienta MCP, no los comandos siguientes", "Los Bakus preguntan antes de una compra en más casos, y nombran el sitio que recibe tus archivos", "Una carpeta abierta ya no puede ejecutar su propio programa a través de Git"],

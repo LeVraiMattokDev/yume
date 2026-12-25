@@ -17,7 +17,7 @@ export const SEEN_NOTES_KEY = "yume.seenNotes";
 const HISTORY_KEYS = ["yume.theme", "yume.panels", "yume.connection", "yume.locale"];
 
 /** Versions with notes, newest first. Add the new version here and its notes in every language. */
-export const RELEASES = ["0.6.2", "0.6.1", "0.6.0", "0.5.0", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.0", "0.2.4", "0.2.3", "0.2.2", "0.2.1", "0.2.0"] as const;
+export const RELEASES = ["0.7.0", "0.6.2", "0.6.1", "0.6.0", "0.5.0", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.0", "0.2.4", "0.2.3", "0.2.2", "0.2.1", "0.2.0"] as const;
 export type Release = (typeof RELEASES)[number];
 
 export interface SeenStorage {
