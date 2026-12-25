@@ -41,7 +41,7 @@ export function DaemonStatus() {
           onClick={() => setOpen((v) => !v)}
           aria-haspopup="dialog"
           aria-expanded={open}
-          className="yume-press flex h-8 max-w-[150px] min-w-0 items-center gap-1.5 rounded-full bg-cloud/95 px-2.5 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink"
+          className="yume-press flex h-8 max-w-[150px] min-w-0 items-center gap-1 rounded-full bg-cloud/95 px-2 text-xs text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 transition-colors hover:bg-cloud hover:text-ink"
         >
           <span className={cx("size-2 shrink-0 rounded-full", dot, connection.state === "connecting" && "animate-pulse")} />
           <span className="truncate">{place ?? stateLabel}</span>
