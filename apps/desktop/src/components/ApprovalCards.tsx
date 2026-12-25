@@ -47,14 +47,15 @@ export function ApprovalCards({ place }: { place: Place }) {
   const inFront = useApp((s) => (artifact ? null : threadInFront(s)));
   const comparison = useApp(comparisonInFront);
   const panel = useApp((s) => Boolean(s.screen || s.mcpOpen));
+  const phone = usePhone();
   const phoneList = useApp((s) => s.phoneList);
-  const onList = usePhone() && phoneList;
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
   const overPanel = panel || artifact;
-  const here: Place = inFront || comparison ? "thread" : onList && !overPanel ? "list" : "window";
-  if (!connected || !waiting.length || place !== here) return null;
+  const here: Place = inFront || comparison ? "thread" : phone && phoneList && !overPanel ? "list" : "window";
+  // On a phone a panel is the whole screen: the line would cover the end of it, one step away from the list.
+  if (!connected || !waiting.length || place !== here || (phone && overPanel)) return null;
   return <Stack waiting={waiting} place={place} overPanel={overPanel} folded={overPanel || Boolean(comparison)} />;
 }
 
