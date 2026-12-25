@@ -3,6 +3,7 @@ import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import {
   dictationAvailable,
+  downloading,
   downloadModel,
   listModels,
   Recorder,
@@ -172,10 +173,6 @@ export function DictationSetting() {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () => listModels().then(setModels, (e: unknown) => setError(errorText(e)));
-  useEffect(() => void refresh(), []);
-  if (!dictationAvailable()) return null;
-
-  const current = models?.find((m) => m.id === model);
   const run = async (work: () => Promise<void>) => {
     setError(null);
     try {
@@ -186,7 +183,19 @@ export function DictationSetting() {
     setProgress(null);
     await refresh();
   };
+  const download = () => {
+    setProgress(0);
+    return run(() => downloadModel(model, setProgress));
+  };
 
+  useEffect(() => {
+    void refresh();
+    // Started before Settings was closed, or from the microphone.
+    if (downloading(model)) void download();
+  }, []);
+  if (!dictationAvailable()) return null;
+
+  const current = models?.find((m) => m.id === model);
   return (
     <div className="flex min-h-12 items-center gap-4 py-2.5">
       <div className="min-w-0 flex-1">
@@ -217,7 +226,7 @@ export function DictationSetting() {
             <button
               type="button"
               disabled={progress !== null}
-              onClick={() => void run(() => downloadModel(model, setProgress))}
+              onClick={() => void download()}
               className="yume-press h-7 rounded-chip bg-sky px-2.5 text-xs font-medium text-white disabled:opacity-60"
             >
               {t.dictation.download} · {t.dictation.size(current.megabytes)}
