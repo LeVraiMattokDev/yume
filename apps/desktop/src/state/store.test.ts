@@ -209,6 +209,18 @@ describe("Changes status", () => {
     await second;
     expect(store.getState().git.thr_1).toEqual(status(2));
   });
+
+  it("follows the thread on screen with the tools closed", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers["git.status"] = () => status(1);
+    await store.selectThread("thr_1");
+    expect(store.getState().panels.tools).toBe(false);
+    await vi.waitFor(() => expect(store.getState().git.thr_1).toEqual(status(1)));
+    daemon.answers["git.status"] = () => status(2);
+    daemon.emit!({ type: "git.changed", threadId: "thr_1" });
+    await vi.waitFor(() => expect(store.getState().git.thr_1).toEqual(status(2)));
+  });
 });
 
 describe("Message opened from the search", () => {

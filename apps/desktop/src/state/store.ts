@@ -676,7 +676,7 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({ mcpServers: upsert(s.mcpServers, e.server), mcpTools: { ...s.mcpTools, [e.server.id]: undefined } }));
       return;
     case "git.changed":
-      if (state.panels.tools && e.threadId === state.activeThreadId) scheduleGitRefresh(e.threadId);
+      if (e.threadId === state.activeThreadId) scheduleGitRefresh(e.threadId);
       return;
     default:
       return;
@@ -792,7 +792,8 @@ export async function loadThread(threadId: string) {
         throw err;
       }
     }
-    if (state.panels.tools) void refreshGit(threadId);
+    // With the tools closed too: their button counts the changes.
+    if (threadId === state.activeThreadId) void refreshGit(threadId);
     // Each answer goes in as it comes: the events that follow it build on it.
     await Promise.all([
       c.call("threads.messages", { threadId }).then((messages) => {
