@@ -390,7 +390,7 @@ export const en = {
     addServer: "Add a server",
     edit: (name: string) => `Edit ${name}`,
     namePlaceholder: "My tools",
-    commandHint: "Runs on this computer",
+    commandHint: "On the computer that runs Yume",
     httpHint: "A server on the web",
     environmentHint: "One KEY=value per line",
     headersHint: "One Name: value per line",

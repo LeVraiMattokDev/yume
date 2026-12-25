@@ -439,7 +439,7 @@ export const de: Messages = {
     addServer: "Server hinzufügen",
     edit: (name: string) => `${name} bearbeiten`,
     namePlaceholder: "Meine Tools",
-    commandHint: "Läuft auf diesem Computer",
+    commandHint: "Auf dem Computer, auf dem Yume läuft",
     httpHint: "Ein Server im Web",
     environmentHint: "Eine Zeile KEY=Wert pro Variable",
     headersHint: "Eine Zeile Name: Wert pro Header",

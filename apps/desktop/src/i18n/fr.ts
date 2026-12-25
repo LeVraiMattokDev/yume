@@ -438,7 +438,7 @@ export const fr: Messages = {
     addServer: "Ajouter un serveur",
     edit: (name: string) => `Modifier ${name}`,
     namePlaceholder: "Mes outils",
-    commandHint: "Tourne sur cet ordinateur",
+    commandHint: "Sur l'ordinateur qui fait tourner Yume",
     httpHint: "Un serveur sur le web",
     environmentHint: "Une ligne CLÉ=valeur par variable",
     headersHint: "Une ligne Nom: valeur par en-tête",
