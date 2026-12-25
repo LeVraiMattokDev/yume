@@ -22,6 +22,7 @@ import { kbd } from "../lib/kbd.ts";
 import { touchOnly, usePhone } from "../lib/phone.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
+import { answerCard } from "../lib/use-approval.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
   attempt,
@@ -503,6 +504,7 @@ export function Composer({
     if (text.length > MAX_MESSAGE) return setError(t.composer.tooLong);
     setError(null);
     setHistoryAt(null);
+    if (delivery === "steer" && !files.length && answerCard(key, text)) return setText("");
     await sendDraft(key, delivery, recipient ? askBaku(key, recipient.baku) : target?.send);
     if (shownKey.current === key) focusField();
   }
