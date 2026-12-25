@@ -91,7 +91,8 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
           </div>
           <StateLabel state={state} />
         </div>
-        <Stats thread={thread} messages={messages} working={working} changes={changes} />
+        {/* The files need the room more. */}
+        {path === null && <Stats thread={thread} messages={messages} working={working} changes={changes} />}
       </header>
 
       {path === null ? (
@@ -295,9 +296,11 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
     <div className="flex min-h-0 flex-1 flex-col">
       <p className="flex justify-between gap-2 px-5 pt-1.5 pb-2 text-xs text-ink-soft">
         {t.git.status[change.status]}
-        <span className="font-mono tabular-nums">
-          <span className="text-leaf-ink">+{change.additions ?? 0}</span> <span className="text-ember-ink">−{change.deletions ?? 0}</span>
-        </span>
+        {!diff?.binary && (
+          <span className="font-mono tabular-nums">
+            <span className="text-leaf-ink">+{change.additions ?? 0}</span> <span className="text-ember-ink">−{change.deletions ?? 0}</span>
+          </span>
+        )}
       </p>
       {error ? (
         <p role="alert" className="px-5 text-xs text-ember-ink">
