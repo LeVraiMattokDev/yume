@@ -47,7 +47,7 @@ export default function New() {
               if (next.worktree !== worktree) set((s) => ({ next: { ...s.next, worktree } }));
               const id = await startThread();
               // In its place: "back" leads to the list.
-              router.replace({ pathname: "/thread/[id]", params: { id } });
+              if (id) router.replace({ pathname: "/thread/[id]", params: { id } });
             }}
           />
         </View>

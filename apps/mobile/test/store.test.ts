@@ -40,7 +40,7 @@ class FakeClient {
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
-const { addComputer, archiveThread, getState } = await import("../src/state/store.ts");
+const { addComputer, archiveThread, getState, NEW_DRAFT, sendDraft, setDraft, startThread } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -94,4 +94,40 @@ it("archives a thread with the ones it started, their agents stopped", async () 
     { threadId: "parent", removeWorktree: false },
   ]);
   expect(getState().threads.filter((t) => !t.archivedAt)).toEqual([]);
+});
+
+describe("a message that could not leave", () => {
+  const offline = () => Promise.reject(new Error("Not connected"));
+
+  it("comes back before what was written since", async () => {
+    await pair();
+    answers = { ...answers, "threads.send": offline };
+    setDraft("t", { text: "Fix the build" });
+    const sent = sendDraft("t", "auto");
+    expect(getState().drafts.t).toMatchObject({ text: "", sending: true });
+    setDraft("t", { text: "Then the tests " });
+    await sent;
+    expect(getState().drafts.t).toMatchObject({ text: "Fix the build\n\nThen the tests", sending: false, error: "Not connected" });
+  });
+
+  it("is found in the thread that was made for it", async () => {
+    await pair();
+    answers = { ...answers, "threads.create": thread("made"), "threads.send": offline };
+    setDraft(NEW_DRAFT, { text: "Fix the build" });
+    expect(await startThread()).toBe("made");
+    await settled();
+    expect(getState().drafts).toMatchObject({ [NEW_DRAFT]: undefined, made: { text: "Fix the build", error: "Not connected" } });
+  });
+
+  it("stays where it is while there is no thread", async () => {
+    await pair();
+    answers = { ...answers, "threads.create": offline };
+    setDraft(NEW_DRAFT, { text: "Fix the build" });
+    const first = startThread();
+    // Tapped again meanwhile.
+    expect(await startThread()).toBeNull();
+    expect(await first).toBeNull();
+    expect(calls.filter((c) => c.method === "threads.create")).toHaveLength(1);
+    expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "Fix the build", sending: false, error: "Not connected" });
+  });
 });

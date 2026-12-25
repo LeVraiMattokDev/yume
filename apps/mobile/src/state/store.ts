@@ -38,6 +38,10 @@ export interface Picture {
 export interface Draft {
   text: string;
   pictures: Picture[];
+  /** What was in it is on its way. */
+  sending?: boolean;
+  /** Why it is still here. */
+  error?: string;
 }
 
 /** How the next thread starts. */
@@ -393,42 +397,49 @@ export function setDraft(key: string, patch: Partial<Draft>) {
 
 const attachmentsOf = (draft: Draft) => draft.pictures.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 }));
 
-/** Sends what is written in a thread. The draft is there again if it could not leave. */
+/** Sends what is written in a thread. What could not leave is there again, before what was written since. */
 export async function sendDraft(threadId: string, delivery: SendDelivery) {
   const draft = state.drafts[threadId] ?? NO_DRAFT;
-  setDraft(threadId, NO_DRAFT);
+  if (draft.sending) return;
+  setDraft(threadId, { ...NO_DRAFT, sending: true, error: undefined });
   try {
     await call("threads.send", { threadId, text: draft.text, attachments: attachmentsOf(draft), delivery }, 120_000);
+    setDraft(threadId, { sending: false });
   } catch (error) {
-    // Unless something else was written since.
-    if (!state.drafts[threadId]?.text) setDraft(threadId, draft);
-    throw error;
+    const since = state.drafts[threadId] ?? NO_DRAFT;
+    setDraft(threadId, { text: [draft.text, since.text.trim()].filter(Boolean).join("\n\n"), pictures: [...draft.pictures, ...since.pictures], sending: false, error: errorText(error) });
   }
 }
 
-/** Creates the thread and sends it its first message. */
-export async function startThread(): Promise<string> {
+/** Creates the thread, which then sends its first message. Null without a thread: the draft says why. */
+export async function startThread(): Promise<string | null> {
   const { next } = state;
-  const draft = state.drafts[NEW_DRAFT] ?? NO_DRAFT;
-  if (!next.providerId) throw new Error("No agent");
+  const { text, pictures, sending } = state.drafts[NEW_DRAFT] ?? NO_DRAFT;
+  if (!next.providerId || sending) return null;
+  setDraft(NEW_DRAFT, { sending: true, error: undefined });
   const worktree = next.worktree && next.projectId !== null;
-  const thread = await call(
-    "threads.create",
-    {
-      projectId: next.projectId ?? undefined,
-      providerId: next.providerId,
-      model: next.model,
-      effort: next.effort,
-      mode: next.mode,
-      workspace: worktree ? "worktree" : "root",
-      // Names the branch.
-      title: worktree ? (titleFrom(draft.text) ?? undefined) : undefined,
-    },
-    120_000,
-  );
-  set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: draft } }));
-  await sendDraft(thread.id, "auto");
-  return thread.id;
+  try {
+    const thread = await call(
+      "threads.create",
+      {
+        projectId: next.projectId ?? undefined,
+        providerId: next.providerId,
+        model: next.model,
+        effort: next.effort,
+        mode: next.mode,
+        workspace: worktree ? "worktree" : "root",
+        // Names the branch.
+        title: worktree ? (titleFrom(text) ?? undefined) : undefined,
+      },
+      120_000,
+    );
+    set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: { text, pictures } } }));
+    void sendDraft(thread.id, "auto");
+    return thread.id;
+  } catch (error) {
+    setDraft(NEW_DRAFT, { sending: false, error: errorText(error) });
+    return null;
+  }
 }
 
 /** Settings of a thread, or of the next one. */

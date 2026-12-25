@@ -142,7 +142,7 @@ export default function ThreadScreen() {
               placeholder={t.mobile.placeholder}
               onSend={(delivery) => {
                 list.current?.scrollToOffset({ offset: 0, animated: true });
-                return sendDraft(id, delivery);
+                void sendDraft(id, delivery);
               }}
             />
           )}
