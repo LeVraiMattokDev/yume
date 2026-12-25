@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type KeyboardEv
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { useBack } from "../lib/back.ts";
+import { touchOnly } from "../lib/phone.ts";
 import { IconClose } from "./icons.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
@@ -85,7 +86,8 @@ export function Modal({
     const el = box.current;
     if (el && !el.contains(document.activeElement)) {
       // A form marks its first field with data-autofocus; a page of settings takes the focus itself.
-      const field = el.querySelector<HTMLElement>("[data-autofocus]");
+      // So does any window on a phone, whose keyboard would come up over half of it.
+      const field = touchOnly() ? null : el.querySelector<HTMLElement>("[data-autofocus]");
       (field ?? body.current)?.focus({ preventScroll: true });
     }
     const onKey = (e: KeyboardEvent) => {
@@ -147,10 +149,10 @@ export function Modal({
         )}
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-cloud-line px-7 pt-5 pb-4 phone:px-4 phone:pt-3 phone:pb-3">
-          <h1 className="min-w-0 flex-1 truncate font-display text-xl font-medium text-ink">{title}</h1>
+          <h1 className={cx("min-w-0 flex-1 truncate font-display text-xl font-medium text-ink", asking && "phone:hidden")}>{title}</h1>
           {asking ? (
-            <div role="alert" className="flex items-center gap-2">
-              <span className="text-sm text-ink-soft">{t.modal.discard}</span>
+            <div role="alert" className="flex items-center gap-2 phone:flex-1">
+              <span className="text-sm text-ink-soft phone:flex-1">{t.modal.discard}</span>
               <button
                 ref={keep}
                 type="button"
