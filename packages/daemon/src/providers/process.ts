@@ -61,6 +61,8 @@ export class LineSplitter {
 
   push(chunk: string) {
     this.buffer += chunk;
+    // A picture is one line in hundreds of pieces: it is not gone through again at each of them.
+    if (!chunk.includes("\n")) return;
     let idx: number;
     while ((idx = this.buffer.indexOf("\n")) !== -1) {
       const line = this.buffer.slice(0, idx).replace(/\r$/, "");
