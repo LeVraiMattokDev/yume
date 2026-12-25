@@ -587,6 +587,8 @@ export interface McpToolInfo {
   inputSchema?: unknown;
 }
 
+export type EditorId = "code" | "cursor" | "windsurf";
+
 export interface DaemonInfo {
   name: "yume-daemon";
   version: string;
@@ -607,6 +609,8 @@ export interface DaemonInfo {
   frame?: boolean;
   /** Serves the app itself, for a phone to open and pair. */
   web?: boolean;
+
+  editor?: EditorId | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -660,3 +664,5 @@ export interface TerminalSession {
   /** Output already emitted, to redraw the terminal after a UI reload. */
   backlog: string;
 }
+
+

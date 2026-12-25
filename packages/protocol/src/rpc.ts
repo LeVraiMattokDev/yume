@@ -206,6 +206,10 @@ export const rpcParamSchemas = {
   "git.pullRequest": z.object({ threadId: id }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
   "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /** Opens folder of the thread in file explorer */
+  "files.reveal": z.object({ threadId: id}),
+    /** Opens folder of the thread in editor */
+  "files.openInEditor": z.object({ threadId: id}),
   /** Folder of the thread ("" for its root); paths always relative, never outside it. */
   "files.list": z.object({ threadId: id, path: z.string().max(4096) }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
@@ -409,6 +413,8 @@ export interface RpcResults {
   "git.merge": { base: string; commits: number };
   "git.pullRequest": { url: string; created: boolean };
   "files.open": { ok: true };
+  "files.reveal": { ok: true };
+  "files.openInEditor": { ok: true };
   "files.list": FileListing;
   "files.read": FilePreview;
   "attachments.read": FilePreview;
