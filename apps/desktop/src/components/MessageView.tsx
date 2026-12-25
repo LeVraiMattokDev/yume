@@ -243,19 +243,23 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   if (origin) return <SentBy origin={origin} text={text} />;
   return (
     <div className="space-y-2">
-      <div className="group/msg flex items-end justify-end gap-1">
-        {text && <CopyButton text={text} label={t.message.copyMessage} className="shrink-0 opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100" />}
-        {rewind && !confirming && (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            title={t.message.editHint}
-            className="flex shrink-0 items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute opacity-0 transition-opacity group-hover/msg:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100"
-          >
-            <IconPencil width={14} height={14} />
-            {t.message.edit}
-          </button>
-        )}
+      {/* A finger hovers over nothing: the actions stay in view, under the words instead of beside them. */}
+      <div className="group/msg flex items-end justify-end gap-1 pointer-coarse:flex-col-reverse">
+        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/msg:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:-mb-4 pointer-coarse:opacity-100">
+          {text && <CopyButton text={text} label={t.message.copyMessage} />}
+          {rewind && !confirming && (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              aria-expanded={false}
+              title={t.message.editHint}
+              className="flex items-center gap-1 rounded-chip px-2 py-1 text-xs text-ink-mute hover:bg-cloud-line hover:text-ink"
+            >
+              <IconPencil width={14} height={14} />
+              {t.message.edit}
+            </button>
+          )}
+        </div>
         <div data-select-root className="max-w-[min(82%,620px)] scroll-mt-6 rounded-bubble rounded-br-icon bg-cloud-line px-4 py-2.5 leading-relaxed text-ink">
           {design && (
             <p className="mb-1 flex items-center gap-1.5 text-xs text-ink-soft">
@@ -557,7 +561,7 @@ function ReplyFooter({ message, providerLabel, latest, quiet }: { message: Messa
   const reply = replyText(message);
   const took = message.updatedAt - message.createdAt;
   return (
-    <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100")} data-find-skip>
+    <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100")} data-find-skip>
       {reply && <CopyButton text={reply} label={t.message.copyReply} className="-ml-2" />}
       {took >= 1000 && (
         <span className="select-none" title={formatMoment(message.updatedAt)}>

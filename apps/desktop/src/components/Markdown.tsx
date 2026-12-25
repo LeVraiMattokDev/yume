@@ -68,11 +68,11 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
           {language}
         </p>
       )}
-      {html !== null ? <pre className={code} dangerouslySetInnerHTML={{ __html: html }} /> : <pre className={cx(code, !language && "pt-3.5")}>{text}</pre>}
+      {html !== null ? <pre className={code} dangerouslySetInnerHTML={{ __html: html }} /> : <pre className={cx(code, !language && "pt-3.5 pointer-coarse:pr-10")}>{text}</pre>}
       <CopyButton
         text={text}
         label={t.message.copyCode}
-        className="absolute top-1 right-1 bg-cloud-warm opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100"
+        className="absolute top-1 right-1 bg-cloud-warm opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
       />
     </div>
   );

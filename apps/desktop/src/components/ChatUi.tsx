@@ -146,7 +146,7 @@ export function ChatUi({
             onClick={() => setShowCode(!showCode)}
             className={cx(
               "grid h-6 w-5 place-items-center rounded-icon text-ink-mute transition-[opacity,color,background-color] hover:bg-cloud-line hover:text-ink focus-visible:opacity-100",
-              showCode ? "bg-cloud-line text-ink" : "opacity-0 group-hover/ui:opacity-100",
+              showCode ? "bg-cloud-line text-ink" : "opacity-0 group-hover/ui:opacity-100 pointer-coarse:hidden",
             )}
           >
             <IconCode width={15} height={15} />
