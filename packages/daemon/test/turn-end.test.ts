@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +18,8 @@ describe("a turn that ends badly", () => {
   let threadId: string;
   let run: (ctx: TurnContext) => Promise<void>;
 
+  /** Every write fails, as on a full disk. */
+  const full = (on: boolean) => db.sqlite.pragma(`query_only = ${on ? 1 : 0}`);
   const reply = () => store.listMessages(threadId).at(-1)!;
   const say = async (text: string) => {
     turns.send(threadId, text);
@@ -43,6 +47,20 @@ describe("a turn that ends badly", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("frees the thread when its end cannot be saved, and Stop puts its status right", async () => {
+    run = async (ctx) => {
+      ctx.emit({ type: "session", sessionId: "s1" });
+      ctx.context?.(true);
+      full(true);
+    };
+    await say("go");
+    expect(turns.isRunning(threadId)).toBe(false);
+    full(false);
+    expect(store.getThread(threadId)?.status).toBe("running");
+    turns.interrupt(threadId);
+    expect(store.getThread(threadId)?.status).toBe("idle");
+  });
+
   it("does not take the end of the agent for the user's refusal", async () => {
     run = async (ctx) => {
       void ctx.requestApproval({ toolName: "Bash", title: "Run · ls", input: {} });
@@ -50,5 +68,19 @@ describe("a turn that ends badly", () => {
     };
     await say("go");
     expect(reply()).toMatchObject({ state: "error", parts: [{ kind: "approval", status: "expired" }] });
+  });
+
+  it("sends the next message though a program still holds the temporary folder", async () => {
+    const prompts: string[] = [];
+    let left: ReturnType<typeof spawn> | undefined;
+    run = async (ctx) => {
+      prompts.push(ctx.prompt);
+      left ??= spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: ctx.scratchDir });
+    };
+    turns.submit(threadId, "one");
+    turns.submit(threadId, "two", [], "queue");
+    await vi.waitFor(() => expect(prompts).toEqual(["one", "two"]));
+    left!.kill();
+    await once(left!, "exit");
   });
 });

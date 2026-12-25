@@ -184,7 +184,11 @@ export class TurnRunner {
 
   interrupt(threadId: string): boolean {
     const turn = this.running.get(threadId);
-    if (!turn) return false;
+    if (!turn) {
+      // The end of its last turn could not be saved (full disk): the thread is still marked as running.
+      if (this.store.getThread(threadId)?.status === "running") this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
+      return false;
+    }
     turn.ctrl.abort();
     return true;
   }
@@ -679,6 +683,12 @@ export class TurnRunner {
       )
       .finally(() => {
         saver.stop();
+        // First, in case the rest fails (full disk, folder still held by a program the agent left).
+        this.running.delete(threadId);
+        finishTurn();
+        if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
+        else if (completed) setImmediate(() => this.compactIfFull(threadId));
+        for (const settle of turn.pending.values()) settle("expired");
         // The agent's session has now seen the thread up to here (unless its context was held back).
         const latest = this.store.getThread(threadId);
         const own = latest?.sessions?.[thread.providerId];
@@ -687,13 +697,8 @@ export class TurnRunner {
           const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}) };
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
-        for (const settle of turn.pending.values()) settle("expired");
-        this.running.delete(threadId);
-        rmSync(scratchDir, { recursive: true, force: true });
         this.bus.publish({ type: "git.changed", threadId });
-        finishTurn();
-        if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
-        else if (completed) setImmediate(() => this.compactIfFull(threadId));
+        rmSync(scratchDir, { recursive: true, force: true });
       })
       // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
@@ -776,10 +781,10 @@ export class TurnRunner {
       return "done";
     } finally {
       this.running.delete(threadId);
-      rmSync(scratchDir, { recursive: true, force: true });
-      this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
       finishTurn();
       if (this.queues.get(threadId)?.length) this.drainSoon(threadId);
+      this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
+      rmSync(scratchDir, { recursive: true, force: true });
     }
   }
 
