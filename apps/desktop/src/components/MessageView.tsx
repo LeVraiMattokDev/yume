@@ -245,7 +245,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
     <div className="space-y-2">
       <div className="group/msg flex items-end justify-end gap-1">
         {text && <CopyButton text={text} label={t.message.copyMessage} className="shrink-0 opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100" />}
-        {rewind && text.trim() && !confirming && (
+        {rewind && !confirming && (
           <button
             type="button"
             onClick={() => setConfirming(true)}
