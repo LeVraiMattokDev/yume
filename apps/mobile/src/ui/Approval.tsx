@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { Message, PendingApproval } from "@yume/protocol";
+import { clickCounts } from "@yume/desktop/src/lib/context-menu.ts";
 import { relativeTo } from "@yume/desktop/src/lib/paths.ts";
 import { askOf, toolTitle } from "@yume/desktop/src/lib/requests.ts";
 import { groupParts, purposeOf, type ToolPart } from "@yume/desktop/src/lib/work.ts";
@@ -28,6 +29,7 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
   const { height } = useWindowDimensions();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shownAt] = useState(Date.now);
   const once = useOnce();
   const about = useMemo(() => callAbout(messages, request.requestId), [messages, request.requestId]);
   const ask = askOf(request);
@@ -35,6 +37,8 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
 
   const decide = (decision: "allow" | "deny", remember = false) =>
     void once(async () => {
+      // Once a request is answered the next one comes under the finger: a second tap is not for it.
+      if (!clickCounts(shownAt, Date.now())) return;
       setBusy(true);
       setError(null);
       if (decision === "deny") tap();
