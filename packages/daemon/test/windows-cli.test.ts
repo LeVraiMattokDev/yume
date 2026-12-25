@@ -234,6 +234,13 @@ describe("POSIX behaviour", () => {
     }
   });
 
+  it("finds an editor of macOS that is not in the PATH", () => {
+    const code = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+    const mac: ResolveContext = { platform: "darwin", env: { PATH: "/usr/bin", HOME: "/Users/jo" }, isFile: (p) => p === code };
+    expect(findCommand("code", mac)).toBe(code);
+    expect(findCommand("cursor", mac)).toBeNull();
+  });
+
   it("spawns the file as is", () => {
     expect(planSpawn("/usr/bin/claude", ["-p", "x y"], { platform: "linux", env: {}, isFile: () => true })).toEqual({
       command: "/usr/bin/claude",

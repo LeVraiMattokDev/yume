@@ -66,6 +66,9 @@ export function mergePathLists(lists: (string | undefined | null)[], platform: N
   return out.join(p.delimiter);
 }
 
+/** Editors of macOS whose command waits in the app until the user asks for it in the PATH. */
+const MAC_EDITORS: Record<string, string> = { code: "Visual Studio Code", cursor: "Cursor" };
+
 /** Directories where CLIs are commonly installed but that a partial PATH may miss. */
 export function extraDirs(ctx: ResolveContext, name?: string): string[] {
   const p = pathApi(ctx.platform);
@@ -116,6 +119,8 @@ export function extraDirs(ctx: ResolveContext, name?: string): string[] {
       ctx.platform === "darwin" ? under(home, "Library", "pnpm") : under(home, ".local", "share", "pnpm"),
       under(home, ".npm-global", "bin"),
     );
+    const app = ctx.platform === "darwin" && name && MAC_EDITORS[name];
+    if (app) dirs.push(...["/Applications", under(home, "Applications")].map((apps) => under(apps, `${app}.app`, "Contents", "Resources", "app", "bin")));
   }
   return [...new Set(dirs.filter((d): d is string => !!d))];
 }
