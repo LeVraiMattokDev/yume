@@ -276,7 +276,7 @@ function ContenderDiff({ comparisonId, threadId, path, change }: { comparisonId:
   useEffect(() => {
     if (!change) return;
     let live = true;
-    call("compare.diff", { comparisonId, threadId, path }).then(
+    call("compare.diff", { comparisonId, threadId, path, oldPath: change.oldPath }).then(
       (d) => {
         if (!live) return;
         setDiff(d);

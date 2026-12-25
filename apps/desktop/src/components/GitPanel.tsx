@@ -290,7 +290,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                 </IconButton>
               </div>
             )}
-            {current && <SelectedDiff key={current.path} threadId={thread.id} path={current.path} at={status.at} />}
+            {current && <SelectedDiff key={current.path} threadId={thread.id} path={current.path} oldPath={current.oldPath} at={status.at} />}
           </div>
         </div>
       )}
@@ -299,7 +299,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
 }
 
 /** Keyed by its path: a late answer never shows under another file. */
-function SelectedDiff({ threadId, path, at }: { threadId: string; path: string; at: number }) {
+function SelectedDiff({ threadId, path, oldPath, at }: { threadId: string; path: string; oldPath?: string; at: number }) {
   const t = useT();
   const [read, setRead] = useState<{ at: number; result: GitDiff | { error: string } }>();
   const reading = useRef(false);
@@ -307,11 +307,11 @@ function SelectedDiff({ threadId, path, at }: { threadId: string; path: string; 
     // One read at a time, or the polls would pile up on a slow repository.
     if (reading.current || read?.at === at) return;
     reading.current = true;
-    void readDiff(threadId, path).then((result) => {
+    void readDiff(threadId, path, oldPath).then((result) => {
       reading.current = false;
       setRead({ at, result });
     });
-  }, [threadId, path, at, read]);
+  }, [threadId, path, oldPath, at, read]);
   if (!read) return <p role="status" className="px-4 text-sm text-ink-mute">{t.common.loading}</p>;
   const { result } = read;
   if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={() => setRead(undefined)} />;
@@ -319,9 +319,9 @@ function SelectedDiff({ threadId, path, at }: { threadId: string; path: string; 
   return <DiffView diff={result.diff} path={result.path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
 }
 
-async function readDiff(threadId: string, path: string): Promise<GitDiff | { error: string }> {
+async function readDiff(threadId: string, path: string, oldPath?: string): Promise<GitDiff | { error: string }> {
   try {
-    return await call("git.diff", { threadId, path });
+    return await call("git.diff", { threadId, path, oldPath });
   } catch (error) {
     return { error: errorText(error) };
   }

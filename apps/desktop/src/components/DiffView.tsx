@@ -67,8 +67,8 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             if (l.kind === "meta" || l.kind === "hunk") {
               return (
                 <tr key={i}>
-                  <td colSpan={3} className="bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none">
-                    {l.text}
+                  <td colSpan={3} className="bg-cloud-line/70 px-3 py-0.5 text-2xs text-ink-mute select-none [overflow-wrap:anywhere]">
+                    {l.from ? t.git.renamedFrom(l.from) : l.text}
                   </td>
                 </tr>
               );

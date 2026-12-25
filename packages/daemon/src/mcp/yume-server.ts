@@ -534,7 +534,9 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     async ({ threadId, path }) => {
       const thread = requireThread(threadId);
       const status = await gitStatus(thread.cwd);
-      return text(path ? { status, diff: await gitDiff(thread.cwd, path) } : { status });
+      if (!path) return text({ status });
+      const oldPath = status.files.find((f) => f.path === path)?.oldPath;
+      return text({ status, diff: await gitDiff(thread.cwd, path, { oldPath }) });
     },
   );
 

@@ -191,7 +191,8 @@ export const rpcParamSchemas = {
   "approvals.respond": z.object({ threadId: id, requestId: id, decision: z.enum(["allow", "deny"]), remember: z.boolean().optional() }),
   "approvals.list": z.object({ threadId: id.optional() }),
   "git.status": z.object({ threadId: id }),
-  "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  /** `oldPath`: the name a renamed file had, to tell what changed in it. */
+  "git.diff": z.object({ threadId: id, path: z.string().min(1).max(4096), oldPath: z.string().min(1).max(4096).optional() }),
   /** Puts one file back as in HEAD (edits undone, new file deleted). Only inside the thread's folder. */
   "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
@@ -227,7 +228,7 @@ export const rpcParamSchemas = {
   "compare.rename": z.object({ comparisonId: id, title: z.string().trim().min(1).max(200) }),
   "compare.changes": z.object({ comparisonId: id }),
   /** One contender's version of a file, against the commit they all started from. */
-  "compare.diff": z.object({ comparisonId: id, threadId: id, path: z.string().min(1).max(4096) }),
+  "compare.diff": z.object({ comparisonId: id, threadId: id, path: z.string().min(1).max(4096), oldPath: z.string().min(1).max(4096).optional() }),
   /** Commits the contender's pending changes with `message`, then merges its branch into the base branch. */
   "compare.keep": z.object({ comparisonId: id, threadId: id, message: z.string().trim().min(1).max(10_000) }),
   /** Settles contenders. Before a worktree is removed, its pending changes are committed to its branch. */

@@ -36,6 +36,11 @@ describe("parseUnifiedDiff", () => {
     expect(diffPath(DIFF)).toBe("src/app.ts");
     expect(diffPath("--- a/x.py\n+++ /dev/null\n")).toBe("x.py");
   });
+
+  it("tells once where a renamed file comes from", () => {
+    const moved = "diff --git a/lib/a b.ts b/src/c.ts\nsimilarity index 100%\nrename from lib/a b.ts\nrename to src/c.ts\n";
+    expect(parseUnifiedDiff(moved)).toEqual([{ kind: "meta", text: "", from: "lib/a b.ts" }]);
+  });
 });
 
 describe("several files in one diff", () => {

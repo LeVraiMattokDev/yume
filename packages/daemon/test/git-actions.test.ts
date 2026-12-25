@@ -161,7 +161,22 @@ describe("git actions", () => {
   });
 
   it("reports a failed diff instead of returning an empty preview", async () => {
-    await expect(gitDiff(repo, "a.txt", "missing-ref")).rejects.toThrow(/missing-ref/);
+    await expect(gitDiff(repo, "a.txt", { since: "missing-ref" })).rejects.toThrow(/missing-ref/);
+  });
+
+  it("shows what changed in a renamed file, not a new one", async () => {
+    writeFileSync(join(repo, "long.txt"), "1\n2\n3\n4\n");
+    await gitCommit(repo, "long");
+    run(repo, "mv", "long.txt", "sub/moved.txt");
+    writeFileSync(join(repo, "sub", "moved.txt"), "1\n2\n3\nfour\n");
+    const [file] = (await gitStatus(repo)).files;
+    expect(file).toMatchObject({ path: "sub/moved.txt", oldPath: "long.txt", status: "renamed", additions: 1, deletions: 1 });
+    const only = /rename from long\.txt[^]*\n 3\n-4\n\+four\n$/;
+    expect((await gitDiff(repo, "sub/moved.txt", { oldPath: "long.txt" })).diff).toMatch(only);
+    // A thread of the subfolder does not see where it comes from.
+    expect((await gitDiff(join(repo, "sub"), "sub/moved.txt", { oldPath: "long.txt" })).diff).toContain("+1\n+2");
+    await gitCommit(repo, "move");
+    expect((await gitDiffBetween(repo, "sub/moved.txt", "HEAD^", "HEAD", "long.txt")).diff).toMatch(only);
   });
 
   it("limits diffs from the worktree and commits to complete UTF-8 lines", async () => {

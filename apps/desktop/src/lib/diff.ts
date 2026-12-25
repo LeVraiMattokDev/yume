@@ -15,6 +15,8 @@ export interface DiffLine {
   old?: number;
   new?: number;
   hunk?: Hunk;
+  /** Name the file had before it was renamed. */
+  from?: string;
   /** Changed character ranges [start, end) inside `text`, for a line paired with its counterpart. */
   words?: [number, number][];
 }
@@ -54,7 +56,8 @@ export function parseUnifiedDiff(diff: string): DiffLine[] {
       inHunk = true;
       out.push({ kind: "hunk", text: hunk.context, hunk });
     } else if (!inHunk) {
-      if (/^(Binary files|GIT binary patch|new file mode|deleted file mode|rename from|rename to)/.test(raw)) out.push({ kind: "meta", text: raw });
+      if (raw.startsWith("rename from ")) out.push({ kind: "meta", text: "", from: raw.slice("rename from ".length) });
+      else if (/^(Binary files|GIT binary patch|new file mode|deleted file mode)/.test(raw)) out.push({ kind: "meta", text: raw });
     } else if (raw.startsWith("+")) out.push({ kind: "add", text: raw.slice(1), new: newNo++ });
     else if (raw.startsWith("-")) out.push({ kind: "del", text: raw.slice(1), old: oldNo++ });
     else if (raw.startsWith("\\")) out.push({ kind: "meta", text: raw.slice(2) });

@@ -313,7 +313,7 @@ export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
       const code = xy[1] !== "." ? xy[1]! : xy[0]!;
       const change: GitFileChange = {
         path,
-        status: STATUS_CODES[code] ?? "modified",
+        status: renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
         staged: xy[0] !== "." && xy[1] === ".",
         additions: 0,
         deletions: 0,
@@ -362,9 +362,11 @@ function countLines(path: string): number {
 const MAX_DIFF_BYTES = 400_000;
 
 /** Diff of a file (as `gitStatus` names it) against HEAD, or against the commit `since` (index + working tree), including untracked files. */
-export async function gitDiff(cwd: string, path: string, since?: string): Promise<GitDiff> {
+export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEAD" }: { oldPath?: string; since?: string } = {}): Promise<GitDiff> {
   const top = await topLevel(cwd);
   const rel = await ownPath(cwd, top, path);
+  // Git needs both names to see a rename. A file that comes from outside the thread's folder is new there.
+  const before = oldPath ? await ownPath(cwd, top, oldPath).catch(() => rel) : rel;
   const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
   const tracked = (await git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true })).code === 0;
   if (!tracked && existsSync(join(top, rel))) {
@@ -373,7 +375,7 @@ export async function gitDiff(cwd: string, path: string, since?: string): Promis
     if (result.code > 1 || (result.code === 1 && !result.stdout)) throw new GitError(result.stderr.trim() || `Could not diff ${path}`);
     return asGitDiff(path, result);
   }
-  const args = hasHead ? [...DIFF, "--no-color", since ?? "HEAD", "--", rel] : [...DIFF, "--no-color", "--cached", "--", rel];
+  const args = hasHead ? [...DIFF, "-M", "--no-color", since, "--", before, rel] : [...DIFF, "--no-color", "--cached", "--", rel];
   return asGitDiff(path, await git(top, [LITERAL, ...args], { maxStdoutBytes: MAX_DIFF_BYTES }));
 }
 
@@ -385,8 +387,8 @@ function asGitDiff(path: string, { stdout, stdoutTruncated }: GitResult): GitDif
 }
 
 /** Diff of a file between two commits of the repository. */
-export async function gitDiffBetween(repo: string, path: string, from: string, to: string): Promise<GitDiff> {
-  const r = await git(await topLevel(repo), [LITERAL, ...DIFF, "--no-color", from, to, "--", path], { maxStdoutBytes: MAX_DIFF_BYTES });
+export async function gitDiffBetween(repo: string, path: string, from: string, to: string, oldPath = path): Promise<GitDiff> {
+  const r = await git(await topLevel(repo), [LITERAL, ...DIFF, "-M", "--no-color", from, to, "--", oldPath, path], { maxStdoutBytes: MAX_DIFF_BYTES });
   return asGitDiff(path, r);
 }
 

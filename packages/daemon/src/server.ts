@@ -227,7 +227,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
-    "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path),
+    "git.diff": (p) => gitDiff(requireThread(p.threadId).cwd, p.path, { oldPath: p.oldPath }),
     "git.discard": (p) => gitAction(p.threadId, async (thread) => {
       await gitDiscard(thread.cwd, p.path);
       return { ok: true } as const;
@@ -273,7 +273,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "compare.start": (p) => compare.start(p),
     "compare.rename": (p) => compare.rename(p.comparisonId, p.title),
     "compare.changes": (p) => compare.changes(p.comparisonId),
-    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path),
+    "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path, p.oldPath),
     "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
     "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
     "terminal.open": (p) => {

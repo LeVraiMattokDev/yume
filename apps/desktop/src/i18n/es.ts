@@ -571,6 +571,7 @@ export const es: Messages = {
     changedFiles: "Archivos modificados",
     binary: "Archivo binario",
     noChanges: "Sin cambios.",
+    renamedFrom: (path: string) => `Renombrado desde ${path}`,
     status: {
       added: "Añadido",
       untracked: "Sin seguimiento",
