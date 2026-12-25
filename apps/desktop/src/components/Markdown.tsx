@@ -3,12 +3,14 @@ import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } 
 import remarkGfm from "remark-gfm";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
+import { isLoopback } from "../lib/browser-url.ts";
 import { fenceClosed } from "../lib/chat-ui.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { fileIn } from "../lib/paths.ts";
+import { isPhone } from "../lib/phone.ts";
 import { soFar } from "../lib/streaming.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { call, showFile, useApp } from "../state/store.ts";
+import { call, showFile, showPage, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconCheck } from "./icons.tsx";
@@ -74,17 +76,18 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
   );
 }
 
-/** Links leave the app for the system browser, or open a file of the thread; the webview never navigates away. */
+/** Links open a file or a page of this machine beside the thread, or leave for the system browser; the webview never navigates away. */
 function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
   const threadId = useContext(ReplyContext)?.threadId;
-  // Only a thread on screen has the Files tool beside it: neither a comparison nor a Baku does.
-  const cwd = useApp((s) => (threadId === s.activeThreadId ? s.threads.find((t) => t.id === threadId && !t.bakuId)?.cwd : undefined));
+  // Only a thread on screen has tools beside it: neither a comparison, a Baku nor a phone does.
+  const cwd = useApp((s) => (threadId === s.activeThreadId && !isPhone() ? s.threads.find((t) => t.id === threadId && !t.bakuId)?.cwd : undefined));
   const web = /^(https?:|mailto:)/i.test(href);
   const file = web || !cwd ? null : fileIn(href, cwd);
   if (!web && !file) return <span title={href || undefined}>{children}</span>;
   const follow = (e: MouseEvent) => {
     e.preventDefault();
     if (file) showFile(threadId!, file.path, file.line);
+    else if (cwd && isLoopback(href)) showPage(href);
     else void openExternal(href).catch(() => {});
   };
   return (

@@ -106,7 +106,7 @@ export function BrowserTool({ projectId }: { projectId: string }) {
     setIndex(index + 1);
   };
 
-  // An address followed in the terminal.
+  // An address followed in the terminal or in a reply.
   const asked = useApp((s) => s.pageToShow);
   useEffect(() => {
     if (!asked) return;
