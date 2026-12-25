@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isPhone } from "./phone.ts";
+import { isPhone, touchOnly } from "./phone.ts";
 
 /** What stands over the list of threads on a phone, from the open thread to the menu in front: how each closes. */
 const layers: (() => void)[] = [];
@@ -39,11 +39,11 @@ export function cover(close: () => void) {
   };
 }
 
-/** On a phone, the back gesture (or button) closes this while it is open, before what it covers. */
+/** On a phone or a tablet, the back gesture (or button) closes this while it is open, before what it covers. */
 export function useBack(open: boolean, close: () => void) {
   const latest = useRef(close);
   latest.current = close;
   useEffect(() => {
-    if (open && isPhone()) return cover(() => latest.current());
+    if (open && (isPhone() || touchOnly())) return cover(() => latest.current());
   }, [open]);
 }

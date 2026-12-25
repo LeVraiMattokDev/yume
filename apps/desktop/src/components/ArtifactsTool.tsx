@@ -118,7 +118,7 @@ function Viewer({
   const phone = useApp((s) => s.screen === "artifact");
   const full = useArtifacts((d) => d.full) || phone;
   const leave = () => (phone ? openScreen(null) : setFull(false));
-  useBack(phone, leave);
+  useBack(full, leave);
   // An older service has no page to run these in: their code shows instead.
   const framed = useApp((s) => Boolean(s.daemon?.frame)) && (kind === "html" || kind === "svg");
   const { content, error, retry } = useContent(id, version);
