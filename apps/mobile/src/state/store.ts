@@ -95,7 +95,6 @@ const EMPTY = {
   messages: {},
   queues: {},
   errors: {},
-  drafts: {},
   next: { projectId: null, providerId: null, model: null, effort: null, mode: "approval-required", worktree: false },
 } satisfies Partial<AppState>;
 
@@ -107,6 +106,7 @@ let state: AppState = {
   theme: "auto",
   notify: { approvals: true, finished: true },
   push: null,
+  drafts: {},
   ...EMPTY,
 };
 
@@ -147,13 +147,14 @@ export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
 const CHECK_MS = 20_000;
 
 export async function boot() {
-  const [computers, computerId, theme, notify] = await Promise.all([
+  const [computers, computerId, theme, notify, texts] = await Promise.all([
     readJson<Computer[]>("computers", []),
     readJson<string | null>("computer", null),
     readJson<Theme>("theme", "auto"),
     readJson<NotifyChoices>("notify", state.notify),
+    readJson<Record<string, string>>("drafts", {}),
   ]);
-  set({ computers, theme, notify });
+  set({ computers, theme, notify, drafts: Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { ...NO_DRAFT, text }])) });
   const first = computers.find((c) => c.id === computerId) ?? computers[0];
   if (first) await switchComputer(first.id);
   set({ ready: true });
@@ -331,6 +332,7 @@ function onEvent(e: DaemonEvent) {
     case "thread.updated":
       return set((s) => ({ threads: latestFirst(upsert(s.threads, e.thread)) }));
     case "thread.deleted":
+      setDraft(e.threadId, NO_DRAFT);
       return set((s) => ({ threads: s.threads.filter((t) => t.id !== e.threadId) }));
     case "thread.queue":
       return set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue } }));
@@ -393,6 +395,18 @@ export const NO_DRAFT: Draft = { text: "", pictures: [] };
 
 export function setDraft(key: string, patch: Partial<Draft>) {
   set((s) => ({ drafts: { ...s.drafts, [key]: { ...(s.drafts[key] ?? NO_DRAFT), ...patch } } }));
+  saveDrafts();
+}
+
+let savingDrafts: ReturnType<typeof setTimeout> | undefined;
+
+/** What is typed outlives the app, once the typing pauses. Pictures are too heavy for that. */
+function saveDrafts() {
+  clearTimeout(savingDrafts);
+  savingDrafts = setTimeout(() => {
+    const texts = Object.entries(state.drafts).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
+    writeJson("drafts", Object.fromEntries(texts));
+  }, 300);
 }
 
 const attachmentsOf = (draft: Draft) => draft.pictures.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 }));

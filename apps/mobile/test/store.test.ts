@@ -40,7 +40,7 @@ class FakeClient {
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
-const { addComputer, archiveThread, getState, NEW_DRAFT, sendDraft, setDraft, startThread } = await import("../src/state/store.ts");
+const { addComputer, archiveThread, boot, getState, NEW_DRAFT, sendDraft, set, setDraft, startThread } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -56,6 +56,7 @@ const pair = async () => {
 
 beforeEach(() => {
   calls = [];
+  set({ drafts: {} });
   answers = { "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
 });
 
@@ -130,4 +131,18 @@ describe("a message that could not leave", () => {
     expect(calls.filter((c) => c.method === "threads.create")).toHaveLength(1);
     expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "Fix the build", sending: false, error: "Not connected" });
   });
+});
+
+it("keeps what is being written when another computer is shown, and when the app starts again", async () => {
+  await pair();
+  setDraft("t", { text: "Fix the bui" });
+  setDraft("t", { text: "Fix the build" });
+  setDraft("gone", { text: "Never mind" });
+  computer.onEvent({ type: "thread.deleted", threadId: "gone", projectId: "p" });
+  await pair();
+  expect(getState().drafts.t).toMatchObject({ text: "Fix the build" });
+  await vi.waitFor(() => expect(JSON.parse(kept.get("yume.drafts")!)).toEqual({ t: "Fix the build" }));
+  setDraft("t", { text: "" });
+  await boot();
+  expect(getState().drafts.t).toEqual({ text: "Fix the build", pictures: [] });
 });
