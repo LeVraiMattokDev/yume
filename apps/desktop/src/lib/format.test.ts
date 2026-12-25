@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatClock, formatPrice, formatShare, formatSlice, formatTokens, formatTokensTick, formatUsdTick, shortAge } from "./format.ts";
+import { formatClock, formatElapsed, formatPrice, formatShare, formatSlice, formatTokens, formatTokensTick, formatUsdTick, shortAge } from "./format.ts";
 
 describe("formatTokens", () => {
   it("shortens, with the reader's decimal mark", () => {
@@ -38,6 +38,12 @@ describe("usage figures", () => {
 
   it("keeps every decimal of a list price", () => {
     expect([8, 0.4, 0.075, 0.0125].map((n) => formatPrice(n, "en"))).toEqual(["$8.00", "$0.40", "$0.075", "$0.0125"]);
+  });
+});
+
+describe("formatElapsed", () => {
+  it("counts a night in hours", () => {
+    expect([7_900, 185_000, 3_599_000, 3_600_000, 30_720_000].map(formatElapsed)).toEqual(["7 s", "3 min 5 s", "59 min 59 s", "1 h 0 min", "8 h 32 min"]);
   });
 });
 

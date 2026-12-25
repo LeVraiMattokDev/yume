@@ -101,10 +101,12 @@ export function formatSlice(at: number, unit: UsageReport["unit"], length: "shor
   }
 }
 
-/** Time a reply takes, in whole seconds: "42 s", "3 min 5 s". */
+/** Time a reply takes: "42 s", "3 min 5 s", "2 h 30 min". */
 export function formatElapsed(ms: number): string {
   const s = Math.floor(ms / 1000);
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+  const minutes = Math.floor(s / 60);
+  if (s < 60) return `${s} s`;
+  return s < 3600 ? `${minutes} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${minutes % 60} min`;
 }
 
 /** Stopwatch for narrow places: "0:07", "12:40", "1:05:09". */
