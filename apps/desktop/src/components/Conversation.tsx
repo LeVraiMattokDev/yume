@@ -83,18 +83,18 @@ export function Conversation({
   const pieces = usePieces(box.ref);
   const [findOpen, setFindOpen] = useState(false);
 
-  // A message sent, or another thread: back to following the reply.
-  const lastRole = messages[messages.length - 1]?.role;
+  // Another thread, or a message the user sends: back to following the reply. A message that comes
+  // by itself (the queue, another agent) leaves the reader in place.
   const nothingYet = loaded?.length === 0;
+  const sent = useApp((s) => (s.sentTo?.threadId === thread.id ? s.sentTo : null));
   useLayoutEffect(() => {
-    stick.current = true;
-  }, [thread.id, stick]);
-  useLayoutEffect(() => {
-    if (lastRole === "user") stick.current = true;
     // What stands in for the messages reads from its top.
-    else if (nothingYet) stick.current = false;
-  }, [lastRole, messages.length, nothingYet, stick]);
-  useLayoutEffect(settle, [messages, settle]);
+    stick.current = !nothingYet;
+  }, [thread.id, nothingYet, stick]);
+  useLayoutEffect(() => {
+    if (sent) stick.current = true;
+  }, [sent, stick]);
+  useLayoutEffect(settle, [messages, sent, settle]);
   // Once React is done, and before the thread is painted.
   const ready = Boolean(loaded);
   useLayoutEffect(() => queueMicrotask(() => pieces.drawAround()), [pieces, thread.id, ready]);

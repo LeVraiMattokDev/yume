@@ -173,6 +173,8 @@ export interface AppState {
   projectGit: Record<string, boolean | undefined>;
   /** Message to bring into view (picked in the search), until its thread has shown it. */
   jump: MessageJump | null;
+  /** Thread the user just wrote to, a new object each time: its conversation goes back to the bottom. */
+  sentTo: { threadId: string } | null;
   /** The Bakus are on screen; one of them has the screen to itself when its thread is the active one. */
   den: boolean;
 }
@@ -246,6 +248,7 @@ const initial: AppState = {
   notice: null,
   projectGit: {},
   jump: null,
+  sentTo: null,
   den: false,
 };
 
@@ -967,11 +970,14 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
  * `answerTo`: the interface it was sent with.
  */
 export async function send(threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
-  return rpc().call(
+  const sent = await rpc().call(
     "threads.send",
     { threadId, text, design, answerTo, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
+  // One that waits its turn leaves the reader where they are.
+  if (sent.status === "started" || delivery === "steer") set({ sentTo: { threadId } });
+  return sent;
 }
 
 /** Whether a merge stopped because both sides changed the same lines. */
@@ -986,6 +992,7 @@ export async function resend(message: Message) {
   const design = message.parts.find((p) => p.kind === "design")?.of;
   const answerTo = message.parts.find((p) => p.kind === "answer")?.to;
   await rpc().call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "auto" }, 120_000);
+  set({ sentTo: { threadId: message.threadId } });
 }
 
 export type SendPhase = "worktree" | "starting" | "sending";
@@ -1079,6 +1086,7 @@ export async function removeQueued(threadId: string, queueId: string) {
 /** Sends a queued message right away (the running turn is steered). */
 export async function sendQueuedNow(threadId: string, queueId: string) {
   await rpc().call("threads.promote", { threadId, queueId });
+  set({ sentTo: { threadId } });
 }
 
 /** Has the agent summarize the conversation; a long one takes minutes. */

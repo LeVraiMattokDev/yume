@@ -627,7 +627,10 @@ describe("First send of a new thread", () => {
   it("sends what is to be designed once, and gives it back with a refused message", async () => {
     const { store, create } = await typed();
     const sends: unknown[] = [];
-    daemon.answers["threads.send"] = ({ design }) => void sends.push(design);
+    daemon.answers["threads.send"] = ({ design }) => {
+      sends.push(design);
+      return { status: "started" };
+    };
     store.setComposerDraft(store.NEW_DRAFT, { design: "poster" });
     const sent = store.sendDraft(store.NEW_DRAFT);
     await create();
@@ -715,6 +718,22 @@ describe("First send of a new thread", () => {
     await create();
     await sent;
     expect(asked).toHaveBeenCalledOnce();
+  });
+});
+
+describe("A message sent from a thread", () => {
+  it("brings its conversation back to the bottom, unless it waits its turn", async () => {
+    daemon.answers["threads.send"] = () => ({ status: "queued" });
+    const { store, connect } = await startFresh();
+    await connect();
+    const message = { text: "Then the tests", files: [] };
+    await store.send("thr_1", message);
+    expect(store.getState().sentTo).toBeNull();
+    await store.send("thr_1", message, "steer");
+    expect(store.getState().sentTo).toEqual({ threadId: "thr_1" });
+    daemon.answers["threads.send"] = () => ({ status: "started" });
+    await store.send("thr_2", message);
+    expect(store.getState().sentTo).toEqual({ threadId: "thr_2" });
   });
 });
 
