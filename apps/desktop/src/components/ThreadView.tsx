@@ -336,7 +336,7 @@ function TerminalArea({ thread, section, autoFocus }: { thread: Thread; section:
         }}
         className="group absolute -top-1.5 right-3 left-3 z-10 flex h-3 cursor-row-resize items-center justify-center outline-none"
       >
-        <span className={cx("h-1 w-12 rounded-full transition-colors", live !== null ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow")} />
+        <span className={cx("h-1 w-12 rounded-full transition-colors", live !== null ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow pointer-coarse:bg-cloud-shade")} />
       </div>
       <Suspense fallback={<div className="h-full rounded-[calc(var(--radius-panel)-0.75rem)] bg-night" />}>
         <TerminalPanel thread={thread} autoFocus={autoFocus} />

@@ -341,6 +341,15 @@ body:has([data-dropping]) iframe {
     position: absolute;
     inset: min(0px, (100% - 40px) / 2);
   }
+  /* The edge of a panel: a finger finds it, and drags it instead of scrolling. */
+  [role="separator"][tabindex] {
+    touch-action: none;
+  }
+  [role="separator"][tabindex]::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
 }
 
 /* One-shot arrivals. Leave transforms off the element once settled. */

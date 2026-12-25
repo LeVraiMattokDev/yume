@@ -159,7 +159,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
         <span
           className={cx(
             "my-auto h-12 w-1 rounded-full transition-colors",
-            dragging ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow",
+            dragging ? "bg-sky" : "bg-transparent group-hover:bg-cloud-shade group-focus-visible:bg-glow pointer-coarse:bg-cloud-shade",
           )}
         />
       </div>

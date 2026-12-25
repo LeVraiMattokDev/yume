@@ -392,7 +392,7 @@ function SidebarResizer({ width, onChange }: { width: number; onChange: (width: 
       <span
         className={cx(
           "my-auto h-12 w-1 rounded-full transition-colors",
-          dragging ? "bg-white/80" : "bg-transparent group-hover:bg-white/40 group-focus-visible:bg-glow",
+          dragging ? "bg-white/80" : "bg-transparent group-hover:bg-white/40 group-focus-visible:bg-glow pointer-coarse:bg-white/40",
         )}
       />
     </div>
