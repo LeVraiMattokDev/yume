@@ -96,10 +96,13 @@ export function CheckProviders({ primary = false }: { primary?: boolean }) {
 /** First run without a ready coding agent, in place of the composer. */
 export function NoAgent({ providers }: { providers: ProviderInfo[] }) {
   const t = useT();
-  const setup = providers.flatMap((p) => {
-    const info = providerSetup(p.availability, t);
-    return info && (info.hint || info.command) ? [{ ...info, id: p.id, label: p.label }] : [];
-  });
+  // The installed ones first: they are the closest to ready.
+  const setup = [...providers]
+    .sort((a, b) => Number(canBeFixed(b.availability)) - Number(canBeFixed(a.availability)))
+    .flatMap((p) => {
+      const info = providerSetup(p.availability, t);
+      return info && (info.hint || info.command) ? [{ ...info, id: p.id, label: p.label }] : [];
+    });
   return (
     <section aria-labelledby="no-agent-title" className="rounded-bubble bg-cloud-warm p-5 text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade/70">
       <h2 id="no-agent-title" className="text-base font-semibold">

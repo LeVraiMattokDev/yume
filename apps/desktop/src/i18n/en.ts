@@ -148,7 +148,7 @@ export const en = {
   },
   noAgent: {
     title: "No coding agent ready",
-    install: "Set up an agent on the daemon's machine, then check again.",
+    install: "Set up an agent on the computer that runs Yume, then check again.",
     checkAgain: "Check again",
     checking: "Checking…",
   },
@@ -276,7 +276,7 @@ export const en = {
     soon: "Soon",
     notInstalled: "Not installed",
     signInRequired: "Sign-in required",
-    subscriptionSignIn: "Run this on the daemon's machine and sign in to your Mistral account with a browser or device code.",
+    subscriptionSignIn: "Run this on the computer that runs Yume, then sign in to Mistral.",
     unavailable: "Unavailable",
     picker: "Agent and model",
     agents: "Agents",

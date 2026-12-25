@@ -144,7 +144,7 @@ export const fr: Messages = {
   },
   noAgent: {
     title: "Aucun agent de code prêt",
-    install: "Configurez un agent sur la machine du daemon, puis vérifiez à nouveau.",
+    install: "Configurez un agent sur l'ordinateur qui fait tourner Yume, puis vérifiez à nouveau.",
     checkAgain: "Vérifier à nouveau",
     checking: "Vérification…",
   },
@@ -325,7 +325,7 @@ export const fr: Messages = {
     soon: "Bientôt",
     notInstalled: "Non installé",
     signInRequired: "Connexion requise",
-    subscriptionSignIn: "Exécutez cette commande sur la machine du daemon, puis connectez-vous à votre compte Mistral depuis le navigateur ou avec un code d’appareil.",
+    subscriptionSignIn: "Exécutez cette commande sur l'ordinateur qui fait tourner Yume, puis connectez-vous à Mistral.",
     unavailable: "Indisponible",
     picker: "Agent et modèle",
     agents: "Agents",

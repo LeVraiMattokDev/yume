@@ -144,7 +144,7 @@ export const de: Messages = {
   },
   noAgent: {
     title: "Kein Coding-Agent bereit",
-    install: "Richte einen Agenten auf dem Rechner des Daemons ein und prüfe dann erneut.",
+    install: "Richte einen Agenten auf dem Computer ein, auf dem Yume läuft, und prüfe dann erneut.",
     checkAgain: "Erneut prüfen",
     checking: "Prüfe…",
   },
@@ -326,7 +326,7 @@ export const de: Messages = {
     soon: "Bald",
     notInstalled: "Nicht installiert",
     signInRequired: "Anmeldung erforderlich",
-    subscriptionSignIn: "Führe den Befehl auf dem Rechner des Daemons aus und melde dich im Browser oder per Gerätecode bei deinem Mistral-Konto an.",
+    subscriptionSignIn: "Führe den Befehl auf dem Computer aus, auf dem Yume läuft, und melde dich bei Mistral an.",
     unavailable: "Nicht verfügbar",
     picker: "Agent und Modell",
     agents: "Agenten",
