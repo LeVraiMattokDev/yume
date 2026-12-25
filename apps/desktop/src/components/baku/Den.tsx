@@ -108,7 +108,7 @@ function Card({ baku }: { baku: Baku }) {
             type="button"
             onClick={(e) => openMenuFrom(e.currentTarget, baku.name, menu(baku, state))}
             aria-label={t.baku.actionsFor(baku.name)}
-            className="relative z-20 mb-1 grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute opacity-0 group-hover:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100 data-[menu-open]:bg-cloud-line data-[menu-open]:opacity-100"
+            className="relative z-20 mb-1 grid size-7 shrink-0 place-items-center rounded-chip text-ink-mute opacity-0 group-hover:opacity-100 hover:bg-cloud-line hover:text-ink focus-visible:opacity-100 data-[menu-open]:bg-cloud-line data-[menu-open]:opacity-100 pointer-coarse:opacity-100 phone:size-9"
           >
             <IconMore width={16} height={16} />
           </button>

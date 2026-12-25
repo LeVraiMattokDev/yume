@@ -97,7 +97,7 @@ function Note({ note }: { note: BakuNote }) {
         aria-label={t.baku.memory.hint}
         className="block field-sizing-content w-full resize-none bg-transparent py-2.5 pr-10 pl-3.5 text-sm leading-relaxed text-ink outline-none"
       />
-      <div className="absolute top-1.5 right-1.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+      <div className="absolute top-1.5 right-1.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
         <RemoveButton label={t.baku.memory.remove} confirm={t.common.delete} onRemove={() => attempt(call("bakus.deleteNote", { bakuId: note.bakuId, noteId: note.id }))} />
       </div>
     </li>
