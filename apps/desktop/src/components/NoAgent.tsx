@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ProviderAvailability, ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
@@ -68,6 +68,14 @@ export function CheckProviders({ primary = false }: { primary?: boolean }) {
       setChecking(false);
     }
   }
+
+  // Back from the terminal where the agent was installed, or signed in.
+  useEffect(() => {
+    if (checking) return;
+    const back = () => void check();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [checking]);
 
   return (
     <button
