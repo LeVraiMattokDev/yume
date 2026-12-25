@@ -41,5 +41,29 @@ export function flatten(folders: Map<string, Folder>, open: Set<string>): Row[] 
   return out;
 }
 
+/** Arrow keys of the tree, from the row at `i`: where to go, "toggle" to open or close its folder, null for another key. */
+export function treeStep(key: string, rows: { entry: FileEntry; depth: number }[], i: number, open: Set<string>): number | "toggle" | null {
+  const { entry, depth } = rows[i]!;
+  const isOpen = entry.kind === "dir" && open.has(entry.path);
+  switch (key) {
+    case "ArrowDown":
+      return Math.min(i + 1, rows.length - 1);
+    case "ArrowUp":
+      return Math.max(i - 1, 0);
+    case "Home":
+      return 0;
+    case "End":
+      return rows.length - 1;
+    case "ArrowRight":
+      if (entry.kind === "dir" && !isOpen) return "toggle";
+      return (rows[i + 1]?.depth ?? 0) > depth ? i + 1 : i;
+    case "ArrowLeft":
+      if (isOpen) return "toggle";
+      return depth > 0 ? rows.findLastIndex((r, j) => j < i && r.depth < depth) : i;
+    default:
+      return null;
+  }
+}
+
 /** Rows a click cannot open: links out of the project or back up, pipes and devices. */
 export const inert = (entry: FileEntry) => entry.kind === "outside" || entry.kind === "loop" || entry.kind === "special";

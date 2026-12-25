@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cx } from "@yume/ui";
 import type { FileEntry, FilePreview, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { type Folder, flatten, inert } from "../lib/file-tree.ts";
+import { type Folder, flatten, inert, treeStep } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
+import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { IconChevron, IconClose, IconCopy, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
@@ -22,6 +23,7 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
   const [selected, setSelected] = useState<Place | null>(null);
   const connected = useApp((s) => s.connection.state === "open");
+  const local = useApp((s) => s.daemon?.mode === "local");
   const openRef = useRef(open);
   openRef.current = open;
   const column = useRef<HTMLDivElement>(null);
@@ -91,6 +93,28 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const rows = useMemo(() => flatten(folders, open), [folders, open]);
   const root = folders.get("");
 
+  // One stop for the Tab key, on the row last reached. The arrows go from row to row.
+  const tree = useRef<HTMLDivElement>(null);
+  const [reached, setReached] = useState<string>();
+  const entries = useMemo(() => rows.filter((row) => row.kind === "entry"), [rows]);
+  const stop = [reached, selected?.path].find((path) => entries.some((row) => row.entry.path === path)) ?? entries[0]?.entry.path;
+  const onKeyDown = (e: KeyboardEvent) => {
+    const items = [...tree.current!.querySelectorAll<HTMLElement>("[role=treeitem]")];
+    const i = items.indexOf(e.target as HTMLElement);
+    const step = treeStep(e.key, entries, i, open);
+    if (step === null) return;
+    e.preventDefault();
+    if (step === "toggle") toggle(entries[i]!.entry.path);
+    else items[step]!.focus();
+  };
+
+  const openMenu = (e: MouseEvent<HTMLElement>, { path, kind }: FileEntry) => {
+    e.preventDefault();
+    const copy = { id: "copy", label: t.files.copyPath, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(path) };
+    const edit = { id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => attempt(call("files.open", { threadId: thread.id, path })) };
+    openContextMenu(menuPoint(e), path, local && kind === "file" ? [edit, copy] : [copy], e.currentTarget);
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex min-w-0 items-center gap-2 border-b border-cloud-line px-4 py-2.5">
@@ -111,8 +135,10 @@ export function FilesTool({ thread }: { thread: Thread }) {
 
       <div ref={column} className="flex min-h-0 flex-1 flex-col">
       <div
+        ref={tree}
         role="tree"
         aria-label={t.tools.files}
+        onKeyDown={onKeyDown}
         className={cx("yume-scroll overflow-y-auto p-1.5", selected ? "shrink-0 border-b border-cloud-line" : "min-h-0 flex-1")}
         style={selected ? { height: `${split.value * 100}%` } : undefined}
       >
@@ -135,8 +161,11 @@ export function FilesTool({ thread }: { thread: Thread }) {
                 depth={row.depth}
                 open={open.has(row.entry.path)}
                 selected={selected?.path === row.entry.path}
+                tabStop={row.entry.path === stop}
+                onFocus={() => setReached(row.entry.path)}
                 onToggle={() => toggle(row.entry.path)}
                 onSelect={() => setSelected({ path: row.entry.path })}
+                onMenu={(e) => openMenu(e, row.entry)}
               />
             ),
           )
@@ -163,15 +192,21 @@ function TreeRow({
   depth,
   open,
   selected,
+  tabStop,
+  onFocus,
   onToggle,
   onSelect,
+  onMenu,
 }: {
   entry: FileEntry;
   depth: number;
   open: boolean;
   selected: boolean;
+  tabStop: boolean;
+  onFocus: () => void;
   onToggle: () => void;
   onSelect: () => void;
+  onMenu: (e: MouseEvent<HTMLElement>) => void;
 }) {
   const t = useT();
   const dir = entry.kind === "dir";
@@ -186,15 +221,19 @@ function TreeRow({
       ref={row}
       type="button"
       role="treeitem"
+      tabIndex={tabStop ? 0 : -1}
+      aria-level={depth + 1}
       aria-expanded={dir ? open : undefined}
       aria-selected={selected}
       aria-disabled={off || undefined}
+      onFocus={onFocus}
       onClick={off ? undefined : dir ? onToggle : onSelect}
+      onContextMenu={onMenu}
       title={why ? `${entry.path}${t.common.colon}${why}` : entry.path}
       style={{ paddingLeft: indent(depth) }}
       className={cx(
         "flex w-full items-center gap-1.5 rounded-chip py-1 pr-2 text-left text-sm",
-        selected ? "bg-sky/12 text-ink" : "text-ink-soft hover:bg-cloud-line/70 hover:text-ink",
+        selected ? "bg-sky/12 text-ink" : "text-ink-soft hover:bg-cloud-line/70 hover:text-ink data-[menu-open]:bg-cloud-line/70",
         off && "cursor-default opacity-50 hover:bg-transparent",
       )}
     >

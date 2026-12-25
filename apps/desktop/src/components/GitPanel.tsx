@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { GitDiff, GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { call, refreshGit, showDiff, showFile, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
+import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { FilePath } from "./FilePath.tsx";
-import { IconBranch, IconCheck, IconChevron, IconExternal, IconFile, IconRefresh, IconTrash } from "./icons.tsx";
+import { IconBranch, IconCheck, IconChevron, IconCopy, IconExternal, IconFile, IconRefresh, IconTrash } from "./icons.tsx";
 import { modalOpen } from "./Modal.tsx";
 import { onRadioKey } from "./Segmented.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
@@ -90,8 +92,13 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const same = rows.filter((r) => r.file.path === shown?.path);
   const current = same.find((r) => r.committed === shown!.committed) ?? same[0] ?? rows[0];
   const show = (row: Row) => showDiff(thread.id, row.file.path, row.committed);
-  /** The file on screen, by its path in the thread's folder, and the line of the change in front. */
-  const place = () => ({ path: current!.file.path.slice(status?.prefix?.length ?? 0), line: lineOnScreen(diff.current) });
+  /** Path of a file in the thread's folder and, for the one on screen, the line of the change in front. */
+  const placeOf = (row: Row) => ({ path: row.file.path.slice(status?.prefix?.length ?? 0), line: row === current ? lineOnScreen(diff.current) : undefined });
+  const showInFiles = (row: Row) => {
+    const { path, line } = placeOf(row);
+    showFile(thread.id, path, line);
+  };
+  const openInEditor = (row: Row) => void call("files.open", { threadId: thread.id, ...placeOf(row) }).catch((e) => setNotice({ text: errorText(e), error: true }));
   const at = status?.at;
 
   // Worktree threads: commits not yet in the base branch, and their files.
@@ -190,6 +197,21 @@ export function GitPanel({ thread }: { thread: Thread }) {
         return null;
       },
     });
+
+  const openMenu = (e: MouseEvent<HTMLElement>, row: Row) => {
+    e.preventDefault();
+    const entries: MenuEntry[] = [{ id: "copy", label: t.files.copyPath, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(placeOf(row).path) }];
+    if (row.file.status !== "deleted") {
+      if (local) entries.unshift({ id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => openInEditor(row) });
+      entries.unshift({ id: "files", label: t.git.showInFiles, icon: <IconFile width={16} height={16} />, onSelect: () => showInFiles(row) });
+    }
+    if (!row.committed)
+      entries.push(
+        { id: "sep", separator: true },
+        { id: "discard", label: t.git.discardFile, icon: <IconTrash width={16} height={16} />, danger: true, disabled: busy, onSelect: () => askDiscard(row.file) },
+      );
+    openContextMenu(menuPoint(e), row.file.path, entries, e.currentTarget);
+  };
 
   return (
     <div ref={panel} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none" aria-label={t.tools.changes}>
@@ -301,7 +323,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
             style={{ height: `${split.value * 100}%` }}
           >
             {pendingRows.map((row) => (
-              <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} />
+              <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} onMenu={(e) => openMenu(e, row)} />
             ))}
             {committedRows.length > 0 && (
               <div role="group" aria-label={t.git.inCommits}>
@@ -310,7 +332,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                   <Counts {...totalsOf(branch!.files)} />
                 </p>
                 {committedRows.map((row) => (
-                  <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} />
+                  <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} onMenu={(e) => openMenu(e, row)} />
                 ))}
               </div>
             )}
@@ -326,18 +348,12 @@ export function GitPanel({ thread }: { thread: Thread }) {
                 <IconChevron width={15} height={15} />
               </IconButton>
               {current.file.status !== "deleted" && (
-                <IconButton
-                  label={t.git.showInFiles}
-                  onClick={() => {
-                    const { path, line } = place();
-                    showFile(thread.id, path, line);
-                  }}
-                >
+                <IconButton label={t.git.showInFiles} onClick={() => showInFiles(current)}>
                   <IconFile width={15} height={15} />
                 </IconButton>
               )}
               {local && current.file.status !== "deleted" && (
-                <IconButton label={t.git.openInEditor} onClick={() => void call("files.open", { threadId: thread.id, ...place() }).catch((e) => setNotice({ text: errorText(e), error: true }))}>
+                <IconButton label={t.git.openInEditor} onClick={() => openInEditor(current)}>
                   <IconExternal width={15} height={15} />
                 </IconButton>
               )}
@@ -363,7 +379,7 @@ function Counts({ additions, deletions }: { additions: number | null; deletions:
   );
 }
 
-function FileRow({ row: { id, file }, selected, onSelect }: { row: Row; selected: boolean; onSelect: () => void }) {
+function FileRow({ row: { id, file }, selected, onSelect, onMenu }: { row: Row; selected: boolean; onSelect: () => void; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
   const t = useT();
   const button = useRef<HTMLButtonElement>(null);
   const { letter, className } = LETTER[file.status];
@@ -379,7 +395,8 @@ function FileRow({ row: { id, file }, selected, onSelect }: { row: Row; selected
       tabIndex={selected ? 0 : -1}
       data-radio={id}
       onClick={onSelect}
-      className={cx("yume-item flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60")}
+      onContextMenu={onMenu}
+      className={cx("yume-item flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60 data-[menu-open]:bg-cloud-line/60")}
     >
       <span className={cx("grid size-5 shrink-0 place-items-center rounded-icon font-mono text-2xs font-semibold", className)} title={t.git.status[file.status]}>
         <span aria-hidden>{letter}</span>
