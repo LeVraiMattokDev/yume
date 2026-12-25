@@ -322,11 +322,13 @@ export class TurnRunner {
       inputs: attachments,
     };
     const queue = this.queues.get(threadId) ?? [];
-    if (delivery === "steer") queue.unshift(entry);
+    // Sent after Stop, it only waits for the agent to have stopped.
+    const next = delivery === "steer" || (delivery === "auto" && turn.ctrl.signal.aborted && !turn.steered);
+    if (next) queue.unshift(entry);
     else queue.push(entry);
     this.queues.set(threadId, queue);
     this.publishQueue(threadId);
-    if (delivery === "steer") {
+    if (next) {
       turn.steered = true;
       turn.ctrl.abort();
     }

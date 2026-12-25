@@ -100,4 +100,20 @@ describe("a turn that ends badly", () => {
     left!.kill();
     await once(left!, "exit");
   });
+
+  it("sends what is said after Stop as soon as the agent has stopped, then what waited", async () => {
+    const prompts: string[] = [];
+    run = (ctx) => {
+      prompts.push(ctx.prompt);
+      if (ctx.prompt !== "one") return Promise.resolve();
+      return new Promise((resolve) => ctx.signal.addEventListener("abort", () => setTimeout(resolve, 20)));
+    };
+    turns.submit(threadId, "one");
+    turns.submit(threadId, "later", [], "queue");
+    await vi.waitFor(() => expect(prompts).toEqual(["one"]));
+    turns.interrupt(threadId);
+    turns.submit(threadId, "two", [], "auto");
+    turns.submit(threadId, "three", [], "auto");
+    await vi.waitFor(() => expect(prompts).toEqual(["one", "two", "later", "three"]));
+  });
 });
