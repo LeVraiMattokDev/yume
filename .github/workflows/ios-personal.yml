@@ -43,7 +43,7 @@ jobs:
           mkdir Payload
           cp -R "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/Yume.app" Payload/
           test -s Payload/Yume.app/main.jsbundle
-          lipo -verify_arch arm64 Payload/Yume.app/Yume
+          lipo Payload/Yume.app/Yume -verify_arch arm64
           ditto -c -k --keepParent Payload Yume.ipa
           shasum -a 256 Yume.ipa
       - uses: actions/upload-artifact@v4
