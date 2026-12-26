@@ -1,3 +1,4 @@
+import { AgentMark } from "../src/ui/AgentMark.tsx";
 import { useState, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -55,7 +56,7 @@ function Models({ choice, onPick }: { choice: Choice; onPick: (patch: Partial<Ch
   const shown = providers.filter((p) => p.enabled && p.availability.state === "ready");
   const { provider: current, model: selected } = modelOf(providers, choice);
   const line = (provider: ProviderInfo, id: string, label: string, hint?: string): ReactNode => (
-    <Row key={`${provider.id}:${id}`} title={label} hint={hint} selected={provider.id === current?.id && id === (selected?.id ?? "")} onPress={() => onPick({ providerId: provider.id, model: id || null })} />
+    <Row left={<AgentMark id={provider.id} />} key={`${provider.id}:${id}`} title={label} hint={hint} selected={provider.id === current?.id && id === (selected?.id ?? "")} onPress={() => onPick({ providerId: provider.id, model: id || null })} />
   );
   const pinned = (favorites ?? []).flatMap((f) => {
     const provider = shown.find((p) => p.id === f.providerId);

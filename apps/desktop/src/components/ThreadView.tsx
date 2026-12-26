@@ -1,3 +1,4 @@
+import { AgentMark } from "./AgentMark.tsx";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
@@ -90,7 +91,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
                 </span>
                 {/* No composer to name them. */}
                 <span className="shrink-0">
-                  {label.provider} {compactModel(label.provider, label.model)}
+                  <AgentMark id={thread.providerId} size={14} /> {label.provider} {compactModel(label.provider, label.model)}
                 </span>
               </>
             )}
@@ -379,6 +380,7 @@ function Subagents({ thread }: { thread: Thread }) {
                   child.archivedAt !== null && "opacity-60",
                 )}
               >
+                <AgentMark id={child.providerId} size={14} />
                 <SubagentDot thread={child} />
                 <span className="min-w-0 truncate font-medium">{child.title}</span>
                 {child.providerId !== thread.providerId && <span className="shrink-0 text-ink-mute">{agent.provider}</span>}

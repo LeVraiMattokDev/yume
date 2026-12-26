@@ -1,3 +1,4 @@
+import { AgentMark } from "./AgentMark.tsx";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Comparison, ContenderChanges, GitDiff, GitFileChange, Message, Thread } from "@yume/protocol";
@@ -83,7 +84,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
           {kept ? <Moon size={30} className="yume-result" /> : <Phase place={place} size={30} className="text-sky-ink" />}
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base leading-snug font-semibold text-ink" title={model}>
-              {name}
+              <AgentMark id={thread.providerId} size={18} /> {name}
             </h2>
             <p className="truncate text-xs text-ink-mute" title={agent}>
               {agent}

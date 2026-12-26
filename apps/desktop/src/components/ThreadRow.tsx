@@ -1,3 +1,4 @@
+import { AgentMark } from "./AgentMark.tsx";
 import { memo, useEffect, useReducer } from "react";
 import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
@@ -125,6 +126,7 @@ export const ThreadRow = memo(function ThreadRow({
         title={project ? `${thread.title}\n${project.name}` : thread.title}
         className="yume-item flex h-full min-w-0 flex-1 items-center gap-2 rounded-chip pr-1 pl-2 text-left text-sm"
       >
+        <AgentMark id={thread.providerId} size={15} />
         {child && <SubagentDot thread={thread} />}
         {place !== undefined ? (
           <Phase place={place} size={15} />

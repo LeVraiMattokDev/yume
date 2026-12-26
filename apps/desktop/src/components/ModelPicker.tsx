@@ -1,3 +1,4 @@
+import { AgentMark } from "./AgentMark.tsx";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "@yume/ui";
@@ -164,6 +165,7 @@ export function ModelPicker({
   const modelRow = (provider: ProviderInfo, model: ModelOption, hint?: string) => (
     <ModelRow
       key={`${provider.id}:${model.id}`}
+      providerId={onFavorites ? provider.id : undefined}
       model={model}
       hint={hint}
       checked={model === current}
@@ -200,6 +202,7 @@ export function ModelPicker({
           compact && "group-data-[tight~=agent]/bar:hidden",
         )}
       >
+        {value.providerId && <AgentMark id={value.providerId} />}
         {/* The agent's name is only cut once the model is gone and nothing else can give way. */}
         <span className="shrink-0 font-medium text-ink group-data-[tight~=model]/bar:shrink group-data-[tight~=model]/bar:truncate">{label.provider}</span>
         <span className="min-w-0 truncate text-ink-soft group-data-[tight~=model]/bar:hidden">
@@ -244,8 +247,9 @@ export function ModelPicker({
               return (
                 <li key={p.id} role="presentation" className={cx(i > 0 && i === installed.length && "mt-1 border-t border-cloud-line pt-1")}>
                   <button type="button" role="option" aria-selected={value.providerId === p.id && !currentPinned} title={statusText(p, t)} {...agentRow(p.id)}>
-                    <span className={cx("size-2 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
+                    <AgentMark id={p.id} />
                     <span className={cx("min-w-0 flex-1 truncate text-sm font-medium", ready ? "text-ink" : "text-ink-mute")}>{p.label}</span>
+                    <span className={cx("-ml-1 size-1.5 shrink-0 rounded-full", ready ? "bg-leaf" : "bg-cloud-shade")} aria-hidden />
                     {value.providerId === p.id && <IconCheck width={15} height={15} className="shrink-0 text-sky-ink" />}
                   </button>
                 </li>
@@ -291,6 +295,7 @@ export function ModelPicker({
 
 /** A model, and the star that pins it (F from the keyboard). */
 function ModelRow({
+  providerId,
   model,
   hint,
   checked,
@@ -298,6 +303,7 @@ function ModelRow({
   onPick,
   onPin,
 }: {
+  providerId?: string;
   model: ModelOption;
   hint?: string;
   checked: boolean;
@@ -326,6 +332,7 @@ function ModelRow({
           checked ? "bg-sky text-white" : "text-ink hover:bg-cloud-line focus-visible:bg-cloud-line",
         )}
       >
+        {providerId && <AgentMark id={providerId} />}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{model.label}</span>
           {hint && <span className={cx("line-clamp-2 text-xs break-words", checked ? "text-white/85" : "text-ink-mute")}>{hint}</span>}

@@ -210,7 +210,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
 }
 
 /** One setting: short label on the left, control on the right. */
-export function Row({ label, hint, wide, children }: { label: string; hint?: ReactNode; /** A field: all the width of a phone. */ wide?: boolean; children: ReactNode }) {
+export function Row({ label, hint, wide, children }: { label: ReactNode; hint?: ReactNode; /** A field: all the width of a phone. */ wide?: boolean; children: ReactNode }) {
   return (
     <div className="flex min-h-12 items-center gap-4 py-2.5 phone:flex-wrap phone:gap-y-2">
       <div className="min-w-0 flex-1 phone:basis-36">

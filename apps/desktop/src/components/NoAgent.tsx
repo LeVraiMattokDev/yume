@@ -1,3 +1,4 @@
+import { AgentMark } from "./AgentMark.tsx";
 import { useEffect, useState } from "react";
 import { cx } from "@yume/ui";
 import type { ProviderAvailability, ProviderInfo } from "@yume/protocol";
@@ -113,7 +114,7 @@ export function NoAgent({ providers }: { providers: ProviderInfo[] }) {
       <ul className="yume-scroll mt-3 max-h-[calc(53vh-10rem)] space-y-2 overflow-y-auto">
         {setup.map((p) => (
           <li key={p.id}>
-            <p className="mb-1 text-xs font-medium text-ink-soft">{p.label}</p>
+            <p className="mb-1 text-xs font-medium text-ink-soft"><AgentMark id={p.id} /> {p.label}</p>
             {p.hint && <p className="mb-1 text-xs text-ink-soft">{p.hint}</p>}
             {p.command && <InstallCommand command={p.command} />}
           </li>

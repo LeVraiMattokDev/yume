@@ -7,7 +7,7 @@ import { addAmounts, agentColor, amountIn, summarize, type Amount, type Metric, 
 import { IconInfo } from "../icons.tsx";
 import { Popover } from "../Popover.tsx";
 import { Breakdown } from "./Breakdown.tsx";
-import { AgentMark } from "./AgentMark.tsx";
+import { AgentMark } from "../AgentMark.tsx";
 import { UsageChart } from "./UsageChart.tsx";
 
 /** What was spent over the period: the figure and its agents, the chart, the totals and the breakdown. */

@@ -1,3 +1,4 @@
+import { AgentMark } from "./AgentMark.tsx";
 import { useState } from "react";
 import { ActionSheetIOS, ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { Image } from "expo-image";
@@ -14,7 +15,7 @@ import { RADIUS } from "./palette.ts";
 import { useColors } from "./theme.tsx";
 
 /** A choice of the thread, in a word. */
-export function Chip({ icon, label, title, onPress }: { icon?: IconName; label: string; title: string; onPress: () => void }) {
+export function Chip({ providerId, icon, label, title, onPress }: { providerId?: string | null; icon?: IconName; label: string; title: string; onPress: () => void }) {
   const c = useColors();
   return (
     <Pressable
@@ -24,6 +25,7 @@ export function Chip({ icon, label, title, onPress }: { icon?: IconName; label: 
       hitSlop={{ top: 6, bottom: 6 }}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 34, maxWidth: 220, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.full, backgroundColor: pressed ? c.cloudShade : c.cloudLine })}
     >
+      {providerId && <AgentMark id={providerId} size={16} />}
       {icon && <Icon name={icon} size={15} color={c.inkMute} />}
       <Text size="xs" font="medium" tone="inkSoft" numberOfLines={1} style={{ flexShrink: 1 }}>
         {label}
@@ -151,7 +153,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           onPress={() => askSource(() => void attach(takePhoto), () => void attach(() => pickPhotos(MAX_PICTURES - draft.pictures.length)))}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
-          <Chip title={t.models.picker} label={modelLabel(providers, choice, t)} onPress={() => choose("model")} />
+          <Chip providerId={choice.providerId} title={t.models.picker} label={modelLabel(providers, choice, t)} onPress={() => choose("model")} />
           {effort && <Chip title={t.effort.label} label={effort} onPress={() => choose("effort")} />}
           {/* That of a Baku keeps it to its own folder. */}
           {!thread?.bakuId && <Chip title={t.modes.label} label={t.modes[choice.mode].label} onPress={() => choose("mode")} />}

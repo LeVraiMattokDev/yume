@@ -1,3 +1,4 @@
+import { AgentMark } from "./AgentMark.tsx";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode, type SVGProps } from "react";
 import { cx } from "@yume/ui";
 import { EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
@@ -154,7 +155,7 @@ function ErrorLine({ error }: { error: string | null }) {
 }
 
 /** One choice among a few, each with its short explanation: a chip opening a list (the composer's pickers). */
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; hint?: string }[]; onChange: (id: T) => void }) {
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; icon?: ReactNode; hint?: string }[]; onChange: (id: T) => void }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.id === value) ?? options[0];
@@ -169,7 +170,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
         aria-label={`${label}: ${current?.label ?? ""}`}
         className={cx("yume-press flex h-8 items-center gap-1.5 rounded-chip px-2.5 text-sm font-medium text-ink ring-1 ring-cloud-shade hover:bg-cloud-line", open && "bg-cloud-line")}
       >
-        {current?.label}
+        {current?.icon}{current?.label}
         <IconChevron width={14} height={14} className={cx("text-ink-mute transition-transform", open && "rotate-180")} />
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={260} prefer="down" align="end" label={label}>
@@ -193,7 +194,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
                 )}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{o.label}</span>
+                  <span className="block text-sm font-medium">{o.icon} {o.label}</span>
                   {o.hint && <span className={cx("block text-xs", checked ? "text-white/85" : "text-ink-mute")}>{o.hint}</span>}
                 </span>
                 {checked && <IconCheck width={16} height={16} className="shrink-0" />}
@@ -286,7 +287,7 @@ function Agents() {
         {installed.map((p) => {
           const setup = providerSetup(p.availability, t);
           return (
-            <Row key={p.id} label={p.label} hint={setup ? setup.hint ?? setup.title : versionOf(p) ?? t.models.ready}>
+            <Row key={p.id} label={<><AgentMark id={p.id} /> {p.label}</>} hint={setup ? setup.hint ?? setup.title : versionOf(p) ?? t.models.ready}>
               {setup?.command && <CopyCommand command={setup.command} label={t.models.copyCommand} />}
               {switchOf(p)}
             </Row>
@@ -303,7 +304,7 @@ function Agents() {
         )}
         {unfolded &&
           others.map((p) => (
-            <Row key={p.id} label={p.label}>
+            <Row key={p.id} label={<><AgentMark id={p.id} /> {p.label}</>}>
               {p.availability.state === "missing" && p.availability.installHint && <CopyCommand command={p.availability.installHint} label={t.models.copyCommand} />}
               {switchOf(p)}
             </Row>
@@ -335,7 +336,7 @@ function NewThreads() {
         <Choice
           label={t.settings.agent}
           value={settings.defaultProviderId ?? ""}
-          options={[{ id: "", label: t.settings.auto, hint: t.settings.autoAgentHint }, ...choices.map((p) => ({ id: p.id, label: p.label }))]}
+          options={[{ id: "", label: t.settings.auto, hint: t.settings.autoAgentHint }, ...choices.map((p) => ({ id: p.id, label: p.label, icon: <AgentMark id={p.id} /> }))]}
           onChange={(id) => save({ defaultProviderId: id || null })}
         />
       </Row>

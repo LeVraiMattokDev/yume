@@ -1,3 +1,4 @@
+import { AgentMark } from "../AgentMark.tsx";
 import { useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Baku } from "@yume/protocol";
@@ -133,7 +134,7 @@ function Card({ baku }: { baku: Baku }) {
               {moment(state.nextRunAt, locale)}
             </span>
           ) : null}
-          <span className="ml-auto truncate">{agent?.provider}</span>
+          <span className="ml-auto truncate">{thread && <AgentMark id={thread.providerId} size={14} />} {agent?.provider}</span>
         </p>
       </div>
     </article>

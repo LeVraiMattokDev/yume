@@ -3,7 +3,7 @@ import { cx } from "@yume/ui";
 import { useT } from "../../i18n/index.ts";
 import { IconCheck, IconChevron } from "../icons.tsx";
 import { Popover } from "../Popover.tsx";
-import { AgentMark } from "./AgentMark.tsx";
+import { AgentMark } from "../AgentMark.tsx";
 
 /** Which agents the screen counts. Taking the last one off brings them all back, so it is never empty. */
 export function AgentFilter({ agents, hidden, onChange }: { agents: { id: string; name: string }[]; hidden: string[]; onChange: (hidden: string[]) => void }) {
@@ -50,7 +50,7 @@ export function AgentFilter({ agents, hidden, onChange }: { agents: { id: string
         <ul role="listbox" aria-multiselectable aria-label={t.usage.agents} className="yume-scroll min-h-0 overflow-y-auto p-1.5">
           {row("all", all, () => onChange([]), null, t.usage.allAgents)}
           <li role="presentation" className="mx-2.5 my-1 h-px bg-cloud-line" />
-          {agents.map((a) => row(a.id, !hidden.includes(a.id), () => toggle(a.id), <AgentMark id={a.id} />, a.name))}
+          {agents.map((a) => row(a.id, !hidden.includes(a.id), () => toggle(a.id), <AgentMark id={a.id} size={20} />, a.name))}
         </ul>
       </Popover>
     </>

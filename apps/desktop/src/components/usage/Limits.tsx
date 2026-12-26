@@ -5,7 +5,7 @@ import { formatCount, formatTokens, relativeTime } from "../../lib/format.ts";
 import { quotaPace, totalTokens } from "../../lib/usage.ts";
 import { attempt, loadUsage, useApp } from "../../state/store.ts";
 import { SoftButton } from "../Modal.tsx";
-import { AgentMark } from "./AgentMark.tsx";
+import { AgentMark } from "../AgentMark.tsx";
 
 /** Past this, a card says how old its figures are. */
 const OLD_MS = 5 * 60_000;

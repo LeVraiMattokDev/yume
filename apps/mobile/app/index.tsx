@@ -1,3 +1,4 @@
+import { AgentMark } from "../src/ui/AgentMark.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, SectionList, TextInput, View } from "react-native";
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -245,6 +246,7 @@ function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: T
         }}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 60, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 9, backgroundColor: pressed ? c.cloudLine : c.cloud })}
       >
+        <AgentMark id={thread.providerId} />
         <StateDot thread={thread} asking={asking} />
         <View style={{ flex: 1 }}>
           <Text size={nested ? "sm" : "base"} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>

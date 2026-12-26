@@ -7,7 +7,7 @@ import { addAmounts, agentColor, amountIn, flexShare, sliceAmounts, totalTokens,
 import { useSize } from "../ApprovalCards.tsx";
 import { IconArrowDown, IconChevron } from "../icons.tsx";
 import { Segmented } from "../Segmented.tsx";
-import { AgentMark } from "./AgentMark.tsx";
+import { AgentMark } from "../AgentMark.tsx";
 import { UsageChart } from "./UsageChart.tsx";
 
 /** Narrower than this, the rank and the share leave their room to the names. */
@@ -156,7 +156,7 @@ function ModelName({ row, open, agent, onToggle }: { row: Row; open: boolean; ag
   const t = useT();
   return (
     <button type="button" aria-expanded={open} onClick={onToggle} title={row.model!.model ?? undefined} className="flex w-full items-center gap-2 text-left outline-offset-4 after:absolute after:inset-0">
-      <AgentMark id={row.model!.providerId} />
+      <AgentMark id={row.model!.providerId} size={20} />
       <span className="font-medium text-ink @lg:truncate">{row.label || t.usage.unknownModel}</span>
       <span className="hidden truncate text-xs text-ink-mute @lg:block">{agent}</span>
       <IconChevron width={12} height={12} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
