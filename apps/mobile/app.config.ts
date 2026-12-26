@@ -18,7 +18,7 @@ const config: ExpoConfig = {
   version: desktop.version,
   orientation: "default",
   userInterfaceStyle: "automatic",
-  icon: "../desktop/public/yume-moon.png",
+  icon: "../desktop/public/icons/icon-512.png",
   backgroundColor: "#f7f9fd",
   ios: {
     bundleIdentifier: "ch.mattok.yume",
