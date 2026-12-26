@@ -1,3 +1,4 @@
+import { Glass, GlassPanel, useGlass } from "./Glass.tsx";
 import { useRef, type ReactNode } from "react";
 import { ActivityIndicator, Alert, Pressable, Text as NativeText, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
@@ -31,6 +32,7 @@ type ButtonKind = "main" | "soft" | "plain" | "danger";
 export function Button({ label, icon, kind = "soft", busy, disabled, grow, style, onPress, ...rest }: Omit<PressableProps, "children" | "style"> & { label: string; icon?: IconName; kind?: ButtonKind; busy?: boolean; grow?: boolean; style?: StyleProp<ViewStyle> }) {
   const c = useColors();
   const ink = kind === "main" ? "#ffffff" : kind === "danger" ? c.emberInk : c.ink;
+  const glass = useGlass();
   const paper = { main: c.sky, soft: c.cloudWarm, plain: "transparent", danger: alpha(c.ember, 0.1) }[kind];
   return (
     <Pressable
@@ -40,12 +42,13 @@ export function Button({ label, icon, kind = "soft", busy, disabled, grow, style
       onPress={onPress}
       {...rest}
       style={({ pressed }) => [
-        { minHeight: 44, paddingHorizontal: 16, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: paper, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 },
-        kind === "soft" && { borderWidth: 1, borderColor: c.cloudShade },
+        { minHeight: 44, paddingHorizontal: 16, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: glass ? "transparent" : paper, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 },
+        !glass && kind === "soft" && { borderWidth: 1, borderColor: c.cloudShade },
         grow && { flex: 1 },
         style,
       ]}
     >
+      {kind !== "plain" && <Glass radius={RADIUS.control} tint={kind === "main" ? c.sky : kind === "danger" ? paper : undefined} />}
       {busy ? <ActivityIndicator size="small" color={ink} /> : icon && <Icon name={icon} size={18} color={ink} />}
       <Text size="sm" font="medium" color={ink} numberOfLines={1} style={{ flexShrink: 1 }}>
         {label}
@@ -64,6 +67,7 @@ export function IconButton({ icon, label, color, size = 22, style, disabled, ...
       {...rest}
       style={({ pressed }) => [{ width: 44, height: 44, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.4 : pressed ? 0.55 : 1 }, style]}
     >
+      <Glass radius={size} night={color === "#ffffff" || color === c.nightMute} />
       <Icon name={icon} size={size} color={color ?? c.inkSoft} />
     </Pressable>
   );
@@ -105,6 +109,7 @@ export function Row({ icon, left, title, hint, right, selected, danger, disabled
 /** Lines that belong together, on their own sheet of paper. */
 export function Card({ title, note, children }: { title?: string; note?: string; children: ReactNode }) {
   const c = useColors();
+  const glass = useGlass();
   return (
     <View style={{ gap: 8 }}>
       {title && (
@@ -112,7 +117,9 @@ export function Card({ title, note, children }: { title?: string; note?: string;
           {title}
         </Text>
       )}
-      <View style={{ borderRadius: RADIUS.bubble, borderWidth: 1, borderColor: c.cloudShade, backgroundColor: c.cloudWarm, overflow: "hidden" }}>{children}</View>
+      <GlassPanel radius={RADIUS.bubble} fallback={c.cloudWarm} style={{ borderRadius: RADIUS.bubble, overflow: "hidden", borderColor: c.cloudShade, borderWidth: glass ? 0 : 1 }}>
+        {children}
+      </GlassPanel>
       {note && (
         <Text size="xs" tone="inkMute" style={{ paddingHorizontal: 4 }}>
           {note}
@@ -122,16 +129,20 @@ export function Card({ title, note, children }: { title?: string; note?: string;
   );
 }
 
-export function Field({ style, mono, ...rest }: TextInputProps & { mono?: boolean }) {
+export function Field({ style, mono, grow, ...rest }: TextInputProps & { mono?: boolean; grow?: boolean }) {
   const c = useColors();
+  const glass = useGlass();
   return (
-    <TextInput
-      placeholderTextColor={c.inkMute}
-      selectionColor={c.skyInk}
-      maxFontSizeMultiplier={1.6}
-      {...rest}
-      style={[{ minHeight: 48, borderRadius: RADIUS.control, borderWidth: 1, borderColor: c.cloudShade, backgroundColor: c.cloudWarm, paddingHorizontal: 14, paddingVertical: 10, color: c.ink, fontFamily: mono ? FONT.mono : FONT.regular, fontSize: 16 }, style]}
-    />
+    <View style={grow ? { flex: 1 } : undefined}>
+      <Glass radius={RADIUS.control} />
+      <TextInput
+        placeholderTextColor={c.inkMute}
+        selectionColor={c.skyInk}
+        maxFontSizeMultiplier={1.6}
+        {...rest}
+        style={[{ minHeight: 48, borderRadius: RADIUS.control, borderWidth: glass ? 0 : 1, backgroundColor: glass ? "transparent" : c.cloudWarm, borderColor: c.cloudShade, paddingHorizontal: 14, paddingVertical: 10, color: c.ink, fontFamily: mono ? FONT.mono : FONT.regular, fontSize: 16 }, style]}
+      />
+    </View>
   );
 }
 
@@ -140,9 +151,10 @@ export function Header({ title, hint, right, onTitle, onBack, night }: { title: 
   const c = useColors();
   const { top } = useSafeAreaInsets();
   const goBack = useGoBack();
+  const glass = useGlass();
   return (
-    <View style={{ paddingTop: top, backgroundColor: night ? c.nightDeep : c.cloud, borderBottomWidth: 1, borderBottomColor: night ? c.night : c.cloudLine }}>
-      <View style={{ minHeight: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 4 }}>
+    <View style={{ paddingTop: top, paddingHorizontal: glass ? 8 : 0, paddingBottom: glass ? 6 : 0, backgroundColor: night ? c.nightDeep : c.cloud, borderBottomWidth: glass ? 0 : 1, borderBottomColor: night ? c.night : c.cloudLine }}>
+      <GlassPanel radius={RADIUS.panel} night={night} style={{ minHeight: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 4, gap: glass ? 8 : 0 }}>
         <IconButton icon="back" label={t.phone.back} onPress={onBack ?? goBack} color={night ? c.nightMute : undefined} size={26} />
         <Pressable onPress={onTitle} disabled={!onTitle} style={{ flex: 1, paddingVertical: 6 }}>
           <Text font="bold" numberOfLines={1} color={night ? c.nightInk : c.ink} accessibilityRole="header">
@@ -155,7 +167,7 @@ export function Header({ title, hint, right, onTitle, onBack, night }: { title: 
           ) : null}
         </Pressable>
         {right}
-      </View>
+      </GlassPanel>
     </View>
   );
 }

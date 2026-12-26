@@ -43,9 +43,16 @@ describe("the list of threads", () => {
     const shape = sectionsOf(list, "", NOW).map((s) => [s.key, s.lines.map((l) => (l.nested ? `> ${l.thread.id}` : l.thread.id))]);
     // A sub-agent at work brings its thread to today.
     expect(shape).toEqual([
+      ["bakus", ["baku"]],
       ["today", ["old", "> child", "today"]],
       ["archive", ["gone"]],
     ]);
+  });
+
+  it("keeps matching Bakus separate from ordinary search results", () => {
+    const rows = [thread("dream", { bakuId: "b", title: "Night watch" }), thread("ordinary", { title: "Night" })];
+    expect(sectionsOf(rows, "night", NOW).map((s) => s.key)).toEqual(["bakus", "earlier"]);
+    expect(sectionsOf(rows, "other", NOW)).toEqual([]);
   });
 
   it("shows a sub-agent whose thread is archived on its own", () => {
