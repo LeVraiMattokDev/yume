@@ -8,7 +8,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { pickFolder } from "../lib/folder-picker.ts";
 import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
-import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
+import { checkForUpdates, installUpdate, selectChannel, updateChannel, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
 import { openConnect, openDen, openMcp, openScreen, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
@@ -577,6 +577,19 @@ function About() {
 
   return (
     <Section title={t.settings.about}>
+      {update.kind !== "unsupported" && (
+        <Row label={t.settings.channel} hint={t.settings.nightlyHint}>
+          <Segmented<"stable" | "nightly">
+            label={t.settings.channel}
+            value={updateChannel()}
+            options={([
+              { id: "stable", label: t.settings.stableChannel },
+              { id: "nightly", label: "Nightly" },
+            ] as const).map((option) => ({ ...option, disabled: update.kind === "checking" || update.kind === "installing" }))}
+            onChange={selectChannel}
+          />
+        </Row>
+      )}
       <Row label={`Yume ${APP_VERSION}`} hint={status && <span title={failure}>{update.kind === "failed" ? t.settings.installFailed(update.version, update.error) : status}</span>}>
         {update.kind === "available" || update.kind === "failed" ? (
           <button type="button" onClick={() => void installUpdate()} className="rounded-chip bg-sky px-2.5 py-1.5 text-sm font-medium text-white">

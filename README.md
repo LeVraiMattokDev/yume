@@ -110,6 +110,20 @@ The daemon writes `~/.yume/daemon.json` (address and token). The Tauri app and t
 
 The Tauri app starts the local daemon itself if it does not respond. A packaged build runs the bundled daemon (`resources/daemon/yume-daemon.mjs`) with the bundled Node if present, otherwise `node` from `PATH`. In development it runs `pnpm --filter @yume/daemon start`.
 
+### Nightly
+
+In the Windows app, open **Settings > About > Update channel**. Stable is the default. Nightly checks for signed builds of `main` when selected, at startup and every five minutes. Click Update when you are ready to restart. Switch back to Stable to install the latest public release. Both channels share your data. Nightly may contain bugs, so back up important work before trying it.
+
+#### Local development
+
+Run `pnpm nightly` to follow local `main`, or `pnpm nightly my/branch` for another local branch. Add `--web` to use http://localhost:1420 without Rust. Type a branch name in the same terminal and press Enter to switch. Use Ctrl+C to stop.
+
+The launcher checks the selected local branch every two seconds. New commits reach the development servers without a push. Pull to pick up changes from GitHub. Your working files stay in place, including uncommitted edits. Only follow branches you trust, since their code runs locally. Switching or committing can restart the daemon and interrupt active work.
+
+For a Windows preview of another branch, select it in [Nightly runs](https://github.com/LeVraiMattokDev/yume/actions/workflows/nightly.yml) and download the artifact from a successful push. These branch previews require manual updates.
+
+### Demo
+
 To work on the UI without any agent quota, start the daemon with its demo agent (`--mock`, off otherwise) and seed some data:
 
 ```bash

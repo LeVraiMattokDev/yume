@@ -23,7 +23,12 @@ fn data_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(dir));
     }
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    Some(PathBuf::from(home).join(".yume"))
+    let folder = if option_env!("YUME_NIGHTLY_SHA").is_some() {
+        ".yume-nightly"
+    } else {
+        ".yume"
+    };
+    Some(PathBuf::from(home).join(folder))
 }
 
 fn read_connection() -> Option<DaemonConnection> {
@@ -136,6 +141,9 @@ fn daemon_command(app: &tauri::AppHandle) -> Option<(Command, String, bool)> {
                 PathBuf::from(node_name)
             };
             let mut cmd = Command::new(&node);
+            if option_env!("YUME_NIGHTLY_SHA").is_some() {
+                cmd.env("YUME_DATA_DIR", data_dir()?).env("YUME_PORT", "7422");
+            }
             cmd.arg(&script).current_dir(&daemon);
             return Some((
                 cmd,
@@ -282,6 +290,32 @@ async fn stop_local_daemon() -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+// Keep the release public key and the plugin's normal download and install path.
+// Only the manifest URL and version comparison change for Nightly.
+#[tauri::command]
+async fn check_nightly(webview: tauri::Webview) -> Result<Option<serde_json::Value>, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    if !webview.config().plugins.0.contains_key("updater") {
+        return Err("plugin updater not found".into());
+    }
+    let url = "https://github.com/LeVraiMattokDev/yume/releases/download/nightly/latest.json";
+    let updater = webview.updater_builder()
+        .endpoints(vec![url.parse().expect("valid nightly URL")])
+        .map_err(|e| e.to_string())?
+        .version_comparator(|current, release| {
+            release.version.pre.starts_with("nightly.") && release.version != current
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|update| {
+        let version = update.version.clone();
+        let current = update.current_version.clone();
+        let rid = webview.resources_table().add(update);
+        serde_json::json!({ "rid": rid, "version": version, "currentVersion": current, "rawJson": {} })
+    }))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -294,7 +328,11 @@ pub fn run() {
             #[cfg(desktop)]
             if app.config().plugins.0.contains_key("updater") {
                 app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                    .plugin(tauri_plugin_updater::Builder::new()
+                        .default_version_comparator(|current, release| {
+                            current.pre.starts_with("nightly.") || release.version > current
+                        })
+                        .build())?;
             }
             #[cfg(desktop)]
             appshot::watch(app.handle().clone());
@@ -310,6 +348,7 @@ pub fn run() {
             local_daemon_info,
             ensure_local_daemon,
             stop_local_daemon,
+            check_nightly,
             appshot::appshot_set_keys,
             appshot::appshot_take,
             appshot::appshot_capture,

@@ -18,6 +18,22 @@ export type UpdateState =
   | { kind: "failed"; version: string; error: string };
 
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+const CHANNEL_KEY = "yume.updateChannel";
+type Channel = "stable" | "nightly";
+export function updateChannel(version = __APP_VERSION__): Channel {
+  const saved = globalThis.localStorage?.getItem(CHANNEL_KEY);
+  if (saved === "stable" || saved === "nightly") return saved;
+  return version.includes("-nightly.") ? "nightly" : "stable";
+}
+
+export function selectChannel(channel: Channel) {
+  if (channel === updateChannel() || state.kind === "installing" || state.kind === "checking" || state.kind === "unsupported") return;
+  localStorage.setItem(CHANNEL_KEY, channel);
+  void pending?.close().catch(() => {});
+  pending = null;
+  set({ kind: "idle" });
+  return checkForUpdates();
+}
 
 type PendingUpdate = Awaited<ReturnType<typeof import("@tauri-apps/plugin-updater").check>>;
 
@@ -43,15 +59,29 @@ export function useAppUpdate(): UpdateState {
 }
 
 /** Looks for a new version. Never interrupts a download in progress. */
-export async function checkForUpdates(): Promise<void> {
+export async function checkForUpdates(refresh = false): Promise<void> {
   if (state.kind === "unsupported" || state.kind === "checking" || state.kind === "installing") return;
-  if (state.kind === "available") return;
+  if (state.kind === "available" && !refresh) return;
+  const previous = pending;
+  pending = null;
   set({ kind: "checking" });
   try {
-    const { check } = await import("@tauri-apps/plugin-updater");
-    pending = await check();
+    const { check, Update } = await import("@tauri-apps/plugin-updater");
+    if (updateChannel() === "nightly") {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const metadata = await invoke<ConstructorParameters<typeof Update>[0] | null>("check_nightly");
+      pending = metadata ? new Update(metadata) : null;
+    } else {
+      pending = await check();
+    }
+    void previous?.close().catch(() => {});
     set(pending ? { kind: "available", version: pending.version } : { kind: "current", checkedAt: Date.now() });
   } catch (e) {
+    if (refresh && previous) {
+      pending = previous;
+      set({ kind: "available", version: previous.version });
+      return;
+    }
     const error = errorText(e);
     // A local build registers no updater: nothing to offer. Anything else is a real failure,
     // shown as is and retried from Settings (or at the next periodic check).
@@ -132,14 +162,20 @@ export function useDismissedUpdate(): string | null {
 }
 
 let started = false;
-/** Checks at startup, then every 6 hours. */
+/** Stable checks every six hours. Nightly also refreshes a pending offer. */
 export function startUpdateChecks() {
   if (started || state.kind === "unsupported") return;
   started = true;
   void checkForUpdates();
+  let lastStable = Date.now();
   setInterval(() => {
-    if (state.kind !== "available" && state.kind !== "installing" && state.kind !== "failed") void checkForUpdates();
-  }, CHECK_EVERY_MS);
+    if (state.kind === "failed") return;
+    if (updateChannel() === "nightly") void checkForUpdates(true);
+    else if (Date.now() - lastStable >= CHECK_EVERY_MS) {
+      lastStable = Date.now();
+      void checkForUpdates();
+    }
+  }, 5 * 60 * 1000);
 }
 
 // Dev builds: UI checks and screenshots drive the update card and veil without a real release.

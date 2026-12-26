@@ -8,6 +8,12 @@ packages/protocol   Types and schemas shared by the UI and the daemon (entities,
 packages/daemon     Node engine: SQLite/Drizzle, WebSocket, agents, git, terminal, MCP client and server
 ```
 
+## Nightly development
+
+The [Windows Nightly channel](RELEASING.md#nightly) shares the stable app ID and daemon data. The webview stores the channel locally. Tauri checks a fixed prerelease manifest for Nightly and verifies downloads with the release key. Separate branch previews use `~/.yume-nightly` and port 7422.
+
+`pnpm nightly [branch] [--web]` runs a local clone in `~/.yume-nightly-local/source` at the selected commit. Git switches detached HEAD in that clone. Vite, tsx and Tauri watch the files. The launcher runs a frozen install at startup and when dependency manifests change. Local nightly uses `~/.yume-nightly-local/data` and daemon port 7421.
+
 ## Principle
 
 The UI, on the desktop or on a phone, never talks to the CLIs. It talks to the **daemon** over a single WebSocket. The daemon starts the agents, normalizes their output, persists everything in SQLite and broadcasts events. The same daemon serves the desktop app, a local browser or a remote client (VPS).

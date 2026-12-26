@@ -10,6 +10,16 @@ tauri-action writes `latest.json` while the release is still a draft, so its dow
 
 Installed apps read `https://github.com/LeVraiMattokDev/yume/releases/latest/download/latest.json`. Drafts and prereleases are not "latest", so nothing reaches users until the release is published.
 
+## Nightly
+
+The [Nightly workflow](../.github/workflows/nightly.yml) builds the tip of every branch push. It adds a `-nightly.g<short SHA>` suffix to the app and daemon versions on the runner. Artifacts stay in Actions for seven days.
+
+Only `main` uses the release signing credentials below. The publish job checks that the commit is still the head of `main`, then uploads the installer and finally `latest.json` to the rolling `nightly` prerelease. Keep this release marked as a prerelease to exclude it from Stable. A stable release containing the channel picker is needed for existing users to opt in. To test, switch channels in Settings > About, install a build, check its commit ID and switch back to Stable.
+
+To opt in before the first stable release with the picker, close Yume and install the Windows setup file from the latest successful Nightly run on main. With no saved preference, this build follows Nightly immediately.
+
+Other branches produce isolated preview installers without signing credentials or automatic updates. Only install builds from trusted branches.
+
 ## One time setup
 
 1. Generate the update signing keys, on your own machine (Node required, pnpm not needed):

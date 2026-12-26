@@ -14,6 +14,7 @@
 
 ## Checklist
 
+- [ ] I left Yume's version numbers unchanged and did not propose a release version
 - [ ] `pnpm -r typecheck` passes
 - [ ] `pnpm -r test` passes
 - [ ] `pnpm -r build` passes

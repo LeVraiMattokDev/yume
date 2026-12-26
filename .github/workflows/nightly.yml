@@ -1,0 +1,92 @@
+name: Nightly
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      GGML_NATIVE: "OFF"
+      GGML_AVX: "ON"
+      GGML_AVX2: "ON"
+      GGML_FMA: "ON"
+      GGML_F16C: "ON"
+      YUME_BUNDLE_NODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: nightly-avx2
+      - run: pnpm install --frozen-lockfile
+      - name: Stamp the app and daemon with the same commit
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const file = "apps/desktop/package.json";
+          const pkg = JSON.parse(readFileSync(file, "utf8"));
+          pkg.version = pkg.version.split(/[+-]/)[0] + "-nightly.g" + process.env.GITHUB_SHA.slice(0, 12);
+          writeFileSync(file, JSON.stringify(pkg));
+          writeFileSync("packages/daemon/src/version.ts", 'export const VERSION = "' + pkg.version + '";\n');
+          JS
+      - name: Build isolated branch preview
+        if: github.ref != 'refs/heads/main'
+        env:
+          YUME_NIGHTLY_SHA: ${{ github.sha }}
+        run: pnpm tauri build --config src-tauri/tauri.nightly.conf.json --bundles nsis
+      - name: Sign main for the in-app channel
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          node scripts/updater-config.mjs
+          pnpm tauri build --config src-tauri/tauri.updater.conf.json --bundles nsis
+          node scripts/nightly-manifest.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yume-Nightly-Windows-x64-${{ github.sha }}
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/latest.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: windows
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: nightly-publish
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Yume-Nightly-Windows-x64-${{ github.sha }}
+      - name: Publish the installer before its manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then exit 0; fi
+          gh release view nightly >/dev/null 2>&1 || gh release create nightly --target "$GITHUB_SHA" --prerelease --title "Yume Nightly" --notes "Signed builds from main for the Nightly update channel."
+          gh release upload nightly *-setup.exe --clobber
+          gh release upload nightly latest.json --clobber

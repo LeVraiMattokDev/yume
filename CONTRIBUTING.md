@@ -60,6 +60,9 @@ Example: `fix/queue-drain-after-error`.
 
 ## Pull requests
 
+The core contributors have a clear direction for Yume. We may decline a patch or close a pull request even when the code works well. Please don't take that personally. We appreciate the time you put in. For larger changes, open an issue first so we can discuss whether the idea fits before you start coding.
+
+- Leave Yume's version numbers alone. Only core contributors decide when to release and which version to use. Please don't propose a version bump in an issue, commit or pull request.
 - No direct pushes to `main`. Every change goes through a pull request, and the maintainer merges.
 - Keep pull requests focused. Describe what changed and why.
 - Visual changes need screenshots. Regenerate them with `pnpm screenshots` while the demo daemon and Vite are running (see the Screenshots section in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and update `docs/screenshots/` when existing captures change. Run `pnpm check:ui` too when the composer or a picker changes.
