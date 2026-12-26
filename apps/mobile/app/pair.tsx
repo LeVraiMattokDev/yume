@@ -108,7 +108,7 @@ export default function Pair() {
                   <Text color={c.nightInk} style={{ textAlign: "center" }}>
                     {t.mobile.cameraOff}
                   </Text>
-                  <Button label={permission.canAskAgain ? t.mobile.allowCamera : t.mobile.openSettings} icon="camera" wide onPress={() => void (permission.canAskAgain ? askPermission() : Linking.openSettings())} />
+                  <Button label={permission.canAskAgain ? t.mobile.allowCamera : t.mobile.openSettings} icon="camera" onPress={() => void (permission.canAskAgain ? askPermission() : Linking.openSettings())} />
                 </View>
               )
             )}
@@ -147,7 +147,7 @@ function ByHand({ busy, error, onScan, onPair }: { busy: boolean; error: string 
         <Field value={code} onChangeText={setCode} mono placeholder="ABCD-2345" autoCapitalize="characters" autoCorrect={false} autoComplete="off" maxLength={12} accessibilityLabel={t.mobile.code} onSubmitEditing={submit} style={{ borderWidth: 0, fontSize: 20, letterSpacing: 2 }} />
       </Card>
       {error && <ErrorNote text={error} />}
-      <Button label={busy ? t.mobile.pairing : t.mobile.pairNow} kind="main" wide busy={busy} disabled={!url || !isCode(code)} onPress={submit} style={{ minHeight: 50 }} />
+      <Button label={busy ? t.mobile.pairing : t.mobile.pairNow} kind="main" busy={busy} disabled={!url || !isCode(code)} onPress={submit} style={{ minHeight: 50 }} />
       <Button label={t.mobile.scan} icon="camera" kind="plain" onPress={onScan} />
     </KeyboardAwareScrollView>
   );

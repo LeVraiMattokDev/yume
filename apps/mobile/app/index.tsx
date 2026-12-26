@@ -46,7 +46,7 @@ function Welcome() {
           accessibilityRole="button"
           accessibilityLabel={t.mobile.pair}
           onPress={() => router.push("/pair")}
-          style={{ minHeight: 54, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#ffffff", paddingHorizontal: 18 }}
+          style={{ alignSelf: "center", maxWidth: "100%", minHeight: 54, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#ffffff", paddingHorizontal: 18 }}
         >
           <Icon name="screen" size={18} color="#0d1f47" />
           <Text size="sm" font="medium" color="#0d1f47">
