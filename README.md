@@ -153,7 +153,7 @@ Two ways in: the mobile app, or the browser of the phone over Tailscale. Both op
 
 ### The mobile app
 
-A native app for Android and iPhone (`apps/mobile`): threads and their search, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. The Bakus, artifacts, comparisons, usage and MCP screens stay on the computer.
+A native app for Android and iPhone (`apps/mobile`): threads and their search, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts, comparisons, usage and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
 
 The phone reaches the computer in one of these ways, and moves between those it knows by itself:
 
@@ -163,13 +163,15 @@ The phone reaches the computer in one of these ways, and moves between those it 
 
 Each phone gets a key of its own, listed under **Paired phones**: remove it there and that phone is out at once. While it is paired, it can do what you can do in the app, terminal included.
 
-**Notifications** say that an agent needs your permission or is done, while the app is closed. They go through Expo, then Google or Apple, with the title of the thread and nothing of what was said. They need a build made with your own Expo project (below).
+**Notifications** tell you when an agent needs permission or finishes a task. On iOS without push credentials, Yume can show local alerts while the app is open and connected. Alerts when the app is closed require a build with an Expo project and push credentials for Apple or Google. Push notifications include the thread title but no message content.
 
 | | | | |
 | --- | --- | --- | --- |
 | ![The threads in the mobile app, one waits for an answer](docs/screenshots/46-app-threads.png) | ![A permission request in the mobile app](docs/screenshots/47-app-approval.png) | ![The changes of a thread in the mobile app](docs/screenshots/48-app-changes.png) | ![The terminal in the mobile app](docs/screenshots/49-app-terminal.png) |
 
 The app is not in the stores: build it from the source. Android needs JDK 17 or 21 and the Android SDK, iOS needs a Mac with Xcode.
+
+A personal iPhone build can also come from the **iPhone IPA** workflow: it produces an unsigned `Yume.ipa` for a physical device. Sign it with your Apple ID (Sideloadly, AltStore, or Xcode) before installing it. The app icon is the full-bleed moon on cobalt, so iOS can mask it.
 
 ```bash
 pnpm install

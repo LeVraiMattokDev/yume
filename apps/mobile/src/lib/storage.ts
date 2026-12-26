@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 
 /** Preferences and what is not secret. Unreadable: as if there was nothing. */
 export async function readJson<T>(key: string, fallback: T): Promise<T> {
@@ -18,7 +19,12 @@ export function writeJson(key: string, value: unknown) {
 /** Keys live in the keychain (iOS) or behind the keystore (Android), and never leave this phone in a backup. */
 const SECURE = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 const tokenKey = (computerId: string) => `yume.key.${computerId}`;
+/** SecureStore has no web implementation: a preview keeps the key next to the other saved data. */
+const nativeSecure = Platform.OS === "ios" || Platform.OS === "android";
 
-export const readToken = (computerId: string) => SecureStore.getItemAsync(tokenKey(computerId), SECURE).catch(() => null);
-export const writeToken = (computerId: string, token: string) => SecureStore.setItemAsync(tokenKey(computerId), token, SECURE);
-export const forgetToken = (computerId: string) => SecureStore.deleteItemAsync(tokenKey(computerId), SECURE).catch(() => {});
+export const readToken = (computerId: string) =>
+  nativeSecure ? SecureStore.getItemAsync(tokenKey(computerId), SECURE).catch(() => null) : AsyncStorage.getItem(tokenKey(computerId));
+export const writeToken = (computerId: string, token: string) =>
+  nativeSecure ? SecureStore.setItemAsync(tokenKey(computerId), token, SECURE) : AsyncStorage.setItem(tokenKey(computerId), token);
+export const forgetToken = (computerId: string) =>
+  nativeSecure ? SecureStore.deleteItemAsync(tokenKey(computerId), SECURE).catch(() => {}) : AsyncStorage.removeItem(tokenKey(computerId)).catch(() => {});

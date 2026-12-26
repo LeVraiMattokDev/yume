@@ -1,3 +1,4 @@
+import { GlassPanel } from "../../../src/ui/Glass.tsx";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, Text as NativeText, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -164,24 +165,26 @@ export default function ThreadTerminal() {
           <Key icon="right" label={t.mobile.keys.right} onPress={() => key("right")} />
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8, paddingBottom: Math.max(bottom, 10) }}>
-          <TextInput
-            value={typed}
-            onChangeText={setTyped}
-            onSubmitEditing={enter}
-            submitBehavior="submit"
-            placeholder={exited ? t.terminal.restartShell : t.mobile.command}
-            placeholderTextColor={c.nightMute}
-            selectionColor={c.glow}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            spellCheck={false}
-            smartInsertDelete={false}
-            keyboardAppearance="dark"
-            returnKeyType="send"
-            accessibilityLabel={t.mobile.command}
-            style={{ flex: 1, minHeight: 46, borderRadius: RADIUS.control, backgroundColor: night, color: ink, paddingHorizontal: 14, fontFamily: FONT.mono, fontSize: 14 }}
-          />
+          <GlassPanel night radius={RADIUS.control} fallback={night} style={{ flex: 1 }}>
+            <TextInput
+              value={typed}
+              onChangeText={setTyped}
+              onSubmitEditing={enter}
+              submitBehavior="submit"
+              placeholder={exited ? t.terminal.restartShell : t.mobile.command}
+              placeholderTextColor={c.nightMute}
+              selectionColor={c.glow}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              spellCheck={false}
+              smartInsertDelete={false}
+              keyboardAppearance="dark"
+              returnKeyType="send"
+              accessibilityLabel={t.mobile.command}
+              style={{ minHeight: 46, color: ink, paddingHorizontal: 14, fontFamily: FONT.mono, fontSize: 14 }}
+            />
+          </GlassPanel>
           <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color="#ffffff" disabled={!connected} onPress={enter} style={{ backgroundColor: c.sky }} />
         </View>
       </KeyboardAvoidingView>
