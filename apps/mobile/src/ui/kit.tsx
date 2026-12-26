@@ -1,3 +1,4 @@
+import { SpringButton } from "./SpringButton.tsx";
 import { Glass, GlassPanel, useGlass } from "./Glass.tsx";
 import { useRef, type ReactNode } from "react";
 import { ActivityIndicator, Alert, Pressable, Text as NativeText, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
@@ -35,41 +36,41 @@ export function Button({ label, icon, kind = "soft", busy, disabled, grow, style
   const glass = useGlass();
   const paper = { main: c.sky, soft: c.cloudWarm, plain: "transparent", danger: alpha(c.ember, 0.1) }[kind];
   return (
-    <Pressable
+    <SpringButton
       accessibilityRole="button"
       accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
       disabled={disabled || busy}
       onPress={onPress}
       {...rest}
-      style={({ pressed }) => [
-        { minHeight: 44, paddingHorizontal: 16, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: glass ? "transparent" : paper, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 },
+      style={[
+        { minHeight: 44, paddingHorizontal: 16, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: glass ? "transparent" : paper, opacity: disabled ? 0.45 : 1 },
         !glass && kind === "soft" && { borderWidth: 1, borderColor: c.cloudShade },
-        grow && { flex: 1 },
+        { alignSelf: "center", maxWidth: "100%", flexShrink: grow ? 1 : 0 },
         style,
       ]}
     >
-      {kind !== "plain" && <Glass radius={RADIUS.control} tint={kind === "main" ? c.sky : kind === "danger" ? paper : undefined} />}
+      {kind !== "plain" && <Glass interactive radius={RADIUS.control} tint={kind === "main" ? c.sky : kind === "danger" ? paper : undefined} />}
       {busy ? <ActivityIndicator size="small" color={ink} /> : icon && <Icon name={icon} size={18} color={ink} />}
       <Text size="sm" font="medium" color={ink} numberOfLines={1} style={{ flexShrink: 1 }}>
         {label}
       </Text>
-    </Pressable>
+    </SpringButton>
   );
 }
 
 export function IconButton({ icon, label, color, size = 22, style, disabled, ...rest }: Omit<PressableProps, "children" | "style"> & { icon: IconName; label: string; color?: string; size?: number; style?: StyleProp<ViewStyle> }) {
   const c = useColors();
   return (
-    <Pressable
+    <SpringButton
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
       {...rest}
-      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.4 : pressed ? 0.55 : 1 }, style]}
+      style={[{ width: 44, height: 44, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.4 : 1 }, style]}
     >
-      <Glass radius={size} night={color === "#ffffff" || color === c.nightMute} />
+      <Glass interactive radius={size} night={color === "#ffffff" || color === c.nightMute} />
       <Icon name={icon} size={size} color={color ?? c.inkSoft} />
-    </Pressable>
+    </SpringButton>
   );
 }
 
@@ -147,7 +148,7 @@ export function Field({ style, mono, grow, ...rest }: TextInputProps & { mono?: 
 }
 
 /** Top of a screen opened from another one. */
-export function Header({ title, hint, right, onTitle, onBack, night }: { title: string; hint?: string | null; right?: ReactNode; onTitle?: () => void; /** Instead of the screen before. */ onBack?: () => void; night?: boolean }) {
+export function Header({ title, hint, leading, right, onTitle, onBack, night }: { title: string; hint?: string | null; leading?: ReactNode; right?: ReactNode; onTitle?: () => void; /** Instead of the screen before. */ onBack?: () => void; night?: boolean }) {
   const c = useColors();
   const { top } = useSafeAreaInsets();
   const goBack = useGoBack();
@@ -156,6 +157,7 @@ export function Header({ title, hint, right, onTitle, onBack, night }: { title: 
     <View style={{ paddingTop: top, paddingHorizontal: glass ? 8 : 0, paddingBottom: glass ? 6 : 0, backgroundColor: night ? c.nightDeep : c.cloud, borderBottomWidth: glass ? 0 : 1, borderBottomColor: night ? c.night : c.cloudLine }}>
       <GlassPanel radius={RADIUS.panel} night={night} style={{ minHeight: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 4, gap: glass ? 8 : 0 }}>
         <IconButton icon="back" label={t.phone.back} onPress={onBack ?? goBack} color={night ? c.nightMute : undefined} size={26} />
+        {leading}
         <Pressable onPress={onTitle} disabled={!onTitle} style={{ flex: 1, paddingVertical: 6 }}>
           <Text font="bold" numberOfLines={1} color={night ? c.nightInk : c.ink} accessibilityRole="header">
             {title}
