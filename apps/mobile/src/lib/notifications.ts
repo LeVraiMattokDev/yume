@@ -4,13 +4,14 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import { locale, t } from "../i18n/index.ts";
-import { call, getState, set, switchComputer, useApp } from "../state/store.ts";
+import { call, getState, onDaemonEvent, set, switchComputer, useApp } from "../state/store.ts";
+import { localAlert } from "./local-alert.ts";
 
 /** Given by whoever builds the app (see `app.config.ts`): without it there is nobody to send notifications. */
 const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
 
 /** - missing: this build, or this phone (a simulator), has none; - blocked: turned off in the system settings. */
-export type PushState = "on" | "missing" | "blocked";
+export type PushState = "on" | "local" | "missing" | "blocked";
 
 // With the app open, the computer in use sends nothing: what comes is from another one.
 Notifications.setNotificationHandler({
@@ -19,7 +20,7 @@ Notifications.setNotificationHandler({
 
 async function tokenOf(ask: boolean): Promise<{ state: PushState; token: string | null }> {
   // Nothing to ask the user for.
-  if (!projectId) return { state: "missing", token: null };
+  if (!projectId && Platform.OS !== "ios") return { state: "missing", token: null };
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("approvals", { name: t.mobile.channelApprovals, importance: Notifications.AndroidImportance.HIGH });
     await Notifications.setNotificationChannelAsync("replies", { name: t.mobile.channelReplies, importance: Notifications.AndroidImportance.DEFAULT });
@@ -27,10 +28,11 @@ async function tokenOf(ask: boolean): Promise<{ state: PushState; token: string 
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted && permission.canAskAgain && ask) permission = await Notifications.requestPermissionsAsync();
   if (!permission.granted) return { state: "blocked", token: null };
+  if (!projectId) return { state: "local", token: null };
   try {
     return { state: "on", token: (await Notifications.getExpoPushTokenAsync({ projectId })).data };
   } catch {
-    return { state: "missing", token: null };
+    return { state: Platform.OS === "ios" ? "local" : "missing", token: null };
   }
 }
 
@@ -51,6 +53,26 @@ export function useNotifications() {
   const ready = useApp((s) => s.ready);
   const response = Notifications.useLastNotificationResponse();
   const opened = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!connected) return;
+    const scoped = new Set<string>();
+    return onDaemonEvent((event) => {
+      const state = getState();
+      if (state.push !== "local" || AppState.currentState !== "active") return;
+      const alert = localAlert(event, state, scoped);
+      if (!alert) return;
+      const thread = state.threads.find((item) => item.id === alert.threadId);
+      void Notifications.scheduleNotificationAsync({
+        trigger: null,
+        content: {
+          title: t.notify[alert.kind],
+          body: thread?.title ?? "Yume",
+          data: { threadId: alert.threadId, computerId: state.computerId },
+        },
+      }).catch(() => {});
+    });
+  }, [connected]);
 
   useEffect(() => {
     if (!connected) return;
