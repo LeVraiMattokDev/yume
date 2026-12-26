@@ -15,6 +15,7 @@ import { Onest_600SemiBold } from "@expo-google-fonts/onest/600SemiBold";
 import { useNotifications } from "../src/lib/notifications.ts";
 import { boot, useApp } from "../src/state/store.ts";
 import { ThemeProvider, useLook } from "../src/ui/theme.tsx";
+import { GlassProvider } from "../src/ui/Glass.tsx";
 
 void SplashScreen.preventAutoHideAsync();
 void boot();
@@ -33,7 +34,9 @@ export default function Root() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         <ThemeProvider>
-          <Screens />
+          <GlassProvider>
+            <Screens />
+          </GlassProvider>
         </ThemeProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>

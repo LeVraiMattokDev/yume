@@ -1,3 +1,4 @@
+import { GlassPanel } from "./Glass.tsx";
 import { useMemo, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { Message, PendingApproval } from "@yume/protocol";
@@ -56,7 +57,7 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
     });
 
   return (
-    <View accessibilityRole="alert" style={{ borderRadius: RADIUS.bubble, borderWidth: 1, borderColor: alpha(c.glow, 0.8), backgroundColor: c.cloudWarm, overflow: "hidden" }}>
+    <GlassPanel radius={RADIUS.bubble} fallback={c.cloudWarm} accessibilityRole="alert" style={{ borderRadius: RADIUS.bubble, borderWidth: 1, borderColor: alpha(c.glow, 0.8), overflow: "hidden" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10 }}>
         <View style={{ width: 30, height: 30, borderRadius: RADIUS.chip, backgroundColor: alpha(c.glow, 0.3), alignItems: "center", justifyContent: "center" }}>
           <Icon name="shield" size={18} color={c.ink} />
@@ -99,6 +100,6 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
         {/* A purchase is asked for each time. */}
         {!ask && <Button label={t.message.allowThread} kind="plain" disabled={busy} onPress={() => decide("allow", true)} style={{ minHeight: 40 }} />}
       </View>
-    </View>
+    </GlassPanel>
   );
 }
