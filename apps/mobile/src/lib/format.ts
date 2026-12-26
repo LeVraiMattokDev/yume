@@ -37,19 +37,21 @@ export interface ThreadLine {
 }
 
 export interface ThreadSection {
-  key: "today" | "earlier" | "archive";
+  key: "bakus" | "today" | "earlier" | "archive";
   lines: ThreadLine[];
 }
 
 /**
  * The list of threads: sub-agents under the thread that started them, latest activity first, those
- * of today apart. The conversations of the Bakus have their own place on the computer.
+ * of today apart. Baku conversations stay together, including during search.
  */
 export function sectionsOf(threads: Thread[], query: string, now: number): ThreadSection[] {
+  const bakus = threads.filter((t) => t.bakuId && matches(t.title, query)).map((thread) => ({ thread, nested: false }));
   const shown = threads.filter((t) => !t.bakuId);
   if (query.trim()) {
     const found = shown.filter((t) => matches(t.title, query)).map((thread) => ({ thread, nested: false }));
     return [
+      { key: "bakus" as const, lines: bakus },
       { key: "earlier" as const, lines: found.filter((l) => !l.thread.archivedAt) },
       { key: "archive" as const, lines: found.filter((l) => l.thread.archivedAt) },
     ].filter((s) => s.lines.length);
@@ -68,6 +70,7 @@ export function sectionsOf(threads: Thread[], query: string, now: number): Threa
   }
   const archived = shown.filter((t) => t.archivedAt).sort((a, b) => b.archivedAt! - a.archivedAt!);
   return [
+    { key: "bakus" as const, lines: bakus },
     { key: "today" as const, lines: today },
     { key: "earlier" as const, lines: earlier },
     { key: "archive" as const, lines: archived.map((thread) => ({ thread, nested: false })) },

@@ -162,7 +162,7 @@ export default function Changes() {
             )}
             {files.length > 0 && (
               <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
-                <Field value={message} onChangeText={setMessage} multiline placeholder={t.git.commitPlaceholder(files.length)} accessibilityLabel={t.git.commitMessage} style={{ flex: 1, maxHeight: 120 }} />
+                <Field value={message} onChangeText={setMessage} multiline placeholder={t.git.commitPlaceholder(files.length)} accessibilityLabel={t.git.commitMessage} grow style={{ maxHeight: 120 }} />
                 <Button label={t.git.commit} kind="main" busy={busy === "commit"} disabled={!connected || !message.trim() || busy !== null} onPress={commit} style={{ minHeight: 48 }} />
               </View>
             )}
