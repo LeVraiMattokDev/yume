@@ -1,3 +1,4 @@
+import { GlassPanel } from "./Glass.tsx";
 import { View } from "react-native";
 import type { QueuedMessage } from "@yume/protocol";
 import { t } from "../i18n/index.ts";
@@ -10,7 +11,7 @@ import { useColors } from "./theme.tsx";
 export function Queue({ queue }: { queue: QueuedMessage[] }) {
   const c = useColors();
   return (
-    <View style={{ borderRadius: RADIUS.bubble, backgroundColor: c.cloudLine, paddingLeft: 14, paddingVertical: 4 }}>
+    <GlassPanel radius={RADIUS.bubble} fallback={c.cloudLine} style={{ borderRadius: RADIUS.bubble, paddingLeft: 14, paddingVertical: 4 }}>
       {queue.map(({ id, threadId, text }) => {
         // Gone already when it fails: the list says so by itself.
         const act = (method: "threads.promote" | "threads.dequeue") => void call(method, { threadId, queueId: id }).catch(() => {});
@@ -24,6 +25,6 @@ export function Queue({ queue }: { queue: QueuedMessage[] }) {
           </View>
         );
       })}
-    </View>
+    </GlassPanel>
   );
 }

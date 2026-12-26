@@ -1,3 +1,4 @@
+import { Glass, GlassPanel } from "./Glass.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { useState } from "react";
 import { ActionSheetIOS, ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
@@ -23,8 +24,9 @@ export function Chip({ providerId, icon, label, title, onPress }: { providerId?:
       accessibilityLabel={`${title}: ${label}`}
       onPress={onPress}
       hitSlop={{ top: 6, bottom: 6 }}
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 34, maxWidth: 220, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.full, backgroundColor: pressed ? c.cloudShade : c.cloudLine })}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 34, maxWidth: 220, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.full, opacity: pressed ? 0.7 : 1 })}
     >
+      <Glass radius={17} fallback={c.cloudLine} />
       {providerId && <AgentMark id={providerId} size={16} />}
       {icon && <Icon name={icon} size={15} color={c.inkMute} />}
       <Text size="xs" font="medium" tone="inkSoft" numberOfLines={1} style={{ flexShrink: 1 }}>
@@ -108,7 +110,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   };
 
   return (
-    <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: c.cloudShade, backgroundColor: c.cloudWarm, padding: 6 }}>
+    <GlassPanel radius={RADIUS.panel} fallback={c.cloudWarm} style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: c.cloudShade, padding: 6 }}>
       {problem && (
         <Text size="xs" tone="emberInk" accessibilityRole="alert" style={{ paddingHorizontal: 12, paddingTop: 6 }}>
           {problem}
@@ -165,6 +167,6 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           <Round icon={running ? "steer" : "send"} label={running ? t.composer.steerHint : t.composer.send} waiting={draft.sending} disabled={!canSend} onPress={() => send(running ? "steer" : "auto")} />
         )}
       </View>
-    </View>
+    </GlassPanel>
   );
 }

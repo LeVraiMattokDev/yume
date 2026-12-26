@@ -1,3 +1,4 @@
+import { Glass, GlassPanel } from "../src/ui/Glass.tsx";
 import { AgentMark } from "../src/ui/AgentMark.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, SectionList, TextInput, View } from "react-native";
@@ -64,6 +65,7 @@ function Threads() {
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
   const threads = useApp((s) => s.threads);
+  const bakusEnabled = useApp((s) => s.settings?.bakus);
   const projects = useApp((s) => s.projects);
   const approvals = useApp((s) => s.approvals);
   const loaded = useApp((s) => s.loaded);
@@ -73,9 +75,9 @@ function Threads() {
   const now = useNow();
 
   const sections = useMemo(() => {
-    const found = sectionsOf(threads, query, now);
+    const found = sectionsOf(bakusEnabled ? threads : threads.filter((thread) => !thread.bakuId), query, now);
     return found.map((s) => ({ ...s, count: s.lines.length, data: s.key === "archive" && !archive && !query.trim() ? [] : s.lines }));
-  }, [threads, query, now, archive]);
+  }, [threads, query, now, archive, bakusEnabled]);
   const names = useMemo(() => new Map(projects.map((p) => [p.id, p.scratch ? null : p.name])), [projects]);
   const asking = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
 
@@ -98,7 +100,7 @@ function Threads() {
           </Pressable>
           <IconButton icon="settings" label={t.settings.title} color="#ffffff" onPress={() => router.push("/settings")} />
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, backgroundColor: "rgba(255, 255, 255, 0.18)", paddingLeft: 12 }}>
+        <GlassPanel radius={RADIUS.control} night tint={alpha(c.skyZenith, 0.32)} fallback="rgba(255, 255, 255, 0.18)" style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, paddingLeft: 12 }}>
           <Icon name="search" color="#ffffff" />
           <TextInput
             value={query}
@@ -113,7 +115,7 @@ function Threads() {
             style={{ flex: 1, height: 44, paddingVertical: 0, color: "#ffffff", fontFamily: FONT.regular, fontSize: 16 }}
           />
           {query !== "" && <IconButton icon="close" label={t.common.close} color="#ffffff" onPress={() => setQuery("")} />}
-        </View>
+        </GlassPanel>
       </View>
 
       <View style={{ flex: 1, borderTopLeftRadius: RADIUS.panel, borderTopRightRadius: RADIUS.panel, backgroundColor: c.cloud, overflow: "hidden" }}>
@@ -145,7 +147,7 @@ function Threads() {
               </Pressable>
             ) : query ? null : (
               <Text size="xs" font="medium" tone="inkMute" accessibilityRole="header" style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 }}>
-                {t.mobile[section.key]}
+                {section.key === "bakus" ? t.baku.title : t.mobile[section.key]}
               </Text>
             )
           }
@@ -155,8 +157,9 @@ function Threads() {
           accessibilityRole="button"
           accessibilityLabel={t.sidebar.newThread}
           onPress={() => router.push("/new")}
-          style={({ pressed }) => ({ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.sky, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}`, transform: [{ scale: pressed ? 0.97 : 1 }] })}
+          style={({ pressed }) => ({ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}`, transform: [{ scale: pressed ? 0.97 : 1 }] })}
         >
+          <Glass radius={28} tint={c.sky} fallback={c.sky} />
           <Icon name="plus" size={22} color="#ffffff" />
           <Text size="sm" font="medium" color="#ffffff">
             {t.sidebar.newThread}
@@ -178,8 +181,9 @@ function Asking() {
     <Pressable
       accessibilityRole="button"
       onPress={() => router.push({ pathname: "/thread/[id]", params: { id: first.threadId } })}
-      style={({ pressed }) => ({ marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: alpha(c.glow, pressed ? 0.32 : 0.22) })}
+      style={({ pressed }) => ({ marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.8 : 1 })}
     >
+      <Glass radius={RADIUS.control} tint={alpha(c.glow, 0.22)} fallback={alpha(c.glow, 0.22)} />
       <Icon name="shield" size={22} color={c.ink} />
       <View style={{ flex: 1 }}>
         <Text size="sm" font="medium">
@@ -215,9 +219,10 @@ function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: T
     if (archived) reopenThread(thread.id).catch(failed);
     else askArchive(thread, () => void archiveThread(thread).catch(failed));
   };
-  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
+  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? t.baku.title : project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
   return (
     <Swipeable
+      enabled={!thread.bakuId}
       friction={2}
       rightThreshold={48}
       overshootRight={false}
