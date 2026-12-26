@@ -11,7 +11,6 @@ import { call, errorText, onDaemonEvent, openThread, useApp } from "../../../src
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
 import { Icon, type IconName } from "../../../src/ui/Icon.tsx";
 import { ErrorNote, FONT, Header, IconButton, tap, Text } from "../../../src/ui/kit.tsx";
-import { LightBar } from "../../../src/ui/LightBar.tsx";
 import { RADIUS } from "../../../src/ui/palette.ts";
 import { useColors } from "../../../src/ui/theme.tsx";
 
@@ -132,7 +131,6 @@ export default function ThreadTerminal() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.nightDeep }}>
-      <LightBar />
       <Header night title={t.thread.terminal} hint={cwd} right={<IconButton icon="refresh" color={c.nightMute} label={t.terminal.restartShell} onPress={restart} disabled={!connected} />} />
       <ConnectionBar />
       {/* Ten characters wide: how many fit on a line is known from it. */}

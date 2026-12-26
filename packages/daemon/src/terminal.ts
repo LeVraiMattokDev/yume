@@ -128,37 +128,42 @@ export class TerminalManager {
     };
 
     const pty = await this.loadPty();
-    let backend: Backend;
-    let kind: TerminalSession["backend"];
+    let backend: Backend | undefined;
+    let kind: TerminalSession["backend"] = "pipe";
     if (pty) {
-      const term = pty.spawn(shell.file, shell.args, { name: "xterm-256color", cols, rows, cwd, env: env as Record<string, string> });
-      term.onData(onData);
-      term.onExit(({ exitCode }) => onExit(exitCode));
-      backend = {
-        write: (d) => term.write(d),
-        resize: (c, r) => {
-          try {
-            term.resize(c, r);
-          } catch {
-            // terminal already closed
-          }
-        },
-        kill: () => {
-          killTree(term.pid, "SIGKILL");
-          try {
-            term.kill();
-          } catch {
-            // already exited
-          }
-        },
-      };
-      kind = "pty";
-    } else {
+      try {
+        const term = pty.spawn(shell.file, shell.args, { name: "xterm-256color", cols, rows, cwd, env: env as Record<string, string> });
+        term.onData(onData);
+        term.onExit(({ exitCode }) => onExit(exitCode));
+        backend = {
+          write: (d) => term.write(d),
+          resize: (c, r) => {
+            try {
+              term.resize(c, r);
+            } catch {
+              // terminal already closed
+            }
+          },
+          kill: () => {
+            killTree(term.pid, "SIGKILL");
+            try {
+              term.kill();
+            } catch {
+              // already exited
+            }
+          },
+        };
+        kind = "pty";
+      } catch {
+        // A missing helper or a refused spawn still leaves a usable shell.
+      }
+    }
+    if (!backend) {
       backend = this.spawnPipe(shell, cwd, env, onData, onExit);
       kind = "pipe";
     }
 
-    const windowsBuild = pty && process.platform === "win32" ? Number(release().split(".")[2]) : undefined;
+    const windowsBuild = kind === "pty" && process.platform === "win32" ? Number(release().split(".")[2]) : undefined;
     live = { session: { terminalId, threadId, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: new Backlog(cols, rows), backend };
     this.terminals.set(terminalId, live);
     if (kind === "pipe") onData("\x1b[2m(basic terminal: node-pty unavailable, no full-screen programs)\x1b[0m\r\n");
