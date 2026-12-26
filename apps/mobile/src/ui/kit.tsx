@@ -74,7 +74,7 @@ export const ask = (question: string, note: string | undefined, label: string, o
   Alert.alert(question, note, [{ text: t.common.cancel, style: "cancel" }, { text: label, style: destructive ? "destructive" : "default", onPress: onYes }], { cancelable: true });
 
 /** A line of a list or of a menu. */
-export function Row({ icon, title, hint, right, selected, danger, disabled, onPress, onLongPress }: { icon?: IconName; title: string; hint?: string | null; right?: ReactNode; selected?: boolean; danger?: boolean; disabled?: boolean; onPress?: () => void; onLongPress?: () => void }) {
+export function Row({ icon, left, title, hint, right, selected, danger, disabled, onPress, onLongPress }: { icon?: IconName; /** Instead of an icon. */ left?: ReactNode; title: string; hint?: string | null; right?: ReactNode; selected?: boolean; danger?: boolean; disabled?: boolean; onPress?: () => void; onLongPress?: () => void }) {
   const c = useColors();
   const ink = danger ? c.emberInk : c.ink;
   return (
@@ -86,7 +86,7 @@ export function Row({ icon, title, hint, right, selected, danger, disabled, onPr
       onLongPress={onLongPress}
       style={({ pressed }) => ({ minHeight: 52, paddingHorizontal: 16, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: pressed || selected ? c.cloudLine : "transparent", opacity: disabled ? 0.45 : 1 })}
     >
-      {icon && <Icon name={icon} color={danger ? c.emberInk : c.inkMute} />}
+      {left ?? (icon && <Icon name={icon} color={danger ? c.emberInk : c.inkMute} />)}
       <View style={{ flex: 1 }}>
         <Text font={selected ? "medium" : "regular"} color={ink} numberOfLines={2}>
           {title}

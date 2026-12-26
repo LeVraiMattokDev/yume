@@ -8,6 +8,7 @@ import { openSystemSettings } from "../src/lib/notifications.ts";
 import type { Computer } from "../src/lib/pairing.ts";
 import { forgetComputer, setNotify, setTheme, switchComputer, useApp } from "../src/state/store.ts";
 import { ask, Button, Card, Header, IconButton, Row, tap, Text } from "../src/ui/kit.tsx";
+import { Icon } from "../src/ui/Icon.tsx";
 import { RADIUS, SKIES } from "../src/ui/palette.ts";
 import { paintingOf } from "../src/ui/Sky.tsx";
 import { useColors } from "../src/ui/theme.tsx";
@@ -21,6 +22,7 @@ export default function Settings() {
         <Computers />
         <Notifications />
         <Theme />
+        <About />
         <Text size="xs" tone="inkMute" style={{ textAlign: "center" }}>
           {`Yume ${Constants.expoConfig?.version ?? ""}`}
         </Text>
@@ -87,6 +89,16 @@ function Notifications() {
       </Card>
       {push === "blocked" && <Button label={t.mobile.openSettings} onPress={openSystemSettings} />}
     </View>
+  );
+}
+
+function About() {
+  const c = useColors();
+  const router = useRouter();
+  return (
+    <Card title={t.settings.about}>
+      <Row icon="agents" title={t.settings.contributors} right={<Icon name="right" color={c.inkMute} />} onPress={() => router.push("/contributors")} />
+    </Card>
   );
 }
 

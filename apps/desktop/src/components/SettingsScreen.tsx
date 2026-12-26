@@ -10,9 +10,9 @@ import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
-import { IconAgents, IconCheck, IconChevron, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
+import { IconAgents, IconCheck, IconChevron, IconContributor, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
@@ -591,6 +591,12 @@ function About() {
       <Row label={t.whatsNew.title}>
         <SoftButton onClick={() => showWhatsNew([RELEASES[0]])}>
           <IconSparkle width={16} height={16} />
+          {t.settings.open}
+        </SoftButton>
+      </Row>
+      <Row label={t.settings.contributors}>
+        <SoftButton onClick={() => showContributors()}>
+          <IconContributor width={16} height={16} />
           {t.settings.open}
         </SoftButton>
       </Row>

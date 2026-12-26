@@ -72,3 +72,27 @@ Example: `fix/queue-drain-after-error`.
 - No em dash or en dash characters anywhere. Use commas, colons, parentheses or a new sentence.
 - The desktop app uses Tauri v2 only. Do not add Electron.
 - Match the existing design system in `packages/ui` (tokens, the five skies, the logo always keeps its original blue).
+
+## Contributors page
+
+Want to be listed on the contributors page? Once you have contributed:
+
+1. Add your line at the end of the list in `apps/desktop/src/lib/contributors.ts`:
+
+   ```ts
+   { login: "your-username", role: "contributor" },
+   ```
+
+2. Download your GitHub picture, from the root of the repository. Name the file exactly like your `login`, uppercase letters included:
+
+   ```bash
+   curl -fL "https://github.com/your-username.png?size=160" -o "apps/desktop/public/contributors/your-username.png"
+   ```
+
+3. Check the result in the app: Settings > About > Contributors.
+
+To see everyone who has contributed on GitHub (needs the [GitHub CLI](https://cli.github.com)):
+
+```bash
+gh api repos/LeVraiMattokDev/yume/contributors --paginate -q '.[] | [.login, .contributions] | @tsv'
+```

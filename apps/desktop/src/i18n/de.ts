@@ -785,6 +785,7 @@ export const de: Messages = {
     open: "Öffnen",
     beta: "Beta-Funktionen",
     about: "Über",
+    contributors: "Mitwirkende",
     desktopOnly: "Nur in der Desktop-App",
     checking: "Prüfe…",
     upToDate: "Aktuell",
@@ -1287,5 +1288,11 @@ export const de: Messages = {
         fixed: ["Aktuelle Gemini-Modellliste", "Französisches Label während ein Agent arbeitet"],
       },
     },
+  },
+  contributors: {
+    title: "Mitwirkende",
+    leadDev: "Leitender Entwickler",
+    developer: "Entwickler",
+    contributor: "Mitwirkender",
   },
 };

@@ -625,3 +625,9 @@ export const IconExplorer = (p: P) => (
     <path d="M6.75 16v-2a2 2 0 0 1 2-2h2.5a2 2 0 0 1 2 2v2" />
   </Icon>
 );
+
+export const IconContributor = (p: P) => (
+  <Icon {...p}>
+    <path d="M10 4.75a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5ZM6.75 14v-1a2.25 2.25 0 0 1 2.25-2.25h2a2.25 2.25 0 0 1 2.25 2.25v1" />
+  </Icon>
+);

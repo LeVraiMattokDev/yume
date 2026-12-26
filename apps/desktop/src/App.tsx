@@ -41,6 +41,7 @@ const panels = {
   settings: () => import("./components/SettingsScreen.tsx"),
   usage: () => import("./components/usage/UsageScreen.tsx"),
   whatsNew: () => import("./components/WhatsNew.tsx"),
+  contributors: () => import("./components/Contributors.tsx"),
   bakus: () => import("./components/baku/Bakus.tsx"),
   artifacts: () => import("./components/ArtifactsScreen.tsx"),
 };
@@ -48,6 +49,7 @@ const McpScreen = lazy(() => panels.mcp().then((m) => ({ default: m.McpScreen })
 const SettingsScreen = lazy(() => panels.settings().then((m) => ({ default: m.SettingsScreen })));
 const UsageScreen = lazy(() => panels.usage().then((m) => ({ default: m.UsageScreen })));
 const WhatsNew = lazy(() => panels.whatsNew().then((m) => ({ default: m.WhatsNew })));
+const Contributors = lazy(() => panels.contributors().then((m) => ({ default: m.Contributors })));
 const ArtifactsScreen = lazy(() => panels.artifacts().then((m) => ({ default: m.ArtifactsScreen })));
 const Bakus = lazy(() => panels.bakus().then((m) => ({ default: m.Bakus })));
 const BakuMaker = lazy(() => panels.bakus().then((m) => ({ default: m.BakuMaker })));
@@ -333,6 +335,8 @@ export function App() {
               <UsageScreen />
             ) : screen.value === "artifacts" ? (
               <ArtifactsScreen />
+            ) : screen.value === "contributors" ? (
+              <Contributors />
             ) : (
               <WhatsNew />
             )}

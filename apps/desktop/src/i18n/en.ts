@@ -739,6 +739,7 @@ export const en = {
     open: "Open",
     beta: "Beta features",
     about: "About",
+    contributors: "Contributors",
     desktopOnly: "Desktop app only",
     checking: "Checking…",
     upToDate: "Up to date",
@@ -1240,6 +1241,12 @@ export const en = {
         fixed: ["Up to date Gemini model list", "Leftover French label while an agent works"],
       },
     },
+  },
+  contributors: {
+    title: "Contributors",
+    leadDev: "Lead developer",
+    developer: "Developer",
+    contributor: "Contributor",
   },
 };
 

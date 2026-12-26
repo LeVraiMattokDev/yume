@@ -784,6 +784,7 @@ export const fr: Messages = {
     open: "Ouvrir",
     beta: "Fonctionnalités bêta",
     about: "À propos",
+    contributors: "Contributeurs",
     desktopOnly: "App de bureau uniquement",
     checking: "Vérification…",
     upToDate: "À jour",
@@ -1289,5 +1290,11 @@ export const fr: Messages = {
         fixed: ["Liste des modèles Gemini à jour", "Libellé français oublié pendant qu'un agent travaille"],
       },
     },
+  },
+  contributors: {
+    title: "Contributeurs",
+    leadDev: "Développeur principal",
+    developer: "Développeur",
+    contributor: "Contributeur",
   },
 };

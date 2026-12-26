@@ -785,6 +785,7 @@ export const es: Messages = {
     open: "Abrir",
     beta: "Funciones beta",
     about: "Acerca de",
+    contributors: "Colaboradores",
     desktopOnly: "Solo en la app de escritorio",
     checking: "Comprobando…",
     upToDate: "Al día",
@@ -1289,5 +1290,11 @@ export const es: Messages = {
         fixed: ["Lista de modelos Gemini actualizada", "Etiqueta en francés mientras trabaja un agente"],
       },
     },
+  },
+  contributors: {
+    title: "Colaboradores",
+    leadDev: "Desarrollador principal",
+    developer: "Desarrollador",
+    contributor: "Colaborador",
   },
 };

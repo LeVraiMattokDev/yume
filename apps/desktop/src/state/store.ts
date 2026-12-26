@@ -83,7 +83,7 @@ export const NEW_DRAFT = "__new__";
 export const NO_PROJECT = "__no_project__";
 
 /** `artifact`: the one the open thread shows, on a phone, which has no tools panel to put it beside. */
-export type Screen = "settings" | "usage" | "whatsNew" | "artifacts" | "artifact";
+export type Screen = "settings" | "usage" | "whatsNew" | "contributors" | "artifacts" | "artifact";
 export type SettingsPane = "general" | "agents" | "prompts" | "shortcuts" | "connection" | "about";
 
 export interface AppState {
@@ -1502,4 +1502,9 @@ export function dismissWhatsNew() {
 export function showWhatsNew(releases: Release[]) {
   waitingReleases.clear();
   set({ screen: "whatsNew", whatsNew: releases });
+}
+
+/** Opens the page showing contributors (Settings). */
+export function showContributors() {
+  set({ screen: "contributors" });
 }
