@@ -1,0 +1,51 @@
+# Yume on your phone
+
+Two ways in: the mobile app, or the browser of the phone over Tailscale. Both open with a code from **Settings**, then **Pair a phone**, on the computer. A code works once, for 10 minutes, and is never sent as part of an address.
+
+## The mobile app
+
+A native app for Android and iPhone (`apps/mobile`): threads, search in titles and messages, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts, comparisons, usage and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
+
+The phone reaches the computer in one of these ways, and moves between those it knows by itself:
+
+- **Tailscale**: private, with an address that never changes. `tailscale serve --bg 7420` on the computer, once.
+- **Public tunnel**: from anywhere, without an account or anything to install on the phone. It needs [cloudflared](https://github.com/cloudflare/cloudflared/releases) on the computer, and is closed until you press **Open the tunnel**. Its address is new each time and can take a few minutes to exist, so a phone that only knows the tunnel pairs again after it was closed. Only the pairing and the connection of the app go through it, not `/mcp` nor the web app. The traffic is encrypted up to Cloudflare, which could read it.
+- **Your own address**, given to the daemon with `YUME_PUBLIC_URL`: type it in the app with the code.
+
+Each phone gets a key of its own, listed under **Paired phones**: remove it there and that phone is out at once. While it is paired, it can do what you can do in the app, terminal included.
+
+**Notifications** tell you when an agent needs permission or finishes a task. On iOS without push credentials, Yume can show local alerts while the app is open and connected. Alerts when the app is closed require a build with an Expo project and push credentials for Apple or Google. Push notifications include the thread title but no message content.
+
+| | | | |
+| --- | --- | --- | --- |
+| ![The threads in the mobile app, one waits for an answer](screenshots/46-app-threads.png) | ![A permission request in the mobile app](screenshots/47-app-approval.png) | ![The changes of a thread in the mobile app](screenshots/48-app-changes.png) | ![The terminal in the mobile app](screenshots/49-app-terminal.png) |
+
+The app is not in the stores: build it from the source. Android needs JDK 17 or 21 and the Android SDK, iOS needs a Mac with Xcode.
+
+A personal iPhone build can also come from the **iPhone IPA** workflow: it produces an unsigned `Yume.ipa` for a physical device. Sign it with your Apple ID (Sideloadly, AltStore, or Xcode) before installing it. The app icon is the full-bleed moon on cobalt, so iOS can mask it.
+
+```bash
+pnpm install
+pnpm --filter @yume/mobile android     # builds, installs and starts it on a phone or an emulator
+pnpm --filter @yume/mobile ios
+```
+
+Or in the cloud with [EAS](https://docs.expo.dev/build/introduction/), from `apps/mobile`: `npx eas-cli build --profile preview --platform android` gives an APK. For notifications, set `EAS_PROJECT_ID` to your Expo project and, on Android, `GOOGLE_SERVICES_JSON` to the path of your Firebase file, both when the app is built.
+
+On Windows, the native build fails past 260 characters in a path: keep the repository in a short folder (`C:\y`), with `node-linker=hoisted` in `.npmrc`.
+
+## In the browser
+
+The daemon also serves the desktop app, so a phone on your tailnet can follow your threads, write to the agents and answer permission requests without installing Yume. Install [Tailscale](https://tailscale.com) on the computer and on the phone, then:
+
+1. On the computer, once: `tailscale serve --bg 7420`. It gives the daemon an HTTPS address that only your tailnet reaches. If `tailscale serve status` already shows `http://127.0.0.1:7420`, there is nothing to do.
+2. In Yume, open **Settings > Connection**, then **Pair a phone**, and scan the QR code with the phone's camera.
+3. On an iPhone, tap **Share**, then **Add to Home Screen**, open Yume from the home screen and type the code shown on the computer: an app on the home screen does not share Safari's storage. Other phones pair as soon as the link opens.
+
+The token is never in the QR code nor in an address. Use `serve`, not `funnel`: the daemon refuses to serve the app or to pair over Funnel. Running from the source, `pnpm -r build` builds the app the daemon serves.
+
+The browser has the threads, their conversations and artifacts, new threads and permission requests. The terminal, files, browser and changes stay on the computer, and there are no push notifications: a request waits until you open it. A phone paired this way holds the daemon's token. **Unpair** in its Settings makes it forget it; to shut a lost phone out, delete `~/.yume/token` and restart the daemon.
+
+| | | | |
+| --- | --- | --- | --- |
+| ![The threads on a phone](screenshots/43-phone-threads.png) | ![A thread on a phone](screenshots/44-phone-thread.png) | ![A permission request on a phone](screenshots/45-phone-approval.png) | ![Pairing a phone from the computer](screenshots/42-pair-phone.png) |
