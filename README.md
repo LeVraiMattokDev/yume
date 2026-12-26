@@ -163,7 +163,7 @@ The phone reaches the computer in one of these ways, and moves between those it 
 
 Each phone gets a key of its own, listed under **Paired phones**: remove it there and that phone is out at once. While it is paired, it can do what you can do in the app, terminal included.
 
-**Notifications** say that an agent needs your permission or is done, while the app is closed. They go through Expo, then Google or Apple, with the title of the thread and nothing of what was said. They need a build made with your own Expo project (below).
+**Notifications** tell you when an agent needs permission or finishes a task. On iOS without push credentials, Yume can show local alerts while the app is open and connected. Alerts when the app is closed require a build with an Expo project and push credentials for Apple or Google. Push notifications include the thread title but no message content.
 
 | | | | |
 | --- | --- | --- | --- |

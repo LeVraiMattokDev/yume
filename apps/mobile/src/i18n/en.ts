@@ -61,6 +61,7 @@ export const en = {
   notifyFinished: "When an agent is done",
   notifyNote: "Sent through Expo, then Apple or Google, with the title of the thread and nothing else.",
   notifyBlocked: "Notifications are off for Yume on this phone.",
+  notifyLocal: "Alerts arrive only while Yume is open and connected. This build cannot receive background notifications.",
   notifyMissing: "This build has no notifications.",
   channelApprovals: "Permission requests",
   channelReplies: "Finished threads",

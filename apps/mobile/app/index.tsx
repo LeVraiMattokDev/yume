@@ -1,3 +1,5 @@
+import { SpringButton } from "../src/ui/SpringButton.tsx";
+import { BakuFace } from "../src/ui/BakuFace.tsx";
 import { Glass, GlassPanel } from "../src/ui/Glass.tsx";
 import { AgentMark } from "../src/ui/AgentMark.tsx";
 import { useEffect, useMemo, useState } from "react";
@@ -153,18 +155,18 @@ function Threads() {
           }
           renderItem={({ item }) => <ThreadRow line={item} project={names.get(item.thread.projectId) ?? null} asking={asking.has(item.thread.id)} now={now} />}
         />
-        <Pressable
+        <SpringButton
           accessibilityRole="button"
           accessibilityLabel={t.sidebar.newThread}
           onPress={() => router.push("/new")}
-          style={({ pressed }) => ({ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}`, transform: [{ scale: pressed ? 0.97 : 1 }] })}
+          style={{ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}` }}
         >
-          <Glass radius={28} tint={c.sky} fallback={c.sky} />
+          <Glass interactive radius={28} tint={c.sky} fallback={c.sky} />
           <Icon name="plus" size={22} color="#ffffff" />
           <Text size="sm" font="medium" color="#ffffff">
             {t.sidebar.newThread}
           </Text>
-        </Pressable>
+        </SpringButton>
       </View>
     </View>
   );
@@ -183,7 +185,7 @@ function Asking() {
       onPress={() => router.push({ pathname: "/thread/[id]", params: { id: first.threadId } })}
       style={({ pressed }) => ({ marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.8 : 1 })}
     >
-      <Glass radius={RADIUS.control} tint={alpha(c.glow, 0.22)} fallback={alpha(c.glow, 0.22)} />
+      <Glass interactive radius={RADIUS.control} tint={alpha(c.glow, 0.22)} fallback={alpha(c.glow, 0.22)} />
       <Icon name="shield" size={22} color={c.ink} />
       <View style={{ flex: 1 }}>
         <Text size="sm" font="medium">
@@ -212,6 +214,7 @@ function StateDot({ thread, asking }: { thread: Thread; asking: boolean }) {
 function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: ThreadLine; project: string | null; asking: boolean; now: number }) {
   const c = useColors();
   const router = useRouter();
+  const baku = useApp((s) => thread.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   const archived = thread.archivedAt !== null;
   const failed = (e: unknown) => Alert.alert(t.common.error, errorText(e));
   const toggle = () => {
@@ -219,7 +222,7 @@ function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: T
     if (archived) reopenThread(thread.id).catch(failed);
     else askArchive(thread, () => void archiveThread(thread).catch(failed));
   };
-  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? t.baku.title : project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
+  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
   return (
     <Swipeable
       enabled={!thread.bakuId}
@@ -251,11 +254,11 @@ function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: T
         }}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 60, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 9, backgroundColor: pressed ? c.cloudLine : c.cloud })}
       >
-        <AgentMark id={thread.providerId} />
+        {thread.bakuId ? <BakuFace look={baku?.look} busy={asking || thread.status === "running"} /> : <AgentMark id={thread.providerId} />}
         <StateDot thread={thread} asking={asking} />
         <View style={{ flex: 1 }}>
           <Text size={nested ? "sm" : "base"} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
-            {thread.title}
+            {baku?.name ?? thread.title}
           </Text>
           <Text size="xs" tone={thread.status === "error" && !asking ? "emberInk" : "inkMute"} numberOfLines={1}>
             {what}
