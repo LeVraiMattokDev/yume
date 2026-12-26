@@ -2,9 +2,9 @@
 
 <!-- What does this change do, and why? Link related issues (Closes #123). -->
 
-## Changes
+## What changed
 
-<!-- Short list of the main changes. -->
+<!-- Required: this ships in the next Nightly. List what is new or fixed, in plain words for Yume users. Write "Nothing visible" for internal work. -->
 
 -
 
@@ -15,6 +15,7 @@
 ## Checklist
 
 - [ ] I left Yume's version numbers unchanged and did not propose a release version
+- [ ] **What changed** lists everything this brings to Nightly users
 - [ ] `pnpm -r typecheck` passes
 - [ ] `pnpm -r test` passes
 - [ ] `pnpm -r build` passes
