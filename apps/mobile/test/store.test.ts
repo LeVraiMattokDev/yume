@@ -57,10 +57,21 @@ const pair = async () => {
 beforeEach(() => {
   calls = [];
   set({ drafts: {} });
-  answers = { "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
+  answers = { "bakus.list": { bakus: [] }, "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
 });
 
 describe("the lists of a computer", () => {
+  it("loads the Baku and follows changes to its portrait", async () => {
+    const baku = { id: "b", name: "Luna", look: { coat: "ink", mark: "moon" } } as import("@yume/protocol").Baku;
+    answers["bakus.list"] = { bakus: [baku] };
+    await pair();
+    expect(getState().bakus).toEqual([baku]);
+    computer.onEvent({ type: "baku.updated", baku: { ...baku, look: { coat: "rose", mark: "leaf" } } });
+    expect(getState().bakus.map((b) => b.look.coat)).toEqual(["rose"]);
+    computer.onEvent({ type: "baku.deleted", bakuId: "b" });
+    expect(getState().bakus).toEqual([]);
+  });
+
   it("come one by one, and never undo what was told meanwhile", async () => {
     let checked = (_: ProviderInfo[]) => {};
     answers = { ...answers, "threads.list": [thread("t")], "approvals.list": [request("old")], "providers.list": new Promise((resolve) => (checked = resolve)) };

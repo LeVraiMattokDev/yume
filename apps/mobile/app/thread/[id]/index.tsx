@@ -1,3 +1,4 @@
+import { BakuFace } from "../../../src/ui/BakuFace.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -59,6 +60,7 @@ export default function ThreadScreen() {
   const latest = rows[0]?.key;
   const renderItem = useCallback(({ item }: { item: ThreadRow }) => <MessageRow row={item} latest={item.key === latest} cwd={cwd} onFile={onFile} />, [latest, cwd, onFile]);
 
+  const baku = useApp((s) => thread?.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   if (!thread)
     return (
       <View style={{ flex: 1 }}>
@@ -73,8 +75,9 @@ export default function ThreadScreen() {
   return (
     <View style={{ flex: 1 }}>
       <Header
-        title={thread.title}
-        hint={[project && !project.scratch ? project.name : t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ")}
+        leading={thread.bakuId ? <BakuFace look={baku?.look} size={38} busy={running || asked.length > 0} /> : undefined}
+        title={baku?.name ?? thread.title}
+        hint={thread.bakuId ? baku?.job || t.baku.title : [project && !project.scratch ? project.name : t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ")}
         onTitle={() => router.push({ pathname: "/thread/[id]/menu", params: { id } })}
         right={
           <>

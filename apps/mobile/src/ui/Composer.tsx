@@ -1,3 +1,4 @@
+import { SpringButton } from "./SpringButton.tsx";
 import { Glass, GlassPanel } from "./Glass.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { useState } from "react";
@@ -19,21 +20,21 @@ import { useColors } from "./theme.tsx";
 export function Chip({ providerId, icon, label, title, onPress }: { providerId?: string | null; icon?: IconName; label: string; title: string; onPress: () => void }) {
   const c = useColors();
   return (
-    <Pressable
+    <SpringButton
       accessibilityRole="button"
       accessibilityLabel={`${title}: ${label}`}
       onPress={onPress}
       hitSlop={{ top: 6, bottom: 6 }}
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 34, maxWidth: 220, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.full, opacity: pressed ? 0.7 : 1 })}
+      style={{ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 34, maxWidth: 220, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.full }}
     >
-      <Glass radius={17} fallback={c.cloudLine} />
+      <Glass interactive radius={17} fallback={c.cloudLine} />
       {providerId && <AgentMark id={providerId} size={16} />}
       {icon && <Icon name={icon} size={15} color={c.inkMute} />}
       <Text size="xs" font="medium" tone="inkSoft" numberOfLines={1} style={{ flexShrink: 1 }}>
         {label}
       </Text>
       <Icon name="down" size={14} color={c.inkMute} />
-    </Pressable>
+    </SpringButton>
   );
 }
 
@@ -41,17 +42,17 @@ export function Chip({ providerId, icon, label, title, onPress }: { providerId?:
 function Round({ icon, label, disabled, quiet, waiting, onPress }: { icon: IconName; label: string; disabled?: boolean; quiet?: boolean; waiting?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
-    <Pressable
+    <SpringButton
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, busy: waiting }}
       disabled={disabled}
       onPress={onPress}
       hitSlop={4}
-      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", backgroundColor: quiet ? c.cloudLine : c.sky, opacity: waiting ? 1 : disabled ? 0.4 : pressed ? 0.75 : 1 })}
+      style={{ width: 40, height: 40, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", backgroundColor: quiet ? c.cloudLine : c.sky, opacity: waiting ? 1 : disabled ? 0.4 : 1 }}
     >
       {waiting ? <ActivityIndicator color="#ffffff" /> : <Icon name={icon} size={22} color={quiet ? c.inkSoft : "#ffffff"} />}
-    </Pressable>
+    </SpringButton>
   );
 }
 
@@ -155,7 +156,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           onPress={() => askSource(() => void attach(takePhoto), () => void attach(() => pickPhotos(MAX_PICTURES - draft.pictures.length)))}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
-          <Chip providerId={choice.providerId} title={t.models.picker} label={modelLabel(providers, choice, t)} onPress={() => choose("model")} />
+          <Chip providerId={thread?.bakuId ? null : choice.providerId} title={t.models.picker} label={modelLabel(providers, choice, t)} onPress={() => choose("model")} />
           {effort && <Chip title={t.effort.label} label={effort} onPress={() => choose("effort")} />}
           {/* That of a Baku keeps it to its own folder. */}
           {!thread?.bakuId && <Chip title={t.modes.label} label={t.modes[choice.mode].label} onPress={() => choose("mode")} />}
