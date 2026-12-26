@@ -66,7 +66,7 @@ function Computers() {
           />
         ))}
       </Card>
-      <Button label={t.mobile.addComputer} icon="plus" onPress={() => router.push("/pair")} />
+      <Button label={t.mobile.addComputer} icon="plus" wide onPress={() => router.push("/pair")} />
     </View>
   );
 }
@@ -87,7 +87,7 @@ function Notifications() {
         {line("approvals", t.mobile.notifyApprovals)}
         {line("finished", t.mobile.notifyFinished)}
       </Card>
-      {push === "blocked" && <Button label={t.mobile.openSettings} onPress={openSystemSettings} />}
+      {push === "blocked" && <Button label={t.mobile.openSettings} wide onPress={openSystemSettings} />}
     </View>
   );
 }

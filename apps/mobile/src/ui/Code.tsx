@@ -57,7 +57,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language, live }: { cod
         </Text>
         <CopyButton text={code} label={t.message.copyCode} />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 }}>
         <NativeText selectable maxFontSizeMultiplier={1.4} style={[textStyle("xs", "mono"), { color: c.ink }]}>
           <Spans spans={spans} c={c} />
         </NativeText>

@@ -153,7 +153,7 @@ Two ways in: the mobile app, or the browser of the phone over Tailscale. Both op
 
 ### The mobile app
 
-A native app for Android and iPhone (`apps/mobile`): threads and their search, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts, comparisons, usage and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
+A native app for Android and iPhone (`apps/mobile`): threads, search in titles and messages, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts, comparisons, usage and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
 
 The phone reaches the computer in one of these ways, and moves between those it knows by itself:
 

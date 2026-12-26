@@ -49,7 +49,7 @@ function Round({ icon, label, disabled, quiet, waiting, onPress }: { icon: IconN
       disabled={disabled}
       onPress={onPress}
       hitSlop={4}
-      style={{ width: 40, height: 40, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", backgroundColor: quiet ? c.cloudLine : c.sky, opacity: waiting ? 1 : disabled ? 0.4 : 1 }}
+      style={{ width: 44, height: 44, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", backgroundColor: quiet ? c.cloudLine : c.sky, opacity: waiting ? 1 : disabled ? 0.4 : 1 }}
     >
       {waiting ? <ActivityIndicator color="#ffffff" /> : <Icon name={icon} size={22} color={quiet ? c.inkSoft : "#ffffff"} />}
     </SpringButton>
@@ -152,7 +152,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           icon="plus"
           label={t.composer.attachFiles}
           disabled={draft.pictures.length >= MAX_PICTURES}
-          style={{ width: 40, height: 40 }}
+          style={{ width: 44, height: 44 }}
           onPress={() => askSource(() => void attach(takePhoto), () => void attach(() => pickPhotos(MAX_PICTURES - draft.pictures.length)))}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
