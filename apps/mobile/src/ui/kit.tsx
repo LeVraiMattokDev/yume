@@ -30,7 +30,7 @@ export const success = () => void Haptics.notificationAsync(Haptics.Notification
 
 type ButtonKind = "main" | "soft" | "plain" | "danger";
 
-export function Button({ label, icon, kind = "soft", busy, disabled, grow, wide, style, onPress, ...rest }: Omit<PressableProps, "children" | "style"> & { label: string; icon?: IconName; kind?: ButtonKind; busy?: boolean; grow?: boolean; wide?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Button({ label, icon, kind = "soft", busy, disabled, grow, style, onPress, ...rest }: Omit<PressableProps, "children" | "style"> & { label: string; icon?: IconName; kind?: ButtonKind; busy?: boolean; grow?: boolean; style?: StyleProp<ViewStyle> }) {
   const c = useColors();
   const ink = kind === "main" ? "#ffffff" : kind === "danger" ? c.emberInk : c.ink;
   const glass = useGlass();
@@ -45,7 +45,7 @@ export function Button({ label, icon, kind = "soft", busy, disabled, grow, wide,
       style={[
         { minHeight: 44, paddingHorizontal: 16, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: glass ? "transparent" : paper, opacity: disabled ? 0.45 : 1 },
         !glass && kind === "soft" && { borderWidth: 1, borderColor: c.cloudShade },
-        grow ? { flex: 1 } : wide ? { alignSelf: "stretch" } : { alignSelf: "center", maxWidth: "100%" },
+        { alignSelf: "center", maxWidth: "100%", flexShrink: grow ? 1 : 0 },
         style,
       ]}
     >
