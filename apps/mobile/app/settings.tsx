@@ -83,7 +83,7 @@ function Notifications() {
   );
   return (
     <View style={{ gap: 10 }}>
-      <Card title={t.mobile.notifications} note={push === "missing" ? t.mobile.notifyMissing : push === "blocked" ? t.mobile.notifyBlocked : t.mobile.notifyNote}>
+      <Card title={t.mobile.notifications} note={push === "local" ? t.mobile.notifyLocal : push === "missing" ? t.mobile.notifyMissing : push === "blocked" ? t.mobile.notifyBlocked : t.mobile.notifyNote}>
         {line("approvals", t.mobile.notifyApprovals)}
         {line("finished", t.mobile.notifyFinished)}
       </Card>

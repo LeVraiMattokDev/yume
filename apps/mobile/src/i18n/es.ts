@@ -62,6 +62,7 @@ export const es: MobileMessages = {
   notifyFinished: "Cuando un agente termina",
   notifyNote: "Se envían por Expo y luego Apple o Google, con el título del hilo y nada más.",
   notifyBlocked: "Las notificaciones de Yume están desactivadas en este teléfono.",
+  notifyLocal: "Los avisos solo llegan cuando Yume está abierto y conectado. Esta versión no admite notificaciones en segundo plano.",
   notifyMissing: "Esta versión no tiene notificaciones.",
   channelApprovals: "Solicitudes de permiso",
   channelReplies: "Hilos terminados",

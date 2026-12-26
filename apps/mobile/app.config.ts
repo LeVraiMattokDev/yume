@@ -18,12 +18,18 @@ const config: ExpoConfig = {
   version: desktop.version,
   orientation: "default",
   userInterfaceStyle: "automatic",
-  icon: "../desktop/public/yume-moon.png",
+  // Full-bleed square: iOS draws the rounded mask itself.
+  icon: "../desktop/public/icons/maskable-512.png",
   backgroundColor: "#f7f9fd",
   ios: {
     bundleIdentifier: "ch.mattok.yume",
     supportsTablet: true,
+    icon: "../desktop/public/icons/maskable-512.png",
     config: { usesNonExemptEncryption: false },
+    infoPlist: {
+      NSCameraUsageDescription: "Yume scans the code your computer shows, and takes the pictures you send.",
+      NSPhotoLibraryUsageDescription: "Yume sends the pictures you pick to your agent.",
+    },
   },
   android: {
     package: "ch.mattok.yume",
@@ -38,7 +44,7 @@ const config: ExpoConfig = {
     "expo-localization",
     "expo-secure-store",
     "expo-system-ui",
-    ["expo-splash-screen", { image: "../desktop/public/icons/icon-512.png", imageWidth: 120, backgroundColor: SKY }],
+    ["expo-splash-screen", { image: "../desktop/public/icons/maskable-512.png", imageWidth: 120, backgroundColor: SKY }],
     ["expo-camera", { cameraPermission: "Yume scans the code your computer shows, and takes the pictures you send.", microphonePermission: false, recordAudioAndroid: false }],
     ["expo-image-picker", { photosPermission: "Yume sends the pictures you pick to your agent.", cameraPermission: "Yume scans the code your computer shows, and takes the pictures you send.", microphonePermission: false }],
     ["expo-notifications", { icon: "./assets/notification.png", color: "#2b62c4" }],
