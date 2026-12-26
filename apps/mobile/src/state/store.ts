@@ -4,6 +4,7 @@ import { getRandomBytes } from "expo-crypto";
 import {
   applyMessageEvent,
   titleFrom,
+  type Baku,
   type DaemonEvent,
   type ExecutionMode,
   type Message,
@@ -71,6 +72,7 @@ export interface AppState {
   projects: Project[];
   /** Latest activity first. */
   threads: Thread[];
+  bakus: Baku[];
   providers: ProviderInfo[];
   settings: Settings | null;
   approvals: PendingApproval[];
@@ -82,13 +84,14 @@ export interface AppState {
   theme: Theme;
   notify: NotifyChoices;
   /** Whether this phone can receive them; null until it is known. */
-  push: "on" | "missing" | "blocked" | null;
+  push: "on" | "local" | "missing" | "blocked" | null;
 }
 
 const EMPTY = {
   loaded: false,
   projects: [],
   threads: [],
+  bakus: [],
   providers: [],
   settings: null,
   approvals: [],
@@ -256,6 +259,8 @@ async function load(from: DaemonClient, url: string) {
   // First of all, before the first event about them.
   for (const threadId of open.keys()) void loadThread(threadId).catch(() => {});
   void refreshAddresses(from, url);
+  // Older daemons may not support Bakus. Keep the rest of the connection usable.
+  void from.call("bakus.list", {}).then(({ bakus }) => put({ bakus }), () => {});
   const lists = Promise.all([
     from.call("approvals.list", {}).then((approvals) => put({ approvals })),
     from.call("projects.list", {}).then((projects) => put({ projects })),
@@ -330,6 +335,10 @@ function onEvent(e: DaemonEvent) {
         threads: s.threads.filter((t) => t.projectId !== e.projectId),
         next: s.next.projectId === e.projectId ? { ...s.next, projectId: null, worktree: false } : s.next,
       }));
+    case "baku.updated":
+      return set((s) => ({ bakus: upsert(s.bakus, e.baku) }));
+    case "baku.deleted":
+      return set((s) => ({ bakus: s.bakus.filter((b) => b.id !== e.bakuId) }));
     case "thread.updated":
       return set((s) => ({ threads: latestFirst(upsert(s.threads, e.thread)) }));
     case "thread.deleted":

@@ -17,7 +17,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const sky: Sky = theme === "auto" ? (system === "dark" ? "dusk" : "day") : theme;
   const look = useMemo(() => ({ sky, dark: sky === "dusk", c: PALETTES[sky] }), [sky]);
   // What the system draws for the app follows: its dialogs, its menus, the keyboard on iOS.
-  useEffect(() => Appearance.setColorScheme(theme === "auto" ? "auto" : theme === "dusk" ? "dark" : "light"), [theme]);
+  useEffect(() => {
+    if (typeof Appearance.setColorScheme === "function") Appearance.setColorScheme(theme === "auto" ? "auto" : theme === "dusk" ? "dark" : "light");
+  }, [theme]);
   return <LookContext.Provider value={look}>{children}</LookContext.Provider>;
 }
 

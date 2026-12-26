@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useFonts } from "expo-font";
@@ -15,6 +16,7 @@ import { Onest_600SemiBold } from "@expo-google-fonts/onest/600SemiBold";
 import { useNotifications } from "../src/lib/notifications.ts";
 import { boot, useApp } from "../src/state/store.ts";
 import { ThemeProvider, useLook } from "../src/ui/theme.tsx";
+import { GlassProvider } from "../src/ui/Glass.tsx";
 
 void SplashScreen.preventAutoHideAsync();
 void boot();
@@ -33,16 +35,22 @@ export default function Root() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         <ThemeProvider>
-          <Screens />
+          <GlassProvider>
+            <Screens />
+          </GlassProvider>
         </ThemeProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }
 
+function NativeNotifications() {
+  useNotifications();
+  return null;
+}
+
 function Screens() {
   const { c, dark } = useLook();
-  useNotifications();
   useEffect(() => {
     // Seen between two screens and behind the keyboard.
     void SystemUI.setBackgroundColorAsync(c.cloud);
@@ -51,6 +59,7 @@ function Screens() {
   return (
     <>
       <StatusBar style={dark ? "light" : "dark"} />
+      {Platform.OS !== "web" && <NativeNotifications />}
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.cloud } }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="choose" options={{ ...sheet, sheetAllowedDetents: [0.6, 0.95] }} />

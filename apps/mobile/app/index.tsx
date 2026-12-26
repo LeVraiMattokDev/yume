@@ -1,6 +1,10 @@
+import { SpringButton } from "../src/ui/SpringButton.tsx";
+import { BakuFace } from "../src/ui/BakuFace.tsx";
+import { Glass, GlassPanel } from "../src/ui/Glass.tsx";
 import { AgentMark } from "../src/ui/AgentMark.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, SectionList, TextInput, View } from "react-native";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useIsFocused, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,15 +33,17 @@ function Welcome() {
     <View style={{ flex: 1, paddingTop: top + 24, paddingBottom: bottom + 24, paddingHorizontal: 28 }}>
       <LightBar />
       <SkyBackground />
-      <View style={{ flex: 1, justifyContent: "center", gap: 14 }}>
-        <Moon size={72} />
+      <View style={{ flex: 1, justifyContent: "center", gap: 16 }}>
+        <Moon size={88} />
         <Text size="2xl" font="display" color="#ffffff" accessibilityRole="header">
           {t.mobile.welcome}
         </Text>
-        <Text color="rgba(255, 255, 255, 0.92)">{t.mobile.welcomeHint}</Text>
+        <Text color="rgba(255, 255, 255, 0.92)" style={{ maxWidth: 340 }}>
+          {t.mobile.welcomeHint}
+        </Text>
       </View>
       <View style={{ gap: 14 }}>
-        <Button label={t.mobile.pair} icon="screen" onPress={() => router.push("/pair")} style={{ minHeight: 52 }} />
+        <Button label={t.mobile.pair} icon="screen" onPress={() => router.push("/pair")} style={{ minHeight: 54 }} />
         <Text size="xs" color="rgba(255, 255, 255, 0.88)" style={{ textAlign: "center" }}>
           {t.mobile.pairWhere}
         </Text>
@@ -64,6 +70,7 @@ function Threads() {
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
   const threads = useApp((s) => s.threads);
+  const bakusEnabled = useApp((s) => s.settings?.bakus);
   const projects = useApp((s) => s.projects);
   const approvals = useApp((s) => s.approvals);
   const loaded = useApp((s) => s.loaded);
@@ -73,9 +80,9 @@ function Threads() {
   const now = useNow();
 
   const sections = useMemo(() => {
-    const found = sectionsOf(threads, query, now);
+    const found = sectionsOf(bakusEnabled ? threads : threads.filter((thread) => !thread.bakuId), query, now);
     return found.map((s) => ({ ...s, count: s.lines.length, data: s.key === "archive" && !archive && !query.trim() ? [] : s.lines }));
-  }, [threads, query, now, archive]);
+  }, [threads, query, now, archive, bakusEnabled]);
   const names = useMemo(() => new Map(projects.map((p) => [p.id, p.scratch ? null : p.name])), [projects]);
   const asking = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
 
@@ -98,7 +105,7 @@ function Threads() {
           </Pressable>
           <IconButton icon="settings" label={t.settings.title} color="#ffffff" onPress={() => router.push("/settings")} />
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, backgroundColor: "rgba(255, 255, 255, 0.18)", paddingLeft: 12 }}>
+        <GlassPanel radius={RADIUS.control} night tint={alpha(c.skyZenith, 0.32)} fallback="rgba(255, 255, 255, 0.18)" style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, paddingLeft: 12 }}>
           <Icon name="search" color="#ffffff" />
           <TextInput
             value={query}
@@ -113,7 +120,7 @@ function Threads() {
             style={{ flex: 1, height: 44, paddingVertical: 0, color: "#ffffff", fontFamily: FONT.regular, fontSize: 16 }}
           />
           {query !== "" && <IconButton icon="close" label={t.common.close} color="#ffffff" onPress={() => setQuery("")} />}
-        </View>
+        </GlassPanel>
       </View>
 
       <View style={{ flex: 1, borderTopLeftRadius: RADIUS.panel, borderTopRightRadius: RADIUS.panel, backgroundColor: c.cloud, overflow: "hidden" }}>
@@ -145,23 +152,24 @@ function Threads() {
               </Pressable>
             ) : query ? null : (
               <Text size="xs" font="medium" tone="inkMute" accessibilityRole="header" style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 }}>
-                {t.mobile[section.key]}
+                {section.key === "bakus" ? t.baku.title : t.mobile[section.key]}
               </Text>
             )
           }
           renderItem={({ item }) => <ThreadRow line={item} project={names.get(item.thread.projectId) ?? null} asking={asking.has(item.thread.id)} now={now} />}
         />
-        <Pressable
+        <SpringButton
           accessibilityRole="button"
           accessibilityLabel={t.sidebar.newThread}
           onPress={() => router.push("/new")}
-          style={({ pressed }) => ({ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.sky, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}`, transform: [{ scale: pressed ? 0.97 : 1 }] })}
+          style={{ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}` }}
         >
+          <Glass interactive radius={28} tint={c.sky} fallback={c.sky} />
           <Icon name="plus" size={22} color="#ffffff" />
           <Text size="sm" font="medium" color="#ffffff">
             {t.sidebar.newThread}
           </Text>
-        </Pressable>
+        </SpringButton>
       </View>
     </View>
   );
@@ -178,8 +186,9 @@ function Asking() {
     <Pressable
       accessibilityRole="button"
       onPress={() => router.push({ pathname: "/thread/[id]", params: { id: first.threadId } })}
-      style={({ pressed }) => ({ marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: alpha(c.glow, pressed ? 0.32 : 0.22) })}
+      style={({ pressed }) => ({ marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.8 : 1 })}
     >
+      <Glass interactive radius={RADIUS.control} tint={alpha(c.glow, 0.22)} fallback={alpha(c.glow, 0.22)} />
       <Icon name="shield" size={22} color={c.ink} />
       <View style={{ flex: 1 }}>
         <Text size="sm" font="medium">
@@ -200,14 +209,21 @@ function Asking() {
 function StateDot({ thread, asking }: { thread: Thread; asking: boolean }) {
   const c = useColors();
   const busy = thread.status === "running" || thread.status === "compacting";
+  const still = useReducedMotion();
+  const pulse = useSharedValue(1);
+  useEffect(() => {
+    pulse.value = busy && !still ? withRepeat(withTiming(0.35, { duration: 700 }), -1, true) : 1;
+  }, [busy, still, pulse]);
+  const motion = useAnimatedStyle(() => ({ opacity: pulse.value }));
   const [color, label] = asking ? [c.glow, t.sidebar.needsApproval] : busy ? [c.sky, t.common.running] : thread.status === "error" ? [c.ember, t.common.error] : [null, undefined];
   // A new view for each color: Android forgets the rounded corners of one that was transparent.
-  return <View key={color} accessible={Boolean(label)} accessibilityLabel={label} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color ?? "transparent" }} />;
+  return <Animated.View key={color} accessible={Boolean(label)} accessibilityLabel={label} style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: color ?? "transparent" }, motion]} />;
 }
 
 function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: ThreadLine; project: string | null; asking: boolean; now: number }) {
   const c = useColors();
   const router = useRouter();
+  const baku = useApp((s) => thread.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   const archived = thread.archivedAt !== null;
   const failed = (e: unknown) => Alert.alert(t.common.error, errorText(e));
   const toggle = () => {
@@ -215,9 +231,10 @@ function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: T
     if (archived) reopenThread(thread.id).catch(failed);
     else askArchive(thread, () => void archiveThread(thread).catch(failed));
   };
-  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
+  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
   return (
     <Swipeable
+      enabled={!thread.bakuId}
       friction={2}
       rightThreshold={48}
       overshootRight={false}
@@ -246,11 +263,11 @@ function ThreadRow({ line: { thread, nested }, project, asking, now }: { line: T
         }}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 60, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 9, backgroundColor: pressed ? c.cloudLine : c.cloud })}
       >
-        <AgentMark id={thread.providerId} />
+        {thread.bakuId ? <BakuFace look={baku?.look} busy={asking || thread.status === "running"} /> : <AgentMark id={thread.providerId} />}
         <StateDot thread={thread} asking={asking} />
         <View style={{ flex: 1 }}>
           <Text size={nested ? "sm" : "base"} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
-            {thread.title}
+            {baku?.name ?? thread.title}
           </Text>
           <Text size="xs" tone={thread.status === "error" && !asking ? "emberInk" : "inkMute"} numberOfLines={1}>
             {what}

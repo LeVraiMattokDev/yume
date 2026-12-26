@@ -62,6 +62,7 @@ export const de: MobileMessages = {
   notifyFinished: "Wenn ein Agent fertig ist",
   notifyNote: "Über Expo, dann Apple oder Google gesendet, mit dem Titel des Threads und sonst nichts.",
   notifyBlocked: "Mitteilungen sind für Yume auf diesem Telefon aus.",
+  notifyLocal: "Hinweise erscheinen nur, wenn Yume geöffnet und verbunden ist. Diese Version unterstützt keine Hintergrundbenachrichtigungen.",
   notifyMissing: "Diese Version hat keine Mitteilungen.",
   channelApprovals: "Anfragen um Erlaubnis",
   channelReplies: "Fertige Threads",

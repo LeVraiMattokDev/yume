@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Terminal } from "@xterm/headless";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message, Thread } from "@yume/protocol";
@@ -43,9 +46,16 @@ describe("the list of threads", () => {
     const shape = sectionsOf(list, "", NOW).map((s) => [s.key, s.lines.map((l) => (l.nested ? `> ${l.thread.id}` : l.thread.id))]);
     // A sub-agent at work brings its thread to today.
     expect(shape).toEqual([
+      ["bakus", ["baku"]],
       ["today", ["old", "> child", "today"]],
       ["archive", ["gone"]],
     ]);
+  });
+
+  it("keeps matching Bakus separate from ordinary search results", () => {
+    const rows = [thread("dream", { bakuId: "b", title: "Night watch" }), thread("ordinary", { title: "Night" })];
+    expect(sectionsOf(rows, "night", NOW).map((s) => s.key)).toEqual(["bakus", "earlier"]);
+    expect(sectionsOf(rows, "other", NOW)).toEqual([]);
   });
 
   it("shows a sub-agent whose thread is archived on its own", () => {
@@ -153,6 +163,18 @@ describe("events that come in a burst", () => {
     batch.push(4);
     vi.advanceTimersByTime(60);
     expect(seen).toEqual([[1, 3], [4]]);
+  });
+});
+
+describe("the iPhone build", () => {
+  it("points at an icon that is actually on disk", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+    expect(existsSync(join(root, "../desktop/public/icons/maskable-512.png"))).toBe(true);
+  });
+
+  it("can load the terminal package Metro is pointed at", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+    expect(existsSync(join(root, "node_modules/@xterm/headless/lib-headless/xterm-headless.js"))).toBe(true);
   });
 });
 

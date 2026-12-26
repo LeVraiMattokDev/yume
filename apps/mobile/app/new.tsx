@@ -25,7 +25,7 @@ export default function New() {
       <Header title={t.sidebar.newThread} />
       <ConnectionBar />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
+        <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
           {known && !next.providerId ? (
             <Empty icon="alert" title={t.noAgent.title} hint={t.noAgent.install} />
           ) : (
@@ -34,7 +34,7 @@ export default function New() {
             </Text>
           )}
         </ScrollView>
-        <View style={{ gap: 8, paddingHorizontal: 10, paddingBottom: Math.max(bottom, 10) }}>
+        <View style={{ gap: 8, paddingHorizontal: 10, paddingBottom: Math.max(bottom, 20) + 8 }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 4 }}>
             <Chip icon="folder" title={t.welcome.target} label={project?.name ?? t.welcome.noProject} onPress={() => router.push({ pathname: "/choose", params: { what: "project" } })} />
             {isRepo && <Chip icon="branch" title={t.composer.workspace} label={worktree ? t.composer.isolatedBranch : t.composer.projectFolder} onPress={() => router.push({ pathname: "/choose", params: { what: "workspace" } })} />}

@@ -1,0 +1,61 @@
+name: iPhone IPA
+
+on:
+  push:
+    branches: [mattok/ios-polish-ipa-35be]
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - "apps/desktop/public/icons/**"
+      - ".github/workflows/ios-ipa.yml"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @yume/mobile...
+      - name: Generate iPhone project
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Build for physical iPhone without signing
+        working-directory: apps/mobile/ios
+        run: |
+          set -eo pipefail
+          xcodebuild -workspace Yume.xcworkspace -scheme Yume -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee "$RUNNER_TEMP/build.log" | xcbeautify
+      - name: Package IPA
+        run: |
+          set -eu
+          mkdir Payload
+          cp -R "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/Yume.app" Payload/
+          test -s Payload/Yume.app/main.jsbundle
+          lipo Payload/Yume.app/Yume -verify_arch arm64
+          ditto -c -k --keepParent Payload Yume.ipa
+          shasum -a 256 Yume.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yume-iPhone-unsigned
+          path: Yume.ipa
+          retention-days: 7
+          if-no-files-found: error
