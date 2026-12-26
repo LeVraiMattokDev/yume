@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
@@ -51,6 +51,9 @@ function NativeNotifications() {
 
 function Screens() {
   const { c, dark } = useLook();
+  const path = usePathname();
+  // The list and the welcome sit on the painted sky; the terminal is always night.
+  const onSky = path === "/" || path.endsWith("/terminal");
   useEffect(() => {
     // Seen between two screens and behind the keyboard.
     void SystemUI.setBackgroundColorAsync(c.cloud);
@@ -58,7 +61,7 @@ function Screens() {
   const sheet = { presentation: "formSheet", sheetGrabberVisible: true, sheetCornerRadius: 28, contentStyle: { backgroundColor: c.cloud } } as const;
   return (
     <>
-      <StatusBar style={dark ? "light" : "dark"} />
+      <StatusBar style={dark || onSky ? "light" : "dark"} />
       {Platform.OS !== "web" && <NativeNotifications />}
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.cloud } }}>
         <Stack.Screen name="index" />
