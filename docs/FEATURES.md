@@ -45,7 +45,7 @@ Everything Yume does, in detail. The [README](../README.md) has the short versio
 
 In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hours of the web: comparing prices, reading the news, filling in forms, clicking through a site to find what is broken. Turn them on under **Beta features** in Settings: their faces line up at the top of the sidebar, and show who is at work and who needs you.
 
-![The Bakus, each with its last screen and what it said](screenshots/32-bakus.png)
+![The Bakus, each with its last screen and what it said](screenshots/32-bakus.webp)
 
 - **As many as you like.** Each one has a name, a coat, a job, an agent (any of yours that takes MCP servers), a memory, a folder and one ongoing conversation.
 - **Ask from anywhere.** They wait on the composer of a new thread: pick one, or start any message with `@Momo`. The answer comes back where you asked.
@@ -56,7 +56,7 @@ In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hour
 
 | | |
 | --- | --- |
-| ![A Baku at work, its browser live](screenshots/33-baku-room.png) | ![A Baku asks before it sends](screenshots/34-baku-asks.png) |
+| ![A Baku at work, its browser live](screenshots/33-baku-room.webp) | ![A Baku asks before it sends](screenshots/34-baku-asks.webp) |
 
 ## Keyboard shortcuts
 
@@ -66,21 +66,21 @@ In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hour
 
 | | |
 | --- | --- |
-| ![New thread: pick a project and a worktree](screenshots/01-home.png) | ![Built-in terminal](screenshots/03-terminal.png) |
-| ![MCP servers](screenshots/04-mcp.png) | ![Agent picker](screenshots/05-agent-picker.png) |
-| ![Approval card](screenshots/06-approval.png) | ![Live streaming](screenshots/07-streaming.png) |
-| ![Dusk sky](screenshots/08-dusk.png) | ![Daemon unreachable screen](screenshots/09-connect.png) |
-| ![Sunrise sky, the logo stays blue](screenshots/11-sunrise.png) | ![Settings](screenshots/17-settings.png) |
-| ![Sunset sky](screenshots/13-sunset.png) | ![Mist sky](screenshots/14-mist.png) |
-| ![Queued messages during a turn](screenshots/15-queue.png) | ![Remote MCP connection recipes](screenshots/16-mcp-remote.png) |
-| ![Settings in French](screenshots/18-language.png) | ![New thread without a project](screenshots/19-no-project.png) |
-| ![Exact model names with versions](screenshots/20-models.png) | ![Subscription limits](screenshots/21-usage.png) |
-| ![What's new after an update](screenshots/22-whats-new.png) | ![Daemon status, shown in place](screenshots/23-daemon-status.png) |
-| ![Manage agents opens Settings on Agents](screenshots/24-manage-agents.png) | ![Delete asks in place](screenshots/25-confirm-in-place.png) |
-| ![Reasoning effort, only the levels the model accepts](screenshots/26-effort.png) | ![Usage: the cost per day and per agent](screenshots/27-usage-models.png) |
-| ![Tools panel: project files and a colored preview](screenshots/28-files.png) | ![Tools panel: built-in browser on a local dev server](screenshots/29-browser.png) |
-| ![A site that refuses frames, said plainly](screenshots/30-browser-blocked.png) | ![A conversation in the new type](screenshots/31-typography.png) |
-| ![Compare: the same task for three agents](screenshots/35-compare-setup.png) | ![Their answers side by side, with time, tokens and cost](screenshots/36-compare.png) |
-| ![What each of them did to the same file](screenshots/37-compare-files.png) | ![An interface drawn by the agent in its reply](screenshots/38-chat-ui.png) |
-| ![Asking for a design](screenshots/39-design.png) | ![The design in the panel, as an artifact](screenshots/40-artifact.png) |
-| ![The archive open in the sidebar, and a message for a Baku](screenshots/41-archive.png) | |
+| ![New thread: pick a project and a worktree](screenshots/01-home.webp) | ![Built-in terminal](screenshots/03-terminal.webp) |
+| ![MCP servers](screenshots/04-mcp.webp) | ![Agent picker](screenshots/05-agent-picker.webp) |
+| ![Approval card](screenshots/06-approval.webp) | ![Live streaming](screenshots/07-streaming.webp) |
+| ![Dusk sky](screenshots/08-dusk.webp) | ![Daemon unreachable screen](screenshots/09-connect.webp) |
+| ![Sunrise sky, the logo stays blue](screenshots/11-sunrise.webp) | ![Settings](screenshots/17-settings.webp) |
+| ![Sunset sky](screenshots/13-sunset.webp) | ![Mist sky](screenshots/14-mist.webp) |
+| ![Queued messages during a turn](screenshots/15-queue.webp) | ![Remote MCP connection recipes](screenshots/16-mcp-remote.webp) |
+| ![Settings in French](screenshots/18-language.webp) | ![New thread without a project](screenshots/19-no-project.webp) |
+| ![Exact model names with versions](screenshots/20-models.webp) | ![Subscription limits](screenshots/21-usage.webp) |
+| ![What's new after an update](screenshots/22-whats-new.webp) | ![Daemon status, shown in place](screenshots/23-daemon-status.webp) |
+| ![Manage agents opens Settings on Agents](screenshots/24-manage-agents.webp) | ![Delete asks in place](screenshots/25-confirm-in-place.webp) |
+| ![Reasoning effort, only the levels the model accepts](screenshots/26-effort.webp) | ![Usage: the cost per day and per agent](screenshots/27-usage-models.webp) |
+| ![Tools panel: project files and a colored preview](screenshots/28-files.webp) | ![Tools panel: built-in browser on a local dev server](screenshots/29-browser.webp) |
+| ![A site that refuses frames, said plainly](screenshots/30-browser-blocked.webp) | ![A conversation in the new type](screenshots/31-typography.webp) |
+| ![Compare: the same task for three agents](screenshots/35-compare-setup.webp) | ![Their answers side by side, with time, tokens and cost](screenshots/36-compare.webp) |
+| ![What each of them did to the same file](screenshots/37-compare-files.webp) | ![An interface drawn by the agent in its reply](screenshots/38-chat-ui.webp) |
+| ![Asking for a design](screenshots/39-design.webp) | ![The design in the panel, as an artifact](screenshots/40-artifact.webp) |
+| ![The archive open in the sidebar, and a message for a Baku](screenshots/41-archive.webp) | |
