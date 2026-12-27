@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFrameMessage, type ArtifactKind, type FromFrame, type ToFrame } from "@yume/protocol";
@@ -148,7 +149,7 @@ class Eye {
     try {
       eye.chrome = await Chrome.launch({ app, profile, windowed: false, ...SCREENS.desktop, args: confine(frame), onEvent: (e) => eye.onEvent(e) });
     } catch (err) {
-      eye.forget();
+      await eye.forget();
       throw err;
     }
     return eye;
@@ -156,12 +157,12 @@ class Eye {
 
   async close() {
     await this.chrome.close();
-    this.forget();
+    await this.forget();
   }
 
-  private forget() {
-    // Windows holds the files of a process a little longer than the process.
-    rmSync(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  private async forget() {
+    // Windows holds the files of a process a little longer than the process. `rmSync` does not try again there.
+    await rm(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   async look(frame: string, { kind, content, from = 0 }: Subject, screen: ScreenName): Promise<Look> {
