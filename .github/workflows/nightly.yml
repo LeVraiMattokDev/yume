@@ -18,13 +18,13 @@ jobs:
       GGML_F16C: "ON"
       YUME_BUNDLE_NODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
@@ -59,7 +59,7 @@ jobs:
           node scripts/updater-config.mjs
           pnpm tauri build --config src-tauri/tauri.updater.conf.json --bundles nsis
           node scripts/nightly-manifest.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Yume-Nightly-Windows-x64-${{ github.sha }}
           path: |
@@ -76,7 +76,7 @@ jobs:
       contents: write
     concurrency: nightly-publish
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Yume-Nightly-Windows-x64-${{ github.sha }}
       - name: Publish the installer before its manifest

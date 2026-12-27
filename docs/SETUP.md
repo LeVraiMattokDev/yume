@@ -2,7 +2,7 @@
 
 ## Build from source
 
-Requirements: Node 22.12+, pnpm 10, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform, and CMake (dictation builds whisper.cpp). On Linux without libclang, set `WHISPER_DONT_GENERATE_BINDINGS=1` to use the bindings shipped with whisper-rs. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent`, `agy` or `vibe-acp`).
+Requirements: Node 24+, pnpm 10+, and for the desktop app Rust plus the Tauri v2 prerequisites for your platform, and CMake (dictation builds whisper.cpp). On Linux without libclang, set `WHISPER_DONT_GENERATE_BINDINGS=1` to use the bindings shipped with whisper-rs. Install and sign in to at least one agent (`claude`, `codex`, `gemini`, `cursor-agent`, `agy` or `vibe-acp`).
 
 ```bash
 pnpm install

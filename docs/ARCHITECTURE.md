@@ -104,7 +104,7 @@ Studying how T3 Code works shaped a few decisions. They are reimplemented here f
 Other notes:
 
 - `classifyTool()` sorts each tool call (read, search, command, edit, web, MCP, sub-agent, ...) and computes a unified diff for edits. Paths are shown relative to the thread directory.
-- Process launch: **pipe** mode by default (reliable JSON, no ConPTY reflow on Windows), **pty** as an option. Executable resolution works on Windows (`PATHEXT`, `cross-spawn`), and the whole process tree is stopped (`taskkill /T` or the process group).
+- Process launch: **pipe** mode by default (reliable JSON, no ConPTY reflow on Windows), **pty** as an option. Executable resolution works on Windows (`PATHEXT`), and the whole process tree is stopped (`taskkill /T` or the process group).
 - Antigravity (ACP) and Codex (app-server) are tested against the real CLIs: approval, denial, resume, Yume's MCP server, interrupt. Gemini CLI and Cursor Agent use the same ACP client, covered by a fake ACP agent; they have not yet been run for real on the development machine.
 - "Dream (demo)" provider: simulates reads, commands, edits, approvals and compactions to work on the UI without any quota. In a worktree thread it really writes files, differently for each of its models, so there is something to compare and merge. Only with `--mock` (or `YUME_ENABLE_MOCK=1`): the app never lists it.
 

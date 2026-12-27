@@ -2,9 +2,9 @@
   "name": "yume",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.34.9",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=24"
   },
   "scripts": {
     "nightly": "node scripts/nightly.mjs",
@@ -20,8 +20,8 @@
     "check:ui": "node scripts/with-demo.mjs scripts/ui-checks.mjs"
   },
   "devDependencies": {
-    "@types/node": "^24.10.0",
+    "@types/node": "^24.19.5",
     "playwright-core": "^1.66.1",
-    "typescript": "~5.9.3"
+    "typescript": "~7.1.2"
   }
 }

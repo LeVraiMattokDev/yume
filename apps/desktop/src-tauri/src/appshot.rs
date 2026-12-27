@@ -149,7 +149,10 @@ fn capture(_app: &AppHandle) -> Result<Vec<u8>, String> {
             .map_err(|e| e.to_string())?
             .response()
             .map_err(|e| format!("Screenshot refused: {e}"))?;
-        shot.uri().to_file_path().map_err(|_| "The screenshot is not a local file".to_string())
+        tauri::Url::parse(shot.uri().as_str())
+            .ok()
+            .and_then(|url| url.to_file_path().ok())
+            .ok_or("The screenshot is not a local file".to_string())
     })?;
     let png = std::fs::read(&path).map_err(|e| e.to_string())?;
     // The portal saved it for us alone (often in Pictures): it lives on in the thread instead.
