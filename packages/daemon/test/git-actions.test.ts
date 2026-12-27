@@ -248,6 +248,28 @@ describe("git actions", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("commits a deleted file again after a commit that failed", async () => {
+    rmSync(join(repo, "a.txt"));
+    writeFileSync(join(repo, "b.txt"), "changed\n");
+    run(repo, "config", "commit.gpgsign", "true");
+    run(repo, "config", "gpg.program", "no-such-program");
+    await expect(gitCommit(repo, "x", ["a.txt"])).rejects.toThrow();
+    run(repo, "config", "commit.gpgsign", "false");
+    expect((await gitCommit(repo, "x", ["a.txt"])).files).toBe(1);
+    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("D\ta.txt");
+  });
+
+  it("commits some files along with a new one staged then deleted", async () => {
+    for (const path of ["a.txt", "gone.txt", "gone-too.txt"]) writeFileSync(join(repo, path), "staged\n");
+    run(repo, "add", ".");
+    for (const path of ["gone.txt", "gone-too.txt"]) rmSync(join(repo, path));
+    writeFileSync(join(repo, "b.txt"), "changed\n");
+    await gitCommit(repo, "only b", ["b.txt", "gone.txt"]);
+    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("M\tb.txt");
+    await expect(gitCommit(repo, "nothing", ["gone-too.txt"])).rejects.toThrow(/Nothing to commit/);
+    expect((await gitStatus(repo)).files.map((f) => f.path)).toEqual(["a.txt"]);
+  });
+
   it("commits a rename that only changes the case, and the end of a merge", async () => {
     run(repo, "mv", "a.txt", "A.txt");
     expect((await gitCommit(repo, "rename")).files).toBe(1);
