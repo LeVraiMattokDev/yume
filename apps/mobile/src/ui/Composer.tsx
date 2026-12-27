@@ -13,7 +13,7 @@ import { MAX_PICTURES, pickPhotos, takePhoto } from "../lib/pictures.ts";
 import { call, errorText, getState, NO_DRAFT, setDraft, useApp, type Picture } from "../state/store.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 import { ask, FONT, IconButton, tap, Text } from "./kit.tsx";
-import { RADIUS } from "./palette.ts";
+import { RADIUS, WHITE } from "./palette.ts";
 import { useColors } from "./theme.tsx";
 
 /** A choice of the thread, in a word. */
@@ -51,7 +51,7 @@ function Round({ icon, label, disabled, quiet, waiting, onPress }: { icon: IconN
       hitSlop={4}
       style={{ width: 44, height: 44, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", backgroundColor: quiet ? c.cloudLine : c.sky, opacity: waiting ? 1 : disabled ? 0.4 : 1 }}
     >
-      {waiting ? <ActivityIndicator color="#ffffff" /> : <Icon name={icon} size={22} color={quiet ? c.inkSoft : "#ffffff"} />}
+      {waiting ? <ActivityIndicator color={WHITE} /> : <Icon name={icon} size={22} color={quiet ? c.inkSoft : WHITE} />}
     </SpringButton>
   );
 }

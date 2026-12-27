@@ -11,7 +11,7 @@ import { call, errorText, onDaemonEvent, openThread, useApp } from "../../../src
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
 import { Icon, type IconName } from "../../../src/ui/Icon.tsx";
 import { ErrorNote, FONT, Header, IconButton, tap, Text } from "../../../src/ui/kit.tsx";
-import { RADIUS } from "../../../src/ui/palette.ts";
+import { RADIUS, WHITE } from "../../../src/ui/palette.ts";
 import { useColors } from "../../../src/ui/theme.tsx";
 
 const FONT_SIZE = 12;
@@ -183,7 +183,7 @@ export default function ThreadTerminal() {
               style={{ minHeight: 46, color: ink, paddingHorizontal: 14, fontFamily: FONT.mono, fontSize: 14 }}
             />
           </GlassPanel>
-          <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color="#ffffff" disabled={!connected} onPress={enter} style={{ backgroundColor: c.sky }} />
+          <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color={WHITE} disabled={!connected} onPress={enter} style={{ backgroundColor: c.sky }} />
         </View>
       </KeyboardAvoidingView>
     </View>

@@ -7,7 +7,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../i18n/index.ts";
 import { Icon, type IconName } from "./Icon.tsx";
-import { alpha, RADIUS, type Colors } from "./palette.ts";
+import { alpha, RADIUS, WHITE, type Colors } from "./palette.ts";
 import { useColors } from "./theme.tsx";
 
 /** One file per weight: Android does not make up the others from a bundled font. */
@@ -32,7 +32,7 @@ type ButtonKind = "main" | "soft" | "plain" | "danger";
 
 export function Button({ label, icon, kind = "soft", busy, disabled, grow, style, onPress, ...rest }: Omit<PressableProps, "children" | "style"> & { label: string; icon?: IconName; kind?: ButtonKind; busy?: boolean; grow?: boolean; style?: StyleProp<ViewStyle> }) {
   const c = useColors();
-  const ink = kind === "main" ? "#ffffff" : kind === "danger" ? c.emberInk : c.ink;
+  const ink = kind === "main" ? WHITE : kind === "danger" ? c.emberInk : c.ink;
   const glass = useGlass();
   const paper = { main: c.sky, soft: c.cloudWarm, plain: "transparent", danger: alpha(c.ember, 0.1) }[kind];
   return (
@@ -68,7 +68,7 @@ export function IconButton({ icon, label, color, size = 22, style, disabled, ...
       {...rest}
       style={[{ width: 44, height: 44, borderRadius: RADIUS.full, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.4 : 1 }, style]}
     >
-      <Glass interactive radius={size} night={color === "#ffffff" || color === c.nightMute} />
+      <Glass interactive radius={size} night={color === WHITE || color === c.nightMute} />
       <Icon name={icon} size={size} color={color ?? c.inkSoft} />
     </SpringButton>
   );

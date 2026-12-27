@@ -17,7 +17,7 @@ import { askArchive } from "../src/ui/archive.ts";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
 import { Empty, FONT, IconButton, tap, Text } from "../src/ui/kit.tsx";
-import { alpha, RADIUS } from "../src/ui/palette.ts";
+import { alpha, PALETTES, RADIUS, WHITE } from "../src/ui/palette.ts";
 import { Moon, SkyBackground } from "../src/ui/Sky.tsx";
 import { useColors } from "../src/ui/theme.tsx";
 
@@ -34,10 +34,10 @@ function Welcome() {
       <SkyBackground />
       <View style={{ flex: 1, justifyContent: "center", gap: 16 }}>
         <Moon size={88} />
-        <Text size="2xl" font="display" color="#ffffff" accessibilityRole="header">
+        <Text size="2xl" font="display" color={WHITE} accessibilityRole="header">
           {t.mobile.welcome}
         </Text>
-        <Text color="rgba(255, 255, 255, 0.92)" style={{ maxWidth: 340 }}>
+        <Text color={alpha(WHITE, 0.92)} style={{ maxWidth: 340 }}>
           {t.mobile.welcomeHint}
         </Text>
       </View>
@@ -46,14 +46,14 @@ function Welcome() {
           accessibilityRole="button"
           accessibilityLabel={t.mobile.pair}
           onPress={() => router.push("/pair")}
-          style={{ alignSelf: "center", maxWidth: "100%", minHeight: 54, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#ffffff", paddingHorizontal: 18 }}
+          style={{ alignSelf: "center", maxWidth: "100%", minHeight: 54, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: WHITE, paddingHorizontal: 18 }}
         >
-          <Icon name="screen" size={18} color="#0d1f47" />
-          <Text size="sm" font="medium" color="#0d1f47">
+          <Icon name="screen" size={18} color={PALETTES.day.ink} />
+          <Text size="sm" font="medium" color={PALETTES.day.ink}>
             {t.mobile.pair}
           </Text>
         </SpringButton>
-        <Text size="xs" color="rgba(255, 255, 255, 0.88)" style={{ textAlign: "center" }}>
+        <Text size="xs" color={alpha(WHITE, 0.88)} style={{ textAlign: "center" }}>
           {t.mobile.pairWhere}
         </Text>
       </View>
@@ -115,31 +115,31 @@ function Threads() {
           <Pressable accessibilityRole="button" accessibilityHint={t.sidebar.switchDaemon} onPress={() => router.push("/settings")} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingLeft: 4 }}>
             <Moon size={34} />
             <View style={{ flex: 1 }}>
-              <Text size="lg" font="display" color="#ffffff" accessibilityRole="header">
+              <Text size="lg" font="display" color={WHITE} accessibilityRole="header">
                 Yume
               </Text>
-              <Text size="2xs" color="rgba(255, 255, 255, 0.9)" numberOfLines={1}>
+              <Text size="2xs" color={alpha(WHITE, 0.9)} numberOfLines={1}>
                 {computer?.name ?? ""}
               </Text>
             </View>
           </Pressable>
-          <IconButton icon="settings" label={t.settings.title} color="#ffffff" onPress={() => router.push("/settings")} />
+          <IconButton icon="settings" label={t.settings.title} color={WHITE} onPress={() => router.push("/settings")} />
         </View>
-        <GlassPanel radius={RADIUS.control} night tint={alpha(c.skyZenith, 0.32)} fallback="rgba(255, 255, 255, 0.18)" style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, paddingLeft: 12 }}>
-          <Icon name="search" color="#ffffff" />
+        <GlassPanel radius={RADIUS.control} night tint={alpha(c.skyZenith, 0.32)} fallback={alpha(WHITE, 0.18)} style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, paddingLeft: 12 }}>
+          <Icon name="search" color={WHITE} />
           <TextInput
             value={query}
             onChangeText={setQuery}
             placeholder={t.sidebar.search}
-            placeholderTextColor="rgba(255, 255, 255, 0.85)"
-            selectionColor="#ffffff"
+            placeholderTextColor={alpha(WHITE, 0.85)}
+            selectionColor={WHITE}
             returnKeyType="search"
             autoCorrect={false}
             maxFontSizeMultiplier={1.4}
             accessibilityLabel={t.sidebar.search}
-            style={{ flex: 1, height: 44, paddingVertical: 0, color: "#ffffff", fontFamily: FONT.regular, fontSize: 16 }}
+            style={{ flex: 1, height: 44, paddingVertical: 0, color: WHITE, fontFamily: FONT.regular, fontSize: 16 }}
           />
-          {query !== "" && <IconButton icon="close" label={t.common.close} color="#ffffff" onPress={() => setQuery("")} />}
+          {query !== "" && <IconButton icon="close" label={t.common.close} color={WHITE} onPress={() => setQuery("")} />}
         </GlassPanel>
       </View>
 
@@ -189,8 +189,8 @@ function Threads() {
           style={{ position: "absolute", right: 18, bottom: bottom + 18, height: 56, paddingHorizontal: 20, borderRadius: RADIUS.full, flexDirection: "row", alignItems: "center", gap: 8, boxShadow: `0 8px 20px ${alpha(c.nightDeep, 0.28)}` }}
         >
           <Glass interactive radius={28} tint={c.sky} fallback={c.sky} />
-          <Icon name="plus" size={22} color="#ffffff" />
-          <Text size="sm" font="medium" color="#ffffff">
+          <Icon name="plus" size={22} color={WHITE} />
+          <Text size="sm" font="medium" color={WHITE}>
             {t.sidebar.newThread}
           </Text>
         </SpringButton>
