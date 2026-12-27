@@ -39,7 +39,7 @@ pnpm -r test
 pnpm -r build
 ```
 
-CI runs the same commands on every pull request.
+CI runs the same commands on every pull request. It also runs `pnpm check:ui` in Chrome, `pnpm test:scripts` (no em dash or en dash, no color outside the palette in the mobile app) and `cargo check` on the desktop shell.
 
 ## Branches
 
@@ -63,10 +63,10 @@ Example: `fix/queue-drain-after-error`.
 The core contributors have a clear direction for Yume. We may decline a patch or close a pull request even when the code works well. Please don't take that personally. We appreciate the time you put in. For larger changes, open an issue first so we can discuss whether the idea fits before you start coding.
 
 - Leave Yume's version numbers alone. Only core contributors decide when to release and which version to use. Please don't propose a version bump in an issue, commit or pull request.
-- No direct pushes to `main`. Every change goes through a pull request, and the maintainer merges.
+- Nobody pushes to `main` directly, except the maintainers. Every other change goes through a pull request, which GitHub only lets in once CI is green, and a maintainer merges it.
 - Keep pull requests focused. Describe what changed and why.
 - Every merge to `main` ships as a Nightly update, so always say what changed, even for a small fix. List it under **What changed** in the pull request, in plain words a Yume user understands ("Search now looks inside messages"). If users will not notice anything, say so. The maintainer keeps this list in the merge commit message.
-- Visual changes need screenshots. Regenerate them with `pnpm screenshots` while the demo daemon and Vite are running (see the Screenshots section in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and update `docs/screenshots/` when existing captures change. Run `pnpm check:ui` too when the composer or a picker changes.
+- Visual changes need screenshots. Regenerate them with `pnpm screenshots`, which starts a demo of its own (see the Screenshots section in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and update `docs/screenshots/` when existing captures change. Run `pnpm check:ui` too when the composer or a picker changes.
 - Update the docs (README, architecture) when behavior, commands or env vars change.
 
 ## Style rules

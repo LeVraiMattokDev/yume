@@ -16,8 +16,8 @@
     "test": "pnpm -r test && pnpm test:scripts",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "tauri": "pnpm --filter @yume/desktop tauri",
-    "screenshots": "node scripts/screenshots.mjs",
-    "check:ui": "node scripts/ui-checks.mjs"
+    "screenshots": "node scripts/with-demo.mjs scripts/screenshots.mjs",
+    "check:ui": "node scripts/with-demo.mjs scripts/ui-checks.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

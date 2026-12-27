@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * UI checks in a real browser (Vite dev server and demo daemon already running, data from `seed:demo`,
- * as for `scripts/screenshots.mjs`). Exits 1 on any failure.
- *   node scripts/ui-checks.mjs
+ * UI checks in a real browser, on the demo that `scripts/with-demo.mjs` starts. Exits 1 on any failure.
+ *   pnpm check:ui
  * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium),
  * YUME_CHECK_LOCALES (default en,fr,de,es).
  *

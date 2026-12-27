@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 /**
- * UI screenshots (Vite dev server and demo daemon already running, data from `seed:demo`).
- *   node scripts/screenshots.mjs [output-dir]
+ * UI screenshots of the demo that `scripts/with-demo.mjs` starts.
+ *   pnpm screenshots [output-dir]
  * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium).
- * For neutral captures: start the daemon with YUME_HOSTNAME=yume-local and a demo HOME
- * (project in ~/projects/yume), see docs/ARCHITECTURE.md.
  * The built-in browser and the Bakus open small demo sites this script serves on 127.0.0.1:5173
  * (`demo-site.mjs`; YUME_DEMO_SITE_PORT, set for the daemon too, changes the port). The Bakus need
  * Chrome or Edge on the daemon's machine.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { serveDemoSite } from "./demo-site.mjs";
@@ -23,6 +21,24 @@ const site = await serveDemoSite(sitePort);
 
 // The density is also set for the whole browser: sandboxed frames run in processes that ignore the one of the page.
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox", "--force-device-scale-factor=2"] });
+
+// Playwright only takes PNG, about 2 MB each at this density: this blank page turns them into WebP.
+const encoder = await browser.newPage();
+
+async function save(name, png) {
+  const webp = await encoder.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext("2d").drawImage(image, 0, 0);
+    return canvas.toDataURL("image/webp", 0.9).split(",")[1];
+  }, png.toString("base64"));
+  writeFileSync(`${out}/${name}.webp`, Buffer.from(webp, "base64"));
+  console.log(`${out}/${name}.webp`);
+}
 
 /** `seen`: last version this browser ran; older than the app shows the "What's new" popup. */
 async function open(theme = "day", seen = "999.0.0") {
@@ -69,8 +85,7 @@ async function skyPainted(page) {
 
 async function shot(page, name, opts = {}) {
   await page.waitForTimeout(opts.settle ?? 500);
-  await page.screenshot({ path: `${out}/${name}.png`, animations: opts.animations ?? "allow" });
-  console.log(`${out}/${name}.png`);
+  await save(name, await page.screenshot({ animations: opts.animations ?? "allow" }));
 }
 
 const thread = (page, title) => page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${title}`) }).first().click();
@@ -92,7 +107,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await thread(page, "xterm.js terminal panel");
   await page.keyboard.press("Control+Shift+G");
-  await page.getByRole("list", { name: "Changed files" }).getByRole("button", { name: /terminal-theme\.ts/ }).click();
+  await page.getByRole("listbox", { name: "Changed files" }).getByRole("option", { name: /terminal-theme\.ts/ }).click();
   await page.locator("table").last().waitFor();
   await shot(page, "02-thread-git", { settle: 900 });
 
@@ -114,13 +129,14 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await thread(page, "Design system night mode");
   await page.getByRole("button", { name: "MCP servers" }).click();
   await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
-  await page.getByRole("button", { name: "Show tools" }).first().click();
+  // The first server is switched off: its tools cannot be shown.
+  await page.getByRole("button", { name: "Show tools" }).last().click();
   await page.getByText("list_notes").waitFor();
   await shot(page, "04-mcp");
   await page.context().close();
 }
 
-// 5. Five agent picker
+// 5. Agent picker
 {
   const page = await open();
   await thread(page, "WebSocket reconnect");
@@ -148,8 +164,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.keyboard.press("Enter");
   await page.waitForSelector(".yume-caret", { timeout: 15_000, polling: "raf" });
   await page.waitForTimeout(150);
-  await page.screenshot({ path: `${out}/07-streaming.png`, animations: "disabled" });
-  console.log(`${out}/07-streaming.png`);
+  await save("07-streaming", await page.screenshot({ animations: "disabled" }));
   await page.locator(".yume-caret").waitFor({ state: "detached", timeout: 30_000 });
   await page.context().close();
 }
@@ -293,7 +308,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await thread(page, "xterm.js terminal panel");
   await page.keyboard.press("Control+Shift+E");
   const tree = page.getByRole("tree");
-  for (const folder of ["apps", "desktop", "src", "lib"]) await tree.getByRole("treeitem", { name: folder, exact: true }).click();
+  for (const folder of ["apps", "desktop", "src", "lib"]) await tree.getByRole("treeitem", { name: new RegExp(`^${folder}\\b`) }).first().click();
   await tree.getByRole("treeitem", { name: /^format\.ts/ }).click();
   await page.locator(".yume-code .hljs-keyword").first().waitFor();
   await shot(page, "28-files", { settle: 700 });
