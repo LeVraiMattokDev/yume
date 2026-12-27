@@ -2,7 +2,7 @@ packages:
   - apps/*
   - packages/*
 
-onlyBuiltDependencies:
-  - better-sqlite3
-  - esbuild
-  - node-pty
+allowBuilds:
+  better-sqlite3: false # ships its own binaries
+  esbuild: true
+  node-pty: true

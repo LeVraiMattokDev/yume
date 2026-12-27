@@ -1,0 +1,45 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits", "schedule:weekly"],
+  "timezone": "Europe/Paris",
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 5,
+  "lockFileMaintenance": { "enabled": true },
+  "packageRules": [
+    {
+      "groupName": "npm (non-major)",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "groupName": "cargo (non-major)",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "groupName": "github actions",
+      "matchManagers": ["github-actions"]
+    },
+    {
+      "description": "Matches the minimum Node version in package.json",
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<25"
+    },
+    {
+      "groupName": "expo",
+      "matchPackageNames": ["expo", "expo-*", "@expo/*", "babel-preset-expo"]
+    },
+    {
+      "description": "Expo SDK upgrades are done by hand",
+      "matchPackageNames": ["expo", "expo-*", "@expo/*", "babel-preset-expo"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "Versions pinned by the Expo SDK",
+      "matchFileNames": ["apps/mobile/package.json"],
+      "matchPackageNames": ["react", "react-dom", "react-native", "react-native-*", "@react-native/*", "@react-native-async-storage/*"],
+      "enabled": false
+    }
+  ]
+}
