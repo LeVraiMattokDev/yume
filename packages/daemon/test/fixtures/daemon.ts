@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -102,7 +103,7 @@ export async function startDaemon({ webDir = null, serveStatus, pushFetch = asyn
     server.closeAllConnections();
     server.close();
     sqlite.close();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
   return { dir, port, sqlite, store, turns, bakus, providers, bus, devices, tunnel, stop, connect: () => connect(port) };
 }
