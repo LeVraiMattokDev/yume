@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,8 +31,8 @@ describe("git actions", () => {
     repo = join(dir, "repo");
     makeRepo(repo);
   });
-  // A git just stopped may hold its folder a moment longer.
-  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  // A git just stopped may hold its folder a moment longer. On Windows `rmSync` does not try again.
+  afterEach(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
   // An empty entry of PATH is the current folder, where Windows always looks.
   it.skipIf(process.platform === "win32")("never runs a git found in the folder", async () => {
