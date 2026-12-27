@@ -577,7 +577,6 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   const specs = [...new Set(picked.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))];
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
-  const input = specs.join("\0");
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
   const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
   const unstaged = specs.filter((path) => index.has(path) || lstatSync(join(top, path), { throwIfNoEntry: false }));
@@ -587,6 +586,9 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   const own = new Set(specs);
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
   const partial = staged.some((path) => !own.has(path));
+  // A new file staged then deleted leaves nothing to commit, and git refuses its path.
+  const input = staged.filter((path) => own.has(path)).join("\0");
+  if (partial && !input) throw new GitError("Nothing to commit.");
   // A program that signs may ask for a passphrase in a window: time to type it.
   const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...(partial ? listed : [])], { allowFail: true, timeoutMs: 120_000, ...(partial && { input }) });
   if (r.code !== 0) {
