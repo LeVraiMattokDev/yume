@@ -33,7 +33,7 @@ Yume tells you when an update is ready. To get every change to `main` early, cho
 
 ## Run from source
 
-You need Node 22.12+ and pnpm 10. The desktop app also needs Rust, CMake and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+You need Node 24+ and pnpm 10+. The desktop app also needs Rust, CMake and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
 pnpm install
