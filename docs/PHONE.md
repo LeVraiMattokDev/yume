@@ -18,7 +18,7 @@ Each phone gets a key of its own, listed under **Paired phones**: remove it ther
 
 | | | | |
 | --- | --- | --- | --- |
-| ![The threads in the mobile app, one waits for an answer](screenshots/46-app-threads.png) | ![A permission request in the mobile app](screenshots/47-app-approval.png) | ![The changes of a thread in the mobile app](screenshots/48-app-changes.png) | ![The terminal in the mobile app](screenshots/49-app-terminal.png) |
+| ![The threads in the mobile app, one waits for an answer](screenshots/46-app-threads.webp) | ![A permission request in the mobile app](screenshots/47-app-approval.webp) | ![The changes of a thread in the mobile app](screenshots/48-app-changes.webp) | ![The terminal in the mobile app](screenshots/49-app-terminal.webp) |
 
 The app is not in the stores: build it from the source. Android needs JDK 17 or 21 and the Android SDK, iOS needs a Mac with Xcode.
 
@@ -48,4 +48,4 @@ The browser has the threads, their conversations and artifacts, new threads and 
 
 | | | | |
 | --- | --- | --- | --- |
-| ![The threads on a phone](screenshots/43-phone-threads.png) | ![A thread on a phone](screenshots/44-phone-thread.png) | ![A permission request on a phone](screenshots/45-phone-approval.png) | ![Pairing a phone from the computer](screenshots/42-pair-phone.png) |
+| ![The threads on a phone](screenshots/43-phone-threads.webp) | ![A thread on a phone](screenshots/44-phone-thread.webp) | ![A permission request on a phone](screenshots/45-phone-approval.webp) | ![Pairing a phone from the computer](screenshots/42-pair-phone.webp) |

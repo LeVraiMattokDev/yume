@@ -4,7 +4,7 @@
 
 Yume (夢, "dream") drives your coding agents from one interface: **Claude Code**, **Codex**, **Gemini CLI**, **Cursor Agent**, **Antigravity** and **Mistral Vibe CLI**. It runs on your computer or on a remote server, with the accounts you already have.
 
-![A thread in its own worktree, with the Git changes](docs/screenshots/02-thread-git.png)
+![A thread in its own worktree, with the Git changes](docs/screenshots/02-thread-git.webp)
 
 ## Highlights
 
@@ -21,7 +21,7 @@ The [full feature list](docs/FEATURES.md) also covers dictation, usage and limit
 
 | | |
 | --- | --- |
-| ![Three agents compared side by side](docs/screenshots/36-compare.png) | ![A design in the panel, as an artifact](docs/screenshots/40-artifact.png) |
+| ![Three agents compared side by side](docs/screenshots/36-compare.webp) | ![A design in the panel, as an artifact](docs/screenshots/40-artifact.webp) |
 
 ## Install
 
