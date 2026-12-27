@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { get, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { sql } from "drizzle-orm";
 import { applyMessageEvent, PROTOCOL_VERSION, proofOf, type DaemonEvent, type Message, type QueuedMessage, type ServerFrame, type TerminalSession } from "@yume/protocol";
@@ -260,7 +260,10 @@ describe("daemon WebSocket", () => {
   it("plays a full turn with the demo provider and persists the result", async () => {
     const c = connect();
     await c.ready;
-    const providers = await c.call<{ id: string; availability: { state: string } }[]>("providers.list");
+    const listProviders = () => c.call<{ id: string; availability: { state: string } }[]>("providers.list");
+    // On a busy machine the detection outlasts the first answer.
+    await vi.waitFor(async () => expect((await listProviders()).map((p) => p.availability.state)).not.toContain("checking"), 15_000);
+    const providers = await listProviders();
     expect(providers.find((p) => p.id === "mock")?.availability.state).toBe("ready");
     for (const id of ["claude-code", "codex", "gemini", "cursor", "antigravity", "mistral-vibe"]) {
       expect(providers.find((p) => p.id === id)?.availability.state).toMatch(/ready|missing/);
