@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import Svg, { Circle, Ellipse, G, Path } from "react-native-svg";
 import { BAKU_COATS, type BakuLook } from "@yume/protocol";
+import { BAKU_EYES, WHITE } from "./palette.ts";
 import coats from "../../../desktop/src/components/baku/coats.json";
 
 const portraits = require("../../../desktop/public/bakus/portraits.webp") as number;
@@ -33,8 +34,8 @@ export function BakuFace({ look, size = 46, busy }: { look?: BakuLook; size?: nu
         <G transform="translate(652 440) scale(18)" fill={color} stroke={color} strokeWidth={0}>{marks[mark]}</G>
         {[458, 854].map((x) => (
           <G key={x}>
-            <Ellipse cx={x} cy={644} rx={45} ry={84} fill="#141a30" stroke={coat === "ink" ? "#c3cde0" : "none"} strokeWidth={9} />
-            <Circle cx={x + 15} cy={604} r={15} fill="white" />
+            <Ellipse cx={x} cy={644} rx={45} ry={84} fill={BAKU_EYES.ink} stroke={coat === "ink" ? BAKU_EYES.outline : "none"} strokeWidth={9} />
+            <Circle cx={x + 15} cy={604} r={15} fill={WHITE} />
           </G>
         ))}
       </Svg>

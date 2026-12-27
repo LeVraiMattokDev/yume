@@ -111,6 +111,12 @@ export const PALETTES: Record<Sky, Colors> = {
   },
 };
 
+/** Text and icons on the sky, in every theme. */
+export const WHITE = "#ffffff";
+
+/** The eyes of a Baku, and what outlines them on its darkest coat. */
+export const BAKU_EYES = { ink: "#141a30", outline: "#c3cde0" } as const;
+
 /** The same radii as the desktop app. */
 export const RADIUS = { icon: 6, chip: 8, control: 14, bubble: 20, panel: 28, full: 999 } as const;
 

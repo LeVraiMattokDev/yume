@@ -9,7 +9,7 @@ import type { Computer } from "../src/lib/pairing.ts";
 import { forgetComputer, setNotify, setTheme, switchComputer, useApp } from "../src/state/store.ts";
 import { ask, Button, Card, Header, IconButton, Row, tap, Text } from "../src/ui/kit.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
-import { RADIUS, SKIES } from "../src/ui/palette.ts";
+import { RADIUS, SKIES, WHITE } from "../src/ui/palette.ts";
 import { paintingOf } from "../src/ui/Sky.tsx";
 import { useColors } from "../src/ui/theme.tsx";
 
@@ -78,7 +78,7 @@ function Notifications() {
   const line = (key: "approvals" | "finished", title: string) => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 8 }}>
       <Text style={{ flex: 1 }}>{title}</Text>
-      <Switch value={push !== "missing" && notify[key]} onValueChange={(on) => setNotify({ ...notify, [key]: on })} disabled={push === "missing"} accessibilityLabel={title} trackColor={{ true: c.sky, false: c.cloudShade }} thumbColor="#ffffff" />
+      <Switch value={push !== "missing" && notify[key]} onValueChange={(on) => setNotify({ ...notify, [key]: on })} disabled={push === "missing"} accessibilityLabel={title} trackColor={{ true: c.sky, false: c.cloudShade }} thumbColor={WHITE} />
     </View>
   );
   return (
