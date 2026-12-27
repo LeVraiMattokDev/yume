@@ -27,7 +27,7 @@ Run `pnpm nightly` to follow local `main`, or `pnpm nightly my/branch` for anoth
 
 The launcher checks the selected local branch every two seconds. New commits reach the development servers without a push. Pull to pick up changes from GitHub. Your working files stay in place, including uncommitted edits. Only follow branches you trust, since their code runs locally. Switching or committing can restart the daemon and interrupt active work.
 
-For a Windows preview of another branch, select it in [Nightly runs](https://github.com/LeVraiMattokDev/yume/actions/workflows/nightly.yml) and download the artifact from a successful push. These branch previews require manual updates.
+For a Windows preview of another branch, select it in [Nightly runs](https://github.com/LeVraiMattokDev/yume/actions/workflows/nightly.yml) with **Run workflow** and download the artifact of that run. These branch previews require manual updates.
 
 ## Mistral Vibe CLI with a Mistral subscription
 
@@ -49,6 +49,8 @@ In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailsc
 
 | Variable | Purpose |
 | --- | --- |
+| `YUME_TOKEN` | Token that apps and assistants connect with, 32 characters at least (default: one is generated and kept in the `token` file of the data directory). Set it when a server gets its secrets from the environment. Anyone who has it controls Yume and its terminal, so keep it secret |
+| `YUME_ALLOWED_ORIGINS` | Web addresses allowed to connect to the daemon from a browser, separated by commas: `https://yume.example.com,https://other.example.com`. The desktop app and `http://localhost:1420` always are. Same as `--allow-origin`, which can be repeated |
 | `YUME_DATA_DIR` | Data directory (default `~/.yume`): SQLite database, token, worktrees, attachments |
 | `YUME_PORT`, `YUME_HOST`, `YUME_MODE` | Daemon listen address and mode (default `127.0.0.1:7420`, `local`) |
 | `YUME_HOSTNAME` | Machine name shown in the UI |
@@ -60,7 +62,9 @@ In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailsc
 | `YUME_CLAUDE_BIN`, `YUME_CODEX_BIN`, `YUME_GEMINI_BIN`, `YUME_CURSOR_BIN`, `YUME_AGY_BIN` | Path to an agent CLI |
 | `YUME_VIBE_ACP_BIN` | Path to the Mistral Vibe ACP executable (`vibe-acp`) |
 | `YUME_BROWSER_BIN` | Browser for the Bakus and for looking at designs (default: the first of Chrome, Edge, Chromium and Brave found on the machine) |
+| `YUME_PROCESS_MODE` | `pty` runs the agents in a pseudo terminal, for a CLI that refuses to work without one. The default, `pipe`, is the reliable choice. Same as `--pty` |
 | `YUME_CODEX_SANDBOX` | Force the Codex sandbox (`read-only`, `workspace-write`, `danger-full-access`) whatever the mode |
+| `YUME_ENABLE_MOCK=1` | Add the demo agent, to work on Yume without using any quota. Same as `--mock` |
 | `YUME_DAEMON_COMMAND` | (Tauri app) command used to start the local daemon |
 
 ## Useful commands
@@ -70,8 +74,8 @@ In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailsc
 | `pnpm -r test` | Daemon tests (agent protocols, full WebSocket turn, approvals, worktrees, terminal, MCP server, project removal that leaves the disk alone and refuses work started meanwhile) and desktop tests (What's new, versions in sync, notes in every language, right-click menu keys and cut, bot URL and token mask, folder picker) |
 | `pnpm -r typecheck` | TypeScript check for all packages |
 | `pnpm -r build` | UI build and daemon bundle (`packages/daemon/dist/`) |
-| `pnpm screenshots` | UI screenshots into `docs/screenshots/` (demo daemon and Vite running) |
-| `pnpm check:ui` | Browser checks in four languages: the composer stays on one line, pickers work from the keyboard, the Usage screen and the sidebar hold in the smallest window (demo daemon and Vite running) |
+| `pnpm screenshots` | UI screenshots into `docs/screenshots/` of a demo it starts itself |
+| `pnpm check:ui` | Browser checks in four languages: the composer stays on one line, pickers work from the keyboard, the Usage screen and the sidebar hold in the smallest window. Starts its own demo |
 | `pnpm --filter @yume/mobile android` (or `ios`) | Build the mobile app and start it on a phone or an emulator |
 | `pnpm tauri build` | Desktop package with the bundled daemon (NSIS/MSI on Windows, deb/AppImage on Linux) |
 

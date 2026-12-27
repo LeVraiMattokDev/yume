@@ -2,8 +2,7 @@ name: iPhone IPA
 
 on:
   push:
-    branches: [mattok/ios-polish-ipa-35be]
-  pull_request:
+    branches: [main]
     paths:
       - "apps/mobile/**"
       - "apps/desktop/public/icons/**"

@@ -46,3 +46,58 @@ jobs:
 
       - name: Build
         run: pnpm -r build
+
+  interface:
+    name: Interface (${{ matrix.locales }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        locales: ["en,fr", "de,es"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the interface in a browser
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+          YUME_CHECK_LOCALES: ${{ matrix.locales }}
+        run: pnpm check:ui
+
+  rust:
+    name: Desktop shell (Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libclang-dev cmake
+
+      # The build script wants the bundled daemon to be there. Its content does not matter for a check.
+      - name: Stand in for the daemon
+        run: |
+          mkdir -p packages/daemon/dist
+          touch packages/daemon/dist/yume-daemon.mjs
+
+      - name: Check
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --locked --all-targets

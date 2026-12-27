@@ -12,7 +12,7 @@ Installed apps read `https://github.com/LeVraiMattokDev/yume/releases/latest/dow
 
 ## Nightly
 
-The [Nightly workflow](../.github/workflows/nightly.yml) builds the tip of every branch push. It adds a `-nightly.g<short SHA>` suffix to the app and daemon versions on the runner. Artifacts stay in Actions for seven days.
+The [Nightly workflow](../.github/workflows/nightly.yml) builds every push to `main`. For another branch, start it by hand from the Actions page. It adds a `-nightly.g<short SHA>` suffix to the app and daemon versions on the runner. Artifacts stay in Actions for seven days.
 
 Only `main` uses the release signing credentials below. The publish job checks that the commit is still the head of `main`, then uploads the installer and finally `latest.json` to the rolling `nightly` prerelease. Keep this release marked as a prerelease to exclude it from Stable. A stable release containing the channel picker is needed for existing users to opt in. To test, switch channels in Settings > About, install a build, check its commit ID and switch back to Stable.
 

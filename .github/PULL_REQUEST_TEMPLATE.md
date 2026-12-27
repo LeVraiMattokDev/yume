@@ -10,7 +10,7 @@
 
 ## Screenshots
 
-<!-- Required for UI changes. Before/after if relevant. Generate with `pnpm screenshots` and the demo daemon. Delete this section otherwise. -->
+<!-- Required for UI changes. Before/after if relevant. Generate with `pnpm screenshots`. Delete this section otherwise. -->
 
 ## Checklist
 
