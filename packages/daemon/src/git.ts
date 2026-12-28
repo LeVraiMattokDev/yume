@@ -554,9 +554,10 @@ async function ownChanges(cwd: string, top: string): Promise<GitFileChange[]> {
 
 /**
  * What a checkout of `path` would erase: the file or the link that has its name or that of one of its folders, or
- * the first file of the folder that has its name. `leaving` does not count, whatever the case of its name: it goes first.
+ * the first file of the folder that has its name. `leaving`, the new name of a file that moved, does not count, whatever
+ * its case: it goes first.
  */
-async function takenBy(top: string, path: string, leaving: string): Promise<string | null> {
+async function takenBy(top: string, path: string, leaving?: string): Promise<string | null> {
   const inode = async (file: string) => {
     const stat = await lstat(join(top, file), { bigint: true }).catch((err: NodeJS.ErrnoException) => {
       if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
@@ -564,8 +565,8 @@ async function takenBy(top: string, path: string, leaving: string): Promise<stri
     });
     return stat && { folder: stat.isDirectory(), id: `${stat.dev} ${stat.ino}` };
   };
-  const first = await inode(leaving);
-  const leaves = (file: string, id?: string) => !first?.folder && id === first?.id && file.toLowerCase() === leaving.toLowerCase();
+  const first = leaving ? await inode(leaving) : null;
+  const leaves = (file: string, id?: string) => first?.folder === false && id === first.id && file.toLowerCase() === leaving!.toLowerCase();
   const names = path.split("/");
   for (let i = 1; i <= names.length; i++) {
     const file = names.slice(0, i).join("/");
@@ -600,7 +601,8 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
   for (const p of paths) {
     if (!hasHead || (await git(top, ["cat-file", "-e", `HEAD:${p}`], { allowFail: true })).code !== 0) continue;
     inHead.add(p);
-    const taken = (p !== rel || change.status === "deleted") && (await takenBy(top, p, rel));
+    // Whatever has the name of a file that was removed came after it.
+    const taken = p !== rel ? await takenBy(top, p, rel) : change.status === "deleted" && (await takenBy(top, p));
     if (taken) throw new GitError(`${taken} is now where this file was, and would be lost. Move it away, then try again: nothing was changed.`);
   }
   for (const p of paths) {

@@ -140,6 +140,23 @@ describe("git actions", () => {
     await refused("a.txt", "a.txt/new.txt");
   });
 
+  it("does not restore a file removed with git over one made again under its name", async () => {
+    run(repo, "rm", "--quiet", "a.txt");
+    writeFileSync(join(repo, "a.txt"), "new work\n");
+    const index = run(repo, "ls-files", "--stage");
+    for (const [ignored, files] of [["", ["D  a.txt", "?? a.txt"]], ["a.txt\n", ["D  a.txt"]]] as const) {
+      writeFileSync(join(repo, ".git", "info", "exclude"), ignored);
+      expect(run(repo, "status", "--porcelain").split("\n")).toEqual(files);
+      await expect(gitDiscard(repo, "a.txt")).rejects.toThrow("a.txt is now where this file was");
+      expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("new work\n");
+      expect(run(repo, "ls-files", "--stage")).toBe(index);
+    }
+    rmSync(join(repo, "a.txt"));
+    await gitDiscard(repo, "a.txt");
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
   it("keeps the folder of a worktree whose branch is nowhere else", async () => {
     const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
     writeFileSync(join(worktree.path, "work.txt"), "hours\n");
