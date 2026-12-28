@@ -131,16 +131,24 @@ export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> =>
 /** File of Yume in the folder git keeps for a worktree, which goes with it. */
 const MARK = "yume";
 
-/** Marks a worktree as the thread's. Where that cannot be written, it goes by its branch. */
+/** What tells a folder from one made later under its name. Undefined for anything else, or on a disk that does not say when a folder was made. */
+async function folderId(path: string): Promise<string | undefined> {
+  const stat = await lstat(path, { bigint: true }).catch(() => null);
+  // The number alone may serve again once the folder is gone.
+  return stat?.isDirectory() && stat.birthtimeNs ? `${stat.ino} ${stat.birthtimeNs}` : undefined;
+}
+
+/** Marks a worktree as the thread's, and notes its folder. Where the mark cannot be written, it goes by its branch. */
 export async function markWorktree(worktree: ThreadWorktree): Promise<ThreadWorktree> {
   const mark = worktree.mark ?? randomBytes(12).toString("hex");
+  const folder = await folderId(worktree.path);
   try {
     const { stdout } = await git(worktree.path, ["rev-parse", "--absolute-git-dir"]);
     await writeFile(join(stdout.trim(), MARK), mark);
-    return { ...worktree, mark };
+    return { ...worktree, mark, folder };
   } catch (err) {
     console.warn(`[git] could not mark ${worktree.path}`, err);
-    return { ...worktree, mark: undefined };
+    return { ...worktree, mark: undefined, folder };
   }
 }
 
@@ -179,16 +187,21 @@ export async function ownWorktree(repo: string, { path, branch, mark }: ThreadWo
 }
 
 /**
- * Whether the folder of a worktree now holds another repository, another worktree, or a link to one. What a removal could not take, or
- * a worktree whose project is gone, does not count: that is still the thread's.
+ * Whether a folder of a thread, that of its worktree unless `path` names another, now holds something else, which is
+ * not Yume's to delete. What git does not vouch for is the thread's only if it is the same folder on the disk: one
+ * that a removal could not empty, or a worktree whose project is gone. Nothing there is nothing to protect.
  */
-export async function isTakenOver(repo: string, worktree: ThreadWorktree): Promise<boolean> {
-  const dotGit = join(worktree.path, ".git");
-  if (!existsSync(dotGit)) return false;
+export async function isTakenOver(repo: string, worktree: ThreadWorktree, path = worktree.path): Promise<boolean> {
+  if (!existsSync(path)) return false;
+  if (path === worktree.path && (await ownWorktree(repo, worktree).catch(() => null))) return false;
+  const id = await folderId(path);
+  if (!id) return true;
+  const dotGit = join(path, ".git");
+  if (!existsSync(dotGit)) return !worktree.left?.includes(id);
   // Git gives a worktree a file that leads to its repository, never a folder.
   const gitDir = await readFile(dotGit, "utf8").then((file) => /^gitdir: (.+)/.exec(file)?.[1], () => undefined);
-  if (gitDir && !existsSync(resolve(worktree.path, gitDir))) return false;
-  return !(await ownWorktree(repo, worktree).catch(() => null));
+  const orphan = gitDir !== undefined && !existsSync(resolve(path, gitDir));
+  return !orphan || !(id === worktree.folder || worktree.left?.includes(id));
 }
 
 function slugify(s: string) {
@@ -274,22 +287,34 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
   if (files.length) await gitCommit(worktree.path, message);
 }
 
-/** Removes a thread's worktree, and tells where that leaves its branch, which is kept. */
+/** Removes a thread's worktree, and tells where that leaves its branch, which is kept. Changes nothing when something else took its place. */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  if (await isTakenOver(repo, worktree)) return worktree;
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   const head = await ownHead(repo, worktree);
   await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
   await git(repo, ["worktree", "prune"], { allowFail: true });
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
   // repository (cloned again since), the folder is the only copy of the work: it stays.
-  if (saved && !(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-  return head ? { ...worktree, head } : worktree;
+  let left: string | undefined;
+  if (saved && !(await hasWorktree(worktree))) {
+    await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    left = await folderId(worktree.path);
+  }
+  return { ...worktree, ...(head && { head }), ...(left && { left: [...new Set([...(worktree.left ?? []), left])] }) };
 }
 
-/** Checks a removed worktree out again, on its branch and in its folder. Changes nothing when it is still there, or when its branch is gone. */
+/**
+ * Checks a removed worktree out again, on its branch and in its folder. Changes nothing when it is still there, or
+ * when its branch is gone. Refused when its folder holds something that is not the thread's.
+ */
 export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
-  await dropHalfMade(repo, worktree.path);
+  const onBranch = existsSync(worktree.path) && (await git(worktree.path, ["symbolic-ref", "--quiet", "HEAD"], { allowFail: true })).stdout.trim() === `refs/heads/${worktree.branch}`;
+  if (onBranch) await dropHalfMade(repo, worktree.path);
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return worktree;
+  // An empty folder holds nobody's work. A link is not one: Windows would remove it.
+  if ((await lstat(worktree.path).catch(() => null))?.isDirectory()) await rmdir(worktree.path).catch(() => {});
+  if (await isTakenOver(repo, worktree)) throw new GitError(`Something else is now where the worktree of this thread was (${worktree.path}). Move it away, then try again: nothing was changed.`);
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
   // What a file in use kept there is set aside: git wants the folder for itself.
@@ -300,6 +325,8 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
     if (aside) await rename(aside, worktree.path).catch(() => {});
     throw err;
   });
+  // A .git left in there leads to the worktree that just came back.
+  if (aside) await rm(join(aside, ".git"), { force: true }).catch(() => {});
   return markWorktree(aside ? { ...worktree, aside: [...(worktree.aside ?? []), aside] } : worktree);
 }
 
@@ -784,14 +811,14 @@ export async function checkMergeTarget(repo: string, base: string): Promise<void
 
 /**
  * Merges a thread's branch into its base branch, in the project folder. Refuses when the project
- * folder is not ready for it, when the thread still has uncommitted changes, or when something else took
- * the place of its worktree: nobody knows then what it had left to commit. A worktree that was removed is no
- * obstacle. On a conflict the merge is aborted: the project folder is left as it was.
+ * folder is not ready for it, when the thread still has uncommitted changes, or when another repository or
+ * worktree took the place of its own: nobody knows then what it had left to commit. A worktree that was removed
+ * is no obstacle. On a conflict the merge is aborted: the project folder is left as it was.
  */
 export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
   const base = worktree.baseRef;
   await checkMergeTarget(repo, base);
-  if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this thread's worktree (${worktree.path}). Move it away, then merge again: nothing was changed.`);
+  if ((await hasWorktree(worktree)) && !(await ownWorktree(repo, worktree))) throw new GitError(`Something else took the place of this thread's worktree (${worktree.path}). Move it away, then merge again: nothing was changed.`);
   if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
   const commits = await branchAhead(repo, worktree);
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);

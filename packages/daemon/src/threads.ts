@@ -210,7 +210,7 @@ export class ThreadService {
   /**
    * Deletes a thread with what it left on the disk: its worktree and the branch made for it, merged or not,
    * its checkpoints and its attachments. While a program uses one of these files, the thread stays whole.
-   * What took the place of the worktree is not the thread's: it stays.
+   * What took the place of the worktree, or of a folder set aside, is not the thread's: it stays.
    */
   async delete(threadId: string): Promise<void> {
     return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.deleteIn(thread)));
@@ -222,9 +222,11 @@ export class ThreadService {
     terminals.closeThread(threadId);
     const repo = store.getProject(projectId)!.path;
     const branchHead = worktree && (await branchToDrop(repo, worktree));
-    const takenOver = worktree !== null && (await isTakenOver(repo, worktree));
-    if (takenOver) console.warn(`[threads] left alone, not the worktree of ${threadId} any more: ${worktree.path}`);
-    const files = [...(worktree && !takenOver ? [worktree.path] : []), ...(worktree?.aside ?? []), join(dataDir, "attachments", threadId)];
+    const files = [join(dataDir, "attachments", threadId)];
+    for (const path of worktree ? [worktree.path, ...(worktree.aside ?? [])] : []) {
+      if (await isTakenOver(repo, worktree!, path)) console.warn(`[threads] left alone, not known as a folder of ${threadId}: ${path}`);
+      else files.push(path);
+    }
     const held = await this.trash.hold(threadId, files).catch((err: unknown) => {
       console.error(`[threads] could not delete ${threadId}`, err);
       throw new RpcError("conflict", `A program still uses the files of this thread${worktree ? ` (${worktree.path})` : ""}. Close it, then delete the thread again.`);

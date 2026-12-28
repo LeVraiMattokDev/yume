@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
 import { checkpointRef } from "../src/checkpoints.ts";
 import { Trash } from "../src/trash.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
+import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const branches = (repo: string) => run(repo, "branch", "--list", "--format=%(refname:short)").split("\n").sort();
@@ -15,6 +16,12 @@ function commit(dir: string, name: string) {
   writeFileSync(join(dir, name), `${name}\n`);
   run(dir, "add", ".");
   run(dir, "commit", "--quiet", "-m", name);
+}
+
+/** A folder of someone else, or their work in one. */
+function mine(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "mine.txt"), "mine\n");
 }
 
 function makeRepo(dir: string) {
@@ -144,10 +151,11 @@ describe("deleting a thread", () => {
   it("takes what was set aside when its worktree came back, and nothing else with a name like it", async () => {
     const thread = await newThread("worktree");
     const { path } = thread.worktree!;
+    const release = await holdFolder(path);
     await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
-    // A file in use would have stayed.
-    mkdirSync(path, { recursive: true });
+    await release();
     writeFileSync(join(path, "in-use.log"), "log\n");
+    writeFileSync(join(path, ".git"), `gitdir: ${join(repo, ".git", "worktrees", basename(path))}\n`);
     const { worktree } = await client.call("threads.update", { threadId: thread.id, archived: false });
     expect(worktree!.aside).toHaveLength(1);
     expect(existsSync(join(worktree!.aside![0]!, "in-use.log"))).toBe(true);
@@ -155,6 +163,62 @@ describe("deleting a thread", () => {
     mkdirSync(backup);
     await client.call("threads.delete", { threadId: thread.id });
     expect([path, worktree!.aside![0]!, backup].map((p) => existsSync(p))).toEqual([false, false, true]);
+  }, HELD_MS);
+
+  it.each([
+    ["that took the place of one set aside", true],
+    ["that an older Yume set aside", false],
+  ])("leaves a folder %s", async (_kind, known) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    const aside = `${path}-old-1`;
+    mine(aside);
+    // The folder set aside had another identity, or none that is known.
+    const left = known ? { left: ["1 1"] } : {};
+    daemon.store.updateThread(thread.id, { worktree: { ...thread.worktree!, aside: [aside], ...left } });
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(existsSync(path)).toBe(false);
+    expect(readdirSync(aside)).toEqual(["mine.txt"]);
+  });
+
+  it.each([
+    ["made again there", (path: string) => rmSync(path, { recursive: true, maxRetries: 5 }), ["mine.txt"]],
+    ["emptied by hand", (path: string) => readdirSync(path).forEach((name) => rmSync(join(path, name), { recursive: true })), ["mine.txt"]],
+    ["left without its .git", (path: string) => rmSync(join(path, ".git")), ["a.txt", "mine.txt"]],
+  ])("leaves a plain folder %s", async (_kind, change, files) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    change(path);
+    mine(path);
+    await expect(client.call("threads.settle", { threadId: thread.id, removeWorktree: true })).rejects.toThrow(/Something else took the place/);
+    expect(daemon.store.getThread(thread.id)!.archivedAt).toBeNull();
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(daemon.store.getThread(thread.id)).toBeUndefined();
+    expect(readdirSync(path).sort()).toEqual(files);
+  });
+
+  it("neither moves nor deletes a folder made where an archived thread had its worktree", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    mine(path);
+    await expect(client.call("threads.update", { threadId: thread.id, archived: false })).rejects.toThrow(/Something else is now where the worktree of this thread was/);
+    expect(daemon.store.getThread(thread.id)!.archivedAt).not.toBeNull();
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(readdirSync(dirname(path))).toEqual([basename(path)]);
+    expect(readdirSync(path)).toEqual(["mine.txt"]);
+  });
+
+  it("takes the worktree an older Yume made", async () => {
+    const thread = await newThread("worktree");
+    const { mark: _mark, folder: _folder, ...older } = thread.worktree!;
+    daemon.store.updateThread(thread.id, { worktree: older });
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(existsSync(older.path)).toBe(false);
+    expect(branches(repo)).toEqual(["main"]);
   });
 
   it("leaves a folder that a link put in the place of its worktree", async () => {
@@ -208,6 +272,19 @@ describe("deleting a thread", () => {
     await client.call("threads.delete", { threadId: thread.id });
     expect(daemon.store.getThread(thread.id)).toBeUndefined();
     expect(existsSync(thread.worktree!.path)).toBe(false);
+  });
+
+  it("leaves the worktree of someone else whose project is gone too", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    run(repo, "worktree", "remove", "--force", path);
+    run(repo, "worktree", "add", "--quiet", "-b", "mine", path);
+    mine(path);
+    renameSync(repo, `${repo}-moved`);
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(daemon.store.getThread(thread.id)).toBeUndefined();
+    expect(readdirSync(path).sort()).toEqual([".git", "a.txt", "mine.txt"]);
   });
 });
 

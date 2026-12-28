@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
 import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -169,14 +170,29 @@ describe("git actions", () => {
 
   it("restores a worktree next to what was left of its folder", async () => {
     const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
-    await removeWorktree(repo, worktree);
-    mkdirSync(worktree.path);
+    const release = await holdFolder(worktree.path);
+    const removed = await removeWorktree(repo, worktree);
+    await release();
     writeFileSync(join(worktree.path, "in-use.log"), "x");
-    await restoreWorktree(repo, worktree);
+    expect(await hasWorktree(worktree)).toBe(false);
+    await restoreWorktree(repo, removed);
     expect(await hasWorktree(worktree)).toBe(true);
     const [kept, aside] = readdirSync(join(dir, "worktrees", "p")).sort();
     expect(kept).toBe("work-abcdef");
     expect(existsSync(join(dir, "worktrees", "p", aside!, "in-use.log"))).toBe(true);
+  }, HELD_MS);
+
+  it("restores no worktree over a folder made since, unless it is empty", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    const removed = await removeWorktree(repo, worktree);
+    mkdirSync(worktree.path);
+    writeFileSync(join(worktree.path, "mine.txt"), "mine\n");
+    await expect(restoreWorktree(repo, removed)).rejects.toThrow(/Something else is now where the worktree of this thread was/);
+    expect(readdirSync(join(dir, "worktrees", "p"))).toEqual(["work-abcdef"]);
+    expect(readdirSync(worktree.path)).toEqual(["mine.txt"]);
+    rmSync(join(worktree.path, "mine.txt"));
+    expect((await restoreWorktree(repo, removed)).aside).toBeUndefined();
+    expect(await hasWorktree(worktree)).toBe(true);
   });
 
   it("restores a worktree whose files were not all written", async () => {

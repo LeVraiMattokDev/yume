@@ -54,11 +54,15 @@ export interface ThreadWorktree {
   baseRef: string;
   /** What Yume wrote in the folder git keeps for it: another worktree made at the same place does not have it. Absent when an older Yume made it. */
   mark?: string;
+  /** Identity of its folder on the disk, to know it when git no longer can. */
+  folder?: string;
+  /** Identities of the folders its removals could not empty: files in use kept them there. */
+  left?: string[];
   /** Commit its branch was on when the worktree was removed. */
   head?: string;
   /** Just checked out: the next turn starts with the setup of the project. */
   bare?: boolean;
-  /** Folders moved out of its way when it came back: files in use had kept them there. */
+  /** Where the folders of `left` went when it came back. */
   aside?: string[];
 }
 
