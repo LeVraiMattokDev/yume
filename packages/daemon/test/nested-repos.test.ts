@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
@@ -60,7 +60,7 @@ describe("archiving a thread with its worktree, where another repository was mad
     const head = run(repo, "rev-parse", branch);
     writeFileSync(join(path, "draft.txt"), "draft\n");
     const refusal = await archive().then(() => "archived", (err: Error) => err.message);
-    expect(refusal).toContain(`holds another git repository with work that is nowhere else: ${name}. `);
+    expect(refusal).toContain(`holds another git repository with work that Yume finds nowhere else: ${name}. `);
     expect(daemon.store.getThread(threadId)).toMatchObject({ archivedAt: null, cwd: path });
     expect(run(repo, "rev-parse", branch)).toBe(head);
     expect(existsSync(join(path, "draft.txt"))).toBe(true);
@@ -113,6 +113,68 @@ describe("archiving a thread with its worktree, where another repository was mad
     await expectRefused("clone");
     rmSync(join(path, "clone", "new.txt"));
     await expectArchived();
+  });
+
+  it("refuses commits that only a local tag holds, until the tag is pushed", async () => {
+    run(path, "clone", "--quiet", library, "tmp/clone");
+    const clone = join(path, "tmp", "clone");
+    run(clone, "switch", "--quiet", "--detach");
+    commit(clone, "mine.txt");
+    run(clone, "tag", "mine");
+    await expectRefused("tmp/clone");
+    // Out of sight on its branch again: only the tag leads to the commit.
+    run(clone, "switch", "--quiet", "main");
+    await expectRefused("tmp/clone");
+    run(clone, "push", "--quiet", "origin", "mine");
+    await expectArchived();
+  });
+
+  it("refuses a tag while its remote does not answer, or would go too", async () => {
+    run(library, "switch", "--quiet", "--detach");
+    commit(library, "release.txt");
+    run(library, "tag", "v1");
+    run(library, "switch", "--quiet", "main");
+    run(path, "clone", "--quiet", "--branch", "v1", library, "tmp/tagged");
+    renameSync(library, `${library}-moved`);
+    await expectRefused("tmp/tagged");
+    renameSync(`${library}-moved`, join(path, "tmp", "library"));
+    run(join(path, "tmp", "tagged"), "remote", "set-url", "origin", "../library");
+    await expectRefused("tmp/library, tmp/tagged");
+    renameSync(join(path, "tmp", "library"), library);
+    run(join(path, "tmp", "tagged"), "remote", "set-url", "origin", library);
+    await expectArchived();
+  });
+
+  it.each([
+    ["in a new folder", "made.git"],
+    ["in a folder git ignores", "tmp/made.git"],
+  ])("refuses a bare repository %s until its commits are pushed", async (_where, name) => {
+    const bare = join(path, name);
+    run(path, "init", "--quiet", "--bare", "--initial-branch=main", name);
+    run(library, "push", "--quiet", bare, "main");
+    await expectRefused(name);
+    run(bare, "--git-dir=.", "remote", "add", "origin", library);
+    await expectArchived();
+  });
+
+  it("removes a bare repository without commits, and one whose files the project keeps", async () => {
+    run(repo, "clone", "--quiet", "--bare", library, "docs/sample.git");
+    run(join(repo, "docs", "sample.git"), "--git-dir=.", "remote", "remove", "origin");
+    // Git keeps no empty folder.
+    writeFileSync(join(repo, "docs", "sample.git", "refs", ".gitkeep"), "");
+    // Nor the files of a repository as they are, if it may change the ends of their lines.
+    run(repo, "config", "core.autocrlf", "false");
+    run(repo, "add", "docs");
+    run(repo, "commit", "--quiet", "-m", "sample");
+    await newThread();
+    expect(existsSync(join(path, "docs", "sample.git", "HEAD"))).toBe(true);
+    run(path, "init", "--quiet", "--bare", "tmp/empty.git");
+    await expectArchived();
+
+    await newThread();
+    commit(library, "more.txt");
+    run(library, "push", "--quiet", join(path, "docs", "sample.git"), "HEAD:refs/heads/new");
+    await expectRefused("docs/sample.git");
   });
 
   it("removes a clone of a tag that no branch has, and another worktree of the project", async () => {

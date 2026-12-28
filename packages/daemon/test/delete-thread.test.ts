@@ -161,7 +161,7 @@ describe("deleting a thread", () => {
     const settle = () => client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
     run(path, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "lib");
     writeFileSync(join(path, "lib", "new.txt"), "new\n");
-    await expect(settle()).rejects.toThrow(/another git repository with work that is nowhere else: lib\./);
+    await expect(settle()).rejects.toThrow(/another git repository with work that Yume finds nowhere else: lib\./);
     expect(existsSync(join(path, "lib", "new.txt"))).toBe(true);
     rmSync(join(path, "lib", "new.txt"));
     await settle();

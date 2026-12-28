@@ -131,6 +131,9 @@ const isDeviceName = (path: string) => process.platform === "win32" && /(^|\/)(c
 /** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
 export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
 
+/** Folder git keeps for a worktree inside the repository. */
+export const gitDirOf = async (path: string) => (await git(path, ["rev-parse", "--absolute-git-dir"])).stdout.trim();
+
 /** File of Yume in the folder git keeps for a worktree, which goes with it. */
 const MARK = "yume";
 const newMark = () => randomBytes(12).toString("hex");
@@ -146,8 +149,7 @@ export async function markWorktree(worktree: ThreadWorktree): Promise<ThreadWork
   const mark = worktree.mark ?? newMark();
   const folder = await folderId(worktree.path);
   try {
-    const { stdout } = await git(worktree.path, ["rev-parse", "--absolute-git-dir"]);
-    await writeFile(join(stdout.trim(), MARK), mark);
+    await writeFile(join(await gitDirOf(worktree.path), MARK), mark);
     return { ...worktree, mark, folder };
   } catch (err) {
     console.warn(`[git] could not mark ${worktree.path}`, err);
