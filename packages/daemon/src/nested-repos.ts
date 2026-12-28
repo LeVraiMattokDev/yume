@@ -174,6 +174,11 @@ async function placeOf(look: NestedLook, dir: string, options: string[], name: s
 async function staysWhole(look: NestedLook, doomed: Doomed, folder: string): Promise<boolean> {
   const options = existsSync(join(folder, ".git")) ? [] : ["--git-dir=."];
   try {
+    // A partial clone gets the files it lacks from its own remote, which may go too when it is on this disk.
+    const partial = await look.git(folder, [...options, "config", "--name-only", "--get-regexp", "^remote\\..*\\.promisor$"], { allowFail: true });
+    for (const key of partial.stdout.split("\n").filter(Boolean)) {
+      if ((await placeOf(look, folder, options, key.slice("remote.".length, -".promisor".length)))?.onDisk !== false) return false;
+    }
     const gitDirs = (await look.git(folder, [...options, "rev-parse", "--git-dir", "--git-common-dir"])).stdout.trim().split(/\r?\n/);
     const objects = (await look.git(folder, [...options, "count-objects", "-v"])).stdout.split(/\r?\n/);
     const borrowed = objects.flatMap((line) => /^alternate: (.+)/.exec(line)?.[1] ?? []);

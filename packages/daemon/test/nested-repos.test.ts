@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 import { canLinkFiles } from "./fixtures/links.ts";
@@ -179,6 +180,17 @@ describe("archiving a thread with its worktree, where another repository was mad
       await expectArchived();
       expect(run(outside, "--git-dir=.", "log", "-1", "--format=%s", "mine")).toBe("mine.txt");
     });
+  });
+
+  it("refuses a clone whose remote is outside, but left files for later in the clone itself", async () => {
+    const clone = join(path, "clone");
+    const outside = join(daemon.dir, "outside");
+    run(path, "clone", "--quiet", library, "clone");
+    commit(clone, "mine.txt");
+    run(clone, "config", "uploadpack.allowFilter", "true");
+    run(path, "clone", "--quiet", "--bare", "--filter=blob:none", pathToFileURL(clone).href, outside);
+    run(clone, "remote", "set-url", "origin", outside);
+    await expectRefused("clone");
   });
 
   it.each([
