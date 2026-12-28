@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
 
@@ -84,6 +84,60 @@ describe("git actions", () => {
     expect(existsSync(join(repo, "new.txt"))).toBe(false);
     expect(existsSync(join(repo, "staged.txt"))).toBe(false);
     expect((await gitStatus(repo)).files).toEqual([]);
+  });
+
+  it("undoes a rename on both sides, in a folder that has the old name or to another case too", async () => {
+    for (const to of ["moved.txt", "A.txt", "a.txt/a.txt"]) {
+      renameSync(join(repo, "a.txt"), join(repo, "tmp"));
+      mkdirSync(dirname(join(repo, to)), { recursive: true });
+      renameSync(join(repo, "tmp"), join(repo, to));
+      run(repo, "rm", "--quiet", "--cached", "a.txt");
+      run(repo, "add", to);
+      expect((await gitStatus(repo)).files).toMatchObject([{ path: to, oldPath: "a.txt" }]);
+      await gitDiscard(repo, to);
+      expect(run(repo, "status", "--porcelain")).toBe("");
+      expect(readdirSync(repo).sort()).toEqual([".git", "a.txt", "b.txt", "sub"]);
+      expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    }
+  });
+
+  it("does not undo a rename or a removal over what took the old name since", async () => {
+    const write = (path: string) => {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), "new work\n");
+    };
+    const refused = async (path: string, taken: string) => {
+      const before = run(repo, "status", "--porcelain", "--ignored");
+      await expect(gitDiscard(repo, path)).rejects.toThrow(`${taken} is now where this file was`);
+      expect(run(repo, "status", "--porcelain", "--ignored")).toBe(before);
+      expect(readFileSync(join(repo, taken), "utf8")).toBe("new work\n");
+    };
+    const reset = () => {
+      for (const path of ["a.txt", "sub"]) rmSync(join(repo, path), { recursive: true, force: true });
+      run(repo, "reset", "--quiet", "--hard");
+    };
+    // Ignored or not, a file or a folder.
+    for (const ignored of ["", "a.txt\n"]) {
+      writeFileSync(join(repo, ".git", "info", "exclude"), ignored);
+      for (const taken of ["a.txt", "a.txt/deep/new.txt"]) {
+        run(repo, "mv", "a.txt", "moved.txt");
+        write(taken);
+        await refused("moved.txt", taken);
+        expect(readFileSync(join(repo, "moved.txt"), "utf8")).toBe("one\n");
+        reset();
+      }
+    }
+    writeFileSync(join(repo, ".git", "info", "exclude"), "");
+    // A file that has the name of its folder.
+    run(repo, "mv", "sub/c.txt", "moved.txt");
+    rmSync(join(repo, "sub"), { recursive: true, force: true });
+    write("sub");
+    await refused("moved.txt", "sub");
+    reset();
+    // A removed file, whose name a folder took.
+    rmSync(join(repo, "a.txt"));
+    write("a.txt/new.txt");
+    await refused("a.txt", "a.txt/new.txt");
   });
 
   it("keeps the folder of a worktree whose branch is nowhere else", async () => {

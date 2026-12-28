@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { lstat, readFile, realpath, rename, rm, rmdir } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -540,8 +540,41 @@ async function ownChanges(cwd: string, top: string): Promise<GitFileChange[]> {
 }
 
 /**
+ * What a checkout of `path` would erase: the file or the link that has its name or that of one of its folders, or
+ * the first file of the folder that has its name. `leaving` does not count, whatever the case of its name: it goes first.
+ */
+async function takenBy(top: string, path: string, leaving: string): Promise<string | null> {
+  const inode = async (file: string) => {
+    const stat = await lstat(join(top, file), { bigint: true }).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
+      return null;
+    });
+    return stat && { folder: stat.isDirectory(), id: `${stat.dev} ${stat.ino}` };
+  };
+  const first = await inode(leaving);
+  const leaves = (file: string, id?: string) => !first?.folder && id === first?.id && file.toLowerCase() === leaving.toLowerCase();
+  const names = path.split("/");
+  for (let i = 1; i <= names.length; i++) {
+    const file = names.slice(0, i).join("/");
+    const found = await inode(file);
+    if (!found || leaves(file, found.id)) return null;
+    if (!found.folder) return file;
+  }
+  const folders = [path];
+  for (const folder of folders) {
+    for (const entry of await readdir(join(top, folder), { withFileTypes: true })) {
+      const file = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) folders.push(file);
+      else if (!leaves(file, (await inode(file))?.id)) return file;
+    }
+  }
+  return null;
+}
+
+/**
  * Puts one file back as it is in HEAD: edits undone, a new file deleted, a deleted file restored.
- * A rename is undone on both sides. Only files inside the thread's folder.
+ * A rename is undone on both sides. Refused, with nothing changed, when another file took the name to restore.
+ * Only files inside the thread's folder.
  */
 export async function gitDiscard(cwd: string, path: string): Promise<void> {
   const top = await topLevel(cwd);
@@ -550,9 +583,15 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
   if (!change) return;
   const paths = change.oldPath ? [rel, await ownPath(cwd, top, change.oldPath)] : [rel];
   const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
+  const inHead = new Set<string>();
   for (const p of paths) {
-    const inHead = hasHead && (await git(top, ["cat-file", "-e", `HEAD:${p}`], { allowFail: true })).code === 0;
-    if (inHead) {
+    if (!hasHead || (await git(top, ["cat-file", "-e", `HEAD:${p}`], { allowFail: true })).code !== 0) continue;
+    inHead.add(p);
+    const taken = (p !== rel || change.status === "deleted") && (await takenBy(top, p, rel));
+    if (taken) throw new GitError(`${taken} is now where this file was, and would be lost. Move it away, then try again: nothing was changed.`);
+  }
+  for (const p of paths) {
+    if (inHead.has(p)) {
       await git(top, [LITERAL, "checkout", "HEAD", "--", p]);
       continue;
     }
