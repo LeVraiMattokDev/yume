@@ -367,15 +367,17 @@ export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
       const renamed = line.startsWith("2 ");
       const path = parts.slice(renamed ? 9 : 8).join(" ");
       const oldPath = renamed ? fields[++i] : undefined;
+      // With `status.renames=copies`. Its source is still there: nothing to commit or undo on that side.
+      const copied = renamed && parts[8]!.startsWith("C");
       const code = xy[1] !== "." ? xy[1]! : xy[0]!;
       const change: GitFileChange = {
         path,
-        status: renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
+        status: copied && code !== "D" ? "added" : renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
         staged: xy[0] !== "." && xy[1] === ".",
         additions: 0,
         deletions: 0,
       };
-      if (oldPath) change.oldPath = oldPath;
+      if (oldPath && !copied) change.oldPath = oldPath;
       status.files.push(change);
     } else if (line.startsWith("u ")) {
       status.files.push({ path: line.split(" ").slice(10).join(" "), status: "conflicted", staged: false, additions: 0, deletions: 0 });
@@ -617,17 +619,21 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   const picked = changes.filter((f) => !wanted || wanted.has(f.path));
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
-  const names = picked.map((f) => f.path);
-  const moved = picked.flatMap((f) => (f.oldPath && !names.includes(f.oldPath) ? [f.oldPath] : []));
-  const specs = [...new Set([...names, ...moved])];
+  const kept = new Set(picked.flatMap((f) => (f.status === "deleted" ? [] : [f.path])));
+  // These only count as gone: another file, or a folder, may have taken the name since, which nobody picked.
+  const gone = [...new Set(picked.flatMap((f) => [f.path, ...(f.oldPath ? [f.oldPath] : [])]))].filter((path) => !kept.has(path));
+  const specs = [...kept, ...gone];
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
   const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
-  const onDisk = (path: string) => lstatSync(join(top, path), { throwIfNoEntry: false }) !== undefined;
-  // The old name of a file that moved only counts as gone: another file may have taken it since, which nobody picked.
-  const unstaged = specs.filter((path) => index.has(path) || (onDisk(path) && !moved.includes(path)));
-  const retaken = moved.some((path) => !index.has(path) && onDisk(path));
+  const onDisk = async (path: string) => (await lstat(join(top, path)).catch(() => null)) !== null;
+  const existing = await Promise.all(specs.map(onDisk));
+  const unstaged = specs.filter((path, i) => i < kept.size && (index.has(path) || existing[i]));
+  const retaken = existing.slice(kept.size).includes(true);
+  const removed = gone.filter((path) => index.has(path));
+  // Not `add`, which would take what is in a folder of that name.
+  if (removed.length) await git(top, [LITERAL, "rm", "--cached", "--force", "--quiet", ...listed], { input: removed.join("\0"), timeoutMs: 120_000 });
   // Reads every file.
   if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
@@ -641,7 +647,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   let r: GitResult;
   if (!partial) r = await commitWith([], {});
   else if (retaken && !(await merging())) {
-    // Given paths, git takes what is on disk under each of them, the file that took the old name included.
+    // Given paths, git takes what is on disk under each of them, whatever took the name of one that is gone included.
     r = await withTempIndex(async (env) => {
       await stageOnly(top, specs, env);
       return commitWith([], { env });

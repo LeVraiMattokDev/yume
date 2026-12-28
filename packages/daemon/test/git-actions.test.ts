@@ -290,6 +290,64 @@ describe("git actions", () => {
     expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\texample.txt"]);
   });
 
+  it("commits a file that is gone without the new folder that has its name", async () => {
+    const changes = () => run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n");
+    const undo = () => run(repo, "reset", "--quiet", "--hard", "HEAD^");
+    const replace = () => {
+      rmSync(join(repo, "a.txt"), { recursive: true });
+      mkdirSync(join(repo, "a.txt"));
+      writeFileSync(join(repo, "a.txt", "new.txt"), "not picked\n");
+    };
+    replace();
+    expect((await gitStatus(repo)).files.map((f) => [f.path, f.status])).toEqual([["a.txt", "deleted"], ["a.txt/new.txt", "untracked"]]);
+    expect((await gitCommit(repo, "gone", ["a.txt"])).files).toBe(1);
+    expect(changes()).toEqual(["D\ta.txt"]);
+    expect(run(repo, "status", "--porcelain")).toBe("?? a.txt/");
+
+    // The same while something else is staged, which stays so, and once the removal is staged too.
+    for (const removed of [false, true]) {
+      rmSync(join(repo, "a.txt"), { recursive: true });
+      undo();
+      replace();
+      if (removed) run(repo, "rm", "--quiet", "--cached", "a.txt");
+      writeFileSync(join(repo, "b.txt"), "staged\n");
+      run(repo, "add", "b.txt");
+      await gitCommit(repo, "gone", ["a.txt"]);
+      expect(changes()).toEqual(["D\ta.txt"]);
+      expect(run(repo, "status", "--porcelain").split("\n")).toEqual(["M  b.txt", "?? a.txt/"]);
+    }
+
+    rmSync(join(repo, "a.txt"), { recursive: true });
+    undo();
+    replace();
+    expect((await gitCommit(repo, "both", ["a.txt", "a.txt/new.txt"])).files).toBe(2);
+    expect(changes()).toEqual(["D\ta.txt", "A\ta.txt/new.txt"]);
+
+    // And the other way round: a folder that became a file.
+    rmSync(join(repo, "sub"), { recursive: true });
+    writeFileSync(join(repo, "sub"), "not picked\n");
+    await gitCommit(repo, "folder", ["sub/c.txt"]);
+    expect(changes()).toEqual(["D\tsub/c.txt"]);
+    expect(run(repo, "status", "--porcelain")).toBe("?? sub");
+  });
+
+  it("leaves the source of a copy alone", async () => {
+    run(repo, "config", "status.renames", "copies");
+    const copy = () => {
+      writeFileSync(join(repo, "copy.txt"), "one\n");
+      writeFileSync(join(repo, "a.txt"), "one\nmore\n");
+      run(repo, "add", ".");
+    };
+    copy();
+    expect(run(repo, "status", "--porcelain")).toContain("C  a.txt -> copy.txt");
+    await gitDiscard(repo, "copy.txt");
+    expect(run(repo, "status", "--porcelain")).toBe("M  a.txt");
+    copy();
+    await gitCommit(repo, "copy", ["copy.txt"]);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD")).toBe("A\tcopy.txt");
+    expect(run(repo, "status", "--porcelain")).toBe("M  a.txt");
+  });
+
   it("commits a rename that only changes the case, and the end of a merge", async () => {
     run(repo, "mv", "a.txt", "A.txt");
     expect((await gitCommit(repo, "rename")).files).toBe(1);
