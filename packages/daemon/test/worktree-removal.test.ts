@@ -120,6 +120,24 @@ describe("a folder made in the place of a worktree while it is removed", () => {
     expect(files.rm).not.toHaveBeenCalled();
   }, HELD_MS);
 
+  it.each([
+    ["comes back", 0],
+    ["cannot come back", 1],
+  ])("is left alone when it takes the place of what was set aside, while the worktree %s", async (_kind, code) => {
+    const removed = await removeWorktree(repo, worktree);
+    await release();
+    writeFileSync(join(worktree.path, "in-use.log"), "log\n");
+    // Git runs it at the end of the checkout, and fails with it.
+    const hook = `#!/bin/sh\nfor old in "$PWD"-old-*; do mv "$old" ../../../gone; mkdir "$old"; echo "gitdir: mine" > "$old/.git"; done\nexit ${code}\n`;
+    writeFileSync(join(repo, ".git", "hooks", "post-checkout"), hook, { mode: 0o755 });
+    const restored = await restoreWorktree(repo, removed).catch((err: Error) => err);
+    expect(restored instanceof Error).toBe(code === 1);
+    expect(readdirSync(join(dir, "gone"))).toEqual(["in-use.log"]);
+    const aside = folders().filter((name) => name.includes("-old-"));
+    expect(aside).toHaveLength(1);
+    expect(readdirSync(join(dirname(worktree.path), aside[0]!))).toEqual([".git"]);
+  }, HELD_MS);
+
   it("is known as such when nobody replaced it", async () => {
     const removed = await removeWorktree(repo, worktree);
     await release();

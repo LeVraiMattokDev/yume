@@ -417,13 +417,15 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
   // What a file in use kept there is set aside: git wants the folder for itself.
   const aside = existsSync(worktree.path) ? `${worktree.path}-old-${Date.now().toString(36)}` : null;
   if (aside && !(id && (await setAside(worktree.path, aside, id)))) throw takenOver();
+  // Git may take minutes to write the files: another folder may have taken the place of that one since.
+  const isAside = async () => aside !== null && (await folderId(aside)) === id;
   const restored = await addWorktree(repo, worktree, [worktree.path, worktree.branch]).catch(async (err: unknown) => {
     await dropUnfinished(repo, worktree);
-    if (aside) await rename(aside, worktree.path).catch(() => {});
+    if (await isAside()) await rename(aside!, worktree.path).catch(() => {});
     throw err;
   });
   // A .git left in there leads to the worktree that just came back.
-  if (aside) await rm(join(aside, ".git"), { force: true }).catch(() => {});
+  if (await isAside()) await rm(join(aside!, ".git"), { force: true }).catch(() => {});
   return aside ? { ...restored, aside: [...(restored.aside ?? []), aside] } : restored;
 }
 
