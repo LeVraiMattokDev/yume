@@ -248,6 +248,48 @@ describe("git actions", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("leaves out a new file that took the name of one that moved, unless it is picked", async () => {
+    const committed = (path: string) => run(repo, "show", `HEAD:${path}`);
+    const reuse = () => {
+      run(repo, "mv", "a.txt", "moved.txt");
+      writeFileSync(join(repo, "a.txt"), "not picked\n");
+    };
+    reuse();
+    expect((await gitStatus(repo)).files.map((f) => [f.path, f.oldPath, f.status])).toEqual([["moved.txt", "a.txt", "renamed"], ["a.txt", undefined, "untracked"]]);
+    expect((await gitCommit(repo, "move", ["moved.txt"])).files).toBe(1);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD").split("\n")).toEqual(["b.txt", "moved.txt", "sub"]);
+    expect(committed("moved.txt")).toBe("one");
+    expect(run(repo, "status", "--porcelain")).toBe("?? a.txt");
+
+    // The same while something else is staged, which stays so.
+    run(repo, "reset", "--quiet", "--hard", "HEAD^");
+    reuse();
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    expect((await gitCommit(repo, "move", ["moved.txt"])).files).toBe(1);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\tmoved.txt"]);
+    expect(run(repo, "status", "--porcelain").split("\n")).toEqual(["M  b.txt", "?? a.txt"]);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("not picked\n");
+
+    run(repo, "reset", "--quiet", "--hard", "HEAD^");
+    reuse();
+    expect((await gitCommit(repo, "both", ["moved.txt", "a.txt"])).files).toBe(2);
+    expect([committed("a.txt"), committed("moved.txt")]).toEqual(["not picked", "one"]);
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("never takes an ignored file that has the old name of a picked one", async () => {
+    writeFileSync(join(repo, ".gitignore"), "a.txt\n");
+    run(repo, "add", ".gitignore");
+    run(repo, "commit", "--quiet", "-m", "ignore");
+    run(repo, "mv", "a.txt", "example.txt");
+    writeFileSync(join(repo, "a.txt"), "secret\n");
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    await gitCommit(repo, "example", ["example.txt"]);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\texample.txt"]);
+  });
+
   it("commits a rename that only changes the case, and the end of a merge", async () => {
     run(repo, "mv", "a.txt", "A.txt");
     expect((await gitCommit(repo, "rename")).files).toBe(1);
@@ -259,6 +301,14 @@ describe("git actions", () => {
     run(repo, "checkout", "--quiet", "main");
     writeFileSync(join(repo, "b.txt"), "main\n");
     run(repo, "commit", "--quiet", "-am", "main");
+    // While something else is staged too, which stays so.
+    run(repo, "mv", "sub/c.txt", "sub/C.txt");
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    expect((await gitCommit(repo, "rename again", ["sub/C.txt"])).files).toBe(1);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD", "sub/")).toBe("sub/C.txt");
+    expect(run(repo, "status", "--porcelain")).toBe("M  b.txt");
+    run(repo, "reset", "--quiet", "--hard");
     expect(() => run(repo, "merge", "other")).toThrow();
     await expect(gitCommit(repo, "too soon")).rejects.toThrow(/conflicts/);
     writeFileSync(join(repo, "b.txt"), "both\n");

@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { realpath, rename, rm, rmdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
@@ -564,6 +566,27 @@ function safeDiscardParent(top: string, parent: string): boolean {
   }
 }
 
+/** Runs `fn` with an empty throwaway index, removed afterwards. */
+export async function withTempIndex<T>(fn: (env: { GIT_INDEX_FILE: string }) => Promise<T>): Promise<T> {
+  const file = join(tmpdir(), `yume-index-${randomBytes(6).toString("hex")}`);
+  try {
+    return await fn({ GIT_INDEX_FILE: file });
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+/** Fills a throwaway index with HEAD, and these paths as they are staged: gone when they are not. */
+async function stageOnly(top: string, paths: string[], env: { GIT_INDEX_FILE: string }) {
+  const staged = (await git(top, ["ls-files", "--stage", "-z"])).stdout.split("\0").filter(Boolean);
+  const own = new Set(paths);
+  const entries = staged.filter((entry) => own.has(entry.slice(entry.indexOf("\t") + 1)));
+  await git(top, ["read-tree", "HEAD"], { env });
+  // Removed first: the new name of a file may only differ from the old one by its case.
+  await git(top, ["update-index", "--force-remove", "-z", "--stdin"], { env, input: paths.join("\0") });
+  await git(top, ["update-index", "-z", "--index-info"], { env, input: entries.join("\0") });
+}
+
 /** Commits the given files (all changed files of the folder when omitted). Returns the new commit. */
 export async function gitCommit(cwd: string, message: string, paths?: string[]): Promise<{ commit: string; files: number }> {
   const text = message.trim();
@@ -574,13 +597,17 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   const picked = changes.filter((f) => !wanted || wanted.has(f.path));
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
-  const specs = [...new Set(picked.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))];
+  const names = picked.map((f) => f.path);
+  const moved = picked.flatMap((f) => (f.oldPath && !names.includes(f.oldPath) ? [f.oldPath] : []));
+  const specs = [...new Set([...names, ...moved])];
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
-  const input = specs.join("\0");
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
   const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
-  const unstaged = specs.filter((path) => index.has(path) || lstatSync(join(top, path), { throwIfNoEntry: false }));
+  const onDisk = (path: string) => lstatSync(join(top, path), { throwIfNoEntry: false }) !== undefined;
+  // The old name of a file that moved only counts as gone: another file may have taken it since, which nobody picked.
+  const unstaged = specs.filter((path) => index.has(path) || (onDisk(path) && !moved.includes(path)));
+  const retaken = moved.some((path) => !index.has(path) && onDisk(path));
   // Reads every file.
   if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
@@ -588,7 +615,18 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
   const partial = staged.some((path) => !own.has(path));
   // A program that signs may ask for a passphrase in a window: time to type it.
-  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...(partial ? listed : [])], { allowFail: true, timeoutMs: 120_000, ...(partial && { input }) });
+  const commitWith = (args: string[], opts: { input?: string; env?: Record<string, string> }) =>
+    git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...args], { allowFail: true, timeoutMs: 120_000, ...opts });
+  const merging = async () => (await git(top, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { allowFail: true })).code === 0;
+  let r: GitResult;
+  if (!partial) r = await commitWith([], {});
+  else if (retaken && !(await merging())) {
+    // Given paths, git takes what is on disk under each of them, the file that took the old name included.
+    r = await withTempIndex(async (env) => {
+      await stageOnly(top, specs, env);
+      return commitWith([], { env });
+    });
+  } else r = await commitWith(listed, { input: specs.join("\0") });
   if (r.code !== 0) {
     const err = r.stderr.trim() || r.stdout.trim();
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");
