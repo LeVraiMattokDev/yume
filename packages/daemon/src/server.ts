@@ -246,8 +246,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     },
     "threads.settle": (p) => threads.settle(requireOwnThread(p.threadId).id, p.removeWorktree),
     "threads.delete": async (p) => {
-      await threads.delete(requireOwnThread(p.threadId).id);
-      return { ok: true };
+      const left = await threads.delete(requireOwnThread(p.threadId).id);
+      return { ok: true, ...(left.length && { left }) };
     },
     "threads.messages": (p) => turns.messages(p.threadId),
     "threads.search": (p, s) => {

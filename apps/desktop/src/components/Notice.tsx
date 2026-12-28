@@ -1,12 +1,12 @@
 import { useEffect } from "react";
 import { dismissNotice, useApp } from "../state/store.ts";
 
-/** What just failed, at the bottom of the window for a moment (at the top of a phone, clear of its keyboard). A click closes it. */
+/** What just failed, or has to be known, at the bottom of the window for a moment (at the top of a phone, clear of its keyboard). A click closes it. */
 export function Notice() {
   const notice = useApp((s) => s.notice);
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.stays) return;
     const timer = setTimeout(dismissNotice, 6000);
     return () => clearTimeout(timer);
   }, [notice]);

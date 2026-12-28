@@ -6,7 +6,7 @@ import { useT } from "../i18n/index.ts";
 import { relativeTime, shortAge } from "../lib/format.ts";
 import { isAtWork, type RowState } from "../lib/sidebar.ts";
 import { archiveThread, archivedWith } from "../state/archive.ts";
-import { attempt, deleteThread, renameThread, reopenThread, selectThread, startNewThread, togglePin, useApp } from "../state/store.ts";
+import { attempt, deleteThreads, renameThread, reopenThread, selectThread, startNewThread, togglePin, useApp } from "../state/store.ts";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconArchive, IconBranch, IconMore, IconPencil, IconPin, IconPlus, IconTrash, IconUnarchive } from "./icons.tsx";
@@ -98,7 +98,7 @@ export const ThreadRow = memo(function ThreadRow({
       icon: <IconTrash width={16} height={16} />,
       danger: true,
       ...(thread.worktree ? { ask: { title: t.sidebar.deleteTitle, note: t.sidebar.deleteNote, action: t.sidebar.deleteConfirm } } : { confirm: t.sidebar.deleteConfirm }),
-      onSelect: () => attempt(deleteThread(thread.id)),
+      onSelect: () => attempt(deleteThreads([thread.id])),
     },
   ];
 

@@ -995,6 +995,15 @@ describe("Sidebar", () => {
     }
   });
 
+  it("says what the deleted threads leave on the disk, until a click", async () => {
+    const { store } = await withThreads(thread("gone"), thread("kept"), thread("last"));
+    daemon.answers["threads.delete"] = ({ threadId }) => ({ ok: true, ...(threadId === "kept" && { left: ["/w/kept", "yume/kept"] }) });
+    await store.deleteThreads(["gone"]);
+    expect(store.getState().notice).toBeNull();
+    await store.deleteThreads(["kept", "last"]);
+    expect(store.getState().notice).toEqual({ text: expect.stringContaining("/w/kept, yume/kept"), stays: true });
+  });
+
   it("closes the project picker with the thread it was opened for", async () => {
     const { store } = await withThreads(thread("root"));
     store.openProjectPicker("add");

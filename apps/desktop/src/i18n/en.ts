@@ -72,6 +72,7 @@ export const en = {
     deleteConfirm: "Delete for good",
     deleteTitle: "Delete this thread?",
     deleteNote: "Its worktree and its branch go with it. What was never merged is lost.",
+    deleteLeft: (what: string) => `Yume deleted the thread, but left this on the disk: ${what}. It could not make sure that it belongs to the thread: something else took its place, or this disk does not keep creation dates. If you no longer need it, delete it by hand.`,
     projectActions: "Project actions",
     removeProject: "Remove project",
     removeProjectTitle: (name: string) => `Remove ${name} from Yume?`,

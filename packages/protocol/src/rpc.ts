@@ -427,7 +427,8 @@ export interface RpcResults {
   "threads.create": Thread;
   "threads.update": Thread;
   "threads.settle": Thread;
-  "threads.delete": { ok: true };
+  /** `left`: folders that stay on the disk, as Yume could not tell that they are the thread's, and the branch that stays with them. */
+  "threads.delete": { ok: true; left?: string[] };
   "threads.messages": Message[];
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */

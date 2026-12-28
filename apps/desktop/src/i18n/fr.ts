@@ -68,6 +68,7 @@ export const fr: Messages = {
     deleteConfirm: "Supprimer définitivement",
     deleteTitle: "Supprimer ce fil\u00a0?",
     deleteNote: "Son worktree et sa branche partent avec lui. Ce qui n'a jamais été fusionné est perdu.",
+    deleteLeft: (what) => `Yume a supprimé le fil, mais a laissé ceci sur le disque\u00a0: ${what}. Rien ne prouve que cela appartient au fil\u00a0: autre chose a pris sa place, ou ce disque ne garde pas les dates de création. Si vous n'en avez plus besoin, supprimez-le à la main.`,
     projectActions: "Actions du projet",
     removeProject: "Retirer le projet",
     removeProjectTitle: (name) => `Retirer ${name} de Yume\u00a0?`,

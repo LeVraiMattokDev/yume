@@ -174,7 +174,8 @@ export interface AppState {
   /** Why the last send of a draft failed, until the next one (same keys). */
   sendErrors: Record<string, string | undefined>;
   /** What just failed, for actions with no place of their own to say it; a new object each time. */
-  notice: { text: string } | null;
+  /** `stays`: until a click, for what the user has to act on. */
+  notice: { text: string; stays?: boolean } | null;
   /** Whether each project folder is a git repository (worktrees need one); unknown until checked. */
   projectGit: Record<string, boolean | undefined>;
   /** Message to bring into view (picked in the search), until its thread has shown it. */
@@ -759,8 +760,8 @@ export function attempt(work: Promise<unknown>) {
   work.catch((err: unknown) => showNotice(err instanceof Error ? err.message : String(err)));
 }
 
-export function showNotice(text: string) {
-  set({ notice: { text } });
+export function showNotice(text: string, stays = false) {
+  set({ notice: { text, stays } });
 }
 
 export function dismissNotice() {
@@ -1237,8 +1238,11 @@ export async function reopenThread(threadId: string) {
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
-export async function deleteThread(threadId: string) {
-  await rpc().call("threads.delete", { threadId }, 60_000);
+/** Deletes threads one after the other, and says what stays on the disk. */
+export async function deleteThreads(threadIds: string[]) {
+  const left: string[] = [];
+  for (const threadId of threadIds) left.push(...((await rpc().call("threads.delete", { threadId }, 60_000)).left ?? []));
+  if (left.length) showNotice(getT().sidebar.deleteLeft(left.join(", ")), true);
 }
 
 export async function refreshProviders(refresh = false) {

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
+import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isBranch, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
@@ -213,20 +213,23 @@ export class ThreadService {
   /**
    * Deletes a thread with what it left on the disk: its worktree and the branch made for it, merged or not,
    * its checkpoints and its attachments. While a program uses one of these files, the thread stays whole.
-   * What took the place of the worktree, or of a folder set aside, is not the thread's: it stays.
+   * What took the place of the worktree, or of a folder set aside, is not the thread's: it stays. So does a folder that
+   * nothing tells from another one, on a disk without creation dates. Answers what stays: these folders, and the branch
+   * when the worktree is one of them.
    */
-  async delete(threadId: string): Promise<void> {
+  async delete(threadId: string): Promise<string[]> {
     return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.deleteIn(thread)));
   }
 
-  private async deleteIn(thread: Thread): Promise<void> {
+  private async deleteIn(thread: Thread): Promise<string[]> {
     const { store, turns, terminals, bus, dataDir } = this.deps;
     const { id: threadId, projectId, worktree } = thread;
     terminals.closeThread(threadId);
     const repo = store.getProject(projectId)!.path;
     const branchHead = worktree && (await branchToDrop(repo, worktree));
     const files: Doomed[] = [{ path: join(dataDir, "attachments", threadId) }];
-    for (const path of worktree ? [worktree.path, ...(worktree.aside ?? [])] : []) {
+    const folders = worktree ? [worktree.path, ...(worktree.aside ?? [])] : [];
+    for (const path of folders) {
       // Read before the check: what comes there from now on has another one.
       const id = await folderId(path);
       if (await isTakenOver(repo, worktree!, path)) console.warn(`[threads] left alone, not known as a folder of ${threadId}: ${path}`);
@@ -237,6 +240,7 @@ export class ThreadService {
       console.error(`[threads] could not delete ${threadId}`, err);
       throw new RpcError("conflict", `A program still uses the files of this thread${worktree ? ` (${worktree.path})` : ""}. Close it, then delete the thread again.`);
     });
+    const left = folders.filter((path) => existsSync(path));
     try {
       store.deleteThread(threadId);
     } catch (err) {
@@ -249,6 +253,8 @@ export class ThreadService {
     // The thread is gone: what git keeps of it no longer decides anything.
     await this.forgetCheckpoints(thread);
     if (worktree) await forgetWorktree(repo, worktree, branchHead).catch((err: unknown) => console.error(`[threads] could not forget ${worktree.branch}`, err));
+    if (worktree && left.includes(worktree.path) && (await isBranch(repo, worktree.branch).catch(() => false))) left.push(worktree.branch);
+    return left;
   }
 
   /** Reopens a settled thread, in its worktree: one removed meanwhile comes back from its branch, so the thread never moves to the project folder. */

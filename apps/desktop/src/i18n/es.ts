@@ -68,6 +68,7 @@ export const es: Messages = {
     deleteConfirm: "Eliminar definitivamente",
     deleteTitle: "¿Eliminar este hilo?",
     deleteNote: "Su worktree y su rama se van con él. Lo que nunca se fusionó se pierde.",
+    deleteLeft: (what) => `Yume eliminó el hilo, pero dejó esto en el disco: ${what}. Nada demuestra que pertenezca al hilo: otra cosa ocupó su lugar, o este disco no guarda las fechas de creación. Si ya no hace falta, hay que eliminarlo a mano.`,
     projectActions: "Acciones del proyecto",
     removeProject: "Quitar proyecto",
     removeProjectTitle: (name) => `¿Quitar ${name} de Yume?`,
