@@ -674,39 +674,38 @@ export class TurnRunner {
     const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const started = Date.now();
     const emit = (e: ProviderEvent) => attempt(threadId, () => onEvent(e));
-    let setupFailure: string | null = null;
-    void this.setUpWorktree(thread, project, ctrl.signal, emit)
-      .then((failure) => {
-        setupFailure = failure;
-        // After the setup: a rewind must not undo it.
-        return Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)]);
-      })
-      .then(([, efforts]) => {
-        if (ctrl.signal.aborted) return;
-        return adapter.runTurn({
-          threadId,
-          turnId,
-          cwd,
-          projectDir: project.path,
-          prompt: setupFailure ? `${prompt}\n\n${setupFailure}` : prompt,
-          model: thread.model,
-          mode: thread.mode,
-          // Never a level the model does not offer: the closest one, or none.
-          effort: effectiveEffort(thread.effort, efforts),
-          sessionId: thread.providerSessionId,
-          confined,
-          brief,
-          context,
-          // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
-          mcpServers,
-          attachments: stored,
-          yumeMcp,
-          scratchDir,
-          requestApproval: (req) => this.requestApproval(threadId, req),
-          signal: ctrl.signal,
-          emit,
-        });
-      })
+    const work = async () => {
+      const setupFailure = await this.setUpWorktree(thread, project, ctrl.signal, emit);
+      // Stopped before the agent did anything: a rewind has nothing to put back.
+      if (ctrl.signal.aborted) return;
+      // After the setup: a rewind must not undo it.
+      const [, efforts] = await Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)]);
+      if (ctrl.signal.aborted) return;
+      await adapter.runTurn({
+        threadId,
+        turnId,
+        cwd,
+        projectDir: project.path,
+        prompt: setupFailure ? `${prompt}\n\n${setupFailure}` : prompt,
+        model: thread.model,
+        mode: thread.mode,
+        // Never a level the model does not offer: the closest one, or none.
+        effort: effectiveEffort(thread.effort, efforts),
+        sessionId: thread.providerSessionId,
+        confined,
+        brief,
+        context,
+        // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
+        mcpServers,
+        attachments: stored,
+        yumeMcp,
+        scratchDir,
+        requestApproval: (req) => this.requestApproval(threadId, req),
+        signal: ctrl.signal,
+        emit,
+      });
+    };
+    void work()
       .then(
         () => {
           const interrupted = ctrl.signal.aborted;
@@ -927,24 +926,24 @@ export class TurnRunner {
     const { worktree } = thread;
     if (!worktree?.bare) return null;
     const { copy = [], install = null } = project.setup ?? {};
-    const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; output: string }>) => {
+    const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; code?: number | null; output: string }>) => {
       const toolId = newId("setup");
       emit({ type: "tool.start", toolId, name: "setup", title, input, category: "command" });
-      const result = await work().catch((err: unknown) => ({ ok: false, output: err instanceof Error ? err.message : String(err) }));
+      const result = await work().catch((err: unknown) => ({ ok: false, code: null, output: err instanceof Error ? err.message : String(err) }));
       emit({ type: "tool.end", toolId, output: result.output, isError: !result.ok });
       return result;
     };
     if (copy.length) {
       await step(`Copy · ${copy.join(", ")}`, { files: copy }, async () => {
-        const { copied, unmatched } = await copyIgnored(project.path, worktree, copy);
-        const missing = unmatched.map((pattern) => `${pattern}: nothing there that git ignores`);
-        return { ok: !unmatched.length, output: [...copied, ...missing].join("\n") };
+        const { copied, problems } = await copyIgnored(project.path, worktree, copy, signal);
+        return { ok: !problems.length, output: [...copied, ...problems].join("\n") };
       });
     }
     let failure: string | null = null;
     if (install && !signal.aborted) {
-      const { ok, output } = await step(`Run · ${install}`, { command: install }, () => runCommand(install, { cwd: worktree.path, env: { YUME_PROJECT_DIR: project.path }, signal }));
-      if (!ok) failure = `(Before you started, Yume ran the install command of this project here, and it failed: ${install}\n${output.slice(-1500)})`;
+      const { ok, code } = await step(`Run · ${install}`, { command: install }, () => runCommand(install, { cwd: worktree.path, env: { YUME_PROJECT_DIR: project.path }, signal }));
+      // Neither the command nor its output: they may hold secrets, or text a dependency wrote for the agent to obey.
+      if (!ok) failure = `(Before you started, Yume ran the install command of this project here, and it failed${code == null ? "" : ` with exit code ${code}`}. The user can read its output in Yume.)`;
     }
     if (signal.aborted) return null;
     const { bare: _bare, ...ready } = worktree;

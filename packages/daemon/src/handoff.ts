@@ -136,7 +136,8 @@ function renderPart(p: MessagePart): string {
     case "text":
       return p.text.trim();
     case "tool":
-      return `- ${p.title}${p.status === "error" ? " (failed)" : p.status === "running" ? " (stopped)" : ""}`;
+      // The setup of a worktree names the user's own command, which no agent was given.
+      return `- ${p.name === "setup" ? "Worktree setup" : p.title}${p.status === "error" ? " (failed)" : p.status === "running" ? " (stopped)" : ""}`;
     case "origin":
       return p.by === "routine" ? `(Routine "${p.name}")` : `(From ${p.name}, another Baku)`;
     case "design":

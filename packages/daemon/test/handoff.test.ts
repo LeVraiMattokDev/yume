@@ -36,6 +36,7 @@ describe("buildHandoff", () => {
           { kind: "reasoning", text: "secret thinking" },
           { kind: "tool", toolId: "1", name: "Edit", title: "Edit · src/login.ts", status: "done", output: "big output" },
           { kind: "tool", toolId: "2", name: "Bash", title: "Run · pnpm test", status: "error" },
+          { kind: "tool", toolId: "3", name: "setup", title: "Run · TOKEN=secret pnpm install", status: "error" },
           { kind: "approval", requestId: "r", toolName: "Bash", title: "Run · rm -rf dist", status: "denied" },
           text("Fixed it."),
         ]),
@@ -43,7 +44,7 @@ describe("buildHandoff", () => {
     })!;
     expect(h.text).toContain("<previous_conversation>");
     expect(h.text).toContain("### User\nFix the login bug\n- Attached: shot.png (/a/shot.png)");
-    expect(h.text).toContain("### Claude Code (Opus)\n- Edit · src/login.ts\n- Run · pnpm test (failed)\n- Denied: Run · rm -rf dist\nFixed it.");
+    expect(h.text).toContain("### Claude Code (Opus)\n- Edit · src/login.ts\n- Run · pnpm test (failed)\n- Worktree setup (failed)\n- Denied: Run · rm -rf dist\nFixed it.");
     expect(h.text).toContain("/repo (branch yume/fix)");
     expect(h.text).toContain("not a new request");
     expect(h.text).toContain("/data/context.md");

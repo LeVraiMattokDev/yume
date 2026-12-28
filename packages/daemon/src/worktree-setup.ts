@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { copyFile, mkdir, realpath } from "node:fs/promises";
+import { copyFile, lstat, mkdir, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ThreadWorktree } from "@yume/protocol";
 import { git } from "./git.ts";
@@ -10,34 +10,95 @@ const OUTPUT_MAX = 6000;
 
 /**
  * Copies files of the project that git ignores (`.env`, a local config) into a worktree. `patterns` are paths
- * of the project folder, with `*` and `**`. A file git does not ignore is never copied: it would end up in a
- * commit of the thread. What the worktree already has stays as it is.
+ * of the project folder, with `*` and `**`. A file that git does not ignore on both sides is never copied: it
+ * would end up in a commit of the thread. Neither is one behind a link, which may lead out of either folder.
+ * What the worktree already has stays as it is.
  */
-export async function copyIgnored(project: string, worktree: ThreadWorktree, patterns: string[]): Promise<{ copied: string[]; unmatched: string[] }> {
-  const top = await realpath((await git(project, ["rev-parse", "--show-toplevel"])).stdout.trim());
-  const copied = new Set<string>();
-  const unmatched: string[] = [];
+export async function copyIgnored(project: string, worktree: ThreadWorktree, patterns: string[], signal: AbortSignal): Promise<{ copied: string[]; problems: string[] }> {
+  const [from, to] = await Promise.all([topOf(project), topOf(worktree.path)]);
+  if ((await lstat(worktree.path)).isSymbolicLink() || (await realpath(worktree.path)) !== to) throw new Error(`${worktree.path} is not a worktree any more`);
+
+  const files = new Set<string>();
+  const problems = new Set<string>();
   for (const pattern of patterns) {
+    signal.throwIfAborted();
     const listed = await git(project, ["ls-files", "--full-name", "--others", "--ignored", "--exclude-standard", "-z", "--", `:(glob)${pattern.replaceAll("\\", "/")}`]);
     // One that ends with a slash is another repository.
-    const files = listed.stdout.split("\0").filter((file) => file && !file.endsWith("/"));
-    if (!files.length) unmatched.push(pattern);
-    for (const file of files) {
-      const target = join(worktree.path, file);
-      await mkdir(dirname(target), { recursive: true });
-      await copyFile(join(top, file), target, constants.COPYFILE_EXCL).then(
-        () => copied.add(file),
-        (err: NodeJS.ErrnoException) => {
-          if (err.code !== "EEXIST") throw err;
-        },
-      );
-    }
+    const found = listed.stdout.split("\0").filter((file) => file && !file.endsWith("/"));
+    if (!found.length) problems.add(`${pattern}: nothing there that git ignores`);
+    for (const file of found) files.add(file);
   }
-  return { copied: [...copied], unmatched };
+
+  // Git refuses to look behind a link of the worktree: these files are left out before it is asked.
+  const reachable: string[] = [];
+  for (const file of files) {
+    signal.throwIfAborted();
+    const problem = await inTheWay(from, to, file);
+    if (problem) problems.add(problem);
+    else reachable.push(file);
+  }
+  signal.throwIfAborted();
+  const ignored = await ignoredIn(to, reachable);
+
+  const copied: string[] = [];
+  for (const file of reachable) {
+    signal.throwIfAborted();
+    // Looked at again: copying the others may have taken a while.
+    const problem = ignored.has(file) ? await inTheWay(from, to, file) : `${file}: not ignored in the worktree, a commit would take it`;
+    if (problem) {
+      problems.add(problem);
+      continue;
+    }
+    const target = join(to, file);
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(join(from, file), target, constants.COPYFILE_EXCL).then(
+      () => copied.push(file),
+      (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EEXIST") throw err;
+      },
+    );
+  }
+  return { copied, problems: [...problems] };
 }
 
-/** Runs a command of the project in the system's shell, as a script of package.json would be. Resolves with the end of its output. */
-export function runCommand(command: string, opts: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }): Promise<{ ok: boolean; output: string }> {
+const topOf = async (folder: string) => realpath((await git(folder, ["rev-parse", "--show-toplevel"])).stdout.trim());
+
+/** The files that git ignores in a repository, whether they are there or not. A tracked one never is. */
+async function ignoredIn(top: string, files: string[]): Promise<Set<string>> {
+  if (!files.length) return new Set();
+  // "./": a name that starts with ":" would be read as a pattern, and this command has no literal mode.
+  const r = await git(top, ["check-ignore", "-z", "--stdin"], { input: files.map((file) => `./${file}`).join("\0"), allowFail: true });
+  // 1: none of them.
+  if (r.code > 1) throw new Error(r.stderr.trim());
+  return new Set(r.stdout.split("\0").filter(Boolean).map((file) => file.slice(2)));
+}
+
+async function inTheWay(from: string, to: string, file: string): Promise<string | null> {
+  const link = (await linkOn(from, file)) ?? (await linkOn(to, file));
+  if (link) return `${link}: a link, left alone`;
+  return (await lstat(join(from, file))).isFile() ? null : `${file}: not a plain file`;
+}
+
+/** The first link, or Windows junction, on the way from a folder to one of its files. */
+async function linkOn(root: string, file: string): Promise<string | null> {
+  const names = file.split("/");
+  for (let i = 1; i <= names.length; i++) {
+    const path = names.slice(0, i).join("/");
+    const stat = await lstat(join(root, path)).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
+      return null;
+    });
+    if (!stat) return null;
+    if (stat.isSymbolicLink()) return path;
+  }
+  return null;
+}
+
+/**
+ * Runs a command of the project in the system's shell, as a script of package.json would be. Resolves with the end
+ * of its output. No exit code: it was stopped, or did not start.
+ */
+export function runCommand(command: string, opts: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }): Promise<{ ok: boolean; code: number | null; output: string }> {
   return new Promise((resolve) => {
     let output = "";
     const add = (data: Buffer) => {
@@ -46,17 +107,17 @@ export function runCommand(command: string, opts: { cwd: string; env: NodeJS.Pro
     // Its own group on POSIX, so that a stop reaches what it started.
     const child = spawn(command, { shell: true, cwd: opts.cwd, env: childEnv(opts.env), stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     const stop = () => killTree(child.pid, "SIGKILL");
-    const end = (ok: boolean) => {
+    const end = (code: number | null) => {
       opts.signal.removeEventListener("abort", stop);
-      resolve({ ok, output: output.trim() });
+      resolve({ ok: code === 0, code, output: output.trim() });
     };
     child.stdout.on("data", add);
     child.stderr.on("data", add);
     child.once("error", (err) => {
       output += err.message;
-      end(false);
+      end(null);
     });
-    child.once("close", (code) => end(code === 0));
+    child.once("close", end);
     opts.signal.addEventListener("abort", stop, { once: true });
     if (opts.signal.aborted) stop();
   });
