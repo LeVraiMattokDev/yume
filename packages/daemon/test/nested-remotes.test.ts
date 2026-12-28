@@ -43,9 +43,9 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
     const { spawnCommand } = processes;
     const real = vi.mocked(spawnCommand).getMockImplementation()!;
     let code = 1;
-    const script = () => `console.log(${JSON.stringify(run(library, "show-ref", "--head").replaceAll(" ", "\t"))}); process.exitCode = ${code}`;
+    const script = () => `require("node:child_process").spawnSync(process.argv[1], process.argv.slice(2), { stdio: "inherit" }); process.exitCode = ${code}`;
     vi.mocked(spawnCommand).mockImplementation((command: string, args?: string[], options?: SpawnOptions) =>
-      args!.includes("ls-remote") ? real(process.execPath, ["-e", script()], options!) : real(command, args!, options!),
+      args!.includes("ls-remote") ? real(process.execPath, ["-e", script(), "--", command, ...args!], options!) : real(command, args!, options!),
     );
     await expect(refuseNestedWork(repo, worktree)).rejects.toThrow(/finds nowhere else: clone\./);
     code = 0;
@@ -86,6 +86,23 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       await refuseNestedWork(repo, worktree, look);
       change();
       await expect(refuseNestedWork(repo, worktree, look)).rejects.toThrow(/finds nowhere else: clone\./);
+    });
+
+    it.each([
+      ["there", () => url],
+      ["on this disk", () => library],
+    ])("refuses a clone with more history than its remote %s, on the same commit", async (_where, address) => {
+      run(library, "commit", "--quiet", "--allow-empty", "-m", "second");
+      const clone = join(worktree.path, "clone");
+      run(worktree.path, "clone", "--quiet", library, "clone");
+      const whole = library;
+      library = join(dir, "short");
+      run(dir, "clone", "--quiet", "--depth=1", `file://${whole}`, library);
+      run(clone, "remote", "set-url", "origin", address());
+      expect(run(library, "rev-parse", "HEAD")).toBe(run(clone, "rev-parse", "HEAD"));
+      await expect(refuseNestedWork(repo, worktree)).rejects.toThrow(/finds nowhere else: clone\./);
+      run(library, "fetch", "--quiet", "--unshallow");
+      await refuseNestedWork(repo, worktree);
     });
   });
 

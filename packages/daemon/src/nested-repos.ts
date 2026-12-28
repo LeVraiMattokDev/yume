@@ -12,6 +12,9 @@ const LOOK_MS = 60_000;
 const AT_ONCE = 8;
 /** A remote is only asked for what it gives without a window. */
 const QUIET = { GCM_INTERACTIVE: "never" };
+/** In the trace of git: a remote that would say where its history is cut short, and one that is. Only the first version of the protocol says it before a fetch. */
+const TELLS_CUTS = /< [0-9a-f]+ \S+\\0.*\bshallow\b/;
+const IS_CUT = / shallow [0-9a-f]{40}/;
 
 /** What one request has to look for nested repositories: its time, and what the remotes answered to the look under way. */
 export class NestedLook {
@@ -45,12 +48,12 @@ export class NestedLook {
     return git(cwd, args, { ...opts, timeoutMs: this.timeout(opts.timeoutMs) });
   }
 
-  /** The refs a remote has now, null when it did not answer to the end. */
+  /** The refs a remote has now with all their history, null when it did not answer to the end or may lack some of it. */
   async refsOf(repo: string, url: string, onDisk: boolean): Promise<string | null> {
     const ask = async () => {
       // From the project: the settings of a repository found in a worktree may name commands to run.
-      const { code, stdout } = await this.git(repo, ["ls-remote", "--", url], { allowFail: true, env: QUIET });
-      return code === 0 ? stdout : null;
+      const { code, stdout, stderr } = await this.git(repo, ["-c", "protocol.version=0", "ls-remote", "--", url], { allowFail: true, env: { ...QUIET, GIT_TRACE_PACKET: "1" } });
+      return code === 0 && TELLS_CUTS.test(stderr) && !IS_CUT.test(stderr) ? stdout : null;
     };
     // One on this disk may be in another worktree that the same request removes.
     if (onDisk) return ask();
@@ -126,7 +129,7 @@ async function staysWhole(look: NestedLook, doomed: Doomed, folder: string): Pro
   }
 }
 
-/** The remotes that answer and stay once the worktree is gone, with the commits and tags their refs are on. */
+/** The remotes that answer, have their whole history and stay once the worktree is gone, with the commits and tags their refs are on. */
 async function remotesOf(look: NestedLook, doomed: Doomed, { dir, options }: Nested): Promise<{ url: string; refs: string[] }[]> {
   const names = (await look.git(dir, [...options, "remote"])).stdout.split("\n").filter(Boolean);
   const remotes = await Promise.all(
@@ -308,7 +311,7 @@ export async function refuseNestedWork(repo: string, worktree: ThreadWorktree, l
         `Yume had no time left to look into the other git repositories in the worktree of this thread (${worktree.path})${names ? `: ${names.join(", ")}` : ""}. A remote may be slow to answer. Nothing was removed. Try again later, or archive the thread without removing its worktree.`,
       );
     }
-    const remotes = "A remote that does not answer counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune.";
+    const remotes = "A remote that does not answer, or has only a part of its history (a shallow clone), counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune.";
     if (!there) {
       throw new GitError(
         `The worktree folder of this thread (${worktree.path}) is gone, but git still keeps work for it that Yume finds nowhere else: ${names!.join(", ")}. Going on would delete that work, so nothing was changed. Push it from where it is kept, or put it on a branch, then try again. ${remotes} Archiving the thread without removing its worktree deletes nothing.`,
