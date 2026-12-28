@@ -364,9 +364,10 @@ export async function unsaved(path: string): Promise<string[]> {
 /**
  * Removes a thread's worktree, and tells where that leaves its branch, which is kept. Fails when the worktree is still
  * there afterwards (locked by hand, for one), and changes nothing when something else took its place, or when it holds
- * changes that are not committed. `force`: these go too.
+ * changes that are not committed. `force`: these go too. `check` throws when it holds something else that would be lost:
+ * it is asked right before git deletes.
  */
-export async function removeWorktree(repo: string, worktree: ThreadWorktree, { force = false } = {}): Promise<ThreadWorktree> {
+export async function removeWorktree(repo: string, worktree: ThreadWorktree, { force = false, check = async () => {} }: { force?: boolean; check?: () => Promise<void> } = {}): Promise<ThreadWorktree> {
   // Read before the check: what comes there from now on has another one.
   const id = await folderId(worktree.path);
   if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this worktree (${worktree.path}): it was left as it is.`);
@@ -374,9 +375,11 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree, { f
   const gitDir = saved ? await gitDirOf(worktree.path) : null;
   const head = await ownHead(repo, worktree);
   const remove = (...options: string[]) => git(repo, ["worktree", "remove", ...options, worktree.path], { allowFail: true, timeoutMs: 120_000 });
+  await check();
   // Without --force, git looks for changes itself right before it deletes.
   let { code, stderr } = await remove(...(force ? ["--force"] : []));
   if (!force && code === REFUSED && (await hasWorktree(worktree))) {
+    await check();
     const files = await unsaved(worktree.path);
     if (files.length) {
       const names = files.slice(0, 3).join(", ") + (files.length > 3 ? ", ..." : "");

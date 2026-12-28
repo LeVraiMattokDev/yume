@@ -157,6 +157,20 @@ describe("archiving a thread with its worktree, where another repository was mad
     await expectArchived();
   });
 
+  it("refuses one that a hook makes in a folder git ignores while the changes are saved", async () => {
+    const hook = `#!/bin/sh
+unset $(git rev-parse --local-env-vars)
+git init --quiet tmp/late
+git -C tmp/late -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty -m late
+`;
+    writeFileSync(join(repo, ".git", "hooks", "post-commit"), hook, { mode: 0o755 });
+    writeFileSync(join(path, "draft.txt"), "draft\n");
+    await expect(archive()).rejects.toThrow(/another git repository with work that Yume finds nowhere else: tmp\/late\./);
+    expect(daemon.store.getThread(threadId)).toMatchObject({ archivedAt: null, cwd: path });
+    expect(run(repo, "show", `${branch}:draft.txt`)).toBe("draft");
+    expect(run(join(path, "tmp", "late"), "log", "--format=%s")).toBe("late");
+  });
+
   it("removes a bare repository without commits, and one whose files the project keeps", async () => {
     run(repo, "clone", "--quiet", "--bare", library, "docs/sample.git");
     run(join(repo, "docs", "sample.git"), "--git-dir=.", "remote", "remove", "origin");

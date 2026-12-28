@@ -198,9 +198,12 @@ export class ThreadService {
         throw new RpcError("conflict", `Something else took the place of its worktree (${thread.worktree.path}): nothing was changed. Move it away first, or archive the thread without removing it.`);
       }
       try {
-        await refuseNestedWork(thread.worktree);
-        await saveWorktree(thread.worktree, thread.title);
-        patch = { ...patch, worktree: await removeWorktree(project.path, thread.worktree), cwd: project.path };
+        const { worktree } = thread;
+        const check = () => refuseNestedWork(worktree);
+        await check();
+        await saveWorktree(worktree, thread.title);
+        // Again: a hook of the project may have made a repository since.
+        patch = { ...patch, worktree: await removeWorktree(project.path, worktree, { check }), cwd: project.path };
       } catch (err) {
         throw new RpcError("conflict", (err as Error).message);
       }
