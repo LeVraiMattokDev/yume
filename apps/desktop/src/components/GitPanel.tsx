@@ -4,6 +4,7 @@ import type { GitDiff, GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { pickFiles, toggleFile } from "../lib/commit-pick.ts";
 import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
@@ -54,6 +55,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage, forgetMessage] = useDraft(`commit:${thread.id}`, () => "");
   const [committing, setCommitting] = useState(false);
+  /** Changed files the next commit leaves alone. */
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   // Undefined until it is read, null when it cannot be.
   const [branch, setBranch] = useState<{ ahead: number; base: string; files: GitFileChange[] } | null>();
   const panel = useRef<HTMLDivElement>(null);
@@ -76,6 +79,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   }, [thread.id]);
 
   const files = status?.files ?? [];
+  const picked = pickFiles(files, leftOut);
   const pendingRows = rowsOf(files, false);
   const committedRows = rowsOf(branch?.files ?? [], true);
   const rows = [...pendingRows, ...committedRows];
@@ -285,15 +289,18 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
       {committing && files.length > 0 && (
         <CommitForm
-          count={files.length}
+          count={picked.count}
+          total={files.length}
+          onAll={(all) => setLeftOut(new Set(all ? [] : files.map((f) => f.path)))}
           message={message}
           onMessage={setMessage}
           busy={busy}
           onCancel={() => setCommitting(false)}
           onCommit={() =>
             void act(async () => {
-              const r = await call("git.commit", { threadId: thread.id, message: message.trim() }, 150_000);
+              const r = await call("git.commit", { threadId: thread.id, message: message.trim(), paths: picked.paths }, 150_000);
               forgetMessage();
+              setLeftOut(new Set());
               setCommitting(false);
               return t.git.committed(r.files, r.commit);
             })
@@ -354,7 +361,15 @@ export function GitPanel({ thread }: { thread: Thread }) {
             style={{ height: `${split.value * 100}%` }}
           >
             {pendingRows.map((row) => (
-              <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} onMenu={(e) => openMenu(e, row)} />
+              <FileRow
+                key={row.id}
+                row={row}
+                selected={row === current}
+                onSelect={() => show(row)}
+                onMenu={(e) => openMenu(e, row)}
+                picked={committing ? !leftOut.has(row.file.path) : undefined}
+                onPick={() => setLeftOut(toggleFile(leftOut, row.file.path))}
+              />
             ))}
             {committedRows.length > 0 && (
               <div role="group" aria-label={t.git.inCommits}>
@@ -410,7 +425,17 @@ function Counts({ additions, deletions }: { additions: number | null; deletions:
   );
 }
 
-function FileRow({ row: { id, file }, selected, onSelect, onMenu }: { row: Row; selected: boolean; onSelect: () => void; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
+interface FileRowProps {
+  row: Row;
+  selected: boolean;
+  onSelect: () => void;
+  onMenu: (e: MouseEvent<HTMLElement>) => void;
+  /** Whether the next commit takes it. Undefined when that is not asked. */
+  picked?: boolean;
+  onPick?: () => void;
+}
+
+function FileRow({ row: { id, file }, selected, onSelect, onMenu, picked, onPick }: FileRowProps) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!selected) return;
@@ -419,22 +444,36 @@ function FileRow({ row: { id, file }, selected, onSelect, onMenu }: { row: Row; 
     // F7 went to another file: the focus follows, if it was on the list.
     if (row.closest("[role=listbox]")!.contains(document.activeElement)) row.focus();
   }, [selected]);
-  return (
+  const option = (
     <button
       ref={button}
       type="button"
       role="option"
       aria-selected={selected}
+      aria-checked={picked}
       tabIndex={selected ? 0 : -1}
       data-radio={id}
       onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key !== " " || picked === undefined) return;
+        e.preventDefault();
+        onPick?.();
+      }}
       onContextMenu={onMenu}
-      className={cx("yume-item flex w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60 data-[menu-open]:bg-cloud-line/60")}
+      className={cx("yume-item flex w-full min-w-0 items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60 data-[menu-open]:bg-cloud-line/60")}
     >
       <FileStatus status={file.status} className="size-5" />
       <FilePath path={file.path} />
       <Counts additions={file.additions} deletions={file.deletions} />
     </button>
+  );
+  if (picked === undefined) return option;
+  return (
+    <div role="presentation" className="flex items-center gap-1 pl-2">
+      {/* For the mouse: from the keyboard, Space on the row does it, and the row says it. */}
+      <input type="checkbox" checked={picked} onChange={onPick} tabIndex={-1} aria-hidden className="size-3.5 shrink-0 accent-sky" />
+      {option}
+    </div>
   );
 }
 
@@ -548,13 +587,18 @@ function ActionButton({
 
 function CommitForm({
   count,
+  total,
+  onAll,
   message,
   onMessage,
   busy,
   onCommit,
   onCancel,
 }: {
+  /** Files it takes, out of `total`. */
   count: number;
+  total: number;
+  onAll: (all: boolean) => void;
   message: string;
   onMessage: (message: string) => void;
   busy: boolean;
@@ -564,30 +608,46 @@ function CommitForm({
   const t = useT();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (message.trim()) onCommit();
+    if (message.trim() && count) onCommit();
   };
   return (
-    <form onSubmit={submit} className="flex items-center gap-1.5 border-b border-cloud-line px-3 py-2">
+    <form
+      onSubmit={submit}
+      onKeyDown={(e) => {
+        // Escape closes the form and never reaches the agent.
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }}
+      className="flex flex-wrap items-center gap-1.5 border-b border-cloud-line px-3 py-2"
+    >
       <input
         autoFocus
         value={message}
         onChange={(e) => onMessage(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape closes the form and never reaches the agent.
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            onCancel();
-          }
-        }}
         placeholder={t.git.commitPlaceholder(count)}
         aria-label={t.git.commitMessage}
         maxLength={10_000}
         className="h-8 min-w-0 flex-1 rounded-chip bg-cloud-line/70 px-3 text-sm text-ink outline-none placeholder:text-ink-mute focus:bg-cloud-warm focus:ring-2 focus:ring-glow"
       />
-      <button type="submit" disabled={busy || !message.trim()} className="yume-press h-8 shrink-0 rounded-chip bg-sky px-3 text-xs font-medium text-white disabled:opacity-45">
+      <button type="submit" disabled={busy || !message.trim() || !count} className="yume-press h-8 shrink-0 rounded-chip bg-sky px-3 text-xs font-medium text-white disabled:opacity-45">
         {t.git.commit}
       </button>
+      {total > 1 && (
+        <label className="flex w-full items-center gap-2 pt-0.5 pl-0.5 text-xs text-ink-soft">
+          <input
+            type="checkbox"
+            ref={(box) => {
+              if (box) box.indeterminate = count > 0 && count < total;
+            }}
+            checked={count === total}
+            onChange={(e) => onAll(e.target.checked)}
+            className="size-3.5 accent-sky"
+          />
+          {t.git.picked(count, total)}
+        </label>
+      )}
     </form>
   );
 }

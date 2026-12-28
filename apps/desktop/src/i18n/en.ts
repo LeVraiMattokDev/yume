@@ -569,6 +569,8 @@ export const en = {
     commit: "Commit",
     commitMessage: "Commit message",
     commitPlaceholder: (n: number) => `What changed? (${n} ${n === 1 ? "file" : "files"})`,
+    /** Files the commit takes, next to a box that takes all of them or none. */
+    picked: (n: number, total: number) => `${n} of ${total} files`,
     committed: (n: number, hash: string) => `Committed ${n} ${n === 1 ? "file" : "files"} as ${hash}`,
     /** Title of the files the commits of a worktree changed. */
     inCommits: "Committed",
