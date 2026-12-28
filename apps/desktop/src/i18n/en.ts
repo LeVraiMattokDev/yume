@@ -249,6 +249,7 @@ export const en = {
     rewind: "Rewind",
     steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
     stepsFailed: (n: number) => `${n} failed`,
+    stepsWarned: (n: number) => (n === 1 ? "1 warning" : `${n} warnings`),
     /** What the agent did, joined by commas into one line: "Read 2 files, ran 1 command". */
     did: {
       read: (n: number) => (n === 1 ? "read 1 file" : `read ${n} files`),

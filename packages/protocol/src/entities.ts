@@ -154,6 +154,8 @@ export type MessagePart =
       /** Unified diff for file edits, when the provider supplies it or it can be inferred. */
       diff?: string;
       status: "running" | "done" | "error";
+      /** It went well, but its output names something the user may not expect. */
+      warning?: boolean;
     }
   | {
       kind: "attachment";

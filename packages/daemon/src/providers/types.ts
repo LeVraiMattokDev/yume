@@ -33,7 +33,7 @@ export type ProviderEvent =
       input?: unknown;
       diff?: string;
     }
-  | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; diff?: string }
+  | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; warning?: boolean; diff?: string }
   /** `cumulative`: cost and split per model count the whole session, not this turn alone. */
   | { type: "usage"; usage: TurnUsage; cumulative?: boolean }
   /** What the context window holds now; fields left out keep their last value. */

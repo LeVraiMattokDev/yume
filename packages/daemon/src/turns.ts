@@ -934,22 +934,22 @@ export class TurnRunner {
     const { worktree } = thread;
     if (!worktree?.bare) return null;
     const { copy = [], install = null } = project.setup ?? {};
-    const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; code?: number | null; output: string }>) => {
+    const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; warning?: boolean; code?: number | null; output: string }>) => {
       const toolId = newId("setup");
       emit({ type: "tool.start", toolId, name: "setup", title, input, category: "command" });
       let lost: LostWorktree | undefined;
       const result = await work().catch((err: unknown) => {
         if (err instanceof LostWorktree) lost = err;
-        return { ok: false, code: null, output: err instanceof Error ? err.message : String(err) };
+        return { ok: false, warning: false, code: null, output: err instanceof Error ? err.message : String(err) };
       });
-      emit({ type: "tool.end", toolId, output: result.output, isError: !result.ok });
+      emit({ type: "tool.end", toolId, output: result.output, isError: !result.ok, warning: result.warning });
       if (lost) throw lost;
       return result;
     };
     if (copy.length) {
       await step(`Copy · ${copy.join(", ")}`, { files: copy }, async () => {
-        const { copied, problems } = await copyIgnored(project.path, worktree, copy, signal);
-        return { ok: !problems.length, output: [...copied, ...problems].join("\n") };
+        const { copied, excluded, problems } = await copyIgnored(project.path, worktree, copy, signal);
+        return { ok: !problems.length, warning: !problems.length && excluded.length > 0, output: [...copied, ...excluded, ...problems].join("\n") };
       });
     }
     let failure: string | null = null;
@@ -1125,7 +1125,7 @@ export class MessageAssembler {
         const index = this.toolIndex.get(e.toolId);
         const prev = index === undefined ? undefined : parts[index];
         if (index === undefined || !prev || prev.kind !== "tool") return;
-        const part: MessagePart = { ...prev, output: e.output, status: e.isError ? "error" : "done", ...(e.diff ? { diff: e.diff } : {}) };
+        const part: MessagePart = { ...prev, output: e.output, status: e.isError ? "error" : "done", ...(e.warning ? { warning: true } : {}), ...(e.diff ? { diff: e.diff } : {}) };
         parts[index] = part;
         this.publish({ type: "message.part", ...base, partIndex: index, part });
         return;

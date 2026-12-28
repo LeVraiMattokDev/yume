@@ -300,6 +300,7 @@ export const es: Messages = {
     rewind: "Rebobinar",
     steps: (n) => (n === 1 ? "1 paso" : `${n} pasos`),
     stepsFailed: (n) => (n === 1 ? "1 fallido" : `${n} fallidos`),
+    stepsWarned: (n) => (n === 1 ? "1 aviso" : `${n} avisos`),
     did: {
       read: (n) => (n === 1 ? "1 archivo leído" : `${n} archivos leídos`),
       listed: (n) => (n === 1 ? "1 carpeta consultada" : `${n} carpetas consultadas`),

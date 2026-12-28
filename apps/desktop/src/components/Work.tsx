@@ -110,13 +110,12 @@ function Lines({ additions, deletions }: { additions: number; deletions: number 
   );
 }
 
-function Failed({ count }: { count: number }) {
-  const t = useT();
+function Alert({ count, label, className }: { count: number; label: (count: number) => string; className: string }) {
   if (!count) return null;
   return (
-    <span className="flex shrink-0 items-center gap-1 text-ember-ink">
+    <span className={cx("flex shrink-0 items-center gap-1", className)}>
       <IconAlert width={13} height={13} />
-      {t.message.stepsFailed(count)}
+      {label(count)}
     </span>
   );
 }
@@ -137,6 +136,7 @@ function Line({ label, open, onToggle, children }: { label: ReactNode; open: boo
 }
 
 const hasFailed = ({ part }: Step) => part.kind === "tool" && part.status === "error";
+const hasWarned = ({ part }: Step) => part.kind === "tool" && part.warning === true;
 
 /** A call or an answered question: what it is, and what it is about. `icon`: in a list, where it tells the steps apart. */
 function StepLabel({ step, cwd, icon = false }: { step: Step; cwd?: string; icon?: boolean }) {
@@ -150,12 +150,14 @@ function StepLabel({ step, cwd, icon = false }: { step: Step; cwd?: string; icon
   const target = relativeTo(rest.join(" · "), cwd);
   const purpose = purposeOf(part);
   const failed = hasFailed(step);
-  const Icon = failed ? IconAlert : tool ? CATEGORY_ICON[tool.category ?? "other"] : IconShield;
+  const warned = hasWarned(step);
+  const Icon = failed || warned ? IconAlert : tool ? CATEGORY_ICON[tool.category ?? "other"] : IconShield;
   const refused = answer === "denied" || answer === "expired";
   return (
     <>
-      {(icon || failed) && <Icon width={15} height={15} className={cx("shrink-0", failed && "text-ember-ink")} />}
+      {(icon || failed || warned) && <Icon width={15} height={15} className={cx("shrink-0", failed && "text-ember-ink")} />}
       {failed && !refused && <span className="sr-only">{t.message.stepsFailed(1)}</span>}
+      {warned && <span className="sr-only">{t.message.stepsWarned(1)}</span>}
       {purpose ? (
         <span className="min-w-0 truncate" title={target}>
           {purpose}
@@ -221,7 +223,8 @@ export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[
             </span>
             {live && calls.length > 1 && <span className="shrink-0">{t.message.steps(calls.length)}</span>}
             {!live && <Lines additions={summary.additions} deletions={summary.deletions} />}
-            <Failed count={summary.failed} />
+            <Alert count={summary.failed} label={t.message.stepsFailed} className="text-ember-ink" />
+            <Alert count={summary.warned} label={t.message.stepsWarned} className="text-ink-soft" />
           </>
         )
       }
@@ -241,8 +244,8 @@ export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[
                 {stepDetails(step, cwd)}
               </div>
             );
-          // A failed call opens by itself: its output says what went wrong.
-          const shown = opened[key] ?? hasFailed(step);
+          // These open by themselves: their output says what went wrong, or what to know.
+          const shown = opened[key] ?? (hasFailed(step) || hasWarned(step));
           return (
             <Line key={key} open={shown} onToggle={() => onOpen(key, !shown)} label={<StepLabel step={step} cwd={cwd} icon />}>
               {stepDetails(step, cwd)}

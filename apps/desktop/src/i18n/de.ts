@@ -300,6 +300,7 @@ export const de: Messages = {
     rewind: "Zurückspulen",
     steps: (n) => (n === 1 ? "1 Schritt" : `${n} Schritte`),
     stepsFailed: (n) => `${n} fehlgeschlagen`,
+    stepsWarned: (n) => (n === 1 ? "1 Warnung" : `${n} Warnungen`),
     did: {
       read: (n) => (n === 1 ? "1 Datei gelesen" : `${n} Dateien gelesen`),
       listed: (n) => (n === 1 ? "1 Ordner aufgelistet" : `${n} Ordner aufgelistet`),

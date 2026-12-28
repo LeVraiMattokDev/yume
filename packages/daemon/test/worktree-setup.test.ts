@@ -94,6 +94,21 @@ describe("the setup of a new worktree", () => {
     expect(existsSync(inWorktree(thread, ".env"))).toBe(true);
   });
 
+  it("only warns of a file it leaves out on purpose", async () => {
+    write("local/.gitignore", "!dev.pem\n");
+    await setUp({ copy: ["local"] });
+    const [step] = await say(await newThread());
+    expect(step).toMatchObject({ status: "done", warning: true, output: "local/certs/dev.pem\nlocal/.gitignore: rules of git, left alone" });
+    // What is missing still fails the step.
+    await setUp({ copy: ["local", "gone.txt"] });
+    const [failed] = await say(await newThread());
+    expect(failed).toMatchObject({ status: "error", output: expect.stringMatching(/left alone\ngone\.txt: nothing there that git ignores$/) });
+    expect(failed).not.toHaveProperty("warning");
+    rmSync(join(repo, "local", ".gitignore"));
+    await setUp({ copy: ["local"] });
+    expect((await say(await newThread()))[0]).not.toHaveProperty("warning");
+  });
+
   it("never reaches out of the repository", async () => {
     writeFileSync(join(dir, "secret.txt"), "secret");
     await setUp({ copy: ["../secret.txt"] });
@@ -245,9 +260,10 @@ describe("the files copied into a worktree", () => {
   it("are not read through a link of the project", async () => {
     write("local/dev.pem");
     link(join(dir, "outside"), join(repo, "local", "shared"));
-    const { copied: files, problems } = await copyIgnored(repo, worktree, ["local/**"], signal);
+    const { copied: files, excluded, problems } = await copyIgnored(repo, worktree, ["local/**"], signal);
     expect(files).toEqual(["local/dev.pem"]);
-    expect(problems).toEqual(["local/shared: a link, left alone"]);
+    expect(excluded).toEqual(["local/shared: a link, left alone"]);
+    expect(problems).toEqual([]);
     expect(readdirSync(join(worktree.path, "local"))).toEqual(["dev.pem"]);
   });
 
@@ -255,14 +271,14 @@ describe("the files copied into a worktree", () => {
     write("local/deep/dev.pem");
     write(".env");
     link(join(dir, "outside"), join(worktree.path, "local"));
-    expect(await copyIgnored(repo, worktree, ["local", ".env"], signal)).toEqual({ copied: [".env"], problems: ["local: a link, left alone"] });
+    expect(await copyIgnored(repo, worktree, ["local", ".env"], signal)).toEqual({ copied: [".env"], excluded: ["local: a link, left alone"], problems: [] });
     expect(readdirSync(join(dir, "outside"))).toEqual(["key.pem"]);
   });
 
   // Windows only lets an administrator, or a developer, make a link to a file.
   it.skipIf(process.platform === "win32")("are not links themselves", async () => {
     symlinkSync(outside("key.pem"), join(repo, ".env"));
-    expect(await copyIgnored(repo, worktree, [".env"], signal)).toEqual({ copied: [], problems: [".env: a link, left alone"] });
+    expect(await copyIgnored(repo, worktree, [".env"], signal)).toEqual({ copied: [], excluded: [".env: a link, left alone"], problems: [] });
     expect(copied(".env")).toBe(false);
   });
 
@@ -303,7 +319,7 @@ describe("the files copied into a worktree", () => {
     write(".gitignore", "local\n.env\n*.key\n");
     write("dev.key");
     write("[shop]/.env");
-    expect(await copyIgnored(repo, worktree, ["dev.key", "**/.env"], signal)).toEqual({ copied: ["[shop]/.env"], problems: ["dev.key: not ignored in the worktree, a commit would take it"] });
+    expect(await copyIgnored(repo, worktree, ["dev.key", "**/.env"], signal)).toEqual({ copied: ["[shop]/.env"], excluded: ["dev.key: not ignored in the worktree, a commit would take it"], problems: [] });
     expect(copied("dev.key")).toBe(false);
     expect((await gitStatus(worktree.path)).files).toEqual([]);
   });
@@ -317,7 +333,7 @@ describe("the files copied into a worktree", () => {
     write("local/.gitignore", "!dev.pem\n");
     write("local/dev.pem", "secret");
     write("local/other.pem", "secret");
-    expect(await copyIgnored(repo, at, ["local"], signal)).toEqual({ copied: ["local/dev.pem", "local/other.pem"], problems: ["local/.gitignore: rules of git, left alone"] });
+    expect(await copyIgnored(repo, at, ["local"], signal)).toEqual({ copied: ["local/dev.pem", "local/other.pem"], excluded: ["local/.gitignore: rules of git, left alone"], problems: [] });
     expect(readdirSync(join(at.path, "local")).sort()).toEqual(["dev.pem", "other.pem"]);
     expect((await gitStatus(at.path)).files).toEqual([]);
   });
@@ -328,7 +344,7 @@ describe("the files copied into a worktree", () => {
     await git(worktree.path, ["add", "--force", ".env"]);
     rmSync(join(worktree.path, ".env"));
     write(".env", "SECRET=1");
-    expect(await copyIgnored(repo, worktree, [".env"], signal)).toMatchObject({ copied: [], problems: [expect.stringContaining("not ignored")] });
+    expect(await copyIgnored(repo, worktree, [".env"], signal)).toMatchObject({ copied: [], excluded: [expect.stringContaining("not ignored")], problems: [] });
     expect(copied(".env")).toBe(false);
   });
 

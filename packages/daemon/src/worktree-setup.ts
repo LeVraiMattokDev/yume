@@ -23,12 +23,14 @@ export async function worktreeTop(project: string, worktree: ThreadWorktree): Pr
  * of the project folder, with `*` and `**`. A file that git does not ignore on both sides is never copied: it
  * would end up in a commit of the thread. Neither is a `.gitignore`, which could show git the others once there,
  * nor a file behind a link, which may lead out of either folder.
- * What the worktree already has stays as it is.
+ * What the worktree already has stays as it is. `excluded`: files left out on purpose, for one of these reasons.
+ * `problems`: what was asked for and is not there.
  */
-export async function copyIgnored(project: string, worktree: ThreadWorktree, patterns: string[], signal: AbortSignal): Promise<{ copied: string[]; problems: string[] }> {
+export async function copyIgnored(project: string, worktree: ThreadWorktree, patterns: string[], signal: AbortSignal): Promise<{ copied: string[]; excluded: string[]; problems: string[] }> {
   const [from, to] = await Promise.all([topOf(project), worktreeTop(project, worktree)]);
 
   const files = new Set<string>();
+  const excluded = new Set<string>();
   const problems = new Set<string>();
   for (const pattern of patterns) {
     signal.throwIfAborted();
@@ -43,8 +45,8 @@ export async function copyIgnored(project: string, worktree: ThreadWorktree, pat
   const reachable: string[] = [];
   for (const file of files) {
     signal.throwIfAborted();
-    const problem = await inTheWay(from, to, file);
-    if (problem) problems.add(problem);
+    const reason = await inTheWay(from, to, file);
+    if (reason) excluded.add(reason);
     else reachable.push(file);
   }
   signal.throwIfAborted();
@@ -54,9 +56,9 @@ export async function copyIgnored(project: string, worktree: ThreadWorktree, pat
   for (const file of reachable) {
     signal.throwIfAborted();
     // Looked at again: copying the others may have taken a while.
-    const problem = ignored.has(file) ? await inTheWay(from, to, file) : `${file}: not ignored in the worktree, a commit would take it`;
-    if (problem) {
-      problems.add(problem);
+    const reason = ignored.has(file) ? await inTheWay(from, to, file) : `${file}: not ignored in the worktree, a commit would take it`;
+    if (reason) {
+      excluded.add(reason);
       continue;
     }
     const target = join(to, file);
@@ -68,7 +70,7 @@ export async function copyIgnored(project: string, worktree: ThreadWorktree, pat
       },
     );
   }
-  return { copied, problems: [...problems] };
+  return { copied, excluded: [...excluded], problems: [...problems] };
 }
 
 const topOf = async (folder: string) => realpath((await git(folder, ["rev-parse", "--show-toplevel"])).stdout.trim());

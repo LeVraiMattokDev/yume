@@ -299,6 +299,7 @@ export const fr: Messages = {
     rewind: "Revenir",
     steps: (n) => (n === 1 ? "1 étape" : `${n} étapes`),
     stepsFailed: (n) => (n === 1 ? "1 échec" : `${n} échecs`),
+    stepsWarned: (n) => (n === 1 ? "1 avertissement" : `${n} avertissements`),
     did: {
       read: (n) => (n === 1 ? "1 fichier lu" : `${n} fichiers lus`),
       listed: (n) => (n === 1 ? "1 dossier parcouru" : `${n} dossiers parcourus`),
