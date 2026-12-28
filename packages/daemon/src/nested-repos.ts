@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ThreadWorktree } from "@yume/protocol";
-import { git, gitDirOf, GitError, hasWorktree, inside, unsaved, worktreesWithin, type KnownWorktree } from "./git.ts";
+import { git, gitDirOf, GitError, hasWorktree, inside, unsaved, worktreesWithin } from "./git.ts";
 
 /** Time to look into all the worktrees one request removes. The apps wait 150 s for its answer, and git has to save and delete too. */
 const LOOK_MS = 60_000;
@@ -276,9 +276,11 @@ async function withWork<T extends { path: string }>(look: NestedLook, repos: T[]
   return held.filter((name) => name !== null);
 }
 
-/** The repositories in a worktree, and what git keeps for it without a folder, that hold work of their own. `known`: the worktrees git knows there. */
-async function nestedWork(look: NestedLook, repo: string, worktree: ThreadWorktree, there: boolean, known: KnownWorktree[]): Promise<string[]> {
-  const own = there ? await realpath(await gitDirOf(worktree.path)) : null;
+/** The repositories in a worktree, and what git keeps for it without a folder, that hold work of their own. `there`: whether it still has its folder. */
+async function nestedWork(look: NestedLook, repo: string, worktree: ThreadWorktree): Promise<{ there: boolean; names: string[] }> {
+  const there = await hasWorktree(worktree, look.timeout());
+  const known = await worktreesWithin(repo, worktree.path, () => look.timeout());
+  const own = there ? await realpath(await gitDirOf(worktree.path, look.timeout())) : null;
   const gitDirs = [...new Set([...(own ? [own] : []), ...known.map(({ gitDir }) => gitDir)])];
   const doomed = { repo, worktree, gitDir: own, folders: [...(there ? [await realpath(worktree.path)] : []), ...gitDirs] };
   const seen = new Set<string>();
@@ -289,7 +291,7 @@ async function nestedWork(look: NestedLook, repo: string, worktree: ThreadWorktr
     const kept = (await repositories(look, modules)).map(({ path }) => ({ path, dir: join(modules, path) })).filter(({ dir }) => !seen.has(dir));
     names.push(...(await withWork(look, kept, ({ path, dir }) => keptHoldsCommits(look, doomed, dir, path))));
   }
-  return names;
+  return { there, names };
 }
 
 /**
@@ -297,28 +299,26 @@ async function nestedWork(look: NestedLook, repo: string, worktree: ThreadWorktr
  * into: its branch would only keep a link to them. Git may still keep such work once the folder was deleted by hand.
  */
 export async function refuseNestedWork(repo: string, worktree: ThreadWorktree, look = new NestedLook()): Promise<void> {
-  const there = await hasWorktree(worktree);
-  const known = await worktreesWithin(repo, worktree.path);
-  if (!there && !known.length) return;
   await look.during(async () => {
-    const names = await nestedWork(look, repo, worktree, there, known).catch((err: unknown) => {
+    const found = await nestedWork(look, repo, worktree).catch((err: unknown) => {
       if (!look.over) throw err;
       return null;
     });
-    if (names && !names.length) return;
-    if (look.over) {
+    if (!found || look.over) {
       throw new GitError(
-        `Yume had no time left to look into the other git repositories in the worktree of this thread (${worktree.path})${names ? `: ${names.join(", ")}` : ""}. A remote may be slow to answer. Nothing was removed. Try again later, or archive the thread without removing its worktree.`,
+        `Yume had no time left to look into the other git repositories in the worktree of this thread (${worktree.path})${found?.names.length ? `: ${found.names.join(", ")}` : ""}. A remote may be slow to answer. Nothing was removed. Try again later, or archive the thread without removing its worktree.`,
       );
     }
+    const { there, names } = found;
+    if (!names.length) return;
     const remotes = "A remote that does not answer, or has only a part of its history (a shallow clone), counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune.";
     if (!there) {
       throw new GitError(
-        `The worktree folder of this thread (${worktree.path}) is gone, but git still keeps work for it that Yume finds nowhere else: ${names!.join(", ")}. Going on would delete that work, so nothing was changed. Push it from where it is kept, or put it on a branch, then try again. ${remotes} Archiving the thread without removing its worktree deletes nothing.`,
+        `The worktree folder of this thread (${worktree.path}) is gone, but git still keeps work for it that Yume finds nowhere else: ${names.join(", ")}. Going on would delete that work, so nothing was changed. Push it from where it is kept, or put it on a branch, then try again. ${remotes} Archiving the thread without removing its worktree deletes nothing.`,
       );
     }
     throw new GitError(
-      `The worktree of this thread (${worktree.path}) holds another git repository with work that Yume finds nowhere else: ${names!.join(", ")}. The branch of the thread cannot keep it, so nothing was removed. Push that work or move the repository out of the worktree, then try again. ${remotes} You can also archive the thread without removing its worktree.`,
+      `The worktree of this thread (${worktree.path}) holds another git repository with work that Yume finds nowhere else: ${names.join(", ")}. The branch of the thread cannot keep it, so nothing was removed. Push that work or move the repository out of the worktree, then try again. ${remotes} You can also archive the thread without removing its worktree.`,
     );
   });
 }

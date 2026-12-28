@@ -103,10 +103,11 @@ function readable(stderr: string): string {
   return stderr.replace(/^warning: .*(LF|CRLF) will be replaced by (LF|CRLF).*\r?\n/gm, "");
 }
 
-/** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. */
-async function repoPrefix(cwd: string): Promise<string | null> {
+/** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. Throws when git does not answer in the time given. */
+async function repoPrefix(cwd: string, timeoutMs?: number): Promise<string | null> {
   if (!existsSync(cwd)) return null;
-  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree", "--show-prefix"], { allowFail: true });
+  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree", "--show-prefix"], { allowFail: true, timeoutMs });
+  if (timeoutMs !== undefined && r.code === STOPPED) throw new GitError(r.stderr);
   const [inside, prefix] = r.stdout.split(/\r?\n/);
   return r.code === 0 && inside === "true" ? (prefix ?? "") : null;
 }
@@ -129,10 +130,10 @@ async function refusal(cwd: string): Promise<string | null> {
 const isDeviceName = (path: string) => process.platform === "win32" && /(^|\/)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^/]*)?(\/|$)/i.test(path);
 
 /** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
-export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
+export const hasWorktree = async ({ path }: ThreadWorktree, timeoutMs?: number): Promise<boolean> => (await repoPrefix(path, timeoutMs)) === "";
 
 /** Folder git keeps for a worktree inside the repository. */
-export const gitDirOf = async (path: string) => (await git(path, ["rev-parse", "--absolute-git-dir"])).stdout.trim();
+export const gitDirOf = async (path: string, timeoutMs?: number) => (await git(path, ["rev-parse", "--absolute-git-dir"], { timeoutMs })).stdout.trim();
 
 /** Real path of a folder that may be gone. */
 async function realPathOf(path: string): Promise<string> {
@@ -148,9 +149,9 @@ export interface KnownWorktree {
   gitDir: string;
 }
 
-/** The worktrees of a repository at `path` or below. None when there is no repository any more. */
-export async function worktreesWithin(repo: string, path: string): Promise<KnownWorktree[]> {
-  const shared = await git(repo, ["rev-parse", "--git-common-dir"], { allowFail: true });
+/** The worktrees of a repository at `path` or below. None when there is no repository any more. `timeout`: how long the next step may take, it throws to give up. */
+export async function worktreesWithin(repo: string, path: string, timeout?: () => number): Promise<KnownWorktree[]> {
+  const shared = await git(repo, ["rev-parse", "--git-common-dir"], { allowFail: true, timeoutMs: timeout?.() });
   if (shared.code !== 0) {
     if (/not a git repository/i.test(shared.stderr)) return [];
     throw new GitError(shared.stderr.trim());
@@ -159,6 +160,7 @@ export async function worktreesWithin(repo: string, path: string): Promise<Known
   const top = await realPathOf(path);
   const found: KnownWorktree[] = [];
   for (const name of existsSync(all) ? await readdir(all) : []) {
+    timeout?.();
     const gitDir = join(all, name);
     const dotGit = await readFile(join(gitDir, "gitdir"), "utf8").catch(() => "");
     if (!dotGit) continue;

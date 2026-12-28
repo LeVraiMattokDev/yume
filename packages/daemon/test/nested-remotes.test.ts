@@ -54,6 +54,40 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
     expect(vi.mocked(spawnCommand).mock.calls.some(([, args]) => args!.includes("fetch"))).toBe(false);
   });
 
+  it.each([
+    ["the worktree", "--show-prefix"],
+    ["those git knows in it", "--git-common-dir"],
+  ])("counts the time to find %s", async (_what, option) => {
+    const { spawnCommand } = processes;
+    const real = vi.mocked(spawnCommand).getMockImplementation()!;
+    vi.mocked(spawnCommand).mockImplementation((command: string, args?: string[], options?: SpawnOptions) =>
+      args!.includes(option) ? real(process.execPath, ["-e", "setTimeout(() => {}, 12_000)"], options!) : real(command, args!, options!),
+    );
+    const start = Date.now();
+    await expect(refuseNestedWork(repo, worktree, new NestedLook(1500))).rejects.toThrow(/no time left to look/);
+    expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  it("does not let a worktree go when the last answer came too late", async () => {
+    run(worktree.path, "clone", "--quiet", library, "clone");
+    const { spawnCommand } = processes;
+    const real = vi.mocked(spawnCommand).getMockImplementation()!;
+    const now = Date.now;
+    let late = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + late);
+    vi.mocked(spawnCommand).mockImplementation((command: string, args?: string[], options?: SpawnOptions) => {
+      // The changes of the clone come last.
+      if (args!.includes("--ignore-submodules=none")) late = 60_000;
+      return real(command, args!, options!);
+    });
+    try {
+      await expect(refuseNestedWork(repo, worktree)).rejects.toThrow(/no time left to look/);
+      expect(late).toBeGreaterThan(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   describe("over the network", () => {
     let server: Server;
     let url: string;
