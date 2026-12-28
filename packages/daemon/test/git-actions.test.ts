@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
-import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, lockReason, openingOf, ownWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -195,14 +195,39 @@ describe("git actions", () => {
     expect(await hasWorktree(worktree)).toBe(true);
   });
 
-  it("restores a worktree whose files were not all written", async () => {
+  it("restores a worktree that Yume was stopped in the middle of making", async () => {
     const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
-    // As a git stopped in the middle leaves it: locked, and without its index.
-    run(repo, "worktree", "lock", worktree.path);
-    rmSync(run(worktree.path, "rev-parse", "--git-path", "index"));
-    rmSync(join(worktree.path, "b.txt"));
+    const { path } = worktree;
+    const inGit = (name: string) => join(repo, ".git", "worktrees", "work-abcdef", name);
+    // Before its files were all written: it has no index.
+    run(repo, "worktree", "lock", "--reason", lockReason(worktree), path);
+    rmSync(inGit("index"));
+    rmSync(join(path, "b.txt"));
     await restoreWorktree(repo, worktree);
-    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+    expect(run(path, "status", "--porcelain")).toBe("");
+    expect(existsSync(inGit("locked"))).toBe(false);
+
+    // Once they were, before its mark: nothing is written again.
+    run(repo, "worktree", "lock", "--reason", lockReason(worktree), path);
+    rmSync(inGit("yume"));
+    writeFileSync(join(path, "b.txt"), "edited\n");
+    await restoreWorktree(repo, worktree);
+    expect(await ownWorktree(repo, worktree)).not.toBeNull();
+    expect(run(path, "status", "--porcelain")).toBe("M b.txt");
+    expect(existsSync(inGit("locked"))).toBe(false);
+  });
+
+  it("says in the lock of a worktree that Yume is making it", async () => {
+    const seen = join(dir, "seen").replaceAll("\\", "/");
+    // Runs while git writes the files.
+    run(repo, "config", "filter.spy.smudge", `cat "$GIT_DIR/locked" > '${seen}'; cat`);
+    writeFileSync(join(repo, ".git", "info", "attributes"), "a.txt filter=spy\n");
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    expect(readFileSync(seen, "utf8").trim()).toBe(lockReason(worktree));
+    const removed = await removeWorktree(repo, worktree);
+    rmSync(seen);
+    await restoreWorktree(repo, removed);
+    expect(readFileSync(seen, "utf8").trim()).toBe(lockReason(worktree));
   });
 
   // Windows has no "*" in file names.

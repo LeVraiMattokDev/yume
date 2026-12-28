@@ -130,6 +130,7 @@ export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> =>
 
 /** File of Yume in the folder git keeps for a worktree, which goes with it. */
 const MARK = "yume";
+const newMark = () => randomBytes(12).toString("hex");
 
 /** What tells a folder from one made later under its name. Undefined for anything else, or on a disk that does not say when a folder was made. */
 async function folderId(path: string): Promise<string | undefined> {
@@ -140,7 +141,7 @@ async function folderId(path: string): Promise<string | undefined> {
 
 /** Marks a worktree as the thread's, and notes its folder. Where the mark cannot be written, it goes by its branch. */
 export async function markWorktree(worktree: ThreadWorktree): Promise<ThreadWorktree> {
-  const mark = worktree.mark ?? randomBytes(12).toString("hex");
+  const mark = worktree.mark ?? newMark();
   const folder = await folderId(worktree.path);
   try {
     const { stdout } = await git(worktree.path, ["rev-parse", "--absolute-git-dir"]);
@@ -254,27 +255,54 @@ export async function createWorktree(opts: {
   // Readable folder: <data>/worktrees/<project>/<branch>.
   const path = join(opts.root, slugify(opts.projectName), name);
   mkdirSync(dirname(path), { recursive: true });
-  const add = () => git(opts.repo, ["worktree", "add", "-b", branch, path, from.commit], { timeoutMs: 120_000 });
-  await add().catch(async (err: Error) => {
-    await dropHalfMade(opts.repo, path);
+  const worktree = { path, branch, baseRef: from.ref, mark: newMark() };
+  const add = () => addWorktree(opts.repo, worktree, ["-b", branch, path, from.commit]);
+  return add().catch(async (err: Error) => {
+    await dropUnfinished(opts.repo, worktree);
     // Git makes the branch first, and leaves it there when it cannot write the files.
     await git(opts.repo, ["branch", "-D", branch], { allowFail: true });
     if (!/Filename too long/.test(err.message)) throw err;
     // Kept in the repository: any other git run in the worktree would take these files for deleted.
     await git(opts.repo, ["config", "core.longpaths", "true"]);
-    await add();
+    return add();
   });
-  return markWorktree({ path, branch, baseRef: from.ref });
 }
 
-/** Takes away a worktree whose files were not all written, git or the daemon having been stopped: it is still locked, and its index comes last. */
-async function dropHalfMade(repo: string, path: string) {
-  if (!existsSync(path)) return;
+/** Why a worktree is locked while Yume makes it. Another one made at the same place, locked or not, does not say so. */
+export const lockReason = ({ mark, branch }: ThreadWorktree) => `Yume is making this worktree (${mark ?? branch})`;
+
+/** Makes the worktree of a thread. Its lock tells whose it is before its mark can, and goes last. */
+async function addWorktree(repo: string, worktree: ThreadWorktree, args: string[]): Promise<ThreadWorktree> {
+  const add = (options: string[]) => git(repo, ["worktree", "add", ...options, ...args], { timeoutMs: 120_000 });
+  await add(["--lock", "--reason", lockReason(worktree)]).catch((err: Error) => {
+    // Before git 2.33, a lock had no reason to give.
+    if (!/unknown option/.test(err.message)) throw err;
+    return add([]);
+  });
+  return finishWorktree(repo, worktree);
+}
+
+async function finishWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  const marked = await markWorktree(worktree);
+  await git(repo, ["worktree", "unlock", worktree.path], { allowFail: true });
+  return marked;
+}
+
+/** The worktree Yume was making when git or the daemon was stopped, null when there is none. `whole`: git had written every file, since the index comes last. */
+async function unfinished(worktree: ThreadWorktree): Promise<{ whole: boolean } | null> {
+  const { path } = worktree;
+  if (!existsSync(path)) return null;
   const { code, stdout } = await git(path, ["rev-parse", "--git-path", "locked", "--git-path", "index"], { allowFail: true });
+  if (code !== 0) return null;
   const [locked, index] = stdout.split("\n").map((file) => resolve(path, file));
-  if (code !== 0 || !existsSync(locked!) || existsSync(index!)) return;
+  const reason = await readFile(locked!, "utf8").catch(() => "");
+  return reason.trim() === lockReason(worktree) ? { whole: existsSync(index!) } : null;
+}
+
+async function dropUnfinished(repo: string, worktree: ThreadWorktree) {
+  if (!(await unfinished(worktree))) return;
   // Twice, for the lock.
-  await git(repo, ["worktree", "remove", "--force", "--force", path], { allowFail: true, timeoutMs: 120_000 });
+  await git(repo, ["worktree", "remove", "--force", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
 }
 
 /** Commits what is pending in a worktree to its branch, so that removing it loses nothing but what git ignores. */
@@ -305,12 +333,14 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree): Pr
 }
 
 /**
- * Checks a removed worktree out again, on its branch and in its folder. Changes nothing when it is still there, or
- * when its branch is gone. Refused when its folder holds something that is not the thread's.
+ * Checks a removed worktree out again, on its branch and in its folder. Answers the same `worktree` when there was
+ * nothing to do: something is checked out there, the thread's or not, or its branch is gone. Refused when its folder
+ * holds something else that is not the thread's.
  */
 export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
-  const onBranch = existsSync(worktree.path) && (await git(worktree.path, ["symbolic-ref", "--quiet", "HEAD"], { allowFail: true })).stdout.trim() === `refs/heads/${worktree.branch}`;
-  if (onBranch) await dropHalfMade(repo, worktree.path);
+  const started = await unfinished(worktree);
+  if (started?.whole) return finishWorktree(repo, worktree);
+  if (started) await dropUnfinished(repo, worktree);
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return worktree;
   // An empty folder holds nobody's work. A link is not one: Windows would remove it.
   if ((await lstat(worktree.path).catch(() => null))?.isDirectory()) await rmdir(worktree.path).catch(() => {});
@@ -320,14 +350,14 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
   // What a file in use kept there is set aside: git wants the folder for itself.
   const aside = existsSync(worktree.path) ? `${worktree.path}-old-${Date.now().toString(36)}` : null;
   if (aside) await rename(worktree.path, aside);
-  await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 }).catch(async (err: unknown) => {
-    await dropHalfMade(repo, worktree.path);
+  const restored = await addWorktree(repo, worktree, [worktree.path, worktree.branch]).catch(async (err: unknown) => {
+    await dropUnfinished(repo, worktree);
     if (aside) await rename(aside, worktree.path).catch(() => {});
     throw err;
   });
   // A .git left in there leads to the worktree that just came back.
   if (aside) await rm(join(aside, ".git"), { force: true }).catch(() => {});
-  return markWorktree(aside ? { ...worktree, aside: [...(worktree.aside ?? []), aside] } : worktree);
+  return aside ? { ...restored, aside: [...(restored.aside ?? []), aside] } : restored;
 }
 
 /** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */

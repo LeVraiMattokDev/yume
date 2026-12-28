@@ -212,6 +212,26 @@ describe("deleting a thread", () => {
     expect(readdirSync(path)).toEqual(["mine.txt"]);
   });
 
+  it.each([
+    ["locked by hand", "added with --lock"],
+    ["that git was stopped in the middle of making", "initializing"],
+  ])("leaves a worktree %s where an archived thread had its own, on its branch", async (_kind, reason) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const thread = await newThread("worktree");
+    const { path, branch } = thread.worktree!;
+    await client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    // Without its index, as Yume leaves one when it is stopped.
+    run(repo, "worktree", "add", "--quiet", "--lock", "--no-checkout", path, branch);
+    writeFileSync(join(repo, ".git", "worktrees", basename(path), "locked"), reason);
+    mine(path);
+    await client.call("threads.update", { threadId: thread.id, archived: false });
+    expect(readdirSync(path).sort()).toEqual([".git", "mine.txt"]);
+    await expect(client.call("git.discardAll", { threadId: thread.id })).rejects.toThrow(/not the worktree of this thread any more/);
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(readdirSync(path).sort()).toEqual([".git", "mine.txt"]);
+    expect(branches(repo)).toContain(branch);
+  });
+
   it("takes the worktree an older Yume made", async () => {
     const thread = await newThread("worktree");
     const { mark: _mark, folder: _folder, ...older } = thread.worktree!;

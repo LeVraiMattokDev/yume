@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, hasWorktree, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
+import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
@@ -250,14 +250,13 @@ export class ThreadService {
     const { store, bus } = this.deps;
     return this.alone(threadId, async (thread) => {
       const project = store.getProject(thread.projectId)!;
-      const wasThere = thread.worktree && (await hasWorktree(thread.worktree));
       let worktree =
         thread.worktree &&
         (await restoreWorktree(project.path, thread.worktree).catch((err: Error) => {
           throw new RpcError("conflict", err.message);
         }));
       // What git ignores went with the folder.
-      if (worktree && !wasThere && needsSetup(project)) worktree = { ...worktree, bare: true };
+      if (worktree && worktree !== thread.worktree && needsSetup(project)) worktree = { ...worktree, bare: true };
       const updated = store.updateThread(threadId, { archivedAt: null, updatedAt: thread.updatedAt, worktree, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
       bus.publish({ type: "thread.updated", thread: updated });
       if (worktree) bus.publish({ type: "git.changed", threadId });
