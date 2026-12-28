@@ -354,7 +354,7 @@ async function eraseRest(path: string, id: string): Promise<string | null> {
 const REFUSED = 128;
 
 /** What a removal would lose, submodules included. */
-async function unsaved(path: string): Promise<string[]> {
+export async function unsaved(path: string): Promise<string[]> {
   const { stdout } = await git(path, ["status", "--porcelain=v2", "-z", "--ignore-submodules=none"]);
   return parseStatusV2(stdout).files.map((f) => f.path);
 }
@@ -696,7 +696,7 @@ async function ownPath(cwd: string, top: string, path: string): Promise<string> 
   return clean;
 }
 
-function inside(base: string, target: string): boolean {
+export function inside(base: string, target: string): boolean {
   const r = relative(base, target);
   return r === "" || (!isAbsolute(r) && r !== ".." && !r.startsWith(`..${sep}`) && !r.startsWith("../"));
 }

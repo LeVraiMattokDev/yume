@@ -4,6 +4,7 @@ import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type R
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isBranch, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
+import { refuseNestedWork } from "./nested-repos.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -177,8 +178,8 @@ export class ThreadService {
 
   /**
    * Settle: stops the turn and the terminal, archives the thread with its queue. If asked, removes the worktree: its
-   * pending changes go to the branch, which stays. When they cannot be committed, or when git keeps the worktree, nothing is
-   * archived and the answer says why.
+   * pending changes go to the branch, which stays. When they cannot be committed, when another repository in there holds
+   * work of its own, or when git keeps the worktree, nothing is archived and the answer says why.
    */
   async settle(threadId: string, removeWorktreeDir: boolean): Promise<Thread> {
     return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir)));
@@ -197,6 +198,7 @@ export class ThreadService {
         throw new RpcError("conflict", `Something else took the place of its worktree (${thread.worktree.path}): nothing was changed. Move it away first, or archive the thread without removing it.`);
       }
       try {
+        await refuseNestedWork(thread.worktree);
         await saveWorktree(thread.worktree, thread.title);
         patch = { ...patch, worktree: await removeWorktree(project.path, thread.worktree), cwd: project.path };
       } catch (err) {
