@@ -40,7 +40,7 @@ import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
-import { copyIgnored, runCommand } from "./worktree-setup.ts";
+import { copyIgnored, LostWorktree, runCommand, worktreeTop } from "./worktree-setup.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
 export class EventBus extends EventEmitter<{ event: [DaemonEvent] }> {
@@ -931,10 +931,14 @@ export class TurnRunner {
     const { worktree } = thread;
     if (!worktree?.bare) return null;
     const { copy = [], install = null } = project.setup ?? {};
+    let lost = false;
     const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; code?: number | null; output: string }>) => {
       const toolId = newId("setup");
       emit({ type: "tool.start", toolId, name: "setup", title, input, category: "command" });
-      const result = await work().catch((err: unknown) => ({ ok: false, code: null, output: err instanceof Error ? err.message : String(err) }));
+      const result = await work().catch((err: unknown) => {
+        lost = err instanceof LostWorktree;
+        return { ok: false, code: null, output: err instanceof Error ? err.message : String(err) };
+      });
       emit({ type: "tool.end", toolId, output: result.output, isError: !result.ok });
       return result;
     };
@@ -945,12 +949,17 @@ export class TurnRunner {
       });
     }
     let failure: string | null = null;
-    if (install && !signal.aborted) {
-      const { ok, code } = await step(`Run · ${install}`, { command: install }, () => runCommand(install, { cwd: worktree.path, env: { YUME_PROJECT_DIR: project.path }, signal }));
+    if (install && !lost && !signal.aborted) {
+      const { ok, code } = await step(`Run · ${install}`, { command: install }, async () => {
+        await worktreeTop(project.path, worktree);
+        return runCommand(install, { cwd: worktree.path, env: { YUME_PROJECT_DIR: project.path }, signal });
+      });
       // Neither the command nor its output: they may hold secrets, or text a dependency wrote for the agent to obey.
       if (!ok) failure = `(Before you started, Yume ran the install command of this project here, and it failed${code == null ? "" : ` with exit code ${code}`}. The user can read its output in Yume.)`;
     }
     if (signal.aborted) return null;
+    // Still to be set up, once the worktree is back in its place.
+    if (lost) return "(Yume did not set this folder up: it is not the worktree it made for this thread any more. Tell the user before you change anything.)";
     const { bare: _bare, ...ready } = worktree;
     attempt(thread.id, () => this.publishThread(this.store.updateThread(thread.id, { worktree: ready })));
     return failure;

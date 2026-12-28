@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { realpath, rename, rm, rmdir } from "node:fs/promises";
+import { lstat, readFile, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -127,6 +127,26 @@ const isDeviceName = (path: string) => process.platform === "win32" && /(^|\/)(c
 
 /** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
 export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
+
+/**
+ * Real path of a worktree of `repo`, null when something else took its place: a link, or a repository of its own.
+ * Git keeps a folder for each worktree inside the repository, and each of the two names the other.
+ */
+export async function ownWorktree(repo: string, { path }: ThreadWorktree): Promise<string | null> {
+  const stat = await lstat(path).catch(() => null);
+  if (!stat?.isDirectory()) return null;
+  const [shared, own] = await Promise.all([
+    git(repo, ["rev-parse", "--git-common-dir"]),
+    git(path, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { allowFail: true }),
+  ]);
+  if (own.code !== 0) return null;
+  const [top, gitDir] = await Promise.all(own.stdout.trim().split(/\r?\n/).map((dir) => realpath(dir)));
+  const folder = await realpath(path);
+  if (top !== folder || dirname(gitDir!) !== join(await realpath(resolve(repo, shared.stdout.trim())), "worktrees")) return null;
+  // Relative to the folder it is in with `worktree.useRelativePaths`.
+  const named = await readFile(join(gitDir!, "gitdir"), "utf8").then((file) => realpath(dirname(resolve(gitDir!, file.trim()))), () => null);
+  return named === folder ? folder : null;
+}
 
 function slugify(s: string) {
   const slug =

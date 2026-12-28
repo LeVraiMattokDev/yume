@@ -3,10 +3,20 @@ import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ThreadWorktree } from "@yume/protocol";
-import { git } from "./git.ts";
+import { git, ownWorktree } from "./git.ts";
 import { childEnv, killTree } from "./providers/process.ts";
 
 const OUTPUT_MAX = 6000;
+
+/** The folder of the thread is not its worktree any more: the files and the commands of the project are not for it. */
+export class LostWorktree extends Error {}
+
+/** Real path of the worktree, checked just before something is copied or run there. */
+export async function worktreeTop(project: string, worktree: ThreadWorktree): Promise<string> {
+  const top = await ownWorktree(project, worktree);
+  if (!top) throw new LostWorktree(`${worktree.path} is not a worktree of this project any more`);
+  return top;
+}
 
 /**
  * Copies files of the project that git ignores (`.env`, a local config) into a worktree. `patterns` are paths
@@ -15,8 +25,7 @@ const OUTPUT_MAX = 6000;
  * What the worktree already has stays as it is.
  */
 export async function copyIgnored(project: string, worktree: ThreadWorktree, patterns: string[], signal: AbortSignal): Promise<{ copied: string[]; problems: string[] }> {
-  const [from, to] = await Promise.all([topOf(project), topOf(worktree.path)]);
-  if ((await lstat(worktree.path)).isSymbolicLink() || (await realpath(worktree.path)) !== to) throw new Error(`${worktree.path} is not a worktree any more`);
+  const [from, to] = await Promise.all([topOf(project), worktreeTop(project, worktree)]);
 
   const files = new Set<string>();
   const problems = new Set<string>();

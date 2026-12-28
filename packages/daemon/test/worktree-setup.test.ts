@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -153,6 +153,27 @@ describe("the setup of a new worktree", () => {
     expect(await say(thread)).toMatchObject([{ status: "done", output: ".env" }]);
   });
 
+  it("runs nothing in a repository that took the place of the worktree, and tells the agent", async () => {
+    for (const copy of [[], [".env"]]) {
+      await setUp({ copy, install: "node install.cjs" });
+      const thread = await newThread();
+      const { path } = thread.worktree!;
+      await git(repo, ["worktree", "remove", "--force", path]);
+      mkdirSync(path);
+      await git(path, ["init"]);
+      writeFileSync(join(path, ".gitignore"), ".env\n");
+      writeFileSync(join(path, "install.cjs"), readFileSync(join(repo, "install.cjs")));
+      expect(await say(thread)).toMatchObject([{ title: copy.length ? "Copy · .env" : "Run · node install.cjs", status: "error", output: expect.stringContaining("not a worktree of this project") }]);
+      expect(readdirSync(path).sort()).toEqual([".git", ".gitignore", "install.cjs"]);
+      expect(prompts).toEqual([expect.stringContaining("Yume did not set this folder up")]);
+      expect(isBare(thread)).toBe(true);
+      // Once that folder is gone, the worktree comes back and is set up.
+      rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      expect((await say(thread)).map((step) => step.kind === "tool" && step.status)).toEqual(copy.length ? ["done", "done"] : ["done"]);
+      expect(isBare(thread)).toBeUndefined();
+    }
+  });
+
   it("leaves alone the project folder, and the worktrees of a project without one", async () => {
     await setUp({ install: "node install.cjs" });
     expect(await say(await newThread("root"))).toEqual([]);
@@ -223,8 +244,30 @@ describe("the files copied into a worktree", () => {
     await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow();
     // A repository of its own there changes nothing.
     await git(join(dir, "outside"), ["init"]);
-    await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow("not a worktree any more");
+    await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow("not a worktree of this project");
     expect(existsSync(outside(".env"))).toBe(false);
+  });
+
+  it("do not go to another repository, nor to a copy of the worktree", async () => {
+    write(".env");
+    // Its files name the worktree they come from, which git still knows.
+    const copy = { ...worktree, path: join(dir, "copy") };
+    cpSync(worktree.path, copy.path, { recursive: true });
+    await expect(copyIgnored(repo, copy, [".env"], signal)).rejects.toThrow("not a worktree of this project");
+    expect(existsSync(join(copy.path, ".env"))).toBe(false);
+
+    rmSync(worktree.path, { recursive: true });
+    await git(dir, ["init", worktree.path]);
+    writeFileSync(join(worktree.path, ".gitignore"), ".env\n");
+    await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow("not a worktree of this project");
+    expect(copied(".env")).toBe(false);
+  });
+
+  it("follow a worktree whose paths are relative", async () => {
+    write(".env");
+    await git(repo, ["config", "worktree.useRelativePaths", "true"]);
+    const relative = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "shop", threadId: "thr_ghijkl", title: "work" });
+    expect((await copyIgnored(repo, relative, [".env"], signal)).copied).toEqual([".env"]);
   });
 
   it("are ignored in the worktree too, whatever the project says since", async () => {
