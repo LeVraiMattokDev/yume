@@ -16,6 +16,7 @@ import {
 import { newId, type Store } from "./store.ts";
 import type { ThreadService } from "./threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "./turns.ts";
+import { worktreeTop } from "./worktree-setup.ts";
 
 export interface StartComparisonInput {
   projectId: string;
@@ -129,7 +130,10 @@ export class CompareService {
     return turns.gate.run(project.id, async () => {
       // Before the commit: a project folder that is not ready changes nothing in the contender.
       await checkMergeTarget(project.path, worktree.baseRef);
-      if ((await gitStatus(worktree.path)).files.length) await gitCommit(worktree.path, message);
+      if ((await gitStatus(worktree.path)).files.length) {
+        await worktreeTop(project.path, worktree);
+        await gitCommit(worktree.path, message);
+      }
       const merged = await gitMerge(project.path, worktree);
       this.save({ ...this.require(comparisonId).comparison, keptThreadId: threadId });
       return merged;

@@ -300,6 +300,30 @@ describe("a repository that took the place of a worktree", () => {
     expect(run(project, "for-each-ref", "refs/yume/")).toBe("");
   });
 
+  it("gets neither a commit nor a push, and nothing is merged", async () => {
+    commit(path, "done.txt");
+    const remote = join(daemon.dir, "remote.git");
+    run(daemon.dir, "init", "--quiet", "--bare", remote);
+    replace(() => {
+      const other = join(daemon.dir, "other");
+      makeRepo(other);
+      run(other, "remote", "add", "origin", remote);
+      run(other, "worktree", "add", "--quiet", "-b", thread.worktree!.branch, path);
+      // Something to push, under the names the thread knows.
+      commit(path, "theirs.txt");
+    });
+    const before = [state(), run(project, "for-each-ref")];
+    const { id: threadId } = thread;
+    const lost = /not a worktree of this project any more/;
+
+    await expect(client.call("git.commit", { threadId, message: "Mine" })).rejects.toThrow(lost);
+    await expect(client.call("git.commit", { threadId, message: "Mine", paths: ["a.txt"] })).rejects.toThrow(lost);
+    await expect(client.call("git.pullRequest", { threadId })).rejects.toThrow(lost);
+    await expect(client.call("git.merge", { threadId })).rejects.toThrow(/Something else took the place/);
+    expect([state(), run(project, "for-each-ref")]).toEqual(before);
+    expect(run(remote, "for-each-ref")).toBe("");
+  });
+
   it("gives its place back to the worktree once it is moved away", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     replace(() => makeRepo(path));

@@ -754,12 +754,14 @@ export async function checkMergeTarget(repo: string, base: string): Promise<void
 
 /**
  * Merges a thread's branch into its base branch, in the project folder. Refuses when the project
- * folder is not ready for it or when the thread still has uncommitted changes. On a conflict the
- * merge is aborted: the project folder is left as it was.
+ * folder is not ready for it, when the thread still has uncommitted changes, or when something else took
+ * the place of its worktree: nobody knows then what it had left to commit. A worktree that was removed is no
+ * obstacle. On a conflict the merge is aborted: the project folder is left as it was.
  */
 export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
   const base = worktree.baseRef;
   await checkMergeTarget(repo, base);
+  if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this thread's worktree (${worktree.path}). Move it away, then merge again: nothing was changed.`);
   if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
   const commits = await branchAhead(repo, worktree);
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);

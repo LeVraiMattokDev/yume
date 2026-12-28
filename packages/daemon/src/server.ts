@@ -145,7 +145,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (!thread.worktree) throw new RpcError("bad_request", "This thread works in the project folder, not in a worktree.");
     return { worktree: thread.worktree, project: requireProject(thread.projectId) };
   };
-  /** Before files are thrown away: they must still be the thread's. */
+  /** Before git writes in the folder of a thread: it must still be the thread's. */
   const assertOwnWorktree = async (thread: Thread) => {
     if (thread.worktree) await worktreeTop(requireProject(thread.projectId).path, thread.worktree);
   };
@@ -307,7 +307,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         await gitDiscardAll(thread.worktree.path);
         return { ok: true } as const;
       }),
-    "git.commit": (p) => gitAction(p.threadId, (thread) => gitCommit(thread.cwd, p.message, p.paths)),
+    "git.commit": (p) => gitAction(p.threadId, async (thread) => {
+      await assertOwnWorktree(thread);
+      return gitCommit(thread.cwd, p.message, p.paths);
+    }),
     "git.branch": async (p) => {
       // Read only: no git.changed (the panel reads it again on each status).
       const { worktree, project } = worktreeOf(requireThread(p.threadId));
@@ -320,7 +323,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
         return turns.gate.run(project.id, () => gitMerge(project.path, worktree));
       }),
-    "git.pullRequest": (p) => gitAction(p.threadId, (thread) => gitPullRequest(worktreeOf(thread).worktree)),
+    "git.pullRequest": (p) => gitAction(p.threadId, async (thread) => {
+      const { worktree } = worktreeOf(thread);
+      await assertOwnWorktree(thread);
+      return gitPullRequest(worktree);
+    }),
     "files.open": (p) => {
       if (config.mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
       return gitAction(

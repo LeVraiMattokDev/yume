@@ -193,6 +193,29 @@ describe("compare", () => {
       await turns.waitForIdle(c.threadIds[0]!);
     });
 
+    it("commits and merges nothing when another repository took the place of the worktree", async () => {
+      const c = await start("write app.ts winner; commit", "write a.txt x");
+      const { path } = thread(c.threadIds[0]!).worktree;
+      run(repo, "worktree", "remove", "--force", path);
+      execFileSync("git", ["clone", "-q", repo, path]);
+      const heads = () => [repo, path].map((folder) => run(folder, "rev-parse", "HEAD"));
+      const before = heads();
+      const keep = () => compare.keep(c.id, c.threadIds[0]!, "Try it");
+      await expect(keep()).rejects.toThrow(/took the place/);
+      writeFileSync(join(path, "app.ts"), "theirs\n");
+      await expect(keep()).rejects.toThrow(/not a worktree of this project any more/);
+      expect(heads()).toEqual(before);
+      expect(run(path, "status", "--porcelain")).toBe("M app.ts");
+      expect(saved()!.keptThreadId).toBeNull();
+    });
+
+    it("merges the branch of a contender whose worktree was removed", async () => {
+      const c = await start("write app.ts winner", "write a.txt x");
+      await compare.settle(c.id, [c.threadIds[0]!], true);
+      await compare.keep(c.id, c.threadIds[0]!, "Try it");
+      expect(read("app.ts")).toBe("winner\n");
+    });
+
     it("touches nothing when the project folder has changes of its own", async () => {
       const c = await start("write app.ts winner", "write a.txt x");
       writeFileSync(join(repo, "app.ts"), "mine\n");
