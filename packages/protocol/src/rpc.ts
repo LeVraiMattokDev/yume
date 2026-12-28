@@ -209,7 +209,7 @@ export const rpcParamSchemas = {
   "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
   "git.discardAll": z.object({ threadId: id }),
-  /** Commits `paths` (all changed files of the thread's folder when omitted). */
+  /** Commits `paths` (all changed files of the thread's folder when omitted). A file taken out with `git rm --cached` is committed as removed, and stays untracked. */
   "git.commit": z.object({ threadId: id, message: z.string().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).max(5000).optional() }),
   /** Worktree thread: commits ahead of its base branch, and the files they change. */
   "git.branch": z.object({ threadId: id }),

@@ -132,7 +132,7 @@ export class CompareService {
       await checkMergeTarget(project.path, worktree.baseRef);
       if ((await gitStatus(worktree.path)).files.length) {
         if (archivedAt) throw new RpcError("conflict", "This thread is archived");
-        await gitCommit(await worktreeTop(project.path, worktree), message);
+        await gitCommit(await worktreeTop(project.path, worktree), message, undefined, { everything: true });
       }
       const merged = await gitMerge(project.path, worktree);
       this.save({ ...this.require(comparisonId).comparison, keptThreadId: threadId });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
-import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, lockReason, openingOf, ownWorktree, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, lockReason, openingOf, ownWorktree, removeWorktree, restoreWorktree, saveWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -422,6 +422,41 @@ describe("git actions", () => {
     run(repo, "add", "b.txt");
     await gitCommit(repo, "example", ["example.txt"]);
     expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\texample.txt"]);
+  });
+
+  it("does not track again a file taken out with git rm --cached", async () => {
+    const changes = () => run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n");
+    // Picked, or with everything; alone, or while something else is staged, which stays so.
+    for (const paths of [["a.txt"], undefined]) {
+      for (const partial of paths ? [false, true] : [false]) {
+        run(repo, "rm", "--quiet", "--cached", "a.txt");
+        writeFileSync(join(repo, "a.txt"), "edited since\n");
+        if (partial) {
+          writeFileSync(join(repo, "b.txt"), "staged\n");
+          run(repo, "add", "b.txt");
+        }
+        expect((await gitStatus(repo)).files.filter((f) => f.path === "a.txt").map((f) => f.status)).toEqual(["deleted", "untracked"]);
+        expect((await gitCommit(repo, "untrack", paths)).files).toBe(1);
+        expect(changes()).toEqual(["D\ta.txt"]);
+        expect(run(repo, "status", "--porcelain").split("\n")).toEqual([...(partial ? ["M  b.txt"] : []), "?? a.txt"]);
+        expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("edited since\n");
+        run(repo, "reset", "--quiet", "--hard", "HEAD^");
+      }
+    }
+    // Once its removal is committed, it is a new file like any other.
+    run(repo, "rm", "--quiet", "--cached", "a.txt");
+    await gitCommit(repo, "untrack", ["a.txt"]);
+    await gitCommit(repo, "again", ["a.txt"]);
+    expect(changes()).toEqual(["A\ta.txt"]);
+  });
+
+  it("saves the content of such a file before its worktree goes", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    run(worktree.path, "rm", "--quiet", "--cached", "a.txt");
+    writeFileSync(join(worktree.path, "a.txt"), "edited since\n");
+    await saveWorktree(worktree, "saved");
+    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+    expect(run(repo, "show", `${worktree.branch}:a.txt`)).toBe("edited since");
   });
 
   it("commits a file that is gone without the new folder that has its name", async () => {

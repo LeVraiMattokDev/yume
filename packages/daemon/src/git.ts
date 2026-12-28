@@ -312,7 +312,7 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
   if (branch !== worktree.branch && (!branch || files.length)) {
     throw new GitError(`Its worktree is not on ${worktree.branch}: switch it back first, so that nothing is lost.`);
   }
-  if (files.length) await gitCommit(worktree.path, message);
+  if (files.length) await gitCommit(worktree.path, message, undefined, { everything: true });
 }
 
 /** Exit code of a git that refused to start: nothing was changed. */
@@ -760,14 +760,19 @@ async function stageOnly(top: string, paths: string[], env: { GIT_INDEX_FILE: st
   await git(top, ["update-index", "-z", "--index-info"], { env, input: entries.join("\0") });
 }
 
-/** Commits the given files (all changed files of the folder when omitted). Returns the new commit. */
-export async function gitCommit(cwd: string, message: string, paths?: string[]): Promise<{ commit: string; files: number }> {
+/**
+ * Commits the given files (all changed files of the folder when omitted). Returns the new commit.
+ * One taken out of git and kept on the disk (`git rm --cached`) is listed twice under its name, as deleted and as new:
+ * only its removal is committed, or git would track it again. `everything` commits its content too, to lose nothing.
+ */
+export async function gitCommit(cwd: string, message: string, paths?: string[], { everything = false } = {}): Promise<{ commit: string; files: number }> {
   const text = message.trim();
   if (!text) throw new GitError("Write a commit message first.");
   const top = await topLevel(cwd);
   const changes = await ownChanges(cwd, top);
   const wanted = paths ? new Set(await Promise.all(paths.map((p) => ownPath(cwd, top, p)))) : null;
-  const picked = changes.filter((f) => !wanted || wanted.has(f.path));
+  const takenOut = new Set(everything ? [] : changes.filter((f) => f.status === "deleted").map((f) => f.path));
+  const picked = changes.filter((f) => (!wanted || wanted.has(f.path)) && !(f.status === "untracked" && takenOut.has(f.path)));
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
   const kept = new Set(picked.flatMap((f) => (f.status === "deleted" ? [] : [f.path])));

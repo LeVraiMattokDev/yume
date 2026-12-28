@@ -216,6 +216,13 @@ describe("compare", () => {
       expect(read("app.ts")).toBe("winner\n");
     });
 
+    it("merges the content of a file the contender took out with git rm --cached", async () => {
+      const c = await start("write app.ts winner", "write a.txt x");
+      run(thread(c.threadIds[0]!).cwd, "rm", "--quiet", "--cached", "app.ts");
+      await compare.keep(c.id, c.threadIds[0]!, "Try it");
+      expect(read("app.ts")).toBe("winner\n");
+    });
+
     it("commits nothing for an archived contender", async () => {
       const c = await start("write app.ts winner", "write a.txt x");
       const { cwd } = thread(c.threadIds[0]!);
