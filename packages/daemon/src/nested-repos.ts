@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { copyFile, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readlink, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { basename, join, parse, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ThreadWorktree } from "@yume/protocol";
 import { git, gitDirOf, GitError, hasWorktree, inside, unsaved, worktreesWithin } from "./git.ts";
@@ -15,6 +15,8 @@ const QUIET = { GCM_INTERACTIVE: "never" };
 /** In the trace of git: a remote that would say where its history is cut short, and one that is. Only the first version of the protocol says it before a fetch. */
 const TELLS_CUTS = /< [0-9a-f]+ \S+\\0.*\bshallow\b/;
 const IS_CUT = / shallow [0-9a-f]{40}/;
+/** What git finds the commits of a repository with, in the folders it keeps for it. The rest, such as its hooks, may go. */
+const NEEDED = new Set(["HEAD", "commondir", "config", "objects", "packed-refs", "refs", "reftable", "shallow"]);
 
 /** What one request has to look for nested repositories: its time, and what the remotes answered to the look under way. */
 export class NestedLook {
@@ -115,15 +117,69 @@ async function folderOf(dir: string, url: string): Promise<string | null> {
   }
 }
 
-/** Whether a repository on this disk keeps all its commits out of what is deleted. It may be a worktree of one in there, or borrow its objects. */
+/** The real path behind a path. Throws when the way there goes through what is deleted, be it by a link that leads out again. */
+async function lastingPath(doomed: Doomed, path: string): Promise<string> {
+  // Throws for links that go round in circles: the walk below would not end.
+  await realpath(path);
+  let at = "";
+  const rest: string[] = [];
+  const enter = (target: string) => {
+    const { root } = parse(target);
+    if (root) at = resolve(at, root);
+    rest.unshift(...target.slice(root.length).split(sep === "/" ? "/" : /[\\/]/));
+  };
+  enter(path);
+  while (rest.length) {
+    const next = join(at, rest.shift()!);
+    const link = await readlink(next).catch(() => null);
+    if (link === null) at = await realpath(next);
+    else enter(link);
+    if (goesWith(doomed, at)) throw new GitError(`${path} goes with the worktree.`);
+  }
+  return at;
+}
+
+/** Throws when git reads a part of a repository from what is deleted. `gitDirs`: the folders git keeps for it. `stores`: those it borrows objects from. */
+async function checkLinks(look: NestedLook, doomed: Doomed, gitDirs: string[], stores: string[]): Promise<void> {
+  const foldersIn = async (dir: string, only?: Set<string>) => {
+    look.timeout();
+    const entries = (await readdir(dir, { withFileTypes: true })).filter((e) => !only || only.has(e.name));
+    const folders = entries.filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
+    for (const link of entries.filter((e) => e.isSymbolicLink())) {
+      const target = await lastingPath(doomed, join(dir, link.name));
+      if ((await stat(target)).isDirectory()) folders.push(target);
+    }
+    return folders;
+  };
+  const lasting = (paths: string[]) => Promise.all(paths.map((path) => lastingPath(doomed, path)));
+  const seen = new Set<string>();
+  let level = await lasting(stores);
+  for (const dir of await lasting(gitDirs)) level.push(...(await foldersIn(dir, NEEDED)));
+  while (level.length) {
+    const fresh = [...new Set(level)].filter((dir) => !seen.has(dir));
+    for (const dir of fresh) seen.add(dir);
+    level = (await Promise.all(fresh.map((dir) => foldersIn(dir)))).flat();
+  }
+}
+
+/** Where a remote is: a folder on this disk, or an address with a host. Null when it was on this disk and is gone. */
+async function placeOf(look: NestedLook, dir: string, options: string[], name: string): Promise<{ url: string; onDisk: boolean } | null> {
+  const url = (await look.git(dir, [...options, "remote", "get-url", name], { allowFail: true })).stdout.trim();
+  const folder = await folderOf(dir, url);
+  if (folder) return { url: folder, onDisk: true };
+  return /^(?!file:)[^/\\]{2,}:/i.test(url) ? { url, onDisk: false } : null;
+}
+
+/** Whether a repository on this disk keeps all it has out of what is deleted. It may be a worktree of one in there, borrow its objects, or have links to it. */
 async function staysWhole(look: NestedLook, doomed: Doomed, folder: string): Promise<boolean> {
   const options = existsSync(join(folder, ".git")) ? [] : ["--git-dir=."];
   try {
-    const shared = (await look.git(folder, [...options, "rev-parse", "--git-common-dir"])).stdout.trim();
+    const gitDirs = (await look.git(folder, [...options, "rev-parse", "--git-dir", "--git-common-dir"])).stdout.trim().split(/\r?\n/);
     const objects = (await look.git(folder, [...options, "count-objects", "-v"])).stdout.split(/\r?\n/);
     const borrowed = objects.flatMap((line) => /^alternate: (.+)/.exec(line)?.[1] ?? []);
-    const stores = await Promise.all([shared, ...borrowed].map((path) => realpath(resolve(folder, path))));
-    return !stores.some((path) => goesWith(doomed, path));
+    const absolute = (path: string) => resolve(folder, path);
+    await checkLinks(look, doomed, gitDirs.map(absolute), borrowed.map(absolute));
+    return true;
   } catch {
     return false;
   }
@@ -134,12 +190,10 @@ async function remotesOf(look: NestedLook, doomed: Doomed, { dir, options }: Nes
   const names = (await look.git(dir, [...options, "remote"])).stdout.split("\n").filter(Boolean);
   const remotes = await Promise.all(
     names.map(async (name) => {
-      const url = (await look.git(dir, [...options, "remote", "get-url", name], { allowFail: true })).stdout.trim();
-      const folder = await folderOf(dir, url);
-      // Without a host in its address, it was on this disk and is gone.
-      if (folder ? !(await staysWhole(look, doomed, folder)) : !/^(?!file:)[^/\\]{2,}:/i.test(url)) return [];
-      const answer = await look.refsOf(doomed.repo, folder ?? url, folder !== null);
-      return answer === null ? [] : [{ url: folder ?? url, refs: answer.split("\n").map((line) => line.split("\t")[0]!) }];
+      const place = await placeOf(look, dir, options, name);
+      if (!place || (place.onDisk && !(await staysWhole(look, doomed, place.url)))) return [];
+      const answer = await look.refsOf(doomed.repo, place.url, place.onDisk);
+      return answer === null ? [] : [{ url: place.url, refs: answer.split("\n").map((line) => line.split("\t")[0]!) }];
     }),
   );
   return remotes.flat();
@@ -311,7 +365,7 @@ export async function refuseNestedWork(repo: string, worktree: ThreadWorktree, l
     }
     const { there, names } = found;
     if (!names.length) return;
-    const remotes = "A remote that does not answer, or has only a part of its history (a shallow clone), counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune.";
+    const remotes = "A remote that does not answer, has only a part of its history (a shallow clone) or needs files of the worktree counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune.";
     if (!there) {
       throw new GitError(
         `The worktree folder of this thread (${worktree.path}) is gone, but git still keeps work for it that Yume finds nowhere else: ${names.join(", ")}. Going on would delete that work, so nothing was changed. Push it from where it is kept, or put it on a branch, then try again. ${remotes} Archiving the thread without removing its worktree deletes nothing.`,

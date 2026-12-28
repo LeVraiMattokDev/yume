@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
+import { canLinkFiles } from "./fixtures/links.ts";
 
 const USER = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "protocol.file.allow=always"];
 const run = (cwd: string, ...args: string[]) => execFileSync("git", [...USER, ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -119,6 +120,65 @@ describe("archiving a thread with its worktree, where another repository was mad
     else run(clone, ...make, outside);
     run(clone, "remote", "set-url", "origin", outside);
     await expectRefused("clone");
+  });
+
+  describe("whose remote is outside, but has a part of itself behind a link", () => {
+    let clone: string;
+    let outside: string;
+    beforeEach(() => {
+      clone = join(path, "clone");
+      outside = join(daemon.dir, "outside");
+      run(path, "clone", "--quiet", library, "clone");
+      commit(clone, "mine.txt");
+      run(path, "clone", "--quiet", "--bare", "clone", outside);
+      run(clone, "remote", "set-url", "origin", outside);
+      run(clone, "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+    });
+
+    /** Moves a part of the remote to another folder, with a link in its place. */
+    function moveOut(part: string, to: string, through = to) {
+      mkdirSync(dirname(to), { recursive: true });
+      renameSync(join(outside, part), to);
+      if (through !== to) symlinkSync(to, through, "junction");
+      symlinkSync(through, join(outside, part), part === "packed-refs" ? "file" : "junction");
+      expect(run(clone, "ls-remote", "origin", "mine")).toContain(run(clone, "rev-parse", "HEAD"));
+    }
+
+    it.each(["objects", "objects/pack", "refs", "refs/heads"])("refuses it when the link of its %s leads into the worktree", async (part) => {
+      if (part === "objects/pack") run(outside, "--git-dir=.", "repack", "--quiet", "-a", "-d");
+      moveOut(part, join(clone, ".git", "kept"));
+      await expectRefused("clone");
+      run(clone, "remote", "set-url", "origin", library);
+      run(clone, "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+      await expectArchived();
+    });
+
+    it.runIf(canLinkFiles)("refuses it when its list of refs is a link into the worktree", async () => {
+      run(outside, "--git-dir=.", "pack-refs", "--all");
+      moveOut("packed-refs", join(clone, ".git", "kept"));
+      await expectRefused("clone");
+    });
+
+    it("refuses it when a link of a link, or of a repository it borrows from, leads there", async () => {
+      moveOut("objects", join(daemon.dir, "store", "objects"));
+      run(daemon.dir, "clone", "--quiet", "--shared", "--bare", outside, "borrower");
+      run(clone, "remote", "set-url", "origin", join(daemon.dir, "borrower"));
+      renameSync(join(daemon.dir, "store", "objects"), join(clone, ".git", "kept"));
+      symlinkSync(join(clone, ".git", "kept"), join(daemon.dir, "store", "objects"), "junction");
+      await expectRefused("clone");
+    });
+
+    it("refuses it when the link only passes through the worktree", async () => {
+      moveOut("objects", join(daemon.dir, "store", "objects"), join(clone, ".git", "hop"));
+      await expectRefused("clone");
+    });
+
+    it("removes it when the link leads to a folder that stays, even one with a link back to itself", async () => {
+      moveOut("objects", join(daemon.dir, "store", "objects"));
+      symlinkSync(join(outside, "objects"), join(daemon.dir, "store", "objects", "self"), "junction");
+      await expectArchived();
+      expect(run(outside, "--git-dir=.", "log", "-1", "--format=%s", "mine")).toBe("mine.txt");
+    });
   });
 
   it.each([
