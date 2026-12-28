@@ -849,16 +849,30 @@ export async function checkMergeTarget(repo: string, base: string): Promise<void
 }
 
 /**
+ * Whether the folder of a worktree that git no longer knows as the thread's may hold work that was never committed.
+ * Not when it is gone or empty, nor when it is what a removal left there: everything was committed before.
+ */
+async function mayHideWork(worktree: ThreadWorktree): Promise<boolean> {
+  const { path, left } = worktree;
+  if (!existsSync(path)) return false;
+  const id = await folderId(path);
+  if (id && left?.includes(id) && !(await hasWorktree(worktree))) return false;
+  // What cannot be listed (a file, a folder without the right to read it) is not known to be empty.
+  return (await readdir(path).catch(() => null))?.length !== 0;
+}
+
+/**
  * Merges a thread's branch into its base branch, in the project folder. Refuses when the project
- * folder is not ready for it, when the thread still has uncommitted changes, or when another repository or
- * worktree took the place of its own: nobody knows then what it had left to commit. A worktree that was removed
- * is no obstacle. On a conflict the merge is aborted: the project folder is left as it was.
+ * folder is not ready for it, when the thread still has uncommitted changes, or when its folder is not its worktree
+ * any more (something else took its place, or its `.git` is gone): nobody knows then what it had left to commit.
+ * A worktree that was removed is no obstacle. On a conflict the merge is aborted: the project folder is left as it was.
  */
 export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
   const base = worktree.baseRef;
   await checkMergeTarget(repo, base);
-  if ((await hasWorktree(worktree)) && !(await ownWorktree(repo, worktree))) throw new GitError(`Something else took the place of this thread's worktree (${worktree.path}). Move it away, then merge again: nothing was changed.`);
-  if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
+  const own = await ownWorktree(repo, worktree);
+  if (!own && (await mayHideWork(worktree))) throw new GitError(`Something else took the place of this thread's worktree, or it lost its .git (${worktree.path}). Move it away, then merge again: nothing was changed.`);
+  if (own && (await gitStatus(own)).files.length) throw new GitError("Commit or discard this thread's changes first.");
   const commits = await branchAhead(repo, worktree);
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);
   const top = await topLevel(repo);

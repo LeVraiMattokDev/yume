@@ -664,6 +664,39 @@ describe("git actions", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("merges nothing while the folder of a worktree without its .git may hide changes", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    writeFileSync(join(wt.path, "a.txt"), "from thread\n");
+    await gitCommit(wt.path, "thread work");
+    writeFileSync(join(wt.path, "b.txt"), "not committed\n");
+    const head = run(repo, "rev-parse", "HEAD");
+    const dotGit = readFileSync(join(wt.path, ".git"), "utf8");
+    // Deleted, or leading nowhere.
+    for (const broken of [null, "gitdir: nowhere\n"]) {
+      rmSync(join(wt.path, ".git"));
+      if (broken) writeFileSync(join(wt.path, ".git"), broken);
+      await expect(gitMerge(repo, wt)).rejects.toThrow(/lost its \.git/);
+      writeFileSync(join(wt.path, ".git"), dotGit);
+    }
+    expect(run(repo, "rev-parse", "HEAD")).toBe(head);
+    await expect(gitMerge(repo, wt)).rejects.toThrow(/Commit or discard/);
+
+    // Emptied, it hides nothing.
+    for (const name of readdirSync(wt.path)) rmSync(join(wt.path, name), { recursive: true });
+    expect(await gitMerge(repo, wt)).toEqual({ base: "main", commits: 1 });
+  });
+
+  it("merges the branch of a worktree whose removal left files in use", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    writeFileSync(join(wt.path, "a.txt"), "from thread\n");
+    await gitCommit(wt.path, "thread work");
+    const release = await holdFolder(wt.path);
+    const removed = await removeWorktree(repo, wt);
+    await release();
+    writeFileSync(join(wt.path, "in-use.log"), "log\n");
+    expect(await gitMerge(repo, removed)).toEqual({ base: "main", commits: 1 });
+  }, HELD_MS);
+
   it("tells what the commits of a worktree changed, until they are merged", async () => {
     const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
     writeFileSync(join(wt.path, "a.txt"), "from thread\n");
