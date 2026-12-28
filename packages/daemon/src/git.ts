@@ -323,6 +323,8 @@ const REFUSED = 128;
  * there afterwards (locked by hand, for one), and changes nothing when something else took its place.
  */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  // Read before the check: what comes there from now on has another one.
+  const id = await folderId(worktree.path);
   if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this worktree (${worktree.path}): it was left as it is.`);
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   const head = await ownHead(repo, worktree);
@@ -330,12 +332,11 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree): Pr
   const stays = () => new GitError(`Git could not remove the worktree of this thread (${worktree.path}): ${stderr.trim() || "it is still there"}`);
   if (code === REFUSED && (await hasWorktree(worktree))) throw stays();
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
-  // repository (cloned again since), the folder is the only copy of the work: it stays.
-  let left: string | undefined;
-  if (saved) {
-    await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-    left = await folderId(worktree.path);
-  }
+  // repository (cloned again since), the folder is the only copy of the work: it stays. So does a folder made
+  // there meanwhile, which is not a leftover of this one either.
+  const isSame = async () => (await folderId(worktree.path)) === id;
+  if (saved && (await isSame())) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  const left = saved && (await isSame()) && id;
   await git(repo, ["worktree", "prune"], { allowFail: true });
   if (await hasWorktree(worktree)) throw stays();
   return { ...worktree, ...(head && { head }), ...(left && { left: [...new Set([...(worktree.left ?? []), left])] }) };
