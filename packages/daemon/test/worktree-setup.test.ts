@@ -279,6 +279,20 @@ describe("the files copied into a worktree", () => {
     expect((await gitStatus(worktree.path)).files).toEqual([]);
   });
 
+  it("bring no rule that would show the others to git", async () => {
+    // The branch ignores what is in the folder, one file at a time; the project ignores the folder as a whole since.
+    write(".gitignore", "local/*\n");
+    await git(repo, ["commit", "-am", "rules"]);
+    const at = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "shop", threadId: "thr_ghijkl", title: "rules" });
+    write(".gitignore", "local/\n");
+    write("local/.gitignore", "!dev.pem\n");
+    write("local/dev.pem", "secret");
+    write("local/other.pem", "secret");
+    expect(await copyIgnored(repo, at, ["local"], signal)).toEqual({ copied: ["local/dev.pem", "local/other.pem"], problems: ["local/.gitignore: rules of git, left alone"] });
+    expect(readdirSync(join(at.path, "local")).sort()).toEqual(["dev.pem", "other.pem"]);
+    expect((await gitStatus(at.path)).files).toEqual([]);
+  });
+
   it("are not tracked in the worktree", async () => {
     // Its branch has the file, removed from its folder since.
     writeFileSync(join(worktree.path, ".env"), "SHARED=1");

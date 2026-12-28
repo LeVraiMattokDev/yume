@@ -21,7 +21,8 @@ export async function worktreeTop(project: string, worktree: ThreadWorktree): Pr
 /**
  * Copies files of the project that git ignores (`.env`, a local config) into a worktree. `patterns` are paths
  * of the project folder, with `*` and `**`. A file that git does not ignore on both sides is never copied: it
- * would end up in a commit of the thread. Neither is one behind a link, which may lead out of either folder.
+ * would end up in a commit of the thread. Neither is a `.gitignore`, which could show git the others once there,
+ * nor a file behind a link, which may lead out of either folder.
  * What the worktree already has stays as it is.
  */
 export async function copyIgnored(project: string, worktree: ThreadWorktree, patterns: string[], signal: AbortSignal): Promise<{ copied: string[]; problems: string[] }> {
@@ -83,6 +84,8 @@ async function ignoredIn(top: string, files: string[]): Promise<Set<string>> {
 }
 
 async function inTheWay(from: string, to: string, file: string): Promise<string | null> {
+  // Whatever its case: Windows and macOS open it all the same.
+  if (/(^|\/)\.gitignore$/i.test(file)) return `${file}: rules of git, left alone`;
   const link = (await linkOn(from, file)) ?? (await linkOn(to, file));
   if (link) return `${link}: a link, left alone`;
   return (await lstat(join(from, file))).isFile() ? null : `${file}: not a plain file`;
