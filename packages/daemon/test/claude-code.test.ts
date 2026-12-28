@@ -48,11 +48,11 @@ describe("Claude Code: execution modes", () => {
     expect(permissionArgs("full-access")).toEqual(["--dangerously-skip-permissions"]);
   });
 
-  it("lets an approval wait for a day, and leaves the user's own servers alone", () => {
+  it("lets Yume answer first when an approval expires after a day, and leaves the user's own servers alone", () => {
     const own = { id: "s", name: "docs", transport: { type: "http" as const, url: "http://127.0.0.1:2/mcp" }, enabled: true, createdAt: 0 };
     const args = argsFor("approval-required", false, [own]);
     const { mcpServers } = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1]!, "utf8"));
-    expect(mcpServers.yume.timeout).toBe(24 * 60 * 60_000);
+    expect(mcpServers.yume.timeout).toBe((24 * 60 + 1) * 60_000);
     expect(mcpServers.docs).not.toHaveProperty("timeout");
   });
 

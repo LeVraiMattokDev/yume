@@ -11,6 +11,7 @@ import type { Looker } from "../design/look.ts";
 import { gitDiff, gitStatus } from "../git.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import { classifyTool } from "../providers/tools.ts";
+import { APPROVAL_MS } from "../providers/types.ts";
 import { sessionFor } from "../handoff.ts";
 import type { BakuService } from "../baku/service.ts";
 import { createBakuMcpServer } from "../baku/tools.ts";
@@ -693,7 +694,7 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
       if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
       // The user's own Claude Code settings can still make it ask.
       if (CLAUDE_FREE_TOOLS.includes(tool_name)) return text({ behavior: "allow", updatedInput: input });
-      const request = { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input };
+      const request = { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input, expiresInMs: APPROVAL_MS };
       const decision = await turns.requestApproval(callerThreadId, request, ctx.mcpReq.signal);
       return text(
         decision === "allow"

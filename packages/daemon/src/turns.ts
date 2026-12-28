@@ -248,12 +248,12 @@ export class TurnRunner {
 
   /**
    * Approval request for a thread's current turn: adds a card to the assistant message
-   * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops.
+   * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops, or already has.
    */
   requestApproval(threadId: string, req: ApprovalRequest, asker?: AbortSignal): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
     const assembler = turn?.assembler;
-    if (!turn || !assembler || asker?.aborted) return Promise.resolve("deny");
+    if (!turn || !assembler || turn.ctrl.signal.aborted || asker?.aborted) return Promise.resolve("deny");
     // "Allow for this thread" was chosen earlier for this tool: no card, the agent goes on.
     if (this.allowedTools(threadId).includes(req.toolName)) {
       this.store.appendEvent(threadId, turn.turnId, "approval.auto", { ...req });

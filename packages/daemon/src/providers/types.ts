@@ -84,6 +84,9 @@ export interface ApprovalRequest {
 
 export type ApprovalDecision = "allow" | "deny";
 
+/** How long the user has to answer Claude Code, which asks through a call it could otherwise leave open forever. */
+export const APPROVAL_MS = 24 * 60 * 60_000;
+
 export interface TurnContext {
   threadId: string;
   turnId: string;

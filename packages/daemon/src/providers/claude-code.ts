@@ -7,7 +7,7 @@ import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type In
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, prettyModelId } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { readModelUsage, readTokens } from "./tokens.ts";
-import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+import { APPROVAL_MS, promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
 
 /** Asked before each message: the CLI answers from what it knows, without a model request. */
 const CONTEXT_REQUEST = JSON.stringify({ type: "control_request", request_id: "context", request: { subtype: "get_context_usage" } });
@@ -22,9 +22,10 @@ const AGENT_FILES = ["Edit(CLAUDE.md)", "Edit(CLAUDE.local.md)", "Edit(AGENTS.md
 
 /**
  * Claude Code gives up on a server that stays silent for five minutes, and an approval is silent until
- * the user answers. This also raises that limit (Claude Code 2.1.203 or later).
+ * the user answers. This also raises that limit (Claude Code 2.1.203 or later). A minute more than Yume waits:
+ * a request that expires is then a refusal, not a failed call.
  */
-const YUME_TIMEOUT_MS = 24 * 60 * 60_000;
+const YUME_TIMEOUT_MS = APPROVAL_MS + 60_000;
 
 /** Calls announced as soon as Claude starts to write them: a whole page takes a while, and the user sees that it is coming. */
 const LONG_CALLS: string[] = Object.values(ARTIFACT_WRITES);
