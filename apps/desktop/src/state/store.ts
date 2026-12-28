@@ -1238,11 +1238,18 @@ export async function reopenThread(threadId: string) {
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
-/** Deletes threads one after the other, and says what stays on the disk. */
+/** Deletes threads one after the other, and says what stays on the disk, with the reason when one of them could not go. */
 export async function deleteThreads(threadIds: string[]) {
   const left: string[] = [];
-  for (const threadId of threadIds) left.push(...((await rpc().call("threads.delete", { threadId }, 60_000)).left ?? []));
-  if (left.length) showNotice(getT().sidebar.deleteLeft(left.join(", ")), true);
+  let failed: string | undefined;
+  try {
+    for (const threadId of threadIds) left.push(...((await rpc().call("threads.delete", { threadId }, 60_000)).left ?? []));
+  } catch (err) {
+    // The caller shows it, unless something else has to be known too.
+    if (!left.length) throw err;
+    failed = err instanceof Error ? err.message : String(err);
+  }
+  if (left.length) showNotice([getT().sidebar.deleteLeft(left.join(", ")), failed].filter(Boolean).join("\n\n"), true);
 }
 
 export async function refreshProviders(refresh = false) {
