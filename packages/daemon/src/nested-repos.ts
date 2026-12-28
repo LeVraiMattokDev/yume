@@ -205,61 +205,79 @@ async function isSaved(look: NestedLook, worktree: ThreadWorktree, path: string)
   return (await ask("ls-files")) !== "" && (await ask("status", "--porcelain", "--ignored")) === "";
 }
 
-/** Whether a repository in the worktree holds work that would go with it: commits no remote has, or changes git does not ignore. Adds the folder of its commits to `seen`. */
-async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { path: string; bare: boolean }, seen: Set<string>): Promise<boolean> {
+/**
+ * How to name a worktree whose commits are on no branch, null when they are on one. Its repository keeps commits, but
+ * only this worktree leads to these: git deletes them some time after it is gone.
+ */
+async function looseHead(look: NestedLook, dir: string, options: string[], name: string): Promise<string | null> {
+  const head = await look.git(dir, [...options, "rev-parse", "--verify", "--quiet", "HEAD"], { allowFail: true });
+  // A branch without commits yet.
+  if (head.code === 1) return null;
+  const loose = await look.git(dir, [...options, "rev-list", "--max-count=1", "HEAD", "--not", "--branches", "--tags", "--remotes"], { allowFail: true });
+  if (loose.code !== 0) return name;
+  const commit = head.stdout.trim().slice(0, 12);
+  return loose.stdout.trim() ? `${name} (a worktree with commits on no branch: "git branch <name> ${commit}" keeps them)` : null;
+}
+
+/** How to name a repository in the worktree that holds work which would go with it: commits nothing else has, or changes git does not ignore. Null for any other. Adds the folder of its commits to `seen`. */
+async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { path: string; bare: boolean }, seen: Set<string>): Promise<string | null> {
   const { worktree } = doomed;
   const dir = join(worktree.path, path);
   // Git opens a bare repository only when it is named.
   const options = bare ? ["--git-dir=."] : [];
   const at = await look.git(dir, [...options, "rev-parse", "--absolute-git-dir", "--git-common-dir"], { allowFail: true });
   // A .git that leads nowhere has nothing left to lose. One that git will not open may.
-  if (at.code !== 0) return !/not a git repository/i.test(at.stderr);
+  if (at.code !== 0) return /not a git repository/i.test(at.stderr) ? null : path;
   const [gitDir, shared] = await Promise.all(at.stdout.trim().split(/\r?\n/).map((found) => realpath(resolve(dir, found))));
   // Not a repository after all: git went up to the worktree.
-  if (gitDir === doomed.gitDir) return false;
+  if (gitDir === doomed.gitDir) return null;
   seen.add(shared!);
-  // One that keeps its commits elsewhere, such as another worktree of the project, does not lose them.
-  const commits = goesWith(doomed, shared!) && (await holdsCommits(look, doomed, { dir, options, shared: shared!, path }));
+  const goes = goesWith(doomed, shared!);
+  // One that keeps its commits elsewhere, such as another worktree of the project, only loses those it alone leads to.
+  const loose = !goes && gitDir !== shared ? await looseHead(look, dir, options, path) : null;
+  if (loose) return loose;
+  const commits = goes && (await holdsCommits(look, doomed, { dir, options, shared: shared!, path }));
   // To git, the files of a bare one are like any others: the branch has those a project keeps for its tests.
-  if (bare) return commits && !(await isSaved(look, worktree, path));
-  if (commits) return true;
+  if (bare) return commits && !(await isSaved(look, worktree, path)) ? path : null;
+  if (commits) return path;
   const ignored = await look.git(worktree.path, ["check-ignore", "--quiet", "--", path], { allowFail: true });
-  return ignored.code !== 0 && (await unsaved(dir, look.timeout())).length > 0;
+  return ignored.code !== 0 && (await unsaved(dir, look.timeout())).length ? path : null;
 }
 
-/** Whether a submodule that git still keeps for the worktree, without its folder, has commits of its own. `name`: the one git gave it. */
-async function keptHoldsCommits(look: NestedLook, doomed: Doomed, dir: string, name: string): Promise<boolean> {
+/** How to name a submodule that git still keeps for the worktree without its folder, when it has commits of its own. `name`: the one git gave it. */
+async function keptHoldsCommits(look: NestedLook, doomed: Doomed, dir: string, name: string): Promise<string | null> {
   const { path, baseRef } = doomed.worktree;
   const named = await look.git(path, ["config", "--blob", `${baseRef}:.gitmodules`, `submodule.${name}.path`], { allowFail: true });
   // Its settings may still name the folder that is gone: git would not start.
-  return holdsCommits(look, doomed, { dir, options: ["--git-dir=.", "--work-tree=."], shared: dir, path: named.stdout.trim() || null });
+  const nested = { dir, options: ["--git-dir=.", "--work-tree=."], shared: dir, path: named.stdout.trim() || null };
+  return (await holdsCommits(look, doomed, nested)) ? `${name} (a submodule without its folder, kept in ${dir})` : null;
 }
 
-/** The names of those that hold work. One there was no time to look into counts. */
-async function withWork<T>(look: NestedLook, repos: T[], nameOf: (repo: T) => string, holds: (repo: T) => Promise<boolean>): Promise<string[]> {
-  const held: boolean[] = [];
+/** The names of those that hold work, as `holds` gives them. One there was no time to look into counts. */
+async function withWork<T extends { path: string }>(look: NestedLook, repos: T[], holds: (repo: T) => Promise<string | null>): Promise<string[]> {
+  const held: (string | null)[] = [];
   let next = 0;
   const worker = async () => {
     for (let i = next++; i < repos.length; i = next++) {
       held[i] = await holds(repos[i]!).catch((err: unknown) => {
         if (!look.over) throw err;
-        return true;
+        return repos[i]!.path;
       });
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
-  return repos.filter((_, i) => held[i]).map(nameOf);
+  return held.filter((name) => name !== null);
 }
 
 /** The repositories in a worktree, and the submodules git keeps for it, that hold work of their own. */
 async function nestedWork(look: NestedLook, worktree: ThreadWorktree): Promise<string[]> {
   const doomed = { worktree, folder: await realpath(worktree.path), gitDir: await realpath(await gitDirOf(worktree.path)) };
   const seen = new Set<string>();
-  const names = await withWork(look, await repositories(look, worktree.path), (repo) => repo.path, (repo) => holdsWork(look, doomed, repo, seen));
+  const names = await withWork(look, await repositories(look, worktree.path), (repo) => holdsWork(look, doomed, repo, seen));
   const modules = join(doomed.gitDir, "modules");
   if (!existsSync(modules)) return names;
-  const kept = (await repositories(look, modules)).map(({ path }) => ({ name: path, dir: join(modules, path) })).filter(({ dir }) => !seen.has(dir));
-  return [...names, ...(await withWork(look, kept, ({ name, dir }) => `${name} (a submodule without its folder, kept in ${dir})`, ({ name, dir }) => keptHoldsCommits(look, doomed, dir, name)))];
+  const kept = (await repositories(look, modules)).map(({ path }) => ({ path, dir: join(modules, path) })).filter(({ dir }) => !seen.has(dir));
+  return [...names, ...(await withWork(look, kept, ({ path, dir }) => keptHoldsCommits(look, doomed, dir, path)))];
 }
 
 /** Refuses a worktree that holds other repositories with work of their own, or that there was no time to look into: its branch would only keep a link to them. */

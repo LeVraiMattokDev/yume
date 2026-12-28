@@ -257,6 +257,18 @@ git -C tmp/late -c user.name=Test -c user.email=test@example.com commit --quiet 
     expect(run(repo, "show", "side:side.txt")).toBe("side.txt");
   });
 
+  it("refuses another worktree of the project whose commits are on no branch, until they are", async () => {
+    const side = join(path, "tmp", "side");
+    run(path, "worktree", "add", "--quiet", "--detach", "tmp/side");
+    commit(side, "side.txt");
+    const made = run(side, "rev-parse", "HEAD");
+    await expectRefused(`tmp/side (a worktree with commits on no branch: "git branch <name> ${made.slice(0, 12)}" keeps them)`);
+    expect(run(side, "rev-parse", "HEAD")).toBe(made);
+    run(repo, "branch", "kept", made);
+    await expectArchived();
+    expect(run(repo, "show", "kept:side.txt")).toBe("side.txt");
+  });
+
   it("removes a submodule at the commit the project asks for, and refuses one with new commits", async () => {
     // On no branch of the library: only the project names this commit.
     commit(library, "old.txt");
