@@ -80,13 +80,22 @@ export class Trash {
   }
 
   /**
-   * Deletes `path`, and answers once nothing is left of it. Throws, with everything still in place, while a program uses
-   * it. What takes its place meanwhile stays.
+   * Deletes these paths, and answers once nothing is left of them. One that a program uses stays whole in its place: it
+   * throws then, once the others are gone. What takes the place of one of them meanwhile stays.
    */
-  async erase(path: string): Promise<void> {
-    const id = idAt(path);
-    const place = id && (await this.take(path, id));
-    if (place) await this.clear(place);
+  async erase(...paths: string[]): Promise<void> {
+    // All of them first: each one may take seconds to move.
+    const known = paths.map((path) => ({ path, id: idAt(path) }));
+    const failed: unknown[] = [];
+    for (const { path, id } of known) {
+      try {
+        const place = id && (await this.take(path, id));
+        if (place) await this.clear(place);
+      } catch (err) {
+        failed.push(err);
+      }
+    }
+    if (failed.length) throw failed.length > 1 ? new AggregateError(failed, "Several files are still in use") : failed[0];
   }
 
   /**

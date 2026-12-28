@@ -176,6 +176,18 @@ describe("Trash", () => {
       expect(existsSync(other)).toBe(false);
     });
 
+    it("leaves it while another one is erased, which goes with the rest", async () => {
+      const [work, other, last] = [folder(root, "work"), folder(root, "other"), folder(root, "last")];
+      trashMoves().mockImplementationOnce(() => {
+        replace(other);
+        throw new Error("EBUSY");
+      });
+      await new Trash(root, ".trash").erase(work, other, last);
+      expect(readdirSync(other)).toEqual(["mine.txt"]);
+      expect([work, last].map((path) => existsSync(path))).toEqual([false, false]);
+      expect(isEmpty()).toBe(true);
+    });
+
     it("puts it back at the next start, even without the owner, when Yume was closed before it could", async () => {
       const work = join(root, "work");
       folder(root, ".trash", "taken");
