@@ -1,4 +1,4 @@
-import { execFileSync, type SpawnOptions } from "node:child_process";
+import { execFileSync, spawn, type SpawnOptions } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -52,6 +52,41 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
     await refuseNestedWork(repo, worktree);
     // On the very commits of the clone, the remote has nothing more to give.
     expect(vi.mocked(spawnCommand).mock.calls.some(([, args]) => args!.includes("fetch"))).toBe(false);
+  });
+
+  describe("over the network", () => {
+    let server: Server;
+    let url: string;
+    beforeEach(async () => {
+      // The git protocol: the client names the repository, then talks to upload-pack.
+      server = createServer((socket) => {
+        socket.on("error", () => {});
+        socket.once("data", () => {
+          const git = spawn("git", ["upload-pack", library], { stdio: ["pipe", "pipe", "ignore"] });
+          git.stdin.on("error", () => {});
+          socket.pipe(git.stdin);
+          git.stdout.pipe(socket);
+        });
+      });
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      url = `git://127.0.0.1:${(server.address() as AddressInfo).port}/library`;
+    });
+    afterEach(() => new Promise((done) => server.close(done)));
+
+    it.each([
+      ["deletes", () => run(library, "branch", "--quiet", "-D", "mine")],
+      ["rewrites", () => run(library, "branch", "--quiet", "--force", "mine", "main")],
+    ])("asks it again at the next look of a request: it %s a branch in between", async (_what, change) => {
+      const clone = join(worktree.path, "clone");
+      run(worktree.path, "clone", "--quiet", library, "clone");
+      run(clone, "commit", "--quiet", "--allow-empty", "-m", "mine");
+      run(clone, "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+      run(clone, "remote", "set-url", "origin", url);
+      const look = new NestedLook();
+      await refuseNestedWork(repo, worktree, look);
+      change();
+      await expect(refuseNestedWork(repo, worktree, look)).rejects.toThrow(/finds nowhere else: clone\./);
+    });
   });
 
   describe("because it stays silent", () => {

@@ -13,14 +13,16 @@ const AT_ONCE = 8;
 /** A remote is only asked for what it gives without a window. */
 const QUIET = { GCM_INTERACTIVE: "never" };
 
-/** What one request has to look for nested repositories: its time, and what the remotes already answered. */
+/** What one request has to look for nested repositories: its time, and what the remotes answered to the look under way. */
 export class NestedLook {
   private until = 0;
   private readonly answers = new Map<string, Promise<string | null>>();
   constructor(private ms = LOOK_MS) {}
 
-  /** Only the time spent in here counts: saving the changes takes nothing from it. */
+  /** One look. Only the time spent in here counts: saving the changes takes nothing from it. */
   async during<T>(work: () => Promise<T>): Promise<T> {
+    // A remote may have dropped a branch since the look before.
+    this.answers.clear();
     this.until = Date.now() + this.ms;
     try {
       return await work();
