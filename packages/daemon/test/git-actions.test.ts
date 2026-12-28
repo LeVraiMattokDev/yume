@@ -319,6 +319,28 @@ describe("git actions", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("leaves staged the removal of a file that came from outside the thread's folder", async () => {
+    const sub = join(repo, "sub");
+    const changes = () => run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n");
+    // Picked or with the rest, and whatever took the old name since.
+    for (const paths of [["sub/moved.txt"], undefined]) {
+      for (const taken of [false, true]) {
+        run(repo, "mv", "a.txt", "sub/moved.txt");
+        if (taken) writeFileSync(join(repo, "a.txt"), "not picked\n");
+        expect((await gitCommit(sub, "move", paths)).files).toBe(1);
+        expect(changes()).toEqual(["A\tsub/moved.txt"]);
+        expect(run(repo, "status", "--porcelain").split("\n")).toEqual(taken ? ["D  a.txt", "?? a.txt"] : ["D  a.txt"]);
+        if (taken) expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("not picked\n");
+        run(repo, "reset", "--quiet", "--hard", "HEAD^");
+      }
+    }
+    // Within the folder, both sides go.
+    run(repo, "mv", "sub/c.txt", "sub/moved.txt");
+    await gitCommit(sub, "move", ["sub/moved.txt"]);
+    expect(changes()).toEqual(["D\tsub/c.txt", "A\tsub/moved.txt"]);
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
   it("leaves out a new file that took the name of one that moved, unless it is picked", async () => {
     const committed = (path: string) => run(repo, "show", `HEAD:${path}`);
     const reuse = () => {

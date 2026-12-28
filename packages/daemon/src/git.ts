@@ -674,8 +674,11 @@ export async function gitCommit(cwd: string, message: string, paths?: string[]):
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
   const kept = new Set(picked.flatMap((f) => (f.status === "deleted" ? [] : [f.path])));
+  // A file that came from outside the thread's folder is a new one here: its removal over there stays staged.
+  const base = await realpath(cwd);
+  const left = picked.flatMap((f) => (f.oldPath && inside(base, join(top, f.oldPath)) ? [f.oldPath] : []));
   // These only count as gone: another file, or a folder, may have taken the name since, which nobody picked.
-  const gone = [...new Set(picked.flatMap((f) => [f.path, ...(f.oldPath ? [f.oldPath] : [])]))].filter((path) => !kept.has(path));
+  const gone = [...new Set([...picked.map((f) => f.path), ...left])].filter((path) => !kept.has(path));
   const specs = [...kept, ...gone];
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
