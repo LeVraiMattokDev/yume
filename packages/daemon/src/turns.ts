@@ -31,6 +31,7 @@ import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
+import { markWorktree } from "./git.ts";
 import { buildHandoff } from "./handoff.ts";
 import { describeArtifactCall } from "./mcp/artifact-tools.ts";
 import { describeReading } from "./mcp/describe.ts";
@@ -684,7 +685,10 @@ export class TurnRunner {
       // Stopped before the agent did anything: a rewind has nothing to put back.
       if (ctrl.signal.aborted) return;
       // Neither a checkpoint nor an agent in a repository that took its place.
-      if (thread.worktree) await worktreeTop(project.path, thread.worktree);
+      if (thread.worktree) {
+        await worktreeTop(project.path, thread.worktree);
+        await this.markOlderWorktree(threadId);
+      }
       // After the setup: a rewind must not undo it.
       const [, efforts] = await Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)]);
       if (ctrl.signal.aborted) return;
@@ -965,6 +969,14 @@ export class TurnRunner {
     const { bare: _bare, ...ready } = worktree;
     attempt(thread.id, () => this.publishThread(this.store.updateThread(thread.id, { worktree: ready })));
     return failure;
+  }
+
+  /** A worktree an older Yume made goes by its branch only: marked, it is still known once the agent has moved to another one. */
+  private async markOlderWorktree(threadId: string): Promise<void> {
+    const thread = this.store.getThread(threadId);
+    if (!thread?.worktree || thread.worktree.mark) return;
+    const worktree = await markWorktree(thread.worktree);
+    attempt(threadId, () => this.store.updateThread(threadId, { worktree, updatedAt: thread.updatedAt }));
   }
 
   /** Worktree threads: the files as they are before the turn, so a rewind can put them back. Never fails the turn. */

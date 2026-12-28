@@ -193,7 +193,7 @@ export class ThreadService {
     const project = store.getProject(thread.projectId);
     if (removeWorktreeDir && thread.worktree && project) {
       if (await isTakenOver(project.path, thread.worktree)) {
-        throw new RpcError("conflict", `Another repository took the place of its worktree (${thread.worktree.path}): nothing was changed. Move it away first, or archive the thread without removing it.`);
+        throw new RpcError("conflict", `Something else took the place of its worktree (${thread.worktree.path}): nothing was changed. Move it away first, or archive the thread without removing it.`);
       }
       await saveWorktree(thread.worktree, thread.title).catch((err: Error) => {
         throw new RpcError("conflict", err.message);
@@ -210,7 +210,7 @@ export class ThreadService {
   /**
    * Deletes a thread with what it left on the disk: its worktree and the branch made for it, merged or not,
    * its checkpoints and its attachments. While a program uses one of these files, the thread stays whole.
-   * Another repository that took the place of the worktree is not the thread's: it stays.
+   * What took the place of the worktree is not the thread's: it stays.
    */
   async delete(threadId: string): Promise<void> {
     return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.deleteIn(thread)));

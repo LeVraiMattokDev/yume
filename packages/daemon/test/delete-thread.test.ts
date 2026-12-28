@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
@@ -211,7 +211,7 @@ describe("deleting a thread", () => {
   });
 });
 
-describe("a repository that took the place of a worktree", () => {
+describe("what took the place of a worktree", () => {
   let daemon: TestDaemon;
   let client: Awaited<ReturnType<TestDaemon["connect"]>>;
   let project: string;
@@ -280,7 +280,7 @@ describe("a repository that took the place of a worktree", () => {
     // As if an older Yume had saved a checkpoint there.
     run(path, "update-ref", checkpointRef(thread.id, first!.turnId!), "HEAD");
     const before = state();
-    const lost = /not a worktree of this project any more/;
+    const lost = /not the worktree of this thread any more/;
 
     await say("Second");
     expect(turns).toEqual(["First"]);
@@ -290,7 +290,7 @@ describe("a repository that took the place of a worktree", () => {
     await expect(client.call("git.discard", { threadId: thread.id, path: "a.txt" })).rejects.toThrow(lost);
     await expect(client.call("git.discardAll", { threadId: thread.id })).rejects.toThrow(lost);
     await expect(client.call("threads.rewind", { threadId: thread.id, messageId: first!.id, restoreFiles: true })).rejects.toThrow(lost);
-    await expect(client.call("threads.settle", { threadId: thread.id, removeWorktree: true })).rejects.toThrow(/Another repository took the place/);
+    await expect(client.call("threads.settle", { threadId: thread.id, removeWorktree: true })).rejects.toThrow(/Something else took the place/);
     expect(turns).toEqual(["First"]);
     expect(state()).toEqual(before);
 
@@ -298,6 +298,77 @@ describe("a repository that took the place of a worktree", () => {
     expect(daemon.store.getThread(thread.id)).toBeUndefined();
     expect(state()).toEqual(before);
     expect(run(project, "for-each-ref", "refs/yume/")).toBe("");
+  });
+
+  it.each(["another branch", "the branch of the thread"])("is left as it is when it is a worktree of the same project, on %s", async (kind) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { id: threadId, worktree } = thread;
+    const [first] = daemon.store.listMessages(threadId);
+    replace(() => run(project, "worktree", "add", "--quiet", path, ...(kind === "another branch" ? ["-b", "mine"] : [worktree!.branch])));
+    const read = () => {
+      const { refs: _refs, ...rest } = state();
+      return rest;
+    };
+    const before = read();
+    const lost = /not the worktree of this thread any more/;
+
+    await say("Second");
+    expect(turns).toEqual(["First"]);
+    await expect(client.call("threads.compact", { threadId })).rejects.toThrow(lost);
+    await expect(client.call("git.commit", { threadId, message: "Mine" })).rejects.toThrow(lost);
+    await expect(client.call("git.pullRequest", { threadId })).rejects.toThrow(lost);
+    await expect(client.call("git.merge", { threadId })).rejects.toThrow(/Something else took the place/);
+    await expect(client.call("git.discard", { threadId, path: "a.txt" })).rejects.toThrow(lost);
+    await expect(client.call("git.discardAll", { threadId })).rejects.toThrow(lost);
+    await expect(client.call("threads.rewind", { threadId, messageId: first!.id, restoreFiles: true })).rejects.toThrow(lost);
+    await expect(client.call("threads.settle", { threadId, removeWorktree: true })).rejects.toThrow(/Something else took the place/);
+    await client.call("threads.delete", { threadId });
+    expect(daemon.store.getThread(threadId)).toBeUndefined();
+    expect(read()).toEqual(before);
+    expect(run(path, "branch", "--show-current")).toBe(kind === "another branch" ? "mine" : worktree!.branch);
+  });
+
+  it.each([
+    ["switched", ["switch", "--quiet", "-c", "feat/kept"]],
+    ["renamed", ["branch", "--move", "feat/kept"]],
+    ["left", ["switch", "--quiet", "--detach"]],
+  ])("is not a worktree whose branch was %s, made by an older Yume or not", async (_kind, command) => {
+    const { mark, ...older } = daemon.store.getThread(thread.id)!.worktree!;
+    expect(mark).toBeTruthy();
+    run(path, ...command);
+    await say("Second");
+    daemon.store.updateThread(thread.id, { worktree: older });
+    rmSync(run(path, "rev-parse", "--git-path", "yume"));
+    await say("Third");
+    expect(turns).toEqual(["First", "Second", "Third"]);
+    // Marked by that turn: what git remembers of its branches no longer matters.
+    expect(daemon.store.getThread(thread.id)!.worktree!.mark).toBeTruthy();
+    run(path, "reflog", "expire", "--expire=all", "--all");
+    await say("Fourth");
+    expect(turns).toHaveLength(4);
+
+    // Without a mark, one that was never on the branch of the thread is not its worktree.
+    daemon.store.updateThread(thread.id, { worktree: older });
+    replace(() => run(project, "worktree", "add", "--quiet", "-b", "mine", path));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await say("Fifth");
+    expect(turns).toHaveLength(4);
+  });
+
+  it("is not a worktree in the middle of a rebase, made by an older Yume", async () => {
+    const { mark: _mark, ...older } = daemon.store.getThread(thread.id)!.worktree!;
+    const edit = (dir: string, text: string) => {
+      writeFileSync(join(dir, "a.txt"), text);
+      run(dir, "commit", "--quiet", "-am", text);
+    };
+    edit(path, "theirs");
+    edit(project, "ours");
+    expect(() => run(path, "rebase", "main")).toThrow();
+    expect(run(path, "branch", "--show-current")).toBe("");
+    daemon.store.updateThread(thread.id, { worktree: older });
+    await say("Second");
+    expect(turns).toEqual(["First", "Second"]);
   });
 
   it("gets neither a commit nor a push, and nothing is merged", async () => {
@@ -314,7 +385,7 @@ describe("a repository that took the place of a worktree", () => {
     });
     const before = [state(), run(project, "for-each-ref")];
     const { id: threadId } = thread;
-    const lost = /not a worktree of this project any more/;
+    const lost = /not the worktree of this thread any more/;
 
     await expect(client.call("git.commit", { threadId, message: "Mine" })).rejects.toThrow(lost);
     await expect(client.call("git.commit", { threadId, message: "Mine", paths: ["a.txt"] })).rejects.toThrow(lost);

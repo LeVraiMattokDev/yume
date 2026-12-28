@@ -52,6 +52,8 @@ export interface ThreadWorktree {
   branch: string;
   /** Base ref (branch or commit) at creation time. */
   baseRef: string;
+  /** What Yume wrote in the folder git keeps for it: another worktree made at the same place does not have it. Absent when an older Yume made it. */
+  mark?: string;
   /** Commit its branch was on when the worktree was removed. */
   head?: string;
   /** Just checked out: the next turn starts with the setup of the project. */

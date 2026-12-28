@@ -203,7 +203,7 @@ describe("compare", () => {
       const keep = () => compare.keep(c.id, c.threadIds[0]!, "Try it");
       await expect(keep()).rejects.toThrow(/took the place/);
       writeFileSync(join(path, "app.ts"), "theirs\n");
-      await expect(keep()).rejects.toThrow(/not a worktree of this project any more/);
+      await expect(keep()).rejects.toThrow(/not the worktree of this thread any more/);
       expect(heads()).toEqual(before);
       expect(run(path, "status", "--porcelain")).toBe("M app.ts");
       expect(saved()!.keptThreadId).toBeNull();

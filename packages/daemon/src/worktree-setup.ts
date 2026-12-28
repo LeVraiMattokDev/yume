@@ -14,7 +14,7 @@ export class LostWorktree extends GitError {}
 /** Real path of the worktree, checked just before something is written or run there. */
 export async function worktreeTop(project: string, worktree: ThreadWorktree): Promise<string> {
   const top = await ownWorktree(project, worktree);
-  if (!top) throw new LostWorktree(`${worktree.path} is not a worktree of this project any more, so nothing was done there. If something else took its place, move it away: the worktree comes back with the next message.`);
+  if (!top) throw new LostWorktree(`${worktree.path} is not the worktree of this thread any more, so nothing was done there. If something else took its place, move it away: the worktree comes back with the next message.`);
   return top;
 }
 

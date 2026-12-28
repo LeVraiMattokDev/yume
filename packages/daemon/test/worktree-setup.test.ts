@@ -179,7 +179,7 @@ describe("the setup of a new worktree", () => {
       await git(path, ["init"]);
       writeFileSync(join(path, ".gitignore"), ".env\n");
       writeFileSync(join(path, "install.cjs"), readFileSync(join(repo, "install.cjs")));
-      expect(await say(thread)).toMatchObject([{ title: copy.length ? "Copy · .env" : "Run · node install.cjs", status: "error", output: expect.stringContaining("not a worktree of this project") }]);
+      expect(await say(thread)).toMatchObject([{ title: copy.length ? "Copy · .env" : "Run · node install.cjs", status: "error", output: expect.stringContaining("not the worktree of this thread") }]);
       expect(readdirSync(path).sort()).toEqual([".git", ".gitignore", "install.cjs"]);
       expect(prompts).toEqual([]);
       expect(daemon.store.getThread(thread.id)!.status).toBe("error");
@@ -289,7 +289,7 @@ describe("the files copied into a worktree", () => {
     await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow();
     // A repository of its own there changes nothing.
     await git(join(dir, "outside"), ["init"]);
-    await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow("not a worktree of this project");
+    await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow("not the worktree of this thread");
     expect(existsSync(outside(".env"))).toBe(false);
   });
 
@@ -298,13 +298,13 @@ describe("the files copied into a worktree", () => {
     // Its files name the worktree they come from, which git still knows.
     const copy = { ...worktree, path: join(dir, "copy") };
     cpSync(worktree.path, copy.path, { recursive: true });
-    await expect(copyIgnored(repo, copy, [".env"], signal)).rejects.toThrow("not a worktree of this project");
+    await expect(copyIgnored(repo, copy, [".env"], signal)).rejects.toThrow("not the worktree of this thread");
     expect(existsSync(join(copy.path, ".env"))).toBe(false);
 
     rmSync(worktree.path, { recursive: true });
     await git(dir, ["init", worktree.path]);
     writeFileSync(join(worktree.path, ".gitignore"), ".env\n");
-    await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow("not a worktree of this project");
+    await expect(copyIgnored(repo, worktree, [".env"], signal)).rejects.toThrow("not the worktree of this thread");
     expect(copied(".env")).toBe(false);
   });
 

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { lstat, readdir, readFile, realpath, rename, rm, rmdir } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -128,28 +128,58 @@ const isDeviceName = (path: string) => process.platform === "win32" && /(^|\/)(c
 /** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
 export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
 
+/** File of Yume in the folder git keeps for a worktree, which goes with it. */
+const MARK = "yume";
+
+/** Marks a worktree as the thread's. Where that cannot be written, it goes by its branch. */
+export async function markWorktree(worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  const mark = worktree.mark ?? randomBytes(12).toString("hex");
+  try {
+    const { stdout } = await git(worktree.path, ["rev-parse", "--absolute-git-dir"]);
+    await writeFile(join(stdout.trim(), MARK), mark);
+    return { ...worktree, mark };
+  } catch (err) {
+    console.warn(`[git] could not mark ${worktree.path}`, err);
+    return { ...worktree, mark: undefined };
+  }
+}
+
+/** Whether the branch made for a thread is, or was, the one of a worktree. For those without a mark. */
+async function hasBeenOn(path: string, gitDir: string, branch: string): Promise<boolean> {
+  const ref = `refs/heads/${branch}`;
+  const names = [git(path, ["symbolic-ref", "--quiet", "HEAD"], { allowFail: true }).then((r) => r.stdout)];
+  // Git leaves the branch during a rebase, and notes it there.
+  for (const work of ["rebase-merge", "rebase-apply"]) names.push(readFile(join(gitDir, work, "head-name"), "utf8").catch(() => ""));
+  if ((await Promise.all(names)).some((name) => name.trim() === ref)) return true;
+  const moves = await git(path, ["log", "--walk-reflogs", "--format=%gs", "HEAD", "--"], { allowFail: true });
+  return moves.stdout.split("\n").some((move) => move.startsWith(`checkout: moving from ${branch} to `) || move.startsWith(`Branch: renamed ${ref} to `));
+}
+
 /**
- * Real path of a worktree of `repo`, null when something else took its place: a link, or a repository of its own.
+ * Real path of the worktree made for a thread, whatever branch it is on now. Null when something else took its
+ * place: a link, a repository of its own, or another worktree of `repo`.
  * Git keeps a folder for each worktree inside the repository, and each of the two names the other.
  */
-export async function ownWorktree(repo: string, { path }: ThreadWorktree): Promise<string | null> {
+export async function ownWorktree(repo: string, { path, branch, mark }: ThreadWorktree): Promise<string | null> {
   const stat = await lstat(path).catch(() => null);
   if (!stat?.isDirectory()) return null;
-  const [shared, own] = await Promise.all([
+  const [shared, found] = await Promise.all([
     git(repo, ["rev-parse", "--git-common-dir"]),
     git(path, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { allowFail: true }),
   ]);
-  if (own.code !== 0) return null;
-  const [top, gitDir] = await Promise.all(own.stdout.trim().split(/\r?\n/).map((dir) => realpath(dir)));
+  if (found.code !== 0) return null;
+  const [top, gitDir] = await Promise.all(found.stdout.trim().split(/\r?\n/).map((dir) => realpath(dir)));
   const folder = await realpath(path);
   if (top !== folder || dirname(gitDir!) !== join(await realpath(resolve(repo, shared.stdout.trim())), "worktrees")) return null;
   // Relative to the folder it is in with `worktree.useRelativePaths`.
   const named = await readFile(join(gitDir!, "gitdir"), "utf8").then((file) => realpath(dirname(resolve(gitDir!, file.trim()))), () => null);
-  return named === folder ? folder : null;
+  if (named !== folder) return null;
+  const own = mark ? (await readFile(join(gitDir!, MARK), "utf8").catch(() => null)) === mark : await hasBeenOn(path, gitDir!, branch);
+  return own ? folder : null;
 }
 
 /**
- * Whether the folder of a worktree now holds another repository, or a link to one. What a removal could not take, or
+ * Whether the folder of a worktree now holds another repository, another worktree, or a link to one. What a removal could not take, or
  * a worktree whose project is gone, does not count: that is still the thread's.
  */
 export async function isTakenOver(repo: string, worktree: ThreadWorktree): Promise<boolean> {
@@ -221,7 +251,7 @@ export async function createWorktree(opts: {
     await git(opts.repo, ["config", "core.longpaths", "true"]);
     await add();
   });
-  return { path, branch, baseRef: from.ref };
+  return markWorktree({ path, branch, baseRef: from.ref });
 }
 
 /** Takes away a worktree whose files were not all written, git or the daemon having been stopped: it is still locked, and its index comes last. */
@@ -270,7 +300,7 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
     if (aside) await rename(aside, worktree.path).catch(() => {});
     throw err;
   });
-  return aside ? { ...worktree, aside: [...(worktree.aside ?? []), aside] } : worktree;
+  return markWorktree(aside ? { ...worktree, aside: [...(worktree.aside ?? []), aside] } : worktree);
 }
 
 /** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */
