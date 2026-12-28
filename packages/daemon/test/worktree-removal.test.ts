@@ -107,6 +107,19 @@ describe("a folder made in the place of a worktree while it is removed", () => {
     expect(files.rm).not.toHaveBeenCalled();
   }, HELD_MS);
 
+  it("is put back when it comes while the thread is reopened, before the rest is set aside", async () => {
+    const removed = await removeWorktree(repo, worktree);
+    expect(removed.left).toEqual([worktree.folder]);
+    vi.mocked(files.rename).mockImplementationOnce(async (from, to) => {
+      await replace();
+      renameSync(from, to);
+    });
+    await expect(restoreWorktree(repo, removed)).rejects.toThrow(/Something else is now where the worktree of this thread was/);
+    expect(readdirSync(worktree.path)).toEqual(["mine.txt"]);
+    expect(folders()).toEqual([basename(worktree.path)]);
+    expect(files.rm).not.toHaveBeenCalled();
+  }, HELD_MS);
+
   it("is known as such when nobody replaced it", async () => {
     const removed = await removeWorktree(repo, worktree);
     await release();

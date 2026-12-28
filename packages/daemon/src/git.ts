@@ -319,6 +319,14 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
 const MOVE_TRIES = 15;
 const MOVE_EVERY_MS = 200;
 
+/** Moves the folder `id` out of its place. False when another one had come there since the check: it is put back. */
+async function setAside(path: string, aside: string, id: string): Promise<boolean> {
+  await rename(path, aside);
+  if ((await folderId(aside)) === id) return true;
+  await rename(aside, path).catch((err: unknown) => console.warn(`[git] could not put ${path} back, it is now ${aside}`, err));
+  return false;
+}
+
 /**
  * Deletes what git left of a worktree, whose folder was `id`. It leaves its place first, in one move: a folder that
  * somebody makes there is never the one being deleted. Answers where the rest is while a file in use keeps it, null
@@ -328,15 +336,12 @@ async function eraseRest(path: string, id: string): Promise<string | null> {
   const aside = `${path}-old-${randomBytes(6).toString("hex")}`;
   for (let left = MOVE_TRIES; (await folderId(path)) === id; left--) {
     if (!left) return path;
-    if (!(await rename(path, aside).then(() => true, () => false))) {
+    const moved = await setAside(path, aside, id).catch(() => null);
+    if (moved === null) {
       await wait(MOVE_EVERY_MS);
       continue;
     }
-    if ((await folderId(aside)) !== id) {
-      // Another folder came between the check and the move.
-      await rename(aside, path).catch((err: unknown) => console.warn(`[git] could not put ${path} back, it is now ${aside}`, err));
-      return null;
-    }
+    if (!moved) return null;
     await rm(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     return existsSync(aside) ? aside : null;
   }
@@ -384,12 +389,14 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return worktree;
   // An empty folder holds nobody's work. A link is not one: Windows would remove it.
   if ((await lstat(worktree.path).catch(() => null))?.isDirectory()) await rmdir(worktree.path).catch(() => {});
-  if (await isTakenOver(repo, worktree)) throw new GitError(`Something else is now where the worktree of this thread was (${worktree.path}). Move it away, then try again: nothing was changed.`);
+  const takenOver = () => new GitError(`Something else is now where the worktree of this thread was (${worktree.path}). Move it away, then try again: nothing was changed.`);
+  const id = await folderId(worktree.path);
+  if (await isTakenOver(repo, worktree)) throw takenOver();
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
   await git(repo, ["worktree", "prune"]);
   // What a file in use kept there is set aside: git wants the folder for itself.
   const aside = existsSync(worktree.path) ? `${worktree.path}-old-${Date.now().toString(36)}` : null;
-  if (aside) await rename(worktree.path, aside);
+  if (aside && !(id && (await setAside(worktree.path, aside, id)))) throw takenOver();
   const restored = await addWorktree(repo, worktree, [worktree.path, worktree.branch]).catch(async (err: unknown) => {
     await dropUnfinished(repo, worktree);
     if (aside) await rename(aside, worktree.path).catch(() => {});
