@@ -205,8 +205,8 @@ async function isSaved(look: NestedLook, worktree: ThreadWorktree, path: string)
   return (await ask("ls-files")) !== "" && (await ask("status", "--porcelain", "--ignored")) === "";
 }
 
-/** Whether a repository in the worktree holds work that would go with it: commits no remote has, or changes git does not ignore. */
-async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { path: string; bare: boolean }): Promise<boolean> {
+/** Whether a repository in the worktree holds work that would go with it: commits no remote has, or changes git does not ignore. Adds the folder of its commits to `seen`. */
+async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { path: string; bare: boolean }, seen: Set<string>): Promise<boolean> {
   const { worktree } = doomed;
   const dir = join(worktree.path, path);
   // Git opens a bare repository only when it is named.
@@ -217,6 +217,7 @@ async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { pat
   const [gitDir, shared] = await Promise.all(at.stdout.trim().split(/\r?\n/).map((found) => realpath(resolve(dir, found))));
   // Not a repository after all: git went up to the worktree.
   if (gitDir === doomed.gitDir) return false;
+  seen.add(shared!);
   // One that keeps its commits elsewhere, such as another worktree of the project, does not lose them.
   const commits = goesWith(doomed, shared!) && (await holdsCommits(look, doomed, { dir, options, shared: shared!, path }));
   // To git, the files of a bare one are like any others: the branch has those a project keeps for its tests.
@@ -224,6 +225,14 @@ async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { pat
   if (commits) return true;
   const ignored = await look.git(worktree.path, ["check-ignore", "--quiet", "--", path], { allowFail: true });
   return ignored.code !== 0 && (await unsaved(dir, look.timeout())).length > 0;
+}
+
+/** Whether a submodule that git still keeps for the worktree, without its folder, has commits of its own. `name`: the one git gave it. */
+async function keptHoldsCommits(look: NestedLook, doomed: Doomed, dir: string, name: string): Promise<boolean> {
+  const { path, baseRef } = doomed.worktree;
+  const named = await look.git(path, ["config", "--blob", `${baseRef}:.gitmodules`, `submodule.${name}.path`], { allowFail: true });
+  // Its settings may still name the folder that is gone: git would not start.
+  return holdsCommits(look, doomed, { dir, options: ["--git-dir=.", "--work-tree=."], shared: dir, path: named.stdout.trim() || null });
 }
 
 /** The names of those that hold work. One there was no time to look into counts. */
@@ -242,10 +251,15 @@ async function withWork<T>(look: NestedLook, repos: T[], nameOf: (repo: T) => st
   return repos.filter((_, i) => held[i]).map(nameOf);
 }
 
-/** The repositories in a worktree that hold work of their own. */
+/** The repositories in a worktree, and the submodules git keeps for it, that hold work of their own. */
 async function nestedWork(look: NestedLook, worktree: ThreadWorktree): Promise<string[]> {
   const doomed = { worktree, folder: await realpath(worktree.path), gitDir: await realpath(await gitDirOf(worktree.path)) };
-  return withWork(look, await repositories(look, worktree.path), (repo) => repo.path, (repo) => holdsWork(look, doomed, repo));
+  const seen = new Set<string>();
+  const names = await withWork(look, await repositories(look, worktree.path), (repo) => repo.path, (repo) => holdsWork(look, doomed, repo, seen));
+  const modules = join(doomed.gitDir, "modules");
+  if (!existsSync(modules)) return names;
+  const kept = (await repositories(look, modules)).map(({ path }) => ({ name: path, dir: join(modules, path) })).filter(({ dir }) => !seen.has(dir));
+  return [...names, ...(await withWork(look, kept, ({ name, dir }) => `${name} (a submodule without its folder, kept in ${dir})`, ({ name, dir }) => keptHoldsCommits(look, doomed, dir, name)))];
 }
 
 /** Refuses a worktree that holds other repositories with work of their own, or that there was no time to look into: its branch would only keep a link to them. */

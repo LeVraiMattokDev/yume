@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
@@ -285,6 +285,32 @@ git -C tmp/late -c user.name=Test -c user.email=test@example.com commit --quiet 
     run(repo, "merge", "--quiet", branch);
     await expectRefused("lib");
     run(join(path, "lib"), "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+    await expectArchived();
+  });
+
+  it.each([
+    ["taken out by git", () => run(path, "submodule", "--quiet", "deinit", "--force", "lib")],
+    ["deleted", () => rmSync(join(path, "lib"), { recursive: true, force: true })],
+  ])("refuses commits of a submodule whose folder was %s", async (_how, takeOut) => {
+    commit(library, "old.txt");
+    run(repo, "submodule", "--quiet", "add", library, "lib");
+    run(repo, "commit", "--quiet", "-m", "lib");
+    // On no branch of the library: only the project names this commit.
+    run(library, "reset", "--quiet", "--hard", "HEAD~1");
+    const update = () => run(path, "submodule", "--quiet", "update", "--init");
+    await newThread();
+    update();
+    // As cloned, it still follows the branch: nothing but the commit the project asks for is left of it.
+    takeOut();
+    await expectArchived();
+
+    await newThread();
+    update();
+    const kept = realpathSync.native(run(join(path, "lib"), "rev-parse", "--absolute-git-dir"));
+    commit(join(path, "lib"), "mine.txt");
+    takeOut();
+    await expectRefused(`lib (a submodule without its folder, kept in ${kept})`);
+    run(kept, "--git-dir=.", "--work-tree=.", "push", "--quiet", "origin", "HEAD:refs/heads/mine");
     await expectArchived();
   });
 });
