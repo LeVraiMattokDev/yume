@@ -315,6 +315,34 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
   if (files.length) await gitCommit(worktree.path, message, undefined, { everything: true });
 }
 
+/** A program that just closed may hold its files for a few seconds (Windows). */
+const MOVE_TRIES = 15;
+const MOVE_EVERY_MS = 200;
+
+/**
+ * Deletes what git left of a worktree, whose folder was `id`. It leaves its place first, in one move: a folder that
+ * somebody makes there is never the one being deleted. Answers where the rest is while a file in use keeps it, null
+ * when nothing of it is left.
+ */
+async function eraseRest(path: string, id: string): Promise<string | null> {
+  const aside = `${path}-old-${randomBytes(6).toString("hex")}`;
+  for (let left = MOVE_TRIES; (await folderId(path)) === id; left--) {
+    if (!left) return path;
+    if (!(await rename(path, aside).then(() => true, () => false))) {
+      await wait(MOVE_EVERY_MS);
+      continue;
+    }
+    if ((await folderId(aside)) !== id) {
+      // Another folder came between the check and the move.
+      await rename(aside, path).catch((err: unknown) => console.warn(`[git] could not put ${path} back, it is now ${aside}`, err));
+      return null;
+    }
+    await rm(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    return existsSync(aside) ? aside : null;
+  }
+  return null;
+}
+
 /** Exit code of a git that refused to start: nothing was changed. */
 const REFUSED = 128;
 
@@ -333,13 +361,15 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree): Pr
   if (code === REFUSED && (await hasWorktree(worktree))) throw stays();
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
   // repository (cloned again since), the folder is the only copy of the work: it stays. So does a folder made
-  // there meanwhile, which is not a leftover of this one either.
-  const isSame = async () => (await folderId(worktree.path)) === id;
-  if (saved && (await isSame())) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-  const left = saved && (await isSame()) && id;
+  // there meanwhile, and one on a disk that does not tell it from another.
+  const rest = saved && id ? await eraseRest(worktree.path, id) : null;
   await git(repo, ["worktree", "prune"], { allowFail: true });
   if (await hasWorktree(worktree)) throw stays();
-  return { ...worktree, ...(head && { head }), ...(left && { left: [...new Set([...(worktree.left ?? []), left])] }) };
+  const removed = { ...worktree, ...(head && { head }) };
+  if (!rest) return removed;
+  removed.left = [...new Set([...(worktree.left ?? []), id!])];
+  if (rest !== worktree.path) removed.aside = [...(worktree.aside ?? []), rest];
+  return removed;
 }
 
 /**

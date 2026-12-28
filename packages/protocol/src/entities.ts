@@ -62,7 +62,7 @@ export interface ThreadWorktree {
   head?: string;
   /** Just checked out: the next turn starts with the setup of the project. */
   bare?: boolean;
-  /** Where the folders of `left` went when it came back. */
+  /** Where the folders of `left` went, once out of their place. */
   aside?: string[];
 }
 

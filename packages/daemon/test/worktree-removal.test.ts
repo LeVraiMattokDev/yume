@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync, type BigIntStats } from "node:fs";
 import * as files from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThreadWorktree } from "@yume/protocol";
 import { createWorktree, isTakenOver, removeWorktree, restoreWorktree } from "../src/git.ts";
@@ -10,7 +10,7 @@ import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
 
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof files>();
-  return { ...real, rm: vi.fn(real.rm) };
+  return { ...real, lstat: vi.fn(real.lstat), rename: vi.fn(real.rename), rm: vi.fn(real.rm) };
 });
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -31,7 +31,7 @@ describe("a folder made in the place of a worktree while it is removed", () => {
     release = await holdFolder(worktree.path);
   });
   afterEach(() => {
-    vi.mocked(files.rm).mockClear();
+    for (const mock of [files.lstat, files.rename, files.rm]) vi.mocked(mock).mockReset();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
@@ -42,16 +42,69 @@ describe("a folder made in the place of a worktree while it is removed", () => {
     mkdirSync(worktree.path);
     writeFileSync(join(worktree.path, "mine.txt"), "mine\n");
   };
-  const removals = () => vi.mocked(files.rm).mock.calls.filter(([path]) => path === worktree.path);
-
-  it("is not known as what the removal left", async () => {
-    vi.mocked(files.rm).mockImplementationOnce(replace);
-    const removed = await removeWorktree(repo, worktree);
-    expect(removals()).toHaveLength(1);
+  const folders = () => readdirSync(dirname(worktree.path));
+  const inUse = () => Object.assign(new Error("in use"), { code: "EBUSY" });
+  /** The folder of the user is whole, in its place, and not known as what the removal left. */
+  const expectMine = async (removed: ThreadWorktree) => {
+    expect(readdirSync(worktree.path)).toEqual(["mine.txt"]);
+    expect(folders()).toEqual([basename(worktree.path)]);
     expect(removed.left).toBeUndefined();
     expect(await isTakenOver(repo, removed)).toBe(true);
     await expect(restoreWorktree(repo, removed)).rejects.toThrow(/Something else is now where the worktree of this thread was/);
     expect(readdirSync(worktree.path)).toEqual(["mine.txt"]);
+  };
+
+  it("is left alone when it comes between two tries", async () => {
+    vi.mocked(files.rename).mockImplementationOnce(async () => {
+      await replace();
+      throw inUse();
+    });
+    await expectMine(await removeWorktree(repo, worktree));
+    expect(files.rename).toHaveBeenCalledTimes(1);
+    expect(files.rm).not.toHaveBeenCalled();
+  }, HELD_MS);
+
+  it("is put back when it comes between the check and the move", async () => {
+    vi.mocked(files.rename).mockImplementationOnce(async (from, to) => {
+      await replace();
+      renameSync(from, to);
+    });
+    await expectMine(await removeWorktree(repo, worktree));
+    expect(files.rm).not.toHaveBeenCalled();
+  }, HELD_MS);
+
+  it("is left alone while the rest is deleted, which goes with the thread when it cannot be", async () => {
+    vi.mocked(files.rename).mockImplementationOnce(async (from, to) => {
+      await release();
+      renameSync(from, to);
+    });
+    vi.mocked(files.rm).mockImplementationOnce(async () => {
+      mkdirSync(worktree.path);
+      writeFileSync(join(worktree.path, "mine.txt"), "mine\n");
+      throw inUse();
+    });
+    const removed = await removeWorktree(repo, worktree);
+    expect(readdirSync(worktree.path)).toEqual(["mine.txt"]);
+    expect(await isTakenOver(repo, removed)).toBe(true);
+    const [aside] = removed.aside!;
+    expect(folders().sort()).toEqual([basename(worktree.path), basename(aside!)]);
+    expect(vi.mocked(files.rm).mock.calls.map(([path]) => path)).toEqual([aside]);
+    expect(removed.left).toEqual([worktree.folder]);
+    expect(await isTakenOver(repo, removed, aside)).toBe(false);
+  }, HELD_MS);
+
+  it("is not told from another on a disk without creation dates: nothing is deleted", async () => {
+    const { lstat } = await vi.importActual<typeof files>("node:fs/promises");
+    vi.mocked(files.lstat).mockImplementation((async (path: string, options: { bigint: true }) => {
+      const stat = await lstat(path, options);
+      return options?.bigint ? Object.assign(stat as BigIntStats, { birthtimeNs: 0n }) : stat;
+    }) as typeof files.lstat);
+    const removed = await removeWorktree(repo, worktree);
+    await release();
+    expect(existsSync(worktree.path)).toBe(true);
+    expect(removed.left).toBeUndefined();
+    expect(files.rename).not.toHaveBeenCalled();
+    expect(files.rm).not.toHaveBeenCalled();
   }, HELD_MS);
 
   it("is known as such when nobody replaced it", async () => {
