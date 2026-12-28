@@ -95,6 +95,59 @@ describe("archiving a thread with its worktree, where another repository was mad
     await expectArchived();
   });
 
+  it("refuses clones that only have their commits from each other", async () => {
+    run(path, "clone", "--quiet", library, "one");
+    commit(join(path, "one"), "mine.txt");
+    run(path, "clone", "--quiet", "one", "two");
+    run(join(path, "one"), "remote", "add", "two", "../two");
+    run(join(path, "one"), "fetch", "--quiet", "two");
+    await expectRefused("one, two");
+    run(join(path, "one"), "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+    run(join(path, "two"), "remote", "add", "library", library);
+    await expectArchived();
+  });
+
+  it.each([
+    ["borrows its objects from the worktree", ["clone", "--quiet", "--shared", "--bare"]],
+    ["is a worktree of the clone itself", ["worktree", "add", "--quiet", "--detach"]],
+  ])("refuses a clone whose remote is outside, but %s", async (_what, make) => {
+    const clone = join(path, "clone");
+    const outside = join(daemon.dir, "outside");
+    run(path, "clone", "--quiet", library, "clone");
+    commit(clone, "mine.txt");
+    if (make[0] === "clone") run(clone, ...make, clone, outside);
+    else run(clone, ...make, outside);
+    run(clone, "remote", "set-url", "origin", outside);
+    await expectRefused("clone");
+  });
+
+  it.each([
+    ["deleted", () => run(library, "branch", "--quiet", "-D", "mine")],
+    ["rewrote", () => run(library, "branch", "--quiet", "--force", "mine", "main")],
+  ])("refuses commits whose branch the remote %s since they were pushed", async (_what, change) => {
+    const clone = join(path, "clone");
+    run(path, "clone", "--quiet", library, "clone");
+    commit(clone, "mine.txt");
+    run(clone, "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+    change();
+    expect(run(clone, "rev-list", "--all", "--not", "--remotes")).toBe("");
+    await expectRefused("clone");
+    run(clone, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/mine");
+    await expectArchived();
+  });
+
+  it("removes clones whose remote only moved on, one without its history included", async () => {
+    commit(library, "second.txt");
+    run(path, "clone", "--quiet", library, "clone");
+    run(path, "clone", "--quiet", "--depth=1", `file://${library}`, "shallow");
+    commit(library, "third.txt");
+    commit(library, "fourth.txt");
+    commit(join(path, "shallow"), "mine.txt");
+    await expectRefused("shallow");
+    run(join(path, "shallow"), "reset", "--quiet", "--hard", "HEAD~1");
+    await expectArchived();
+  });
+
   it("refuses commits that are on no branch, or put away", async () => {
     run(path, "clone", "--quiet", library, "loose");
     run(path, "clone", "--quiet", library, "stashed");
@@ -220,5 +273,18 @@ git -C tmp/late -c user.name=Test -c user.email=test@example.com commit --quiet 
     update();
     commit(join(path, "lib"), "mine.txt");
     await expectRefused("lib");
+  });
+
+  it("refuses new commits of a submodule even once the branch of the project asks for them", async () => {
+    run(repo, "submodule", "--quiet", "add", library, "lib");
+    run(repo, "commit", "--quiet", "-m", "lib");
+    await newThread();
+    run(path, "submodule", "--quiet", "update", "--init");
+    commit(join(path, "lib"), "mine.txt");
+    run(path, "commit", "--quiet", "--all", "-m", "newer lib");
+    run(repo, "merge", "--quiet", branch);
+    await expectRefused("lib");
+    run(join(path, "lib"), "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+    await expectArchived();
   });
 });

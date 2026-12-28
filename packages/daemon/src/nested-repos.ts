@@ -1,4 +1,6 @@
-import { readdir, realpath } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ThreadWorktree } from "@yume/protocol";
@@ -8,10 +10,13 @@ import { git, gitDirOf, GitError, hasWorktree, inside, unsaved } from "./git.ts"
 const LOOK_MS = 60_000;
 /** Repositories looked into at the same time: most of that time goes to waiting for remotes. */
 const AT_ONCE = 8;
+/** A remote is only asked for what it gives without a window. */
+const QUIET = { GCM_INTERACTIVE: "never" };
 
-/** The time one request has to look for nested repositories. */
+/** What one request has to look for nested repositories: its time, and what the remotes already answered. */
 export class NestedLook {
   private until = 0;
+  private readonly answers = new Map<string, Promise<string | null>>();
   constructor(private ms = LOOK_MS) {}
 
   /** Only the time spent in here counts: saving the changes takes nothing from it. */
@@ -37,6 +42,20 @@ export class NestedLook {
   async git(cwd: string, args: string[], opts: { allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}) {
     return git(cwd, args, { ...opts, timeoutMs: this.timeout(opts.timeoutMs) });
   }
+
+  /** The refs a remote has now, null when it did not answer to the end. */
+  async refsOf(root: string, url: string, onDisk: boolean): Promise<string | null> {
+    const ask = async () => {
+      // From the worktree: the settings of a repository found there may name commands to run.
+      const { code, stdout } = await this.git(root, ["ls-remote", "--", url], { allowFail: true, env: QUIET });
+      return code === 0 ? stdout : null;
+    };
+    // One on this disk may be in another worktree that the same request removes.
+    if (onDisk) return ask();
+    const answer = this.answers.get(url) ?? ask();
+    this.answers.set(url, answer);
+    return answer;
+  }
 }
 
 /** Every folder under `root` that git may take for a repository of its own, as git writes paths, those it ignores included. Links are not followed. */
@@ -59,48 +78,125 @@ async function repositories(look: NestedLook, root: string): Promise<{ path: str
   return found.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
+/** What the removal of a worktree deletes: its folder, and the one the repository keeps for it. */
+interface Doomed {
+  worktree: ThreadWorktree;
+  folder: string;
+  gitDir: string;
+}
+const goesWith = ({ folder, gitDir }: Doomed, path: string) => inside(folder, path) || inside(gitDir, path);
+
+/** A repository to look into, with the options git needs to open it. */
+interface Nested {
+  dir: string;
+  options: string[];
+  /** Folder that holds its commits. */
+  shared: string;
+  /** Path the project gives it when it is a submodule. */
+  path: string | null;
+}
+
 /** The folder a remote leads to, null when it is not on this disk. */
 async function folderOf(dir: string, url: string): Promise<string | null> {
   try {
-    return await realpath(url.startsWith("file://") ? fileURLToPath(url) : resolve(dir, url));
+    const path = url.startsWith("file://") ? fileURLToPath(url) : resolve(dir, url);
+    // Git finds library.git under the name library.
+    return await realpath(path).catch(() => realpath(`${path}.git`));
   } catch {
     return null;
   }
 }
 
-/** What the remotes of a repository answer that they have now. One that does not answer, or that would go with the worktree, vouches for nothing. */
-async function onRemotes(look: NestedLook, root: string, repo: string[], dir: string): Promise<Set<string>> {
-  const names = (await look.git(dir, [...repo, "remote"])).stdout.split("\n").filter(Boolean);
-  const answers = await Promise.all(
-    names.map(async (name) => {
-      const url = (await look.git(dir, [...repo, "remote", "get-url", name], { allowFail: true })).stdout.trim();
-      const folder = await folderOf(dir, url);
-      if (!url || (folder && inside(await realpath(root), folder))) return "";
-      // From the worktree: the settings of a repository found there may name commands to run.
-      const { code, stdout } = await look.git(root, ["ls-remote", "--", folder ?? url], { allowFail: true, env: { GCM_INTERACTIVE: "never" } });
-      // What one that failed or was stopped had said until then is not an answer.
-      return code === 0 ? stdout : "";
-    }),
-  );
-  return new Set(answers.flatMap((answer) => answer.split("\n").map((line) => line.split("\t")[0]!)));
+/** Whether a repository on this disk keeps all its commits out of what is deleted. It may be a worktree of one in there, or borrow its objects. */
+async function staysWhole(look: NestedLook, doomed: Doomed, folder: string): Promise<boolean> {
+  const options = existsSync(join(folder, ".git")) ? [] : ["--git-dir=."];
+  try {
+    const shared = (await look.git(folder, [...options, "rev-parse", "--git-common-dir"])).stdout.trim();
+    const objects = (await look.git(folder, [...options, "count-objects", "-v"])).stdout.split(/\r?\n/);
+    const borrowed = objects.flatMap((line) => /^alternate: (.+)/.exec(line)?.[1] ?? []);
+    const stores = await Promise.all([shared, ...borrowed].map((path) => realpath(resolve(folder, path))));
+    return !stores.some((path) => goesWith(doomed, path));
+  } catch {
+    return false;
+  }
 }
 
-/** Whether a repository has commits that nothing outside of the worktree is known to have. A tag may never have been pushed: its remote is asked. */
-async function holdsCommits(look: NestedLook, worktree: ThreadWorktree, repo: string[], path: string): Promise<boolean> {
-  const dir = join(worktree.path, path);
-  // The commit the project itself asks for, when it is a submodule.
+/** The remotes that answer and stay once the worktree is gone, with the commits and tags their refs are on. */
+async function remotesOf(look: NestedLook, doomed: Doomed, { dir, options }: Nested): Promise<{ url: string; refs: string[] }[]> {
+  const names = (await look.git(dir, [...options, "remote"])).stdout.split("\n").filter(Boolean);
+  const remotes = await Promise.all(
+    names.map(async (name) => {
+      const url = (await look.git(dir, [...options, "remote", "get-url", name], { allowFail: true })).stdout.trim();
+      const folder = await folderOf(dir, url);
+      // Without a host in its address, it was on this disk and is gone.
+      if (folder ? !(await staysWhole(look, doomed, folder)) : !/^(?!file:)[^/\\]{2,}:/i.test(url)) return [];
+      const answer = await look.refsOf(doomed.folder, folder ?? url, folder !== null);
+      return answer === null ? [] : [{ url: folder ?? url, refs: answer.split("\n").map((line) => line.split("\t")[0]!) }];
+    }),
+  );
+  return remotes.flat();
+}
+
+/** Runs `work` in an empty repository that is deleted afterwards. */
+async function inScratch<T>(look: NestedLook, work: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "yume-nested-"));
+  try {
+    await look.git(dir, ["init", "--quiet", "--bare", "--template="]);
+    return await work(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  }
+}
+
+/** Gets commits of a remote without their files, where it can leave them out. */
+async function fetched(look: NestedLook, scratch: string, url: string, ...what: string[]): Promise<boolean> {
+  const args = ["--git-dir=.", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "--no-tags", "--filter=tree:0", ...what];
+  return (await look.git(scratch, args, { allowFail: true, timeoutMs: LOOK_MS, env: QUIET })).code === 0;
+}
+
+/** The commit the project itself asks for, when a repository is one of its submodules. */
+async function askedCommit(look: NestedLook, { worktree }: Doomed, path: string | null): Promise<string | null> {
+  if (!path) return null;
   const asked = await look.git(worktree.path, ["rev-parse", "--verify", "--quiet", `${worktree.baseRef}:${path}`], { allowFail: true });
-  const known = asked.code === 0 ? [asked.stdout.trim()] : [];
-  const own = async () => {
-    const input = known.map((commit) => `^${commit}\n`).join("");
-    const found = await look.git(dir, [...repo, "rev-list", "--max-count=1", "--ignore-missing", "--all", "--not", "--remotes", "--stdin"], { allowFail: true, input });
-    return found.code !== 0 || found.stdout.trim() !== "";
-  };
-  if (!(await own())) return false;
-  const refs = await look.git(dir, [...repo, "for-each-ref", "--format=%(objectname)"], { allowFail: true });
-  const remote = await onRemotes(look, worktree.path, repo, dir);
-  known.push(...new Set(refs.stdout.split("\n").filter((ref) => remote.has(ref))));
-  return own();
+  return asked.code === 0 ? asked.stdout.trim() : null;
+}
+
+/**
+ * Whether a repository has commits that nothing outside of what is deleted has. Its own refs prove nothing, those
+ * that follow a remote included: that remote may have dropped them since, or go too. The remotes are asked.
+ */
+async function holdsCommits(look: NestedLook, doomed: Doomed, nested: Nested): Promise<boolean> {
+  const { dir, options, shared, path } = nested;
+  const tips = await look.git(dir, [...options, "rev-list", "--no-walk", "--all"], { allowFail: true });
+  if (tips.code !== 0) return true;
+  if (!tips.stdout.trim()) return false;
+  const remotes = await remotesOf(look, doomed, nested);
+  if (!remotes.length) return true;
+  const there = new Set(remotes.flatMap((remote) => remote.refs));
+  const refs = await look.git(dir, [...options, "for-each-ref", "--format=%(objectname)"], { allowFail: true });
+  const known = [...new Set(refs.stdout.split("\n").filter((ref) => ref && there.has(ref)))];
+  const own = await look.git(dir, [...options, "rev-list", "--max-count=1", "--all", "--stdin"], { allowFail: true, input: known.map((ref) => `^${ref}\n`).join("") });
+  if (own.code === 0 && !own.stdout.trim()) return false;
+
+  // A remote that moved on is on commits this repository does not have: only their history tells what it still holds.
+  return inScratch(look, async (scratch) => {
+    await writeFile(join(scratch, "objects", "info", "alternates"), `${join(shared, "objects")}\n`);
+    if (existsSync(join(shared, "shallow"))) await copyFile(join(shared, "shallow"), join(scratch, "shallow"));
+    for (const [i, { url }] of remotes.entries()) {
+      if (!(await fetched(look, scratch, url, "--", url, `+refs/heads/*:refs/${i}/heads/*`, `+refs/tags/*:refs/${i}/tags/*`))) return true;
+    }
+    const missing = async (except = "") => {
+      const found = await look.git(scratch, ["--git-dir=.", "rev-list", "--max-count=1", "--stdin", "--not", "--all"], { allowFail: true, input: tips.stdout + except });
+      return found.code !== 0 || found.stdout.trim() !== "";
+    };
+    if (!(await missing())) return false;
+    // The project may ask for a commit that no branch has any more, as long as a remote still gives it.
+    const asked = await askedCommit(look, doomed, path);
+    if (!asked) return true;
+    // Without the objects of this repository: git would not ask for a commit it finds there.
+    const given = await Promise.all(remotes.map(({ url }) => inScratch(look, (empty) => fetched(look, empty, url, "--depth=1", "--", url, asked))));
+    return !given.includes(true) || missing(`^${asked}\n`);
+  });
 }
 
 /** Whether git has every file of a folder on the branch of the worktree, as they are now. */
@@ -110,7 +206,8 @@ async function isSaved(look: NestedLook, worktree: ThreadWorktree, path: string)
 }
 
 /** Whether a repository in the worktree holds work that would go with it: commits no remote has, or changes git does not ignore. */
-async function holdsWork(look: NestedLook, worktree: ThreadWorktree, ownGitDir: string, { path, bare }: { path: string; bare: boolean }): Promise<boolean> {
+async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { path: string; bare: boolean }): Promise<boolean> {
+  const { worktree } = doomed;
   const dir = join(worktree.path, path);
   // Git opens a bare repository only when it is named.
   const options = bare ? ["--git-dir=."] : [];
@@ -119,10 +216,9 @@ async function holdsWork(look: NestedLook, worktree: ThreadWorktree, ownGitDir: 
   if (at.code !== 0) return !/not a git repository/i.test(at.stderr);
   const [gitDir, shared] = await Promise.all(at.stdout.trim().split(/\r?\n/).map((found) => realpath(resolve(dir, found))));
   // Not a repository after all: git went up to the worktree.
-  if (gitDir === ownGitDir) return false;
+  if (gitDir === doomed.gitDir) return false;
   // One that keeps its commits elsewhere, such as another worktree of the project, does not lose them.
-  const goes = inside(await realpath(worktree.path), shared!) || inside(ownGitDir, shared!);
-  const commits = goes && (await holdsCommits(look, worktree, options, path));
+  const commits = goesWith(doomed, shared!) && (await holdsCommits(look, doomed, { dir, options, shared: shared!, path }));
   // To git, the files of a bare one are like any others: the branch has those a project keeps for its tests.
   if (bare) return commits && !(await isSaved(look, worktree, path));
   if (commits) return true;
@@ -148,8 +244,8 @@ async function withWork<T>(look: NestedLook, repos: T[], nameOf: (repo: T) => st
 
 /** The repositories in a worktree that hold work of their own. */
 async function nestedWork(look: NestedLook, worktree: ThreadWorktree): Promise<string[]> {
-  const ownGitDir = await realpath(await gitDirOf(worktree.path));
-  return withWork(look, await repositories(look, worktree.path), (repo) => repo.path, (repo) => holdsWork(look, worktree, ownGitDir, repo));
+  const doomed = { worktree, folder: await realpath(worktree.path), gitDir: await realpath(await gitDirOf(worktree.path)) };
+  return withWork(look, await repositories(look, worktree.path), (repo) => repo.path, (repo) => holdsWork(look, doomed, repo));
 }
 
 /** Refuses a worktree that holds other repositories with work of their own, or that there was no time to look into: its branch would only keep a link to them. */
@@ -167,7 +263,7 @@ export async function refuseNestedWork(worktree: ThreadWorktree, look = new Nest
       );
     }
     throw new GitError(
-      `The worktree of this thread (${worktree.path}) holds another git repository with work that Yume finds nowhere else: ${names!.join(", ")}. The branch of the thread cannot keep it, so nothing was removed. Push that work or move the repository out of the worktree, then try again. You can also archive the thread without removing its worktree.`,
+      `The worktree of this thread (${worktree.path}) holds another git repository with work that Yume finds nowhere else: ${names!.join(", ")}. The branch of the thread cannot keep it, so nothing was removed. Push that work or move the repository out of the worktree, then try again. A remote that does not answer counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune. You can also archive the thread without removing its worktree.`,
     );
   });
 }

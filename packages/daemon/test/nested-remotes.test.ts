@@ -38,11 +38,7 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
   });
 
   it("believes nothing of an answer that ends in an error", async () => {
-    run(library, "switch", "--quiet", "--detach");
-    run(library, "commit", "--quiet", "--allow-empty", "-m", "release");
-    run(library, "tag", "v1");
-    run(library, "switch", "--quiet", "main");
-    run(worktree.path, "clone", "--quiet", "--branch", "v1", library, "clone");
+    run(worktree.path, "clone", "--quiet", library, "clone");
     const { spawnCommand } = processes;
     const real = vi.mocked(spawnCommand).getMockImplementation()!;
     let code = 1;
@@ -53,6 +49,8 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
     await expect(refuseNestedWork(worktree)).rejects.toThrow(/finds nowhere else: clone\./);
     code = 0;
     await refuseNestedWork(worktree);
+    // On the very commits of the clone, the remote has nothing more to give.
+    expect(vi.mocked(spawnCommand).mock.calls.some(([, args]) => args!.includes("fetch"))).toBe(false);
   });
 
   describe("because it stays silent", () => {
@@ -71,12 +69,9 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
     });
 
     it("gives up once the time of the request is over, and keeps the worktree", async () => {
-      run(library, "commit", "--quiet", "--allow-empty", "-m", "release");
-      run(library, "tag", "v1");
-      run(library, "reset", "--quiet", "--hard", "HEAD~1");
       const names = Array.from({ length: 12 }, (_, i) => `clone-${String(i).padStart(2, "0")}`);
       for (const name of names) {
-        run(worktree.path, "clone", "--quiet", "--branch", "v1", library, name);
+        run(worktree.path, "clone", "--quiet", library, name);
         run(join(worktree.path, name), "remote", "set-url", "origin", `git://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`);
       }
       const look = new NestedLook(4000);
