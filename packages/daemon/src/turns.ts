@@ -110,7 +110,10 @@ interface ActiveTurn {
 interface QueueEntry extends QueuedMessage {
   inputs: AttachmentInput[];
   origin?: MessageOrigin;
+  position: number;
 }
+
+const describeFile = (a: AttachmentInput) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) });
 
 /**
  * Messages a resumed session has not seen. No entry: a session from before Yume tracked this,
@@ -139,6 +142,7 @@ export const STEERED = "_Steered to a new message._";
  */
 export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
+  /** Saved as they change (`queued_messages`). After a restart they wait for the next turn, or for "Send now". */
   private readonly queues = new Map<string, QueueEntry[]>();
   /** Threads whose next queued message is about to be sent (between two turns). */
   private readonly draining = new Set<string>();
@@ -156,6 +160,10 @@ export class TurnRunner {
     private readonly bus: EventBus,
     private readonly opts: TurnRunnerOptions,
   ) {
+    for (const { files, extras, ...message } of store.listQueued()) {
+      const entry = { ...message, ...extras, attachments: files.map(describeFile), inputs: files };
+      this.queues.set(entry.threadId, [...(this.queues.get(entry.threadId) ?? []), entry]);
+    }
     bus.on("event", (e) => {
       if (e.type === "thread.deleted") store.deleteSetting(allowKey(e.threadId));
     });
@@ -313,19 +321,19 @@ export class TurnRunner {
     if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
-    const entry: QueueEntry = {
-      id: newId("que"),
-      threadId,
-      turnId: newId("turn"),
-      text,
-      attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) })),
-      createdAt: Date.now(),
-      ...extras,
-      inputs: attachments,
-    };
     const queue = this.queues.get(threadId) ?? [];
     // Sent after Stop, it only waits for the agent to have stopped.
     const next = delivery === "steer" || (delivery === "auto" && turn.ctrl.signal.aborted && !turn.steered);
+    const message = {
+      id: newId("que"),
+      threadId,
+      turnId: newId("turn"),
+      position: next ? before(queue) : (queue.at(-1)?.position ?? 0) + 1,
+      text,
+      createdAt: Date.now(),
+    };
+    this.store.addQueued({ ...message, files: attachments, extras });
+    const entry: QueueEntry = { ...message, ...extras, attachments: attachments.map(describeFile), inputs: attachments };
     if (next) queue.unshift(entry);
     else queue.push(entry);
     this.queues.set(threadId, queue);
@@ -338,7 +346,7 @@ export class TurnRunner {
   }
 
   queue(threadId: string): QueuedMessage[] {
-    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, ...m }) => m);
+    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, position: _position, ...m }) => m);
   }
 
   /** The files of a message that waits, as they were sent. */
@@ -348,13 +356,17 @@ export class TurnRunner {
   }
 
   dequeue(threadId: string, queueId: string): boolean {
-    const queue = this.queues.get(threadId);
-    const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
-    if (!queue || index < 0) return false;
-    queue.splice(index, 1);
-    if (!queue.length) this.queues.delete(threadId);
-    this.publishQueue(threadId);
+    if (!this.queues.get(threadId)?.some((m) => m.id === queueId)) return false;
+    this.store.removeQueued(queueId);
+    this.leaveQueue(threadId, queueId);
     return true;
+  }
+
+  private leaveQueue(threadId: string, queueId: string) {
+    const left = (this.queues.get(threadId) ?? []).filter((m) => m.id !== queueId);
+    if (left.length) this.queues.set(threadId, left);
+    else this.queues.delete(threadId);
+    this.publishQueue(threadId);
   }
 
   /**
@@ -367,18 +379,22 @@ export class TurnRunner {
     const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
     if (!thread || !queue || index < 0) return false;
     this.assertTakesTurns(thread);
-    const before = [...queue];
-    queue.unshift(...queue.splice(index, 1));
+    const asBefore = [...queue];
+    const position = before(queue);
+    const [entry] = queue.splice(index, 1);
+    queue.unshift(entry!);
     const turn = this.running.get(threadId);
     if (!turn && !this.draining.has(threadId)) {
       try {
         this.drain(threadId);
       } catch (err) {
-        queue.splice(0, queue.length, ...before);
+        queue.splice(0, queue.length, ...asBefore);
         throw err;
       }
       return true;
     }
+    entry!.position = position;
+    this.store.moveQueued(queueId, position);
     this.publishQueue(threadId);
     if (turn) {
       turn.steered = true;
@@ -393,7 +409,9 @@ export class TurnRunner {
 
   /** Clears the queue (thread or project deleted). */
   clearQueue(threadId: string) {
-    if (!this.queues.delete(threadId)) return;
+    if (!this.queues.has(threadId)) return;
+    this.store.clearQueued(threadId);
+    this.queues.delete(threadId);
     this.publishQueue(threadId);
   }
 
@@ -404,7 +422,9 @@ export class TurnRunner {
     const next = this.queues.get(threadId)?.[0];
     if (!next) return;
     this.send(threadId, next.text, next.inputs, next);
-    this.dequeue(threadId, next.id);
+    // It went out: it leaves the queue even if that cannot be saved, or it would go out again.
+    attempt(threadId, () => this.store.removeQueued(next.id));
+    this.leaveQueue(threadId, next.id);
   }
 
   private drainSoon(threadId: string) {
@@ -1123,6 +1143,9 @@ function askForDesign(design: DesignKind, hasTools: boolean): string {
   if (!hasTools) return `(${wanted} Take a position that comes from the subject, and avoid the defaults of generated pages.)`;
   return `(${wanted} Work with Yume's tools: design_skill (start, then what you need), one or two design_example, create_artifact with template "design", then look_at_artifact and update_artifact until you would sign it.)`;
 }
+
+/** Position ahead of everything that waits. */
+const before = (queue: QueueEntry[]) => (queue[0]?.position ?? 1) - 1;
 
 const allowKey = (threadId: string) => `approvals.allow.${threadId}`;
 

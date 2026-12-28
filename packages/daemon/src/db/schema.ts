@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { AttachmentInput, MessageExtras } from "../turns.ts";
 import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, DevicePlatform, ExecutionMode, McpTransportConfig, MessagePart, PushLocale, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
 
 export const projects = sqliteTable("projects", {
@@ -51,6 +52,25 @@ export const messages = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [index("messages_thread_idx").on(t.threadId, t.createdAt)],
+);
+
+/** Messages waiting for the end of a turn. */
+export const queuedMessages = sqliteTable(
+  "queued_messages",
+  {
+    id: text("id").primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    turnId: text("turn_id").notNull(),
+    /** Lowest first. One moved to the front goes below the others, so it can be negative. */
+    position: integer("position").notNull(),
+    text: text("text").notNull(),
+    files: text("files", { mode: "json" }).$type<AttachmentInput[]>().notNull(),
+    extras: text("extras", { mode: "json" }).$type<MessageExtras>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("queued_messages_thread_idx").on(t.threadId, t.position)],
 );
 
 /** Append-only log of turn events (start, end, errors, tools). */

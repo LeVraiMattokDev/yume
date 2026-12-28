@@ -4,10 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { MessagePart } from "@yume/protocol";
 import { openDb } from "../src/db/index.ts";
+import { ProviderRegistry } from "../src/providers/registry.ts";
+import type { TurnContext } from "../src/providers/types.ts";
 import { Store } from "../src/store.ts";
+import { EventBus, TurnRunner } from "../src/turns.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "yume-restart-"));
 let sqlite: ReturnType<typeof openDb>["sqlite"] | undefined;
@@ -67,6 +70,87 @@ describe("a daemon stopped mid turn", () => {
 
     // Starting again adds nothing.
     expect(start().listMessages(threadId)).toEqual([done, older, cut]);
+  });
+});
+
+describe("messages that wait when the daemon stops", () => {
+  const file = { name: "plan.txt", mime: "text/plain", dataBase64: Buffer.from("the plan").toString("base64") };
+  let asked: TurnContext[] = [];
+  /** An agent that works until it is stopped. */
+  const runner = (store: Store) => {
+    const registry = new ProviderRegistry();
+    registry.register({
+      descriptor: { id: "mock", label: "Agent", command: null, models: [], defaultModel: null, capabilities: { resume: true, mcp: false, interactiveApproval: true, images: false } },
+      detect: async () => ({ state: "ready" }),
+      runTurn: (ctx) => {
+        asked.push(ctx);
+        return new Promise((resolve) => {
+          if (ctx.signal.aborted) resolve();
+          ctx.signal.addEventListener("abort", () => resolve());
+        });
+      },
+    });
+    return new TurnRunner(store, registry, new EventBus(), { dataDir: dir });
+  };
+  const stop = async (turns: TurnRunner, threadId: string) => {
+    turns.interruptAll();
+    await turns.waitForIdle(threadId);
+  };
+  const texts = (turns: TurnRunner, threadId: string) => turns.queue(threadId).map((m) => m.text);
+
+  it("are still there, in order and with their files, and go out when the user says so", async () => {
+    let store = start();
+    const threadId = newThread(store);
+    let turns = runner(store);
+    turns.submit(threadId, "First");
+    turns.submit(threadId, "Second", [], "queue");
+    turns.submit(threadId, "Third", [file], "queue", { design: "page" });
+    const { queueId } = turns.submit(threadId, "Dropped", [], "queue") as { queueId: string };
+    turns.dequeue(threadId, queueId);
+    const queue = turns.queue(threadId);
+    await stop(turns, threadId);
+
+    asked = [];
+    store = start();
+    turns = runner(store);
+    expect(turns.queue(threadId)).toEqual(queue);
+    expect(turns.isBusy(threadId)).toBe(false);
+    expect(asked).toEqual([]);
+
+    turns.promote(threadId, queue[1]!.id);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]).toMatchObject({ turnId: queue[1]!.turnId, attachments: [{ name: "plan.txt", size: 8 }] });
+    expect(asked[0]!.prompt).toContain("Third");
+    await stop(turns, threadId);
+    expect(texts(runner(start()), threadId)).toEqual(["Second"]);
+  });
+
+  it("keep the place they were moved to", async () => {
+    const store = start();
+    const threadId = newThread(store);
+    const turns = runner(store);
+    turns.submit(threadId, "First");
+    for (const text of ["a", "b", "c"]) turns.submit(threadId, text, [], "queue");
+    // Moved ahead while the agent still stops.
+    turns.promote(threadId, turns.queue(threadId)[2]!.id);
+    turns.promote(threadId, turns.queue(threadId)[2]!.id);
+    expect(texts(turns, threadId)).toEqual(["b", "c", "a"]);
+    expect(store.listQueued().filter((m) => m.threadId === threadId).map((m) => m.text)).toEqual(["b", "c", "a"]);
+    await stop(turns, threadId);
+    await vi.waitFor(() => expect(texts(turns, threadId)).toEqual(["c", "a"]));
+    await stop(turns, threadId);
+  });
+
+  it("do not go out twice, and leave with their thread", () => {
+    const store = start();
+    const [sent, deleted] = [newThread(store), newThread(store)];
+    const waiting = (threadId: string, turnId: string) => store.addQueued({ id: turnId, threadId, turnId, position: 1, text: "Hi", files: [], extras: {}, createdAt: 0 });
+    // The daemon stopped between the start of the turn and the end of the wait.
+    waiting(sent, "turn_sent");
+    store.insertMessage({ threadId: sent, turnId: "turn_sent", role: "user", parts: [{ kind: "text", text: "Hi" }], state: "complete" });
+    waiting(deleted, "turn_deleted");
+    store.deleteThread(deleted);
+    expect(store.listQueued().filter((m) => [sent, deleted].includes(m.threadId))).toEqual([]);
   });
 });
 

@@ -191,6 +191,20 @@ export const MIGRATIONS: string[] = [
     seen_at INTEGER NOT NULL
   );
   `,
+  // v10: messages that wait for the end of a turn, with their files, so that a restart keeps them.
+  `
+  CREATE TABLE queued_messages (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    turn_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    files TEXT NOT NULL,
+    extras TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX queued_messages_thread_idx ON queued_messages(thread_id, position);
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

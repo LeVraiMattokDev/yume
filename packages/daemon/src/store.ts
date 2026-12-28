@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizz
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
-import { events, mcpServers, messages, projects, settings, threads, usageLog } from "./db/schema.ts";
+import { events, mcpServers, messages, projects, queuedMessages, settings, threads, usageLog } from "./db/schema.ts";
 import { shareCost } from "./pricing.ts";
 
 /** Usage of one model in one slice of time, on one UTC day, with or without a cost reported by the agent. */
@@ -209,6 +209,31 @@ export class Store {
       .set({ parts: message.parts, state: message.state, updatedAt: Date.now() })
       .where(eq(messages.id, message.id))
       .run();
+  }
+
+  /* Queue */
+
+  /** What waited when the daemon stopped, in order. One that had just gone out is already in its thread. */
+  listQueued() {
+    const sent = sql`EXISTS (SELECT 1 FROM ${messages} WHERE ${messages.threadId} = ${queuedMessages.threadId} AND ${messages.turnId} = ${queuedMessages.turnId})`;
+    this.db.delete(queuedMessages).where(sent).run();
+    return this.db.select().from(queuedMessages).orderBy(asc(queuedMessages.position)).all();
+  }
+
+  addQueued(message: typeof queuedMessages.$inferInsert) {
+    this.db.insert(queuedMessages).values(message).run();
+  }
+
+  moveQueued(id: string, position: number) {
+    this.db.update(queuedMessages).set({ position }).where(eq(queuedMessages.id, id)).run();
+  }
+
+  removeQueued(id: string) {
+    this.db.delete(queuedMessages).where(eq(queuedMessages.id, id)).run();
+  }
+
+  clearQueued(threadId: string) {
+    this.db.delete(queuedMessages).where(eq(queuedMessages.threadId, threadId)).run();
   }
 
   /* Event log */
