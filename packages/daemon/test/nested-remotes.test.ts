@@ -19,11 +19,12 @@ const run = (cwd: string, ...args: string[]) => execFileSync("git", [...USER, ..
 
 describe("a clone in a worktree, whose remote does not answer well", () => {
   let dir: string;
+  let repo: string;
   let library: string;
   let worktree: ThreadWorktree;
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), "yume-remotes-"));
-    const repo = join(dir, "repo");
+    repo = join(dir, "repo");
     library = join(dir, "library");
     for (const made of [repo, library]) {
       mkdirSync(made);
@@ -46,9 +47,9 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
     vi.mocked(spawnCommand).mockImplementation((command: string, args?: string[], options?: SpawnOptions) =>
       args!.includes("ls-remote") ? real(process.execPath, ["-e", script()], options!) : real(command, args!, options!),
     );
-    await expect(refuseNestedWork(worktree)).rejects.toThrow(/finds nowhere else: clone\./);
+    await expect(refuseNestedWork(repo, worktree)).rejects.toThrow(/finds nowhere else: clone\./);
     code = 0;
-    await refuseNestedWork(worktree);
+    await refuseNestedWork(repo, worktree);
     // On the very commits of the clone, the remote has nothing more to give.
     expect(vi.mocked(spawnCommand).mock.calls.some(([, args]) => args!.includes("fetch"))).toBe(false);
   });
@@ -76,17 +77,17 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       }
       const look = new NestedLook(4000);
       const start = Date.now();
-      await expect(refuseNestedWork(worktree, look)).rejects.toThrow(`no time left to look into the other git repositories in the worktree of this thread (${worktree.path}): ${names.join(", ")}.`);
+      await expect(refuseNestedWork(repo, worktree, look)).rejects.toThrow(`no time left to look into the other git repositories in the worktree of this thread (${worktree.path}): ${names.join(", ")}.`);
       expect(sockets.size).toBeGreaterThan(0);
       // One after the other, they would take 20 s each.
       expect(Date.now() - start).toBeLessThan(15_000);
 
       // The next look of the same request has no time of its own.
       const asked = sockets.size;
-      await expect(refuseNestedWork(worktree, look)).rejects.toThrow(/no time left to look/);
+      await expect(refuseNestedWork(repo, worktree, look)).rejects.toThrow(/no time left to look/);
       expect(sockets.size).toBe(asked);
       for (const name of names) run(join(worktree.path, name), "remote", "set-url", "origin", library);
-      await refuseNestedWork(worktree);
+      await refuseNestedWork(repo, worktree);
     });
   });
 });

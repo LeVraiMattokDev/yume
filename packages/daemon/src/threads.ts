@@ -200,7 +200,7 @@ export class ThreadService {
       }
       try {
         const { worktree } = thread;
-        const check = () => refuseNestedWork(worktree, look);
+        const check = () => refuseNestedWork(project.path, worktree, look);
         await check();
         await saveWorktree(worktree, thread.title);
         // Again: a hook of the project may have made a repository since.
@@ -268,9 +268,10 @@ export class ThreadService {
     const { store, bus } = this.deps;
     return this.alone(threadId, async (thread) => {
       const project = store.getProject(thread.projectId)!;
+      const check = () => refuseNestedWork(project.path, thread.worktree!);
       let worktree =
         thread.worktree &&
-        (await restoreWorktree(project.path, thread.worktree).catch((err: Error) => {
+        (await restoreWorktree(project.path, thread.worktree, check).catch((err: Error) => {
           throw new RpcError("conflict", err.message);
         }));
       // What git ignores went with the folder.

@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
 import { copyFile, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ThreadWorktree } from "@yume/protocol";
-import { git, gitDirOf, GitError, hasWorktree, inside, unsaved } from "./git.ts";
+import { git, gitDirOf, GitError, hasWorktree, inside, unsaved, worktreesWithin, type KnownWorktree } from "./git.ts";
 
 /** Time to look into all the worktrees one request removes. The apps wait 150 s for its answer, and git has to save and delete too. */
 const LOOK_MS = 60_000;
@@ -44,10 +44,10 @@ export class NestedLook {
   }
 
   /** The refs a remote has now, null when it did not answer to the end. */
-  async refsOf(root: string, url: string, onDisk: boolean): Promise<string | null> {
+  async refsOf(repo: string, url: string, onDisk: boolean): Promise<string | null> {
     const ask = async () => {
-      // From the worktree: the settings of a repository found there may name commands to run.
-      const { code, stdout } = await this.git(root, ["ls-remote", "--", url], { allowFail: true, env: QUIET });
+      // From the project: the settings of a repository found in a worktree may name commands to run.
+      const { code, stdout } = await this.git(repo, ["ls-remote", "--", url], { allowFail: true, env: QUIET });
       return code === 0 ? stdout : null;
     };
     // One on this disk may be in another worktree that the same request removes.
@@ -78,13 +78,16 @@ async function repositories(look: NestedLook, root: string): Promise<{ path: str
   return found.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
-/** What the removal of a worktree deletes: its folder, and the one the repository keeps for it. */
+/** What the removal of a worktree deletes. */
 interface Doomed {
+  repo: string;
   worktree: ThreadWorktree;
-  folder: string;
-  gitDir: string;
+  /** Folder the repository keeps for it, null when its own is gone. */
+  gitDir: string | null;
+  /** Its folder, unless it is gone already, and those the repository keeps for it and for the worktrees inside. */
+  folders: string[];
 }
-const goesWith = ({ folder, gitDir }: Doomed, path: string) => inside(folder, path) || inside(gitDir, path);
+const goesWith = ({ folders }: Doomed, path: string) => folders.some((folder) => inside(folder, path));
 
 /** A repository to look into, with the options git needs to open it. */
 interface Nested {
@@ -130,7 +133,7 @@ async function remotesOf(look: NestedLook, doomed: Doomed, { dir, options }: Nes
       const folder = await folderOf(dir, url);
       // Without a host in its address, it was on this disk and is gone.
       if (folder ? !(await staysWhole(look, doomed, folder)) : !/^(?!file:)[^/\\]{2,}:/i.test(url)) return [];
-      const answer = await look.refsOf(doomed.folder, folder ?? url, folder !== null);
+      const answer = await look.refsOf(doomed.repo, folder ?? url, folder !== null);
       return answer === null ? [] : [{ url: folder ?? url, refs: answer.split("\n").map((line) => line.split("\t")[0]!) }];
     }),
   );
@@ -155,9 +158,9 @@ async function fetched(look: NestedLook, scratch: string, url: string, ...what: 
 }
 
 /** The commit the project itself asks for, when a repository is one of its submodules. */
-async function askedCommit(look: NestedLook, { worktree }: Doomed, path: string | null): Promise<string | null> {
+async function askedCommit(look: NestedLook, { repo, worktree }: Doomed, path: string | null): Promise<string | null> {
   if (!path) return null;
-  const asked = await look.git(worktree.path, ["rev-parse", "--verify", "--quiet", `${worktree.baseRef}:${path}`], { allowFail: true });
+  const asked = await look.git(repo, ["rev-parse", "--verify", "--quiet", `${worktree.baseRef}:${path}`], { allowFail: true });
   return asked.code === 0 ? asked.stdout.trim() : null;
 }
 
@@ -219,7 +222,7 @@ async function looseHead(look: NestedLook, dir: string, options: string[], name:
   return loose.stdout.trim() ? `${name} (a worktree with commits on no branch: "git branch <name> ${commit}" keeps them)` : null;
 }
 
-/** How to name a repository in the worktree that holds work which would go with it: commits nothing else has, or changes git does not ignore. Null for any other. Adds the folder of its commits to `seen`. */
+/** How to name a repository in the worktree that holds work which would go with it: commits nothing else has, or changes git does not ignore. Null for any other. Adds the folders git keeps for it to `seen`. */
 async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { path: string; bare: boolean }, seen: Set<string>): Promise<string | null> {
   const { worktree } = doomed;
   const dir = join(worktree.path, path);
@@ -231,7 +234,7 @@ async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { pat
   const [gitDir, shared] = await Promise.all(at.stdout.trim().split(/\r?\n/).map((found) => realpath(resolve(dir, found))));
   // Not a repository after all: git went up to the worktree.
   if (gitDir === doomed.gitDir) return null;
-  seen.add(shared!);
+  seen.add(gitDir!).add(shared!);
   const goes = goesWith(doomed, shared!);
   // One that keeps its commits elsewhere, such as another worktree of the project, only loses those it alone leads to.
   const loose = !goes && gitDir !== shared ? await looseHead(look, dir, options, path) : null;
@@ -246,8 +249,7 @@ async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { pat
 
 /** How to name a submodule that git still keeps for the worktree without its folder, when it has commits of its own. `name`: the one git gave it. */
 async function keptHoldsCommits(look: NestedLook, doomed: Doomed, dir: string, name: string): Promise<string | null> {
-  const { path, baseRef } = doomed.worktree;
-  const named = await look.git(path, ["config", "--blob", `${baseRef}:.gitmodules`, `submodule.${name}.path`], { allowFail: true });
+  const named = await look.git(doomed.repo, ["config", "--blob", `${doomed.worktree.baseRef}:.gitmodules`, `submodule.${name}.path`], { allowFail: true });
   // Its settings may still name the folder that is gone: git would not start.
   const nested = { dir, options: ["--git-dir=.", "--work-tree=."], shared: dir, path: named.stdout.trim() || null };
   return (await holdsCommits(look, doomed, nested)) ? `${name} (a submodule without its folder, kept in ${dir})` : null;
@@ -269,22 +271,32 @@ async function withWork<T extends { path: string }>(look: NestedLook, repos: T[]
   return held.filter((name) => name !== null);
 }
 
-/** The repositories in a worktree, and the submodules git keeps for it, that hold work of their own. */
-async function nestedWork(look: NestedLook, worktree: ThreadWorktree): Promise<string[]> {
-  const doomed = { worktree, folder: await realpath(worktree.path), gitDir: await realpath(await gitDirOf(worktree.path)) };
+/** The repositories in a worktree, and what git keeps for it without a folder, that hold work of their own. `known`: the worktrees git knows there. */
+async function nestedWork(look: NestedLook, repo: string, worktree: ThreadWorktree, there: boolean, known: KnownWorktree[]): Promise<string[]> {
+  const own = there ? await realpath(await gitDirOf(worktree.path)) : null;
+  const gitDirs = [...new Set([...(own ? [own] : []), ...known.map(({ gitDir }) => gitDir)])];
+  const doomed = { repo, worktree, gitDir: own, folders: [...(there ? [await realpath(worktree.path)] : []), ...gitDirs] };
   const seen = new Set<string>();
-  const names = await withWork(look, await repositories(look, worktree.path), (repo) => holdsWork(look, doomed, repo, seen));
-  const modules = join(doomed.gitDir, "modules");
-  if (!existsSync(modules)) return names;
-  const kept = (await repositories(look, modules)).map(({ path }) => ({ path, dir: join(modules, path) })).filter(({ dir }) => !seen.has(dir));
-  return [...names, ...(await withWork(look, kept, ({ path, dir }) => keptHoldsCommits(look, doomed, dir, path)))];
+  const names = there ? await withWork(look, await repositories(look, worktree.path), (found) => holdsWork(look, doomed, found, seen)) : [];
+  const gone = known.filter(({ gitDir }) => gitDir !== own && !seen.has(gitDir)).map(({ path, gitDir }) => ({ path: path.split(sep).join("/") || basename(worktree.path), gitDir }));
+  names.push(...(await withWork(look, gone, ({ path, gitDir }) => looseHead(look, repo, [`--git-dir=${gitDir}`], path))));
+  for (const modules of gitDirs.map((gitDir) => join(gitDir, "modules")).filter((path) => existsSync(path))) {
+    const kept = (await repositories(look, modules)).map(({ path }) => ({ path, dir: join(modules, path) })).filter(({ dir }) => !seen.has(dir));
+    names.push(...(await withWork(look, kept, ({ path, dir }) => keptHoldsCommits(look, doomed, dir, path))));
+  }
+  return names;
 }
 
-/** Refuses a worktree that holds other repositories with work of their own, or that there was no time to look into: its branch would only keep a link to them. */
-export async function refuseNestedWork(worktree: ThreadWorktree, look = new NestedLook()): Promise<void> {
-  if (!(await hasWorktree(worktree))) return;
+/**
+ * Refuses to delete a worktree that holds other repositories with work of their own, or that there was no time to look
+ * into: its branch would only keep a link to them. Git may still keep such work once the folder was deleted by hand.
+ */
+export async function refuseNestedWork(repo: string, worktree: ThreadWorktree, look = new NestedLook()): Promise<void> {
+  const there = await hasWorktree(worktree);
+  const known = await worktreesWithin(repo, worktree.path);
+  if (!there && !known.length) return;
   await look.during(async () => {
-    const names = await nestedWork(look, worktree).catch((err: unknown) => {
+    const names = await nestedWork(look, repo, worktree, there, known).catch((err: unknown) => {
       if (!look.over) throw err;
       return null;
     });
@@ -294,8 +306,14 @@ export async function refuseNestedWork(worktree: ThreadWorktree, look = new Nest
         `Yume had no time left to look into the other git repositories in the worktree of this thread (${worktree.path})${names ? `: ${names.join(", ")}` : ""}. A remote may be slow to answer. Nothing was removed. Try again later, or archive the thread without removing its worktree.`,
       );
     }
+    const remotes = "A remote that does not answer counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune.";
+    if (!there) {
+      throw new GitError(
+        `The worktree folder of this thread (${worktree.path}) is gone, but git still keeps work for it that Yume finds nowhere else: ${names!.join(", ")}. Going on would delete that work, so nothing was changed. Push it from where it is kept, or put it on a branch, then try again. ${remotes} Archiving the thread without removing its worktree deletes nothing.`,
+      );
+    }
     throw new GitError(
-      `The worktree of this thread (${worktree.path}) holds another git repository with work that Yume finds nowhere else: ${names!.join(", ")}. The branch of the thread cannot keep it, so nothing was removed. Push that work or move the repository out of the worktree, then try again. A remote that does not answer counts as having nothing, and a branch it no longer has counts as work until you run git fetch --prune. You can also archive the thread without removing its worktree.`,
+      `The worktree of this thread (${worktree.path}) holds another git repository with work that Yume finds nowhere else: ${names!.join(", ")}. The branch of the thread cannot keep it, so nothing was removed. Push that work or move the repository out of the worktree, then try again. ${remotes} You can also archive the thread without removing its worktree.`,
     );
   });
 }

@@ -168,6 +168,13 @@ describe("archiving a thread with its worktree, where another repository was mad
     await expectArchived();
   });
 
+  it("refuses changes in a clone that has another worktree, looked into before it", async () => {
+    run(path, "clone", "--quiet", library, "clone");
+    run(join(path, "clone"), "worktree", "add", "--quiet", "-b", "side", "../a-side");
+    writeFileSync(join(path, "clone", "first.txt"), "changed\n");
+    await expectRefused("clone");
+  });
+
   it("refuses commits that only a local tag holds, until the tag is pushed", async () => {
     run(path, "clone", "--quiet", library, "tmp/clone");
     const clone = join(path, "tmp", "clone");
@@ -267,6 +274,75 @@ git -C tmp/late -c user.name=Test -c user.email=test@example.com commit --quiet 
     run(repo, "branch", "kept", made);
     await expectArchived();
     expect(run(repo, "show", "kept:side.txt")).toBe("side.txt");
+  });
+
+  it("refuses the submodule of another worktree of the project until its commits are pushed", async () => {
+    run(repo, "submodule", "--quiet", "add", library, "lib");
+    run(repo, "commit", "--quiet", "-m", "lib");
+    run(path, "worktree", "add", "--quiet", "-b", "side", "tmp/side", "main");
+    run(join(path, "tmp", "side"), "submodule", "--quiet", "update", "--init");
+    const lib = join(path, "tmp", "side", "lib");
+    commit(lib, "mine.txt");
+    await expectRefused("tmp/side/lib");
+    run(lib, "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+    await expectArchived();
+    // Git no longer takes the branch for one in use.
+    run(repo, "switch", "--quiet", "side");
+  });
+
+  describe("once its folder was deleted by hand", () => {
+    const deleteByHand = () => rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    /** A submodule in the worktree, with a commit of its own. Answers where git keeps it. */
+    async function withSubmodule() {
+      run(repo, "submodule", "--quiet", "add", library, "lib");
+      run(repo, "commit", "--quiet", "-m", "lib");
+      await newThread();
+      run(path, "submodule", "--quiet", "update", "--init");
+      commit(join(path, "lib"), "mine.txt");
+      return realpathSync.native(run(join(path, "lib"), "rev-parse", "--absolute-git-dir"));
+    }
+    const inStore = (kept: string, ...args: string[]) => run(kept, "--git-dir=.", "--work-tree=.", ...args);
+
+    it("refuses while git keeps commits of a submodule, and does not make it again over them", async () => {
+      const kept = await withSubmodule();
+      deleteByHand();
+      const reason = `is gone, but git still keeps work for it that Yume finds nowhere else: lib (a submodule without its folder, kept in ${kept}). `;
+      await expect(archive()).rejects.toThrow(reason);
+      expect(daemon.store.getThread(threadId)).toMatchObject({ archivedAt: null, cwd: path });
+
+      await client.call("threads.settle", { threadId, removeWorktree: false });
+      await expect(client.call("threads.update", { threadId, archived: false })).rejects.toThrow(reason);
+      expect(daemon.store.getThread(threadId)!.archivedAt).not.toBeNull();
+      expect(inStore(kept, "log", "-1", "--format=%s")).toBe("mine.txt");
+
+      inStore(kept, "push", "--quiet", "origin", "HEAD:refs/heads/mine");
+      await client.call("threads.update", { threadId, archived: false });
+      expect(existsSync(join(path, ".git"))).toBe(true);
+      await expectArchived();
+    });
+
+    it("leaves them there when another thread is archived with its worktree", async () => {
+      const kept = await withSubmodule();
+      deleteByHand();
+      await newThread();
+      await expectArchived();
+      expect(inStore(kept, "log", "-1", "--format=%s")).toBe("mine.txt");
+    });
+
+    it("refuses commits that only it, or another worktree in it, leads to", async () => {
+      run(path, "worktree", "add", "--quiet", "--detach", "tmp/side");
+      commit(join(path, "tmp", "side"), "side.txt");
+      run(path, "switch", "--quiet", "--detach");
+      commit(path, "mine.txt");
+      const [side, mine] = [join(path, "tmp", "side"), path].map((dir) => run(dir, "rev-parse", "HEAD"));
+      deleteByHand();
+      const refusal = await archive().then(() => "archived", (err: Error) => err.message);
+      for (const made of [side, mine]) expect(refusal).toContain(`"git branch <name> ${made!.slice(0, 12)}" keeps them`);
+      run(repo, "branch", "side", side!);
+      run(repo, "branch", "mine", mine!);
+      await expectArchived();
+      expect(run(repo, "worktree", "list").split("\n")).toHaveLength(1);
+    });
   });
 
   it("removes a submodule at the commit the project asks for, and refuses one with new commits", async () => {

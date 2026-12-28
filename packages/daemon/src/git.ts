@@ -134,6 +134,51 @@ export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> =>
 /** Folder git keeps for a worktree inside the repository. */
 export const gitDirOf = async (path: string) => (await git(path, ["rev-parse", "--absolute-git-dir"])).stdout.trim();
 
+/** Real path of a folder that may be gone. */
+async function realPathOf(path: string): Promise<string> {
+  const parent = dirname(path);
+  return realpath(path).catch(async () => (parent === path ? path : join(await realPathOf(parent), basename(path))));
+}
+
+/** A worktree a repository knows, whether its folder is still there or not. */
+export interface KnownWorktree {
+  /** Its real path, relative to the folder it was looked for in: "" for that folder itself. */
+  path: string;
+  /** Folder git keeps for it inside the repository. */
+  gitDir: string;
+}
+
+/** The worktrees of a repository at `path` or below. None when there is no repository any more. */
+export async function worktreesWithin(repo: string, path: string): Promise<KnownWorktree[]> {
+  const shared = await git(repo, ["rev-parse", "--git-common-dir"], { allowFail: true });
+  if (shared.code !== 0) {
+    if (/not a git repository/i.test(shared.stderr)) return [];
+    throw new GitError(shared.stderr.trim());
+  }
+  const all = join(await realpath(resolve(repo, shared.stdout.trim())), "worktrees");
+  const top = await realPathOf(path);
+  const found: KnownWorktree[] = [];
+  for (const name of existsSync(all) ? await readdir(all) : []) {
+    const gitDir = join(all, name);
+    const dotGit = await readFile(join(gitDir, "gitdir"), "utf8").catch(() => "");
+    if (!dotGit) continue;
+    const folder = await realPathOf(dirname(resolve(gitDir, dotGit.trim())));
+    if (inside(top, folder)) found.push({ path: relative(top, folder), gitDir });
+  }
+  return found;
+}
+
+/**
+ * Makes git forget the worktrees at `path` or below whose folder is gone. `git worktree prune` would forget those of
+ * other threads too, with the commits of their submodules.
+ */
+async function pruneWithin(repo: string, path: string) {
+  for (const { path: below, gitDir } of await worktreesWithin(repo, path)) {
+    if (existsSync(join(path, below, ".git")) || existsSync(join(gitDir, "locked"))) continue;
+    await rm(gitDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
 /** File of Yume in the folder git keeps for a worktree, which goes with it. */
 const MARK = "yume";
 const newMark = () => randomBytes(12).toString("hex");
@@ -401,7 +446,7 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree, { f
   // repository (cloned again since), the folder is the only copy of the work: it stays. So does a folder made
   // there meanwhile, and one on a disk that does not tell it from another.
   const rest = saved && id ? await eraseRest(worktree.path, id) : null;
-  await git(repo, ["worktree", "prune"], { allowFail: true });
+  await pruneWithin(repo, worktree.path).catch((err: unknown) => console.warn(`[git] still known, though removed: ${worktree.path}`, err));
   if (await hasWorktree(worktree)) throw stays();
   const removed = { ...worktree, ...(head && { head }) };
   if (!rest) return removed;
@@ -413,20 +458,22 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree, { f
 /**
  * Checks a removed worktree out again, on its branch and in its folder. Answers the same `worktree` when there was
  * nothing to do: something is checked out there, the thread's or not, or its branch is gone. Refused when its folder
- * holds something else that is not the thread's.
+ * holds something else that is not the thread's. `check` throws when git still keeps work for a folder deleted by hand:
+ * making the worktree again deletes that.
  */
-export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+export async function restoreWorktree(repo: string, worktree: ThreadWorktree, check = async () => {}): Promise<ThreadWorktree> {
   const started = await unfinished(worktree);
   if (started?.whole) return finishWorktree(repo, worktree);
   if (started) await dropUnfinished(repo, worktree);
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return worktree;
+  await check();
   // An empty folder holds nobody's work. A link is not one: Windows would remove it.
   if ((await lstat(worktree.path).catch(() => null))?.isDirectory()) await rmdir(worktree.path).catch(() => {});
   const takenOver = () => new GitError(`Something else is now where the worktree of this thread was (${worktree.path}). Move it away, then try again: nothing was changed.`);
   const id = await folderId(worktree.path);
   if (await isTakenOver(repo, worktree)) throw takenOver();
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
-  await git(repo, ["worktree", "prune"]);
+  await pruneWithin(repo, worktree.path);
   // What a file in use kept there is set aside: git wants the folder for itself.
   const aside = existsSync(worktree.path) ? `${worktree.path}-old-${Date.now().toString(36)}` : null;
   if (aside && !(id && (await setAside(worktree.path, aside, id)))) throw takenOver();
