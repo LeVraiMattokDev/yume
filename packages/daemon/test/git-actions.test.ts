@@ -459,6 +459,15 @@ describe("git actions", () => {
     expect(run(repo, "show", `${worktree.branch}:a.txt`)).toBe("edited since");
   });
 
+  it("saves without a commit when such a file is still as it was committed", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    const head = run(repo, "rev-parse", "HEAD");
+    run(worktree.path, "rm", "--quiet", "--cached", "a.txt");
+    await saveWorktree(worktree, "saved");
+    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+    expect(run(repo, "rev-parse", worktree.branch)).toBe(head);
+  });
+
   it("commits a file that is gone without the new folder that has its name", async () => {
     const changes = () => run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n");
     const undo = () => run(repo, "reset", "--quiet", "--hard", "HEAD^");

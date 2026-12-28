@@ -790,10 +790,13 @@ async function stageOnly(top: string, paths: string[], env: { GIT_INDEX_FILE: st
   await git(top, ["update-index", "-z", "--index-info"], { env, input: entries.join("\0") });
 }
 
+const shortHead = async (top: string) => (await git(top, ["rev-parse", "--short", "HEAD"])).stdout.trim();
+
 /**
  * Commits the given files (all changed files of the folder when omitted). Returns the new commit.
  * One taken out of git and kept on the disk (`git rm --cached`) is listed twice under its name, as deleted and as new:
- * only its removal is committed, or git would track it again. `everything` commits its content too, to lose nothing.
+ * only its removal is committed, or git would track it again. `everything` commits its content too, to lose nothing,
+ * and makes no commit when HEAD already holds it all.
  */
 export async function gitCommit(cwd: string, message: string, paths?: string[], { everything = false } = {}): Promise<{ commit: string; files: number }> {
   const text = message.trim();
@@ -829,10 +832,12 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
   const own = new Set(specs);
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
   const partial = staged.some((path) => !own.has(path));
+  const merging = async () => (await git(top, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { allowFail: true })).code === 0;
+  // A file taken out of git, but still as in HEAD, is back in the index: its content is saved already.
+  if (everything && !staged.length && !(await merging()) && !(await ownChanges(cwd, top)).length) return { commit: await shortHead(top), files: 0 };
   // A program that signs may ask for a passphrase in a window: time to type it.
   const commitWith = (args: string[], opts: { input?: string; env?: Record<string, string> }) =>
     git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...args], { allowFail: true, timeoutMs: 120_000, ...opts });
-  const merging = async () => (await git(top, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { allowFail: true })).code === 0;
   let r: GitResult;
   if (!partial) r = await commitWith([], {});
   else if (retaken && !(await merging())) {
@@ -847,8 +852,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");
     throw new GitError(err || "Commit failed");
   }
-  const commit = (await git(top, ["rev-parse", "--short", "HEAD"])).stdout.trim();
-  return { commit, files: picked.length };
+  return { commit: await shortHead(top), files: picked.length };
 }
 
 /** Commits of the worktree branch not yet in its base branch. */
