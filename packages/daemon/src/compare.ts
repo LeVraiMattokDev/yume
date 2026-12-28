@@ -121,18 +121,18 @@ export class CompareService {
       : gitDiffBetween(project.path, path, comparison.baseCommit, worktree.branch, options);
   }
 
-  /** Merges a contender into the base branch, its pending changes committed first. The others are left alone. */
+  /** Merges a contender into the base branch, its pending changes committed first unless it is archived. The others are left alone. */
   async keep(comparisonId: string, threadId: string, message: string): Promise<{ base: string; commits: number }> {
     const { turns } = this.deps;
     const { comparison, project } = this.require(comparisonId);
-    const { worktree } = this.contender(comparison, threadId);
+    const { worktree, archivedAt } = this.contender(comparison, threadId);
     if (turns.isRunning(threadId)) throw new RpcError("conflict", "Stop the agent first.");
     return turns.gate.run(project.id, async () => {
       // Before the commit: a project folder that is not ready changes nothing in the contender.
       await checkMergeTarget(project.path, worktree.baseRef);
       if ((await gitStatus(worktree.path)).files.length) {
-        await worktreeTop(project.path, worktree);
-        await gitCommit(worktree.path, message);
+        if (archivedAt) throw new RpcError("conflict", "This thread is archived");
+        await gitCommit(await worktreeTop(project.path, worktree), message);
       }
       const merged = await gitMerge(project.path, worktree);
       this.save({ ...this.require(comparisonId).comparison, keptThreadId: threadId });

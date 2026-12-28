@@ -216,6 +216,16 @@ describe("compare", () => {
       expect(read("app.ts")).toBe("winner\n");
     });
 
+    it("commits nothing for an archived contender", async () => {
+      const c = await start("write app.ts winner", "write a.txt x");
+      const { cwd } = thread(c.threadIds[0]!);
+      await compare.settle(c.id, [c.threadIds[0]!], false);
+      const head = run(cwd, "rev-parse", "HEAD");
+      await expect(compare.keep(c.id, c.threadIds[0]!, "Try it")).rejects.toThrow("This thread is archived");
+      expect(run(cwd, "rev-parse", "HEAD")).toBe(head);
+      expect(run(cwd, "status", "--porcelain")).toBe("M app.ts");
+    });
+
     it("touches nothing when the project folder has changes of its own", async () => {
       const c = await start("write app.ts winner", "write a.txt x");
       writeFileSync(join(repo, "app.ts"), "mine\n");

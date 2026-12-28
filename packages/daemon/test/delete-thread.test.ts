@@ -135,6 +135,45 @@ describe("deleting a thread", () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  it("works in the worktree it checked, wherever the thread says it is", async () => {
+    const { id: threadId, worktree } = await newThread("worktree");
+    const { path } = worktree!;
+    // As an older Yume left a thread whose worktree git had kept.
+    daemon.store.updateThread(threadId, { cwd: repo });
+    const head = run(repo, "rev-parse", "HEAD");
+    for (const dir of [repo, path]) {
+      writeFileSync(join(dir, "a.txt"), "edited\n");
+      writeFileSync(join(dir, "new.txt"), "new\n");
+    }
+    await client.call("git.discard", { threadId, path: "a.txt" });
+    await client.call("git.commit", { threadId, message: "New" });
+    expect(run(path, "show", "--name-only", "--format=", "HEAD")).toBe("new.txt");
+    expect(run(path, "status", "--porcelain")).toBe("");
+    expect(run(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(run(repo, "status", "--porcelain").split("\n")).toEqual(["M a.txt", "?? new.txt"]);
+  });
+
+  it.each([
+    ["in the project folder", "root", false],
+    ["with its worktree", "worktree", false],
+    ["without its worktree", "worktree", true],
+  ] as const)("changes nothing in git for a thread archived %s", async (_kind, workspace, removeWorktree) => {
+    const { id: threadId, worktree } = await newThread(workspace);
+    if (worktree) commit(worktree.path, "done.txt");
+    await client.call("threads.settle", { threadId, removeWorktree });
+    const dirs = [repo, ...(worktree && !removeWorktree ? [worktree.path] : [])];
+    for (const dir of dirs) writeFileSync(join(dir, "a.txt"), "mine\n");
+    const state = () => [run(repo, "for-each-ref"), ...dirs.map((dir) => run(dir, "status", "--porcelain"))];
+    const before = state();
+    const archived = "This thread is archived";
+    await expect(client.call("git.discard", { threadId, path: "a.txt" })).rejects.toThrow(archived);
+    await expect(client.call("git.discardAll", { threadId })).rejects.toThrow(archived);
+    await expect(client.call("git.commit", { threadId, message: "Mine" })).rejects.toThrow(archived);
+    await expect(client.call("git.merge", { threadId })).rejects.toThrow(archived);
+    await expect(client.call("git.pullRequest", { threadId })).rejects.toThrow(archived);
+    expect(state()).toEqual(before);
+  });
+
   it("leaves a branch that moved on since the thread was archived", async () => {
     const thread = await newThread("worktree");
     const { branch } = thread.worktree!;

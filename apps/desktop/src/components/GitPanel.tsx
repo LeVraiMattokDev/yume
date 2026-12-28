@@ -99,6 +99,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
   // Worktree threads: commits not yet in the base branch, and their files.
   const worktree = thread.worktree;
+  // The daemon refuses to change anything for it, and without its worktree the files shown are those of the project.
+  const archived = thread.archivedAt !== null;
   useEffect(() => {
     if (!worktree) return;
     let cancelled = false;
@@ -201,7 +203,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
       if (here) entries.unshift({ id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => openInEditor(row) });
       entries.unshift({ id: "files", label: t.git.showInFiles, icon: <IconFile width={16} height={16} />, onSelect: () => showInFiles(row) });
     }
-    if (!row.committed)
+    if (!row.committed && !archived)
       entries.push(
         { id: "sep", separator: true },
         { id: "discard", label: t.git.discardFile, icon: <IconTrash width={16} height={16} />, danger: true, disabled: busy, onSelect: () => askDiscard(row.file) },
@@ -245,7 +247,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         <div className="flex items-center justify-between gap-2 border-b border-cloud-line px-4 py-2 text-sm text-ink-soft">
           {t.git.missing}
           {/* Its branch is still there: it brings the files back. */}
-          {branch && !thread.archivedAt && (
+          {branch && !archived && (
             <ActionButton
               primary
               disabled={busy}
@@ -262,7 +264,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         </div>
       )}
 
-      {status?.isRepo && (files.length > 0 || ahead > 0) && (
+      {status?.isRepo && !archived && (files.length > 0 || ahead > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-cloud-line px-3 py-2">
           {files.length > 0 && (
             <ActionButton primary onClick={() => setCommitting((v) => !v)} disabled={busy} pressed={committing}>
@@ -287,7 +289,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         </div>
       )}
 
-      {committing && files.length > 0 && (
+      {committing && !archived && files.length > 0 && (
         <CommitForm
           count={picked.count}
           total={files.length}
@@ -317,7 +319,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
             <span className="min-w-0 [overflow-wrap:anywhere]">{notice.text}</span>
           </span>
           <span className="ml-auto flex shrink-0 gap-3">
-            {isConflict(notice.text) && !thread.archivedAt && (
+            {isConflict(notice.text) && !archived && (
               <button
                 type="button"
                 onClick={() =>
@@ -403,7 +405,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                   <IconExternal width={15} height={15} />
                 </IconButton>
               )}
-              {!current.committed && (
+              {!current.committed && !archived && (
                 <IconButton label={t.git.discardFile} onClick={() => askDiscard(current.file)} disabled={busy} danger>
                   <IconTrash width={15} height={15} />
                 </IconButton>

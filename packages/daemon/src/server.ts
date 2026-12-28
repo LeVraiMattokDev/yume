@@ -145,10 +145,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (!thread.worktree) throw new RpcError("bad_request", "This thread works in the project folder, not in a worktree.");
     return { worktree: thread.worktree, project: requireProject(thread.projectId) };
   };
-  /** Before git writes in the folder of a thread: it must still be the thread's. */
-  const assertOwnWorktree = async (thread: Thread) => {
-    if (thread.worktree) await worktreeTop(requireProject(thread.projectId).path, thread.worktree);
-  };
+  /** Where git writes for a thread: its worktree, checked to be still its own. Never `cwd` then, which goes back to the project once the worktree is removed. */
+  const writableFolder = async (thread: Thread) => (thread.worktree ? worktreeTop(requireProject(thread.projectId).path, thread.worktree) : thread.cwd);
   /** Git actions: their refusals reach the user as plain messages, then the Changes panel refreshes. */
   const gitAction = async <T,>(threadId: string, run: (thread: Thread) => Promise<T>, changes = true): Promise<T> => {
     const thread = requireThread(threadId);
@@ -161,6 +159,12 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (changes) bus.publish({ type: "git.changed", threadId });
     }
   };
+  /** A git action that changes something, which an archived thread no longer does. */
+  const gitChange = <T,>(threadId: string, run: (thread: Thread) => Promise<T>) =>
+    gitAction(threadId, async (thread) => {
+      if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
+      return run(thread);
+    });
   /** The folder of a thread, opened in another app of this computer. */
   const openFolder = (threadId: string, open: (cwd: string) => Promise<void>) => {
     if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.");
@@ -293,24 +297,19 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       const { worktree, project } = worktreeOf(thread);
       return committedDiff(project.path, worktree, p.path, { oldPath: p.oldPath, images: p.images });
     },
-    "git.discard": (p) => gitAction(p.threadId, async (thread) => {
-      await assertOwnWorktree(thread);
-      await gitDiscard(thread.cwd, p.path);
+    "git.discard": (p) => gitChange(p.threadId, async (thread) => {
+      await gitDiscard(await writableFolder(thread), p.path);
       return { ok: true } as const;
     }),
     "git.discardAll": (p) =>
-      gitAction(p.threadId, async (thread) => {
+      gitChange(p.threadId, async (thread) => {
         // Only a worktree is the thread's own: the project folder may hold the user's work.
         if (!thread.worktree) throw new RpcError("bad_request", "Only a worktree thread can drop all its changes.");
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
-        await assertOwnWorktree(thread);
-        await gitDiscardAll(thread.worktree.path);
+        await gitDiscardAll(await writableFolder(thread));
         return { ok: true } as const;
       }),
-    "git.commit": (p) => gitAction(p.threadId, async (thread) => {
-      await assertOwnWorktree(thread);
-      return gitCommit(thread.cwd, p.message, p.paths);
-    }),
+    "git.commit": (p) => gitChange(p.threadId, async (thread) => gitCommit(await writableFolder(thread), p.message, p.paths)),
     "git.branch": async (p) => {
       // Read only: no git.changed (the panel reads it again on each status).
       const { worktree, project } = worktreeOf(requireThread(p.threadId));
@@ -318,15 +317,14 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return { ahead, base: worktree.baseRef, branch: worktree.branch, files: ahead ? await committedFiles(project.path, worktree) : [] };
     },
     "git.merge": (p) =>
-      gitAction(p.threadId, (thread) => {
+      gitChange(p.threadId, (thread) => {
         const { worktree, project } = worktreeOf(thread);
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
         return turns.gate.run(project.id, () => gitMerge(project.path, worktree));
       }),
-    "git.pullRequest": (p) => gitAction(p.threadId, async (thread) => {
+    "git.pullRequest": (p) => gitChange(p.threadId, async (thread) => {
       const { worktree } = worktreeOf(thread);
-      await assertOwnWorktree(thread);
-      return gitPullRequest(worktree);
+      return gitPullRequest({ ...worktree, path: await writableFolder(thread) });
     }),
     "files.open": (p) => {
       if (config.mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
