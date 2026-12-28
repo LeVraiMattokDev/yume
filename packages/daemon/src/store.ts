@@ -37,6 +37,11 @@ export interface MessageTexts {
 export class Store {
   constructor(private readonly db: Db) {}
 
+  /** Saves everything `work` writes, or nothing when it fails or the daemon stops halfway. */
+  together<T>(work: () => T): T {
+    return this.db.transaction(work);
+  }
+
   /* Projects */
 
   listProjects(): Project[] {
@@ -213,10 +218,8 @@ export class Store {
 
   /* Queue */
 
-  /** What waited when the daemon stopped, in order. One that had just gone out is already in its thread. */
+  /** What waited when the daemon stopped, in order. */
   listQueued() {
-    const sent = sql`EXISTS (SELECT 1 FROM ${messages} WHERE ${messages.threadId} = ${queuedMessages.threadId} AND ${messages.turnId} = ${queuedMessages.turnId})`;
-    this.db.delete(queuedMessages).where(sent).run();
     return this.db.select().from(queuedMessages).orderBy(asc(queuedMessages.position)).all();
   }
 

@@ -381,22 +381,18 @@ export class TurnRunner {
     const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
     if (!thread || !queue || index < 0) return false;
     this.assertTakesTurns(thread);
-    const asBefore = [...queue];
-    const position = before(queue);
-    const [entry] = queue.splice(index, 1);
-    queue.unshift(entry!);
+    const entry = queue[index]!;
     const turn = this.running.get(threadId);
     if (!turn && !this.draining.has(threadId)) {
-      try {
-        this.drain(threadId);
-      } catch (err) {
-        queue.splice(0, queue.length, ...asBefore);
-        throw err;
-      }
+      this.sendQueued(threadId, entry);
       return true;
     }
-    entry!.position = position;
+    const position = before(queue);
+    // Saved first: when that fails, nothing has moved.
     this.store.moveQueued(queueId, position);
+    entry.position = position;
+    queue.splice(index, 1);
+    queue.unshift(entry);
     this.publishQueue(threadId);
     if (turn) {
       turn.steered = true;
@@ -422,11 +418,12 @@ export class TurnRunner {
     this.draining.delete(threadId);
     if (this.running.has(threadId) || this.stopping.has(threadId)) return;
     const next = this.queues.get(threadId)?.[0];
-    if (!next) return;
-    this.send(threadId, next.text, next.inputs, next);
-    // It went out: it leaves the queue even if that cannot be saved, or it would go out again.
-    attempt(threadId, () => this.store.removeQueued(next.id));
-    this.leaveQueue(threadId, next.id);
+    if (next) this.sendQueued(threadId, next);
+  }
+
+  private sendQueued(threadId: string, entry: QueueEntry) {
+    this.send(threadId, entry.text, entry.inputs, { ...entry, queueId: entry.id });
+    this.leaveQueue(threadId, entry.id);
   }
 
   private drainSoon(threadId: string) {
@@ -524,7 +521,13 @@ export class TurnRunner {
     return total;
   }
 
-  send(threadId: string, text: string, attachments: AttachmentInput[] = [], { origin, design, answerTo, turnId = newId("turn") }: MessageExtras & { turnId?: string } = {}): { turnId: string; messageId: string } {
+  /** `queueId`: the message comes from the queue, which it leaves as its turn starts. */
+  send(
+    threadId: string,
+    text: string,
+    attachments: AttachmentInput[] = [],
+    { origin, design, answerTo, turnId = newId("turn"), queueId }: MessageExtras & { turnId?: string; queueId?: string } = {},
+  ): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
@@ -547,18 +550,21 @@ export class TurnRunner {
       ...(text.trim() ? [{ kind: "text" as const, text }] : []),
       ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
     ];
-    const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
-    this.bus.publish({ type: "message.created", message: userMessage });
-
     const isFirst = thread.title === "New thread";
-    this.publishThread(
-      this.store.updateThread(threadId, {
+    // A daemon stopped here leaves the message in the queue, or a reply that the next start marks as cut: never neither.
+    const { userMessage, started, assistant } = this.store.together(() => {
+      if (queueId) this.store.removeQueued(queueId);
+      const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
+      const started = this.store.updateThread(threadId, {
         status: "running",
         ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") ?? "New thread" } : {}),
-      }),
-    );
-
-    const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
+      });
+      const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
+      this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+      return { userMessage, started, assistant };
+    });
+    this.bus.publish({ type: "message.created", message: userMessage });
+    this.publishThread(started);
     this.bus.publish({ type: "message.created", message: assistant });
 
     const ctrl = new AbortController();
@@ -576,7 +582,6 @@ export class TurnRunner {
     };
     let drainAfter = false;
     let completed = false;
-    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
     // What can fail was done before: without its agent, nothing would ever free the thread.
     this.running.set(threadId, turn);
     this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
@@ -672,7 +677,7 @@ export class TurnRunner {
       ...(answerTo ? ["(Sent with the interface you drew.)"] : []),
     ].join("\n\n");
     const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
-    const started = Date.now();
+    const startedAt = Date.now();
     const emit = (e: ProviderEvent) => attempt(threadId, () => onEvent(e));
     const work = async () => {
       const setupFailure = await this.setUpWorktree(thread, project, ctrl.signal, emit);
@@ -715,7 +720,7 @@ export class TurnRunner {
           if (interrupted) assembler.apply({ type: "text", text: turn.steered ? STEERED : INTERRUPTED });
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
-          const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };
+          const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - startedAt };
           this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now(), ...(interrupted ? { interrupted } : {}) });
           this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final });

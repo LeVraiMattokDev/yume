@@ -141,16 +141,73 @@ describe("messages that wait when the daemon stops", () => {
     await stop(turns, threadId);
   });
 
-  it("do not go out twice, and leave with their thread", () => {
+  const waiting = (store: Store, threadId: string, text: string) => store.addQueued({ id: `que_${threadId}${text}`, threadId, turnId: `turn_${threadId}${text}`, position: 1, text, files: [], extras: {}, createdAt: 0 });
+
+  it("keep their order when a move cannot be saved", async () => {
     const store = start();
-    const [sent, deleted] = [newThread(store), newThread(store)];
-    const waiting = (threadId: string, turnId: string) => store.addQueued({ id: turnId, threadId, turnId, position: 1, text: "Hi", files: [], extras: {}, createdAt: 0 });
-    // The daemon stopped between the start of the turn and the end of the wait.
-    waiting(sent, "turn_sent");
-    store.insertMessage({ threadId: sent, turnId: "turn_sent", role: "user", parts: [{ kind: "text", text: "Hi" }], state: "complete" });
-    waiting(deleted, "turn_deleted");
-    store.deleteThread(deleted);
-    expect(store.listQueued().filter((m) => [sent, deleted].includes(m.threadId))).toEqual([]);
+    const threadId = newThread(store);
+    const turns = runner(store);
+    turns.submit(threadId, "First");
+    for (const text of ["a", "b"]) turns.submit(threadId, text, [], "queue");
+    const before = turns.queue(threadId);
+    sqlite!.pragma("query_only = 1");
+    expect(() => turns.promote(threadId, before[1]!.id)).toThrow("readonly");
+    sqlite!.pragma("query_only = 0");
+    expect(turns.queue(threadId)).toEqual(before);
+    expect(store.listQueued().filter((m) => m.threadId === threadId).map((m) => m.text)).toEqual(["a", "b"]);
+    // The turn it would have replaced goes on, and the next try works.
+    expect(turns.goesOn(threadId, turns.current(threadId)?.turnId)).toBe(true);
+    expect(turns.promote(threadId, before[1]!.id)).toBe(true);
+    await vi.waitFor(() => expect(texts(turns, threadId)).toEqual(["a"]));
+    await stop(turns, threadId);
+  });
+
+  it.each([
+    ["the queue", "DELETE ON main.queued_messages"],
+    ["the thread", "UPDATE ON main.threads"],
+    ["the reply", "INSERT ON main.messages WHEN new.role = 'assistant'"],
+    ["the log", "INSERT ON main.events"],
+  ])("are not lost when their turn is cut before it wrote to %s", async (_, write) => {
+    let store = start();
+    const threadId = newThread(store);
+    waiting(store, threadId, "Hi");
+    let turns = runner(store);
+    sqlite!.exec(`CREATE TEMP TRIGGER cut BEFORE ${write} BEGIN SELECT RAISE(ABORT, 'cut'); END`);
+    asked = [];
+    expect(() => turns.promote(threadId, turns.queue(threadId)[0]!.id)).toThrow("cut");
+    expect(asked).toEqual([]);
+
+    store = start();
+    turns = runner(store);
+    expect(store.listMessages(threadId)).toEqual([]);
+    expect(store.getThread(threadId)).toMatchObject({ status: "idle", title: "New thread" });
+    expect(texts(turns, threadId)).toEqual(["Hi"]);
+    turns.promote(threadId, turns.queue(threadId)[0]!.id);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await stop(turns, threadId);
+  });
+
+  it("do not go out twice: a start that was cut shows in the thread", () => {
+    let store = start();
+    const threadId = newThread(store);
+    waiting(store, threadId, "Hi");
+    const turns = runner(store);
+    turns.promote(threadId, turns.queue(threadId)[0]!.id);
+    // The daemon is killed before the agent did anything.
+    store = start();
+    expect(store.listQueued().filter((m) => m.threadId === threadId)).toEqual([]);
+    expect(store.listMessages(threadId)).toMatchObject([
+      { role: "user", parts: [{ text: "Hi" }] },
+      { role: "assistant", state: "error", parts: [{ text: "_Interrupted._" }] },
+    ]);
+  });
+
+  it("leave with their thread", () => {
+    const store = start();
+    const threadId = newThread(store);
+    waiting(store, threadId, "Hi");
+    store.deleteThread(threadId);
+    expect(store.listQueued().filter((m) => m.threadId === threadId)).toEqual([]);
   });
 });
 
