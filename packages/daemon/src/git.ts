@@ -21,6 +21,8 @@ interface GitResult {
 
 /** Settings of a received folder may name commands to run: none of these is needed to read it. */
 const SAFE = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+/** Settings of the user that would change what git answers. `worktree remove` looks for new files as `status` does. */
+const PLAIN = ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "status.showUntrackedFiles=all"];
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 
 /** Exit code of a git that was stopped, as the `timeout` command gives it. */
@@ -36,7 +38,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     // By its full path: on Windows, a bare name would first be looked for in `cwd`.
     const file = resolveCommand("git");
     if (!file) return reject(new GitError("git not found"));
-    const child = spawnCommand(file, [...SAFE, "-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
+    const child = spawnCommand(file, [...SAFE, ...PLAIN, ...args], {
       cwd,
       detached: process.platform !== "win32",
       env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...askpass(file), ...opts.env }),
@@ -351,17 +353,35 @@ async function eraseRest(path: string, id: string): Promise<string | null> {
 /** Exit code of a git that refused to start: nothing was changed. */
 const REFUSED = 128;
 
+/** What a removal would lose, submodules included. */
+async function unsaved(path: string): Promise<string[]> {
+  const { stdout } = await git(path, ["status", "--porcelain=v2", "-z", "--ignore-submodules=none"]);
+  return parseStatusV2(stdout).files.map((f) => f.path);
+}
+
 /**
  * Removes a thread's worktree, and tells where that leaves its branch, which is kept. Fails when the worktree is still
- * there afterwards (locked by hand, for one), and changes nothing when something else took its place.
+ * there afterwards (locked by hand, for one), and changes nothing when something else took its place, or when it holds
+ * changes that are not committed. `force`: these go too.
  */
-export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+export async function removeWorktree(repo: string, worktree: ThreadWorktree, { force = false } = {}): Promise<ThreadWorktree> {
   // Read before the check: what comes there from now on has another one.
   const id = await folderId(worktree.path);
   if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this worktree (${worktree.path}): it was left as it is.`);
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   const head = await ownHead(repo, worktree);
-  const { code, stderr } = await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
+  const remove = (...options: string[]) => git(repo, ["worktree", "remove", ...options, worktree.path], { allowFail: true, timeoutMs: 120_000 });
+  // Without --force, git looks for changes itself right before it deletes.
+  let { code, stderr } = await remove(...(force ? ["--force"] : []));
+  if (!force && code === REFUSED && (await hasWorktree(worktree))) {
+    const files = await unsaved(worktree.path);
+    if (files.length) {
+      const names = files.slice(0, 3).join(", ") + (files.length > 3 ? ", ..." : "");
+      throw new GitError(`The worktree of this thread (${worktree.path}) changed after its work was saved: ${names}. Nothing was removed. Try again to save these changes too.`);
+    }
+    // Git also refuses for a submodule, or for a file it cannot read under a name Windows keeps for devices.
+    ({ code, stderr } = await remove("--force"));
+  }
   const stays = () => new GitError(`Git could not remove the worktree of this thread (${worktree.path}): ${stderr.trim() || "it is still there"}`);
   if (code === REFUSED && (await hasWorktree(worktree))) throw stays();
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
@@ -409,7 +429,7 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
 
 /** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */
 export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
-  await removeWorktree(repo, worktree).catch((err: unknown) => console.warn(`[git] left behind: ${worktree.path}`, err));
+  await removeWorktree(repo, worktree, { force: true }).catch((err: unknown) => console.warn(`[git] left behind: ${worktree.path}`, err));
   await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
 }
 

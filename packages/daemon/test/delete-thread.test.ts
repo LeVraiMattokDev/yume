@@ -136,6 +136,38 @@ describe("deleting a thread", () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  it("does not archive a thread whose worktree gets a new file once its changes are saved", async () => {
+    const thread = await newThread("worktree");
+    const { path, branch } = thread.worktree!;
+    const settle = () => client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    // Git would not see the new file by itself.
+    run(repo, "config", "status.showUntrackedFiles", "no");
+    writeFileSync(join(repo, ".git", "hooks", "post-commit"), "#!/bin/sh\necho report > report.txt\n", { mode: 0o755 });
+    writeFileSync(join(path, "a.txt"), "thread\n");
+    await expect(settle()).rejects.toThrow(/changed after its work was saved: report\.txt\. Nothing was removed/);
+    expect(daemon.store.getThread(thread.id)).toMatchObject({ archivedAt: null, cwd: path });
+    expect(readFileSync(join(path, "report.txt"), "utf8")).toBe("report\n");
+
+    await settle();
+    expect(existsSync(path)).toBe(false);
+    expect(run(repo, "show", `${branch}:a.txt`, `${branch}:report.txt`).split("\n")).toEqual(["thread", "report"]);
+  });
+
+  it("archives a thread whose project has a submodule, once nothing in there is left to save", async () => {
+    const library = join(daemon.dir, "library");
+    makeRepo(library);
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    const settle = () => client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    run(path, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "lib");
+    writeFileSync(join(path, "lib", "new.txt"), "new\n");
+    await expect(settle()).rejects.toThrow(/changed after its work was saved: lib\./);
+    expect(existsSync(join(path, "lib", "new.txt"))).toBe(true);
+    rmSync(join(path, "lib", "new.txt"));
+    await settle();
+    expect(existsSync(path)).toBe(false);
+  });
+
   it("works in the worktree it checked, wherever the thread says it is", async () => {
     const { id: threadId, worktree } = await newThread("worktree");
     const { path } = worktree!;
