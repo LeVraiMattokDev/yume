@@ -227,6 +227,8 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   // A thread cannot stay "running" or "compacting" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
   endCutReplies(sqlite);
+  // Left by a daemon that stopped between the start of a turn and the end of its wait, which are one write now.
+  sqlite.prepare("DELETE FROM queued_messages WHERE EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = queued_messages.thread_id AND m.turn_id = queued_messages.turn_id)").run();
   return { db: drizzle(sqlite, { schema }), sqlite };
 }
 

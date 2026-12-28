@@ -202,6 +202,17 @@ describe("messages that wait when the daemon stops", () => {
     ]);
   });
 
+  it("do not come back when their turn is in the thread already", () => {
+    let store = start();
+    const threadId = newThread(store);
+    // As a daemon left them that wrote the turn before it took the message out of the queue.
+    for (const text of ["sent", "waits"]) waiting(store, threadId, text);
+    store.insertMessage({ threadId, turnId: `turn_${threadId}sent`, role: "user", parts: [{ kind: "text", text: "sent" }], state: "complete" });
+    store = start();
+    expect(texts(runner(store), threadId)).toEqual(["waits"]);
+    expect(store.listQueued().filter((m) => m.threadId === threadId).map((m) => m.text)).toEqual(["waits"]);
+  });
+
   it("leave with their thread", () => {
     const store = start();
     const threadId = newThread(store);
