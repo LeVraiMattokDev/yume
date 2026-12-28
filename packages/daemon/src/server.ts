@@ -46,6 +46,7 @@ import type { TunnelService } from "./tunnel.ts";
 import { serveWeb } from "./web.ts";
 import type { BakuService } from "./baku/service.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
+import { worktreeTop } from "./worktree-setup.ts";
 
 export interface ServerDeps {
   config: DaemonConfig;
@@ -143,6 +144,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   const worktreeOf = (thread: Thread) => {
     if (!thread.worktree) throw new RpcError("bad_request", "This thread works in the project folder, not in a worktree.");
     return { worktree: thread.worktree, project: requireProject(thread.projectId) };
+  };
+  /** Before files are thrown away: they must still be the thread's. */
+  const assertOwnWorktree = async (thread: Thread) => {
+    if (thread.worktree) await worktreeTop(requireProject(thread.projectId).path, thread.worktree);
   };
   /** Git actions: their refusals reach the user as plain messages, then the Changes panel refreshes. */
   const gitAction = async <T,>(threadId: string, run: (thread: Thread) => Promise<T>, changes = true): Promise<T> => {
@@ -289,6 +294,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return committedDiff(project.path, worktree, p.path, { oldPath: p.oldPath, images: p.images });
     },
     "git.discard": (p) => gitAction(p.threadId, async (thread) => {
+      await assertOwnWorktree(thread);
       await gitDiscard(thread.cwd, p.path);
       return { ok: true } as const;
     }),
@@ -297,6 +303,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         // Only a worktree is the thread's own: the project folder may hold the user's work.
         if (!thread.worktree) throw new RpcError("bad_request", "Only a worktree thread can drop all its changes.");
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
+        await assertOwnWorktree(thread);
         await gitDiscardAll(thread.worktree.path);
         return { ok: true } as const;
       }),

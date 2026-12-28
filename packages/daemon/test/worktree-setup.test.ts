@@ -154,7 +154,7 @@ describe("the setup of a new worktree", () => {
     expect(await say(thread)).toMatchObject([{ status: "done", output: ".env" }]);
   });
 
-  it("runs nothing in a repository that took the place of the worktree, and tells the agent", async () => {
+  it("runs nothing in a repository that took the place of the worktree, not even the agent", async () => {
     for (const copy of [[], [".env"]]) {
       await setUp({ copy, install: "node install.cjs" });
       const thread = await newThread();
@@ -166,7 +166,8 @@ describe("the setup of a new worktree", () => {
       writeFileSync(join(path, "install.cjs"), readFileSync(join(repo, "install.cjs")));
       expect(await say(thread)).toMatchObject([{ title: copy.length ? "Copy · .env" : "Run · node install.cjs", status: "error", output: expect.stringContaining("not a worktree of this project") }]);
       expect(readdirSync(path).sort()).toEqual([".git", ".gitignore", "install.cjs"]);
-      expect(prompts).toEqual([expect.stringContaining("Yume did not set this folder up")]);
+      expect(prompts).toEqual([]);
+      expect(daemon.store.getThread(thread.id)!.status).toBe("error");
       expect(isBare(thread)).toBe(true);
       // Once that folder is gone, the worktree comes back and is set up.
       rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

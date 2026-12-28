@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, hasWorktree, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
+import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, hasWorktree, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
@@ -10,6 +10,7 @@ import { newId, type Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
 import { Trash } from "./trash.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
+import { worktreeTop } from "./worktree-setup.ts";
 
 export interface ThreadServiceDeps {
   store: Store;
@@ -191,6 +192,9 @@ export class ThreadService {
     let patch: Partial<Thread> = { archivedAt: Date.now(), status: "idle", updatedAt: store.getThread(threadId)!.updatedAt };
     const project = store.getProject(thread.projectId);
     if (removeWorktreeDir && thread.worktree && project) {
+      if (await isTakenOver(project.path, thread.worktree)) {
+        throw new RpcError("conflict", `Another repository took the place of its worktree (${thread.worktree.path}): nothing was changed. Move it away first, or archive the thread without removing it.`);
+      }
       await saveWorktree(thread.worktree, thread.title).catch((err: Error) => {
         throw new RpcError("conflict", err.message);
       });
@@ -206,6 +210,7 @@ export class ThreadService {
   /**
    * Deletes a thread with what it left on the disk: its worktree and the branch made for it, merged or not,
    * its checkpoints and its attachments. While a program uses one of these files, the thread stays whole.
+   * Another repository that took the place of the worktree is not the thread's: it stays.
    */
   async delete(threadId: string): Promise<void> {
     return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.deleteIn(thread)));
@@ -217,7 +222,9 @@ export class ThreadService {
     terminals.closeThread(threadId);
     const repo = store.getProject(projectId)!.path;
     const branchHead = worktree && (await branchToDrop(repo, worktree));
-    const files = [...(worktree ? [worktree.path, ...(worktree.aside ?? [])] : []), join(dataDir, "attachments", threadId)];
+    const takenOver = worktree !== null && (await isTakenOver(repo, worktree));
+    if (takenOver) console.warn(`[threads] left alone, not the worktree of ${threadId} any more: ${worktree.path}`);
+    const files = [...(worktree && !takenOver ? [worktree.path] : []), ...(worktree?.aside ?? []), join(dataDir, "attachments", threadId)];
     const held = await this.trash.hold(threadId, files).catch((err: unknown) => {
       console.error(`[threads] could not delete ${threadId}`, err);
       throw new RpcError("conflict", `A program still uses the files of this thread${worktree ? ` (${worktree.path})` : ""}. Close it, then delete the thread again.`);
@@ -273,6 +280,7 @@ export class ThreadService {
     return this.alone(threadId, async (thread) => {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
       if (turns.isRunning(threadId)) throw new RpcError("conflict", "Stop the turn before rewinding");
+      const repo = store.getProject(thread.projectId)!.path;
       const messages = store.listMessages(threadId);
       const from = messages.findIndex((m) => m.id === messageId);
       const target = messages[from];
@@ -283,6 +291,9 @@ export class ThreadService {
       let restored = false;
       if (restoreFiles) {
         if (!thread.worktree || !target.turnId) throw new RpcError("bad_request", "Files can only be restored in a worktree thread");
+        await worktreeTop(repo, thread.worktree).catch((err: Error) => {
+          throw new RpcError("conflict", err.message);
+        });
         const ref = checkpointRef(threadId, target.turnId);
         if (!(await hasCheckpoint(thread.worktree.path, ref))) throw new RpcError("bad_request", "No saved files for this message");
         await restoreCheckpoint(thread.worktree.path, ref);
@@ -290,7 +301,7 @@ export class ThreadService {
       }
 
       store.removeMessages(threadId, removed.map((m) => m.id), turnIds);
-      if (thread.worktree) await dropCheckpoints(thread.worktree.path, turnIds.map((t) => checkpointRef(threadId, t)));
+      if (thread.worktree && existsSync(repo)) await dropCheckpoints(repo, turnIds.map((t) => checkpointRef(threadId, t)));
       const updated = store.updateThread(threadId, { providerSessionId: null, sessions: null, status: "idle" });
       bus.publish({ type: "messages.removed", threadId, fromMessageId: messageId });
       bus.publish({ type: "thread.updated", thread: updated });
@@ -318,9 +329,9 @@ export class ThreadService {
 
   /** Drops a thread's checkpoint refs (they live in the repository, not in the worktree). */
   async forgetCheckpoints(thread: Thread): Promise<void> {
-    const project = this.deps.store.getProject(thread.projectId);
-    const repo = [thread.worktree?.path, project?.path].find((path) => path && existsSync(path));
-    if (!repo) return;
+    // Not from the worktree: another repository may be in its place.
+    const repo = this.deps.store.getProject(thread.projectId)?.path;
+    if (!repo || !existsSync(repo)) return;
     try {
       const prefix = `refs/yume/checkpoints/${thread.id}/`;
       const r = await git(repo, ["for-each-ref", "--format=%(refname)", prefix], { allowFail: true });

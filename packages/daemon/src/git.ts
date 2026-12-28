@@ -148,6 +148,19 @@ export async function ownWorktree(repo: string, { path }: ThreadWorktree): Promi
   return named === folder ? folder : null;
 }
 
+/**
+ * Whether the folder of a worktree now holds another repository, or a link to one. What a removal could not take, or
+ * a worktree whose project is gone, does not count: that is still the thread's.
+ */
+export async function isTakenOver(repo: string, worktree: ThreadWorktree): Promise<boolean> {
+  const dotGit = join(worktree.path, ".git");
+  if (!existsSync(dotGit)) return false;
+  // Git gives a worktree a file that leads to its repository, never a folder.
+  const gitDir = await readFile(dotGit, "utf8").then((file) => /^gitdir: (.+)/.exec(file)?.[1], () => undefined);
+  if (gitDir && !existsSync(resolve(worktree.path, gitDir))) return false;
+  return !(await ownWorktree(repo, worktree).catch(() => null));
+}
+
 function slugify(s: string) {
   const slug =
     s

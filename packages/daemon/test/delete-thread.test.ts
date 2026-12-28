@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
+import { checkpointRef } from "../src/checkpoints.ts";
 import { Trash } from "../src/trash.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 
@@ -207,5 +208,106 @@ describe("deleting a thread", () => {
     await client.call("threads.delete", { threadId: thread.id });
     expect(daemon.store.getThread(thread.id)).toBeUndefined();
     expect(existsSync(thread.worktree!.path)).toBe(false);
+  });
+});
+
+describe("a repository that took the place of a worktree", () => {
+  let daemon: TestDaemon;
+  let client: Awaited<ReturnType<TestDaemon["connect"]>>;
+  let project: string;
+  let thread: Thread;
+  /** Where the worktree was. */
+  let path: string;
+  let turns: string[];
+
+  beforeEach(async () => {
+    daemon = await startDaemon();
+    turns = [];
+    daemon.providers.register({
+      descriptor: { id: "quick", label: "Quick", command: null, models: [], defaultModel: null, capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false, compact: true } },
+      detect: async () => ({ state: "ready" }),
+      runTurn: async (ctx) => {
+        turns.push(ctx.compact ? "compact" : ctx.prompt);
+        ctx.emit({ type: "session", sessionId: "s1" });
+      },
+    });
+    client = await daemon.connect();
+    project = join(daemon.dir, "repo");
+    makeRepo(project);
+    const { id: projectId } = await client.call("projects.create", { name: "p", path: project });
+    thread = await client.call("threads.create", { projectId, providerId: "quick", mode: "full-access", title: "Lanterns", workspace: "worktree" });
+    path = thread.worktree!.path;
+    await say("First");
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    client.ws.close();
+    await daemon.stop();
+  }, 30_000);
+
+  const say = async (text: string) => {
+    const sent = await client.call("threads.send", { threadId: thread.id, text });
+    await daemon.turns.waitForIdle(thread.id);
+    return sent;
+  };
+  /** Work of someone else: a commit, something staged, an edit and a new file. */
+  const replace = (make: () => void) => {
+    run(project, "worktree", "remove", "--force", path);
+    make();
+    writeFileSync(join(path, "staged.txt"), "staged\n");
+    run(path, "add", "staged.txt");
+    writeFileSync(join(path, "a.txt"), "edited\n");
+    writeFileSync(join(path, "new.txt"), "new\n");
+  };
+  const state = () => ({
+    files: readdirSync(path).filter((name) => name !== ".git").sort().map((name) => [name, readFileSync(join(path, name), "utf8")]),
+    index: run(path, "ls-files", "--stage"),
+    refs: run(path, "for-each-ref"),
+    head: run(path, "rev-parse", "HEAD"),
+    objects: run(path, "count-objects"),
+  });
+
+  it.each(["a repository of its own", "a worktree of another project"])("is left as it is by turns, discards, rewinds and deletions: %s", async (kind) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const [first] = daemon.store.listMessages(thread.id);
+    replace(() => {
+      if (kind === "a repository of its own") return makeRepo(path);
+      const other = join(daemon.dir, "other");
+      makeRepo(other);
+      run(other, "worktree", "add", "--quiet", "-b", thread.worktree!.branch, path);
+    });
+    // As if an older Yume had saved a checkpoint there.
+    run(path, "update-ref", checkpointRef(thread.id, first!.turnId!), "HEAD");
+    const before = state();
+    const lost = /not a worktree of this project any more/;
+
+    await say("Second");
+    expect(turns).toEqual(["First"]);
+    expect(await client.call("threads.failure", { threadId: thread.id })).toMatchObject({ error: expect.stringMatching(lost) });
+    expect(await client.call("threads.checkpoints", { threadId: thread.id })).toEqual([first!.turnId]);
+    await expect(client.call("threads.compact", { threadId: thread.id })).rejects.toThrow(lost);
+    await expect(client.call("git.discard", { threadId: thread.id, path: "a.txt" })).rejects.toThrow(lost);
+    await expect(client.call("git.discardAll", { threadId: thread.id })).rejects.toThrow(lost);
+    await expect(client.call("threads.rewind", { threadId: thread.id, messageId: first!.id, restoreFiles: true })).rejects.toThrow(lost);
+    await expect(client.call("threads.settle", { threadId: thread.id, removeWorktree: true })).rejects.toThrow(/Another repository took the place/);
+    expect(turns).toEqual(["First"]);
+    expect(state()).toEqual(before);
+
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(daemon.store.getThread(thread.id)).toBeUndefined();
+    expect(state()).toEqual(before);
+    expect(run(project, "for-each-ref", "refs/yume/")).toBe("");
+  });
+
+  it("gives its place back to the worktree once it is moved away", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    replace(() => makeRepo(path));
+    await say("Second");
+    renameSync(path, join(daemon.dir, "moved"));
+    await say("Third");
+    expect(turns).toEqual(["First", "Third"]);
+    expect(daemon.store.getThread(thread.id)!.status).toBe("idle");
+    expect(run(path, "branch", "--show-current")).toBe(thread.worktree!.branch);
   });
 });

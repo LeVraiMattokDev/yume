@@ -3,18 +3,18 @@ import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ThreadWorktree } from "@yume/protocol";
-import { git, ownWorktree } from "./git.ts";
+import { git, GitError, ownWorktree } from "./git.ts";
 import { childEnv, killTree } from "./providers/process.ts";
 
 const OUTPUT_MAX = 6000;
 
-/** The folder of the thread is not its worktree any more: the files and the commands of the project are not for it. */
-export class LostWorktree extends Error {}
+/** The folder of the thread is not its worktree any more: Yume writes and runs nothing there. */
+export class LostWorktree extends GitError {}
 
-/** Real path of the worktree, checked just before something is copied or run there. */
+/** Real path of the worktree, checked just before something is written or run there. */
 export async function worktreeTop(project: string, worktree: ThreadWorktree): Promise<string> {
   const top = await ownWorktree(project, worktree);
-  if (!top) throw new LostWorktree(`${worktree.path} is not a worktree of this project any more`);
+  if (!top) throw new LostWorktree(`${worktree.path} is not a worktree of this project any more, so nothing was done there. If something else took its place, move it away: the worktree comes back with the next message.`);
   return top;
 }
 

@@ -683,6 +683,8 @@ export class TurnRunner {
       const setupFailure = await this.setUpWorktree(thread, project, ctrl.signal, emit);
       // Stopped before the agent did anything: a rewind has nothing to put back.
       if (ctrl.signal.aborted) return;
+      // Neither a checkpoint nor an agent in a repository that took its place.
+      if (thread.worktree) await worktreeTop(project.path, thread.worktree);
       // After the setup: a rewind must not undo it.
       const [, efforts] = await Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)]);
       if (ctrl.signal.aborted) return;
@@ -806,6 +808,7 @@ export class TurnRunner {
     };
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     try {
+      if (thread.worktree) await worktreeTop(this.store.getProject(thread.projectId)!.path, thread.worktree);
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
       await adapter.runTurn({
         threadId,
@@ -924,22 +927,23 @@ export class TurnRunner {
 
   /**
    * First turn in a worktree just checked out: copies the files git ignores and runs the install command of
-   * the project, shown as calls of the reply. Never fails the turn: returns what to tell the agent. Stopped
-   * halfway, it starts again with the next turn.
+   * the project, shown as calls of the reply. Returns what to tell the agent when it fails. Only a folder that is
+   * not the worktree any more fails the turn. Stopped halfway, or there, it starts again with the next turn.
    */
   private async setUpWorktree(thread: Thread, project: Project, signal: AbortSignal, emit: (e: ProviderEvent) => void): Promise<string | null> {
     const { worktree } = thread;
     if (!worktree?.bare) return null;
     const { copy = [], install = null } = project.setup ?? {};
-    let lost = false;
     const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; code?: number | null; output: string }>) => {
       const toolId = newId("setup");
       emit({ type: "tool.start", toolId, name: "setup", title, input, category: "command" });
+      let lost: LostWorktree | undefined;
       const result = await work().catch((err: unknown) => {
-        lost = err instanceof LostWorktree;
+        if (err instanceof LostWorktree) lost = err;
         return { ok: false, code: null, output: err instanceof Error ? err.message : String(err) };
       });
       emit({ type: "tool.end", toolId, output: result.output, isError: !result.ok });
+      if (lost) throw lost;
       return result;
     };
     if (copy.length) {
@@ -949,7 +953,7 @@ export class TurnRunner {
       });
     }
     let failure: string | null = null;
-    if (install && !lost && !signal.aborted) {
+    if (install && !signal.aborted) {
       const { ok, code } = await step(`Run · ${install}`, { command: install }, async () => {
         await worktreeTop(project.path, worktree);
         return runCommand(install, { cwd: worktree.path, env: { YUME_PROJECT_DIR: project.path }, signal });
@@ -958,8 +962,6 @@ export class TurnRunner {
       if (!ok) failure = `(Before you started, Yume ran the install command of this project here, and it failed${code == null ? "" : ` with exit code ${code}`}. The user can read its output in Yume.)`;
     }
     if (signal.aborted) return null;
-    // Still to be set up, once the worktree is back in its place.
-    if (lost) return "(Yume did not set this folder up: it is not the worktree it made for this thread any more. Tell the user before you change anything.)";
     const { bare: _bare, ...ready } = worktree;
     attempt(thread.id, () => this.publishThread(this.store.updateThread(thread.id, { worktree: ready })));
     return failure;
