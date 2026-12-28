@@ -41,7 +41,9 @@ async function onRemotes(root: string, repo: string[], dir: string): Promise<Set
       const folder = await folderOf(dir, url);
       if (!url || (folder && inside(await realpath(root), folder))) return "";
       // From the worktree: the settings of a repository found there may name commands to run.
-      return (await git(root, ["ls-remote", "--", folder ?? url], { allowFail: true, env: { GCM_INTERACTIVE: "never" } })).stdout;
+      const { code, stdout } = await git(root, ["ls-remote", "--", folder ?? url], { allowFail: true, env: { GCM_INTERACTIVE: "never" } });
+      // What one that failed or was stopped had said until then is not an answer.
+      return code === 0 ? stdout : "";
     }),
   );
   return new Set(answers.flatMap((answer) => answer.split("\n").map((line) => line.split("\t")[0]!)));
