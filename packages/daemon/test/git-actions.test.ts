@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,8 +32,8 @@ describe("git actions", () => {
     repo = join(dir, "repo");
     makeRepo(repo);
   });
-  // A git just stopped may hold its folder a moment longer.
-  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  // A git just stopped may hold its folder a moment longer. On Windows `rmSync` does not try again.
+  afterEach(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
   // An empty entry of PATH is the current folder, where Windows always looks.
   it.skipIf(process.platform === "win32")("never runs a git found in the folder", async () => {
@@ -524,6 +525,28 @@ describe("git actions", () => {
     await gitCommit(repo, "copy", ["copy.txt"]);
     expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD")).toBe("A\tcopy.txt");
     expect(run(repo, "status", "--porcelain")).toBe("M  a.txt");
+  });
+
+  it("commits a deleted file again after a commit that failed", async () => {
+    rmSync(join(repo, "a.txt"));
+    writeFileSync(join(repo, "b.txt"), "changed\n");
+    run(repo, "config", "commit.gpgsign", "true");
+    run(repo, "config", "gpg.program", "no-such-program");
+    await expect(gitCommit(repo, "x", ["a.txt"])).rejects.toThrow();
+    run(repo, "config", "commit.gpgsign", "false");
+    expect((await gitCommit(repo, "x", ["a.txt"])).files).toBe(1);
+    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("D\ta.txt");
+  });
+
+  it("commits some files along with a new one staged then deleted", async () => {
+    for (const path of ["a.txt", "gone.txt", "gone-too.txt"]) writeFileSync(join(repo, path), "staged\n");
+    run(repo, "add", ".");
+    for (const path of ["gone.txt", "gone-too.txt"]) rmSync(join(repo, path));
+    writeFileSync(join(repo, "b.txt"), "changed\n");
+    await gitCommit(repo, "only b", ["b.txt", "gone.txt"]);
+    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("M\tb.txt");
+    await expect(gitCommit(repo, "nothing", ["gone-too.txt"])).rejects.toThrow(/Nothing to commit/);
+    expect((await gitStatus(repo)).files.map((f) => f.path)).toEqual(["a.txt"]);
   });
 
   it("commits a rename that only changes the case, and the end of a merge", async () => {

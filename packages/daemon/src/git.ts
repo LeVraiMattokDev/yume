@@ -920,12 +920,16 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
   // Reads every file.
   if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
-  const own = new Set(specs);
+  // A repository in the folder is listed as "clone/", and staged as "clone".
+  const own = new Set(specs.map((path) => path.replace(/\/$/, "")));
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
   const partial = staged.some((path) => !own.has(path));
   const merging = async () => (await git(top, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { allowFail: true })).code === 0;
   // A file taken out of git, but still as in HEAD, is back in the index: its content is saved already.
   if (everything && !staged.length && !(await merging()) && !(await ownChanges(cwd, top)).length) return { commit: await shortHead(top), files: 0 };
+  // A new file staged then deleted leaves nothing to commit, and git refuses its path.
+  const ownStaged = staged.filter((path) => own.has(path)).join("\0");
+  if (partial && !ownStaged) throw new GitError("Nothing to commit.");
   // A program that signs may ask for a passphrase in a window: time to type it.
   const commitWith = (args: string[], opts: { input?: string; env?: Record<string, string> }) =>
     git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...args], { allowFail: true, timeoutMs: 120_000, ...opts });
@@ -937,7 +941,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
       await stageOnly(top, specs, env);
       return commitWith([], { env });
     });
-  } else r = await commitWith(listed, { input: specs.join("\0") });
+  } else r = await commitWith(listed, { input: ownStaged });
   if (r.code !== 0) {
     const err = r.stderr.trim() || r.stdout.trim();
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");

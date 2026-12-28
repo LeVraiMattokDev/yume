@@ -6,7 +6,8 @@
  * threads nor starts a real agent. Env: YUME_DEMO_HOME keeps the home folder there (it must not exist yet).
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -133,7 +134,7 @@ try {
 } finally {
   stop();
   unlinkSync(modules);
-  // Windows lets go of the files of a stopped process a little later.
-  if (!kept) rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  // Windows lets go of the files of a stopped process a little later. `rmSync` does not try again there.
+  if (!kept) await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }
 process.exit(code);

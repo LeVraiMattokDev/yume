@@ -6,8 +6,8 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). To
 
 ## Prerequisites
 
-- Node 22.12 or later (CI uses Node 24)
-- pnpm 10 (the exact version is pinned in `packageManager`; `corepack enable` picks it up)
+- Node 24 or later (CI uses Node 26)
+- pnpm 10 or later (it switches by itself to the exact version pinned in `packageManager`)
 - For the desktop app: Rust and the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
 - At least one agent CLI to test real turns (`claude`, `codex`, `gemini`, `cursor-agent` or `agy`), or the demo agent (`--mock`)
 

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { get, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
@@ -123,10 +124,10 @@ const slowStop: ProviderAdapter = {
     }),
 };
 
-afterAll(() => {
+afterAll(async () => {
   server?.close();
   sqlite?.close();
-  rmSync(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 /** A fresh git repo with one commit, and a git runner in it. */
