@@ -67,7 +67,7 @@ export const de: Messages = {
     archiveWorktreeConfirm: "Worktree entfernen, Branch behalten",
     deleteConfirm: "Endgültig löschen",
     deleteTitle: "Diesen Thread löschen?",
-    deleteNote: "Sein Worktree und sein Branch verschwinden mit ihm. Was nie gemergt wurde, ist verloren.",
+    deleteNote: "Sein Worktree und sein Branch verschwinden mit ihm, ebenso alle anderen Git-Repositorys in diesem Ordner. Was nie gemergt oder gepusht wurde, ist verloren.",
     deleteLeft: (what) => `Yume hat den Thread gelöscht, aber dies auf dem Datenträger gelassen: ${what}. Nichts belegt, dass es zum Thread gehört: Etwas anderes hat seinen Platz eingenommen, oder dieser Datenträger speichert kein Erstellungsdatum. Wird es nicht mehr gebraucht, bitte von Hand löschen.`,
     projectActions: "Projektaktionen",
     removeProject: "Projekt entfernen",
@@ -1204,7 +1204,7 @@ export const de: Messages = {
     later: "Später",
     worktreeLeft: (name, reason) => `Der Worktree von ${name} bleibt. ${reason}`,
     deleteTitle: "Diese Threads löschen?",
-    deleteNote: "Ihre Worktrees und Branches verschwinden mit ihnen. Was nie gemergt wurde, ist verloren.",
+    deleteNote: "Ihre Worktrees und Branches verschwinden mit ihnen, ebenso alle anderen Git-Repositorys in diesen Ordnern. Was nie gemergt oder gepusht wurde, ist verloren.",
   },
   subagents: {
     title: "Sub-Agenten",

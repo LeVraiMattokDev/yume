@@ -67,7 +67,7 @@ export const es: Messages = {
     archiveWorktreeConfirm: "Quitar worktree, conservar rama",
     deleteConfirm: "Eliminar definitivamente",
     deleteTitle: "¿Eliminar este hilo?",
-    deleteNote: "Su worktree y su rama se van con él. Lo que nunca se fusionó se pierde.",
+    deleteNote: "Su worktree y su rama se van con él, igual que los demás repositorios git de esa carpeta. Lo que nunca se fusionó o se subió se pierde.",
     deleteLeft: (what) => `Yume eliminó el hilo, pero dejó esto en el disco: ${what}. Nada demuestra que pertenezca al hilo: otra cosa ocupó su lugar, o este disco no guarda las fechas de creación. Si ya no hace falta, hay que eliminarlo a mano.`,
     projectActions: "Acciones del proyecto",
     removeProject: "Quitar proyecto",
@@ -1206,7 +1206,7 @@ export const es: Messages = {
     later: "Ahora no",
     worktreeLeft: (name, reason) => `El worktree de ${name} se queda. ${reason}`,
     deleteTitle: "¿Eliminar estos hilos?",
-    deleteNote: "Sus worktrees y sus ramas se van con ellos. Lo que nunca se fusionó se pierde.",
+    deleteNote: "Sus worktrees y sus ramas se van con ellos, igual que los demás repositorios git de esas carpetas. Lo que nunca se fusionó o se subió se pierde.",
   },
   subagents: {
     title: "Subagentes",

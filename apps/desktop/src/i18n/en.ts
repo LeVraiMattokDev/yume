@@ -71,7 +71,7 @@ export const en = {
     archiveWorktreeConfirm: "Remove worktree, keep branch",
     deleteConfirm: "Delete for good",
     deleteTitle: "Delete this thread?",
-    deleteNote: "Its worktree and its branch go with it. What was never merged is lost.",
+    deleteNote: "Its worktree and its branch go with it, and so does any other git repository in that folder. What was never merged or pushed is lost.",
     deleteLeft: (what: string) => `Yume deleted the thread, but left this on the disk: ${what}. It could not make sure that it belongs to the thread: something else took its place, or this disk does not keep creation dates. If you no longer need it, delete it by hand.`,
     projectActions: "Project actions",
     removeProject: "Remove project",
@@ -1158,7 +1158,7 @@ export const en = {
     later: "Not now",
     worktreeLeft: (name: string, reason: string) => `The worktree of ${name} stays. ${reason}`,
     deleteTitle: "Delete these threads?",
-    deleteNote: "Their worktrees and their branches go with them. What was never merged is lost.",
+    deleteNote: "Their worktrees and their branches go with them, and so does any other git repository in those folders. What was never merged or pushed is lost.",
   },
   subagents: {
     title: "Sub-agents",
