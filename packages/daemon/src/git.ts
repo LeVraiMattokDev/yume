@@ -371,6 +371,7 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree, { f
   const id = await folderId(worktree.path);
   if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this worktree (${worktree.path}): it was left as it is.`);
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
+  const gitDir = saved ? await gitDirOf(worktree.path) : null;
   const head = await ownHead(repo, worktree);
   const remove = (...options: string[]) => git(repo, ["worktree", "remove", ...options, worktree.path], { allowFail: true, timeoutMs: 120_000 });
   // Without --force, git looks for changes itself right before it deletes.
@@ -386,6 +387,13 @@ export async function removeWorktree(repo: string, worktree: ThreadWorktree, { f
   }
   const stays = () => new GitError(`Git could not remove the worktree of this thread (${worktree.path}): ${stderr.trim() || "it is still there"}`);
   if (code === REFUSED && (await hasWorktree(worktree))) throw stays();
+  // One of these two is gone once git deletes, which it does after all its checks. Until then, a git that was stopped
+  // or crashed proves nothing.
+  if (gitDir && (code === REFUSED || (existsSync(gitDir) && existsSync(join(worktree.path, ".git"))))) {
+    // Some files may be gone already: the next try would save that as a change. Those still there are left as they are.
+    if (code !== REFUSED) await git(worktree.path, ["checkout-index", "--all", "--quiet"], { allowFail: true, timeoutMs: 120_000 });
+    throw stays();
+  }
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
   // repository (cloned again since), the folder is the only copy of the work: it stays. So does a folder made
   // there meanwhile, and one on a disk that does not tell it from another.
