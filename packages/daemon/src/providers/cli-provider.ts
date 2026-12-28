@@ -202,7 +202,7 @@ export function truncate(s: string, max = 6000) {
 }
 
 /** Converts Yume's MCP servers to the common `mcpServers` format (Claude Code, Gemini, Cursor). */
-export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; includeYume?: boolean } = {}) {
+export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; includeYume?: boolean; yumeTimeoutMs?: number } = {}) {
   const out: Record<string, unknown> = {};
   for (const s of ctx.mcpServers) {
     out[s.name] =
@@ -211,7 +211,12 @@ export function mcpServersJson(ctx: TurnContext, opts: { httpType?: string; incl
         : { type: opts.httpType ?? "http", url: s.transport.url, headers: s.transport.headers ?? {} };
   }
   if (opts.includeYume && ctx.yumeMcp) {
-    out.yume = { type: opts.httpType ?? "http", url: ctx.yumeMcp.url, headers: ctx.yumeMcp.headers };
+    out.yume = {
+      type: opts.httpType ?? "http",
+      url: ctx.yumeMcp.url,
+      headers: ctx.yumeMcp.headers,
+      ...(opts.yumeTimeoutMs ? { timeout: opts.yumeTimeoutMs } : {}),
+    };
   }
   return out;
 }

@@ -20,6 +20,12 @@ const CONFINED_TOOLS = ["WebSearch", "Read", "Write", "Edit", "Glob", "Grep"];
 /** Instructions it would read again in every conversation: a page must not get to write them (see edits.ts). */
 const AGENT_FILES = ["Edit(CLAUDE.md)", "Edit(CLAUDE.local.md)", "Edit(AGENTS.md)"];
 
+/**
+ * Claude Code gives up on a server that stays silent for five minutes, and an approval is silent until
+ * the user answers. This also raises that limit (Claude Code 2.1.203 or later).
+ */
+const YUME_TIMEOUT_MS = 24 * 60 * 60_000;
+
 /** Calls announced as soon as Claude starts to write them: a whole page takes a while, and the user sees that it is coming. */
 const LONG_CALLS: string[] = Object.values(ARTIFACT_WRITES);
 
@@ -85,7 +91,7 @@ export class ClaudeCodeProvider extends CliProvider {
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
     if (ctx.confined) args.push("--strict-mcp-config", "--disable-slash-commands", "--tools", CONFINED_TOOLS.join(","), "--allowedTools", "mcp__yume,WebSearch", "--disallowedTools", AGENT_FILES.join(","));
 
-    const servers = mcpServersJson(ctx, { includeYume: true });
+    const servers = mcpServersJson(ctx, { includeYume: true, yumeTimeoutMs: YUME_TIMEOUT_MS });
     if (Object.keys(servers).length) {
       const file = join(ctx.scratchDir, "claude-mcp.json");
       writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2), { mode: 0o600 });

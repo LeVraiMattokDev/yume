@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ describe("Claude Code: execution modes", () => {
   const scratchDir = mkdtempSync(join(tmpdir(), "yume-claude-"));
   afterAll(() => rmSync(scratchDir, { recursive: true, force: true }));
 
-  const argsFor = (mode: TurnContext["mode"], confined = false) => {
+  const argsFor = (mode: TurnContext["mode"], confined = false, mcpServers: TurnContext["mcpServers"] = []) => {
     const claude = new ClaudeCodeProvider("pipe") as unknown as { buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation };
     const { args } = claude.buildInvocation(
       {
@@ -23,7 +23,7 @@ describe("Claude Code: execution modes", () => {
         mode,
         effort: null,
         sessionId: null,
-        mcpServers: [],
+        mcpServers,
         attachments: [],
         yumeMcp: { url: "http://127.0.0.1:1/mcp", token: "t", approvalTool: "mcp__yume__approval_prompt", headers: {} },
         scratchDir,
@@ -46,6 +46,14 @@ describe("Claude Code: execution modes", () => {
     expect(permissionArgs("approval-required")).toEqual(["--permission-mode", "default", ...tool]);
     expect(permissionArgs("auto-accept-edits")).toEqual(["--permission-mode", "acceptEdits", ...tool]);
     expect(permissionArgs("full-access")).toEqual(["--dangerously-skip-permissions"]);
+  });
+
+  it("lets an approval wait for a day, and leaves the user's own servers alone", () => {
+    const own = { id: "s", name: "docs", transport: { type: "http" as const, url: "http://127.0.0.1:2/mcp" }, enabled: true, createdAt: 0 };
+    const args = argsFor("approval-required", false, [own]);
+    const { mcpServers } = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1]!, "utf8"));
+    expect(mcpServers.yume.timeout).toBe(24 * 60 * 60_000);
+    expect(mcpServers.docs).not.toHaveProperty("timeout");
   });
 
   it("announces an artifact while Claude still writes it, and no other call", () => {
