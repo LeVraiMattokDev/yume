@@ -315,20 +315,29 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
   if (files.length) await gitCommit(worktree.path, message);
 }
 
-/** Removes a thread's worktree, and tells where that leaves its branch, which is kept. Changes nothing when something else took its place. */
+/** Exit code of a git that refused to start: nothing was changed. */
+const REFUSED = 128;
+
+/**
+ * Removes a thread's worktree, and tells where that leaves its branch, which is kept. Fails when the worktree is still
+ * there afterwards (locked by hand, for one), and changes nothing when something else took its place.
+ */
 export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
-  if (await isTakenOver(repo, worktree)) return worktree;
+  if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this worktree (${worktree.path}): it was left as it is.`);
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
   const head = await ownHead(repo, worktree);
-  await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
-  await git(repo, ["worktree", "prune"], { allowFail: true });
+  const { code, stderr } = await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
+  const stays = () => new GitError(`Git could not remove the worktree of this thread (${worktree.path}): ${stderr.trim() || "it is still there"}`);
+  if (code === REFUSED && (await hasWorktree(worktree))) throw stays();
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
   // repository (cloned again since), the folder is the only copy of the work: it stays.
   let left: string | undefined;
-  if (saved && !(await hasWorktree(worktree))) {
+  if (saved) {
     await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     left = await folderId(worktree.path);
   }
+  await git(repo, ["worktree", "prune"], { allowFail: true });
+  if (await hasWorktree(worktree)) throw stays();
   return { ...worktree, ...(head && { head }), ...(left && { left: [...new Set([...(worktree.left ?? []), left])] }) };
 }
 
@@ -362,7 +371,7 @@ export async function restoreWorktree(repo: string, worktree: ThreadWorktree): P
 
 /** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */
 export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
-  await removeWorktree(repo, worktree);
+  await removeWorktree(repo, worktree).catch((err: unknown) => console.warn(`[git] left behind: ${worktree.path}`, err));
   await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
 }
 

@@ -177,7 +177,8 @@ export class ThreadService {
 
   /**
    * Settle: stops the turn and the terminal, archives the thread with its queue. If asked, removes the worktree: its
-   * pending changes go to the branch, which stays. When they cannot be committed, nothing is archived and the answer says why.
+   * pending changes go to the branch, which stays. When they cannot be committed, or when git keeps the worktree, nothing is
+   * archived and the answer says why.
    */
   async settle(threadId: string, removeWorktreeDir: boolean): Promise<Thread> {
     return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir)));
@@ -195,10 +196,12 @@ export class ThreadService {
       if (await isTakenOver(project.path, thread.worktree)) {
         throw new RpcError("conflict", `Something else took the place of its worktree (${thread.worktree.path}): nothing was changed. Move it away first, or archive the thread without removing it.`);
       }
-      await saveWorktree(thread.worktree, thread.title).catch((err: Error) => {
-        throw new RpcError("conflict", err.message);
-      });
-      patch = { ...patch, worktree: await removeWorktree(project.path, thread.worktree), cwd: project.path };
+      try {
+        await saveWorktree(thread.worktree, thread.title);
+        patch = { ...patch, worktree: await removeWorktree(project.path, thread.worktree), cwd: project.path };
+      } catch (err) {
+        throw new RpcError("conflict", (err as Error).message);
+      }
     }
     // A settled thread cannot rewind: its checkpoints would only weigh on the repository.
     await this.forgetCheckpoints(thread);

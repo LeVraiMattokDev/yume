@@ -114,6 +114,27 @@ describe("deleting a thread", () => {
     expect(run(repo, "show", "--name-only", "--format=", "elsewhere").trim()).toBe("pending.txt");
   });
 
+  it("does not archive a thread whose worktree git keeps, and goes on working there", async () => {
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    const settle = () => client.call("threads.settle", { threadId: thread.id, removeWorktree: true });
+    run(repo, "worktree", "lock", "--reason", "mine", path);
+    writeFileSync(join(path, "a.txt"), "thread\n");
+    await expect(settle()).rejects.toThrow(/could not remove the worktree of this thread .*lock reason: mine/);
+    expect(daemon.store.getThread(thread.id)).toMatchObject({ archivedAt: null, cwd: path, worktree: thread.worktree! });
+    // Saved on its branch all the same, and still there.
+    expect(run(path, "status", "--porcelain")).toBe("");
+    expect(existsSync(join(path, "a.txt"))).toBe(true);
+
+    writeFileSync(join(repo, "a.txt"), "mine\n");
+    writeFileSync(join(path, "a.txt"), "again\n");
+    await client.call("git.discard", { threadId: thread.id, path: "a.txt" });
+    expect([repo, path].map((dir) => readFileSync(join(dir, "a.txt"), "utf8").trim())).toEqual(["mine", "thread"]);
+    run(repo, "worktree", "unlock", path);
+    expect((await settle()).cwd).toBe(repo);
+    expect(existsSync(path)).toBe(false);
+  });
+
   it("leaves a branch that moved on since the thread was archived", async () => {
     const thread = await newThread("worktree");
     const { branch } = thread.worktree!;
