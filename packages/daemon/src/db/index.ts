@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { MessagePart } from "@yume/protocol";
-import { backUp } from "./backup.ts";
+import { backUp, dropOlderCopies } from "./backup.ts";
 import * as schema from "./schema.ts";
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -217,7 +217,13 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
-  migrate(sqlite, path);
+  try {
+    migrate(sqlite, path);
+  } catch (err) {
+    // Windows locks an open file: the user could not put the copy back in its place.
+    sqlite.close();
+    throw err;
+  }
   // A thread cannot stay "running" or "compacting" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
   endCutReplies(sqlite);
@@ -250,19 +256,27 @@ function endPart(part: MessagePart): MessagePart {
 
 function migrate(sqlite: Database.Database, path: string) {
   const current = sqlite.pragma("user_version", { simple: true }) as number;
-  if (current > 0 && current < MIGRATIONS.length) {
+  if (current >= MIGRATIONS.length) return;
+  let copied = false;
+  if (current > 0) {
     try {
       backUp(sqlite, path, current);
+      copied = true;
     } catch (err) {
-      // Each migration is applied whole or not at all: better to go on than to keep the user out.
+      // The migrations are applied whole or not at all: better to go on than to keep the user out.
       console.error(`[db] no copy of ${path} before its migration`, err);
     }
   }
-  for (let v = current; v < MIGRATIONS.length; v++) {
-    const sql = MIGRATIONS[v]!;
-    sqlite.transaction(() => {
-      sqlite.exec(sql);
-      sqlite.pragma(`user_version = ${v + 1}`);
-    })();
+  // All of them or none: a database left between two versions would be copied in its turn at the next start,
+  // in place of the last one that worked.
+  sqlite.transaction(() => {
+    for (const sql of MIGRATIONS.slice(current)) sqlite.exec(sql);
+    sqlite.pragma(`user_version = ${MIGRATIONS.length}`);
+  })();
+  if (!copied) return;
+  try {
+    dropOlderCopies(path, current);
+  } catch (err) {
+    console.error(`[db] older copies of ${path} are still there`, err);
   }
 }

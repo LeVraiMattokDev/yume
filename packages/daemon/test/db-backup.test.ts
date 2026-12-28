@@ -57,6 +57,25 @@ describe("the copy made before a migration", () => {
     expect(read(backupPath(path, 8))).toEqual({ version: 8, projects: ["Shop", "Blog"], intact: "ok" });
   });
 
+  it("stays the one of the last version that worked until every migration has passed", () => {
+    older(8).close();
+    writeFileSync(backupPath(path, 5), "older copy");
+    MIGRATIONS.push("CREATE TABLE half (id TEXT)", "INSERT INTO missing VALUES (1)");
+    try {
+      // The first new migrations pass, the last one does not. The user tries twice.
+      for (let i = 0; i < 2; i++) expect(() => openDb(path)).toThrow("missing");
+      expect(copies()).toEqual(["yume.sqlite.v5.bak", "yume.sqlite.v8.bak"]);
+      for (const file of [path, backupPath(path, 8)]) expect(read(file)).toEqual({ version: 8, projects: ["Shop"], intact: "ok" });
+    } finally {
+      MIGRATIONS.splice(latest);
+    }
+    // The next version of Yume mends it.
+    openDb(path).sqlite.close();
+    expect(read(path)).toMatchObject({ version: latest, projects: ["Shop"] });
+    expect(copies()).toEqual(["yume.sqlite.v8.bak"]);
+    expect(read(backupPath(path, 8))).toMatchObject({ version: 8 });
+  });
+
   it("is not made for a new database, nor for one that is up to date", () => {
     openDb(path).sqlite.close();
     openDb(path).sqlite.close();
@@ -66,11 +85,14 @@ describe("the copy made before a migration", () => {
   it("does not keep Yume from starting when it cannot be made", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     older(8).close();
+    writeFileSync(backupPath(path, 5), "older copy");
     // Something that cannot be replaced stands in its place.
     mkdirSync(join(backupPath(path, 8), "folder"), { recursive: true });
     openDb(path).sqlite.close();
     expect(error).toHaveBeenCalledOnce();
     expect(read(path)).toMatchObject({ version: latest, projects: ["Shop"] });
     expect(existsSync(`${backupPath(path, 8)}.tmp`)).toBe(false);
+    // The only copy there is.
+    expect(existsSync(backupPath(path, 5))).toBe(true);
   });
 });

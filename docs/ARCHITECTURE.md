@@ -184,7 +184,7 @@ One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine
 
 ## Database (`src/db`)
 
-One SQLite file, `<data>/yume.sqlite`, with migrations embedded in `db/index.ts` and counted by `user_version`. Before it migrates an existing database, the daemon copies it to `yume.sqlite.v<version>.bak` (`db/backup.ts`) and removes the copy of the migration before. To go back: stop the daemon, remove `yume.sqlite`, `yume.sqlite-wal` and `yume.sqlite-shm`, rename the copy to `yume.sqlite` and start the version of Yume it came from.
+One SQLite file, `<data>/yume.sqlite`, with migrations embedded in `db/index.ts` and counted by `user_version`. Before it migrates an existing database, the daemon copies it to `yume.sqlite.v<version>.bak` (`db/backup.ts`). The migrations it lacks are applied in one transaction, all or none, and only then does the copy of the migration before go. To go back: stop the daemon, remove `yume.sqlite`, `yume.sqlite-wal` and `yume.sqlite-shm`, rename the copy to `yume.sqlite` and start the version of Yume it came from.
 
 ## Settings, no project mode, models and usage
 
