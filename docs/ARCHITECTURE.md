@@ -181,6 +181,10 @@ In the app, `ChatUi.tsx` creates the frame when the block is less than a screen 
 
 One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel; on reopen, the daemon sends back the last 256 KB with the sizes they were printed for, and the interface draws each part at its own size before it takes the size of the panel. Without node-pty, it falls back to pipes with local echo, and `Ctrl+C` is forwarded to child processes.
 
+## Database (`src/db`)
+
+One SQLite file, `<data>/yume.sqlite`, with migrations embedded in `db/index.ts` and counted by `user_version`. Before it migrates an existing database, the daemon copies it to `yume.sqlite.v<version>.bak` (`db/backup.ts`) and removes the copy of the migration before. To go back: stop the daemon, remove `yume.sqlite`, `yume.sqlite-wal` and `yume.sqlite-shm`, rename the copy to `yume.sqlite` and start the version of Yume it came from.
+
 ## Settings, no project mode, models and usage
 
 - **Settings** (`src/settings.ts`) live in the daemon's SQLite `settings` table (key/value): enabled agents, default agent, mode and effort, pinned models, saved prompts (`prompts`, offered by "/" in the composer), the no project folder. `settings.get` / `settings.update`; changes are broadcast (`settings.updated`). Language and sky are per device (localStorage).

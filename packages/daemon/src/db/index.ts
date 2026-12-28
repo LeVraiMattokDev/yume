@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { MessagePart } from "@yume/protocol";
+import { backUp } from "./backup.ts";
 import * as schema from "./schema.ts";
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -212,7 +213,7 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
-  migrate(sqlite);
+  migrate(sqlite, path);
   // A thread cannot stay "running" or "compacting" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
   endCutReplies(sqlite);
@@ -243,8 +244,16 @@ function endPart(part: MessagePart): MessagePart {
   return part;
 }
 
-function migrate(sqlite: Database.Database) {
+function migrate(sqlite: Database.Database, path: string) {
   const current = sqlite.pragma("user_version", { simple: true }) as number;
+  if (current > 0 && current < MIGRATIONS.length) {
+    try {
+      backUp(sqlite, path, current);
+    } catch (err) {
+      // Each migration is applied whole or not at all: better to go on than to keep the user out.
+      console.error(`[db] no copy of ${path} before its migration`, err);
+    }
+  }
   for (let v = current; v < MIGRATIONS.length; v++) {
     const sql = MIGRATIONS[v]!;
     sqlite.transaction(() => {
