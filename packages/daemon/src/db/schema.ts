@@ -1,12 +1,13 @@
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { AttachmentInput, MessageExtras } from "../turns.ts";
-import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, DevicePlatform, ExecutionMode, McpTransportConfig, MessagePart, PushLocale, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
+import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, DevicePlatform, ExecutionMode, McpTransportConfig, MessagePart, ProjectSetup, PushLocale, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   path: text("path").notNull(),
   scratch: integer("scratch", { mode: "boolean" }).notNull().default(false),
+  setup: text("setup", { mode: "json" }).$type<ProjectSetup | null>(),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });

@@ -206,6 +206,10 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX queued_messages_thread_idx ON queued_messages(thread_id, position);
   `,
+  // v11: what a new worktree of a project needs.
+  `
+  ALTER TABLE projects ADD COLUMN setup TEXT;
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

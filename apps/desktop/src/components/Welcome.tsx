@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import type { Project } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -24,10 +25,11 @@ import { Perch } from "./baku/Perch.tsx";
 import { CompareSetup } from "./CompareSetup.tsx";
 import { Composer } from "./Composer.tsx";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
-import { IconBranch, IconCheck, IconChevron, IconCompare, IconFolder, IconFolderMinus, IconHome, IconMore, IconPencil, IconPlus } from "./icons.tsx";
+import { IconBranch, IconCheck, IconChevron, IconCompare, IconFolder, IconFolderMinus, IconHome, IconMore, IconPencil, IconPlus, IconWrench } from "./icons.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { listEntry, Popover } from "./Popover.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
+import { ProjectSetupDialog } from "./ProjectSetup.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { RenameInput, useRename } from "./SidebarRow.tsx";
 
@@ -141,6 +143,8 @@ function TargetPicker() {
   const anchor = useRef<HTMLButtonElement>(null);
   const addRow = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const [settingUp, setSettingUp] = useState<string | null>(null);
+  const setUp = projects.find((p) => p.id === settingUp);
   const real = projects.filter((p) => !p.scratch);
   const current = noProject ? null : real.find((p) => p.id === activeProjectId);
 
@@ -196,6 +200,10 @@ function TargetPicker() {
                 project={p}
                 checked={p.id === current?.id}
                 onChoose={() => selectProject(p.id)}
+                onSetUp={() => {
+                  closeProjectPicker();
+                  setSettingUp(p.id);
+                }}
                 // The focus went away with its row: arrows and Tab start from it.
                 onRemoved={() => listEntry(list.current)?.focus()}
               />
@@ -218,16 +226,19 @@ function TargetPicker() {
           )}
         </div>
       </Popover>
+      {setUp && createPortal(<ProjectSetupDialog project={setUp} onClose={() => setSettingUp(null)} />, document.body)}
     </>
   );
 }
 
 /** A project of the list. Right click, F2 or "more": what can be done to the project itself. */
-function ProjectChoice({ project, checked, onChoose, onRemoved }: { project: Project; checked: boolean; onChoose: () => void; onRemoved: () => void }) {
+function ProjectChoice({ project, checked, onChoose, onSetUp, onRemoved }: { project: Project; checked: boolean; onChoose: () => void; onSetUp: () => void; onRemoved: () => void }) {
   const t = useT();
   const rename = useRename((name) => attempt(renameProject(project.id, name)), project.name);
   const entries = (): MenuEntry[] => [
     { id: "rename", label: t.common.rename, icon: <IconPencil width={16} height={16} />, onSelect: rename.start },
+    // An older daemon does not know about it.
+    ...(project.setup === undefined ? [] : [{ id: "setup", label: t.setup.open, icon: <IconWrench width={16} height={16} />, onSelect: onSetUp }]),
     { id: "sep", separator: true },
     {
       id: "remove",

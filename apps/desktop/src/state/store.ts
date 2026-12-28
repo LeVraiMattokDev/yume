@@ -26,6 +26,7 @@ import {
   type ModelOption,
   type PendingApproval,
   type Project,
+  type ProjectSetup,
   type ProviderInfo,
   type ProviderUsage,
   type QueuedMessage,
@@ -917,6 +918,11 @@ export async function createProject(name: string, path: string) {
 
 export async function renameProject(projectId: string, name: string) {
   const project = await rpc().call("projects.update", { projectId, name });
+  set((s) => ({ projects: upsert(s.projects, project) }));
+}
+
+export async function setUpProject(projectId: string, setup: ProjectSetup) {
+  const project = await rpc().call("projects.update", { projectId, setup });
   set((s) => ({ projects: upsert(s.projects, project) }));
 }
 

@@ -55,7 +55,7 @@ export class Store {
 
   createProject(input: { name: string; path: string; scratch?: boolean }): Project {
     const now = Date.now();
-    const project: Project = { id: newId("prj"), name: input.name, path: input.path, scratch: input.scratch ?? false, createdAt: now, updatedAt: now };
+    const project: Project = { id: newId("prj"), name: input.name, path: input.path, scratch: input.scratch ?? false, setup: null, createdAt: now, updatedAt: now };
     this.db.insert(projects).values(project).run();
     return project;
   }
@@ -70,8 +70,8 @@ export class Store {
     return this.getProject(id);
   }
 
-  renameProject(id: string, name: string): Project | undefined {
-    this.db.update(projects).set({ name }).where(eq(projects.id, id)).run();
+  updateProject(id: string, patch: Partial<Pick<Project, "name" | "setup">>): Project | undefined {
+    this.db.update(projects).set(patch).where(eq(projects.id, id)).run();
     return this.getProject(id);
   }
 

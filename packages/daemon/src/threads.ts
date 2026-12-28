@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread } from "@yume/protocol";
+import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
+import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, hasWorktree, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -43,6 +43,8 @@ export interface CreateThreadInput {
 /** Whether a mode lets an agent do more than another one. */
 export const isFreer = (mode: ExecutionMode, than: ExecutionMode) => EXECUTION_MODES.indexOf(mode) > EXECUTION_MODES.indexOf(than);
 const lowestMode = (mode: ExecutionMode, max = mode) => (isFreer(mode, max) ? max : mode);
+
+const needsSetup = ({ setup }: Project) => Boolean(setup && (setup.copy.length || setup.install));
 
 /** Creating, settling, deleting and reading threads: shared by the WebSocket and Yume's MCP server. */
 export class ThreadService {
@@ -94,7 +96,7 @@ export class ThreadService {
     if (!adapter) throw new RpcError("bad_request", `Unknown provider: ${providerId}`);
 
     const id = newId("thr");
-    let worktree = null;
+    let worktree: ThreadWorktree | null = null;
     if (input.workspace === "worktree") {
       try {
         worktree = await createWorktree({
@@ -109,6 +111,7 @@ export class ThreadService {
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
       }
     }
+    if (worktree && needsSetup(project)) worktree.bare = true;
     let thread: Thread;
     try {
       // While the worktree was being made, a removal began or the parent thread was deleted.
@@ -236,11 +239,15 @@ export class ThreadService {
   async reopen(threadId: string): Promise<Thread> {
     const { store, bus } = this.deps;
     return this.alone(threadId, async (thread) => {
-      const worktree =
+      const project = store.getProject(thread.projectId)!;
+      const wasThere = thread.worktree && (await hasWorktree(thread.worktree));
+      let worktree =
         thread.worktree &&
-        (await restoreWorktree(store.getProject(thread.projectId)!.path, thread.worktree).catch((err: Error) => {
+        (await restoreWorktree(project.path, thread.worktree).catch((err: Error) => {
           throw new RpcError("conflict", err.message);
         }));
+      // What git ignores went with the folder.
+      if (worktree && !wasThere && needsSetup(project)) worktree = { ...worktree, bare: true };
       const updated = store.updateThread(threadId, { archivedAt: null, updatedAt: thread.updatedAt, worktree, ...(worktree && existsSync(worktree.path) ? { cwd: worktree.path } : {}) });
       bus.publish({ type: "thread.updated", thread: updated });
       if (worktree) bus.publish({ type: "git.changed", threadId });

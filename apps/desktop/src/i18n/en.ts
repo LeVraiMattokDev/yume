@@ -540,6 +540,17 @@ export const en = {
     browse: "Browse",
     chooseFolder: "Choose a folder",
   },
+  /** What new worktrees of a project need, and the command that starts it. */
+  setup: {
+    open: "Worktree setup…",
+    title: (name: string) => `Set up ${name}`,
+    copy: "Files to copy",
+    copyHint: "Ignored by git, one path per line",
+    install: "Install command",
+    installHint: "Runs once in a new worktree, before the agent",
+    run: "Run command",
+    runHint: "A button in the terminal types it",
+  },
   git: {
     detached: "detached HEAD",
     notRepo: "Not a git repo",
@@ -685,6 +696,7 @@ export const en = {
   terminal: {
     noPty: "No pseudo-terminal",
     basic: "basic",
+    run: "Run",
     restartShell: "Restart shell",
     hideTerminal: "Hide terminal",
     exited: "[shell exited, press Enter to restart]",

@@ -17,6 +17,8 @@ export interface Project {
    * `scratchDir` setting (home folder by default). There is at most one.
    */
   scratch: boolean;
+  /** Absent from an older daemon, which cannot do it. */
+  setup?: ProjectSetup | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -34,6 +36,16 @@ export type ExecutionMode = "approval-required" | "auto-accept-edits" | "full-ac
 
 export const EXECUTION_MODES: ExecutionMode[] = ["approval-required", "auto-accept-edits", "full-access"];
 
+/** What a new worktree of the project needs before an agent can work in it. */
+export interface ProjectSetup {
+  /** Files git ignores, copied from the project folder: paths in it, with `*` and `**`. */
+  copy: string[];
+  /** Command run once in a new worktree, before the agent starts. */
+  install: string | null;
+  /** Command that starts the app, offered in the terminal of its threads. */
+  run: string | null;
+}
+
 export interface ThreadWorktree {
   /** Absolute path of the thread's dedicated git worktree. */
   path: string;
@@ -42,6 +54,8 @@ export interface ThreadWorktree {
   baseRef: string;
   /** Commit its branch was on when the worktree was removed. */
   head?: string;
+  /** Just checked out: the next turn starts with the setup of the project. */
+  bare?: boolean;
   /** Folders moved out of its way when it came back: files in use had kept them there. */
   aside?: string[];
 }

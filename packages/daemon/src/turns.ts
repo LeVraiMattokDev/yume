@@ -14,6 +14,7 @@ import type {
   MessagePart,
   ModelOption,
   PendingApproval,
+  Project,
   ProviderQuota,
   QueuedMessage,
   ReturnedFile,
@@ -39,6 +40,7 @@ import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
+import { copyIgnored, runCommand } from "./worktree-setup.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
 export class EventBus extends EventEmitter<{ event: [DaemonEvent] }> {
@@ -671,14 +673,22 @@ export class TurnRunner {
     ].join("\n\n");
     const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const started = Date.now();
-    void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
-      .then(([, efforts]) =>
-        adapter.runTurn({
+    const emit = (e: ProviderEvent) => attempt(threadId, () => onEvent(e));
+    let setupFailure: string | null = null;
+    void this.setUpWorktree(thread, project, ctrl.signal, emit)
+      .then((failure) => {
+        setupFailure = failure;
+        // After the setup: a rewind must not undo it.
+        return Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)]);
+      })
+      .then(([, efforts]) => {
+        if (ctrl.signal.aborted) return;
+        return adapter.runTurn({
           threadId,
           turnId,
           cwd,
           projectDir: project.path,
-          prompt,
+          prompt: setupFailure ? `${prompt}\n\n${setupFailure}` : prompt,
           model: thread.model,
           mode: thread.mode,
           // Never a level the model does not offer: the closest one, or none.
@@ -694,9 +704,9 @@ export class TurnRunner {
           scratchDir,
           requestApproval: (req) => this.requestApproval(threadId, req),
           signal: ctrl.signal,
-          emit: (e) => attempt(threadId, () => onEvent(e)),
-        }),
-      )
+          emit,
+        });
+      })
       .then(
         () => {
           const interrupted = ctrl.signal.aborted;
@@ -906,6 +916,40 @@ export class TurnRunner {
     if (!session) return usage;
     this.updateSession(thread.id, thread.providerId, { totals: { costUsd: usage.costUsd, models: usage.models } });
     return session.sessionId === thread.providerSessionId ? turnShare(usage, session.totals) : usage;
+  }
+
+  /**
+   * First turn in a worktree just checked out: copies the files git ignores and runs the install command of
+   * the project, shown as calls of the reply. Never fails the turn: returns what to tell the agent. Stopped
+   * halfway, it starts again with the next turn.
+   */
+  private async setUpWorktree(thread: Thread, project: Project, signal: AbortSignal, emit: (e: ProviderEvent) => void): Promise<string | null> {
+    const { worktree } = thread;
+    if (!worktree?.bare) return null;
+    const { copy = [], install = null } = project.setup ?? {};
+    const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; output: string }>) => {
+      const toolId = newId("setup");
+      emit({ type: "tool.start", toolId, name: "setup", title, input, category: "command" });
+      const result = await work().catch((err: unknown) => ({ ok: false, output: err instanceof Error ? err.message : String(err) }));
+      emit({ type: "tool.end", toolId, output: result.output, isError: !result.ok });
+      return result;
+    };
+    if (copy.length) {
+      await step(`Copy · ${copy.join(", ")}`, { files: copy }, async () => {
+        const { copied, unmatched } = await copyIgnored(project.path, worktree, copy);
+        const missing = unmatched.map((pattern) => `${pattern}: nothing there that git ignores`);
+        return { ok: !unmatched.length, output: [...copied, ...missing].join("\n") };
+      });
+    }
+    let failure: string | null = null;
+    if (install && !signal.aborted) {
+      const { ok, output } = await step(`Run · ${install}`, { command: install }, () => runCommand(install, { cwd: worktree.path, env: { YUME_PROJECT_DIR: project.path }, signal }));
+      if (!ok) failure = `(Before you started, Yume ran the install command of this project here, and it failed: ${install}\n${output.slice(-1500)})`;
+    }
+    if (signal.aborted) return null;
+    const { bare: _bare, ...ready } = worktree;
+    attempt(thread.id, () => this.publishThread(this.store.updateThread(thread.id, { worktree: ready })));
+    return failure;
   }
 
   /** Worktree threads: the files as they are before the turn, so a rewind can put them back. Never fails the turn. */

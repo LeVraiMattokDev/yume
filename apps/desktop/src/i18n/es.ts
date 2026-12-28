@@ -239,6 +239,7 @@ export const es: Messages = {
       Delete: "Borrado",
       Move: "Traslado",
       Run: "Comando",
+      Copy: "Copia",
       Search: "Búsqueda",
       Fetch: "Página web",
       "Web search": "Búsqueda web",
@@ -587,6 +588,16 @@ export const es: Messages = {
     browse: "Examinar",
     chooseFolder: "Elegir una carpeta",
   },
+  setup: {
+    open: "Preparación de worktrees…",
+    title: (name: string) => `Preparar ${name}`,
+    copy: "Archivos que copiar",
+    copyHint: "Ignorados por git, una ruta por línea",
+    install: "Comando de instalación",
+    installHint: "Una vez por worktree nuevo, antes del agente",
+    run: "Comando de inicio",
+    runHint: "Un botón del terminal lo escribe",
+  },
   git: {
     detached: "HEAD separado",
     notRepo: "No es un repo git",
@@ -730,6 +741,7 @@ export const es: Messages = {
   terminal: {
     noPty: "Sin pseudoterminal",
     basic: "básico",
+    run: "Iniciar",
     restartShell: "Reiniciar shell",
     hideTerminal: "Ocultar terminal",
     exited: "[shell cerrado, pulsa Intro para reiniciar]",

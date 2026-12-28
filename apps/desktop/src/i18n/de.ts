@@ -239,6 +239,7 @@ export const de: Messages = {
       Delete: "Löschen",
       Move: "Verschieben",
       Run: "Befehl",
+      Copy: "Kopie",
       Search: "Suche",
       Fetch: "Webseite",
       "Web search": "Websuche",
@@ -587,6 +588,16 @@ export const de: Messages = {
     browse: "Durchsuchen",
     chooseFolder: "Ordner wählen",
   },
+  setup: {
+    open: "Worktree-Einrichtung…",
+    title: (name: string) => `${name} einrichten`,
+    copy: "Zu kopierende Dateien",
+    copyHint: "Von git ignoriert, ein Pfad pro Zeile",
+    install: "Installationsbefehl",
+    installHint: "Einmal je neuem Worktree, vor dem Agenten",
+    run: "Startbefehl",
+    runHint: "Ein Knopf im Terminal tippt ihn ein",
+  },
   git: {
     detached: "losgelöster HEAD",
     notRepo: "Kein Git-Repo",
@@ -730,6 +741,7 @@ export const de: Messages = {
   terminal: {
     noPty: "Kein Pseudoterminal",
     basic: "einfach",
+    run: "Starten",
     restartShell: "Shell neu starten",
     hideTerminal: "Terminal ausblenden",
     exited: "[Shell beendet, Enter zum Neustarten]",

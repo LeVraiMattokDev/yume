@@ -111,12 +111,15 @@ const bakuInput = z.discriminatedUnion("type", [
 /** The folder of a thread, or the one a new thread would start in: a project's, else the `scratchDir` setting. */
 const root = { threadId: id.optional(), projectId: id.optional() };
 
+const command = z.string().trim().min(1).max(2000).nullable();
+const projectSetup = z.object({ copy: z.array(z.string().trim().min(1).max(1000)).max(50), install: command, run: command });
+
 export const rpcParamSchemas = {
   "daemon.info": z.object({}),
   "providers.list": z.object({ refresh: z.boolean().optional() }),
   "projects.list": z.object({}),
   "projects.create": z.object({ name: z.string().min(1).max(120), path: z.string().min(1) }),
-  "projects.update": z.object({ projectId: id, name: z.string().trim().min(1).max(120) }),
+  "projects.update": z.object({ projectId: id, name: z.string().trim().min(1).max(120).optional(), setup: projectSetup.nullable().optional() }),
   /** Removes the project from Yume only (database rows). Files and folders on disk are never touched. */
   "projects.delete": z.object({ projectId: id }),
   /** Whether the project folder is a git repository (a worktree needs one). */

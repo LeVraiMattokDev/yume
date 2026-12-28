@@ -186,7 +186,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       const existing = requireProject(p.projectId);
       turns.gate.assertOpen(p.projectId);
       if (existing.scratch) throw new RpcError("bad_request", "The built-in project cannot be renamed");
-      const project = store.renameProject(p.projectId, p.name)!;
+      const { projectId, ...patch } = p;
+      const project = Object.keys(patch).length ? store.updateProject(projectId, patch)! : existing;
       bus.publish({ type: "project.updated", project });
       return project;
     },
