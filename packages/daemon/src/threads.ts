@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, hasWorktree, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
+import { forAgents } from "./handoff.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -351,7 +352,7 @@ export function messageText(m: Message): string {
         case "text":
           return p.text;
         case "tool":
-          return `[${p.status === "error" ? "✗" : "✓"} ${p.title}]`;
+          return `[${p.status === "error" ? "✗" : "✓"} ${forAgents(p).title}]`;
         case "attachment":
           return `[attachment: ${p.name}]`;
         case "approval":

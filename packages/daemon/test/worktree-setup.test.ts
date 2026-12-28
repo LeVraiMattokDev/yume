@@ -1,11 +1,12 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { DaemonEvent, ProjectSetup, Thread, ThreadWorktree } from "@yume/protocol";
 import { createWorktree, git, gitStatus } from "../src/git.ts";
 import { copyIgnored } from "../src/worktree-setup.ts";
-import { startDaemon, until, type TestDaemon } from "./fixtures/daemon.ts";
+import { startDaemon, TOKEN, until, type TestDaemon } from "./fixtures/daemon.ts";
 
 describe("the setup of a new worktree", () => {
   let daemon: TestDaemon;
@@ -172,6 +173,33 @@ describe("the setup of a new worktree", () => {
       expect((await say(thread)).map((step) => step.kind === "tool" && step.status)).toEqual(copy.length ? ["done", "done"] : ["done"]);
       expect(isBare(thread)).toBeUndefined();
     }
+  });
+
+  it("shows the agents neither its commands nor what they print", async () => {
+    const secret = "s3ntinel";
+    write(`${secret}.cjs`, `console.log("${secret}");\n`);
+    write(`.env.${secret}`, "KEY=1\n");
+    await git(repo, ["add", `${secret}.cjs`]);
+    await git(repo, ["commit", "-m", "script"]);
+    await setUp({ copy: [`.env.${secret}`], install: `node ${secret}.cjs`, run: `start ${secret}` });
+    const thread = await newThread();
+    expect(JSON.stringify(await say(thread))).toContain(`"output":"${secret}"`);
+
+    const client = new Client({ name: "test", version: "1" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${daemon.port}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }));
+    const ask = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text;
+    const threadId = thread.id;
+    const setup = [{ name: "setup", title: "Worktree setup", status: "done" }, { name: "setup", title: "Worktree setup", status: "done" }];
+    const full = await ask("read_thread", { threadId, detail: "full", includeDiffs: true });
+    const activity = await ask("get_thread_activity", { threadId, includeDiffs: true });
+    const known = await ask("add_project", { path: repo });
+    expect(JSON.parse(full).messages[1].parts).toMatchObject(setup);
+    expect(JSON.parse(activity).items).toMatchObject(setup);
+    expect(JSON.parse(known)).toMatchObject({ id: projectId, name: "shop", path: repo, alreadyKnown: true });
+    const others = await Promise.all([ask("read_thread", { threadId }), ask("get_thread", { threadId }), ask("wait_for_thread", { threadId }), ask("list_projects", {})]);
+    expect(others[0]).toContain("[✓ Worktree setup]");
+    for (const answer of [full, activity, known, ...others]) expect(answer).not.toContain(secret);
+    await client.close();
   });
 
   it("leaves alone the project folder, and the worktrees of a project without one", async () => {
