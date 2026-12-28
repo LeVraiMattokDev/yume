@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
+import { fileId } from "./file-id.ts";
 import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
@@ -133,10 +134,9 @@ const MARK = "yume";
 const newMark = () => randomBytes(12).toString("hex");
 
 /** What tells a folder from one made later under its name. Undefined for anything else, or on a disk that does not say when a folder was made. */
-async function folderId(path: string): Promise<string | undefined> {
+export async function folderId(path: string): Promise<string | undefined> {
   const stat = await lstat(path, { bigint: true }).catch(() => null);
-  // The number alone may serve again once the folder is gone.
-  return stat?.isDirectory() && stat.birthtimeNs ? `${stat.ino} ${stat.birthtimeNs}` : undefined;
+  return stat?.isDirectory() && stat.birthtimeNs ? fileId(stat) : undefined;
 }
 
 /** Marks a worktree as the thread's, and notes its folder. Where the mark cannot be written, it goes by its branch. */

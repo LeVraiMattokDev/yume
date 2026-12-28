@@ -2,13 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
-import { branchToDrop, createWorktree, discardWorktree, forgetWorktree, git, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
+import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
-import { Trash } from "./trash.ts";
+import { Trash, type Doomed } from "./trash.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 import { worktreeTop } from "./worktree-setup.ts";
 
@@ -225,10 +225,13 @@ export class ThreadService {
     terminals.closeThread(threadId);
     const repo = store.getProject(projectId)!.path;
     const branchHead = worktree && (await branchToDrop(repo, worktree));
-    const files = [join(dataDir, "attachments", threadId)];
+    const files: Doomed[] = [{ path: join(dataDir, "attachments", threadId) }];
     for (const path of worktree ? [worktree.path, ...(worktree.aside ?? [])] : []) {
+      // Read before the check: what comes there from now on has another one.
+      const id = await folderId(path);
       if (await isTakenOver(repo, worktree!, path)) console.warn(`[threads] left alone, not known as a folder of ${threadId}: ${path}`);
-      else files.push(path);
+      else if (id) files.push({ path, id });
+      else if (existsSync(path)) console.warn(`[threads] left alone, nothing would tell it from another folder: ${path}`);
     }
     const held = await this.trash.hold(threadId, files).catch((err: unknown) => {
       console.error(`[threads] could not delete ${threadId}`, err);

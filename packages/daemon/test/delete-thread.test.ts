@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
 import { checkpointRef } from "../src/checkpoints.ts";
+import { folderId } from "../src/git.ts";
 import { Trash } from "../src/trash.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
@@ -240,6 +241,33 @@ describe("deleting a thread", () => {
     await client.call("threads.delete", { threadId: thread.id });
     expect(existsSync(path)).toBe(false);
     expect(readdirSync(aside)).toEqual(["mine.txt"]);
+  });
+
+  it.each(["its worktree", "a folder set aside"])("leaves a folder that takes the place of %s between two tries", async (kind) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const thread = await newThread("worktree");
+    const { path } = thread.worktree!;
+    const aside = `${path}-old-1`;
+    mkdirSync(aside);
+    daemon.store.updateThread(thread.id, { worktree: { ...thread.worktree!, aside: [aside], left: [(await folderId(aside))!] } });
+    const [taken, other] = kind === "its worktree" ? [path, aside] : [aside, path];
+
+    const trash = Trash.prototype as unknown as { move(from: string, to: string, id?: string): void };
+    const { move } = trash;
+    let tries = 0;
+    vi.spyOn(trash, "move").mockImplementation(function (this: typeof trash, from, to, id) {
+      if (from === taken && !tries++) {
+        renameSync(taken, join(daemon.dir, "gone"));
+        mine(taken);
+        throw new Error("EBUSY: resource busy or locked");
+      }
+      move.call(this, from, to, id);
+    });
+    await client.call("threads.delete", { threadId: thread.id });
+    expect(tries).toBe(2);
+    expect(daemon.store.getThread(thread.id)).toBeUndefined();
+    expect(readdirSync(taken)).toEqual(["mine.txt"]);
+    expect(existsSync(other)).toBe(false);
   });
 
   it.each([
