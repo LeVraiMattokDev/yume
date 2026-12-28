@@ -13,6 +13,7 @@ import {
   isBranch,
   startPoint,
 } from "./git.ts";
+import { NestedLook } from "./nested-repos.ts";
 import { newId, type Store } from "./store.ts";
 import type { ThreadService } from "./threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "./turns.ts";
@@ -145,10 +146,11 @@ export class CompareService {
     const { threads } = this.deps;
     const { comparison } = this.require(comparisonId);
     const left: WorktreeLeft[] = [];
+    const look = new NestedLook();
     for (const { id, worktree } of threadIds.map((t) => this.contender(comparison, t))) {
       await threads.settle(id, false);
       if (!removeWorktrees || !(await hasWorktree(worktree))) continue;
-      await threads.settle(id, true).catch((err: unknown) => {
+      await threads.settle(id, true, look).catch((err: unknown) => {
         if (!(err instanceof RpcError) || err.code !== "conflict") throw err;
         left.push({ threadId: id, reason: err.message });
       });

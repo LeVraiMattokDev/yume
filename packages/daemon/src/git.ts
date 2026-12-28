@@ -356,8 +356,8 @@ async function eraseRest(path: string, id: string): Promise<string | null> {
 const REFUSED = 128;
 
 /** What a removal would lose, submodules included. */
-export async function unsaved(path: string): Promise<string[]> {
-  const { stdout } = await git(path, ["status", "--porcelain=v2", "-z", "--ignore-submodules=none"]);
+export async function unsaved(path: string, timeoutMs?: number): Promise<string[]> {
+  const { stdout } = await git(path, ["status", "--porcelain=v2", "-z", "--ignore-submodules=none"], { timeoutMs });
   return parseStatusV2(stdout).files.map((f) => f.path);
 }
 

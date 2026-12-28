@@ -4,7 +4,7 @@ import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type R
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isBranch, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
-import { refuseNestedWork } from "./nested-repos.ts";
+import { NestedLook, refuseNestedWork } from "./nested-repos.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
@@ -180,12 +180,13 @@ export class ThreadService {
    * Settle: stops the turn and the terminal, archives the thread with its queue. If asked, removes the worktree: its
    * pending changes go to the branch, which stays. When they cannot be committed, when another repository in there holds
    * work of its own, or when git keeps the worktree, nothing is archived and the answer says why.
+   * `look`: that of the request, when it settles several threads.
    */
-  async settle(threadId: string, removeWorktreeDir: boolean): Promise<Thread> {
-    return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir)));
+  async settle(threadId: string, removeWorktreeDir: boolean, look = new NestedLook()): Promise<Thread> {
+    return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir, look)));
   }
 
-  private async settleIn(thread: Thread, removeWorktreeDir: boolean): Promise<Thread> {
+  private async settleIn(thread: Thread, removeWorktreeDir: boolean, look: NestedLook): Promise<Thread> {
     const { store, terminals, bus } = this.deps;
     const threadId = thread.id;
     // First: nothing it runs may write once the changes are saved.
@@ -199,7 +200,7 @@ export class ThreadService {
       }
       try {
         const { worktree } = thread;
-        const check = () => refuseNestedWork(worktree);
+        const check = () => refuseNestedWork(worktree, look);
         await check();
         await saveWorktree(worktree, thread.title);
         // Again: a hook of the project may have made a repository since.
