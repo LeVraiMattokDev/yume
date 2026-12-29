@@ -533,8 +533,10 @@ export class TurnRunner {
   /** Tokens and cost of the thread's finished turns, from the event log. */
   threadUsage(threadId: string): ThreadUsage {
     const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
+    let last: TurnUsage | undefined;
     for (const e of this.store.listEventsByTypes(threadId, ["turn.completed", "turn.interrupted", "compaction"])) {
       const usage = (e.payload as { usage?: TurnUsage } | null)?.usage;
+      if (e.type !== "compaction") last = usage;
       if (!usage) continue;
       const tokens = {
         inputTokens: usage.inputTokens ?? 0,
@@ -549,6 +551,10 @@ export class TurnRunner {
       total.cacheWriteTokens += tokens.cacheWriteTokens;
       const cost = usage.costUsd ?? estimateCost(usage.model, tokens, e.createdAt);
       if (cost != null) total.costUsd = (total.costUsd ?? 0) + cost;
+    }
+    const { durationMs = 0, outputTokens = 0 } = last ?? {};
+    if (durationMs > 0 && outputTokens > 0 && Number.isFinite(durationMs) && Number.isFinite(outputTokens)) {
+      total.lastTurnTps = (outputTokens * 1000) / durationMs;
     }
     return total;
   }

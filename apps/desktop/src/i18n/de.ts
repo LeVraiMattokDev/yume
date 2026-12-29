@@ -199,6 +199,8 @@ export const de: Messages = {
     openIn: (app: string) => `In ${app} öffnen`,
     latest: "Neueste",
     newBelow: "Neue Ausgabe unten",
+    liveTps: "Geschätzte Ausgabetokens pro Sekunde",
+    averageTps: "Durchschnitt der letzten Runde",
     workingStatus: "Arbeitet",
     compactingStatus: "Komprimiert",
     copyError: "Fehler kopieren",

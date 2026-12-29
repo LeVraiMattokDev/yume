@@ -279,6 +279,8 @@ export interface TurnUsage {
 
 /** Everything a thread spent so far, summed over its finished turns (`threads.usage`). */
 export interface ThreadUsage {
+  /** Output tokens per second over the last turn, including tools and waits. */
+  lastTurnTps?: number;
   turns: number;
   inputTokens: number;
   outputTokens: number;
