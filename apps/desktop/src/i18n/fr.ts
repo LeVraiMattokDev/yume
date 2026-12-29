@@ -260,6 +260,7 @@ export const fr: Messages = {
     workedFor: (provider, time) => `${provider} a travaillé ${time}`,
     estimatedRate: (rate) => `environ ${rate}`,
     averageRate: (rate) => `${rate} en moyenne`,
+    activeRate: (rate) => `${rate} hors outils et validations`,
     verbs: {
       Artifact: "Artéfact",
       "Design guide": "Guide de design",

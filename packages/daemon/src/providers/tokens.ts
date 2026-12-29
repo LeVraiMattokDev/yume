@@ -86,12 +86,12 @@ export function readModelUsage(modelUsage: unknown): ModelTokens[] | undefined {
 const COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 
 /**
- * This turn's share of a report whose cost and models cover the whole session. `before`: the totals
+ * This turn's share of a report whose API time, cost and models cover the whole session. `before`: the totals
  * after the previous turn. Unknown (a session older than this bookkeeping), only the turn's own
  * tokens are kept and the price list gives the cost.
  */
 export function turnShare(usage: TurnUsage, before: SessionTotals | undefined): TurnUsage {
-  const { costUsd, models, ...own } = usage;
+  const { costUsd, models, apiMs, ...own } = usage;
   if (!before) return own;
   const share = (models ?? []).map((m) => {
     const prev = before.models?.find((x) => x.model === m.model);
@@ -102,10 +102,13 @@ export function turnShare(usage: TurnUsage, before: SessionTotals | undefined): 
   });
   // Less than what the turn itself says it spent: the agent started counting again from zero.
   const restarted = COUNTS.some((k) => share.some((m) => m[k] < 0) || share.reduce((n, m) => n + m[k], 0) < (own[k] ?? 0));
-  if (restarted) return usage;
+  // Older sessions have no timing baseline. Wait for the next report in that case.
+  const elapsed = apiMs != null && before.apiMs != null ? (apiMs < before.apiMs ? apiMs : apiMs - before.apiMs) : undefined;
+  if (restarted) return { ...usage, apiMs: elapsed };
   const spent = share.filter((m) => COUNTS.some((k) => m[k] > 0));
   return {
     ...own,
+    ...(elapsed != null ? { apiMs: elapsed } : {}),
     ...(costUsd !== undefined ? { costUsd: Math.max(0, costUsd - (before.costUsd ?? 0)) } : {}),
     ...(spent.length ? { models: spent } : {}),
   };
