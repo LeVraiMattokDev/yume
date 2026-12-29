@@ -5,4 +5,5 @@ export const CONTRIBUTORS: { login: string; role: Role }[] = [
   { login: "LeVraiMattokDev", role: "leadDev" },
   { login: "SundayMC", role: "contributor" },
   { login: "Tigerstone56", role: "contributor" },
+  { login: "xXLePrinceTheoXx", role: "contributor" },
 ];
