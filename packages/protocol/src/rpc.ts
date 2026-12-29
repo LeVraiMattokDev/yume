@@ -215,6 +215,7 @@ export const rpcParamSchemas = {
   "git.branch": z.object({ threadId: id }),
   /** Worktree thread: merges its branch into the base branch, in the project folder. */
   "git.merge": z.object({ threadId: id }),
+  "github.yumeStar": z.object({ action: z.enum(["check", "star"]) }),
   /** Worktree thread: pushes its branch and opens a pull request (gh CLI, else the compare page). */
   "git.pullRequest": z.object({ threadId: id }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
@@ -456,6 +457,7 @@ export interface RpcResults {
   /** `files`: absent from an older daemon. */
   "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[] };
   "git.merge": { base: string; commits: number };
+  "github.yumeStar": boolean;
   "git.pullRequest": { url: string; created: boolean };
   "files.open": { ok: true };
   "files.reveal": { ok: true };

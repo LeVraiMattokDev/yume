@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
 import { PERIODS } from "../lib/usage.ts";
-import { browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
+import { recordPrompt, stopAsking } from "../lib/github-star.ts";
+import { APP_VERSION, browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import type { Contender } from "../lib/compare.ts";
@@ -173,6 +174,7 @@ export interface AppState {
   sending: Record<string, SendPhase | undefined>;
   /** Why the last send of a draft failed, until the next one (same keys). */
   sendErrors: Record<string, string | undefined>;
+  starInvite: boolean;
   /** What just failed, for actions with no place of their own to say it; a new object each time. */
   /** `stays`: until a click, for what the user has to act on. */
   notice: { text: string; stays?: boolean } | null;
@@ -262,6 +264,7 @@ const initial: AppState = {
   drafts: readDrafts(),
   sending: {},
   sendErrors: {},
+  starInvite: false,
   notice: null,
   projectGit: {},
   jump: null,
@@ -353,6 +356,30 @@ export const useHere = () => useApp(isHere);
 function rpc() {
   if (!client) throw new Error(getT().connection.notConnected);
   return client;
+}
+
+const starStorage = browserStorage();
+
+export function rememberStarResponse() {
+  stopAsking(starStorage);
+}
+
+export function neverAskForStar() {
+  rememberStarResponse();
+  set({ starInvite: false });
+}
+
+export async function githubStar(action: "check" | "star") {
+  return isHere(state) && call("github.yumeStar", { action }, 6500);
+}
+
+/** Count one submission even when a comparison sends it to several agents. */
+export function promptAccepted() {
+  if (!recordPrompt(starStorage, APP_VERSION)) return;
+  void githubStar("check").catch(() => false).then((starred) => {
+    if (starred) neverAskForStar();
+    else set({ starInvite: true });
+  });
 }
 
 /** Direct RPC, for components that manage their own state (terminal, diff). */
@@ -1165,6 +1192,7 @@ export async function resend(message: Message) {
   const design = message.parts.find((p) => p.kind === "design")?.of;
   const answerTo = message.parts.find((p) => p.kind === "answer")?.to;
   await rpc().call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "auto" }, 120_000);
+  promptAccepted();
   set({ sentTo: { threadId: message.threadId } });
 }
 
@@ -1273,6 +1301,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   } finally {
     setPhase();
   }
+  promptAccepted();
   files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   clearDraft(key, draft);
 }

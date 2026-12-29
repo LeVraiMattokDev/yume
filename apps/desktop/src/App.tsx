@@ -8,6 +8,7 @@ import { ImageView } from "./components/ImageView.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
+import { StarInvite } from "./components/StarInvite.tsx";
 import { Notice } from "./components/Notice.tsx";
 import { PhoneShell, useVisibleHeight } from "./components/PhoneShell.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
@@ -353,6 +354,7 @@ export function App() {
       <ContextMenuHost />
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}
+      <StarInvite />
       <Notice />
       <UpdateOverlay />
       {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}

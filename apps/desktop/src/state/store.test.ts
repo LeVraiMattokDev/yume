@@ -82,6 +82,32 @@ async function startFresh(saved: Record<string, unknown> = {}) {
   return { store, connect };
 }
 
+describe("star invitation after accepted drafts", () => {
+  it.each([true, false])("checks GitHub once (already starred: %s)", async (starred) => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const check = vi.fn(() => starred);
+    daemon.answers["github.yumeStar"] = check;
+    const submit = async () => {
+      store.setComposerDraft("thr_1", { text: "Hello" });
+      await store.sendDraft("thr_1");
+    };
+    daemon.answers["threads.send"] = () => Promise.reject(new Error("busy"));
+    await submit();
+    daemon.answers["threads.send"] = () => ({ status: "queued" });
+    await submit();
+    await submit();
+    expect(check).not.toHaveBeenCalled();
+    await submit();
+    await vi.waitFor(() => expect(store.getState().starInvite).toBe(!starred));
+    expect(check).toHaveBeenCalledWith({ action: "check" });
+    store.set({ starInvite: false });
+    await submit();
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(store.getState().starInvite).toBe(false);
+  });
+});
+
 beforeEach(() => {
   daemon.open = null;
   daemon.sought = 0;
