@@ -124,6 +124,7 @@ export const de: Messages = {
     manage: "Projekte verwalten",
   },
   composer: {
+    insertSuggestion: "Vorschlag einfügen",
     askAnything: "Frag etwas. @ für Dateien, / für Befehle",
     askAnythingBakus: "Frag etwas. @ für Dateien oder einen Baku, / für Befehle",
     readError: (name) => `${name} ist nicht lesbar`,
@@ -841,6 +842,8 @@ export const de: Messages = {
     defaultEffortHint: "Nächstliegende Stufe je Modell",
     shareContext: "Kontext beim Wechsel teilen",
     shareContextHint: "Ein neuer Agent erhält den bisherigen Verlauf",
+    replySuggestions: "Antworten vorschlagen",
+    replySuggestionsHint: "Nach jeder Antwort mit einem kleinen Modell einen Entwurf anbieten. Kann Kontingent verbrauchen.",
     autoCompactHint: "Fasst einen fast vollen Kontext zwischen Antworten zusammen",
     folder: "Chat-Ordner",
     home: "Benutzerordner",

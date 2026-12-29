@@ -604,5 +604,23 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.context().close();
 }
 
+// 57-58. A suggested follow-up is only a draft, on desktop and phone.
+{
+  const page = await open();
+  await thread(page, "WebSocket reconnect");
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.fill("Check the reconnect logic after sleep");
+  await box.press("Enter");
+  const offer = page.getByRole("button", { name: /^Insert suggestion/ });
+  await offer.waitFor();
+  await shot(page, "57-suggest-reply");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await offer.waitFor();
+  await shot(page, "58-suggest-reply-phone");
+  await offer.click();
+  if ((await box.inputValue()) !== "Add a test for reconnecting after a restart") throw new Error("Suggestion did not fill the draft");
+  await page.context().close();
+}
+
 await browser.close();
 site.close();

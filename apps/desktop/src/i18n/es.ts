@@ -124,6 +124,7 @@ export const es: Messages = {
     manage: "Gestionar proyectos",
   },
   composer: {
+    insertSuggestion: "Insertar sugerencia",
     askAnything: "Pregunta lo que quieras. @ archivos, / comandos",
     askAnythingBakus: "Pregunta lo que quieras. @ archivos o Baku, / comandos",
     readError: (name) => `No se pudo leer ${name}`,
@@ -841,6 +842,8 @@ export const es: Messages = {
     defaultEffortHint: "Nivel más cercano según el modelo",
     shareContext: "Compartir contexto al cambiar",
     shareContextHint: "Un agente nuevo recibe la conversación",
+    replySuggestions: "Sugerir respuestas",
+    replySuggestionsHint: "Ofrecer un borrador tras cada respuesta con un modelo pequeño. Puede consumir cuota.",
     autoCompactHint: "Resume un contexto casi lleno entre respuestas",
     folder: "Carpeta de chats",
     home: "Carpeta personal",

@@ -114,6 +114,8 @@ export interface TurnContext {
    * folder. No other MCP server, and no terminal when the agent can go without.
    */
   confined?: boolean;
+  /** One-shot text generation. Deny tools and never fall back to another model. */
+  textOnly?: boolean;
   /** MCP servers enabled in Yume, injected into the CLI when possible. */
   mcpServers: McpServerConfig[];
   attachments: StoredAttachment[];

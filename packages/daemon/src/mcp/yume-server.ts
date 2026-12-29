@@ -566,6 +566,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
         if (turns.isRunning(threadId)) throw new Error("Turn in progress: wait for it to end before switching agents.");
         if (!providers.get(providerId)) throw new Error(`Unknown provider: ${providerId}`);
       }
+      if (title !== undefined) turns.manualTitle(threadId);
       const thread = store.updateThread(threadId, {
         ...(title !== undefined ? { title } : {}),
         ...(providerId !== undefined && providerId !== existing.providerId ? { providerId, providerSessionId: sessionFor(existing, providerId) } : {}),

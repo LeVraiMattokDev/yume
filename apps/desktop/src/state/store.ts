@@ -101,6 +101,7 @@ export interface AppState {
   providers: ProviderInfo[];
   projects: Project[];
   threads: Thread[];
+  suggestions: Record<string, { messageId: string; text: string } | undefined>;
   messages: Record<string, Message[]>;
   /** Queued messages per thread (sent while a turn was running). */
   queues: Record<string, QueuedMessage[] | undefined>;
@@ -219,6 +220,7 @@ const initial: AppState = {
   providers: [],
   projects: [],
   threads: [],
+  suggestions: {},
   messages: {},
   queues: {},
   approvals: [],
@@ -513,6 +515,7 @@ function evictInactiveThreads() {
     }
   }
   set((s) => ({
+    suggestions: omitKeys(s.suggestions, toEvict),
     messages: omitKeys(s.messages, toEvict),
     git: omitKeys(s.git, toEvict),
     gitErrors: omitKeys(s.gitErrors, toEvict),
@@ -555,6 +558,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           providers: [],
           projects: [],
           threads: [],
+          suggestions: {},
           messages: {},
           queues: {},
           approvals: [],
@@ -745,6 +749,9 @@ function onEvent(e: DaemonEvent) {
     case "project.deleted":
       forgetProject(e.projectId);
       return;
+    case "reply.suggested":
+      set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: { messageId: e.messageId, text: e.text } } }));
+      return;
     case "thread.updated":
       markFinished([e.thread]);
       set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt) }));
@@ -758,6 +765,7 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
+        suggestions: omitKeys(s.suggestions, gone),
         messages: omitKeys(s.messages, gone),
         queues: omitKeys(s.queues, gone),
         lastUsage: omitKeys(s.lastUsage, gone),
@@ -792,7 +800,7 @@ function onEvent(e: DaemonEvent) {
       }));
       return;
     case "turn.started":
-      set((s) => ({ turnErrors: { ...s.turnErrors, [e.threadId]: undefined } }));
+      set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, turnErrors: { ...s.turnErrors, [e.threadId]: undefined } }));
       return;
     case "turn.completed":
       set((s) => ({ lastUsage: { ...s.lastUsage, [e.threadId]: e.usage } }));
@@ -815,7 +823,7 @@ function onEvent(e: DaemonEvent) {
       applyToMessages([e]);
       return;
     case "settings.updated":
-      set({ settings: e.settings });
+      set({ settings: e.settings, ...(e.settings.replySuggestions === false ? { suggestions: {} } : {}) });
       // Enabled agents changed: reload the list (the `enabled` flags).
       void refreshProviders().catch(() => {});
       return;
@@ -1080,6 +1088,7 @@ function forgetProject(projectId: string) {
       comparisons: s.comparisons.filter((c) => c.projectId !== projectId),
       activeComparisonId: s.comparisons.some((c) => c.id === s.activeComparisonId && c.projectId === projectId) ? null : s.activeComparisonId,
       activeProjectId: s.activeProjectId === projectId ? (projects.find((p) => !p.scratch)?.id ?? NO_PROJECT) : s.activeProjectId,
+      suggestions: omitKeys(s.suggestions, gone),
       messages: omitKeys(s.messages, gone),
       queues: omitKeys(s.queues, gone),
       lastUsage: omitKeys(s.lastUsage, gone),
@@ -1153,7 +1162,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   const { providerId, model, mode, effort } = state.draft;
   const thread = await rpc().call(
     "threads.create",
-    { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, title: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
+    { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, worktreeTitle: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
     150_000,
   );
   const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;

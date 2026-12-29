@@ -18,6 +18,7 @@ export type ThreadEvent =
   /** Full replacement (or addition) of a part: useful for tools whose state changes. */
   | { type: "message.part"; threadId: Id; messageId: Id; partIndex: number; part: MessagePart }
   | { type: "message.completed"; threadId: Id; messageId: Id; state: Message["state"]; turnStats?: Message["turnStats"] }
+  | { type: "reply.suggested"; threadId: Id; messageId: Id; text: string }
   /** `interrupted`: the user stopped it, or steered it elsewhere. */
   | { type: "turn.completed"; threadId: Id; turnId: Id; usage?: TurnUsage; at: number; interrupted?: boolean }
   | { type: "turn.failed"; threadId: Id; turnId: Id; error: string; at: number }

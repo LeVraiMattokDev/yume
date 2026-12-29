@@ -124,6 +124,7 @@ export const fr: Messages = {
     manage: "Gérer les projets",
   },
   composer: {
+    insertSuggestion: "Insérer la suggestion",
     askAnything: "Demandez ce que vous voulez. @ fichiers, / commandes",
     askAnythingBakus: "Demandez ce que vous voulez. @ fichiers ou Baku, / commandes",
     readError: (name) => `Lecture impossible\u00a0: ${name}`,
@@ -840,6 +841,8 @@ export const fr: Messages = {
     defaultEffortHint: "Niveau le plus proche selon le modèle",
     shareContext: "Partager le contexte",
     shareContextHint: "Un nouvel agent reçoit la conversation",
+    replySuggestions: "Suggérer des réponses",
+    replySuggestionsHint: "Proposer un brouillon après chaque réponse avec un petit modèle. Peut consommer du quota.",
     autoCompactHint: "Résume un contexte presque plein entre deux réponses",
     folder: "Dossier des discussions",
     home: "Dossier personnel",

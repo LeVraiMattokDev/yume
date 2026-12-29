@@ -8,6 +8,7 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 
 ## Highlights
 
+- **Thread titles and suggested replies.** A small model from your agent names new threads and suggests a follow-up. Press Tab or tap to edit it before sending. Turn suggestions off in Settings. Extra requests can count toward your provider quota.
 - **One list of threads** for every agent. Switch agent mid thread and the conversation follows.
 - **You stay in control.** Approve actions, steer or queue messages, rewind to any message.
 - **Safe parallel work.** Give a thread its own Git worktree, or compare up to four agents on the same task.

@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { writeLine } from "./writing.ts";
 import { BACKGROUND_COMPACT_AT, contextLimit, effectiveEffort, titleFrom } from "@yume/protocol";
 import type {
   AgentSession,
@@ -74,6 +75,7 @@ export interface TurnRunnerOptions {
   /** Settings > Share context when switching agent (default: on). */
   shareContext?: () => boolean;
   /** Settings > Compact in the background (default: off here, on in the settings). */
+  replySuggestions?: () => boolean;
   autoCompact?: () => boolean;
 }
 
@@ -158,6 +160,10 @@ export class TurnRunner {
   /** No new turn on a project being removed; the thread service shares it for creations and removals. */
   readonly gate = new ProjectGate();
 
+  manualTitle(threadId: string) {
+    this.store.setSetting(titleKey(threadId), true);
+  }
+
   constructor(
     private readonly store: Store,
     private readonly providers: ProviderRegistry,
@@ -172,6 +178,7 @@ export class TurnRunner {
     bus.on("event", (e) => {
       if (e.type === "thread.deleted") {
         store.deleteSetting(allowKey(e.threadId));
+        store.deleteSetting(titleKey(e.threadId));
         this.keepAsIs.delete(e.threadId);
         this.clearQueue(e.threadId);
       }
@@ -601,7 +608,8 @@ export class TurnRunner {
       ...(text.trim() ? [{ kind: "text" as const, text }] : []),
       ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
     ];
-    const isFirst = thread.title === "New thread";
+    const isFirst = thread.title === "New thread" && !this.store.lastMessage(threadId) && !this.store.getSetting(titleKey(threadId));
+    const interactive = !thread.bakuId && !origin;
     // A daemon stopped here leaves the message in the queue, or a reply that the next start marks as cut: never neither.
     const { userMessage, started, assistant } = this.store.together(() => {
       if (queueId) this.store.removeQueued(queueId);
@@ -802,7 +810,17 @@ export class TurnRunner {
         this.running.delete(threadId);
         finishTurn();
         if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
-        else if (completed) setImmediate(() => this.compactIfFull(threadId));
+        else if (completed) {
+          setImmediate(() => this.compactIfFull(threadId));
+          if (interactive && this.opts.replySuggestions?.()) {
+            const answer = assembler.message.parts.map((part) => part.kind === "text" ? part.text : "").join("").trim();
+            void writeLine(this.providers, thread.providerId, text, answer).then((line) => {
+              if (line && this.opts.replySuggestions?.() && this.store.getThread(threadId)?.providerId === thread.providerId && this.store.lastMessage(threadId)?.id === assistant.id) {
+                this.bus.publish({ type: "reply.suggested", threadId, messageId: assistant.id, text: line });
+              }
+            }).catch(() => {});
+          }
+        }
         for (const settle of turn.pending.values()) settle("expired");
         // The agent's session has now seen the thread up to here (unless its context was held back).
         const latest = this.store.getThread(threadId);
@@ -818,6 +836,15 @@ export class TurnRunner {
       // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
 
+    if (isFirst && interactive) {
+      void writeLine(this.providers, thread.providerId, text).then((title) => {
+        if (!title) return;
+        const current = this.store.getThread(threadId);
+        if (current?.title === started.title && !this.store.getSetting(titleKey(threadId))) {
+          this.publishThread(this.store.updateThread(threadId, { title, updatedAt: current.updatedAt }));
+        }
+      }).catch(() => {});
+    }
     return { turnId, messageId: assistant.id };
   }
 
@@ -1279,6 +1306,7 @@ function askForDesign(design: DesignKind, hasTools: boolean): string {
 /** Position ahead of everything that waits. */
 const before = (queue: QueueEntry[]) => (queue[0]?.position ?? 1) - 1;
 
+const titleKey = (id: string) => `title.manual.${id}`;
 const allowKey = (threadId: string) => `approvals.allow.${threadId}`;
 
 function relativeTitle(title: string, cwd: string) {

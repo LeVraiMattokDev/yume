@@ -12,6 +12,7 @@ const DEFAULTS: Settings = {
   defaultEffort: null,
   scratchDir: null,
   shareContext: true,
+  replySuggestions: true,
   autoCompact: true,
   favoriteModels: [],
   bakus: false,
@@ -66,6 +67,7 @@ export class SettingsService {
     if (patch.defaultEffort !== undefined) next.defaultEffort = patch.defaultEffort;
     if (patch.scratchDir !== undefined) next.scratchDir = patch.scratchDir === null ? null : checkDir(patch.scratchDir);
     if (patch.shareContext !== undefined) next.shareContext = patch.shareContext;
+    if (patch.replySuggestions !== undefined) next.replySuggestions = patch.replySuggestions;
     if (patch.autoCompact !== undefined) next.autoCompact = patch.autoCompact;
     if (patch.favoriteModels !== undefined) next.favoriteModels = patch.favoriteModels;
     if (patch.bakus !== undefined) next.bakus = patch.bakus;

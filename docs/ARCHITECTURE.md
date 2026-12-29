@@ -120,6 +120,14 @@ Every client knows what waits in every thread without polling: it reads `approva
 
 A message sent during a turn goes into the thread's queue (`auto` or `queue`). The queue drains when the turn completes, not after an interrupt or an error. `steer` puts the message at the head of the queue and interrupts the turn, which ends with `_Steered to a new message._` before the message is sent. `auto` does the same on a turn that was stopped and is still ending. A plain interrupt ends the turn with `_Interrupted._`. `threads.promote` does the same as `steer` for a message already in the queue, attachments included. `threads.dequeue` takes one out; with `files` it gives its attachments back, for the composer. The queue is saved as it changes (`queued_messages`; the files of a message are on the disk from the start, with the attachments of the thread, and the row keeps their paths). A message leaves it in the same transaction that starts its turn, so a daemon stopped at that moment finds it either still waiting or in the thread with a reply marked as interrupted. After a daemon restart it waits like after an interrupt: nothing starts by itself, it goes out with **Send now** or after the next turn. Archiving a thread stops its turn and keeps its queue, which is there again when the thread is reopened.
 
+## Thread titles and reply suggestions
+
+On the first send, `TurnRunner` immediately uses the first line or attachment name. A worktree can take its branch name from `worktreeTitle` without setting an explicit thread title. For user turns outside Bakus, `writing.ts` asks the same agent for a short title in the request language. A rename wins even if the user restores the original text.
+
+After a successful reply with no queued follow-up, the last user request and assistant text (at most 1,600 and 2,400 characters) can generate one suggested draft. The daemon checks the latest message before publishing `reply.suggested` to subscribers. Clients only display it for that message in an empty composer. It is never persisted as a message. Settings > Suggest replies controls this on the daemon and defaults to on.
+
+Both requests use a separate temporary folder and session, no Yume tools or attachments, denied approval requests and a 20 second abort signal. The agent must advertise a recognized lightweight model. Unsupported agents, invalid output and errors leave the original title or no suggestion. The provider may charge for these requests. They are outside the main turn's token and cost statistics.
+
 ## Context and compaction
 
 `Thread.sessions[agent].context` holds what the agent last said about its window (`usedTokens`, `windowTokens`, `compactAt`, and `fixed`, the tokens sent with every request). It follows the session: another agent has its own, and a rewind drops it. Agents report it as a `window` event:

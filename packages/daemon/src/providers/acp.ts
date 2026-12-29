@@ -434,7 +434,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     mapper.apply({ ...asked, sessionUpdate: "tool_call_update" });
     const toolCall = mapper.callOf(asked);
     const free = FREE_TOOLS.includes(yumeTool(toolCall) ?? "");
-    const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, toolCall, ctx.cwd);
+    const auto = ctx.textOnly ? "deny" : ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, toolCall, ctx.cwd);
     if (auto) return permissionOutcome(auto, options);
     const title = mapper.titleOf(String(toolCall.toolCallId ?? "")) ?? "Agent action";
     let cancel!: () => void;
@@ -591,9 +591,11 @@ async function setModel(conn: AcpConnection, session: AcpSession, model: string,
       // The thinking levels on offer depend on the model: the answer lists them again.
       if (option.currentValue !== model) session.configOptions = (await conn.request<Json>("session/set_config_option", { sessionId, configId: option.id, value: model }))?.configOptions;
     } else {
+      if (ctx.textOnly) throw new Error("Model unavailable");
       ctx.emit({ type: "raw", data: `[yume] model ${model} unknown to the agent, keeping the default model\n` });
     }
   } catch (err) {
+    if (ctx.textOnly) throw err;
     ctx.emit({ type: "raw", data: `[yume] model change rejected: ${(err as Error).message}\n` });
   }
 }

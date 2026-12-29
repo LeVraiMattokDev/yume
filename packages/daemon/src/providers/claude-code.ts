@@ -90,7 +90,8 @@ export class ClaudeCodeProvider extends CliProvider {
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.effort) args.push("--effort", ctx.effort);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
-    if (ctx.confined) args.push("--strict-mcp-config", "--disable-slash-commands", "--tools", CONFINED_TOOLS.join(","), "--allowedTools", "mcp__yume,WebSearch", "--disallowedTools", AGENT_FILES.join(","));
+    if (ctx.textOnly) args.push("--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--tools", "");
+    else if (ctx.confined) args.push("--strict-mcp-config", "--disable-slash-commands", "--tools", CONFINED_TOOLS.join(","), "--allowedTools", "mcp__yume,WebSearch", "--disallowedTools", AGENT_FILES.join(","));
 
     const servers = mcpServersJson(ctx, { includeYume: true, yumeTimeoutMs: YUME_TIMEOUT_MS });
     if (Object.keys(servers).length) {

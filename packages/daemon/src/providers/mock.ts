@@ -41,6 +41,10 @@ export class MockProvider implements ProviderAdapter {
   }
 
   async runTurn(ctx: TurnContext): Promise<void> {
+    if (ctx.textOnly) {
+      if (ctx.prompt.includes("reconnect")) ctx.emit({ type: "text", text: ctx.prompt.startsWith("Write") ? "WebSocket reconnect" : "Add a test for reconnecting after a restart" });
+      return;
+    }
     const speed = ctx.model === "cloud" ? 12 : ctx.model === "star" ? 22 : 34;
     const wait = (ms: number) =>
       new Promise<void>((resolve, reject) => {

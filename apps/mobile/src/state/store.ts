@@ -76,6 +76,7 @@ export interface AppState {
   providers: ProviderInfo[];
   settings: Settings | null;
   approvals: PendingApproval[];
+  suggestions: Record<string, { messageId: string; text: string } | undefined>;
   messages: Record<string, Message[] | undefined>;
   queues: Record<string, QueuedMessage[] | undefined>;
   errors: Record<string, string | undefined>;
@@ -95,6 +96,7 @@ const EMPTY = {
   providers: [],
   settings: null,
   approvals: [],
+  suggestions: {},
   messages: {},
   queues: {},
   errors: {},
@@ -339,21 +341,24 @@ function onEvent(e: DaemonEvent) {
       return set((s) => ({ bakus: upsert(s.bakus, e.baku) }));
     case "baku.deleted":
       return set((s) => ({ bakus: s.bakus.filter((b) => b.id !== e.bakuId) }));
+    case "reply.suggested":
+      set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: { messageId: e.messageId, text: e.text } } }));
+      return;
     case "thread.updated":
       return set((s) => ({ threads: latestFirst(upsert(s.threads, e.thread)) }));
     case "thread.deleted":
       setDraft(e.threadId, NO_DRAFT);
-      return set((s) => ({ threads: s.threads.filter((t) => t.id !== e.threadId) }));
+      return set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, threads: s.threads.filter((t) => t.id !== e.threadId) }));
     case "thread.queue":
       return set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue } }));
     case "thread.approvals":
       return set((s) => ({ approvals: [...s.approvals.filter((a) => a.threadId !== e.threadId), ...e.approvals].sort((a, b) => a.createdAt - b.createdAt) }));
     case "turn.started":
-      return set((s) => ({ errors: { ...s.errors, [e.threadId]: undefined } }));
+      return set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, errors: { ...s.errors, [e.threadId]: undefined } }));
     case "turn.failed":
       return set((s) => ({ errors: { ...s.errors, [e.threadId]: e.error } }));
     case "settings.updated":
-      set({ settings: e.settings });
+      set({ settings: e.settings, ...(e.settings.replySuggestions === false ? { suggestions: {} } : {}) });
       return refreshProviders();
     case "providers.changed":
       return refreshProviders();
