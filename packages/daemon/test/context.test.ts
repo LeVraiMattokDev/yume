@@ -176,6 +176,16 @@ describe("compaction", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("keeps only the last turn rate, ignoring compactions and missing counts", () => {
+    store.appendEvent(threadId, "one", "turn.completed", { usage: { outputTokens: 60, durationMs: 1500 } });
+    store.appendEvent(threadId, "compact", "compaction", { usage: { outputTokens: 10, durationMs: 500 } });
+    expect(turns.threadUsage(threadId).lastTurnTps).toBe(40);
+    store.appendEvent(threadId, "two", "turn.completed", { usage: { durationMs: 2000 } });
+    expect(turns.threadUsage(threadId).lastTurnTps).toBeUndefined();
+    store.appendEvent(threadId, "three", "turn.completed", { usage: { outputTokens: 30, durationMs: 0 } });
+    expect(turns.threadUsage(threadId).lastTurnTps).toBeUndefined();
+  });
+
   it("keeps the context with the agent's session, and leaves a mark in the thread", async () => {
     await say("hello");
     expect(thread().sessions?.a?.context).toEqual({ usedTokens: 50_000, windowTokens: 200_000, compactAt: 100_000 });

@@ -183,7 +183,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.getByRole("textbox", { name: "Message" }).fill("What if the daemon restarts mid-turn?");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".yume-caret", { timeout: 15_000, polling: "raf" });
-  await page.waitForTimeout(150);
+  await page.locator("header").getByText(/≈.*TPS/).waitFor();
   await save("07-streaming", await page.screenshot({ animations: "disabled" }));
   await page.locator(".yume-caret").waitFor({ state: "detached", timeout: 30_000 });
   await page.context().close();
