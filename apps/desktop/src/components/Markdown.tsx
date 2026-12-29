@@ -210,8 +210,8 @@ export interface StreamingMarkdownSplit {
 const STREAMING_SPLIT_MIN = 1500;
 
 /**
- * Splits a long streaming markdown reply at the last safe top-level blank-line boundary
- * outside fenced code blocks and not followed by an indented continuation line.
+ * Splits a long reply being written at its last blank line outside of code and lists, so that only the end is read
+ * again at each word. A reply with an interface stays whole: moved to the other half, it would load again.
  */
 export function splitStreamingMarkdown(text: string): StreamingMarkdownSplit {
   if (text.length <= STREAMING_SPLIT_MIN) return { settled: "", tail: text, offset: 0 };
@@ -255,6 +255,7 @@ export function splitStreamingMarkdown(text: string): StreamingMarkdownSplit {
       if (open) {
         const marker = open[1]!;
         const info = open[2]!;
+        if (/^\s*ui(\s|$)/.test(info)) return { settled: "", tail: text, offset: 0 };
         if (marker[0] === "~" || !info.includes("`")) {
           fenceChar = marker[0] as "`" | "~";
           fenceLen = marker.length;
