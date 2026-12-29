@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizz
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
-import { events, mcpServers, messages, projects, settings, threads, usageLog } from "./db/schema.ts";
+import { events, mcpServers, messages, projects, queuedMessages, settings, threads, usageLog } from "./db/schema.ts";
 import { shareCost } from "./pricing.ts";
 
 /** Usage of one model in one slice of time, on one UTC day, with or without a cost reported by the agent. */
@@ -37,6 +37,11 @@ export interface MessageTexts {
 export class Store {
   constructor(private readonly db: Db) {}
 
+  /** Saves everything `work` writes, or nothing when it fails or the daemon stops halfway. */
+  together<T>(work: () => T): T {
+    return this.db.transaction(work);
+  }
+
   /* Projects */
 
   listProjects(): Project[] {
@@ -55,7 +60,7 @@ export class Store {
 
   createProject(input: { name: string; path: string; scratch?: boolean }): Project {
     const now = Date.now();
-    const project: Project = { id: newId("prj"), name: input.name, path: input.path, scratch: input.scratch ?? false, createdAt: now, updatedAt: now };
+    const project: Project = { id: newId("prj"), name: input.name, path: input.path, scratch: input.scratch ?? false, setup: null, createdAt: now, updatedAt: now };
     this.db.insert(projects).values(project).run();
     return project;
   }
@@ -70,8 +75,8 @@ export class Store {
     return this.getProject(id);
   }
 
-  renameProject(id: string, name: string): Project | undefined {
-    this.db.update(projects).set({ name }).where(eq(projects.id, id)).run();
+  updateProject(id: string, patch: Partial<Pick<Project, "name" | "setup">>): Project | undefined {
+    this.db.update(projects).set(patch).where(eq(projects.id, id)).run();
     return this.getProject(id);
   }
 
@@ -209,6 +214,29 @@ export class Store {
       .set({ parts: message.parts, state: message.state, updatedAt: Date.now() })
       .where(eq(messages.id, message.id))
       .run();
+  }
+
+  /* Queue */
+
+  /** What waited when the daemon stopped, in order. */
+  listQueued() {
+    return this.db.select().from(queuedMessages).orderBy(asc(queuedMessages.position)).all();
+  }
+
+  addQueued(message: typeof queuedMessages.$inferInsert) {
+    this.db.insert(queuedMessages).values(message).run();
+  }
+
+  moveQueued(id: string, position: number) {
+    this.db.update(queuedMessages).set({ position }).where(eq(queuedMessages.id, id)).run();
+  }
+
+  removeQueued(id: string) {
+    this.db.delete(queuedMessages).where(eq(queuedMessages.id, id)).run();
+  }
+
+  clearQueued(threadId: string) {
+    this.db.delete(queuedMessages).where(eq(queuedMessages.threadId, threadId)).run();
   }
 
   /* Event log */

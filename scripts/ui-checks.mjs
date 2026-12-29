@@ -21,6 +21,8 @@
  *    thread at work asks first without anything leaving its row, and the archive slides open and shut.
  * 5. Conversation: the line that sums up the work reads in the language of the app, opens and closes from
  *    the keyboard, and nothing sticks out of the text, in a thread as in the narrow columns of a comparison.
+ * 6. Changes: a commit takes every file at first, then only the ones left checked, with the mouse and from
+ *    the keyboard. In the first language only: it really commits.
  */
 import { chromium } from "playwright-core";
 
@@ -389,6 +391,37 @@ async function conversationChecks(page, locale) {
   check(!out.length, `${tag}: ${out} in a comparison`);
 }
 
+async function commitChecks(page) {
+  await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  await page.keyboard.press("Control+Shift+G");
+  const list = page.getByRole("listbox").filter({ has: page.locator("[data-radio^='false:']") });
+  const pending = list.locator("[data-radio^='false:']");
+  await pending.first().waitFor();
+  const files = await pending.count();
+  check((await list.getByRole("option", { checked: true }).count()) === 0, "commit: files can be picked before the form is open");
+
+  await page.locator("[aria-pressed]", { hasText: "Commit" }).click();
+  const form = page.locator("form", { has: page.locator("button[type=submit]", { hasText: "Commit" }) });
+  const all = form.getByRole("checkbox");
+  const commit = form.locator("button[type=submit]");
+  const checked = () => pending.and(page.getByRole("option", { checked: true })).count();
+  await form.locator("input:not([type=checkbox])").fill("Keep one file");
+  check((await checked()) === files, "commit: a file is left out at first");
+  await all.uncheck();
+  check((await checked()) === 0 && (await commit.isDisabled()), "commit: possible without a file");
+  await list.locator("input[type=checkbox]").first().check();
+  check((await checked()) === 1 && (await all.evaluate((box) => box.indeterminate)), "commit: one file picked with the mouse is not the only one");
+  await pending.first().focus();
+  await page.keyboard.press("Space");
+  check((await checked()) === 0, "commit: Space does not leave the file out");
+  await page.keyboard.press("Space");
+  if (process.env.YUME_CHECK_SHOT) await page.screenshot({ path: process.env.YUME_CHECK_SHOT });
+  await commit.click();
+  await form.waitFor({ state: "detached" });
+  await page.waitForTimeout(1000);
+  check((await pending.count()) === files - 1, `commit: ${await pending.count()} files left out of ${files}, instead of all but one`);
+}
+
 for (const locale of locales) {
   const { context, page } = await open(locale);
   const composer = page.locator(COMPOSER);
@@ -428,6 +461,7 @@ for (const locale of locales) {
   await usageChecks(page, locale);
   await conversationChecks(page, locale);
   await sidebarChecks(page, locale);
+  if (locale === locales[0]) await commitChecks(page);
   await context.close();
 }
 

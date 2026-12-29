@@ -1,7 +1,7 @@
 import { titleFrom } from "@yume/protocol";
 import { getT } from "../i18n/index.ts";
 import { startingLineup, type Contender } from "../lib/compare.ts";
-import { call, deleteThread, getState, readJson, reopenThread, returnToDraft, selectComparison, send, set, showNotice, writeJson, type ComposerDraft, type DraftSender } from "./store.ts";
+import { call, deleteThreads, getState, readJson, reopenThread, returnToDraft, selectComparison, send, set, showNotice, writeJson, type ComposerDraft, type DraftSender } from "./store.ts";
 
 /** Agents of the last comparison, offered again for the next one. */
 const LINEUP_KEY = "yume.lineup";
@@ -96,5 +96,5 @@ export async function deleteComparison(threadIds: string[]) {
   const { activeComparisonId, comparisons } = getState();
   // Left first: otherwise the last contender would open for an instant before it goes too.
   if (comparisons.find((c) => c.id === activeComparisonId)?.threadIds.includes(threadIds[0]!)) set({ activeComparisonId: null });
-  for (const id of threadIds) await deleteThread(id);
+  await deleteThreads(threadIds);
 }

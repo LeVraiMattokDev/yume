@@ -111,12 +111,15 @@ const bakuInput = z.discriminatedUnion("type", [
 /** The folder of a thread, or the one a new thread would start in: a project's, else the `scratchDir` setting. */
 const root = { threadId: id.optional(), projectId: id.optional() };
 
+const command = z.string().trim().min(1).max(2000).nullable();
+const projectSetup = z.object({ copy: z.array(z.string().trim().min(1).max(1000)).max(50), install: command, run: command });
+
 export const rpcParamSchemas = {
   "daemon.info": z.object({}),
   "providers.list": z.object({ refresh: z.boolean().optional() }),
   "projects.list": z.object({}),
   "projects.create": z.object({ name: z.string().min(1).max(120), path: z.string().min(1) }),
-  "projects.update": z.object({ projectId: id, name: z.string().trim().min(1).max(120) }),
+  "projects.update": z.object({ projectId: id, name: z.string().trim().min(1).max(120).optional(), setup: projectSetup.nullable().optional() }),
   /** Removes the project from Yume only (database rows). Files and folders on disk are never touched. */
   "projects.delete": z.object({ projectId: id }),
   /** Whether the project folder is a git repository (a worktree needs one). */
@@ -206,7 +209,7 @@ export const rpcParamSchemas = {
   "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
   "git.discardAll": z.object({ threadId: id }),
-  /** Commits `paths` (all changed files of the thread's folder when omitted). */
+  /** Commits `paths` (all changed files of the thread's folder when omitted). A file taken out with `git rm --cached` is committed as removed, and stays untracked. */
   "git.commit": z.object({ threadId: id, message: z.string().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).max(5000).optional() }),
   /** Worktree thread: commits ahead of its base branch, and the files they change. */
   "git.branch": z.object({ threadId: id }),
@@ -424,7 +427,8 @@ export interface RpcResults {
   "threads.create": Thread;
   "threads.update": Thread;
   "threads.settle": Thread;
-  "threads.delete": { ok: true };
+  /** `left`: folders that stay on the disk, as Yume could not tell that they are the thread's, and the branch that stays with them. */
+  "threads.delete": { ok: true; left?: string[] };
   "threads.messages": Message[];
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */

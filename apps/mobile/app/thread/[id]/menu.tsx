@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { t } from "../../../src/i18n/index.ts";
 import { archiveThread, deleteThread, errorText, renameThread, reopenThread, useApp } from "../../../src/state/store.ts";
@@ -33,8 +33,11 @@ export default function ThreadMenu() {
   };
   const archived = thread.archivedAt !== null;
   const toggle = () => (archived ? run(() => reopenThread(id), close) : askArchive(thread, () => run(() => archiveThread(thread), () => router.dismissTo("/"))));
-  const remove = () =>
-    ask(t.sidebar.deleteTitle, thread.worktree ? t.sidebar.deleteNote : undefined, t.common.delete, () => run(() => deleteThread(id), () => router.dismissTo("/")), true);
+  const erase = async () => {
+    const { left } = await deleteThread(id);
+    if (left) Alert.alert(thread.title, t.sidebar.deleteLeft(left.join(", ")));
+  };
+  const remove = () => ask(t.sidebar.deleteTitle, thread.worktree ? t.sidebar.deleteNote : undefined, t.common.delete, () => run(erase, () => router.dismissTo("/")), true);
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: 28, gap: 16 }}>

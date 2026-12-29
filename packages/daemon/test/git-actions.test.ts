@@ -2,9 +2,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, openingOf, removeWorktree, restoreWorktree } from "../src/git.ts";
+import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
+import { branchAhead, changesSince, committedDiff, committedFiles, compareUrl, createWorktree, folderOpeningOf, git, gitCommit, gitDiff, gitDiffBetween, gitDiscard, gitDiscardAll, gitMerge, gitStatus, hasWorktree, lockReason, openingOf, ownWorktree, removeWorktree, restoreWorktree, saveWorktree } from "../src/git.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -87,6 +88,77 @@ describe("git actions", () => {
     expect((await gitStatus(repo)).files).toEqual([]);
   });
 
+  it("undoes a rename on both sides, in a folder that has the old name or to another case too", async () => {
+    for (const to of ["moved.txt", "A.txt", "a.txt/a.txt"]) {
+      renameSync(join(repo, "a.txt"), join(repo, "tmp"));
+      mkdirSync(dirname(join(repo, to)), { recursive: true });
+      renameSync(join(repo, "tmp"), join(repo, to));
+      run(repo, "rm", "--quiet", "--cached", "a.txt");
+      run(repo, "add", to);
+      expect((await gitStatus(repo)).files).toMatchObject([{ path: to, oldPath: "a.txt" }]);
+      await gitDiscard(repo, to);
+      expect(run(repo, "status", "--porcelain")).toBe("");
+      expect(readdirSync(repo).sort()).toEqual([".git", "a.txt", "b.txt", "sub"]);
+      expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    }
+  });
+
+  it("does not undo a rename or a removal over what took the old name since", async () => {
+    const write = (path: string) => {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), "new work\n");
+    };
+    const refused = async (path: string, taken: string) => {
+      const before = run(repo, "status", "--porcelain", "--ignored");
+      await expect(gitDiscard(repo, path)).rejects.toThrow(`${taken} is now where this file was`);
+      expect(run(repo, "status", "--porcelain", "--ignored")).toBe(before);
+      expect(readFileSync(join(repo, taken), "utf8")).toBe("new work\n");
+    };
+    const reset = () => {
+      for (const path of ["a.txt", "sub"]) rmSync(join(repo, path), { recursive: true, force: true });
+      run(repo, "reset", "--quiet", "--hard");
+    };
+    // Ignored or not, a file or a folder.
+    for (const ignored of ["", "a.txt\n"]) {
+      writeFileSync(join(repo, ".git", "info", "exclude"), ignored);
+      for (const taken of ["a.txt", "a.txt/deep/new.txt"]) {
+        run(repo, "mv", "a.txt", "moved.txt");
+        write(taken);
+        await refused("moved.txt", taken);
+        expect(readFileSync(join(repo, "moved.txt"), "utf8")).toBe("one\n");
+        reset();
+      }
+    }
+    writeFileSync(join(repo, ".git", "info", "exclude"), "");
+    // A file that has the name of its folder.
+    run(repo, "mv", "sub/c.txt", "moved.txt");
+    rmSync(join(repo, "sub"), { recursive: true, force: true });
+    write("sub");
+    await refused("moved.txt", "sub");
+    reset();
+    // A removed file, whose name a folder took.
+    rmSync(join(repo, "a.txt"));
+    write("a.txt/new.txt");
+    await refused("a.txt", "a.txt/new.txt");
+  });
+
+  it("does not restore a file removed with git over one made again under its name", async () => {
+    run(repo, "rm", "--quiet", "a.txt");
+    writeFileSync(join(repo, "a.txt"), "new work\n");
+    const index = run(repo, "ls-files", "--stage");
+    for (const [ignored, files] of [["", ["D  a.txt", "?? a.txt"]], ["a.txt\n", ["D  a.txt"]]] as const) {
+      writeFileSync(join(repo, ".git", "info", "exclude"), ignored);
+      expect(run(repo, "status", "--porcelain").split("\n")).toEqual(files);
+      await expect(gitDiscard(repo, "a.txt")).rejects.toThrow("a.txt is now where this file was");
+      expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("new work\n");
+      expect(run(repo, "ls-files", "--stage")).toBe(index);
+    }
+    rmSync(join(repo, "a.txt"));
+    await gitDiscard(repo, "a.txt");
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
   it("keeps the folder of a worktree whose branch is nowhere else", async () => {
     const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
     writeFileSync(join(worktree.path, "work.txt"), "hours\n");
@@ -99,24 +171,64 @@ describe("git actions", () => {
 
   it("restores a worktree next to what was left of its folder", async () => {
     const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
-    await removeWorktree(repo, worktree);
-    mkdirSync(worktree.path);
+    const release = await holdFolder(worktree.path);
+    const removed = await removeWorktree(repo, worktree);
+    await release();
     writeFileSync(join(worktree.path, "in-use.log"), "x");
-    await restoreWorktree(repo, worktree);
+    expect(await hasWorktree(worktree)).toBe(false);
+    await restoreWorktree(repo, removed);
     expect(await hasWorktree(worktree)).toBe(true);
     const [kept, aside] = readdirSync(join(dir, "worktrees", "p")).sort();
     expect(kept).toBe("work-abcdef");
     expect(existsSync(join(dir, "worktrees", "p", aside!, "in-use.log"))).toBe(true);
+  }, HELD_MS);
+
+  it("restores no worktree over a folder made since, unless it is empty", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    const removed = await removeWorktree(repo, worktree);
+    mkdirSync(worktree.path);
+    writeFileSync(join(worktree.path, "mine.txt"), "mine\n");
+    await expect(restoreWorktree(repo, removed)).rejects.toThrow(/Something else is now where the worktree of this thread was/);
+    expect(readdirSync(join(dir, "worktrees", "p"))).toEqual(["work-abcdef"]);
+    expect(readdirSync(worktree.path)).toEqual(["mine.txt"]);
+    rmSync(join(worktree.path, "mine.txt"));
+    expect((await restoreWorktree(repo, removed)).aside).toBeUndefined();
+    expect(await hasWorktree(worktree)).toBe(true);
   });
 
-  it("restores a worktree whose files were not all written", async () => {
+  it("restores a worktree that Yume was stopped in the middle of making", async () => {
     const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
-    // As a git stopped in the middle leaves it: locked, and without its index.
-    run(repo, "worktree", "lock", worktree.path);
-    rmSync(run(worktree.path, "rev-parse", "--git-path", "index"));
-    rmSync(join(worktree.path, "b.txt"));
+    const { path } = worktree;
+    const inGit = (name: string) => join(repo, ".git", "worktrees", "work-abcdef", name);
+    // Before its files were all written: it has no index.
+    run(repo, "worktree", "lock", "--reason", lockReason(worktree), path);
+    rmSync(inGit("index"));
+    rmSync(join(path, "b.txt"));
     await restoreWorktree(repo, worktree);
-    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+    expect(run(path, "status", "--porcelain")).toBe("");
+    expect(existsSync(inGit("locked"))).toBe(false);
+
+    // Once they were, before its mark: nothing is written again.
+    run(repo, "worktree", "lock", "--reason", lockReason(worktree), path);
+    rmSync(inGit("yume"));
+    writeFileSync(join(path, "b.txt"), "edited\n");
+    await restoreWorktree(repo, worktree);
+    expect(await ownWorktree(repo, worktree)).not.toBeNull();
+    expect(run(path, "status", "--porcelain")).toBe("M b.txt");
+    expect(existsSync(inGit("locked"))).toBe(false);
+  });
+
+  it("says in the lock of a worktree that Yume is making it", async () => {
+    const seen = join(dir, "seen").replaceAll("\\", "/");
+    // Runs while git writes the files.
+    run(repo, "config", "filter.spy.smudge", `cat "$GIT_DIR/locked" > '${seen}'; cat`);
+    writeFileSync(join(repo, ".git", "info", "attributes"), "a.txt filter=spy\n");
+    const worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
+    expect(readFileSync(seen, "utf8").trim()).toBe(lockReason(worktree));
+    const removed = await removeWorktree(repo, worktree);
+    rmSync(seen);
+    await restoreWorktree(repo, removed);
+    expect(readFileSync(seen, "utf8").trim()).toBe(lockReason(worktree));
   });
 
   // Windows has no "*" in file names.
@@ -249,6 +361,184 @@ describe("git actions", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("leaves staged the removal of a file that came from outside the thread's folder", async () => {
+    const sub = join(repo, "sub");
+    const changes = () => run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n");
+    // Picked or with the rest, and whatever took the old name since.
+    for (const paths of [["sub/moved.txt"], undefined]) {
+      for (const taken of [false, true]) {
+        run(repo, "mv", "a.txt", "sub/moved.txt");
+        if (taken) writeFileSync(join(repo, "a.txt"), "not picked\n");
+        expect((await gitCommit(sub, "move", paths)).files).toBe(1);
+        expect(changes()).toEqual(["A\tsub/moved.txt"]);
+        expect(run(repo, "status", "--porcelain").split("\n")).toEqual(taken ? ["D  a.txt", "?? a.txt"] : ["D  a.txt"]);
+        if (taken) expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("not picked\n");
+        run(repo, "reset", "--quiet", "--hard", "HEAD^");
+      }
+    }
+    // Within the folder, both sides go.
+    run(repo, "mv", "sub/c.txt", "sub/moved.txt");
+    await gitCommit(sub, "move", ["sub/moved.txt"]);
+    expect(changes()).toEqual(["D\tsub/c.txt", "A\tsub/moved.txt"]);
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("leaves out a new file that took the name of one that moved, unless it is picked", async () => {
+    const committed = (path: string) => run(repo, "show", `HEAD:${path}`);
+    const reuse = () => {
+      run(repo, "mv", "a.txt", "moved.txt");
+      writeFileSync(join(repo, "a.txt"), "not picked\n");
+    };
+    reuse();
+    expect((await gitStatus(repo)).files.map((f) => [f.path, f.oldPath, f.status])).toEqual([["moved.txt", "a.txt", "renamed"], ["a.txt", undefined, "untracked"]]);
+    expect((await gitCommit(repo, "move", ["moved.txt"])).files).toBe(1);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD").split("\n")).toEqual(["b.txt", "moved.txt", "sub"]);
+    expect(committed("moved.txt")).toBe("one");
+    expect(run(repo, "status", "--porcelain")).toBe("?? a.txt");
+
+    // The same while something else is staged, which stays so.
+    run(repo, "reset", "--quiet", "--hard", "HEAD^");
+    reuse();
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    expect((await gitCommit(repo, "move", ["moved.txt"])).files).toBe(1);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\tmoved.txt"]);
+    expect(run(repo, "status", "--porcelain").split("\n")).toEqual(["M  b.txt", "?? a.txt"]);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("not picked\n");
+
+    run(repo, "reset", "--quiet", "--hard", "HEAD^");
+    reuse();
+    expect((await gitCommit(repo, "both", ["moved.txt", "a.txt"])).files).toBe(2);
+    expect([committed("a.txt"), committed("moved.txt")]).toEqual(["not picked", "one"]);
+    expect(run(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("commits a picked clone along with a move whose old name was taken, while something else is staged", async () => {
+    run(repo, "clone", "--quiet", ".", "clone");
+    run(repo, "mv", "a.txt", "moved.txt");
+    writeFileSync(join(repo, "a.txt"), "not picked\n");
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    expect((await gitStatus(repo)).files.map((f) => f.path)).toContain("clone/");
+    expect((await gitCommit(repo, "move", ["moved.txt", "clone/"])).files).toBe(2);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\tclone", "A\tmoved.txt"]);
+    expect(run(repo, "status", "--porcelain").split("\n")).toEqual(["M  b.txt", "?? a.txt"]);
+  });
+
+  it("never takes an ignored file that has the old name of a picked one", async () => {
+    writeFileSync(join(repo, ".gitignore"), "a.txt\n");
+    run(repo, "add", ".gitignore");
+    run(repo, "commit", "--quiet", "-m", "ignore");
+    run(repo, "mv", "a.txt", "example.txt");
+    writeFileSync(join(repo, "a.txt"), "secret\n");
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    await gitCommit(repo, "example", ["example.txt"]);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\texample.txt"]);
+  });
+
+  it("does not track again a file taken out with git rm --cached", async () => {
+    const changes = () => run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n");
+    // Picked, or with everything; alone, or while something else is staged, which stays so.
+    for (const paths of [["a.txt"], undefined]) {
+      for (const partial of paths ? [false, true] : [false]) {
+        run(repo, "rm", "--quiet", "--cached", "a.txt");
+        writeFileSync(join(repo, "a.txt"), "edited since\n");
+        if (partial) {
+          writeFileSync(join(repo, "b.txt"), "staged\n");
+          run(repo, "add", "b.txt");
+        }
+        expect((await gitStatus(repo)).files.filter((f) => f.path === "a.txt").map((f) => f.status)).toEqual(["deleted", "untracked"]);
+        expect((await gitCommit(repo, "untrack", paths)).files).toBe(1);
+        expect(changes()).toEqual(["D\ta.txt"]);
+        expect(run(repo, "status", "--porcelain").split("\n")).toEqual([...(partial ? ["M  b.txt"] : []), "?? a.txt"]);
+        expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("edited since\n");
+        run(repo, "reset", "--quiet", "--hard", "HEAD^");
+      }
+    }
+    // Once its removal is committed, it is a new file like any other.
+    run(repo, "rm", "--quiet", "--cached", "a.txt");
+    await gitCommit(repo, "untrack", ["a.txt"]);
+    await gitCommit(repo, "again", ["a.txt"]);
+    expect(changes()).toEqual(["A\ta.txt"]);
+  });
+
+  it("saves the content of such a file before its worktree goes", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    run(worktree.path, "rm", "--quiet", "--cached", "a.txt");
+    writeFileSync(join(worktree.path, "a.txt"), "edited since\n");
+    await saveWorktree(worktree, "saved");
+    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+    expect(run(repo, "show", `${worktree.branch}:a.txt`)).toBe("edited since");
+  });
+
+  it("saves without a commit when such a file is still as it was committed", async () => {
+    const worktree = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    const head = run(repo, "rev-parse", "HEAD");
+    run(worktree.path, "rm", "--quiet", "--cached", "a.txt");
+    await saveWorktree(worktree, "saved");
+    expect(run(worktree.path, "status", "--porcelain")).toBe("");
+    expect(run(repo, "rev-parse", worktree.branch)).toBe(head);
+  });
+
+  it("commits a file that is gone without the new folder that has its name", async () => {
+    const changes = () => run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n");
+    const undo = () => run(repo, "reset", "--quiet", "--hard", "HEAD^");
+    const replace = () => {
+      rmSync(join(repo, "a.txt"), { recursive: true });
+      mkdirSync(join(repo, "a.txt"));
+      writeFileSync(join(repo, "a.txt", "new.txt"), "not picked\n");
+    };
+    replace();
+    expect((await gitStatus(repo)).files.map((f) => [f.path, f.status])).toEqual([["a.txt", "deleted"], ["a.txt/new.txt", "untracked"]]);
+    expect((await gitCommit(repo, "gone", ["a.txt"])).files).toBe(1);
+    expect(changes()).toEqual(["D\ta.txt"]);
+    expect(run(repo, "status", "--porcelain")).toBe("?? a.txt/");
+
+    // The same while something else is staged, which stays so, and once the removal is staged too.
+    for (const removed of [false, true]) {
+      rmSync(join(repo, "a.txt"), { recursive: true });
+      undo();
+      replace();
+      if (removed) run(repo, "rm", "--quiet", "--cached", "a.txt");
+      writeFileSync(join(repo, "b.txt"), "staged\n");
+      run(repo, "add", "b.txt");
+      await gitCommit(repo, "gone", ["a.txt"]);
+      expect(changes()).toEqual(["D\ta.txt"]);
+      expect(run(repo, "status", "--porcelain").split("\n")).toEqual(["M  b.txt", "?? a.txt/"]);
+    }
+
+    rmSync(join(repo, "a.txt"), { recursive: true });
+    undo();
+    replace();
+    expect((await gitCommit(repo, "both", ["a.txt", "a.txt/new.txt"])).files).toBe(2);
+    expect(changes()).toEqual(["D\ta.txt", "A\ta.txt/new.txt"]);
+
+    // And the other way round: a folder that became a file.
+    rmSync(join(repo, "sub"), { recursive: true });
+    writeFileSync(join(repo, "sub"), "not picked\n");
+    await gitCommit(repo, "folder", ["sub/c.txt"]);
+    expect(changes()).toEqual(["D\tsub/c.txt"]);
+    expect(run(repo, "status", "--porcelain")).toBe("?? sub");
+  });
+
+  it("leaves the source of a copy alone", async () => {
+    run(repo, "config", "status.renames", "copies");
+    const copy = () => {
+      writeFileSync(join(repo, "copy.txt"), "one\n");
+      writeFileSync(join(repo, "a.txt"), "one\nmore\n");
+      run(repo, "add", ".");
+    };
+    copy();
+    expect(run(repo, "status", "--porcelain")).toContain("C  a.txt -> copy.txt");
+    await gitDiscard(repo, "copy.txt");
+    expect(run(repo, "status", "--porcelain")).toBe("M  a.txt");
+    copy();
+    await gitCommit(repo, "copy", ["copy.txt"]);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD")).toBe("A\tcopy.txt");
+    expect(run(repo, "status", "--porcelain")).toBe("M  a.txt");
+  });
+
   it("commits a deleted file again after a commit that failed", async () => {
     rmSync(join(repo, "a.txt"));
     writeFileSync(join(repo, "b.txt"), "changed\n");
@@ -282,6 +572,14 @@ describe("git actions", () => {
     run(repo, "checkout", "--quiet", "main");
     writeFileSync(join(repo, "b.txt"), "main\n");
     run(repo, "commit", "--quiet", "-am", "main");
+    // While something else is staged too, which stays so.
+    run(repo, "mv", "sub/c.txt", "sub/C.txt");
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    expect((await gitCommit(repo, "rename again", ["sub/C.txt"])).files).toBe(1);
+    expect(run(repo, "ls-tree", "--name-only", "HEAD", "sub/")).toBe("sub/C.txt");
+    expect(run(repo, "status", "--porcelain")).toBe("M  b.txt");
+    run(repo, "reset", "--quiet", "--hard");
     expect(() => run(repo, "merge", "other")).toThrow();
     await expect(gitCommit(repo, "too soon")).rejects.toThrow(/conflicts/);
     writeFileSync(join(repo, "b.txt"), "both\n");
@@ -444,6 +742,39 @@ describe("git actions", () => {
     expect(run(repo, "rev-parse", "HEAD")).toBe(head);
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
+
+  it("merges nothing while the folder of a worktree without its .git may hide changes", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    writeFileSync(join(wt.path, "a.txt"), "from thread\n");
+    await gitCommit(wt.path, "thread work");
+    writeFileSync(join(wt.path, "b.txt"), "not committed\n");
+    const head = run(repo, "rev-parse", "HEAD");
+    const dotGit = readFileSync(join(wt.path, ".git"), "utf8");
+    // Deleted, or leading nowhere.
+    for (const broken of [null, "gitdir: nowhere\n"]) {
+      rmSync(join(wt.path, ".git"));
+      if (broken) writeFileSync(join(wt.path, ".git"), broken);
+      await expect(gitMerge(repo, wt)).rejects.toThrow(/lost its \.git/);
+      writeFileSync(join(wt.path, ".git"), dotGit);
+    }
+    expect(run(repo, "rev-parse", "HEAD")).toBe(head);
+    await expect(gitMerge(repo, wt)).rejects.toThrow(/Commit or discard/);
+
+    // Emptied, it hides nothing.
+    for (const name of readdirSync(wt.path)) rmSync(join(wt.path, name), { recursive: true });
+    expect(await gitMerge(repo, wt)).toEqual({ base: "main", commits: 1 });
+  });
+
+  it("merges the branch of a worktree whose removal left files in use", async () => {
+    const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });
+    writeFileSync(join(wt.path, "a.txt"), "from thread\n");
+    await gitCommit(wt.path, "thread work");
+    const release = await holdFolder(wt.path);
+    const removed = await removeWorktree(repo, wt);
+    await release();
+    writeFileSync(join(wt.path, "in-use.log"), "log\n");
+    expect(await gitMerge(repo, removed)).toEqual({ base: "main", commits: 1 });
+  }, HELD_MS);
 
   it("tells what the commits of a worktree changed, until they are merged", async () => {
     const wt = await createWorktree({ repo, root: join(dir, "wts"), projectName: "p", threadId: "thread123456", title: "Fix it" });

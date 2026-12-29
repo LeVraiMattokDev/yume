@@ -143,7 +143,7 @@ describe("summarize and workSentence", () => {
     const diff = "--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,2 @@\n-old\n+new\n+newer\n";
     const both = tool("Edit · a.ts, b.ts", "edit", { input: { changes: [{ path: "a.ts" }, { path: "b.ts", kind: "update" }, { path: "gone.ts", kind: "delete" }] }, diff });
     const summary = summarize(steps(both, tool("Write · b, or not.md", "edit", { diff }), tool("Delete · c.ts", "edit")));
-    expect(summary).toEqual({ deeds: [["edited", 3], ["deleted", 2]], additions: 4, deletions: 2, failed: 0 });
+    expect(summary).toEqual({ deeds: [["edited", 3], ["deleted", 2]], additions: 4, deletions: 2, failed: 0, warned: 0 });
   });
 
   it("tells a command from what Codex says it does, and a guide from a file", () => {
@@ -156,7 +156,13 @@ describe("summarize and workSentence", () => {
     expect(said(failed)).toBe("Ran 1 command");
     expect(summarize(failed).failed).toBe(3);
     expect(said(steps(tool("Read · a", "read", { status: "error" }), tool("Read · b", "read", { status: "error" })))).toBe("2 steps");
-    expect(summarize(steps({ part: tool("Edit · a.ts", "edit", { diff: "@@ -1 +1 @@\n-a\n+b\n" }), answer: "denied" }))).toEqual({ deeds: [], additions: 0, deletions: 0, failed: 0 });
+    expect(summarize(steps({ part: tool("Edit · a.ts", "edit", { diff: "@@ -1 +1 @@\n-a\n+b\n" }), answer: "denied" }))).toEqual({ deeds: [], additions: 0, deletions: 0, failed: 0, warned: 0 });
+  });
+
+  it("counts a warning apart from a failure, and as work done", () => {
+    const copied = steps(run("copy", { warning: true }), run("install"));
+    expect(said(copied)).toBe("Ran 2 commands");
+    expect(summarize(copied)).toMatchObject({ failed: 0, warned: 1 });
   });
 
   it("names thinking alone", () => {

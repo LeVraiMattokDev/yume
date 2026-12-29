@@ -1,12 +1,13 @@
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Baku, DaemonEvent, MessagePart } from "@yume/protocol";
 import { findBrowser } from "../src/baku/chrome.ts";
 import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
+import { Trash } from "../src/trash.ts";
 import { startSite } from "./fixtures/baku-site.ts";
 import { startDaemon, until, type TestDaemon } from "./fixtures/daemon.ts";
 
@@ -612,6 +613,46 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
     expect(await client.call("bakus.allowed", { bakuId: baku.id })).toEqual([]);
     expect(daemon.bakus.state(baku.id)).toMatchObject({ browser: "off", shotAt: null });
     expect((await client.call("bakus.shot", { bakuId: baku.id })).image).toBeNull();
+  });
+
+  describe("when something else takes the place of its files while the first ones are deleted", () => {
+    const whileFirstMoves = (replace: () => void) =>
+      vi.spyOn(Trash.prototype as unknown as { move(): void }, "move").mockImplementationOnce(() => {
+        replace();
+        throw new Error("EBUSY");
+      });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("leaves it in the place of its attachments", async () => {
+      const baku = await newBaku("Sora");
+      const note = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("note").toString("base64") };
+      await client.call("threads.send", { threadId: baku.threadId, text: "say Read.", attachments: [note] });
+      await idle(baku);
+      const attachments = join(daemon.dir, "attachments", baku.threadId);
+      whileFirstMoves(() => {
+        renameSync(attachments, join(daemon.dir, "gone"));
+        mkdirSync(attachments);
+        writeFileSync(join(attachments, "mine.txt"), "mine\n");
+      });
+      await client.call("bakus.delete", { bakuId: baku.id });
+      expect(existsSync(join(daemon.dir, "bakus", baku.id))).toBe(false);
+      expect(readdirSync(attachments)).toEqual(["mine.txt"]);
+    });
+
+    it("leaves it in the place of its picture", async () => {
+      const baku = await newBaku("Hoshi");
+      await play(baku, step("open", { url: url("/") }));
+      await until("a picture", () => daemon.bakus.state(baku.id).shotAt);
+      const home = join(daemon.dir, "bakus", baku.id);
+      const picture = join(home, "screen.jpg");
+      whileFirstMoves(() => {
+        renameSync(picture, `${picture}.gone`);
+        writeFileSync(picture, "mine\n");
+      });
+      await client.call("bakus.forgetSites", { bakuId: baku.id });
+      expect(existsSync(join(home, "profile"))).toBe(false);
+      expect(readFileSync(picture, "utf8")).toBe("mine\n");
+    });
   });
 
   it("sleeps when the beta is turned off", async () => {

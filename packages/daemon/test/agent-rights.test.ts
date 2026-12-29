@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { ExecutionMode } from "@yume/protocol";
 import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
@@ -72,6 +72,24 @@ describe("what an agent can do to the other threads", () => {
     await expect(asked).rejects.toThrow();
     await until("no card", () => !daemon.turns.listApprovals(own).length, 1000);
     expect(daemon.turns.isRunning(own)).toBe(true);
+    daemon.turns.interrupt(own);
+  });
+
+  it("takes back the question of an agent that disconnects, and gives every question a day", async () => {
+    const own = await newThread("full-access");
+    daemon.turns.send(own, "Hello");
+    const request = vi.spyOn(daemon.turns, "requestApproval");
+    const gone = new AbortController();
+    const headers = { Authorization: `Bearer ${"t".repeat(43)}`, [THREAD_HEADER]: own, "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "approval_prompt", arguments: { tool_name: "Bash", input: { command: "ls" } } } });
+    const asked = fetch(`http://127.0.0.1:${daemon.port}/mcp`, { method: "POST", headers, body, signal: gone.signal }).then((r) => r.text());
+    const { requestId } = await until("the card", () => daemon.turns.listApprovals(own)[0]);
+    expect(request).toHaveBeenCalledWith(own, expect.objectContaining({ expiresInMs: 24 * 60 * 60_000 }), expect.anything());
+    request.mockRestore();
+    gone.abort();
+    await expect(asked).rejects.toThrow();
+    await until("no card", () => !daemon.turns.listApprovals(own).length, 1000);
+    expect(daemon.turns.respondApproval(own, requestId, "allow")).toBe(false);
     daemon.turns.interrupt(own);
   });
 
