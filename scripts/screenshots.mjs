@@ -90,6 +90,16 @@ async function shot(page, name, opts = {}) {
 
 const thread = (page, title) => page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${title}`) }).first().click();
 
+// 42. Moon phase and the nights to come
+{
+  const page = await open("dusk");
+  await page.getByRole("button", { name: /^Moon:/ }).click();
+  await page.getByRole("dialog", { name: "Moon" }).waitFor();
+  await page.mouse.move(0, 0);
+  await shot(page, "42-moon");
+  await page.context().close();
+}
+
 // 1. New thread home (project / worktree choice)
 {
   const page = await open();
