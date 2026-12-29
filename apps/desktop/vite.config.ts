@@ -31,6 +31,9 @@ function yumeDevConnection(): Plugin {
   };
 }
 
+/** Loaded on demand, but shown while the computer cannot be reached: a phone keeps them from the start. */
+const OFFLINE = /\/(PairScreen\.tsx|i18n\/(fr|de|es)\.ts)$/;
+
 /**
  * Writes `sw.js` for the app the daemon serves to phones: it keeps the page, the scripts and the styles.
  * A build with other files is another version, which drops what the last one kept.
@@ -43,13 +46,13 @@ function yumeServiceWorker(): Plugin {
       const files = new Set<string>();
       const queue: string[] = [];
       for (const item of Object.values(bundle)) {
-        if (item.type === "chunk" && item.isEntry) {
+        if (item.type === "chunk" && (item.isEntry || OFFLINE.test(item.facadeModuleId ?? ""))) {
           queue.push(item.fileName);
         } else if (item.type === "asset" && /\.css$/.test(item.fileName) && !/TerminalPanel[^/]*\.css$/.test(item.fileName)) {
           files.add(item.fileName);
         }
       }
-      // Walk all transitive static JS imports of entry chunks so the offline shell stays complete.
+      // With all they import, or the shell would not start.
       while (queue.length) {
         const name = queue.pop()!;
         if (files.has(name)) continue;
