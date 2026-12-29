@@ -1,10 +1,6 @@
 import type { UsageReport } from "@yume/protocol";
 import { getLocale, getT } from "../i18n/index.ts";
 
-export function formatTps(value: number) {
-  return value.toLocaleString(getLocale(), { maximumFractionDigits: value < 10 ? 1 : 0 }) + " TPS";
-}
-
 const HOUR = 3_600_000;
 
 const formatters = new Map<string, Intl.RelativeTimeFormat>();
@@ -115,13 +111,7 @@ export function formatSlice(at: number, unit: UsageReport["unit"], length: "shor
   }
 }
 
-/** Time a reply takes: "42 s", "3 min 5 s", "2 h 30 min". */
-export function formatElapsed(ms: number): string {
-  const s = Math.floor(ms / 1000);
-  const minutes = Math.floor(s / 60);
-  if (s < 60) return `${s} s`;
-  return s < 3600 ? `${minutes} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${minutes % 60} min`;
-}
+export { formatElapsed } from "./reply-time.ts";
 
 /** Stopwatch for narrow places: "0:07", "12:40", "1:05:09". */
 export function formatClock(ms: number): string {

@@ -58,7 +58,8 @@ export default function ThreadScreen() {
     [cwd, id, router],
   );
   const latest = rows[0]?.key;
-  const renderItem = useCallback(({ item }: { item: ThreadRow }) => <MessageRow row={item} latest={item.key === latest} cwd={cwd} onFile={onFile} />, [latest, cwd, onFile]);
+  const agent = provider ?? thread?.providerId ?? "";
+  const renderItem = useCallback(({ item }: { item: ThreadRow }) => <MessageRow provider={agent} row={item} latest={item.key === latest} cwd={cwd} onFile={onFile} />, [agent, latest, cwd, onFile]);
 
   const baku = useApp((s) => thread?.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   if (!thread)

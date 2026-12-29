@@ -176,6 +176,14 @@ describe("compaction", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("restores the output rate of each reply by turn, without borrowing missing counts", () => {
+    for (const [turnId, outputTokens] of [["one", 80], ["two", undefined], ["three", 60]] as const) {
+      store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "complete" });
+      store.appendEvent(threadId, turnId, "turn.completed", { usage: { outputTokens, durationMs: 2000 } });
+    }
+    expect(turns.messages(threadId).map((m) => m.turnStats?.averageTps)).toEqual([40, undefined, 30]);
+  });
+
   it("keeps only the last turn rate, ignoring compactions and missing counts", () => {
     store.appendEvent(threadId, "one", "turn.completed", { usage: { outputTokens: 60, durationMs: 1500 } });
     store.appendEvent(threadId, "compact", "compaction", { usage: { outputTokens: 10, durationMs: 500 } });

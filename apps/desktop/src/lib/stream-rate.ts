@@ -1,3 +1,5 @@
+import type { DaemonEvent } from "@yume/protocol";
+
 const WINDOW_MS = 2_000;
 const WARMUP_MS = 400;
 
@@ -27,4 +29,24 @@ export class StreamRate {
     // Roughly four characters per token. Never used for billing or context.
     return ((last.chars - first.chars) / 4) * (1000 / elapsed);
   }
+}
+
+type Subscribe = (listener: (event: DaemonEvent) => void) => () => void;
+
+/** Keep the subscription independent of React so each client uses its own runtime. */
+export function watchReply(messageId: string, subscribe: Subscribe, update: (rate: number | null) => void) {
+  const stream = new StreamRate();
+  const unsubscribe = subscribe((e) => {
+    if (!("messageId" in e) || e.messageId !== messageId) return;
+    if (e.type === "message.delta") stream.add(e.text, performance.now());
+    if (e.type === "message.part" && e.part.kind === "tool") {
+      stream.reset();
+      update(null);
+    }
+  });
+  const timer = setInterval(() => update(stream.read(performance.now())), 250);
+  return () => {
+    unsubscribe();
+    clearInterval(timer);
+  };
 }

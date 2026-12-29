@@ -417,6 +417,9 @@ describe("daemon WebSocket", () => {
     await waitFor(() => c.events.filter((e) => e.type === "turn.completed" && e.threadId === thread.id).length === 2, 10_000);
     expect(pendingCards()).toHaveLength(1);
     const stored = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const turnStats = { durationMs: 2400, averageTps: expect.closeTo(164 / 2.4) };
+    expect(stored[3]?.turnStats).toEqual(turnStats);
+    expect(c.events).toContainEqual(expect.objectContaining({ type: "message.completed", messageId: stored[3]!.id, turnStats }));
     const lastEdit = stored[3]!.parts.find((p) => p.kind === "tool" && p.category === "edit");
     expect(lastEdit).toMatchObject({ status: "done" });
 

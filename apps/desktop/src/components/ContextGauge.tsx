@@ -3,7 +3,7 @@ import { cx } from "@yume/ui";
 import { BACKGROUND_COMPACT_AT, type Thread } from "@yume/protocol";
 import { getLocale, useT } from "../i18n/index.ts";
 import { canCompact, contextView, threadContext, type ContextPart } from "../lib/context.ts";
-import { formatTokens, formatTps, formatUsd } from "../lib/format.ts";
+import { formatTokens, formatUsd } from "../lib/format.ts";
 import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { compactThread, interrupt, updateSettings, useApp } from "../state/store.ts";
 import { IconCompact } from "./icons.tsx";
@@ -198,7 +198,6 @@ function Totals({ threadId }: { threadId: string }) {
     <div className="border-t border-cloud-line px-4 py-3 text-xs text-ink-mute">
       <p className="text-ink-soft">{t.thread.totalTitle(usage.turns)}</p>
       <p>{t.thread.totalTokens(formatTokens(usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens)!, formatTokens(usage.outputTokens)!)}</p>
-      {usage.lastTurnTps != null && <p>{t.thread.averageTps}{t.common.colon}{formatTps(usage.lastTurnTps)}</p>}
       {usage.costUsd !== null && <p>{t.thread.totalCost(formatUsd(usage.costUsd))}</p>}
     </div>
   );

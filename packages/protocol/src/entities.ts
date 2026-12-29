@@ -234,6 +234,8 @@ export interface Message {
   threadId: Id;
   turnId: Id | null;
   role: MessageRole;
+  /** Full turn duration and output rate, including tools and waits. */
+  turnStats?: { durationMs: number; averageTps?: number };
   parts: MessagePart[];
   /** "streaming" while the provider is still writing to this message. */
   state: "streaming" | "complete" | "error";
