@@ -198,7 +198,12 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
+  sqlite.pragma("synchronous = NORMAL");
+  sqlite.pragma("temp_store = MEMORY");
+  sqlite.pragma("cache_size = -8000");
+  sqlite.pragma("wal_autocheckpoint = 1000");
   migrate(sqlite);
+  ensureIndexes(sqlite);
   // A thread cannot stay "running" or "compacting" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
   endCutReplies(sqlite);
@@ -211,8 +216,8 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
  */
 function endCutReplies(sqlite: Database.Database) {
   const cut = sqlite
-    .prepare(`SELECT id, parts, state FROM messages WHERE state = 'streaming'
-      OR (state = 'error' AND (parts LIKE '%"status":"running"%' OR parts LIKE '%"status":"pending"%'))`)
+    .prepare(`SELECT id, parts, state FROM messages WHERE state IN ('streaming', 'error')
+      AND (state = 'streaming' OR parts LIKE '%"status":"running"%' OR parts LIKE '%"status":"pending"%')`)
     .all() as { id: string; parts: string; state: string }[];
   const save = sqlite.prepare("UPDATE messages SET parts = ?, state = 'error' WHERE id = ?");
   for (const m of cut) {
@@ -227,6 +232,15 @@ function endPart(part: MessagePart): MessagePart {
   if (part.kind === "approval" && part.status === "pending") return { ...part, status: "expired" };
   if (part.kind === "compaction" && part.status === "running") return { ...part, status: "failed" };
   return part;
+}
+
+function ensureIndexes(sqlite: Database.Database) {
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS messages_open_state_idx ON messages(state) WHERE state IN ('streaming', 'error');
+    CREATE INDEX IF NOT EXISTS events_thread_type_seq_idx ON events(thread_id, type, seq);
+    CREATE INDEX IF NOT EXISTS events_turn_idx ON events(turn_id) WHERE turn_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS baku_routines_due_idx ON baku_routines(enabled, next_at) WHERE enabled = 1;
+  `);
 }
 
 function migrate(sqlite: Database.Database) {

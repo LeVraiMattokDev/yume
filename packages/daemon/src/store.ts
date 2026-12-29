@@ -82,6 +82,10 @@ export class Store {
 
   /* Threads */
 
+  hasThreads(): boolean {
+    return this.db.select({ id: threads.id }).from(threads).limit(1).get() !== undefined;
+  }
+
   listThreads(opts: { projectId?: string; includeArchived?: boolean } = {}): Thread[] {
     const conds = [
       opts.projectId ? eq(threads.projectId, opts.projectId) : undefined,

@@ -778,8 +778,8 @@ async function launch({ command, args, windows }: Opening, what: string): Promis
   child.unref();
 }
 
-/** The first editor installed on this computer. */
-export const findEditor = (): EditorId | null => EDITORS.find((name) => Boolean(resolveCommand(name))) ?? null;
+/** The first editor installed on this computer. Avoids spawning `where.exe` on Windows. */
+export const findEditor = (): EditorId | null => EDITORS.find((name) => Boolean(resolveCommand(name, process.env, false, { skipWhere: true }))) ?? null;
 
 /** Opens a file of the thread in an editor, at `line` when the editor can. */
 export async function openInEditor(cwd: string, path: string, line?: number): Promise<void> {

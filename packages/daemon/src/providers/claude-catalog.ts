@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
@@ -23,21 +23,79 @@ function readCatalog(file: string): Catalog | null {
   }
 }
 
+const CATALOG_CACHE_TTL_MS = 30_000;
+const CATALOG_CACHE_MAX = 32;
+
+interface CatalogCacheEntry {
+  at: number;
+  dirMtime: number | null;
+  file: string | null;
+  fileMtime: number | null;
+  models: ModelOption[];
+}
+
+const catalogCache = new Map<string, CatalogCacheEntry>();
+
+function mtimeOf(path: string): number | null {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+export function clearClaudeCatalogCache() {
+  catalogCache.clear();
+}
+
 /** Models of the catalog fetched last (each account has its own file). */
 export function readClaudeCatalog(configDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")): ModelOption[] {
   const dir = join(configDir, "cache", "model-catalog");
-  let files: string[];
-  try {
-    files = readdirSync(dir).filter((f) => f.endsWith("-cc.json"));
-  } catch {
-    return [];
+  const now = Date.now();
+  const dirMtime = mtimeOf(dir);
+  const cached = catalogCache.get(configDir);
+  if (
+    cached &&
+    now - cached.at < CATALOG_CACHE_TTL_MS &&
+    cached.dirMtime === dirMtime &&
+    (cached.file === null || mtimeOf(cached.file) === cached.fileMtime)
+  ) {
+    return cached.models;
   }
-  const fetchedAt = (c: Catalog) => (typeof c.fetchedAt === "number" ? c.fetchedAt : 0);
-  const [latest] = files
-    .map((f) => readCatalog(join(dir, f)))
-    .filter((c) => c !== null)
-    .sort((a, b) => fetchedAt(b) - fetchedAt(a));
-  return latest ? parseClaudeCatalog(latest) : [];
+
+  let models: ModelOption[] = [];
+  let file: string | null = null;
+  let fileMtime: number | null = null;
+  if (dirMtime !== null) {
+    try {
+      const files = readdirSync(dir).filter((f) => f.endsWith("-cc.json"));
+      const fetchedAt = (c: Catalog) => (typeof c.fetchedAt === "number" ? c.fetchedAt : 0);
+      const [latest] = files
+        .map((f) => {
+          const full = join(dir, f);
+          const catalog = readCatalog(full);
+          return catalog ? { full, catalog } : null;
+        })
+        .filter((entry): entry is { full: string; catalog: Catalog } => entry !== null)
+        .sort((a, b) => fetchedAt(b.catalog) - fetchedAt(a.catalog));
+      if (latest) {
+        file = latest.full;
+        fileMtime = mtimeOf(latest.full);
+        models = parseClaudeCatalog(latest.catalog);
+      }
+    } catch {
+      models = [];
+    }
+  }
+
+  catalogCache.delete(configDir);
+  catalogCache.set(configDir, { at: now, dirMtime, file, fileMtime, models });
+  while (catalogCache.size > CATALOG_CACHE_MAX) {
+    const oldest = catalogCache.keys().next().value;
+    if (oldest === undefined) break;
+    catalogCache.delete(oldest);
+  }
+  return models;
 }
 
 export function parseClaudeCatalog(raw: Catalog): ModelOption[] {
