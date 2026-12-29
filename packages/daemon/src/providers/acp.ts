@@ -511,7 +511,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (!wantedMode && opts.requireMode) throw new Error("The agent did not offer the requested execution mode.");
     if (wantedMode && (waiting || wantedMode !== modes.currentModeId)) {
       await conn.request("session/set_mode", { sessionId, modeId: wantedMode }).catch((err: Error) => {
-        if (opts.requireMode) throw err;
+        if (opts.requireMode || ctx.textOnly) throw err;
         ctx.emit({ type: "raw", data: `[yume] mode ${wantedMode} rejected: ${err.message}\n` });
       });
     }
@@ -539,6 +539,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (result?.usage) mapper.addUsage(result.usage as Json);
     if (Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });
     const stop = result?.stopReason;
+    if (ctx.textOnly && stop && stop !== "end_turn") throw new Error("Incomplete text generation");
     if (stop === "refusal") ctx.emit({ type: "text", text: "_The agent refused to continue._" });
     else if (stop === "max_tokens" || stop === "max_turn_requests") ctx.emit({ type: "text", text: "_Turn stopped: agent limit reached._" });
   } catch (err) {

@@ -115,7 +115,7 @@ export interface TurnContext {
    */
   confined?: boolean;
   /** One-shot text generation. Deny tools and never fall back to another model. */
-  textOnly?: boolean;
+  textOnly?: "title" | "reply";
   /** MCP servers enabled in Yume, injected into the CLI when possible. */
   mcpServers: McpServerConfig[];
   attachments: StoredAttachment[];

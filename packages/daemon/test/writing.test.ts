@@ -65,11 +65,11 @@ it("writes one title, keeps suggestions out of messages and obeys the switch", a
   const calls: TurnContext[] = [];
   generate = async (ctx) => {
     calls.push(ctx);
-    ctx.emit({ type: "text", text: ctx.prompt.startsWith("Write") ? "Login fix" : "Test it" });
+    ctx.emit({ type: "text", text: ctx.textOnly === "title" ? "Login fix" : "Test it" });
   };
   turns.send(id, "Fix login please");
   await vi.waitFor(() => expect(suggestions).toEqual(["Test it"]));
-  expect(store.getThread(id)?.title).toBe("Login fix");
+  await vi.waitFor(() => expect(store.getThread(id)?.title).toBe("Login fix"));
   expect(store.listMessages(id)).toHaveLength(2);
   expect(calls.some((ctx) => ctx.prompt.includes("Here is the patch"))).toBe(true);
   expect(calls[0]).toMatchObject({ sessionId: null, confined: true, yumeMcp: null, mcpServers: [], model: "gpt-6-luna" });
