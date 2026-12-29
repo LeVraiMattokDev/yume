@@ -1366,6 +1366,7 @@ export const de: Messages = {
   contributors: {
     title: "Mitwirkende",
     leadDev: "Leitender Entwickler",
+    maintainer: "Maintainer",
     developer: "Entwickler",
     contributor: "Mitwirkender",
   },

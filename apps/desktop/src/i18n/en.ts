@@ -1340,6 +1340,7 @@ export const en = {
   contributors: {
     title: "Contributors",
     leadDev: "Lead developer",
+    maintainer: "Maintainer",
     developer: "Developer",
     contributor: "Contributor",
   },
