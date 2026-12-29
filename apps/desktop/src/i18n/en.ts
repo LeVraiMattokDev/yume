@@ -4,6 +4,18 @@
  * Values that need data are functions: `archived: (n: number) => \`Archived (${n})\``.
  */
 export const en = {
+  starInvite: {
+    title: "Enjoying Yume?",
+    hint: "A star helps others discover Yume.",
+    star: "Star on GitHub",
+    later: "Later",
+    already: "Already starred",
+    never: "Don’t ask again",
+    pending: "Adding your star…",
+    thanks: "Thanks for starring Yume!",
+    browser: "Finish on GitHub by clicking Star.",
+    failed: "Couldn’t open GitHub. Visit the repository to star Yume.",
+  },
   time: {
     now: "now",
   },

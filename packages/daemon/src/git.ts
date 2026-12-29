@@ -1062,6 +1062,13 @@ export function compareUrl(remote: string, base: string, branch: string): string
   return `${root}/compare/${base.split("/").map(e).join("/")}...${branch.split("/").map(e).join("/")}?expand=1`;
 }
 
+/** Only the exit status crosses the RPC boundary. GET and PUT both return 204 on success. */
+export async function yumeStar(action: "check" | "star"): Promise<boolean> {
+  const args = ["api", "--hostname", "github.com", "--silent", "-X", action === "star" ? "PUT" : "GET", "user/starred/LeVraiMattokDev/yume"];
+  const result = await runTool("gh", args, process.cwd(), 5000);
+  return result?.code === 0;
+}
+
 function runTool(command: string, args: string[], cwd: string, timeoutMs = 60_000): Promise<GitResult | null> {
   if (!resolveCommand(command)) return Promise.resolve(null);
   return new Promise((done) => {

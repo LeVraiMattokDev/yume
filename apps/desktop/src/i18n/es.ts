@@ -1,6 +1,18 @@
 import type { Messages } from "./en.ts";
 
 export const es: Messages = {
+  starInvite: {
+    title: "¿Te gusta Yume?",
+    hint: "Una estrella ayuda a otros a descubrir Yume.",
+    star: "Dar una estrella en GitHub",
+    later: "Más tarde",
+    already: "Ya lo hice",
+    never: "No volver a preguntar",
+    pending: "Añadiendo tu estrella…",
+    thanks: "¡Gracias por tu estrella!",
+    browser: "Haz clic en Star en GitHub para terminar.",
+    failed: "No se pudo abrir GitHub. Visita el repositorio para dar una estrella.",
+  },
   time: {
     now: "ahora",
   },

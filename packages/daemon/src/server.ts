@@ -26,7 +26,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder } from "./git.ts";
+import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -322,6 +322,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
         return turns.gate.run(project.id, () => gitMerge(project.path, worktree));
       }),
+    "github.yumeStar": async ({ action }) => config.mode === "local" && !config.enableMock && yumeStar(action),
     "git.pullRequest": (p) => gitChange(p.threadId, async (thread) => {
       const { worktree } = worktreeOf(thread);
       return gitPullRequest({ ...worktree, path: await writableFolder(thread) });
