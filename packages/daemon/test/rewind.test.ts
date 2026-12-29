@@ -37,6 +37,7 @@ function editor() {
 
 describe("rewind", () => {
   let dir: string;
+  /** The worktree of the thread. */
   let repo: string;
   let sqlite: ReturnType<typeof openDb>["sqlite"];
   let store: Store;
@@ -48,13 +49,15 @@ describe("rewind", () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "yume-rewind-"));
+    const project = join(dir, "project");
     repo = join(dir, "repo");
-    execFileSync("git", ["init", "-q", "-b", "main", repo]);
-    run(repo, "config", "core.autocrlf", "false");
-    writeFileSync(join(repo, "README.md"), "original\n");
-    writeFileSync(join(repo, ".gitignore"), "*.log\n");
-    run(repo, "add", ".");
-    run(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+    execFileSync("git", ["init", "-q", "-b", "main", project]);
+    run(project, "config", "core.autocrlf", "false");
+    writeFileSync(join(project, "README.md"), "original\n");
+    writeFileSync(join(project, ".gitignore"), "*.log\n");
+    run(project, "add", ".");
+    run(project, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+    run(project, "worktree", "add", "-q", "-b", "work", repo);
 
     const opened = openDb(join(dir, "db.sqlite"));
     sqlite = opened.sqlite;
@@ -66,16 +69,14 @@ describe("rewind", () => {
     bus.on("event", (e) => events.push(e.type));
     turns = new TurnRunner(store, registry, bus, { dataDir: dir });
     threads = new ThreadService({ store, providers: registry, turns, terminals: new TerminalManager(bus), bus, settings: new SettingsService(store), dataDir: dir });
-    const project = store.createProject({ name: "p", path: repo });
     threadId = store.createThread({
-      projectId: project.id,
+      projectId: store.createProject({ name: "p", path: project }).id,
       providerId: "ed",
       model: null,
       mode: "full-access",
       effort: null,
       cwd: repo,
-      // The repository itself stands in for the thread's worktree.
-      worktree: { path: repo, branch: "main", baseRef: "main" },
+      worktree: { path: repo, branch: "work", baseRef: "main" },
       parentThreadId: null,
     }).id;
   });
@@ -161,7 +162,7 @@ describe("rewind", () => {
   });
 
   it("saves and restores assume-unchanged edits without touching the index at capture", async () => {
-    const index = join(repo, ".git", "index");
+    const index = run(repo, "rev-parse", "--git-path", "index");
     run(repo, "update-index", "--assume-unchanged", "README.md");
     const before = readFileSync(index);
     writeFileSync(join(repo, "README.md"), "before the turn\n");

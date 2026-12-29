@@ -17,6 +17,8 @@ export interface Project {
    * `scratchDir` setting (home folder by default). There is at most one.
    */
   scratch: boolean;
+  /** Absent from an older daemon, which cannot do it. */
+  setup?: ProjectSetup | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -34,15 +36,33 @@ export type ExecutionMode = "approval-required" | "auto-accept-edits" | "full-ac
 
 export const EXECUTION_MODES: ExecutionMode[] = ["approval-required", "auto-accept-edits", "full-access"];
 
+/** What a new worktree of the project needs before an agent can work in it. */
+export interface ProjectSetup {
+  /** Files git ignores, copied from the project folder: paths in it, with `*` and `**`. */
+  copy: string[];
+  /** Command run once in a new worktree, before the agent starts. */
+  install: string | null;
+  /** Command that starts the app, offered in the terminal of its threads. */
+  run: string | null;
+}
+
 export interface ThreadWorktree {
   /** Absolute path of the thread's dedicated git worktree. */
   path: string;
   branch: string;
   /** Base ref (branch or commit) at creation time. */
   baseRef: string;
+  /** What Yume wrote in the folder git keeps for it: another worktree made at the same place does not have it. Absent when an older Yume made it. */
+  mark?: string;
+  /** Identity of its folder on the disk, to know it when git no longer can. */
+  folder?: string;
+  /** Identities of the folders its removals could not empty: files in use kept them there. */
+  left?: string[];
   /** Commit its branch was on when the worktree was removed. */
   head?: string;
-  /** Folders moved out of its way when it came back: files in use had kept them there. */
+  /** Just checked out: the next turn starts with the setup of the project. */
+  bare?: boolean;
+  /** Where the folders of `left` went, once out of their place. */
   aside?: string[];
 }
 
@@ -140,6 +160,8 @@ export type MessagePart =
       /** Unified diff for file edits, when the provider supplies it or it can be inferred. */
       diff?: string;
       status: "running" | "done" | "error";
+      /** It went well, but its output names something the user may not expect. */
+      warning?: boolean;
     }
   | {
       kind: "attachment";
