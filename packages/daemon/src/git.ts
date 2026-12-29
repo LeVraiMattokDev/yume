@@ -870,7 +870,7 @@ export async function withTempIndex<T>(fn: (env: { GIT_INDEX_FILE: string }) => 
   }
 }
 
-/** Fills a throwaway index with HEAD, and these paths as they are staged: gone when they are not. */
+/** Fills a throwaway index with HEAD, and these paths, named as in the index, as they are staged: gone when they are not. */
 async function stageOnly(top: string, paths: string[], env: { GIT_INDEX_FILE: string }) {
   const staged = (await git(top, ["ls-files", "--stage", "-z"])).stdout.split("\0").filter(Boolean);
   const own = new Set(paths);
@@ -938,7 +938,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
   else if (retaken && !(await merging())) {
     // Given paths, git takes what is on disk under each of them, whatever took the name of one that is gone included.
     r = await withTempIndex(async (env) => {
-      await stageOnly(top, specs, env);
+      await stageOnly(top, [...own], env);
       return commitWith([], { env });
     });
   } else r = await commitWith(listed, { input: ownStaged });

@@ -413,6 +413,18 @@ describe("git actions", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("commits a picked clone along with a move whose old name was taken, while something else is staged", async () => {
+    run(repo, "clone", "--quiet", ".", "clone");
+    run(repo, "mv", "a.txt", "moved.txt");
+    writeFileSync(join(repo, "a.txt"), "not picked\n");
+    writeFileSync(join(repo, "b.txt"), "staged\n");
+    run(repo, "add", "b.txt");
+    expect((await gitStatus(repo)).files.map((f) => f.path)).toContain("clone/");
+    expect((await gitCommit(repo, "move", ["moved.txt", "clone/"])).files).toBe(2);
+    expect(run(repo, "show", "--no-renames", "--name-status", "--format=", "HEAD").split("\n")).toEqual(["D\ta.txt", "A\tclone", "A\tmoved.txt"]);
+    expect(run(repo, "status", "--porcelain").split("\n")).toEqual(["M  b.txt", "?? a.txt"]);
+  });
+
   it("never takes an ignored file that has the old name of a picked one", async () => {
     writeFileSync(join(repo, ".gitignore"), "a.txt\n");
     run(repo, "add", ".gitignore");
