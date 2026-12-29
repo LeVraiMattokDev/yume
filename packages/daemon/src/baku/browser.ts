@@ -99,6 +99,27 @@ const LOAD_MS = 15_000;
 const LOAD_READABLE_MS = 3_000;
 const MAX_FRAMES = 8;
 const SMALLEST_FRAME = 40;
+const MAX_NOTICES = 50;
+const MAX_TAB_TRACKED = 4000;
+const TRIM_TAB_TRACKED = 2000;
+
+function trimSet<T>(set: Set<T>, max: number, keep: number) {
+  if (set.size <= max) return;
+  let drop = set.size - keep;
+  for (const item of set) {
+    if (drop-- <= 0) break;
+    set.delete(item);
+  }
+}
+
+function trimMap<K, V>(map: Map<K, V>, max: number, keep: number) {
+  if (map.size <= max) return;
+  let drop = map.size - keep;
+  for (const key of map.keys()) {
+    if (drop-- <= 0) break;
+    map.delete(key);
+  }
+}
 
 /** The browser of one Baku: its tabs, what is on them, its mouse and its keyboard. */
 export class BakuBrowser {
@@ -362,8 +383,14 @@ export class BakuBrowser {
     const page = await this.readFrames(tab);
     this.rename(tab, page.title, page.url);
     const fresh = page.lines.filter((l) => !tab.seen.has(l));
-    tab.seen = new Set(page.lines);
-    for (const [ref, name] of Object.entries(page.names)) tab.names.set(ref, name);
+    const nextSeen = new Set(page.lines);
+    trimSet(nextSeen, MAX_TAB_TRACKED, TRIM_TAB_TRACKED);
+    tab.seen = nextSeen;
+    for (const [ref, name] of Object.entries(page.names)) {
+      if (tab.names.has(ref)) tab.names.delete(ref);
+      tab.names.set(ref, name);
+    }
+    trimMap(tab.names, MAX_TAB_TRACKED, TRIM_TAB_TRACKED);
     return { page, fresh };
   }
 
@@ -400,6 +427,11 @@ export class BakuBrowser {
   async screenshot(quality = 65): Promise<string> {
     const { data } = await this.ask(this.free(), "Page.captureScreenshot", { format: "jpeg", quality });
     return data as string;
+  }
+
+  private pushNotice(notice: string) {
+    if (this.notices.length >= MAX_NOTICES) this.notices.splice(0, this.notices.length - MAX_NOTICES + 1);
+    this.notices.push(notice);
   }
 
   takeNotices(): string[] {
@@ -650,7 +682,7 @@ export class BakuBrowser {
         if (!name || params.state === "inProgress") return;
         this.downloads.delete(params.guid);
         const file = params.state === "completed" ? this.keep(params.guid, name) : null;
-        this.notices.push(file ? `Downloaded downloads/${file}` : `The download of ${name} stopped`);
+        this.pushNotice(file ? `Downloaded downloads/${file}` : `The download of ${name} stopped`);
         return;
       }
       // Also from a worker, which belongs to no tab.
@@ -699,7 +731,7 @@ export class BakuBrowser {
       case "Page.fileChooserOpened":
         if (!params.backendNodeId) return;
         tab.chooser = { backendNodeId: params.backendNodeId, frameId: params.frameId, sessionId };
-        this.notices.push("The page opened a file picker: use upload to give it files.");
+        this.pushNotice("The page opened a file picker: use upload to give it files.");
         return;
       case "Page.screencastFrame":
         // The user points on this picture: in a real window, its size changes with it.
@@ -749,7 +781,7 @@ export class BakuBrowser {
       return;
     }
     // Nothing to decide in an alert, and leaving a page is what was asked.
-    if (type === "alert") this.notices.push(`The page said: "${message}"`);
+    if (type === "alert") this.pushNotice(`The page said: "${message}"`);
     void this.chrome.send("Page.handleJavaScriptDialog", { accept: true }, tab.sessionId).catch(() => {});
   }
 
@@ -800,7 +832,7 @@ export class BakuBrowser {
       });
       // A page opened by another one comes to the front, as it would for anybody.
       if (first || target.openerId) this.active = target.targetId;
-      if (!first && target.openerId) this.notices.push("The page opened a new tab, now in front.");
+      if (!first && target.openerId) this.pushNotice("The page opened a new tab, now in front.");
     } else if (target.type === "iframe" && parent) {
       const tab = [...this.tabs.values()].find((t) => t.sessionId === parent || t.children.has(parent));
       tab?.children.set(sessionId, { frameId: target.targetId, parent });

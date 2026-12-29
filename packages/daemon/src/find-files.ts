@@ -12,13 +12,36 @@ const SKIPPED = new Set(["node_modules", "AppData", "Library"]);
 const KEEP_MS = 10_000;
 
 /** The last folder searched: a name comes letter by letter, the files are listed once. */
-let last: { root: string; at: number; entries: Promise<FileEntry[]> } | undefined;
+let last: { root: string; at: number; entries: Promise<FileEntry[]>; timer?: NodeJS.Timeout } | undefined;
+
+function clearLast(entry?: typeof last) {
+  if (!last || (entry && last !== entry)) return;
+  clearTimeout(last.timer);
+  last = undefined;
+}
 
 /** Files and folders of `root` named like "comp", or like "lib/comp" with the end of their folder: the closest first. */
 export async function findFiles(root: string, query: string): Promise<FileEntry[]> {
-  if (last?.root !== root || Date.now() - last.at > KEEP_MS) last = { root, at: Date.now(), entries: everyEntry(root) };
+  const now = Date.now();
+  if (!last || last.root !== root || now - last.at > KEEP_MS) {
+    clearLast();
+    const entries = everyEntry(root);
+    const current: NonNullable<typeof last> = { root, at: now, entries };
+    current.timer = setTimeout(() => clearLast(current), KEEP_MS);
+    current.timer.unref?.();
+    last = current;
+    entries.catch(() => clearLast(current));
+  }
+  const current = last;
   const typed = query.replace(/\\/g, "/").toLowerCase();
-  return (await last.entries)
+  let entries: FileEntry[];
+  try {
+    entries = await current.entries;
+  } catch (err) {
+    clearLast(current);
+    throw err;
+  }
+  return entries
     .map((entry) => ({ entry, rank: rankOf(entry, typed) }))
     .filter(({ rank }) => rank >= 0)
     .sort((a, b) => a.rank - b.rank || a.entry.name.length - b.entry.name.length || a.entry.path.length - b.entry.path.length)
@@ -52,7 +75,16 @@ async function everyEntry(root: string): Promise<FileEntry[]> {
 async function gitFiles(root: string): Promise<string[]> {
   const { stdout } = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxStdoutBytes: MAX_BYTES });
   // After the last "\0": nothing, or a path cut short. A file in conflict comes once per version.
-  return [...new Set(stdout.split("\0").slice(0, -1))];
+  const limit = MAX_NAMES * 2;
+  const seen = new Set<string>();
+  let start = 0;
+  while (seen.size < limit) {
+    const end = stdout.indexOf("\0", start);
+    if (end === -1) break;
+    seen.add(stdout.slice(start, end));
+    start = end + 1;
+  }
+  return [...seen];
 }
 
 /** The files on the disk, the folders nearest the top first. Links are not followed. */

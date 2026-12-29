@@ -175,6 +175,56 @@ export class Store {
     return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt), sql`rowid`).all();
   }
 
+  getMessage(threadId: string, messageId: string): Message | undefined {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.id, messageId)))
+      .get();
+  }
+
+  lastMessage(threadId: string): Message | undefined {
+    // rowid breaks ties in reverse so the latest inserted message wins within the same millisecond.
+    return this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.threadId, threadId))
+      .orderBy(desc(messages.createdAt), desc(sql`rowid`))
+      .limit(1)
+      .get();
+  }
+
+  lastAssistantMessage(threadId: string): Message | undefined {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.role, "assistant")))
+      .orderBy(desc(messages.createdAt), desc(sql`rowid`))
+      .limit(1)
+      .get();
+  }
+
+  /** Latest assistant messages in chronological order (oldest to newest within the slice). */
+  recentAssistantMessages(threadId: string, limit: number): Message[] {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.role, "assistant")))
+      .orderBy(desc(messages.createdAt), desc(sql`rowid`))
+      .limit(limit)
+      .all()
+      .reverse();
+  }
+
+  listMessagesOfTurn(threadId: string, turnId: string): Message[] {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.turnId, turnId)))
+      .orderBy(asc(messages.createdAt), sql`rowid`)
+      .all();
+  }
+
   /** What users and agents wrote, latest first, without the tool payloads: SQLite drops them, they weigh the most. */
   messageTexts(beforeRow: number, limit: number): MessageTexts[] {
     return this.db
@@ -227,6 +277,17 @@ export class Store {
       .select()
       .from(events)
       .where(and(eq(events.threadId, threadId), eq(events.type, type)))
+      .orderBy(asc(events.seq))
+      .all();
+  }
+
+  /** Events of any of the given types in a thread, oldest first. */
+  listEventsByTypes(threadId: string, types: readonly string[]) {
+    if (!types.length) return [];
+    return this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.threadId, threadId), inArray(events.type, [...types])))
       .orderBy(asc(events.seq))
       .all();
   }

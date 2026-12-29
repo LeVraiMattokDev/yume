@@ -294,7 +294,7 @@ export class ThreadService {
 
   /** Files sent with a message of the thread. */
   filesOf(threadId: string, messageId: string) {
-    const message = this.deps.store.listMessages(threadId).find((m) => m.id === messageId);
+    const message = this.deps.store.getMessage(threadId, messageId);
     return message ? attachmentsOf(message) : [];
   }
 
@@ -324,7 +324,7 @@ export class ThreadService {
 
   /** A thread's last assistant reply, as text. */
   lastAssistantText(threadId: string): { text: string; state: Message["state"] | null } {
-    const last = this.deps.turns.messages(threadId).findLast((m) => m.role === "assistant");
+    const last = this.deps.turns.lastAssistantMessage(threadId);
     return { text: last ? messageText(last) : "", state: last?.state ?? null };
   }
 }
