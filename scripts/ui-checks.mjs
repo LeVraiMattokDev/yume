@@ -46,7 +46,7 @@ const check = (ok, what) => (ok ? passed++ : failures.push(what));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 
-async function open(locale) {
+async function open(locale, frozenAt) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
   await context.addInitScript((l) => {
     if (window !== top) return;
@@ -57,6 +57,10 @@ async function open(locale) {
   }, locale);
   const page = await context.newPage();
   page.on("pageerror", (e) => failures.push(`${locale}: page error ${e.message}`));
+  if (frozenAt) {
+    await page.clock.install({ time: new Date(frozenAt.getTime() - 60_000) });
+    await page.clock.pauseAt(frozenAt);
+  }
   await page.goto(url);
   await page.getByRole("navigation").first().waitFor();
   await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().waitFor({ timeout: 90_000 });
@@ -420,6 +424,23 @@ async function commitChecks(page) {
   await form.waitFor({ state: "detached" });
   await page.waitForTimeout(1000);
   check((await pending.count()) === files - 1, `commit: ${await pending.count()} files left out of ${files}, instead of all but one`);
+}
+
+// The painted edge moves every minute, even when the rounded percentage stays the same.
+{
+  const { context, page } = await open("en", new Date("2026-12-29T12:00:00Z"));
+  const moon = page.getByRole("button", { name: /^Moon:/, expanded: false });
+  const edge = () => moon.locator("clipPath path").getAttribute("d");
+  let previous = await edge();
+  for (const minute of [1, 2]) {
+    await page.clock.fastForward(59_999);
+    check((await edge()) === previous, `Closed Moon icon changed before minute ${minute}`);
+    await page.clock.fastForward(1);
+    const current = await edge();
+    check(current !== previous, `Closed Moon icon did not refresh at minute ${minute}`);
+    previous = current;
+  }
+  await context.close();
 }
 
 for (const locale of locales) {

@@ -85,4 +85,4 @@ In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hour
 | ![Compare: the same task for three agents](screenshots/35-compare-setup.webp) | ![Their answers side by side, with time, tokens and cost](screenshots/36-compare.webp) |
 | ![What each of them did to the same file](screenshots/37-compare-files.webp) | ![An interface drawn by the agent in its reply](screenshots/38-chat-ui.webp) |
 | ![Asking for a design](screenshots/39-design.webp) | ![The design in the panel, as an artifact](screenshots/40-artifact.webp) |
-| ![The archive open in the sidebar, and a message for a Baku](screenshots/41-archive.webp) | |
+| ![The archive open in the sidebar, and a message for a Baku](screenshots/41-archive.webp) | ![The Moon in the sidebar with the next seven nights and upcoming phases](screenshots/42-moon.webp) |
