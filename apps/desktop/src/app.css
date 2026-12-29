@@ -401,7 +401,7 @@ body:has([data-dropping]) iframe {
 }
 .yume-panel {
   --rest-pose: translateY(14px) scale(0.955);
-  transition: opacity 180ms var(--ease-out), transform 310ms var(--spring-soft), filter 200ms var(--ease-out);
+  transition: opacity 180ms var(--ease-out), transform 310ms var(--spring-soft);
 }
 .yume-pop[data-closing],
 .yume-backdrop[data-closing],
@@ -412,18 +412,12 @@ body:has([data-dropping]) iframe {
   transition-timing-function: var(--ease-in);
   pointer-events: none;
 }
-[data-closing] > .yume-panel {
-  filter: blur(2px);
-}
 @starting-style {
   .yume-pop,
   .yume-backdrop,
   .yume-panel {
     opacity: 0;
     transform: var(--rest-pose, none);
-  }
-  .yume-panel {
-    filter: blur(2px);
   }
 }
 @keyframes yume-fade {

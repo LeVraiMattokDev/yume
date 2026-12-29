@@ -115,26 +115,119 @@ function runTool(tool: string, args: string[], timeoutMs: number, verbatim = fal
   }
 }
 
-function resolveContext(env: NodeJS.ProcessEnv): ResolveContext {
+function resolveContext(env: NodeJS.ProcessEnv, opts?: { skipWhere?: boolean }): ResolveContext {
   return {
     platform: process.platform,
     env,
     isFile,
     home: homedir(),
-    where: (name) => runTool("where.exe", [name], 3000),
+    where: opts?.skipWhere ? undefined : (name) => runTool("where.exe", [name], 3000),
   };
+}
+
+/** Command line arguments to query User and System PATH from the Windows registry in UTF-8. */
+function registryCmdArgs(): string[] {
+  const [chcp, reg] = ["chcp.com", "reg.exe"].map((tool) => `"${systemTool(tool, process.env)}"`);
+  const read = (key: string) => `${reg} query "${key}" /v Path`;
+  const both = `${read("HKCU\\Environment")} & ${read("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")}`;
+  return ["/d", "/s", "/c", `"${chcp} 65001>nul & ${both}"`];
 }
 
 /** The System PATH then the User PATH, as Windows orders them. In UTF-8, or reg.exe loses the accents of a folder. */
 function registryPaths(): string[] {
-  const [chcp, reg] = ["chcp.com", "reg.exe"].map((tool) => `"${systemTool(tool, process.env)}"`);
-  const read = (key: string) => `${reg} query "${key}" /v Path`;
-  const both = `${read("HKCU\\Environment")} & ${read("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")}`;
-  const out = runTool("cmd.exe", ["/d", "/s", "/c", `"${chcp} 65001>nul & ${both}"`], 3000, true);
+  const out = runTool("cmd.exe", registryCmdArgs(), 3000, true);
   return out ? parseRegPaths(out).reverse() : [];
 }
 
 let pathReadAt = 0;
+
+/**
+ * Adds common install directories that exist (npm, nvm, volta, ~/.local/bin...) to `process.env.PATH`
+ * synchronously without spawning `reg.exe`. Never throws.
+ */
+export function augmentPathLocal() {
+  try {
+    const platform = process.platform;
+    const key = pathKey(process.env, platform);
+    const ctx = resolveContext(process.env, { skipWhere: true });
+    const extras = extraDirs(ctx).filter((d) => existsSync(d)).join(delimiter);
+    process.env[key] = mergePathLists([process.env[key], extras], platform);
+  } catch {
+    // keep the inherited PATH
+  }
+}
+
+/**
+ * On Windows, reads the User and System PATH from the registry asynchronously (3000 ms timeout),
+ * merges them into `process.env.PATH`, and clears stale miss entries from the command cache.
+ * No-op on non-Windows platforms. Never throws.
+ */
+export function augmentPathRegistryAsync(): Promise<boolean> {
+  if (process.platform !== "win32") {
+    pathReadAt = Date.now();
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let changed = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      pathReadAt = Date.now();
+      resolve(changed);
+    };
+    let child: ChildProcess;
+    try {
+      child = spawnRaw(systemTool("cmd.exe", process.env), registryCmdArgs(), {
+        windowsHide: true,
+        windowsVerbatimArguments: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {
+      pathReadAt = Date.now();
+      resolve(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // already exited
+      }
+      finish();
+    }, 3000);
+    timer.unref?.();
+    let out = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (d: string) => {
+      out += d;
+    });
+    child.on("error", finish);
+    child.on("close", (code) => {
+      if (code === 0 && out) {
+        try {
+          const platform = process.platform;
+          const key = pathKey(process.env, platform);
+          const before = process.env[key];
+          const lists: (string | null | undefined)[] = [before];
+          for (const list of parseRegPaths(out).reverse()) lists.push(expandWinVars(list, process.env));
+          const merged = mergePathLists(lists, platform);
+          if (merged !== before) {
+            process.env[key] = merged;
+            changed = true;
+            for (const [k, v] of resolved) {
+              if (!v.path) resolved.delete(k);
+            }
+          }
+        } catch {
+          // keep the inherited PATH
+        }
+      }
+      finish();
+    });
+  });
+}
 
 /**
  * Completes `process.env.PATH` at startup, and when a command is missing: on Windows with the User and
@@ -148,7 +241,7 @@ export function augmentPath() {
     const key = pathKey(process.env, platform);
     const lists: (string | null | undefined)[] = [process.env[key]];
     if (platform === "win32") for (const list of registryPaths()) lists.push(expandWinVars(list, process.env));
-    const ctx = resolveContext(process.env);
+    const ctx = resolveContext(process.env, { skipWhere: true });
     lists.push(extraDirs(ctx).filter((d) => existsSync(d)).join(delimiter));
     process.env[key] = mergePathLists(lists, platform);
   } catch {
@@ -156,25 +249,47 @@ export function augmentPath() {
   }
 }
 
+const RESOLVE_CACHE_MAX = 256;
 const RESOLVE_MISS_TTL_MS = 30_000;
 const resolved = new Map<string, { path: string | null; at: number }>();
 
+function cacheResolved(key: string, entry: { path: string | null; at: number }) {
+  resolved.delete(key);
+  resolved.set(key, entry);
+  while (resolved.size > RESOLVE_CACHE_MAX) {
+    const oldest = resolved.keys().next().value;
+    if (oldest === undefined) break;
+    resolved.delete(oldest);
+  }
+}
+
 /**
  * Resolves an executable to an absolute path: PATH, common install directories, then `where.exe`
- * on Windows (only .exe/.cmd/.bat/.com there). Results are cached; misses expire after 30 s and
- * `fresh` re-resolves (provider detection), so a CLI installed while Yume runs is found, also in a
- * folder its installer has just added to the PATH.
+ * on Windows (only .exe/.cmd/.bat/.com there). Results are cached (bounded to 256 entries); misses
+ * expire after 30 s and `fresh` re-resolves (provider detection), so a CLI installed while Yume runs
+ * is found, also in a folder its installer has just added to the PATH. Pass `opts.skipWhere` to skip
+ * spawning `where.exe` and avoid blocking on misses.
  */
-export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env, fresh = false): string | null {
+export function resolveCommand(
+  command: string,
+  env: NodeJS.ProcessEnv = process.env,
+  fresh = false,
+  opts?: { skipWhere?: boolean },
+): string | null {
   const cacheKey = `${command}\0${envValue(env, "PATH", process.platform) ?? ""}`;
   const hit = resolved.get(cacheKey);
-  if (!fresh && hit && (hit.path ? isFile(hit.path) : Date.now() - hit.at < RESOLVE_MISS_TTL_MS)) return hit.path;
-  let path = findCommand(command, resolveContext(env));
-  if (!path && pathReadAt && Date.now() - pathReadAt > RESOLVE_MISS_TTL_MS) {
-    augmentPath();
-    path = findCommand(command, resolveContext(env));
+  if (!fresh && hit && (hit.path ? isFile(hit.path) : Date.now() - hit.at < RESOLVE_MISS_TTL_MS)) {
+    resolved.delete(cacheKey);
+    resolved.set(cacheKey, hit);
+    return hit.path;
   }
-  resolved.set(cacheKey, { path, at: Date.now() });
+  let path = findCommand(command, resolveContext(env, opts));
+  if (!path && !opts?.skipWhere && pathReadAt && Date.now() - pathReadAt > RESOLVE_MISS_TTL_MS) {
+    augmentPath();
+    path = findCommand(command, resolveContext(env, opts));
+  }
+  // Do not cache a skipWhere miss under the same key, so a later full lookup can still check where.exe.
+  if (path || !opts?.skipWhere) cacheResolved(cacheKey, { path, at: Date.now() });
   return path;
 }
 

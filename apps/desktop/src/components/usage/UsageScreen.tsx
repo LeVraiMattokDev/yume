@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { UsagePeriod } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
 import { unknownMethod } from "../../lib/daemon-client.ts";
+import type { ShareCardInput } from "../../lib/share-card.ts";
 import { PERIODS, type Metric } from "../../lib/usage.ts";
 import { attempt, loadUsage, loadUsageReport, openScreen, readJson, useApp, writeJson } from "../../state/store.ts";
-import { IconRefresh } from "../icons.tsx";
+import { IconGauge, IconRefresh, IconShare } from "../icons.tsx";
 import { Modal, SoftButton } from "../Modal.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { AgentFilter } from "./AgentFilter.tsx";
 import { Limits } from "./Limits.tsx";
 import { Overview } from "./Overview.tsx";
+
+const ShareCardModal = lazy(() => import("../ShareCardModal.tsx").then((m) => ({ default: m.ShareCardModal })));
 
 type View = Metric | "limits";
 const VIEWS: View[] = ["cost", "tokens", "limits"];
@@ -67,10 +70,22 @@ export function UsageScreen() {
   const t = useT();
   const busy = useApp((s) => s.usageBusy);
   const period = useApp((s) => s.usagePeriod);
+  const report = useApp((s) => s.usageReport);
+  const providers = useApp((s) => s.providers);
   const [view, setView] = useSaved<View>("yume.usageView", (saved) => VIEWS.find((v) => v === saved) ?? "cost");
   const [hidden, setHidden] = useSaved<string[]>("yume.usageHidden", (saved) => (Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []));
+  const [shareOpen, setShareOpen] = useState(false);
   const { agents, agentName } = useAgents();
   useAutoRefresh();
+
+  const canShare = view !== "limits" && Boolean(report && report.models.some((m) => !hidden.includes(m.providerId)));
+  const shareInput = useMemo<ShareCardInput | null>(() => {
+    if (!shareOpen || !report || view === "limits") return null;
+    const agentNames: Record<string, string> = {};
+    for (const p of providers) agentNames[p.id] = p.label;
+    for (const a of report.agents) if (!(a.providerId in agentNames)) agentNames[a.providerId] = a.providerId;
+    return { kind: "usage", report, hidden, initialMetric: view, agentNames };
+  }, [shareOpen, report, view, hidden, providers]);
 
   return (
     <Modal
@@ -96,6 +111,12 @@ export function UsageScreen() {
             )}
             <Segmented<View> label={t.usage.view} value={view} onChange={setView} options={VIEWS.map((id) => ({ id, label: t.usage.views[id] }))} />
           </div>
+          {canShare && (
+            <SoftButton onClick={() => setShareOpen(true)} title={t.share.card}>
+              <IconShare width={16} height={16} />
+              <span className="sr-only">{t.share.card}</span>
+            </SoftButton>
+          )}
           <SoftButton
             onClick={() => {
               attempt(loadUsage({ refresh: true }));
@@ -111,6 +132,11 @@ export function UsageScreen() {
       }
     >
       {view === "limits" ? <Limits hidden={hidden} /> : <Spent metric={view} hidden={hidden} agentName={agentName} onShowAll={() => setHidden([])} />}
+      {shareInput && (
+        <Suspense fallback={null}>
+          <ShareCardModal input={shareInput} onClose={() => setShareOpen(false)} />
+        </Suspense>
+      )}
     </Modal>
   );
 }
@@ -158,6 +184,12 @@ function Spent({ metric, hidden, agentName, onShowAll }: { metric: Metric; hidde
 function Message({ title, text, role, children }: { title: string; text: string; role?: "alert"; children?: React.ReactNode }) {
   return (
     <div role={role} className="grid justify-items-center gap-1 py-24 text-center">
+      <span
+        className={cx("mb-2 grid size-10 place-items-center rounded-full", role === "alert" ? "bg-ember/10 text-ember-ink" : "bg-sky/10 text-sky-ink")}
+        aria-hidden
+      >
+        <IconGauge width={18} height={18} />
+      </span>
       <p className="text-base font-medium text-ink">{title}</p>
       <p className="max-w-md text-sm text-ink-mute">{text}</p>
       {children && <div className="mt-3">{children}</div>}

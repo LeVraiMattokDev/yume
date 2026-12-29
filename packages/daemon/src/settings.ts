@@ -30,14 +30,19 @@ const DEFAULTS: Settings = {
 export class SettingsService {
   private onChange: ((settings: Settings) => void) | null = null;
   private onModels: (() => void) | null = null;
+  private cached: Settings | null = null;
 
   constructor(private readonly store: Store) {
     // A new install starts in Ask. One that already ran threads keeps Auto-edit, its default until
     // now; either way the mode is saved, so it never changes under the user afterwards.
     const saved = store.getSetting<Partial<Settings>>("settings");
     if (!saved?.defaultMode) {
-      const used = store.listThreads({ includeArchived: true }).length > 0;
-      store.setSetting("settings", { ...saved, defaultMode: used ? "auto-accept-edits" : "approval-required" });
+      const used = store.hasThreads();
+      const next: Partial<Settings> = { ...saved, defaultMode: used ? "auto-accept-edits" : "approval-required" };
+      store.setSetting("settings", next);
+      this.cached = { ...DEFAULTS, ...next };
+    } else {
+      this.cached = { ...DEFAULTS, ...saved };
     }
   }
 
@@ -47,7 +52,10 @@ export class SettingsService {
   }
 
   get(): Settings {
-    return { ...DEFAULTS, ...(this.store.getSetting<Partial<Settings>>("settings") ?? {}) };
+    if (!this.cached) {
+      this.cached = { ...DEFAULTS, ...(this.store.getSetting<Partial<Settings>>("settings") ?? {}) };
+    }
+    return { ...this.cached };
   }
 
   update(patch: Partial<Settings>): Settings {
@@ -63,6 +71,7 @@ export class SettingsService {
     if (patch.bakus !== undefined) next.bakus = patch.bakus;
     if (patch.prompts !== undefined) next.prompts = patch.prompts;
     this.store.setSetting("settings", next);
+    this.cached = { ...next };
     this.onChange?.(next);
     return next;
   }

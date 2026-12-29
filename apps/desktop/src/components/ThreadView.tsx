@@ -74,6 +74,12 @@ export function ThreadView({ thread }: { thread: Thread }) {
         <div className="min-w-0 flex-1">
           <Title thread={thread} editing={renaming} setEditing={setRenaming} />
           <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-ink-mute">
+            {(thread.status === "running" || thread.status === "compacting") && (
+              <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-glow/20 px-2 py-px font-medium text-ink">
+                <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-glow motion-reduce:animate-none" />
+                {thread.status === "compacting" ? t.thread.compactingStatus : t.thread.workingStatus}
+              </span>
+            )}
             {thread.worktree && (
               <span
                 className="flex min-w-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink"

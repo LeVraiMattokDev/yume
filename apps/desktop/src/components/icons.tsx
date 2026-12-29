@@ -240,6 +240,15 @@ export const IconDownload = (p: P) => (
   </Icon>
 );
 
+/** Share or export a card: a tray with an arrow rising from it. */
+export const IconShare = (p: P) => (
+  <Icon {...p}>
+    <path d="M10 12.25V4" />
+    <path d="m6.75 7.25 3.25-3.25 3.25 3.25" />
+    <path d="M4.5 11.75v2a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2" />
+  </Icon>
+);
+
 export const IconPaperclip = (p: P) => (
   <Icon {...p}>
     <path d="m15.25 9.6-5.1 5.15a3.3 3.3 0 0 1-4.7-4.65l5.6-5.7a2.2 2.2 0 0 1 3.15 3.1l-5.5 5.6a1.1 1.1 0 0 1-1.55-1.55l4.85-4.95" />

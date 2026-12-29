@@ -24,7 +24,7 @@ export class CursorProvider extends CliProvider {
   readonly descriptor = {
     id: "cursor",
     label: "Cursor Agent",
-    command: CANDIDATES.find((c) => resolveCommand(c)) ?? CANDIDATES[0]!,
+    command: CANDIDATES[0]!,
     models: [{ id: "", label: "Default model", hint: "Cursor setting" }] as ModelOption[],
     defaultModel: null,
     capabilities: { resume: true, mcp: false, interactiveApproval: false, images: false },

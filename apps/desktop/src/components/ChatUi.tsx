@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { StreamingMark, cx } from "@yume/ui";
-import type { FromFrame } from "@yume/protocol";
+import type { FromFrame, Message } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { answersTo, uiText } from "../lib/chat-ui.ts";
 import { openExternal } from "../lib/open-external.ts";
@@ -9,8 +9,25 @@ import { attempt, send, useApp } from "../state/store.ts";
 import { IconAlert, IconCode } from "./icons.tsx";
 import { SandboxFrame } from "./SandboxFrame.tsx";
 
+const MAX_HEIGHTS = 200;
+const EMPTY_MESSAGES: Message[] = [];
 /** Heights already measured: a thread opened again does not move while its interfaces load. */
 const heights = new Map<string, number>();
+
+function getHeight(id: string): number | undefined {
+  const value = heights.get(id);
+  if (value !== undefined) {
+    heights.delete(id);
+    heights.set(id, value);
+  }
+  return value;
+}
+
+function setHeight(id: string, value: number): void {
+  if (heights.has(id)) heights.delete(id);
+  heights.set(id, value);
+  if (heights.size > MAX_HEIGHTS) heights.delete(heights.keys().next().value!);
+}
 /** Until it is measured, about what an interface takes. */
 const USUAL_HEIGHT = 240;
 /** A page that always asks for more than it has would grow without end. */
@@ -54,12 +71,20 @@ export function ChatUi({
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box);
   const [live] = useState(!done);
-  const [size, setSize] = useState({ height: heights.get(id) ?? (done ? USUAL_HEIGHT : 0), eased: false });
+  const [size, setSize] = useState(() => ({ height: getHeight(id) ?? (done ? USUAL_HEIGHT : 0), eased: false }));
   const [error, setError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
   const sending = useRef(false);
-  const answers = useApp((s) => JSON.stringify(answersTo(id, s.messages[threadId] ?? [], s.queues[threadId])));
-  const sent = useMemo(() => JSON.parse(answers) as string[], [answers]);
+  const threadMessages = useApp((s) => s.messages[threadId]);
+  const threadQueue = useApp((s) => s.queues[threadId]);
+  const sentRef = useRef<string[]>([]);
+  const sent = useMemo(() => {
+    const next = answersTo(id, threadMessages ?? EMPTY_MESSAGES, threadQueue);
+    const prev = sentRef.current;
+    if (prev.length === next.length && prev.every((v, i) => v === next[i])) return prev;
+    sentRef.current = next;
+    return next;
+  }, [id, threadMessages, threadQueue]);
   const words = useMemo(() => (done && !showCode ? uiText(source) : ""), [done, showCode, source]);
 
   // What is read below a block out of sight stays where it is when the block takes its size.
@@ -77,7 +102,7 @@ export function ChatUi({
         const inUse = document.activeElement === box.current?.querySelector("iframe");
         setSize((now) => {
           const height = Math.min(done ? message.height : Math.max(now.height, message.height), MAX_HEIGHT);
-          heights.set(id, height);
+          setHeight(id, height);
           return { height, eased: live || inUse };
         });
         return;

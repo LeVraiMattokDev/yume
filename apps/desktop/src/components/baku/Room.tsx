@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Baku, Thread } from "@yume/protocol";
-import { useT } from "../../i18n/index.ts";
+import { useLocale, useT } from "../../i18n/index.ts";
+import { moment } from "../../lib/baku.ts";
 import { usePhone } from "../../lib/phone.ts";
+import type { ShareCardInput } from "../../lib/share-card.ts";
 import { FOCUS_COMPOSER_EVENT } from "../../lib/shortcuts.ts";
 import { hear, leaveMouse, ROOM_VIEWS, showView, useBakus, type RoomView } from "../../state/bakus.ts";
 import { setComposerDraft, useApp } from "../../state/store.ts";
@@ -10,7 +12,8 @@ import { ApprovalCards } from "../ApprovalCards.tsx";
 import { openMenuFrom } from "../ContextMenu.tsx";
 import { Conversation, conversationMenu } from "../Conversation.tsx";
 import { FilesTool } from "../FilesTool.tsx";
-import { IconChat, IconClock, IconFolder, IconMore, IconNote, IconScreen, IconSettings } from "../icons.tsx";
+import { IconChat, IconClock, IconFolder, IconMore, IconNote, IconScreen, IconSettings, IconShare } from "../icons.tsx";
+import { modelLabel } from "../ModelPicker.tsx";
 import { BackButton } from "../PhoneShell.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { SplitHandle, useSplit } from "../Splitter.tsx";
@@ -23,6 +26,8 @@ import { useBakuMenu } from "./menu.tsx";
 import { StatusText, useBakuNow } from "./parts.tsx";
 import { Routines } from "./Routines.tsx";
 import { Screen } from "./Screen.tsx";
+
+const ShareCardModal = lazy(() => import("../ShareCardModal.tsx").then((m) => ({ default: m.ShareCardModal })));
 
 /** Narrower than this, the conversation and the panel take turns. */
 const SIDE_BY_SIDE = 760;
@@ -160,8 +165,30 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
 
 function Header({ baku, thread, stacked, children }: { baku: Baku; thread: Thread; stacked?: boolean; children?: ReactNode }) {
   const t = useT();
+  const locale = useLocale();
+  const providers = useApp((s) => s.providers);
   const { state, mood, status } = useBakuNow(baku);
   const menu = useBakuMenu();
+  const [shareInput, setShareInput] = useState<ShareCardInput | null>(null);
+
+  const openShare = () => {
+    const { provider, model } = modelLabel(providers, thread, t);
+    setShareInput({
+      kind: "bakus",
+      mode: "single",
+      baku: {
+        id: baku.id,
+        name: baku.name,
+        look: baku.look,
+        mood,
+        status,
+        job: baku.job,
+        agentLabel: model ? `${provider} · ${model}` : provider,
+        nextRunLabel: state?.nextRunAt ? moment(state.nextRunAt, locale) : null,
+      },
+    });
+  };
+
   return (
     <header className="shrink-0 border-b border-cloud-line">
       <div className="flex h-15 items-center gap-3 pr-3 pl-5 phone:gap-2 phone:pl-2">
@@ -178,7 +205,14 @@ function Header({ baku, thread, stacked, children }: { baku: Baku; thread: Threa
           <button
             type="button"
             aria-label={t.baku.actionsFor(baku.name)}
-            onClick={(e) => openMenuFrom(e.currentTarget, baku.name, [...conversationMenu(thread, baku.name, t), { id: "sep-baku", separator: true }, ...menu(baku, state)])}
+            onClick={(e) =>
+              openMenuFrom(e.currentTarget, baku.name, [
+                ...conversationMenu(thread, baku.name, t),
+                { id: "share", label: t.share.card, icon: <IconShare width={16} height={16} />, onSelect: openShare },
+                { id: "sep-baku", separator: true },
+                ...menu(baku, state),
+              ])
+            }
             className="yume-press grid size-9 shrink-0 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink data-[menu-open]:bg-cloud-line"
           >
             <IconMore width={18} height={18} />
@@ -186,6 +220,11 @@ function Header({ baku, thread, stacked, children }: { baku: Baku; thread: Threa
         </Tooltip>
       </div>
       {stacked && <div className="px-3 pb-2.5">{children}</div>}
+      {shareInput && (
+        <Suspense fallback={null}>
+          <ShareCardModal input={shareInput} onClose={() => setShareInput(null)} />
+        </Suspense>
+      )}
     </header>
   );
 }

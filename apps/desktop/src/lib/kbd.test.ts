@@ -5,16 +5,16 @@ import { kbd } from "./kbd.ts";
 describe("kbd", () => {
   afterEach(() => setLocale("en"));
 
-  it("writes the keys as the reader's keyboard does", () => {
+  it("writes the keys as the reader's keyboard does", async () => {
     expect(kbd("Mod+Shift+G", false)).toBe("Ctrl Shift G");
-    setLocale("fr");
+    await setLocale("fr");
     expect([kbd("Mod+Shift+G", false), kbd("Enter", false), kbd("Esc", false)]).toEqual(["Ctrl Maj G", "Entrée", "Échap"]);
-    setLocale("de");
+    await setLocale("de");
     expect(kbd("Mod+N", false)).toBe("Strg N");
   });
 
-  it("has symbols on macOS, whatever the language", () => {
-    setLocale("fr");
+  it("has symbols on macOS, whatever the language", async () => {
+    await setLocale("fr");
     expect(kbd("Mod+Shift+Up", true)).toBe("⌘⇧↑");
   });
 });

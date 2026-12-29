@@ -40,14 +40,15 @@ function set(patch: Partial<BakuData>) {
   for (const l of listeners) l();
 }
 
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
 export function useBakus<T>(selector: (d: BakuData) => T): T {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => selector(data),
-  );
+  return useSyncExternalStore(subscribe, () => selector(data));
 }
 
 export const getBakus = () => data;
@@ -66,6 +67,7 @@ export function useBakuSync() {
   const enabled = useApp((s) => Boolean(s.settings?.bakus));
   const open = useApp((s) => s.connection.state === "open");
   const url = useApp((s) => s.target?.url);
+  useEffect(() => () => shots.clear(), [url]);
   useEffect(() => {
     if (enabled) return () => set({ bakus: null, loadError: null, states: {}, making: null });
     const s = getState();
@@ -98,6 +100,7 @@ onDaemonEvent((e: DaemonEvent) => {
       return set({ bakus: known ? data.bakus.map((b) => (b.id === e.baku.id ? e.baku : b)) : [...data.bakus, e.baku] });
     }
     case "baku.deleted": {
+      shots.delete(e.bakuId);
       const { [e.bakuId]: _, ...states } = data.states;
       set({ bakus: data.bakus?.filter((b) => b.id !== e.bakuId) ?? null, states });
       return keepErrands((_, errand) => errand.bakuId !== e.bakuId);
@@ -216,6 +219,7 @@ export async function deleteBaku(baku: Baku) {
   if (here && !activeComparisonId && (!activeThreadId || activeThreadId === baku.threadId)) openDen();
 }
 
+const MAX_SHOTS = 24;
 const shots = new Map<string, { at: number; image: string | null }>();
 
 /** Last picture of a Baku's screen; undefined while it loads. */
@@ -223,11 +227,19 @@ export function useShot(bakuId: string): string | null | undefined {
   const at = useBakus((d) => d.states[bakuId]?.shotAt ?? null);
   const [, redraw] = useState(0);
   useEffect(() => {
-    if (at === null || shots.get(bakuId)?.at === at) return;
+    if (at === null) return;
+    const hit = shots.get(bakuId);
+    if (hit?.at === at) {
+      shots.delete(bakuId);
+      shots.set(bakuId, hit);
+      return;
+    }
     let live = true;
     call("bakus.shot", { bakuId }).then(
       ({ image }) => {
+        shots.delete(bakuId);
         shots.set(bakuId, { at, image });
+        if (shots.size > MAX_SHOTS) shots.delete(shots.keys().next().value!);
         if (live) redraw((n) => n + 1);
       },
       () => {},

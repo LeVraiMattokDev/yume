@@ -603,6 +603,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         gateway.closeAllConnections();
         // Once upgraded, a connection is no longer one of the server.
         for (const ws of gatewayWss.clients) ws.terminate();
+        gatewayWss.close();
       };
       gateway.listen(0, "127.0.0.1", () => resolve({ port: (gateway.address() as AddressInfo).port, close }));
     });
@@ -734,6 +735,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
 
   bus.on("event", (event) => {
     const threadId = threadScope(event);
+    let payload: string | null = null;
     for (const s of sessions) {
       if (!s.authed) continue;
       if (threadId && !s.subscriptions.has(threadId)) continue;
@@ -741,7 +743,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         if (!s.watching.has(event.bakuId)) continue;
         if (event.type === "baku.frame" && s.ws.bufferedAmount > MAX_BEHIND_BYTES) continue;
       }
-      send(s.ws, { t: "evt", event });
+      if (s.ws.readyState === s.ws.OPEN) {
+        payload ??= JSON.stringify({ t: "evt", event });
+        s.ws.send(payload);
+      }
     }
   });
 

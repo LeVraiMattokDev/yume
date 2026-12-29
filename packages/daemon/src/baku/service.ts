@@ -75,6 +75,18 @@ const SAID_LENGTH = 400;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+const inertState = (bakuId: string): BakuState => ({
+  bakuId,
+  browser: "off",
+  holder: "baku",
+  tabs: [],
+  activeTab: null,
+  dialog: null,
+  shotAt: null,
+  nextRunAt: null,
+  said: null,
+});
+
 /** Whether every address a page's host resolves to is a public one. */
 async function isPublic(url: string): Promise<boolean> {
   const { protocol, hostname } = new URL(url);
@@ -287,10 +299,15 @@ export class BakuService {
   }
 
   state(bakuId: string): BakuState {
+    if (!this.live.has(bakuId) && !this.deps.data.get(bakuId)) return inertState(bakuId);
     const live = this.liveOf(bakuId);
     if (live.said === undefined) {
       const baku = this.deps.data.get(bakuId);
-      live.said = baku ? lastWords(this.deps.store.listMessages(baku.threadId)) : null;
+      if (!baku) live.said = null;
+      else {
+        const recent = this.deps.store.recentAssistantMessages(baku.threadId, 10);
+        live.said = lastWords(recent) ?? (recent.length < 10 ? null : lastWords(this.deps.store.listMessages(baku.threadId)));
+      }
     }
     return {
       bakuId,
@@ -473,6 +490,7 @@ export class BakuService {
   /** Also called with `false` when a client leaves, possibly after the Baku was deleted. */
   async watch(bakuId: string, on: boolean): Promise<BakuState> {
     if (on) this.require(bakuId);
+    else if (!this.live.has(bakuId)) return inertState(bakuId);
     const live = this.liveOf(bakuId);
     live.watchers = Math.max(0, live.watchers + (on ? 1 : -1));
     live.usedAt = Date.now();
@@ -779,7 +797,7 @@ export class BakuService {
       const { turnId } = turns.submit(to.threadId, message, [], "queue", { origin: { by: "baku", name: from.name } });
       if (!(await over(() => turns.queue(to.threadId).some((m) => m.turnId === turnId)))) return late;
       if (!(await over(() => turns.current(to.threadId)?.turnId === turnId))) return late;
-      return wordsOf(this.deps.store.listMessages(to.threadId).filter((m) => m.turnId === turnId)) || `${to.name} did not answer.`;
+      return wordsOf(this.deps.store.listMessagesOfTurn(to.threadId, turnId)) || `${to.name} did not answer.`;
     } finally {
       this.asking = this.asking.filter((p) => p !== pair);
     }

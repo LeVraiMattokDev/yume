@@ -31,6 +31,9 @@ function yumeDevConnection(): Plugin {
   };
 }
 
+/** Loaded on demand, but shown while the computer cannot be reached: a phone keeps them from the start. */
+const OFFLINE = /\/(PairScreen\.tsx|i18n\/(fr|de|es)\.ts)$/;
+
 /**
  * Writes `sw.js` for the app the daemon serves to phones: it keeps the page, the scripts and the styles.
  * A build with other files is another version, which drops what the last one kept.
@@ -40,8 +43,27 @@ function yumeServiceWorker(): Plugin {
     name: "yume-service-worker",
     apply: "build",
     generateBundle(_, bundle) {
-      const files = Object.keys(bundle).filter((file) => /\.(js|css)$/.test(file)).sort();
-      const shell = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/moon.webp", ...files.map((file) => `/${file}`)];
+      const files = new Set<string>();
+      const queue: string[] = [];
+      for (const item of Object.values(bundle)) {
+        if (item.type === "chunk" && (item.isEntry || OFFLINE.test(item.facadeModuleId ?? ""))) {
+          queue.push(item.fileName);
+        } else if (item.type === "asset" && /\.css$/.test(item.fileName) && !/TerminalPanel[^/]*\.css$/.test(item.fileName)) {
+          files.add(item.fileName);
+        }
+      }
+      // With all they import, or the shell would not start.
+      while (queue.length) {
+        const name = queue.pop()!;
+        if (files.has(name)) continue;
+        const item = bundle[name];
+        if (!item || item.type !== "chunk") continue;
+        files.add(name);
+        for (const imported of item.imports) {
+          if (/\.js$/.test(imported) && !files.has(imported) && imported in bundle) queue.push(imported);
+        }
+      }
+      const shell = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/moon.webp", ...[...files].sort().map((file) => `/${file}`)];
       const source = readFileSync(new URL("./pwa/service-worker.js", import.meta.url), "utf8");
       this.emitFile({
         type: "asset",

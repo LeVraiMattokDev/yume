@@ -1,5 +1,35 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
+interface Snapshot {
+  steps: readonly string[];
+  childCount: number;
+  hiddenMask: string;
+  textContent: string | null;
+}
+
+function takeSnapshot(bar: HTMLElement, steps: readonly string[]): Snapshot {
+  let hiddenMask = "";
+  for (let i = 0; i < bar.children.length; i++) {
+    hiddenMask += (bar.children[i] as HTMLElement).hidden ? "0" : "1";
+  }
+  return {
+    steps,
+    childCount: bar.childElementCount,
+    hiddenMask,
+    textContent: bar.textContent,
+  };
+}
+
+function sameSnapshot(a: Snapshot | null, b: Snapshot): boolean {
+  return (
+    a !== null &&
+    a.steps === b.steps &&
+    a.childCount === b.childCount &&
+    a.hiddenMask === b.hiddenMask &&
+    a.textContent === b.textContent
+  );
+}
+
 /**
  * A toolbar that stays on one line: its labels give way one after the other, in the order of
  * `steps`, until everything fits. `data-tight` lists the steps taken, for the classes of each label
@@ -9,13 +39,23 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 export function Toolbar({ steps, children }: { steps: readonly string[]; children: ReactNode }) {
   const bar = useRef<HTMLDivElement>(null);
   const order = useRef(steps);
+  const lastRef = useRef<Snapshot | null>(null);
   order.current = steps;
 
-  useLayoutEffect(() => fit(bar.current!, steps));
+  useLayoutEffect(() => {
+    const el = bar.current!;
+    const next = takeSnapshot(el, steps);
+    if (sameSnapshot(lastRef.current, next)) return;
+    fit(el, steps);
+    lastRef.current = takeSnapshot(el, steps);
+  });
   useEffect(() => {
     const el = bar.current!;
     // Its width follows the window; its height tells when something inside grew and wrapped.
-    const observer = new ResizeObserver(() => fit(el, order.current));
+    const observer = new ResizeObserver(() => {
+      fit(el, order.current);
+      lastRef.current = takeSnapshot(el, order.current);
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);

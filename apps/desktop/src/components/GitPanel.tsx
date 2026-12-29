@@ -119,15 +119,17 @@ export function GitPanel({ thread }: { thread: Thread }) {
     if (box && top !== null) box.scrollTop = top;
     else if (current) show(rows[(rows.indexOf(current) + way + rows.length) % rows.length]!);
   };
+  const stepRef = useRef(step);
+  stepRef.current = step;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.key !== "F7" || hasMod(e) || e.altKey || modalOpen()) return;
       e.preventDefault();
-      step(e.shiftKey ? -1 : 1);
+      stepRef.current(e.shiftKey ? -1 : 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   // Once a question or the commit form closes, what had the focus is gone: the next Escape would stop the agent.
   const asking = committing || pending !== null;
@@ -350,9 +352,33 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-ink-soft [overflow-wrap:anywhere]">{status.refusal}</pre>
         </div>
       ) : !status.isRepo && !current ? (
-        !status.missing && <p className="px-5 py-4 text-sm text-ink-mute">{t.git.notRepo}</p>
+        !status.missing && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+            <span className="grid size-10 place-items-center rounded-full bg-cloud-line text-ink-soft" aria-hidden>
+              <IconBranch width={18} height={18} />
+            </span>
+            <p className="text-sm font-medium text-ink">{t.git.notRepo}</p>
+            <p className="max-w-xs text-xs text-ink-mute">{t.git.notRepoHint}</p>
+          </div>
+        )
       ) : !current ? (
-        <p className="px-5 py-6 text-sm text-ink-mute">{worktree && branch === undefined ? t.common.loading : t.git.clean}</p>
+        worktree && branch === undefined ? (
+          <p role="status" className="px-5 py-6 text-sm text-ink-mute">{t.common.loading}</p>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+            <span className="grid size-10 place-items-center rounded-full bg-leaf/12 text-leaf-ink" aria-hidden>
+              <IconCheck width={18} height={18} />
+            </span>
+            <p className="text-sm font-medium text-ink">{t.git.cleanTitle}</p>
+            {status.branch && (
+              <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-cloud-line px-2 py-0.5 font-mono text-2xs text-ink-soft">
+                <IconBranch width={12} height={12} className="shrink-0 text-ink-mute" />
+                <span className="truncate">{status.branch}</span>
+              </span>
+            )}
+            <p className="max-w-xs text-xs text-ink-mute">{t.git.cleanHint}</p>
+          </div>
+        )
       ) : (
         <div ref={column} className="flex min-h-0 flex-1 flex-col">
           <div

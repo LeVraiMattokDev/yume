@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
 import { PriceFeed } from "./price-feed.ts";
-import { augmentPath } from "./providers/process.ts";
+import { augmentPathLocal, augmentPathRegistryAsync } from "./providers/process.ts";
 import { createRegistry } from "./providers/registry.ts";
 import { PushService } from "./push.ts";
 import { startServer } from "./server.ts";
@@ -32,7 +32,9 @@ import { VERSION } from "./version.ts";
 
 async function main() {
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
-  augmentPath();
+  augmentPathLocal();
+  // Read the Windows registry PATH concurrently with port check, database open, and server startup.
+  const regPath = augmentPathRegistryAsync();
   const config = loadConfig();
   // Opening the database ends the turns it finds: not those of a daemon that already runs.
   await assertAlone(config);
@@ -104,6 +106,13 @@ async function main() {
     editor: findEditor(),
     devices: true,
   };
+  void regPath.then((changed) => {
+    if (info.editor === null) info.editor = findEditor();
+    if (changed) {
+      providers.invalidate();
+      bus.publish({ type: "providers.changed" });
+    }
+  });
 
   if (config.mode === "remote" && !process.env.YUME_TOKEN?.trim()) {
     console.warn("[yume] Remote mode: put the daemon behind TLS (Caddy, Tailscale, ...); the token is in", config.dataDir);

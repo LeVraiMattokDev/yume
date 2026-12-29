@@ -189,7 +189,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
         <div className="relative min-h-0 flex-1">
           {visited.has("files") && (
             <div hidden={tool !== "files"} className="yume-tool-in absolute inset-0">
-              <FilesTool key={thread.id} thread={thread} />
+              <FilesTool key={thread.id} thread={thread} active={tool === "files"} />
             </div>
           )}
           {visited.has("browser") && (

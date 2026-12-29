@@ -210,6 +210,13 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE projects ADD COLUMN setup TEXT;
   `,
+  // v12: what the daemon looks for at each start, and the usage of a thread, without reading whole tables.
+  `
+  CREATE INDEX IF NOT EXISTS messages_open_state_idx ON messages(state) WHERE state IN ('streaming', 'error');
+  CREATE INDEX IF NOT EXISTS events_thread_type_seq_idx ON events(thread_id, type, seq);
+  CREATE INDEX IF NOT EXISTS events_turn_idx ON events(turn_id) WHERE turn_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS baku_routines_due_idx ON baku_routines(enabled, next_at) WHERE enabled = 1;
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {
@@ -217,6 +224,10 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
+  sqlite.pragma("synchronous = NORMAL");
+  sqlite.pragma("temp_store = MEMORY");
+  sqlite.pragma("cache_size = -8000");
+  sqlite.pragma("wal_autocheckpoint = 1000");
   try {
     migrate(sqlite, path);
   } catch (err) {
@@ -238,8 +249,8 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
  */
 function endCutReplies(sqlite: Database.Database) {
   const cut = sqlite
-    .prepare(`SELECT id, parts, state FROM messages WHERE state = 'streaming'
-      OR (state = 'error' AND (parts LIKE '%"status":"running"%' OR parts LIKE '%"status":"pending"%'))`)
+    .prepare(`SELECT id, parts, state FROM messages WHERE state IN ('streaming', 'error')
+      AND (state = 'streaming' OR parts LIKE '%"status":"running"%' OR parts LIKE '%"status":"pending"%')`)
     .all() as { id: string; parts: string; state: string }[];
   const save = sqlite.prepare("UPDATE messages SET parts = ?, state = 'error' WHERE id = ?");
   for (const m of cut) {

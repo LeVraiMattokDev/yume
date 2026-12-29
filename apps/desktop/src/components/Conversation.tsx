@@ -193,8 +193,10 @@ export function Conversation({
             // The mouse leaves the focus where it was: in the message box, most often.
             onMouseDown={(e) => e.preventDefault()}
             onClick={toLatest}
-            className="yume-enter absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-cloud-line"
+            title={running ? t.thread.newBelow : t.thread.latest}
+            className="yume-enter yume-press absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-cloud-line"
           >
+            {running && <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-glow motion-reduce:animate-none" />}
             <IconArrowDown width={14} height={14} />
             {t.thread.latest}
           </button>
@@ -507,8 +509,25 @@ function MessageList({ messages, thread, providerLabel, editable }: {
   editable: boolean;
 }) {
   const [history] = useState(() => new Set(messages.map((m) => m.id)));
-  const [previous, setPrevious] = useState(messages);
+  const previousRef = useRef(messages);
   const [removed, setRemoved] = useState<Message[]>([]);
+
+  // Keep a rewound suffix mounted until EXIT_MS passes, without double-rendering streaming deltas.
+  const prev = previousRef.current;
+  const rewound = prev !== messages && prev.length > messages.length && !prefersReducedMotion();
+  const exiting = rewound ? prev.slice(messages.length) : removed.length && prev !== messages ? EMPTY : removed;
+
+  useLayoutEffect(() => {
+    if (previousRef.current === messages) return;
+    const before = previousRef.current;
+    previousRef.current = messages;
+    if (before.length > messages.length && !prefersReducedMotion()) {
+      setRemoved(before.slice(messages.length));
+    } else if (removed.length) {
+      setRemoved(EMPTY);
+    }
+  }, [messages, removed.length]);
+
   useEffect(() => {
     if (!removed.length) return;
     const timer = setTimeout(() => setRemoved(EMPTY), EXIT_MS);
@@ -521,19 +540,8 @@ function MessageList({ messages, thread, providerLabel, editable }: {
     return messages.map((m) => (m.role === "system" ? after : --after));
   }, [messages]);
 
-  // Adjust before reconciliation so exiting rows keep their DOM and local state.
-  if (previous !== messages) {
-    setPrevious(messages);
-    if (previous.length > messages.length && !prefersReducedMotion()) {
-      setRemoved(previous.slice(messages.length));
-    } else if (removed.length) {
-      setRemoved(EMPTY);
-    }
-    return null;
-  }
-
   const lastReply = messages.findLast((m) => m.role === "assistant");
-  return (removed.length ? messages.concat(removed) : messages).map((m, i) => (
+  return (exiting.length ? messages.concat(exiting) : messages).map((m, i) => (
     <MessageView
       key={m.id}
       message={m}

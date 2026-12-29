@@ -21,23 +21,56 @@ interface Live {
   backend: Backend;
 }
 
+interface BacklogPart {
+  cols: number;
+  rows: number;
+  chunks: string[];
+  head: number;
+  length: number;
+}
+
 /** What a terminal printed last, in one part for each size it had: drawn at another one, its history is a jumble. */
 export class Backlog {
-  private readonly parts: { cols: number; rows: number; data: string }[];
+  private readonly parts: BacklogPart[];
+  private total = 0;
 
   constructor(cols: number, rows: number) {
-    this.parts = [{ cols, rows, data: "" }];
+    this.parts = [{ cols, rows, chunks: [], head: 0, length: 0 }];
   }
 
   add(data: string) {
-    this.parts.at(-1)!.data += data;
-    let extra = this.parts.reduce((length, part) => length + part.data.length, 0) - BACKLOG_MAX;
+    if (!data) return;
+    const last = this.parts.at(-1)!;
+    const prevIdx = last.chunks.length - 1;
+    if (prevIdx >= last.head && last.chunks[prevIdx]!.length < 1024 && data.length < 1024) {
+      last.chunks[prevIdx] += data;
+    } else {
+      last.chunks.push(data);
+    }
+    last.length += data.length;
+    this.total += data.length;
+    let extra = this.total - BACKLOG_MAX;
     while (extra > 0) {
       const first = this.parts[0]!;
-      const cut = Math.min(extra, first.data.length);
-      first.data = first.data.slice(cut);
-      extra -= cut;
-      if (!first.data) this.parts.shift();
+      const chunk = first.chunks[first.head]!;
+      if (chunk.length <= extra) {
+        extra -= chunk.length;
+        first.length -= chunk.length;
+        this.total -= chunk.length;
+        first.chunks[first.head] = "";
+        first.head++;
+        if (first.length === 0) {
+          this.parts.shift();
+        } else if (first.head >= 64 && first.head * 2 >= first.chunks.length) {
+          first.chunks.splice(0, first.head);
+          first.head = 0;
+        }
+      } else {
+        first.chunks[first.head] = chunk.slice(extra);
+        first.length -= extra;
+        this.total -= extra;
+        extra = 0;
+      }
     }
   }
 
@@ -45,15 +78,23 @@ export class Backlog {
   resize(cols: number, rows: number): boolean {
     const last = this.parts.at(-1)!;
     if (last.cols === cols && last.rows === rows) return false;
-    if (!last.data) this.parts.pop();
-    this.parts.push({ cols, rows, data: "" });
+    if (!last.length) this.parts.pop();
+    this.parts.push({ cols, rows, chunks: [], head: 0, length: 0 });
     return true;
   }
 
   read(): Pick<TerminalSession, "backlog" | "sizes"> {
+    const data = this.parts.map((part) => {
+      if (part.length === 0) return "";
+      if (part.head === 0 && part.chunks.length === 1) return part.chunks[0]!;
+      const joined = (part.head === 0 ? part.chunks : part.chunks.slice(part.head)).join("");
+      part.chunks = [joined];
+      part.head = 0;
+      return joined;
+    });
     return {
-      backlog: this.parts.map((part) => part.data).join(""),
-      sizes: this.parts.map(({ cols, rows, data }) => ({ cols, rows, length: data.length })),
+      backlog: data.length === 1 ? data[0]! : data.join(""),
+      sizes: this.parts.map(({ cols, rows, length }) => ({ cols, rows, length })),
     };
   }
 }

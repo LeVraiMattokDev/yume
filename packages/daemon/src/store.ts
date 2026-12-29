@@ -5,6 +5,7 @@ import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Me
 import type { Db } from "./db/index.ts";
 import { events, mcpServers, messages, projects, queuedMessages, settings, threads, usageLog } from "./db/schema.ts";
 import { shareCost } from "./pricing.ts";
+import type { StoredAttachment } from "./providers/types.ts";
 
 /** Usage of one model in one slice of time, on one UTC day, with or without a cost reported by the agent. */
 export interface UsageGroup {
@@ -86,6 +87,10 @@ export class Store {
   }
 
   /* Threads */
+
+  hasThreads(): boolean {
+    return this.db.select({ id: threads.id }).from(threads).limit(1).get() !== undefined;
+  }
 
   listThreads(opts: { projectId?: string; includeArchived?: boolean } = {}): Thread[] {
     const conds = [
@@ -176,6 +181,56 @@ export class Store {
     return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt), sql`rowid`).all();
   }
 
+  getMessage(threadId: string, messageId: string): Message | undefined {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.id, messageId)))
+      .get();
+  }
+
+  lastMessage(threadId: string): Message | undefined {
+    // rowid breaks ties in reverse so the latest inserted message wins within the same millisecond.
+    return this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.threadId, threadId))
+      .orderBy(desc(messages.createdAt), desc(sql`rowid`))
+      .limit(1)
+      .get();
+  }
+
+  lastAssistantMessage(threadId: string): Message | undefined {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.role, "assistant")))
+      .orderBy(desc(messages.createdAt), desc(sql`rowid`))
+      .limit(1)
+      .get();
+  }
+
+  /** Latest assistant messages in chronological order (oldest to newest within the slice). */
+  recentAssistantMessages(threadId: string, limit: number): Message[] {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.role, "assistant")))
+      .orderBy(desc(messages.createdAt), desc(sql`rowid`))
+      .limit(limit)
+      .all()
+      .reverse();
+  }
+
+  listMessagesOfTurn(threadId: string, turnId: string): Message[] {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.turnId, turnId)))
+      .orderBy(asc(messages.createdAt), sql`rowid`)
+      .all();
+  }
+
   /** What users and agents wrote, latest first, without the tool payloads: SQLite drops them, they weigh the most. */
   messageTexts(beforeRow: number, limit: number): MessageTexts[] {
     return this.db
@@ -231,6 +286,10 @@ export class Store {
     this.db.update(queuedMessages).set({ position }).where(eq(queuedMessages.id, id)).run();
   }
 
+  setQueuedFiles(id: string, files: StoredAttachment[]) {
+    this.db.update(queuedMessages).set({ files }).where(eq(queuedMessages.id, id)).run();
+  }
+
   removeQueued(id: string) {
     this.db.delete(queuedMessages).where(eq(queuedMessages.id, id)).run();
   }
@@ -251,6 +310,17 @@ export class Store {
       .select()
       .from(events)
       .where(and(eq(events.threadId, threadId), eq(events.type, type)))
+      .orderBy(asc(events.seq))
+      .all();
+  }
+
+  /** Events of any of the given types in a thread, oldest first. */
+  listEventsByTypes(threadId: string, types: readonly string[]) {
+    if (!types.length) return [];
+    return this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.threadId, threadId), inArray(events.type, [...types])))
       .orderBy(asc(events.seq))
       .all();
   }

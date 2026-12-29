@@ -8,6 +8,7 @@ import { useFollow } from "../lib/follow.ts";
 import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { useThreadUsage } from "../lib/use-thread-usage.ts";
+import { agentColor } from "../lib/usage.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
 import { askToSolve, call, isConflict, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
@@ -31,7 +32,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * One contender: who it is, how it is doing, then its conversation, or its changes to the file being
  * compared, on its own sheet of cloud paper.
  */
-export function CompareColumn({ comparison, thread, place, changes, path }: { comparison: Comparison; thread: Thread; place: number; changes?: ContenderChanges; path: string | null }) {
+export function CompareColumn({ comparison, thread, place, changes, path, fastest }: { comparison: Comparison; thread: Thread; place: number; changes?: ContenderChanges; path: string | null; fastest?: boolean }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
   const loaded = useApp((s) => s.messages[thread.id]);
@@ -79,6 +80,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
         outcome && "opacity-80 focus-within:opacity-100 hover:opacity-100",
       )}
     >
+      <div aria-hidden className="h-[3px] shrink-0" style={{ background: agentColor(thread.providerId) }} />
       <header className="px-5 pt-4 pb-2">
         <div className="flex items-center gap-3">
           {kept ? <Moon size={30} className="yume-result" /> : <Phase place={place} size={30} className="text-sky-ink" />}
@@ -93,7 +95,7 @@ export function CompareColumn({ comparison, thread, place, changes, path }: { co
           <StateLabel state={state} />
         </div>
         {/* The files need the room more. */}
-        {path === null && <Stats thread={thread} messages={messages} working={working} changes={changes} />}
+        {path === null && <Stats thread={thread} messages={messages} working={working} changes={changes} fastest={fastest} />}
       </header>
 
       {path === null ? (
@@ -178,11 +180,12 @@ function StateLabel({ state }: { state: ContenderState }) {
 }
 
 /** The figures to weigh against each other, at the same place in every column. */
-function Stats({ thread, messages, working, changes }: { thread: Thread; messages: Message[]; working: boolean; changes?: ContenderChanges }) {
+function Stats({ thread, messages, working, changes, fastest }: { thread: Thread; messages: Message[]; working: boolean; changes?: ContenderChanges; fastest?: boolean }) {
   const t = useT();
   const now = useNow(working);
   const usage = useThreadUsage(thread.id);
   const totals = totalsOf(changes?.files ?? []);
+  const isFastest = Boolean(fastest && !working);
   return (
     <dl className="mt-3.5 grid grid-cols-[1.75fr_1fr_1fr_1.2fr] gap-x-1.5">
       <Figure
@@ -198,7 +201,7 @@ function Stats({ thread, messages, working, changes }: { thread: Thread; message
       >
         {changes ? t.compare.changed(totals.files) : "\u00a0"}
       </Figure>
-      <Figure label={t.compare.time}>
+      <Figure label={t.compare.time} title={isFastest ? t.compare.fastest : undefined} valueClass={isFastest ? "font-semibold text-sky-ink" : undefined}>
         <span className="tabular-nums">{formatClock(workTime(messages, now))}</span>
       </Figure>
       {usage && usage.outputTokens > 0 && <Figure label={t.compare.tokens}>{formatTokens(usage.outputTokens)}</Figure>}
@@ -207,11 +210,11 @@ function Stats({ thread, messages, working, changes }: { thread: Thread; message
   );
 }
 
-function Figure({ label, children }: { label: ReactNode; children: ReactNode }) {
+function Figure({ label, title, valueClass, children }: { label: ReactNode; title?: string; valueClass?: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col-reverse">
+    <div className="flex min-w-0 flex-col-reverse" title={title}>
       <dt className="truncate text-2xs text-ink-mute">{label}</dt>
-      <dd className="truncate text-sm font-medium text-ink">{children}</dd>
+      <dd className={cx("truncate text-sm font-medium text-ink", valueClass)}>{children}</dd>
     </div>
   );
 }
