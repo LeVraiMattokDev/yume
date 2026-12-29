@@ -204,6 +204,8 @@ export const en = {
     openIn: (app: string) => `Open in ${app}`,
     latest: "Latest",
     newBelow: "New output below",
+    liveTps: "Estimated output tokens per second",
+    averageTps: "Last turn average",
     workingStatus: "Working",
     compactingStatus: "Compacting",
     copyError: "Copy error",

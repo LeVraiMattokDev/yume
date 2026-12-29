@@ -1,6 +1,10 @@
 import type { UsageReport } from "@yume/protocol";
 import { getLocale, getT } from "../i18n/index.ts";
 
+export function formatTps(value: number) {
+  return value.toLocaleString(getLocale(), { maximumFractionDigits: value < 10 ? 1 : 0 }) + " TPS";
+}
+
 const HOUR = 3_600_000;
 
 const formatters = new Map<string, Intl.RelativeTimeFormat>();

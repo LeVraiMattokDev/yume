@@ -1,3 +1,5 @@
+import { LiveTps, LastTurnTps } from "./TokenRate.tsx";
+import { threadContext } from "../lib/context.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@yume/ui";
@@ -80,6 +82,8 @@ export function ThreadView({ thread }: { thread: Thread }) {
                 {thread.status === "compacting" ? t.thread.compactingStatus : t.thread.workingStatus}
               </span>
             )}
+            {thread.status === "running" && <LiveTps key={thread.id} threadId={thread.id} />}
+            {thread.status === "idle" && !threadContext(thread) && <LastTurnTps key={thread.id} threadId={thread.id} />}
             {thread.worktree && (
               <span
                 className="flex min-w-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink"
