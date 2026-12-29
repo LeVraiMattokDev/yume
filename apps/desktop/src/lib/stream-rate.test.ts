@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { StreamRate } from "./stream-rate.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { DaemonEvent } from "@yume/protocol";
+import { StreamRate, watchReply } from "./stream-rate.ts";
 
 describe("stream rate", () => {
   it("waits for a timed stream and excludes the initial burst", () => {
@@ -35,4 +36,39 @@ describe("stream rate", () => {
     rate.reset();
     expect(rate.read(3500)).toBeNull();
   });
+});
+
+it("counts only the current reply and stops updating after unmount", () => {
+  vi.useFakeTimers();
+  let emit!: (event: DaemonEvent) => void;
+  const update = vi.fn();
+  const unsubscribe = vi.fn();
+  const stop = watchReply("current", (listener) => {
+    emit = listener;
+    return unsubscribe;
+  }, update);
+  const delta = (messageId: string) => emit({ type: "message.delta", threadId: "thread", messageId, partIndex: 0, kind: "text", text: "abcd" });
+  try {
+    delta("current");
+    vi.advanceTimersByTime(500);
+    delta("other");
+    delta("current");
+    vi.advanceTimersByTime(250);
+    expect(update).toHaveBeenLastCalledWith(2);
+    emit({
+      type: "message.part", threadId: "thread", messageId: "current", partIndex: 1,
+      part: { kind: "tool", toolId: "tool", name: "Read", title: "Read file", category: "read", status: "running" },
+    });
+    expect(update).toHaveBeenLastCalledWith(null);
+    delta("current");
+    vi.advanceTimersByTime(250);
+    expect(update).toHaveBeenLastCalledWith(null);
+    stop();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    update.mockClear();
+    vi.advanceTimersByTime(500);
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

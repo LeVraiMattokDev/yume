@@ -205,7 +205,6 @@ export const en = {
     latest: "Latest",
     newBelow: "New output below",
     liveTps: "Estimated output tokens per second",
-    averageTps: "Last turn average",
     workingStatus: "Working",
     compactingStatus: "Compacting",
     copyError: "Copy error",
@@ -262,6 +261,10 @@ export const en = {
     thinking: "Thinking",
     thought: "Thought",
     working: (provider: string) => `${provider} is working`,
+    workingFor: (provider: string, time: string) => `${provider} has been working for ${time}`,
+    workedFor: (provider: string, time: string) => `${provider} worked for ${time}`,
+    estimatedRate: (rate: string) => `about ${rate}`,
+    averageRate: (rate: string) => `average ${rate}`,
     /** Names the daemon gives to tool calls ("Read", "Run"...); a missing one shows as is. */
     verbs: {} as Record<string, string>,
     /** Last line the daemon gives to a reply that was stopped. */

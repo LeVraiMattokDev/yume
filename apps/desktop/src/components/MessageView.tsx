@@ -2,7 +2,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { StreamingMark, cx } from "@yume/ui";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
-import { useT } from "../i18n/index.ts";
+import { workedLabel, workingLabel } from "../lib/reply-time.ts";
+import { watchReply } from "../lib/stream-rate.ts";
+import { getLocale, useT } from "../i18n/index.ts";
 import { askOf, toolTitle } from "../lib/baku.ts";
 import { formatElapsed, formatMoment, formatTokens } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
@@ -14,7 +16,7 @@ import { useApproval } from "../lib/use-approval.ts";
 import { textHeight } from "../lib/pieces.ts";
 import { groupParts, placeOf, purposeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
-import { call, getState, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { call, getState, onDaemonEvent, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
 import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -543,7 +545,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { e
         />
       ))}
       {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">{t.message.noReply}</p>}
-      <ReplyFooter message={message} providerLabel={providerLabel} latest={latest} quiet={lastGroup?.kind === "single" && isBusy(lastGroup.part)} />
+      <ReplyFooter message={message} providerLabel={providerLabel} latest={latest} quiet={lastGroup?.kind === "single" && lastGroup.part.kind !== "tool" && isBusy(lastGroup.part)} />
     </div>
   );
 }
@@ -551,31 +553,39 @@ function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { e
 /** Whether this part, at the end of a reply, already says what it waits for. */
 const isBusy = (part: MessagePart) => part.kind === "tool" || (part.kind === "approval" && part.status === "pending") || (part.kind === "compaction" && part.status === "running");
 
-/** Last line of a reply, the same height from start to end: who is working and since when, then how long it took. */
+function ReplyProgress({ message, provider }: { message: Message; provider: string }) {
+  const t = useT();
+  const [label, setLabel] = useState(() => workingLabel(provider, Date.now() - message.createdAt, null, t, getLocale()));
+  useEffect(() => watchReply(message.id, onDaemonEvent, (rate) => {
+    setLabel(workingLabel(provider, Date.now() - message.createdAt, rate, t, getLocale()));
+  }), [message.id, message.createdAt, provider, t]);
+  return <span className="tabular-nums" title={t.thread.liveTps}>{label}</span>;
+}
+
+/** Last line of a reply, who is working and since when, then how long it took. */
 function ReplyFooter({ message, providerLabel, latest, quiet }: { message: Message; providerLabel: string; latest: boolean; quiet: boolean }) {
   const t = useT();
-  const line = "flex h-7 items-center gap-2 text-xs text-ink-mute";
+  const line = "flex min-h-7 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-mute";
   if (message.state === "streaming") {
     return (
       <div className={line} data-find-skip>
         {!quiet && (
           <>
             <StreamingMark label={t.common.running} className="mr-0.5" />
-            {t.message.working(providerLabel)}
-            <Elapsed since={message.createdAt} />
+            <ReplyProgress key={message.id} message={message} provider={providerLabel} />
           </>
         )}
       </div>
     );
   }
   const reply = replyText(message);
-  const took = message.updatedAt - message.createdAt;
+  const label = workedLabel(providerLabel, message, t, getLocale());
   return (
     <div className={cx(line, "transition-opacity", !latest && "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100")} data-find-skip>
       {reply && <CopyButton text={reply} label={t.message.copyReply} className="-ml-2" />}
-      {took >= 1000 && (
+      {label && (
         <span className="select-none" title={formatMoment(message.updatedAt)}>
-          {formatElapsed(took)}
+          {label}
         </span>
       )}
     </div>

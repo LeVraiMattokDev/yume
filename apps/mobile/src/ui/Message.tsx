@@ -3,7 +3,10 @@ import { View } from "react-native";
 import { Image } from "expo-image";
 import { stoppedReply } from "@yume/desktop/src/lib/streaming.ts";
 import { NOTHING_NEW, type Message, type MessagePart } from "@yume/protocol";
-import { t } from "../i18n/index.ts";
+import { workedLabel, workingLabel } from "@yume/desktop/src/lib/reply-time.ts";
+import { watchReply } from "@yume/desktop/src/lib/stream-rate.ts";
+import { onDaemonEvent } from "../state/store.ts";
+import { locale, t } from "../i18n/index.ts";
 import { bytesOf } from "../lib/format.ts";
 import { sentPicture } from "../lib/sent-pictures.ts";
 import { textOf, type ThreadRow } from "../lib/thread-rows.ts";
@@ -150,8 +153,16 @@ function PartView({ part, live, onFile }: { part: MessagePart; live: boolean; on
   }
 }
 
+export function ReplyProgress({ message, provider }: { message: Message; provider: string }) {
+  const [label, setLabel] = useState(() => workingLabel(provider, Date.now() - message.createdAt, null, t, locale));
+  useEffect(() => watchReply(message.id, onDaemonEvent, (rate) => {
+    setLabel(workingLabel(provider, Date.now() - message.createdAt, rate, t, locale));
+  }), [message.id, message.createdAt, provider, t]);
+  return <Text size="xs" tone="inkMute">{label}</Text>;
+}
+
 /** One line of the conversation. */
-export const MessageRow = memo(function MessageRow({ row, latest, cwd, onFile }: { row: ThreadRow; /** The end of the conversation. */ latest: boolean; cwd: string; onFile: (href: string) => void }) {
+export const MessageRow = memo(function MessageRow({ provider, row, latest, cwd, onFile }: { provider: string; row: ThreadRow; /** The end of the conversation. */ latest: boolean; cwd: string; onFile: (href: string) => void }) {
   const { message, group, last } = row;
   if (message.role === "user") return <UserMessage message={message} />;
   if (!group)
@@ -161,13 +172,15 @@ export const MessageRow = memo(function MessageRow({ row, latest, cwd, onFile }:
       </Text>
     );
   const live = message.state === "streaming" && last;
+  const label = last && message.state === "complete" && message.role === "assistant" ? workedLabel(provider, message, t, locale) : null;
   const words = last && message.state !== "streaming" && message.role === "assistant" ? textOf(message) : "";
   return (
     <View style={{ gap: 10 }}>
       {group.kind === "work" ? <Work steps={group.steps} live={live && latest} cwd={cwd} /> : <PartView part={group.part} live={live} onFile={onFile} />}
-      {words !== "" && (
-        <View style={{ flexDirection: "row", paddingBottom: 4 }}>
-          <CopyButton text={words} label={t.message.copyReply} />
+      {(words !== "" || label) && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingBottom: 4 }}>
+          {words !== "" && <CopyButton text={words} label={t.message.copyReply} />}
+          {label && <Text size="xs" tone="inkMute" style={{ flexShrink: 1 }}>{label}</Text>}
         </View>
       )}
     </View>

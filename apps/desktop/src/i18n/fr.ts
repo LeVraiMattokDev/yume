@@ -200,7 +200,6 @@ export const fr: Messages = {
     latest: "Plus récent",
     newBelow: "Nouveau contenu en bas",
     liveTps: "Estimation des tokens générés par seconde",
-    averageTps: "Moyenne du dernier tour",
     workingStatus: "En cours",
     compactingStatus: "Compactage",
     copyError: "Copier l'erreur",
@@ -257,6 +256,10 @@ export const fr: Messages = {
     thinking: "Réflexion",
     thought: "Réflexion",
     working: (provider) => `${provider} travaille`,
+    workingFor: (provider, time) => `${provider} travaille depuis ${time}`,
+    workedFor: (provider, time) => `${provider} a travaillé ${time}`,
+    estimatedRate: (rate) => `environ ${rate}`,
+    averageRate: (rate) => `${rate} en moyenne`,
     verbs: {
       Artifact: "Artéfact",
       "Design guide": "Guide de design",

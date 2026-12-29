@@ -249,6 +249,18 @@ export class TurnRunner {
   messages(threadId: string): Message[] {
     const saved = this.store.listMessages(threadId);
     const live = this.running.get(threadId)?.assembler?.message;
+    const replies = new Map(saved.filter((m) => m.role === "assistant" && m.turnId).map((m) => [m.turnId, m]));
+    for (const event of this.store.listEventsByTypes(threadId, ["turn.started", "turn.completed", "turn.interrupted"])) {
+      const reply = event.turnId && replies.get(event.turnId);
+      if (!reply) continue;
+      const payload = event.payload as { providerId?: string; usage?: TurnUsage } | null;
+      if (event.type === "turn.started") {
+        if (payload?.providerId) reply.providerId = payload.providerId;
+      } else {
+        const stats = turnStats(payload?.usage);
+        if (stats) reply.turnStats = stats;
+      }
+    }
     return live ? saved.map((m) => (m.id === live.id ? live : m)) : saved;
   }
 
@@ -533,10 +545,8 @@ export class TurnRunner {
   /** Tokens and cost of the thread's finished turns, from the event log. */
   threadUsage(threadId: string): ThreadUsage {
     const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
-    let last: TurnUsage | undefined;
     for (const e of this.store.listEventsByTypes(threadId, ["turn.completed", "turn.interrupted", "compaction"])) {
       const usage = (e.payload as { usage?: TurnUsage } | null)?.usage;
-      if (e.type !== "compaction") last = usage;
       if (!usage) continue;
       const tokens = {
         inputTokens: usage.inputTokens ?? 0,
@@ -551,10 +561,6 @@ export class TurnRunner {
       total.cacheWriteTokens += tokens.cacheWriteTokens;
       const cost = usage.costUsd ?? estimateCost(usage.model, tokens, e.createdAt);
       if (cost != null) total.costUsd = (total.costUsd ?? 0) + cost;
-    }
-    const { durationMs = 0, outputTokens = 0 } = last ?? {};
-    if (durationMs > 0 && outputTokens > 0 && Number.isFinite(durationMs) && Number.isFinite(outputTokens)) {
-      total.lastTurnTps = (outputTokens * 1000) / durationMs;
     }
     return total;
   }
@@ -599,6 +605,7 @@ export class TurnRunner {
       });
       const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
       this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+      assistant.providerId = thread.providerId;
       return { userMessage, started, assistant };
     });
     this.bus.publish({ type: "message.created", message: userMessage });
@@ -761,9 +768,9 @@ export class TurnRunner {
           drainAfter = !interrupted || turn.steered;
           completed = !interrupted;
           if (interrupted) assembler.apply({ type: "text", text: turn.steered ? STEERED : INTERRUPTED });
-          assembler.finish("complete");
-          this.store.saveMessage(assembler.message);
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - startedAt };
+          assembler.finish("complete", turnStats(final));
+          this.store.saveMessage(assembler.message);
           this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now(), ...(interrupted ? { interrupted } : {}) });
           this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final });
@@ -1225,7 +1232,7 @@ export class MessageAssembler {
     if (prev?.kind === "approval") this.upsertApproval({ ...prev, status });
   }
 
-  finish(state: Message["state"]) {
+  finish(state: Message["state"], stats?: Message["turnStats"]) {
     // A tool still "running" at the end of the turn is considered finished; a compaction was cut short.
     this.message.parts.forEach((p, i) => {
       if ((p.kind === "tool" || p.kind === "compaction") && p.status === "running") {
@@ -1235,7 +1242,7 @@ export class MessageAssembler {
       }
     });
     this.message.state = state;
-    this.publish({ type: "message.completed", threadId: this.message.threadId, messageId: this.message.id, state });
+    this.publish({ type: "message.completed", threadId: this.message.threadId, messageId: this.message.id, state, turnStats: stats });
   }
 }
 
@@ -1293,4 +1300,11 @@ function dropFiles(stored: StoredAttachment[]) {
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+function turnStats(usage?: TurnUsage): Message["turnStats"] {
+  const { durationMs = 0, outputTokens = 0 } = usage ?? {};
+  if (durationMs <= 0 || !Number.isFinite(durationMs)) return undefined;
+  if (outputTokens <= 0 || !Number.isFinite(outputTokens)) return { durationMs };
+  return { durationMs, averageTps: (outputTokens * 1000) / durationMs };
 }
