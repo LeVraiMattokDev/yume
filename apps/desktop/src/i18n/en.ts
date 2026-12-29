@@ -264,8 +264,8 @@ export const en = {
     workingFor: (provider: string, time: string) => `${provider} has been working for ${time}`,
     workedFor: (provider: string, time: string) => `${provider} worked for ${time}`,
     estimatedRate: (rate: string) => `about ${rate}`,
-    averageRate: (rate: string) => `about ${rate} on average`,
-    activeRate: (rate: string) => `≈ ${rate} excluding tools and approvals`,
+    averageRate: (rate: string) => `${rate} on average`,
+    activeRate: (rate: string) => `${rate} excluding tools and approvals`,
     /** Names the daemon gives to tool calls ("Read", "Run"...); a missing one shows as is. */
     verbs: {} as Record<string, string>,
     /** Last line the daemon gives to a reply that was stopped. */

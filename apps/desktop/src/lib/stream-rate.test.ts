@@ -94,3 +94,31 @@ it("counts only the current reply and stops updating after unmount", () => {
     vi.useRealTimers();
   }
 });
+
+it("starts a new sampling window when approval is requested or resolved", () => {
+  vi.useFakeTimers();
+  let emit!: (event: DaemonEvent) => void;
+  const update = vi.fn();
+  const stop = watchReply("m", (listener) => {
+    emit = listener;
+    return () => {};
+  }, update);
+  const base = { threadId: "t", messageId: "m", partIndex: 0 };
+  const delta = () => emit({ ...base, type: "message.delta", kind: "text", text: "abcd" });
+  try {
+    for (const status of ["pending", "allowed"] as const) {
+      delta();
+      vi.advanceTimersByTime(500);
+      delta();
+      vi.advanceTimersByTime(250);
+      expect(update).toHaveBeenLastCalledWith(1.6);
+      emit({ ...base, type: "message.part", part: { kind: "approval", requestId: "r", title: "Edit", toolName: "Edit", status } });
+      expect(update).toHaveBeenLastCalledWith(null);
+      vi.advanceTimersByTime(250);
+      expect(update).toHaveBeenLastCalledWith(null);
+    }
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});

@@ -50,7 +50,7 @@ export function watchReply(messageId: string, subscribe: Subscribe, update: (rat
   const unsubscribe = subscribe((e) => {
     if (!("messageId" in e) || e.messageId !== messageId) return;
     if (e.type === "message.delta") stream.add(e.text, performance.now());
-    if (e.type === "message.part" && e.part.kind === "tool") {
+    if (e.type === "message.part" && (e.part.kind === "tool" || e.part.kind === "approval")) {
       stream.reset();
       update(null);
     }

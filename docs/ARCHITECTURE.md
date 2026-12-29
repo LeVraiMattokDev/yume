@@ -191,9 +191,9 @@ One SQLite file, `<data>/yume.sqlite`, with migrations embedded in `db/index.ts`
 
 ## Reply speed
 
-The live footer estimates tokens in the text and reasoning deltas that reach the client. It joins the chunks before counting letters, punctuation, numbers and whitespace. The three-second window starts after its first batch, whose generation time is unknown. Tools reset it. A context window update can include prompt and cache tokens, so it cannot measure output speed.
+The live footer estimates tokens in the text and reasoning deltas that reach the client. It joins the chunks before counting letters, punctuation, numbers and whitespace. The three-second window starts after its first batch, whose generation time is unknown. Tool and approval events reset it. A context window update can include prompt and cache tokens, so it cannot measure output speed.
 
-The completed footer uses the provider's output count, including any reasoning counted as output. It hides the rate if the count is missing. For timing it prefers Claude Code's API duration or Antigravity's response steps when they account for the full result. Otherwise Yume subtracts the union of recorded tool and approval intervals from elapsed time. The displayed duration still covers the whole turn. The daemon uses the same event log for older replies. Prompt processing, transport and unreported waits can remain in the estimate. Billing and context totals are independent of these timings.
+The completed footer uses the provider's output count, including any reasoning counted as output. It hides the rate if the count is missing. For timing it prefers the increase in Claude Code's cumulative API duration or Antigravity's response steps when they account for the full result. Otherwise Yume subtracts the union of recorded tool and approval intervals from elapsed time. Delegated agents can generate in parallel, so their calls do not count as waits. The displayed duration still covers the whole turn. Yume hides averages above 1,000 TPS to guard against incomplete timings in old replies. The daemon uses the same event log for older replies. Prompt processing, transport and unreported waits can remain in the estimate. Billing and context totals are independent of these timings.
 
 ## Settings, no project mode, models and usage
 

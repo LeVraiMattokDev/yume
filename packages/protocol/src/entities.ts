@@ -126,7 +126,7 @@ export interface ContextUsage {
   fixed?: { id: string; tokens: number }[];
 }
 
-export type SessionTotals = Pick<TurnUsage, "costUsd" | "models">;
+export type SessionTotals = Pick<TurnUsage, "costUsd" | "models" | "apiMs">;
 
 /** Tokens a session can hold before its agent compacts it; null when unknown. */
 export const contextLimit = (c: ContextUsage): number | null => c.compactAt ?? c.windowTokens;

@@ -251,15 +251,20 @@ export class TurnRunner {
     const saved = this.store.listMessages(threadId);
     const live = this.running.get(threadId)?.assembler?.message;
     const waits = waitDurations(this.store.replyWaits(threadId));
+    const starts = new Map<string, number>();
     const replies = new Map(saved.filter((m) => m.role === "assistant" && m.turnId).map((m) => [m.turnId, m]));
     for (const event of this.store.listEventsByTypes(threadId, ["turn.started", "turn.completed", "turn.interrupted"])) {
-      const reply = event.turnId && replies.get(event.turnId);
+      if (!event.turnId) continue;
+      const reply = replies.get(event.turnId);
       if (!reply) continue;
       const payload = event.payload as { providerId?: string; usage?: TurnUsage; wallMs?: number } | null;
       if (event.type === "turn.started") {
+        starts.set(event.turnId, event.createdAt);
         if (payload?.providerId) reply.providerId = payload.providerId;
       } else {
-        const stats = turnStats(payload?.usage, waits.get(reply.turnId!), payload?.wallMs ?? event.createdAt - reply.createdAt);
+        const wallMs = payload?.wallMs;
+        const elapsed = event.createdAt - (starts.get(event.turnId) ?? reply.createdAt);
+        const stats = turnStats(payload?.usage, waits.get(event.turnId), wallMs && wallMs > 0 ? wallMs : elapsed);
         if (stats) reply.turnStats = stats;
       }
     }
@@ -973,7 +978,7 @@ export class TurnRunner {
   private shareOf(thread: Thread, usage: TurnUsage): TurnUsage {
     const session = this.store.getThread(thread.id)?.sessions?.[thread.providerId];
     if (!session) return usage;
-    this.updateSession(thread.id, thread.providerId, { totals: { costUsd: usage.costUsd, models: usage.models } });
+    this.updateSession(thread.id, thread.providerId, { totals: { costUsd: usage.costUsd, models: usage.models, apiMs: usage.apiMs } });
     return session.sessionId === thread.providerSessionId ? turnShare(usage, session.totals) : usage;
   }
 
@@ -1308,15 +1313,15 @@ function stripUndefined<T extends object>(o: T): Partial<T> {
 
 function turnStats(usage: TurnUsage | undefined, waitMs = 0, wallMs: number): Message["turnStats"] {
   // Tool timestamps are on the daemon clock. A CLI duration can exclude approvals or setup.
-  const durationMs = waitMs ? wallMs : usage?.durationMs ?? 0;
+  const durationMs = waitMs && wallMs > 0 ? wallMs : usage?.durationMs ?? 0;
   const outputTokens = usage?.outputTokens ?? 0;
   if (durationMs <= 0 || !Number.isFinite(durationMs)) return undefined;
   if (outputTokens <= 0 || !Number.isFinite(outputTokens)) return { durationMs };
-  const apiMs = usage?.apiMs;
-  if (apiMs && apiMs > 0 && apiMs <= durationMs) {
-    return { durationMs, apiMs, averageTps: (outputTokens * 1000) / apiMs };
-  }
-  const activeMs = durationMs - waitMs;
+  const apiMs = usage?.apiMs && usage.apiMs > 0 && usage.apiMs <= durationMs ? usage.apiMs : undefined;
+  const activeMs = apiMs ?? (durationMs - waitMs);
   if (activeMs <= 0) return { durationMs };
-  return { durationMs, averageTps: (outputTokens * 1000) / activeMs, ...(waitMs ? { waitMs } : {}) };
+  const averageTps = (outputTokens * 1000) / activeMs;
+  // Incomplete historical timings can leave only milliseconds for an entire reply.
+  if (averageTps > 1000) return { durationMs };
+  return { durationMs, averageTps, ...(apiMs ? { apiMs } : {}), ...(waitMs ? { waitMs } : {}) };
 }
