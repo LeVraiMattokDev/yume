@@ -507,8 +507,25 @@ function MessageList({ messages, thread, providerLabel, editable }: {
   editable: boolean;
 }) {
   const [history] = useState(() => new Set(messages.map((m) => m.id)));
-  const [previous, setPrevious] = useState(messages);
+  const previousRef = useRef(messages);
   const [removed, setRemoved] = useState<Message[]>([]);
+
+  // Keep a rewound suffix mounted until EXIT_MS passes, without double-rendering streaming deltas.
+  const prev = previousRef.current;
+  const rewound = prev !== messages && prev.length > messages.length && !prefersReducedMotion();
+  const exiting = rewound ? prev.slice(messages.length) : removed.length && prev !== messages ? EMPTY : removed;
+
+  useLayoutEffect(() => {
+    if (previousRef.current === messages) return;
+    const before = previousRef.current;
+    previousRef.current = messages;
+    if (before.length > messages.length && !prefersReducedMotion()) {
+      setRemoved(before.slice(messages.length));
+    } else if (removed.length) {
+      setRemoved(EMPTY);
+    }
+  }, [messages, removed.length]);
+
   useEffect(() => {
     if (!removed.length) return;
     const timer = setTimeout(() => setRemoved(EMPTY), EXIT_MS);
@@ -521,19 +538,8 @@ function MessageList({ messages, thread, providerLabel, editable }: {
     return messages.map((m) => (m.role === "system" ? after : --after));
   }, [messages]);
 
-  // Adjust before reconciliation so exiting rows keep their DOM and local state.
-  if (previous !== messages) {
-    setPrevious(messages);
-    if (previous.length > messages.length && !prefersReducedMotion()) {
-      setRemoved(previous.slice(messages.length));
-    } else if (removed.length) {
-      setRemoved(EMPTY);
-    }
-    return null;
-  }
-
   const lastReply = messages.findLast((m) => m.role === "assistant");
-  return (removed.length ? messages.concat(removed) : messages).map((m, i) => (
+  return (exiting.length ? messages.concat(exiting) : messages).map((m, i) => (
     <MessageView
       key={m.id}
       message={m}

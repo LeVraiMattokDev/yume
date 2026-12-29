@@ -40,8 +40,27 @@ function yumeServiceWorker(): Plugin {
     name: "yume-service-worker",
     apply: "build",
     generateBundle(_, bundle) {
-      const files = Object.keys(bundle).filter((file) => /\.(js|css)$/.test(file)).sort();
-      const shell = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/moon.webp", ...files.map((file) => `/${file}`)];
+      const files = new Set<string>();
+      const queue: string[] = [];
+      for (const item of Object.values(bundle)) {
+        if (item.type === "chunk" && item.isEntry) {
+          queue.push(item.fileName);
+        } else if (item.type === "asset" && /\.css$/.test(item.fileName) && !/TerminalPanel[^/]*\.css$/.test(item.fileName)) {
+          files.add(item.fileName);
+        }
+      }
+      // Walk all transitive static JS imports of entry chunks so the offline shell stays complete.
+      while (queue.length) {
+        const name = queue.pop()!;
+        if (files.has(name)) continue;
+        const item = bundle[name];
+        if (!item || item.type !== "chunk") continue;
+        files.add(name);
+        for (const imported of item.imports) {
+          if (/\.js$/.test(imported) && !files.has(imported) && imported in bundle) queue.push(imported);
+        }
+      }
+      const shell = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/moon.webp", ...[...files].sort().map((file) => `/${file}`)];
       const source = readFileSync(new URL("./pwa/service-worker.js", import.meta.url), "utf8");
       this.emitFile({
         type: "asset",

@@ -113,15 +113,17 @@ export function GitPanel({ thread }: { thread: Thread }) {
     if (box && top !== null) box.scrollTop = top;
     else if (current) show(rows[(rows.indexOf(current) + way + rows.length) % rows.length]!);
   };
+  const stepRef = useRef(step);
+  stepRef.current = step;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.key !== "F7" || hasMod(e) || e.altKey || modalOpen()) return;
       e.preventDefault();
-      step(e.shiftKey ? -1 : 1);
+      stepRef.current(e.shiftKey ? -1 : 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   // Once a question or the commit form closes, what had the focus is gone: the next Escape would stop the agent.
   const asking = committing || pending !== null;

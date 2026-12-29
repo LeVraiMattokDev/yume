@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Comparison, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
 import { holdOrder, rowsOf, rowState, sidebarGroups, switchTargets, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
-import { mcpSummary, openMcp, openScreen, startNewThread, useApp } from "../state/store.ts";
+import { openMcp, openScreen, startNewThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
@@ -75,9 +75,19 @@ export function Sidebar() {
   const activeComparisonId = useApp((s) => s.activeComparisonId);
   const approvals = useApp((s) => s.approvals);
   const unread = useApp((s) => s.unread);
-  // Primitives only: a selector returning a fresh object would re-render forever.
-  const mcpCount = useApp((s) => mcpSummary(s.mcpServers).enabled);
-  const mcpFailing = useApp((s) => mcpSummary(s.mcpServers).failing);
+  // Single pass packed primitive: avoids running mcpSummary's filter passes twice per store update.
+  const mcpPacked = useApp((s) => {
+    let enabled = 0;
+    let failing = 0;
+    for (const m of s.mcpServers) {
+      if (!m.enabled) continue;
+      enabled++;
+      if (m.state.status === "error") failing++;
+    }
+    return enabled * 65536 + failing;
+  });
+  const mcpCount = Math.floor(mcpPacked / 65536);
+  const mcpFailing = mcpPacked % 65536;
   const t = useT();
 
   const lists = useMemo(() => {
@@ -93,7 +103,10 @@ export function Sidebar() {
   const pinnedIds = useMemo(() => new Set(groups.pinned.map((g) => g.key)), [groups]);
   const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
   const unreadIds = useMemo(() => new Set(unread), [unread]);
-  const draw = (row: SidebarRow) => <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds} />;
+  const draw = useCallback(
+    (row: SidebarRow) => <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds} />,
+    [current, waiting, unreadIds, pinnedIds],
+  );
 
   return (
     <aside className="flex h-full min-h-0 flex-col text-white">
@@ -209,7 +222,7 @@ function FooterButton({ label, count, onClick, children }: { label: string; coun
 }
 
 /** One line of the sidebar: a comparison, or a thread under whatever holds it. */
-function Row({ row, current, waiting, unread, pinned }: { row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string> }) {
+const Row = memo(function Row({ row, current, waiting, unread, pinned }: { row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string> }) {
   if ("comparison" in row) {
     const state = rowState(row.threads, waiting, unread);
     // Unfolded, the contenders right under it tell which one it is.
@@ -234,4 +247,4 @@ function Row({ row, current, waiting, unread, pinned }: { row: SidebarRow; curre
       </div>
     </div>
   );
-}
+});

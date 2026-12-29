@@ -50,6 +50,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const theme = useApp((s) => s.theme);
   const termRef = useRef<Terminal | null>(null);
+  const terminalIdRef = useRef<string | null>(null);
   const [info, setInfo] = useState<{ backend: string; shell: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -142,6 +143,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
         const session = await call("terminal.open", { threadId: thread.id, cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) });
         if (disposed) return;
         terminalId = session.terminalId;
+        terminalIdRef.current = session.terminalId;
         setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
         // Else the lines that come back in view when the terminal grows are lost under the screen that Windows draws again.
         if (session.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
@@ -159,6 +161,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       else if (e.type === "terminal.exit" && e.terminalId === terminalId) {
         exited = true;
         terminalId = null;
+        if (terminalIdRef.current === e.terminalId) terminalIdRef.current = null;
         void print(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
       }
     });
@@ -203,6 +206,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       if (resizeTimer) clearTimeout(resizeTimer);
       term.dispose();
       if (termRef.current === term) termRef.current = null;
+      if (terminalIdRef.current === terminalId) terminalIdRef.current = null;
     };
   }, [thread.id, generation]);
 
@@ -215,8 +219,9 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
   }, [theme]);
 
   async function restart() {
-    const sessions = await call("terminal.open", { threadId: thread.id, cols: 80, rows: 24 }).catch(() => null);
-    if (sessions) await call("terminal.close", { terminalId: sessions.terminalId }).catch(() => {});
+    const activeId = terminalIdRef.current;
+    terminalIdRef.current = null;
+    if (activeId) await call("terminal.close", { terminalId: activeId }).catch(() => {});
     takeFocus.current = true;
     setGeneration((g) => g + 1);
   }

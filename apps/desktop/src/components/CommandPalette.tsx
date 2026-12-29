@@ -89,15 +89,16 @@ interface ThreadItem extends Item {
   aside: boolean;
 }
 
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
 /** Search over threads, their messages, projects and actions, over the whole app. Mounted once (in the sidebar). */
 export function CommandPalette() {
-  const isOpen = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => open,
-  );
+  const isOpen = useSyncExternalStore(subscribe, () => open);
   const { mounted, closing } = usePresence(isOpen);
 
   useEffect(() => {

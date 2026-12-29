@@ -32,6 +32,8 @@ interface Reply {
   growing: boolean;
   id: string;
   threadId: string;
+  /** Character offset of the rendered markdown chunk within `text`. */
+  offset: number;
 }
 const ReplyContext = createContext<Reply | null>(null);
 
@@ -42,24 +44,28 @@ function Fence({ children, from, to }: { children?: ReactNode; from: number; to:
   const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children : null;
   const language = /language-([\w+#-]+)/.exec(code?.props.className ?? "")?.[1];
   const text = textOf(code?.props.children ?? children).replace(/\n$/, "");
-  if (language !== "ui") return <CodeBlock language={language} text={text} />;
-  const source = <CodeBlock language="html" text={text} />;
+  const offset = reply?.offset ?? 0;
+  const start = from + offset;
+  const end = to + offset;
+  const streamingFence = Boolean(reply?.growing && !fenceClosed(reply.text.slice(start, end)));
+  if (language !== "ui") return <CodeBlock language={language} text={text} streaming={streamingFence} />;
+  const source = <CodeBlock language="html" text={text} streaming={streamingFence} />;
   if (!framed || !reply) return source;
   const { id, threadId } = reply;
-  const done = !reply.growing || fenceClosed(reply.text.slice(from, to));
+  const done = !streamingFence;
   if (done && !text.trim()) return null;
   return (
-    <ChatUi id={`${id}:${from}`} source={text} done={done} threadId={threadId}>
+    <ChatUi id={`${id}:${start}`} source={text} done={done} threadId={threadId}>
       {source}
     </ChatUi>
   );
 }
 
 /** Code on a sheet of its own, with its language and a copy button above. */
-function CodeBlock({ language, text }: { language?: string; text: string }) {
+function CodeBlock({ language, text, streaming = false }: { language?: string; text: string; streaming?: boolean }) {
   const t = useT();
-  const highlighter = useHighlighter(Boolean(language && text));
-  const html = useMemo(() => highlighter?.highlightCode(language, text) ?? null, [highlighter, language, text]);
+  const highlighter = useHighlighter(Boolean(language && text && !streaming));
+  const html = useMemo(() => (streaming ? null : highlighter?.highlightCode(language, text) ?? null), [highlighter, language, text, streaming]);
   const code = "yume-code-paper yume-scroll overflow-x-auto px-4 pb-3.5 font-mono text-xs leading-[1.65] text-ink";
   return (
     <div className="group/code relative overflow-hidden rounded-control bg-cloud-warm ring-1 ring-cloud-shade">
@@ -195,13 +201,115 @@ export const Markdown = memo(function Markdown({ text, caret = false }: { text: 
   );
 });
 
-/** Text of a reply, with the interfaces the agent draws in it. `part`: which part of the message it is. */
-export function ReplyText({ text: written, caret = false, threadId, messageId, part }: { text: string; caret?: boolean; threadId: string; messageId: string; part: number }) {
-  const text = caret ? soFar(written) : written;
-  const reply = useMemo(() => ({ text, growing: caret, id: `${messageId}:${part}`, threadId }), [text, caret, threadId, messageId, part]);
-  return (
-    <ReplyContext value={reply}>
-      <Markdown text={text} caret={caret} />
-    </ReplyContext>
-  );
+export interface StreamingMarkdownSplit {
+  settled: string;
+  tail: string;
+  offset: number;
 }
+
+const STREAMING_SPLIT_MIN = 1500;
+
+/**
+ * Splits a long streaming markdown reply at the last safe top-level blank-line boundary
+ * outside fenced code blocks and not followed by an indented continuation line.
+ */
+export function splitStreamingMarkdown(text: string): StreamingMarkdownSplit {
+  if (text.length <= STREAMING_SPLIT_MIN) return { settled: "", tail: text, offset: 0 };
+
+  let fenceChar: "`" | "~" | null = null;
+  let fenceLen = 0;
+  let lastSafeEnd = 0;
+  let lastSafeStart = 0;
+  let blankStart = -1;
+  let pos = 0;
+
+  while (pos < text.length) {
+    const nl = text.indexOf("\n", pos);
+    const lineEnd = nl === -1 ? text.length : nl;
+    const nextPos = nl === -1 ? text.length : nl + 1;
+    const rawLine = text.slice(pos, lineEnd);
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+
+    if (fenceChar !== null) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1]![0] === fenceChar && close[1]!.length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      blankStart = -1;
+    } else if (line.length === 0 || /^[ \t]*$/.test(line)) {
+      if (blankStart === -1 && pos > 0) {
+        blankStart = text[pos - 1] === "\n" ? pos - 1 : pos;
+        if (blankStart > 0 && text[blankStart - 1] === "\r") blankStart--;
+      }
+    } else {
+      if (blankStart > 0) {
+        const gap = text.slice(blankStart, pos);
+        if ((gap.includes("\n\n") || gap.includes("\r\n\r\n")) && !/^[ \t]/.test(line)) {
+          lastSafeEnd = blankStart;
+          lastSafeStart = pos;
+        }
+        blankStart = -1;
+      }
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (open) {
+        const marker = open[1]!;
+        const info = open[2]!;
+        if (marker[0] === "~" || !info.includes("`")) {
+          fenceChar = marker[0] as "`" | "~";
+          fenceLen = marker.length;
+        }
+      }
+    }
+
+    pos = nextPos;
+  }
+
+  if (lastSafeEnd <= 0 || lastSafeStart >= text.length) return { settled: "", tail: text, offset: 0 };
+  return {
+    settled: text.slice(0, lastSafeEnd),
+    tail: text.slice(lastSafeStart),
+    offset: lastSafeStart,
+  };
+}
+
+/** Text of a reply, with the interfaces the agent draws in it. `part`: which part of the message it is. */
+export const ReplyText = memo(function ReplyText({
+  text: written,
+  caret = false,
+  threadId,
+  messageId,
+  part,
+}: {
+  text: string;
+  caret?: boolean;
+  threadId: string;
+  messageId: string;
+  part: number;
+}) {
+  const text = caret ? soFar(written) : written;
+  const split = useMemo(() => (caret ? splitStreamingMarkdown(text) : { settled: "", tail: text, offset: 0 }), [caret, text]);
+  const id = `${messageId}:${part}`;
+  // Settled chunks are closed and immutable, so their context stays stable as new deltas arrive.
+  const settledReply = useMemo(() => ({ text: split.settled, growing: false, id, threadId, offset: 0 }), [split.settled, id, threadId]);
+  const tailReply = useMemo(() => ({ text, growing: caret, id, threadId, offset: split.offset }), [text, caret, id, threadId, split.offset]);
+
+  if (!caret || !split.settled) {
+    return (
+      <ReplyContext value={tailReply}>
+        <Markdown text={text} caret={caret} />
+      </ReplyContext>
+    );
+  }
+
+  return (
+    <>
+      <ReplyContext value={settledReply}>
+        <Markdown text={split.settled} caret={false} />
+      </ReplyContext>
+      <ReplyContext value={tailReply}>
+        <Markdown text={split.tail} caret={true} />
+      </ReplyContext>
+    </>
+  );
+});

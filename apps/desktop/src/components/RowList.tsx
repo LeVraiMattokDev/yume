@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import { isPhone } from "../lib/phone.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
@@ -20,28 +20,31 @@ const GONE: KeyframeAnimationOptions = { duration: 140, easing: "ease-out", fill
 const boxOf = (list: RefObject<HTMLElement | null>) => list.current!.closest<HTMLElement>("[data-scroll-box]")!;
 
 /** The rows in view, by index. */
-function useWindow(list: RefObject<HTMLUListElement | null>) {
+function useWindow(list: RefObject<HTMLUListElement | null>, count: number) {
   const [range, setRange] = useState({ from: 0, to: 40 });
-  const read = () => {
+  const read = useCallback(() => {
+    const el = list.current;
+    if (!el) return;
     const box = boxOf(list);
-    const top = box.getBoundingClientRect().top - list.current!.getBoundingClientRect().top;
+    if (!box) return;
+    const top = box.getBoundingClientRect().top - el.getBoundingClientRect().top;
     const from = Math.max(0, Math.floor((top / ROW - MARGIN) / STEP) * STEP);
     const to = Math.ceil(((top + box.clientHeight) / ROW + MARGIN) / STEP) * STEP;
     setRange((r) => (r.from === from && r.to === to ? r : { from, to }));
-  };
-  // Also when something above the list came or went.
-  useLayoutEffect(read);
+  }, [list]);
+  useLayoutEffect(read, [read, count]);
   // A layout effect too: it stops watching before the list is gone, not a moment after.
   useLayoutEffect(() => {
     const box = boxOf(list);
     const observer = new ResizeObserver(read);
     observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
     box.addEventListener("scroll", read, { passive: true });
     return () => {
       observer.disconnect();
       box.removeEventListener("scroll", read);
     };
-  }, []);
+  }, [list, read]);
   return range;
 }
 
@@ -64,7 +67,7 @@ export function RowList<T extends { key: string }>({
   children: (row: T) => ReactNode;
 }) {
   const list = useRef<HTMLUListElement>(null);
-  const { from, to } = useWindow(list);
+  const { from, to } = useWindow(list, rows.length);
   const last = useRef({ places: new Map<string, number>(), drawn: new Map<string, HTMLElement>() });
   /** Row that holds the keyboard focus. */
   const focused = useRef<string | null>(null);
@@ -103,7 +106,7 @@ export function RowList<T extends { key: string }>({
       focused.current = null;
       if (next) drawn.get(next.key)?.querySelector("button")?.focus({ preventScroll: true });
     }
-  });
+  }, [rows, from, to]);
 
   const at = rows.findIndex((row) => row.key === current);
   useEffect(() => {

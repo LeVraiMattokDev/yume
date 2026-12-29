@@ -19,7 +19,7 @@ import { SplitHandle, useSplit } from "./Splitter.tsx";
  * Files of the thread's folder (its worktree when it has one): a lazy tree and a preview.
  * The daemon refuses any path outside the folder; links that lead out are shown, never opened.
  */
-export function FilesTool({ thread }: { thread: Thread }) {
+export function FilesTool({ thread, active = true }: { thread: Thread; active?: boolean }) {
   const t = useT();
   const [folders, setFolders] = useState<Map<string, Folder>>(() => new Map());
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
@@ -29,6 +29,9 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const reveal = revealLabel(useApp((s) => s.daemon?.platform), t);
   const openRef = useRef(open);
   openRef.current = open;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const dirtyRef = useRef(false);
   const column = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.filesSplit", 0.4);
 
@@ -52,16 +55,37 @@ export function FilesTool({ thread }: { thread: Thread }) {
 
   // On open, and when a lost connection is back: nobody told what changed meanwhile.
   useEffect(() => {
-    if (connected) reloadOpen();
+    if (!connected) return;
+    if (activeRef.current) reloadOpen();
+    else dirtyRef.current = true;
   }, [connected, reloadOpen]);
+
+  // Refresh queued changes once the Files tab becomes visible again.
+  useEffect(() => {
+    if (active && dirtyRef.current) {
+      dirtyRef.current = false;
+      reloadOpen();
+    }
+  }, [active, reloadOpen]);
 
   // Agents edit files while the tree is open: refresh once their tool finishes.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = onDaemonEvent((e) => {
       if (e.type !== "git.changed" || e.threadId !== thread.id) return;
+      if (!activeRef.current) {
+        dirtyRef.current = true;
+        return;
+      }
       if (timer) clearTimeout(timer);
-      timer = setTimeout(reloadOpen, 400);
+      timer = setTimeout(() => {
+        timer = null;
+        if (!activeRef.current) {
+          dirtyRef.current = true;
+          return;
+        }
+        reloadOpen();
+      }, 400);
     });
     return () => {
       off();

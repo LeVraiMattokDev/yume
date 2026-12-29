@@ -26,7 +26,16 @@ const PART_COLOR: Record<ContextPart, string> = {
   skills: "bg-glow",
 };
 
-const percent = (n: number) => new Intl.NumberFormat(getLocale(), { style: "percent", maximumFractionDigits: 0 }).format(n);
+const percentFormatters = new Map<string, Intl.NumberFormat>();
+const percent = (n: number) => {
+  const locale = getLocale();
+  let fmt = percentFormatters.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+    percentFormatters.set(locale, fmt);
+  }
+  return fmt.format(n);
+};
 
 /** How full the agent's context is: a ring in the composer, the detail and "Compact now" on click. */
 export function ContextGauge({ thread, prefer = "up" }: { thread: Thread; prefer?: "up" | "down" }) {

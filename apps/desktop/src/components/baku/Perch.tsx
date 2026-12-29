@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { StreamingMark, cx } from "@yume/ui";
 import type { Baku, Message } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
@@ -17,6 +17,19 @@ import { useBakuNow } from "./parts.tsx";
 
 const NO_ERRANDS: Errand[] = [];
 const NO_MESSAGES: Message[] = [];
+const NO_THREAD_IDS: string[] = [];
+
+let nextRefId = 1;
+const refIds = new WeakMap<object, number>();
+const refId = (value: object | undefined): number => {
+  if (!value) return 0;
+  let id = refIds.get(value);
+  if (id === undefined) {
+    id = nextRefId++;
+    refIds.set(value, id);
+  }
+  return id;
+};
 /** Side by side on the edge: more would leave no room for what they say. */
 const MOST_PERCHED = 4;
 const MOST_RESTING = 8;
@@ -44,19 +57,39 @@ export function Perch({ resting = false }: { resting?: boolean }) {
   const key = useApp(draftKeyOf);
   const bakus = useBakus((d) => d.bakus);
   const errands = useBakus((d) => d.errands[key]) ?? NO_ERRANDS;
-  const messages = useApp((s) => (errands.length ? s.messages : null));
-  const queues = useApp((s) => (errands.length ? s.queues : null));
+  const errandThreadIds = useMemo(
+    () =>
+      !bakus?.length || !errands.length
+        ? NO_THREAD_IDS
+        : errands.flatMap((errand) => {
+            const baku = bakus.find((b) => b.id === errand.bakuId);
+            return baku ? [baku.threadId] : [];
+          }),
+    [bakus, errands],
+  );
+  // Only re-render when a perched Baku's own messages or queue change, never for unrelated threads.
+  const errandRev = useApp((s) => {
+    if (!errandThreadIds.length) return "";
+    let rev = "";
+    for (const threadId of errandThreadIds) {
+      rev += `${refId(s.messages[threadId])}:${refId(s.queues[threadId])},`;
+    }
+    return rev;
+  });
   const recipient = useRecipient(key);
   const [picked, setPicked] = useState<string | null>(null);
+  const seats = useMemo(() => {
+    if (!bakus?.length || !errands.length) return [];
+    const { messages, queues } = getState();
+    return errands.flatMap((errand): Seat[] => {
+      const baku = bakus.find((b) => b.id === errand.bakuId);
+      const now = baku && readErrand(errand, messages[baku.threadId] ?? NO_MESSAGES, queues[baku.threadId]);
+      return now ? [{ baku, now }] : [];
+    });
+  }, [bakus, errands, errandRev]);
   if (!bakus?.length) return null;
-
-  const seats = errands.flatMap((errand): Seat[] => {
-    const baku = bakus.find((b) => b.id === errand.bakuId);
-    const now = baku && readErrand(errand, messages?.[baku.threadId] ?? NO_MESSAGES, queues?.[baku.threadId]);
-    return now ? [{ baku, now }] : [];
-  });
-  if (recipient && !seats.some((s) => s.baku === recipient.baku)) seats.push({ baku: recipient.baku, now: null });
-  const perched = seats.slice(-MOST_PERCHED);
+  const allSeats = recipient && !seats.some((s) => s.baku === recipient.baku) ? [...seats, { baku: recipient.baku, now: null }] : seats;
+  const perched = allSeats.slice(-MOST_PERCHED);
   const speaker = perched.find((s) => s.baku.id === (recipient?.baku.id ?? picked)) ?? perched.at(-1);
 
   if (!speaker) return resting ? <Resting bakus={inOrder(bakus).slice(0, MOST_RESTING)} composer={key} /> : null;
