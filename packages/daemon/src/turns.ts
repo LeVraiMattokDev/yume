@@ -25,6 +25,7 @@ import type {
   ToolCategory,
   TurnUsage,
 } from "@yume/protocol";
+import { waitDurations } from "./reply-time.ts";
 import { attachmentPath } from "./attachments.ts";
 import { estimateCost } from "./pricing.ts";
 import { RpcError } from "./errors.ts";
@@ -249,15 +250,16 @@ export class TurnRunner {
   messages(threadId: string): Message[] {
     const saved = this.store.listMessages(threadId);
     const live = this.running.get(threadId)?.assembler?.message;
+    const waits = waitDurations(this.store.replyWaits(threadId));
     const replies = new Map(saved.filter((m) => m.role === "assistant" && m.turnId).map((m) => [m.turnId, m]));
     for (const event of this.store.listEventsByTypes(threadId, ["turn.started", "turn.completed", "turn.interrupted"])) {
       const reply = event.turnId && replies.get(event.turnId);
       if (!reply) continue;
-      const payload = event.payload as { providerId?: string; usage?: TurnUsage } | null;
+      const payload = event.payload as { providerId?: string; usage?: TurnUsage; wallMs?: number } | null;
       if (event.type === "turn.started") {
         if (payload?.providerId) reply.providerId = payload.providerId;
       } else {
-        const stats = turnStats(payload?.usage);
+        const stats = turnStats(payload?.usage, waits.get(reply.turnId!), payload?.wallMs ?? event.createdAt - reply.createdAt);
         if (stats) reply.turnStats = stats;
       }
     }
@@ -769,11 +771,13 @@ export class TurnRunner {
           completed = !interrupted;
           if (interrupted) assembler.apply({ type: "text", text: turn.steered ? STEERED : INTERRUPTED });
           const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - startedAt };
-          assembler.finish("complete", turnStats(final));
+          const wallMs = Date.now() - assistant.createdAt;
+          const waits = waitDurations(this.store.replyWaits(threadId, turnId));
+          assembler.finish("complete", turnStats(final, waits.get(turnId), wallMs));
           this.store.saveMessage(assembler.message);
           this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now(), ...(interrupted ? { interrupted } : {}) });
-          this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final });
+          this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final, wallMs });
           this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
         },
         (err: unknown) => {
@@ -1302,9 +1306,17 @@ function stripUndefined<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
-function turnStats(usage?: TurnUsage): Message["turnStats"] {
-  const { durationMs = 0, outputTokens = 0 } = usage ?? {};
+function turnStats(usage: TurnUsage | undefined, waitMs = 0, wallMs: number): Message["turnStats"] {
+  // Tool timestamps are on the daemon clock. A CLI duration can exclude approvals or setup.
+  const durationMs = waitMs ? wallMs : usage?.durationMs ?? 0;
+  const outputTokens = usage?.outputTokens ?? 0;
   if (durationMs <= 0 || !Number.isFinite(durationMs)) return undefined;
   if (outputTokens <= 0 || !Number.isFinite(outputTokens)) return { durationMs };
-  return { durationMs, averageTps: (outputTokens * 1000) / durationMs };
+  const apiMs = usage?.apiMs;
+  if (apiMs && apiMs > 0 && apiMs <= durationMs) {
+    return { durationMs, apiMs, averageTps: (outputTokens * 1000) / apiMs };
+  }
+  const activeMs = durationMs - waitMs;
+  if (activeMs <= 0) return { durationMs };
+  return { durationMs, averageTps: (outputTokens * 1000) / activeMs, ...(waitMs ? { waitMs } : {}) };
 }

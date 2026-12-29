@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DaemonEvent } from "@yume/protocol";
-import { StreamRate, watchReply } from "./stream-rate.ts";
+import { estimateTokens, StreamRate, watchReply } from "./stream-rate.ts";
 
 describe("stream rate", () => {
   it("waits for a timed stream and excludes the initial burst", () => {
@@ -10,7 +10,7 @@ describe("stream rate", () => {
     rate.add("abcd", 50);
     expect(rate.read(500)).toBeNull();
     rate.add("abcd", 500);
-    expect(rate.read(500)).toBe(4);
+    expect(rate.read(500)).toBeCloseTo(3.2);
   });
 
   it("smooths uneven chunks and expires old bursts", () => {
@@ -18,11 +18,33 @@ describe("stream rate", () => {
     rate.add("start", 0);
     rate.add("x".repeat(40), 500);
     rate.add("abcd", 1000);
-    expect(rate.read(1000)).toBe(11);
+    expect(rate.read(1000)).toBeCloseTo(8.8);
     rate.add("abcd", 2000);
-    expect(rate.read(2000)).toBe(6);
+    expect(rate.read(2000)).toBeCloseTo(4.8);
     rate.add("abcd", 3000);
-    expect(rate.read(3000)).toBe(1);
+    expect(rate.read(3000)).toBeCloseTo(10.4 / 3);
+    rate.add("abcd", 4000);
+    expect(rate.read(4000)).toBeCloseTo(0.8);
+  });
+
+  it("counts content consistently across batched deltas and excludes the first batch", () => {
+    const rate = new StreamRate();
+    rate.add("first", 0);
+    rate.add("batch", 0);
+    rate.add("return item", 250);
+    rate.add("Id + 12", 750);
+    rate.add("3;", 1000);
+    expect(rate.read(1000)).toBeCloseTo(estimateTokens("return itemId + 123;"));
+    expect(estimateTokens("a=1;")).toBeGreaterThan(estimateTokens("abcd"));
+  });
+
+  // Reference counts from tiktoken o200k_base. These are regression samples, not a universal bound.
+  it.each([
+    ["The reply is ready. Check the data before continuing.", 11],
+    ["La réponse est prête. Vérifiez les données avant de continuer.", 13],
+    ["const total = items.reduce((sum, item) => sum + item.price, 0);", 19],
+  ] as const)("approximates BPE for %s", (text, expected) => {
+    expect(Math.abs(estimateTokens(text) / expected - 1)).toBeLessThan(0.2);
   });
 
   it("hides stale samples and starts fresh after a pause or tool", () => {
@@ -54,7 +76,7 @@ it("counts only the current reply and stops updating after unmount", () => {
     delta("other");
     delta("current");
     vi.advanceTimersByTime(250);
-    expect(update).toHaveBeenLastCalledWith(2);
+    expect(update).toHaveBeenLastCalledWith(1.6);
     emit({
       type: "message.part", threadId: "thread", messageId: "current", partIndex: 1,
       part: { kind: "tool", toolId: "tool", name: "Read", title: "Read file", category: "read", status: "running" },

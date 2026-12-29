@@ -106,6 +106,8 @@ export function parseAgyModels(out: string): ModelOption[] {
 }
 
 interface AgyStep {
+  duration_seconds?: number;
+  usage?: unknown;
   conversation_id?: string;
   step_index?: number;
   state?: string;
@@ -122,6 +124,7 @@ interface AgyStep {
 export class AgyStreamParser implements LineParser {
   private openTools = new Set<string>();
   private conversation = "";
+  private responses = new Map<number, { seconds: number; tokens: number }>();
 
   push(line: string): ProviderEvent[] {
     const obj = safeJson(line);
@@ -139,6 +142,10 @@ export class AgyStreamParser implements LineParser {
       case "step_update": {
         const step = (obj.step_update ?? {}) as AgyStep;
         if (step.step_type === "agent_response") {
+          if (step.state === "DONE" && step.step_index != null && step.duration_seconds && step.duration_seconds > 0) {
+            const tokens = readTokens(step.usage).outputTokens;
+            if (tokens != null) this.responses.set(step.step_index, { seconds: step.duration_seconds, tokens });
+          }
           if (step.thinking_delta) out.push({ type: "reasoning.delta", text: step.thinking_delta });
           if (step.text_delta) out.push({ type: "text.delta", text: step.text_delta });
         } else if (step.step_type === "tool") {
@@ -165,10 +172,16 @@ export class AgyStreamParser implements LineParser {
       }
       case "result": {
         const r = (obj.result ?? {}) as Record<string, any>;
+        const usage = readTokens(r.usage);
+        // Only use step timings if they cover the same output as the result.
+        const steps = [...this.responses.values()];
+        const covered = steps.reduce((sum, step) => sum + step.tokens, 0);
+        const apiMs = covered && covered === usage.outputTokens ? Math.round(steps.reduce((sum, step) => sum + step.seconds, 0) * 1000) : undefined;
         out.push({
           type: "usage",
           usage: {
-            ...readTokens(r.usage),
+            ...usage,
+            apiMs,
             durationMs: typeof r.duration_seconds === "number" ? Math.round(r.duration_seconds * 1000) : undefined,
           },
         });

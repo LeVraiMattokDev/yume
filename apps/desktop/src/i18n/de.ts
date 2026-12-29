@@ -259,7 +259,8 @@ export const de: Messages = {
     workingFor: (provider, time) => `${provider} arbeitet seit ${time}`,
     workedFor: (provider, time) => `${provider} arbeitete ${time}`,
     estimatedRate: (rate) => `etwa ${rate}`,
-    averageRate: (rate) => `im Schnitt ${rate}`,
+    averageRate: (rate) => `≈ im Schnitt ${rate}`,
+    activeRate: (rate) => `≈ ${rate} ohne Tools und Freigaben`,
     verbs: {
       Artifact: "Artefakt",
       "Design guide": "Designleitfaden",

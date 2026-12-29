@@ -184,6 +184,15 @@ describe("compaction", () => {
     expect(turns.messages(threadId).map((m) => m.turnStats?.averageTps)).toEqual([40, undefined, 30]);
   });
 
+  it("prefers measured API time and rejects impossible timings", () => {
+    for (const apiMs of [500, 0, 4000]) {
+      const turnId = String(apiMs);
+      store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "complete" });
+      store.appendEvent(threadId, turnId, "turn.completed", { usage: { outputTokens: 60, durationMs: 3000, apiMs } });
+    }
+    expect(turns.messages(threadId).map((m) => m.turnStats?.averageTps)).toEqual([120, 20, 20]);
+  });
+
   it("keeps the original agent in the stream and history after switching providers", async () => {
     await say("hello");
     store.updateThread(threadId, { providerId: "b" });

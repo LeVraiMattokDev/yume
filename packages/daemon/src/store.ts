@@ -314,6 +314,22 @@ export class Store {
       .all();
   }
 
+  /** Only read identifiers and timestamps, never materialize tool inputs and outputs. */
+  replyWaits(threadId: string, turnId?: string) {
+    return this.db
+      .select({
+        turnId: events.turnId,
+        type: events.type,
+        at: events.createdAt,
+        id: sql<string | null>`json_extract(${events.payload}, case when ${events.type} like 'tool.%' then '$.toolId' else '$.requestId' end)`,
+      })
+      .from(events)
+      .where(and(eq(events.threadId, threadId), turnId ? eq(events.turnId, turnId) : undefined,
+        inArray(events.type, ["tool.start", "tool.end", "approval.requested", "approval.resolved"])))
+      .orderBy(asc(events.seq))
+      .all();
+  }
+
   /** Events of any of the given types in a thread, oldest first. */
   listEventsByTypes(threadId: string, types: readonly string[]) {
     if (!types.length) return [];

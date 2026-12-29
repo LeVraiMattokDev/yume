@@ -214,6 +214,7 @@ export class ClaudeStreamParser implements LineParser {
           usage: {
             ...readTokens(obj.usage),
             costUsd: typeof obj.total_cost_usd === "number" ? obj.total_cost_usd : undefined,
+            apiMs: typeof obj.duration_api_ms === "number" ? obj.duration_api_ms : undefined,
             durationMs: typeof obj.duration_ms === "number" ? obj.duration_ms : undefined,
             ...(models ? { models } : {}),
           },

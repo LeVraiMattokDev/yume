@@ -29,5 +29,7 @@ export function workedLabel(provider: string, message: Pick<Message, "createdAt"
   const rate = message.turnStats?.averageTps;
   if (ms < 1000 && rate == null) return null;
   const time = t.message.workedFor(provider, ms < 1000 ? "< 1 s" : formatElapsed(ms));
-  return rate == null ? time : time + ", " + t.message.averageRate(formatTps(rate, locale));
+  if (rate == null) return time;
+  const label = message.turnStats?.waitMs || message.turnStats?.apiMs ? t.message.activeRate : t.message.averageRate;
+  return time + ", " + label(formatTps(rate, locale));
 }
