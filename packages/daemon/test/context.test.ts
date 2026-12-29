@@ -184,14 +184,29 @@ describe("compaction", () => {
     expect(turns.messages(threadId).map((m) => m.turnStats?.averageTps)).toEqual([40, undefined, 30]);
   });
 
-  it("keeps only the last turn rate, ignoring compactions and missing counts", () => {
-    store.appendEvent(threadId, "one", "turn.completed", { usage: { outputTokens: 60, durationMs: 1500 } });
-    store.appendEvent(threadId, "compact", "compaction", { usage: { outputTokens: 10, durationMs: 500 } });
-    expect(turns.threadUsage(threadId).lastTurnTps).toBe(40);
-    store.appendEvent(threadId, "two", "turn.completed", { usage: { durationMs: 2000 } });
-    expect(turns.threadUsage(threadId).lastTurnTps).toBeUndefined();
-    store.appendEvent(threadId, "three", "turn.completed", { usage: { outputTokens: 30, durationMs: 0 } });
-    expect(turns.threadUsage(threadId).lastTurnTps).toBeUndefined();
+  it("keeps the original agent in the stream and history after switching providers", async () => {
+    await say("hello");
+    store.updateThread(threadId, { providerId: "b" });
+    store.appendEvent(threadId, "next", "turn.started", { providerId: "b" });
+    store.insertMessage({ threadId, turnId: "next", role: "assistant", parts: [], state: "complete" });
+    expect(events).toContainEqual(expect.objectContaining({ type: "message.created", message: expect.objectContaining({ role: "assistant", providerId: "a" }) }));
+    expect(turns.messages(threadId).filter((m) => m.role === "assistant").map((m) => m.providerId)).toEqual(["a", "b"]);
+  });
+
+  it("keeps interrupted usage and never invents rates for failed or unmeasured turns", () => {
+    const add = (turnId: string, type: string, usage: TurnUsage) => {
+      store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: type === "turn.failed" ? "error" : "complete" });
+      store.appendEvent(threadId, turnId, type, { usage });
+    };
+    add("stopped", "turn.interrupted", { outputTokens: 10, durationMs: 500 });
+    add("failed", "turn.failed", { outputTokens: 10, durationMs: 500 });
+    add("noTime", "turn.completed", { outputTokens: 20 });
+    add("zeroTime", "turn.completed", { outputTokens: 20, durationMs: 0 });
+    add("noCount", "turn.completed", { durationMs: 2000 });
+    add("zeroCount", "turn.completed", { outputTokens: 0, durationMs: 2000 });
+    expect(turns.messages(threadId).map((m) => m.turnStats)).toEqual([
+      { durationMs: 500, averageTps: 20 }, undefined, undefined, undefined, { durationMs: 2000 }, { durationMs: 2000 },
+    ]);
   });
 
   it("keeps the context with the agent's session, and leaves a mark in the thread", async () => {

@@ -13,7 +13,7 @@ import { batcher } from "../src/lib/batch.ts";
 import { ageOf, bytesOf, matches, sectionsOf } from "../src/lib/format.ts";
 import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
 import { paletteColor, runsOf } from "../src/lib/terminal.ts";
-import { textOf, threadRows } from "../src/lib/thread-rows.ts";
+import { streamingReply, textOf, threadRows } from "../src/lib/thread-rows.ts";
 
 const t = { ...desktop, mobile: en };
 const NOW = new Date(2026, 5, 15, 14).getTime();
@@ -90,6 +90,17 @@ describe("the conversation", () => {
     expect(next.at(-1)).toBe(rows.at(-1));
     expect(new Set(next.map((r) => r.key)).size).toBe(next.length);
     expect(textOf(reply)).toBe("Looking\n\nDone");
+  });
+
+  it("keeps progress on an empty reply, reasoning and tools until the turn ends", () => {
+    const reply = message("live", { state: "streaming" });
+    expect(streamingReply([reply])).toBe(reply);
+    reply.parts.push({ kind: "reasoning", text: "Thinking" });
+    expect(streamingReply([reply])).toBe(reply);
+    reply.parts.push({ ...tool, status: "running" });
+    expect(streamingReply([reply])).toBe(reply);
+    expect(streamingReply([{ ...reply, state: "complete" }])).toBeNull();
+    expect(streamingReply([{ ...reply, state: "error" }])).toBeNull();
   });
 
   it("copies what a stopped reply said, and has a line for one that said nothing", () => {

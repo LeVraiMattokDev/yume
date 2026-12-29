@@ -55,6 +55,14 @@ it("counts only the current reply and stops updating after unmount", () => {
     delta("current");
     vi.advanceTimersByTime(250);
     expect(update).toHaveBeenLastCalledWith(2);
+    emit({
+      type: "message.part", threadId: "thread", messageId: "current", partIndex: 1,
+      part: { kind: "tool", toolId: "tool", name: "Read", title: "Read file", category: "read", status: "running" },
+    });
+    expect(update).toHaveBeenLastCalledWith(null);
+    delta("current");
+    vi.advanceTimersByTime(250);
+    expect(update).toHaveBeenLastCalledWith(null);
     stop();
     expect(unsubscribe).toHaveBeenCalledOnce();
     update.mockClear();

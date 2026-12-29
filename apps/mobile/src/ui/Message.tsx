@@ -153,7 +153,7 @@ function PartView({ part, live, onFile }: { part: MessagePart; live: boolean; on
   }
 }
 
-function ReplyProgress({ message, provider }: { message: Message; provider: string }) {
+export function ReplyProgress({ message, provider }: { message: Message; provider: string }) {
   const [label, setLabel] = useState(() => workingLabel(provider, Date.now() - message.createdAt, null, t, locale));
   useEffect(() => watchReply(message.id, onDaemonEvent, (rate) => {
     setLabel(workingLabel(provider, Date.now() - message.createdAt, rate, t, locale));
@@ -177,7 +177,6 @@ export const MessageRow = memo(function MessageRow({ provider, row, latest, cwd,
   return (
     <View style={{ gap: 10 }}>
       {group.kind === "work" ? <Work steps={group.steps} live={live && latest} cwd={cwd} /> : <PartView part={group.part} live={live} onFile={onFile} />}
-      {live && latest && group.kind === "single" && group.part.kind === "text" && <ReplyProgress message={message} provider={provider} />}
       {(words !== "" || label) && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingBottom: 4 }}>
           {words !== "" && <CopyButton text={words} label={t.message.copyReply} />}

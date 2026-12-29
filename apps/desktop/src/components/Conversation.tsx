@@ -1,3 +1,4 @@
+import { replyAgent } from "../lib/reply-time.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
@@ -508,6 +509,7 @@ function MessageList({ messages, thread, providerLabel, editable }: {
   providerLabel: string;
   editable: boolean;
 }) {
+  const providers = useApp((s) => s.providers);
   const [history] = useState(() => new Set(messages.map((m) => m.id)));
   const previousRef = useRef(messages);
   const [removed, setRemoved] = useState<Message[]>([]);
@@ -548,7 +550,7 @@ function MessageList({ messages, thread, providerLabel, editable }: {
       entering={!history.has(m.id)}
       removed={i >= messages.length}
       latest={m === lastReply}
-      providerLabel={providerLabel}
+      providerLabel={replyAgent(m.providerId, thread.providerId, providerLabel, providers)}
       cwd={thread.cwd}
       rewindAfter={m.role === "user" && editable && i < messages.length ? following[i] : undefined}
       worktree={Boolean(thread.worktree)}

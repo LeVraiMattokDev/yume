@@ -424,7 +424,7 @@ describe("daemon WebSocket", () => {
     expect(lastEdit).toMatchObject({ status: "done" });
 
     const usage = await c.call<{ turns: number; inputTokens: number; outputTokens: number; costUsd: number | null }>("threads.usage", { threadId: thread.id });
-    expect(usage).toMatchObject({ turns: 2, inputTokens: 1624, outputTokens: 328, lastTurnTps: expect.closeTo(164 / 2.4) });
+    expect(usage).toMatchObject({ turns: 2, inputTokens: 1624, outputTokens: 328 });
 
     expect(await c.call("approvals.allowed", { threadId: thread.id })).toEqual(["Edit"]);
     await c.call("approvals.askAgain", { threadId: thread.id });

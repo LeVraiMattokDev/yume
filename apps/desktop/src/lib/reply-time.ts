@@ -1,6 +1,11 @@
 import type { Message } from "@yume/protocol";
 import type { Messages } from "../i18n/en.ts";
 
+export function replyAgent(id: string | undefined, currentId: string | undefined, currentLabel: string, providers: readonly { id: string; label: string }[]) {
+  if (!id || id === currentId) return currentLabel;
+  return providers.find((p) => p.id === id)?.label ?? id;
+}
+
 /** Time a reply takes: "42 s", "3 min 5 s", "2 h 30 min". */
 export function formatElapsed(ms: number): string {
   const s = Math.floor(ms / 1000);
@@ -10,6 +15,7 @@ export function formatElapsed(ms: number): string {
 }
 
 function formatTps(value: number, locale: string) {
+  if (value < 0.1) return "< " + (0.1).toLocaleString(locale) + " TPS";
   return value.toLocaleString(locale, { maximumFractionDigits: value < 10 ? 1 : 0 }) + " TPS";
 }
 

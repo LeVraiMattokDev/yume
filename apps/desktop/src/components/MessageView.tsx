@@ -545,7 +545,7 @@ function AssistantMessage({ message, providerLabel, cwd, entering, latest }: { e
         />
       ))}
       {message.state === "error" && message.parts.length === 0 && <p className="text-sm text-ink-mute">{t.message.noReply}</p>}
-      <ReplyFooter message={message} providerLabel={providerLabel} latest={latest} quiet={lastGroup?.kind === "single" && isBusy(lastGroup.part)} />
+      <ReplyFooter message={message} providerLabel={providerLabel} latest={latest} quiet={lastGroup?.kind === "single" && lastGroup.part.kind !== "tool" && isBusy(lastGroup.part)} />
     </div>
   );
 }

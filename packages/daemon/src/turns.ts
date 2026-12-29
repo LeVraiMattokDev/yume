@@ -249,15 +249,19 @@ export class TurnRunner {
   messages(threadId: string): Message[] {
     const saved = this.store.listMessages(threadId);
     const live = this.running.get(threadId)?.assembler?.message;
-    const stats = new Map<string, Message["turnStats"]>();
-    for (const event of this.store.listEventsByTypes(threadId, ["turn.completed", "turn.interrupted"])) {
-      if (event.turnId) stats.set(event.turnId, turnStats((event.payload as { usage?: TurnUsage } | null)?.usage));
+    const replies = new Map(saved.filter((m) => m.role === "assistant" && m.turnId).map((m) => [m.turnId, m]));
+    for (const event of this.store.listEventsByTypes(threadId, ["turn.started", "turn.completed", "turn.interrupted"])) {
+      const reply = event.turnId && replies.get(event.turnId);
+      if (!reply) continue;
+      const payload = event.payload as { providerId?: string; usage?: TurnUsage } | null;
+      if (event.type === "turn.started") {
+        if (payload?.providerId) reply.providerId = payload.providerId;
+      } else {
+        const stats = turnStats(payload?.usage);
+        if (stats) reply.turnStats = stats;
+      }
     }
-    return saved.map((m) => {
-      if (m.id === live?.id) return live;
-      const turn = m.role === "assistant" && m.turnId && stats.get(m.turnId);
-      return turn ? { ...m, turnStats: turn } : m;
-    });
+    return live ? saved.map((m) => (m.id === live.id ? live : m)) : saved;
   }
 
   /** The thread's latest assistant message, preferring the live streaming reply if any. */
@@ -541,10 +545,8 @@ export class TurnRunner {
   /** Tokens and cost of the thread's finished turns, from the event log. */
   threadUsage(threadId: string): ThreadUsage {
     const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
-    let last: TurnUsage | undefined;
     for (const e of this.store.listEventsByTypes(threadId, ["turn.completed", "turn.interrupted", "compaction"])) {
       const usage = (e.payload as { usage?: TurnUsage } | null)?.usage;
-      if (e.type !== "compaction") last = usage;
       if (!usage) continue;
       const tokens = {
         inputTokens: usage.inputTokens ?? 0,
@@ -560,8 +562,6 @@ export class TurnRunner {
       const cost = usage.costUsd ?? estimateCost(usage.model, tokens, e.createdAt);
       if (cost != null) total.costUsd = (total.costUsd ?? 0) + cost;
     }
-    const rate = turnStats(last)?.averageTps;
-    if (rate != null) total.lastTurnTps = rate;
     return total;
   }
 
@@ -605,6 +605,7 @@ export class TurnRunner {
       });
       const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
       this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+      assistant.providerId = thread.providerId;
       return { userMessage, started, assistant };
     });
     this.bus.publish({ type: "message.created", message: userMessage });

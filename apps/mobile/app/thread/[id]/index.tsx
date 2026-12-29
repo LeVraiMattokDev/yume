@@ -6,13 +6,14 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fileIn } from "@yume/desktop/src/lib/paths.ts";
 import { t } from "../../../src/i18n/index.ts";
-import { threadRows, type ThreadRow } from "../../../src/lib/thread-rows.ts";
+import { streamingReply, threadRows, type ThreadRow } from "../../../src/lib/thread-rows.ts";
 import { errorText, openThread, reopenThread, sendDraft, useApp } from "../../../src/state/store.ts";
 import { ApprovalCard } from "../../../src/ui/Approval.tsx";
 import { Composer } from "../../../src/ui/Composer.tsx";
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
 import { Button, Empty, ErrorNote, Header, IconButton, Text } from "../../../src/ui/kit.tsx";
-import { MessageRow } from "../../../src/ui/Message.tsx";
+import { replyAgent } from "@yume/desktop/src/lib/reply-time.ts";
+import { MessageRow, ReplyProgress } from "../../../src/ui/Message.tsx";
 import { alpha, RADIUS } from "../../../src/ui/palette.ts";
 import { Queue } from "../../../src/ui/Queue.tsx";
 import { useColors } from "../../../src/ui/theme.tsx";
@@ -28,7 +29,8 @@ export default function ThreadScreen() {
   const { bottom } = useSafeAreaInsets();
   const thread = useApp((s) => s.threads.find((x) => x.id === id));
   const project = useApp((s) => s.projects.find((p) => p.id === thread?.projectId));
-  const provider = useApp((s) => s.providers.find((p) => p.id === thread?.providerId)?.label);
+  const providers = useApp((s) => s.providers);
+  const provider = providers.find((p) => p.id === thread?.providerId)?.label;
   const messages = useApp((s) => s.messages[id]);
   const queue = useApp((s) => s.queues[id]);
   const failure = useApp((s) => s.errors[id]);
@@ -59,7 +61,18 @@ export default function ThreadScreen() {
   );
   const latest = rows[0]?.key;
   const agent = provider ?? thread?.providerId ?? "";
-  const renderItem = useCallback(({ item }: { item: ThreadRow }) => <MessageRow provider={agent} row={item} latest={item.key === latest} cwd={cwd} onFile={onFile} />, [agent, latest, cwd, onFile]);
+  const renderItem = useCallback(
+    ({ item }: { item: ThreadRow }) => (
+      <MessageRow
+        provider={replyAgent(item.message.providerId, thread?.providerId, agent, providers)}
+        row={item}
+        latest={item.key === latest}
+        cwd={cwd}
+        onFile={onFile}
+      />
+    ),
+    [agent, thread?.providerId, providers, latest, cwd, onFile],
+  );
 
   const baku = useApp((s) => thread?.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   if (!thread)
@@ -71,7 +84,8 @@ export default function ThreadScreen() {
       </View>
     );
 
-  // Said while nothing else shows that the agent is there.
+  // Keep the timer mounted across text, reasoning and tool row changes.
+  const progress = asked.length ? null : streamingReply(messages);
   const waiting = running && !asked.length && (rows[0]?.message.role === "user" || rows.length === 0);
   return (
     <View style={{ flex: 1 }}>
@@ -108,9 +122,11 @@ export default function ThreadScreen() {
             contentContainerStyle={{ gap: 14, paddingHorizontal: 16, paddingVertical: 16 }}
             // An inverted list: its header is at the bottom.
             ListHeaderComponent={
-              waiting || failure || error ? (
+              progress || waiting || failure || error ? (
                 <View style={{ gap: 10 }}>
-                  {waiting && (
+                  {progress ? (
+                    <ReplyProgress key={progress.id} message={progress} provider={replyAgent(progress.providerId, thread.providerId, agent, providers)} />
+                  ) : waiting && (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.glow }} />
                       <Text size="sm" tone="inkMute">

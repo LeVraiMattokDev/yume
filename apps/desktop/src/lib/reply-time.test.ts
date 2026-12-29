@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { en } from "../i18n/en.ts";
 import { fr } from "../i18n/fr.ts";
-import { workedLabel, workingLabel } from "./reply-time.ts";
+import { replyAgent, workedLabel, workingLabel } from "./reply-time.ts";
 
 it("distinguishes a live estimate from the full turn average", () => {
   expect(workingLabel("Codex", 32000, 60, fr, "fr")).toBe("Codex travaille depuis 32 s, environ 60 TPS");
@@ -12,4 +12,19 @@ it("distinguishes a live estimate from the full turn average", () => {
 it("keeps the duration alone when the rate is unavailable", () => {
   expect(workingLabel("Codex", 2000, null, en, "en")).toBe("Codex has been working for 2 s");
   expect(workedLabel("Codex", { createdAt: 0, updatedAt: 2000 }, en, "en")).toBe("Codex worked for 2 s");
+});
+
+it("uses the recorded agent after a switch and handles unknown agents", () => {
+  const providers = [{ id: "codex", label: "Codex" }];
+  expect(replyAgent("codex", "other", "Other", providers)).toBe("Codex");
+  expect(replyAgent("removed", "other", "Other", providers)).toBe("removed");
+  expect(replyAgent(undefined, "other", "Other", providers)).toBe("Other");
+});
+
+it("formats short replies, localized decimals and rates below display precision", () => {
+  const reply = { createdAt: 0, updatedAt: 500 };
+  expect(workedLabel("Codex", reply, en, "en")).toBeNull();
+  expect(workedLabel("Codex", { ...reply, turnStats: { durationMs: 500, averageTps: 2 } }, en, "en")).toBe("Codex worked for < 1 s, average 2 TPS");
+  expect(workingLabel("Codex", 2000, 2.5, fr, "fr")).toContain("2,5 TPS");
+  expect(workedLabel("Codex", { ...reply, turnStats: { durationMs: 60000, averageTps: 1 / 60 } }, fr, "fr")).toContain("< 0,1 TPS");
 });
