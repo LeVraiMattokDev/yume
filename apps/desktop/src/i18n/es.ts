@@ -1144,6 +1144,10 @@ export const es: Messages = {
     },
     nothingNew: "Nada nuevo",
     settingHint: "Bots con su propio navegador",
+    squadCount: (total, active) =>
+      active > 0
+        ? `${total} ${total === 1 ? "Baku" : "Bakus"} · ${active} ${active === 1 ? "activo" : "activos"}`
+        : `${total} ${total === 1 ? "Baku" : "Bakus"}`,
   },
   palette: {
     label: "Paleta de comandos",
@@ -1199,6 +1203,7 @@ export const es: Messages = {
     keep: "Quedarse con este",
     keepQuestion: (n, base) => `¿Fusionar ${n === 1 ? "1 archivo" : `${n} archivos`} en ${base}?`,
     kept: (base) => `Fusionado en ${base}`,
+    fastest: "Más rápido",
     archiveOthers: (n) => (n === 1 ? "¿Archivar el otro?" : `¿Archivar los otros ${n}?`),
     archiveNote: "No se pierde nada.",
     archiveWorktrees: "Archivar y quitar los worktrees",
@@ -1314,5 +1319,25 @@ export const es: Messages = {
     leadDev: "Desarrollador principal",
     developer: "Desarrollador",
     contributor: "Colaborador",
+  },
+  share: {
+    title: "Tarjeta para compartir",
+    card: "Tarjeta para compartir",
+    copyImage: "Copiar imagen",
+    copiedImage: "Imagen copiada",
+    savePng: "Guardar PNG",
+    savedPng: "PNG guardado",
+    copyFailed: "No se pudo copiar la imagen al portapapeles. Usa Guardar PNG.",
+    sky: "Cielo",
+    hideBranch: "Ocultar rama",
+    hideCost: "Ocultar coste",
+    hideDetails: "Ocultar notas de misión",
+    kept: "Elegido",
+    fastest: "Más rápido",
+    compareSubtitle: "Comparación de agentes",
+    usageSubtitle: (period) => `Uso · ${period}`,
+    bakusSubtitle: "Bakus",
+    savedFromCache: (amount) => `${amount} ahorrado gracias a la caché`,
+    moreBakus: (n) => `+${n} más`,
   },
 };

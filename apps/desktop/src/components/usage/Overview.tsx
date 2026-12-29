@@ -96,6 +96,12 @@ function AgentRow({ id, name, turns, metric, amount, share }: { id: string; name
           <span className="min-w-0 flex-1 truncate">{t.usage.turns(formatCount(turns), turns)}</span>
           <span>{unknown ? t.usage.noPrice : formatShare(share)}</span>
         </div>
+        <div aria-hidden className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-cloud-line">
+          <div
+            className="h-full rounded-full transition-[width] duration-300"
+            style={{ width: `${share > 0 ? Math.max(2, Math.min(100, share * 100)) : 0}%`, background: agentColor(id) }}
+          />
+        </div>
       </div>
     </li>
   );

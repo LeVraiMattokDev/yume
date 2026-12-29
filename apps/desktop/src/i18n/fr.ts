@@ -1144,6 +1144,10 @@ export const fr: Messages = {
     },
     nothingNew: "Rien de nouveau",
     settingHint: "Des bots avec leur propre navigateur",
+    squadCount: (total, active) =>
+      active > 0
+        ? `${total} ${total === 1 ? "Baku" : "Bakus"} · ${active} ${active === 1 ? "actif" : "actifs"}`
+        : `${total} ${total === 1 ? "Baku" : "Bakus"}`,
   },
   palette: {
     label: "Palette de commandes",
@@ -1199,6 +1203,7 @@ export const fr: Messages = {
     keep: "Garder celui-ci",
     keepQuestion: (n, base) => `Fusionner ${n === 1 ? "1 fichier" : `${n} fichiers`} dans ${base}\u00a0?`,
     kept: (base) => `Fusionné dans ${base}`,
+    fastest: "Le plus rapide",
     archiveOthers: (n) => (n === 1 ? "Archiver l'autre\u00a0?" : `Archiver les ${n} autres\u00a0?`),
     archiveNote: "Rien n'est perdu.",
     archiveWorktrees: "Archiver et supprimer les worktrees",
@@ -1314,5 +1319,25 @@ export const fr: Messages = {
     leadDev: "Développeur principal",
     developer: "Développeur",
     contributor: "Contributeur",
+  },
+  share: {
+    title: "Carte à partager",
+    card: "Carte à partager",
+    copyImage: "Copier l'image",
+    copiedImage: "Image copiée",
+    savePng: "Enregistrer le PNG",
+    savedPng: "PNG enregistré",
+    copyFailed: "Impossible de copier l'image dans le presse-papiers. Utilisez Enregistrer le PNG à la place.",
+    sky: "Ciel",
+    hideBranch: "Masquer la branche",
+    hideCost: "Masquer le coût",
+    hideDetails: "Masquer les notes de mission",
+    kept: "Retenu",
+    fastest: "Le plus rapide",
+    compareSubtitle: "Comparaison d'agents",
+    usageSubtitle: (period) => `Utilisation · ${period}`,
+    bakusSubtitle: "Bakus",
+    savedFromCache: (amount) => `${amount} économisé grâce au cache`,
+    moreBakus: (n) => `+${n} ${n === 1 ? "autre" : "autres"}`,
   },
 };
