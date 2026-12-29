@@ -88,6 +88,13 @@ async function shot(page, name, opts = {}) {
   await save(name, await page.screenshot({ animations: opts.animations ?? "allow" }));
 }
 
+/** The picture to share, once it is drawn. */
+async function shareCard(page, name) {
+  await page.getByRole("button", { name: "Share card", exact: true }).click();
+  await page.getByRole("dialog", { name: "Share card" }).waitFor();
+  await shot(page, name, { settle: 1500 });
+}
+
 const thread = (page, title) => page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${title}`) }).first().click();
 
 // 42. Moon phase and the nights to come
@@ -130,6 +137,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.waitForTimeout(500);
   await page.keyboard.type("git log --oneline --no-decorate -3\r");
   await shot(page, "03-terminal", { settle: 1200 });
+  // Windows does not let the folder of a running shell move, which picture 52 needs.
+  await page.keyboard.type("exit\r");
+  await page.waitForTimeout(500);
   await page.context().close();
 }
 
@@ -306,6 +316,11 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   // 27. What each agent cost over a month (the Cost view opens first)
   await shot(page, "27-usage-models", { settle: 800 });
 
+  // 54. The usage as a picture to share
+  await shareCard(page, "54-share-usage");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Share card" }).waitFor({ state: "detached" });
+
   await usage.getByRole("radio", { name: "Limits" }).click();
   await usage.getByText("Codex").waitFor();
   await shot(page, "21-usage", { settle: 800 });
@@ -445,6 +460,11 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await strip.getByRole("button", { name: "Bakus", exact: true }).click();
   await page.getByRole("heading", { name: "Bakus" }).waitFor();
   await shot(page, "32-bakus", { settle: 1500 });
+
+  // 55. The Bakus as a picture to share
+  await shareCard(page, "55-share-bakus");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Share card" }).waitFor({ state: "detached" });
   await page.context().close();
 }
 
@@ -497,6 +517,11 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await thread(page, "Readable durations");
   await page.getByRole("button", { name: "Keep this one" }).first().waitFor();
   await shot(page, "36-compare", { settle: 900 });
+
+  // 53. The comparison as a picture to share
+  await shareCard(page, "53-share-compare");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Share card" }).waitFor({ state: "detached" });
 
   await page.getByRole("radio", { name: /^Files/ }).click();
   await page.locator("table").last().waitFor();
