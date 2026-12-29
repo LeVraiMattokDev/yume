@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BACKGROUND_COMPACT_AT, contextLimit, effectiveEffort, titleFrom } from "@yume/protocol";
@@ -111,12 +111,12 @@ interface ActiveTurn {
 }
 
 interface QueueEntry extends QueuedMessage {
-  inputs: AttachmentInput[];
+  stored: StoredAttachment[];
   origin?: MessageOrigin;
   position: number;
 }
 
-const describeFile = (a: AttachmentInput) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) });
+const describeFile = ({ name, mime, size }: StoredAttachment) => ({ name, mime, size });
 
 /**
  * Messages a resumed session has not seen. No entry: a session from before Yume tracked this,
@@ -164,11 +164,16 @@ export class TurnRunner {
     private readonly opts: TurnRunnerOptions,
   ) {
     for (const { files, extras, ...message } of store.listQueued()) {
-      const entry = { ...message, ...extras, attachments: files.map(describeFile), inputs: files };
+      const stored = this.storedFiles(message, files);
+      const entry = { ...message, ...extras, attachments: stored.map(describeFile), stored };
       this.queues.set(entry.threadId, [...(this.queues.get(entry.threadId) ?? []), entry]);
     }
     bus.on("event", (e) => {
-      if (e.type === "thread.deleted") store.deleteSetting(allowKey(e.threadId));
+      if (e.type === "thread.deleted") {
+        store.deleteSetting(allowKey(e.threadId));
+        this.keepAsIs.delete(e.threadId);
+        this.clearQueue(e.threadId);
+      }
     });
   }
 
@@ -245,6 +250,13 @@ export class TurnRunner {
     const saved = this.store.listMessages(threadId);
     const live = this.running.get(threadId)?.assembler?.message;
     return live ? saved.map((m) => (m.id === live.id ? live : m)) : saved;
+  }
+
+  /** The thread's latest assistant message, preferring the live streaming reply if any. */
+  lastAssistantMessage(threadId: string): Message | undefined {
+    const live = this.running.get(threadId)?.assembler?.message;
+    if (live?.role === "assistant") return live;
+    return this.store.lastAssistantMessage(threadId);
   }
 
   /**
@@ -335,8 +347,14 @@ export class TurnRunner {
       text,
       createdAt: Date.now(),
     };
-    this.store.addQueued({ ...message, files: attachments, extras });
-    const entry: QueueEntry = { ...message, ...extras, attachments: attachments.map(describeFile), inputs: attachments };
+    const stored = this.saveAttachments(threadId, attachments);
+    try {
+      this.store.addQueued({ ...message, files: stored, extras });
+    } catch (err) {
+      dropFiles(stored);
+      throw err;
+    }
+    const entry: QueueEntry = { ...message, ...extras, attachments: stored.map(describeFile), stored };
     if (next) queue.unshift(entry);
     else queue.push(entry);
     this.queues.set(threadId, queue);
@@ -349,19 +367,30 @@ export class TurnRunner {
   }
 
   queue(threadId: string): QueuedMessage[] {
-    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, position: _position, ...m }) => m);
+    return (this.queues.get(threadId) ?? []).map(({ stored: _stored, origin: _origin, position: _position, ...m }) => m);
   }
 
   /** The files of a message that waits, as they were sent. */
   queuedFiles(threadId: string, queueId: string): ReturnedFile[] {
     const entry = this.queues.get(threadId)?.find((m) => m.id === queueId);
-    return entry?.inputs.map((file, i) => ({ ...file, size: entry.attachments[i]!.size })) ?? [];
+    if (!entry) return [];
+    return entry.stored.flatMap((file) => {
+      try {
+        const data = readFileSync(file.path);
+        return [{ name: file.name, mime: file.mime, size: file.size, dataBase64: data.toString("base64") }];
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw err;
+      }
+    });
   }
 
   dequeue(threadId: string, queueId: string): boolean {
-    if (!this.queues.get(threadId)?.some((m) => m.id === queueId)) return false;
+    const entry = this.queues.get(threadId)?.find((m) => m.id === queueId);
+    if (!entry) return false;
     this.store.removeQueued(queueId);
     this.leaveQueue(threadId, queueId);
+    dropFiles(entry.stored);
     return true;
   }
 
@@ -408,9 +437,11 @@ export class TurnRunner {
 
   /** Clears the queue (thread or project deleted). */
   clearQueue(threadId: string) {
-    if (!this.queues.has(threadId)) return;
+    const queue = this.queues.get(threadId);
+    if (!queue) return;
     this.store.clearQueued(threadId);
     this.queues.delete(threadId);
+    dropFiles(queue.flatMap((m) => m.stored));
     this.publishQueue(threadId);
   }
 
@@ -422,8 +453,9 @@ export class TurnRunner {
     if (next) this.sendQueued(threadId, next);
   }
 
+  /** Its files stay where they are: they are those of the message in the thread now. */
   private sendQueued(threadId: string, entry: QueueEntry) {
-    this.send(threadId, entry.text, entry.inputs, { ...entry, queueId: entry.id });
+    this.send(threadId, entry.text, [], { ...entry, queueId: entry.id });
     this.leaveQueue(threadId, entry.id);
   }
 
@@ -501,8 +533,7 @@ export class TurnRunner {
   /** Tokens and cost of the thread's finished turns, from the event log. */
   threadUsage(threadId: string): ThreadUsage {
     const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
-    for (const e of this.store.listEvents(threadId)) {
-      if (e.type !== "turn.completed" && e.type !== "turn.interrupted" && e.type !== "compaction") continue;
+    for (const e of this.store.listEventsByTypes(threadId, ["turn.completed", "turn.interrupted", "compaction"])) {
       const usage = (e.payload as { usage?: TurnUsage } | null)?.usage;
       if (!usage) continue;
       const tokens = {
@@ -522,18 +553,18 @@ export class TurnRunner {
     return total;
   }
 
-  /** `queueId`: the message comes from the queue, which it leaves as its turn starts. */
+  /** `queueId`: the message comes from the queue, which it leaves as its turn starts, with its files already `stored`. */
   send(
     threadId: string,
     text: string,
     attachments: AttachmentInput[] = [],
-    { origin, design, answerTo, turnId = newId("turn"), queueId }: MessageExtras & { turnId?: string; queueId?: string } = {},
+    { origin, design, answerTo, turnId = newId("turn"), queueId, stored: kept }: MessageExtras & { turnId?: string; queueId?: string; stored?: StoredAttachment[] } = {},
   ): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     if (this.running.has(threadId)) throw new RpcError("conflict", "A turn is already running on this thread");
-    if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
+    if (!text.trim() && !attachments.length && !kept?.length) throw new RpcError("bad_request", "Empty message");
     const project = this.store.getProject(thread.projectId);
     if (!project) throw new RpcError("not_found", "Project not found");
     const adapter = this.providers.get(thread.providerId);
@@ -543,7 +574,7 @@ export class TurnRunner {
     this.assertTakesTurns(thread);
 
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
-    const stored = this.saveAttachments(threadId, attachments);
+    const stored = kept ?? this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
       ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
       ...(design ? [{ kind: "design" as const, of: design }] : []),
@@ -755,7 +786,7 @@ export class TurnRunner {
         const latest = this.store.getThread(threadId);
         const own = latest?.sessions?.[thread.providerId];
         if (latest && own && contextState === "given") {
-          const last = this.store.listMessages(threadId).at(-1);
+          const last = this.store.lastMessage(threadId);
           const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}) };
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
@@ -1050,6 +1081,14 @@ export class TurnRunner {
     };
   }
 
+  /** The files of a message found in the queue. The first Nightly that kept the queue wrote their content in the database. */
+  private storedFiles({ id, threadId }: { id: string; threadId: string }, files: (StoredAttachment | AttachmentInput)[]): StoredAttachment[] {
+    if (files.every((f) => "path" in f)) return files;
+    const stored = files.flatMap((f) => ("path" in f ? f : this.saveAttachments(threadId, [f])));
+    this.store.setQueuedFiles(id, stored);
+    return stored;
+  }
+
   private saveAttachments(threadId: string, inputs: AttachmentInput[]): StoredAttachment[] {
     if (!inputs.length) return [];
     return inputs.map((a) => {
@@ -1231,6 +1270,18 @@ function attempt(threadId: string, work: () => void) {
     work();
   } catch (err) {
     console.error(`[turns] ${threadId}`, err);
+  }
+}
+
+/** Files of messages that leave the queue without being sent, each with the folder made for it. */
+function dropFiles(stored: StoredAttachment[]) {
+  for (const { path } of stored) {
+    try {
+      rmSync(path, { force: true });
+      rmdirSync(dirname(path));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.error(`[turns] could not delete ${path}`, err);
+    }
   }
 }
 

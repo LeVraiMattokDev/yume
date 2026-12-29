@@ -8,7 +8,7 @@ import { freeName, nameFor, parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
 import { addMcpServer, attempt, getState, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { Field, FIELD } from "./Field.tsx";
-import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlus } from "./icons.tsx";
+import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlug, IconPlus } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
 import { RemoveButton } from "./RemoveButton.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -71,13 +71,13 @@ export function McpScreen() {
         <div ref={list} className="min-w-0 space-y-3">
           <div className="flex items-center gap-1">
             <h2 className="flex-1 text-sm font-semibold text-ink">{t.mcp.servers}</h2>
-            {form !== "paste" && (
+            {(servers.length > 0 || form) && form !== "paste" && (
               <TextButton opens="paste" onOpen={setForm} disabled={dirty}>
                 <IconClipboard width={16} height={16} />
                 {t.mcp.pasteJson}
               </TextButton>
             )}
-            {form !== "add" && (
+            {(servers.length > 0 || form) && form !== "add" && (
               <TextButton opens="add" onOpen={setForm} disabled={dirty}>
                 <IconPlus width={16} height={16} />
                 {t.common.add}
@@ -86,7 +86,37 @@ export function McpScreen() {
           </div>
           {form === "add" && <ServerForm onDone={done} onDirty={setDirty} />}
           {form === "paste" && <PasteForm onDone={done} onDirty={setDirty} />}
-          {servers.length === 0 && !form && <p className="text-sm text-ink-mute">{t.mcp.noServers}</p>}
+          {servers.length === 0 && !form && (
+            <div className="flex flex-col items-center gap-2 rounded-bubble bg-cloud-warm p-6 text-center ring-1 ring-cloud-shade">
+              <span className="grid size-10 place-items-center rounded-full bg-sky/10 text-sky-ink" aria-hidden>
+                <IconPlug width={18} height={18} />
+              </span>
+              <p className="text-sm font-medium text-ink">{t.mcp.noServers}</p>
+              <p className="max-w-xs text-xs text-ink-mute">{t.mcp.noServersHint}</p>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  data-opens="add"
+                  onClick={() => setForm("add")}
+                  disabled={dirty}
+                  className="yume-press flex h-8 items-center gap-1.5 rounded-chip bg-sky px-3 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-50"
+                >
+                  <IconPlus width={15} height={15} />
+                  {t.common.add}
+                </button>
+                <button
+                  type="button"
+                  data-opens="paste"
+                  onClick={() => setForm("paste")}
+                  disabled={dirty}
+                  className="yume-press flex h-8 items-center gap-1.5 rounded-chip px-3 text-sm font-medium text-sky-ink ring-1 ring-cloud-shade hover:bg-sky/8 disabled:opacity-50"
+                >
+                  <IconClipboard width={15} height={15} />
+                  {t.mcp.pasteJson}
+                </button>
+              </div>
+            </div>
+          )}
           <ul className="space-y-2.5">
             {servers.map((s) => (
               <li key={s.id}>

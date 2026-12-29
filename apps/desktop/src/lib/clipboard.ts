@@ -19,3 +19,30 @@ export async function readClipboardText(): Promise<string> {
   }
   return navigator.clipboard.readText();
 }
+
+export async function copyImage(canvas: HTMLCanvasElement): Promise<void> {
+  if (isTauri()) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable");
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const [{ Image }, { writeImage }] = await Promise.all([
+      import("@tauri-apps/api/image"),
+      import("@tauri-apps/plugin-clipboard-manager"),
+    ]);
+    const img = await Image.new(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width, height);
+    try {
+      await writeImage(img);
+    } finally {
+      await img.close().catch(() => {});
+    }
+    return;
+  }
+
+  if (typeof ClipboardItem === "undefined" || typeof navigator.clipboard?.write !== "function") {
+    throw new Error("Image clipboard unsupported");
+  }
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encoding failed"))), "image/png");
+  });
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+}

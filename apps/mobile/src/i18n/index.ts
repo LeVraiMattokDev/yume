@@ -12,16 +12,23 @@ import { fr } from "./fr.ts";
 /** The words of the desktop app, and under `mobile` those it does not have. */
 export type Messages = DesktopMessages & { mobile: MobileMessages };
 
-const ALL: Record<PushLocale, Messages> = {
-  en: { ...enDesktop, mobile: en },
-  fr: { ...frDesktop, mobile: fr },
-  de: { ...deDesktop, mobile: de },
-  es: { ...esDesktop, mobile: es },
-};
-
 /** The language of the phone, or of Yume in its settings. Read once: the system restarts the app when it changes. */
 export const locale: PushLocale = getLocales()
   .map((l) => PUSH_LOCALES.find((known) => known === l.languageCode))
   .find((known) => known !== undefined) ?? "en";
 
-export const t: Messages = ALL[locale];
+function buildMessages(active: PushLocale): Messages {
+  switch (active) {
+    case "fr":
+      return { ...frDesktop, mobile: fr };
+    case "de":
+      return { ...deDesktop, mobile: de };
+    case "es":
+      return { ...esDesktop, mobile: es };
+    case "en":
+    default:
+      return { ...enDesktop, mobile: en };
+  }
+}
+
+export const t: Messages = buildMessages(locale);

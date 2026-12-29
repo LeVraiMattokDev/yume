@@ -28,14 +28,15 @@ function set(patch: Partial<ArtifactData>) {
   for (const l of listeners) l();
 }
 
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
 export function useArtifacts<T>(selector: (d: ArtifactData) => T): T {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => selector(data),
-  );
+  return useSyncExternalStore(subscribe, () => selector(data));
 }
 
 export const getArtifacts = () => data;
@@ -48,7 +49,14 @@ export function useArtifactSync() {
   const open = useApp((s) => s.connection.state === "open");
   const url = useApp((s) => s.target?.url);
   const inFront = useApp((s) => (s.panels.tools && s.tool === "artifacts" ? s.activeThreadId : null));
-  useEffect(() => () => set({ artifacts: null, shown: {} }), [url]);
+  useEffect(
+    () => () => {
+      contents.clear();
+      seen.clear();
+      set({ artifacts: null, shown: {} });
+    },
+    [url],
+  );
   useEffect(() => {
     if (open) void loadArtifacts();
   }, [open, url]);
@@ -86,8 +94,14 @@ onDaemonEvent((e: DaemonEvent) => {
     case "artifact.deleted":
       return set({ artifacts: data.artifacts?.filter((a) => a.id !== e.artifactId) ?? null });
     // They go with their thread, without an event of their own.
-    case "thread.deleted":
-      return set({ artifacts: data.artifacts?.filter((a) => a.threadId !== e.threadId) ?? null });
+    case "thread.deleted": {
+      seen.delete(e.threadId);
+      const { [e.threadId]: _, ...shown } = data.shown;
+      return set({
+        artifacts: data.artifacts?.filter((a) => a.threadId !== e.threadId) ?? null,
+        shown: Object.prototype.hasOwnProperty.call(data.shown, e.threadId) ? shown : data.shown,
+      });
+    }
     case "project.deleted":
       void loadArtifacts();
       return;
@@ -143,7 +157,11 @@ const CONTENTS_KEPT = 20;
 export function readContent(artifactId: string, version: number): Promise<Content> {
   const key = `${artifactId}:${version}`;
   const known = contents.get(key);
-  if (known) return known;
+  if (known) {
+    contents.delete(key);
+    contents.set(key, known);
+    return known;
+  }
   const read = call("artifacts.get", { artifactId, version }, 60_000).then(({ version: v }) => ({ version, text: v.content }));
   read.catch(() => contents.delete(key));
   contents.set(key, read);

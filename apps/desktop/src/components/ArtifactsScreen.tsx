@@ -6,8 +6,8 @@ import { isComposing } from "../lib/shortcuts.ts";
 import { showArtifact, useArtifacts } from "../state/artifacts.ts";
 import { openScreen, useApp } from "../state/store.ts";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
-import { IconSearch } from "./icons.tsx";
-import { Modal } from "./Modal.tsx";
+import { IconArtifact, IconSearch } from "./icons.tsx";
+import { Modal, SoftButton } from "./Modal.tsx";
 
 /** What the agents made in every thread, latest change first. Each one opens beside its thread. */
 export function ArtifactsScreen() {
@@ -48,7 +48,13 @@ export function ArtifactsScreen() {
   return (
     <Modal title={t.artifacts.title} onClose={() => openScreen(null)} steady>
       {rows.length === 0 ? (
-        <p className="py-8 text-center text-sm text-ink-mute">{t.artifacts.none}</p>
+        <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+          <span className="grid size-10 place-items-center rounded-full bg-sky/10 text-sky-ink" aria-hidden>
+            <IconArtifact width={18} height={18} />
+          </span>
+          <p className="text-sm font-medium text-ink">{t.artifacts.none}</p>
+          <p className="max-w-xs text-xs text-ink-mute">{t.artifacts.noneHint}</p>
+        </div>
       ) : (
         <div onKeyDown={onKeyDown}>
           <div className="sticky -top-6 z-10 -mx-3 -mt-6 bg-cloud px-3 pt-6 pb-3 phone:-top-4 phone:-mt-4 phone:pt-4">
@@ -64,7 +70,12 @@ export function ArtifactsScreen() {
               />
             </label>
           </div>
-          {found.length === 0 && <p className="py-8 text-center text-sm text-ink-mute">{t.artifacts.noMatch}</p>}
+          {found.length === 0 && (
+            <div className="flex flex-col items-center justify-center gap-2.5 py-10 text-center">
+              <p className="text-sm text-ink-mute">{t.artifacts.noMatch}</p>
+              <SoftButton onClick={() => setQuery("")}>{t.artifacts.clearSearch}</SoftButton>
+            </div>
+          )}
           <ul className="-mx-3">
             {found.map((row) => {
               const { artifact, thread, project } = row;

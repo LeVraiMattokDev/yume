@@ -22,6 +22,36 @@ interface Props {
 /** A click counts for a few seconds: a page does not get a burst of actions out of it. */
 const ACTION_GAP_MS = 1000;
 
+type FrameListener = (e: MessageEvent) => void;
+const frameListeners = new Map<HTMLIFrameElement, FrameListener>();
+const windowCache = new WeakMap<MessageEventSource, { el: HTMLIFrameElement; listener: FrameListener }>();
+
+function dispatchFrameMessage(e: MessageEvent) {
+  const source = e.source;
+  if (!source) return;
+  const cached = windowCache.get(source);
+  if (cached && frameListeners.get(cached.el) === cached.listener && cached.el.contentWindow === source) {
+    cached.listener(e);
+    return;
+  }
+  for (const [el, listener] of frameListeners) {
+    if (el.contentWindow === source) {
+      windowCache.set(source, { el, listener });
+      listener(e);
+      return;
+    }
+  }
+}
+
+function registerFrameListener(el: HTMLIFrameElement, listener: FrameListener): () => void {
+  if (frameListeners.size === 0) window.addEventListener("message", dispatchFrameMessage);
+  frameListeners.set(el, listener);
+  return () => {
+    if (frameListeners.get(el) === listener) frameListeners.delete(el);
+    if (frameListeners.size === 0) window.removeEventListener("message", dispatchFrameMessage);
+  };
+}
+
 /**
  * Runs what an agent wrote, away from the app: the daemon serves the page, and the two only exchange the
  * messages of `frame.ts`. A daemon without `frame` cannot: the caller shows the code instead.
@@ -50,8 +80,9 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
 
   useEffect(() => {
     ready.current = false;
+    const el = frame.current;
+    if (!el) return;
     const listen = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow) return;
       const message = readFrameMessage(e.data);
       if (!message) return;
       if (message.type === "ready") {
@@ -73,8 +104,7 @@ export function SandboxFrame({ kind, content, done = true, sent, title, classNam
       if (message.type === "escape" && !focused) return;
       latest.current.onMessage?.(message);
     };
-    window.addEventListener("message", listen);
-    return () => window.removeEventListener("message", listen);
+    return registerFrameListener(el, listen);
   }, [src]);
 
   return <iframe ref={frame} src={src} title={title} className={cx("transition-opacity duration-150", !drawn && "opacity-0", className)} style={style} />;

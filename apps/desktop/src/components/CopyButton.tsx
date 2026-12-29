@@ -21,7 +21,10 @@ export function CopyButton({ text, label, className }: { text: string; label: st
       title={done ? t.common.copied : label}
       className={cx("yume-press grid size-7 place-items-center rounded-chip text-ink-mute transition-[opacity,color,background-color] hover:bg-cloud-line hover:text-ink", className)}
     >
-      {done ? <IconCheck width={15} height={15} /> : <IconCopy width={15} height={15} />}
+      <span className="yume-swap grid place-items-center" aria-hidden>
+        <IconCopy width={15} height={15} data-hidden={done || undefined} />
+        <IconCheck width={15} height={15} data-hidden={!done || undefined} className="text-leaf-ink" />
+      </span>
     </button>
   );
 }

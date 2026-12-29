@@ -42,6 +42,8 @@ await build({
     ].join("\n"),
   },
   legalComments: "none",
+  minify: true,
+  define: { "process.env.NODE_ENV": '"production"' },
   logLevel: "warning",
 });
 
@@ -53,6 +55,8 @@ await build({
   format: "esm",
   target: "node24",
   legalComments: "none",
+  minify: true,
+  define: { "process.env.NODE_ENV": '"production"' },
   logLevel: "warning",
 });
 
@@ -72,6 +76,8 @@ function packageDir(name, from) {
   return dirname(realpathSync(req.resolve(`${name}/package.json`)));
 }
 
+const SKIP_NATIVE_FILE = /\.(?:test\.js|test\.mjs|d\.ts|map)$/;
+
 function copyPackage(name, from, keep) {
   if (copied.has(name)) return;
   copied.add(name);
@@ -80,7 +86,13 @@ function copyPackage(name, from, keep) {
   mkdirSync(dest, { recursive: true });
   for (const entry of keep) {
     const p = join(src, entry);
-    if (existsSync(p)) cpSync(p, join(dest, entry), { recursive: true, dereference: true });
+    if (existsSync(p)) {
+      cpSync(p, join(dest, entry), {
+        recursive: true,
+        dereference: true,
+        filter: (file) => !SKIP_NATIVE_FILE.test(file),
+      });
+    }
   }
   const pkg = JSON.parse(readFileSync(join(src, "package.json"), "utf8"));
   for (const dep of Object.keys(pkg.dependencies ?? {})) {

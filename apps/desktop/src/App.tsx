@@ -2,10 +2,6 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
-import { ArtifactsTool } from "./components/ArtifactsTool.tsx";
-import { CompareView } from "./components/CompareView.tsx";
-import { ConnectDialog } from "./components/ConnectDialog.tsx";
-import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { ImageView } from "./components/ImageView.tsx";
@@ -13,14 +9,11 @@ import { Moon } from "./components/Moon.tsx";
 import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { Notice } from "./components/Notice.tsx";
-import { PairScreen } from "./components/PairScreen.tsx";
 import { PhoneShell, useVisibleHeight } from "./components/PhoneShell.tsx";
 import { ThreadView } from "./components/ThreadView.tsx";
 import { UpdateOverlay } from "./components/Update.tsx";
-import { ToolsPanel } from "./components/ToolsPanel.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { modalOpen, PanelClosing } from "./components/Modal.tsx";
-import { ShortcutsOverlay } from "./components/ShortcutsOverlay.tsx";
 import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
@@ -53,6 +46,13 @@ const Contributors = lazy(() => panels.contributors().then((m) => ({ default: m.
 const ArtifactsScreen = lazy(() => panels.artifacts().then((m) => ({ default: m.ArtifactsScreen })));
 const Bakus = lazy(() => panels.bakus().then((m) => ({ default: m.Bakus })));
 const BakuMaker = lazy(() => panels.bakus().then((m) => ({ default: m.BakuMaker })));
+const CompareView = lazy(() => import("./components/CompareView.tsx").then((m) => ({ default: m.CompareView })));
+const ToolsPanel = lazy(() => import("./components/ToolsPanel.tsx").then((m) => ({ default: m.ToolsPanel })));
+const ArtifactsTool = lazy(() => import("./components/ArtifactsTool.tsx").then((m) => ({ default: m.ArtifactsTool })));
+const ConnectScreen = lazy(() => import("./components/ConnectScreen.tsx").then((m) => ({ default: m.ConnectScreen })));
+const PairScreen = lazy(() => import("./components/PairScreen.tsx").then((m) => ({ default: m.PairScreen })));
+const ConnectDialog = lazy(() => import("./components/ConnectDialog.tsx").then((m) => ({ default: m.ConnectDialog })));
+const ShortcutsOverlay = lazy(() => import("./components/ShortcutsOverlay.tsx").then((m) => ({ default: m.ShortcutsOverlay })));
 
 /** Mod+Shift+letter opens a tool (or closes it when already in front). */
 const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git", p: "artifacts" };
@@ -107,7 +107,6 @@ function useWake() {
 export function App() {
   const bootState = useApp((s) => s.boot);
   const activeThreadId = useApp((s) => s.activeThreadId);
-  const threads = useApp((s) => s.threads);
   const toolsOpen = useApp((s) => s.panels.tools);
   const mcpOpen = useApp((s) => s.mcpOpen);
   const connectOpen = useApp((s) => s.connectOpen);
@@ -119,7 +118,7 @@ export function App() {
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
   const image = useLingering(useApp((s) => s.image));
-  const thread = threads.find((t) => t.id === activeThreadId);
+  const thread = useApp((s) => (s.activeThreadId ? s.threads.find((t) => t.id === s.activeThreadId) : undefined));
   const comparison = useApp((s) => s.comparisons.find((c) => c.id === s.activeComparisonId));
   const den = useApp((s) => s.den);
   const covered = useArtifacts((d) => d.full);
@@ -147,12 +146,35 @@ export function App() {
     startUpdateChecks();
   }, []);
 
-  // Panels load once the app is idle, so their first opening animates right away.
+  // Frequent panels load once the app is idle, so their first opening animates right away.
   useEffect(() => {
-    if (bootState !== "ready") return;
-    const id = setTimeout(() => Object.values(panels).forEach((load) => void load().catch(() => {})), 800);
+    if (bootState !== "ready" || phone) return;
+    if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const prefetch = () => {
+      void panels.settings().catch(() => {});
+      void panels.usage().catch(() => {});
+      if (getState().settings?.bakus) void panels.bakus().catch(() => {});
+    };
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(prefetch, { timeout: 3000 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(prefetch, 3000);
     return () => clearTimeout(id);
-  }, [bootState]);
+  }, [bootState, phone]);
+
+  // Pause continuous ambient animations when the tab or window is hidden.
+  useEffect(() => {
+    const sync = () => {
+      document.documentElement.toggleAttribute("data-hidden", document.visibilityState === "hidden");
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      document.documentElement.removeAttribute("data-hidden");
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -257,7 +279,9 @@ export function App() {
       ) : thread ? (
         <ThreadView key={thread.id} thread={thread} />
       ) : comparison ? (
-        <CompareView key={comparison.id} comparison={comparison} />
+        <Suspense fallback={null}>
+          <CompareView key={comparison.id} comparison={comparison} />
+        </Suspense>
       ) : (
         <Welcome />
       )}
@@ -274,11 +298,7 @@ export function App() {
             <Moon size={72} floating />
           </div>
         ) : bootState === "no-daemon" ? (
-          isServedApp() ? (
-            <PairScreen />
-          ) : (
-            <ConnectScreen />
-          )
+          <Suspense fallback={null}>{isServedApp() ? <PairScreen /> : <ConnectScreen />}</Suspense>
         ) : phone ? (
           <PhoneShell header={Boolean(thread)}>{view}</PhoneShell>
         ) : (
@@ -293,7 +313,11 @@ export function App() {
             <main inert={covered} className="min-h-0 py-3 pr-3">
               {view}
             </main>
-            {withTools && thread && <ToolsPanel thread={thread} />}
+            {withTools && thread && (
+              <Suspense fallback={null}>
+                <ToolsPanel thread={thread} />
+              </Suspense>
+            )}
           </div>
         )}
       </div>
@@ -311,8 +335,16 @@ export function App() {
           </Suspense>
         </PanelClosing.Provider>
       )}
-      {connectOpen && bootState === "ready" && <ConnectDialog />}
-      {shortcutsOpen && <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
+      {connectOpen && bootState === "ready" && (
+        <Suspense fallback={null}>
+          <ConnectDialog />
+        </Suspense>
+      )}
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
+        </Suspense>
+      )}
       {image.value && (
         <PanelClosing.Provider value={image.closing}>
           <ImageView {...image.value} />

@@ -404,6 +404,16 @@
   }
 }
 
+:root[data-hidden] .baku,
+:root[data-hidden] .baku *,
+:root[data-hidden] .baku-blink,
+:root[data-hidden] .baku-read,
+:root[data-hidden] .baku-call,
+:root[data-hidden] .baku-sleeper,
+:root[data-hidden] .baku-z {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .baku,
   .baku *,

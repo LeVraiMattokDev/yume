@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { MessagePart } from "@yume/protocol";
 import { openDb } from "../src/db/index.ts";
@@ -123,6 +123,24 @@ describe("messages that wait when the daemon stops", () => {
     expect(asked[0]!.prompt).toContain("Third");
     await stop(turns, threadId);
     expect(texts(runner(start()), threadId)).toEqual(["Second"]);
+  });
+
+  it("keep their files on the disk, also those a Nightly wrote in the database", async () => {
+    const saved = (store: Store, threadId: string) => store.listQueued().filter((m) => m.threadId === threadId).flatMap((m) => m.files) as { path: string }[];
+    let store = start();
+    const threadId = newThread(store);
+    store.addQueued({ id: `que_${threadId}`, threadId, turnId: `turn_${threadId}`, position: 1, text: "Hi", files: [file], extras: {}, createdAt: 0 });
+    runner(store);
+    const [first] = saved(store, threadId);
+    expect(readFileSync(first!.path, "utf8")).toBe("the plan");
+    expect(JSON.stringify(first)).not.toContain(file.dataBase64);
+
+    store = start();
+    const turns = runner(store);
+    expect(saved(store, threadId)).toEqual([first]);
+    expect(turns.queuedFiles(threadId, `que_${threadId}`)).toEqual([{ ...file, size: 8 }]);
+    turns.dequeue(threadId, `que_${threadId}`);
+    expect(existsSync(dirname(first!.path))).toBe(false);
   });
 
   it("keep the place they were moved to", async () => {

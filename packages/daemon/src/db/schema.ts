@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { StoredAttachment } from "../providers/types.ts";
 import type { AttachmentInput, MessageExtras } from "../turns.ts";
 import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, DevicePlatform, ExecutionMode, McpTransportConfig, MessagePart, ProjectSetup, PushLocale, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
 
@@ -67,7 +68,7 @@ export const queuedMessages = sqliteTable(
     /** Lowest first. One moved to the front goes below the others, so it can be negative. */
     position: integer("position").notNull(),
     text: text("text").notNull(),
-    files: text("files", { mode: "json" }).$type<AttachmentInput[]>().notNull(),
+    files: text("files", { mode: "json" }).$type<(StoredAttachment | AttachmentInput)[]>().notNull(),
     extras: text("extras", { mode: "json" }).$type<MessageExtras>().notNull(),
     createdAt: integer("created_at").notNull(),
   },

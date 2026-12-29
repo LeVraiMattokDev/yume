@@ -27,7 +27,7 @@ export class PriceFeed {
   start() {
     const saved = this.saved();
     if (saved) setFetchedPrices(saved.prices);
-    void this.refresh();
+    void this.refresh(Date.now(), saved);
     this.timer = setInterval(() => void this.refresh(), DAY / 4);
     this.timer.unref();
   }
@@ -37,8 +37,7 @@ export class PriceFeed {
   }
 
   /** Reads the list again when the saved one is a day old. A failure keeps the saved prices. */
-  async refresh(now = Date.now()): Promise<void> {
-    const saved = this.saved();
+  async refresh(now = Date.now(), saved = this.saved()): Promise<void> {
     if (saved && now - saved.at < DAY) return;
     try {
       const prices = parsePriceFeed(await this.load());

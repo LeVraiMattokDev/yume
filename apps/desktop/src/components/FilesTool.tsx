@@ -19,7 +19,7 @@ import { SplitHandle, useSplit } from "./Splitter.tsx";
  * Files of the thread's folder (its worktree when it has one): a lazy tree and a preview.
  * The daemon refuses any path outside the folder; links that lead out are shown, never opened.
  */
-export function FilesTool({ thread }: { thread: Thread }) {
+export function FilesTool({ thread, active = true }: { thread: Thread; active?: boolean }) {
   const t = useT();
   const [folders, setFolders] = useState<Map<string, Folder>>(() => new Map());
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
@@ -29,6 +29,9 @@ export function FilesTool({ thread }: { thread: Thread }) {
   const reveal = revealLabel(useApp((s) => s.daemon?.platform), t);
   const openRef = useRef(open);
   openRef.current = open;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const dirtyRef = useRef(false);
   const column = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.filesSplit", 0.4);
 
@@ -52,16 +55,37 @@ export function FilesTool({ thread }: { thread: Thread }) {
 
   // On open, and when a lost connection is back: nobody told what changed meanwhile.
   useEffect(() => {
-    if (connected) reloadOpen();
+    if (!connected) return;
+    if (activeRef.current) reloadOpen();
+    else dirtyRef.current = true;
   }, [connected, reloadOpen]);
+
+  // Refresh queued changes once the Files tab becomes visible again.
+  useEffect(() => {
+    if (active && dirtyRef.current) {
+      dirtyRef.current = false;
+      reloadOpen();
+    }
+  }, [active, reloadOpen]);
 
   // Agents edit files while the tree is open: refresh once their tool finishes.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = onDaemonEvent((e) => {
       if (e.type !== "git.changed" || e.threadId !== thread.id) return;
+      if (!activeRef.current) {
+        dirtyRef.current = true;
+        return;
+      }
       if (timer) clearTimeout(timer);
-      timer = setTimeout(reloadOpen, 400);
+      timer = setTimeout(() => {
+        timer = null;
+        if (!activeRef.current) {
+          dirtyRef.current = true;
+          return;
+        }
+        reloadOpen();
+      }, 400);
     });
     return () => {
       off();
@@ -170,7 +194,13 @@ export function FilesTool({ thread }: { thread: Thread }) {
         ) : "error" in root ? (
           <p className="px-2.5 py-2 text-sm text-ember-ink">{root.error}</p>
         ) : root.entries.length === 0 ? (
-          <p className="px-2.5 py-2 text-sm text-ink-mute">{t.files.empty}</p>
+          <div className="flex min-h-full flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+            <span className="grid size-10 place-items-center rounded-full bg-sky/10 text-sky-ink" aria-hidden>
+              <IconFolder width={18} height={18} />
+            </span>
+            <p className="text-sm font-medium text-ink">{t.files.empty}</p>
+            <p className="max-w-xs text-xs text-ink-mute">{t.files.emptyHint}</p>
+          </div>
         ) : (
           rows.map((row) =>
             row.kind === "note" ? (

@@ -14,7 +14,7 @@ import { useApproval } from "../lib/use-approval.ts";
 import { textHeight } from "../lib/pieces.ts";
 import { groupParts, placeOf, purposeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
-import { call, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { call, getState, rewindThread, threadCheckpoints } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
 import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -116,25 +116,30 @@ function RewindStrip({ message, options, closing, onClose }: { closing: boolean;
   );
 }
 
-/** Images already read, by path: rendering the thread again does not ask the daemon again. */
+/** Images already read, by daemon and path: rendering the thread again does not ask the daemon again. */
 const sentImages = new Map<string, Promise<string | null>>();
 const SENT_IMAGES_KEPT = 40;
 
 /** The image sent with a message, as a data URL; null when it cannot be shown (too large, gone). */
 function sentImage(threadId: string, path: string): Promise<string | null> {
-  const known = sentImages.get(path);
-  if (known) return known;
+  const key = `${getState().target?.url ?? ""}\0${path}`;
+  const known = sentImages.get(key);
+  if (known) {
+    sentImages.delete(key);
+    sentImages.set(key, known);
+    return known;
+  }
   const names = path.split(/[\\/]/);
   const file = names.slice(names.lastIndexOf(threadId) + 1).join("/");
   const read = call("attachments.read", { threadId, file }).then(
     (p) => (p.kind === "image" && p.dataUrl ? p.dataUrl : null),
     () => {
       // Not kept: the daemon may be back on the next render.
-      sentImages.delete(path);
+      sentImages.delete(key);
       return null;
     },
   );
-  sentImages.set(path, read);
+  sentImages.set(key, read);
   if (sentImages.size > SENT_IMAGES_KEPT) sentImages.delete(sentImages.keys().next().value!);
   return read;
 }

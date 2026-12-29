@@ -1,18 +1,22 @@
 import { AgentMark } from "../AgentMark.tsx";
-import { useState, type ReactNode } from "react";
+import { Suspense, lazy, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Baku } from "@yume/protocol";
 import { useLocale, useT } from "../../i18n/index.ts";
-import { askOf, inOrder, moment, plainText, siteOf, TEMPLATES } from "../../lib/baku.ts";
-import { loadBakus, makeBaku, openBaku, useBakus, useShot } from "../../state/bakus.ts";
-import { attempt, useApp } from "../../state/store.ts";
-import { IconAlert, IconClock, IconMore, IconPlus } from "../icons.tsx";
+import { askOf, inOrder, moment, moodOf, plainText, siteOf, statusOf, TEMPLATES } from "../../lib/baku.ts";
+import type { ShareCardInput } from "../../lib/share-card.ts";
+import { getBakus, loadBakus, makeBaku, openBaku, useBakus, useShot } from "../../state/bakus.ts";
+import { attempt, getState, useApp } from "../../state/store.ts";
+import { IconAlert, IconClock, IconMore, IconPlus, IconShare } from "../icons.tsx";
 import { modelLabel } from "../ModelPicker.tsx";
 import { menuPoint, openContextMenu, openMenuFrom } from "../ContextMenu.tsx";
+import { Tooltip } from "../Tooltip.tsx";
 import { BakuFace } from "./BakuFace.tsx";
 import { BakuFigure } from "./BakuFigure.tsx";
 import { DreamSky, StatusText, useBakuNow } from "./parts.tsx";
 import { useBakuMenu } from "./menu.tsx";
+
+const ShareCardModal = lazy(() => import("../ShareCardModal.tsx").then((m) => ({ default: m.ShareCardModal })));
 
 /** Every Baku at a glance: what it looks at, what it last said, when it wakes up next. */
 export function Den() {
@@ -20,6 +24,36 @@ export function Den() {
   const bakus = useBakus((d) => d.bakus);
   const browser = useBakus((d) => d.browser);
   const loadError = useBakus((d) => d.loadError);
+  const [shareInput, setShareInput] = useState<ShareCardInput | null>(null);
+
+  const openSquadShare = () => {
+    if (!bakus?.length) return;
+    const { states: curStates } = getBakus();
+    const { threads, approvals, providers } = getState();
+    setShareInput({
+      kind: "bakus",
+      mode: "squad",
+      bakus: inOrder(bakus).map((baku) => {
+        const thread = threads.find((th) => th.id === baku.threadId);
+        const asking = approvals.some((a) => a.threadId === baku.threadId);
+        const st = curStates[baku.id];
+        const mood = moodOf(st, thread, asking);
+        const status = statusOf(mood, st, t);
+        const agent = thread ? modelLabel(providers, { providerId: thread.providerId, model: thread.model }, t) : null;
+        return {
+          id: baku.id,
+          name: baku.name,
+          look: baku.look,
+          mood,
+          status,
+          job: baku.job,
+          agentLabel: agent ? agent.provider : "",
+          active: mood !== "asleep",
+        };
+      }),
+    });
+  };
+
   if (!bakus) {
     return loadError ? (
       <div className="mx-auto max-w-[760px] px-6 pt-10">
@@ -34,24 +68,37 @@ export function Den() {
     <section className="yume-scroll-sky h-full overflow-y-auto px-6 pb-10">
       <header className="mx-auto flex max-w-[1180px] items-end gap-4 pt-5 pb-6 text-white">
         <div className="min-w-0 flex-1">
-          <h1 className="flex items-baseline gap-2.5 font-display text-3xl font-normal">
+          <h1 className="flex flex-wrap items-baseline gap-2.5 font-display text-3xl font-normal">
             {t.baku.title}
             <span lang="ja" aria-hidden className="font-sans text-xl text-white/65">
               獏
             </span>
             <span className="self-center rounded-full bg-white/16 px-2 py-0.5 font-sans text-2xs font-medium">{t.baku.beta}</span>
+            {bakus.length > 0 && <SquadCountPill bakus={bakus} />}
           </h1>
           <p className="mt-1 text-sm text-white/85">{t.baku.tagline}</p>
         </div>
         {bakus.length > 0 && (
-          <button
-            type="button"
-            onClick={() => makeBaku()}
-            className="yume-press flex items-center gap-1.5 rounded-control bg-cloud py-2.5 pr-4 pl-3 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] hover:-translate-y-px"
-          >
-            <IconPlus width={18} height={18} className="text-sky-ink" />
-            {t.baku.create}
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Tooltip label={t.share.card} side="bottom">
+              <button
+                type="button"
+                onClick={openSquadShare}
+                aria-label={t.share.card}
+                className="yume-press grid size-10 place-items-center rounded-control bg-white/16 text-white hover:bg-white/24"
+              >
+                <IconShare width={18} height={18} />
+              </button>
+            </Tooltip>
+            <button
+              type="button"
+              onClick={() => makeBaku()}
+              className="yume-press flex items-center gap-1.5 rounded-control bg-cloud py-2.5 pr-4 pl-3 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] hover:-translate-y-px"
+            >
+              <IconPlus width={18} height={18} className="text-sky-ink" />
+              {t.baku.create}
+            </button>
+          </div>
         )}
       </header>
       <div className="mx-auto max-w-[1180px]">
@@ -68,8 +115,29 @@ export function Den() {
           </ul>
         )}
       </div>
+      {shareInput && (
+        <Suspense fallback={null}>
+          <ShareCardModal input={shareInput} onClose={() => setShareInput(null)} />
+        </Suspense>
+      )}
     </section>
   );
+}
+
+/** Isolated so state ticks on individual Bakus do not re-render the whole Den grid. */
+function SquadCountPill({ bakus }: { bakus: Baku[] }) {
+  const t = useT();
+  const states = useBakus((d) => d.states);
+  const activeCount = useApp((s) => {
+    let count = 0;
+    for (const baku of bakus) {
+      const thread = s.threads.find((th) => th.id === baku.threadId);
+      const asking = s.approvals.some((a) => a.threadId === baku.threadId);
+      if (moodOf(states[baku.id], thread, asking) !== "asleep") count++;
+    }
+    return count;
+  });
+  return <span className="self-center rounded-full bg-white/14 px-2.5 py-0.5 font-sans text-2xs font-medium text-white/90">{t.baku.squadCount(bakus.length, activeCount)}</span>;
 }
 
 function Card({ baku }: { baku: Baku }) {

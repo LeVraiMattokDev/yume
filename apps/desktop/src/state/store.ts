@@ -330,14 +330,15 @@ export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppStat
   for (const l of listeners) l();
 }
 
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
 export function useApp<T>(selector: (s: AppState) => T): T {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => selector(state),
-  );
+  return useSyncExternalStore(subscribe, () => selector(state));
 }
 
 export const getState = () => state;
@@ -427,12 +428,81 @@ export function connectTo(target: ConnectionTarget, remember = false): Promise<s
   });
 }
 
+const MAX_CACHED_THREADS = 16;
+const threadLru = new Set<string>();
+
+function touchThread(threadId: string) {
+  threadLru.delete(threadId);
+  threadLru.add(threadId);
+}
+
+function omitKeys<T>(record: Record<string, T>, ids: ReadonlySet<string>): Record<string, T> {
+  if (!ids.size) return record;
+  let hasMatch = false;
+  for (const id of ids) {
+    if (Object.prototype.hasOwnProperty.call(record, id)) {
+      hasMatch = true;
+      break;
+    }
+  }
+  if (!hasMatch) return record;
+  const next: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (!ids.has(key)) next[key] = value;
+  }
+  return next;
+}
+
+function evictInactiveThreads() {
+  if (threadLru.size <= MAX_CACHED_THREADS) return;
+  const pinned = new Set<string>();
+  if (state.activeThreadId) pinned.add(state.activeThreadId);
+  if (state.activeComparisonId) {
+    const cmp = state.comparisons.find((c) => c.id === state.activeComparisonId);
+    if (cmp) for (const id of cmp.threadIds) pinned.add(id);
+  }
+  for (const t of state.threads) {
+    if (t.status === "running" || t.status === "compacting" || t.bakuId) pinned.add(t.id);
+  }
+  for (const a of state.approvals) pinned.add(a.threadId);
+  for (const [id, phase] of Object.entries(state.sending)) {
+    if (phase) pinned.add(id);
+  }
+
+  const toEvict = new Set<string>();
+  let remaining = threadLru.size;
+  for (const id of threadLru) {
+    if (remaining <= MAX_CACHED_THREADS) break;
+    if (pinned.has(id)) continue;
+    toEvict.add(id);
+    remaining--;
+  }
+  if (!toEvict.size) return;
+
+  for (const id of toEvict) {
+    threadLru.delete(id);
+    if (subscribed.delete(id)) {
+      client?.call("threads.unsubscribe", { threadId: id }).catch(() => {});
+    }
+  }
+  set((s) => ({
+    messages: omitKeys(s.messages, toEvict),
+    git: omitKeys(s.git, toEvict),
+    gitErrors: omitKeys(s.gitErrors, toEvict),
+    diffFile: omitKeys(s.diffFile, toEvict),
+    loadErrors: omitKeys(s.loadErrors, toEvict),
+    turnErrors: omitKeys(s.turnErrors, toEvict),
+    lastUsage: omitKeys(s.lastUsage, toEvict),
+  }));
+}
+
 /** Makes an accepted client the app's connection; data of another computer is dropped. */
 function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) {
   if (remember) saveConnection(target);
   const switching = state.target !== null && state.target.url !== target.url;
   if (client && client !== next) client.close();
   subscribed.clear();
+  if (switching) threadLru.clear();
   client = next;
   // Listeners of a replaced client stay quiet: its last "closed" must not reach the new state.
   next.onStatus((connection) => {
@@ -652,13 +722,28 @@ function onEvent(e: DaemonEvent) {
       markFinished([e.thread]);
       set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt) }));
       return;
-    case "thread.deleted":
+    case "thread.deleted": {
+      const gone = new Set([e.threadId]);
+      subscribed.delete(e.threadId);
+      unanswered.delete(e.threadId);
+      threadLru.delete(e.threadId);
       setComposerDraft(e.threadId, { text: "", files: [], design: undefined });
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
+        messages: omitKeys(s.messages, gone),
+        queues: omitKeys(s.queues, gone),
+        lastUsage: omitKeys(s.lastUsage, gone),
+        turnErrors: omitKeys(s.turnErrors, gone),
+        loadErrors: omitKeys(s.loadErrors, gone),
+        git: omitKeys(s.git, gone),
+        gitErrors: omitKeys(s.gitErrors, gone),
+        diffFile: omitKeys(s.diffFile, gone),
+        sending: omitKeys(s.sending, gone),
+        sendErrors: omitKeys(s.sendErrors, gone),
       }));
       return;
+    }
     case "compare.updated":
       set((s) => ({ comparisons: upsert(s.comparisons, e.comparison) }));
       return;
@@ -736,11 +821,21 @@ function applyToMessages(events: MessageEvent[]) {
   });
 }
 
-/** What the agents write. Each update goes through the whole reply: one of thousands of blocks gets a few per second, the others every word. */
+/** What the agents write. Each update goes through the whole reply: one of thousands of blocks or a long text part gets throttled, the others every word. */
 const written = inBatches<MessageEvent & { type: "message.delta" | "message.part" }>((events) => {
   applyToMessages(events);
-  const blocks = events.map((e) => state.messages[e.threadId]?.find((m) => m.id === e.messageId)?.parts.length ?? 0);
-  return Math.min(Math.max(...blocks) / 40, 150);
+  let maxBlocks = 0;
+  let maxTextLen = 0;
+  for (const e of events) {
+    const msg = state.messages[e.threadId]?.find((m) => m.id === e.messageId);
+    if (!msg) continue;
+    if (msg.parts.length > maxBlocks) maxBlocks = msg.parts.length;
+    const part = msg.parts[e.partIndex];
+    if (part && part.kind === "text" && part.text.length > maxTextLen) maxTextLen = part.text.length;
+  }
+  const partDelay = maxBlocks / 40;
+  const textDelay = maxTextLen > 2000 ? Math.min(maxTextLen / 250, 60) : 0;
+  return Math.min(Math.max(partDelay, textDelay), 150);
 });
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
@@ -803,7 +898,9 @@ export async function selectThread(threadId: string) {
   const listed = thread && !thread.bakuId;
   set({ activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   markRead([threadId]);
+  touchThread(threadId);
   await loadThread(threadId);
+  evictInactiveThreads();
 }
 
 /** Opens a thread in front of whatever covers it: the user comes from a notification. */
@@ -819,11 +916,14 @@ export async function selectComparison(comparisonId: string) {
   reopen = null;
   set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, phoneList: false, activeProjectId: comparison.projectId });
   markRead(comparison.threadIds);
+  for (const id of comparison.threadIds) touchThread(id);
   await Promise.all(comparison.threadIds.map(loadThread));
+  evictInactiveThreads();
 }
 
 /** Loads a thread's messages and follows its events from now on. */
 export async function loadThread(threadId: string) {
+  touchThread(threadId);
   const thread = state.threads.find((t) => t.id === threadId);
   if (state.loadErrors[threadId]) set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
   // It went on while the connection was lost.
@@ -859,6 +959,7 @@ export async function loadThread(threadId: string) {
     // Shown in the thread view with Retry, instead of an empty thread.
     set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
   }
+  evictInactiveThreads();
 }
 
 /** Opens a thread at one of its messages. */
@@ -934,8 +1035,16 @@ export async function removeProject(projectId: string) {
 }
 
 function forgetProject(projectId: string) {
+  const gone = new Set(state.threads.filter((t) => t.projectId === projectId).map((t) => t.id));
+  const goneProjects = new Set([projectId]);
+  let draftsChanged = false;
+  for (const id of gone) {
+    subscribed.delete(id);
+    unanswered.delete(id);
+    threadLru.delete(id);
+    if (state.drafts[id]) draftsChanged = true;
+  }
   set((s) => {
-    const gone = new Set(s.threads.filter((t) => t.projectId === projectId).map((t) => t.id));
     const projects = s.projects.filter((p) => p.id !== projectId);
     return {
       projects,
@@ -944,8 +1053,21 @@ function forgetProject(projectId: string) {
       comparisons: s.comparisons.filter((c) => c.projectId !== projectId),
       activeComparisonId: s.comparisons.some((c) => c.id === s.activeComparisonId && c.projectId === projectId) ? null : s.activeComparisonId,
       activeProjectId: s.activeProjectId === projectId ? (projects.find((p) => !p.scratch)?.id ?? NO_PROJECT) : s.activeProjectId,
+      messages: omitKeys(s.messages, gone),
+      queues: omitKeys(s.queues, gone),
+      lastUsage: omitKeys(s.lastUsage, gone),
+      turnErrors: omitKeys(s.turnErrors, gone),
+      loadErrors: omitKeys(s.loadErrors, gone),
+      git: omitKeys(s.git, gone),
+      gitErrors: omitKeys(s.gitErrors, gone),
+      diffFile: omitKeys(s.diffFile, gone),
+      sending: omitKeys(s.sending, gone),
+      sendErrors: omitKeys(s.sendErrors, gone),
+      drafts: omitKeys(s.drafts, gone),
+      projectGit: omitKeys(s.projectGit, goneProjects),
     };
   });
+  if (draftsChanged) saveDrafts();
 }
 
 export async function setSelection(sel: Selection) {
@@ -1009,6 +1131,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   );
   const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
+  touchThread(thread.id);
   subscribed.add(thread.id);
   rpc().call("threads.subscribe", { threadId: thread.id }).catch(() => subscribed.delete(thread.id));
   return thread.id;

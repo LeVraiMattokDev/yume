@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import type { Comparison, ContenderChanges, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
-import { contendersOf, contenderState, touchedFiles } from "../lib/compare.ts";
+import { contendersOf, contenderState, totalsOf, touchedFiles, workTime } from "../lib/compare.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
+import type { CompareShareContender, ShareCardInput } from "../lib/share-card.ts";
 import { archiveContenders, renameComparison, sendToAll, stopComparison } from "../state/compare.ts";
-import { attempt, call, onDaemonEvent, set, useApp } from "../state/store.ts";
+import { attempt, call, getState, onDaemonEvent, set, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Perch } from "./baku/Perch.tsx";
 import { CompareColumn } from "./CompareColumn.tsx";
@@ -13,13 +14,17 @@ import { CompareFiles } from "./CompareFiles.tsx";
 import { comparisonEntries } from "./CompareRow.tsx";
 import { Composer } from "./Composer.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
-import { IconBranch, IconChevron, IconClose, IconMore, IconPencil } from "./icons.tsx";
+import { effortLabel } from "./EffortPicker.tsx";
+import { IconBranch, IconChevron, IconClose, IconMore, IconPencil, IconShare } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
-import { contenderName } from "./ModelPicker.tsx";
+import { contenderName, modelLabel } from "./ModelPicker.tsx";
 import { Phase } from "./Phase.tsx";
 import { Popover } from "./Popover.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { RenameInput, useRename } from "./SidebarRow.tsx";
+import { Tooltip } from "./Tooltip.tsx";
+
+const ShareCardModal = lazy(() => import("./ShareCardModal.tsx").then((m) => ({ default: m.ShareCardModal })));
 
 /** How a contender is called and drawn wherever the comparison names it. */
 export interface ContenderName {
@@ -40,6 +45,64 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
   const [view, setView] = useState<"agents" | "files">("agents");
   const [picked, setPicked] = useState<string | null>(null);
   const [askArchive, setAskArchive] = useState(false);
+  const [shareInput, setShareInput] = useState<ShareCardInput | null>(null);
+  const sharingRef = useRef(false);
+
+  const fastestId = useApp((s) => {
+    const done: Array<{ id: string; ms: number }> = [];
+    for (const th of threads) {
+      const msgs = s.messages[th.id] ?? [];
+      if (contenderState(th, msgs) === "done") {
+        const ms = workTime(msgs, 0);
+        if (ms > 0) done.push({ id: th.id, ms });
+      }
+    }
+    if (done.length < 2) return null;
+    done.sort((a, b) => a.ms - b.ms);
+    return done[0]!.ms < done[1]!.ms ? done[0]!.id : null;
+  });
+
+  const openShare = () => {
+    if (sharingRef.current || threads.length === 0) return;
+    sharingRef.current = true;
+    const latestChanges = changes.length > 0 ? Promise.resolve(changes) : call("compare.changes", { comparisonId: comparison.id }).catch(() => [] as ContenderChanges[]);
+    Promise.all([latestChanges, Promise.all(threads.map((th) => call("threads.usage", { threadId: th.id }).catch(() => null)))])
+      .then(([resolvedChanges, usages]) => {
+        const state = getState();
+        const shareContenders: CompareShareContender[] = threads.map((th, place) => {
+          const msgs = state.messages[th.id] ?? [];
+          const { provider, model } = modelLabel(state.providers, th, t);
+          const name = contenderName(state.providers, th, t);
+          const modelLine = [th.model ? provider : model, th.effort && effortLabel(th.effort, t)].filter(Boolean).join(", ");
+          const totals = totalsOf(resolvedChanges.find((c) => c.threadId === th.id)?.files ?? []);
+          const usage = usages[place];
+          return {
+            id: th.id,
+            place,
+            providerId: th.providerId,
+            name,
+            modelLine,
+            state: contenderState(th, msgs),
+            kept: comparison.keptThreadId === th.id,
+            files: totals.files,
+            additions: totals.additions,
+            deletions: totals.deletions,
+            elapsedMs: workTime(msgs, Date.now()),
+            outputTokens: usage && usage.outputTokens > 0 ? usage.outputTokens : null,
+            costUsd: usage ? usage.costUsd : null,
+          };
+        });
+        setShareInput({
+          kind: "compare",
+          title: comparison.title,
+          baseRef: comparison.baseRef,
+          contenders: shareContenders,
+        });
+      })
+      .finally(() => {
+        sharingRef.current = false;
+      });
+  };
 
   const contenders = threads.map((x, place) => ({ id: x.id, name: contenderName(providers, x, t), place }));
   const file = view === "files" ? (files.find((f) => f.path === picked) ?? files[0]) : undefined;
@@ -63,12 +126,21 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
         view={file ? "files" : "agents"}
         onView={setView}
         fileCount={files.length}
+        onShare={openShare}
       />
       <div className="relative flex min-h-0 flex-1 flex-col gap-3 @min-[52rem]/compare:flex-row">
         {file && <CompareFiles files={files} contenders={contenders} value={file.path} onChange={setPicked} />}
         <Columns contenders={contenders}>
           {threads.map((thread, place) => (
-            <CompareColumn key={thread.id} comparison={comparison} thread={thread} place={place} changes={changes.find((c) => c.threadId === thread.id)} path={file?.path ?? null} />
+            <CompareColumn
+              key={thread.id}
+              comparison={comparison}
+              thread={thread}
+              place={place}
+              changes={changes.find((c) => c.threadId === thread.id)}
+              path={file?.path ?? null}
+              fastest={thread.id === fastestId}
+            />
           ))}
         </Columns>
         <div className="pointer-events-none absolute inset-x-0 top-0 bottom-14">
@@ -94,6 +166,11 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
             }}
           />
         </div>
+      )}
+      {shareInput && (
+        <Suspense fallback={null}>
+          <ShareCardModal input={shareInput} onClose={() => setShareInput(null)} />
+        </Suspense>
       )}
     </section>
   );
@@ -127,7 +204,21 @@ function useChanges(comparisonId: string, threads: Thread[]): ContenderChanges[]
   return changes;
 }
 
-function Header({ comparison, threads, view, onView, fileCount }: { comparison: Comparison; threads: Thread[]; view: "agents" | "files"; onView: (view: "agents" | "files") => void; fileCount: number }) {
+function Header({
+  comparison,
+  threads,
+  view,
+  onView,
+  fileCount,
+  onShare,
+}: {
+  comparison: Comparison;
+  threads: Thread[];
+  view: "agents" | "files";
+  onView: (view: "agents" | "files") => void;
+  fileCount: number;
+  onShare: () => void;
+}) {
   const t = useT();
   const rename = useRename((title) => attempt(renameComparison(comparison.id, title)), comparison.title);
   const first = useApp((s) => (threads[0] ? s.messages[threads[0].id]?.[0] : undefined));
@@ -162,6 +253,16 @@ function Header({ comparison, threads, view, onView, fileCount }: { comparison: 
           ]}
           onChange={onView}
         />
+        <Tooltip label={t.share.card} side="bottom">
+          <button
+            type="button"
+            onClick={onShare}
+            aria-label={t.share.card}
+            className="yume-press -ml-2 grid size-9 shrink-0 place-items-center rounded-full bg-cloud/95 text-ink-soft shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5 hover:text-ink"
+          >
+            <IconShare width={17} height={17} />
+          </button>
+        </Tooltip>
         <button
           type="button"
           onClick={(e) => openMenuFrom(e.currentTarget, t.compare.actions, comparisonEntries(t, comparison, threads, rename.start))}

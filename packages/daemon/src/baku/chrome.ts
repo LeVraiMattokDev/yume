@@ -29,8 +29,28 @@ export interface BrowserApp {
 
 const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
 
-/** The browser installed on this machine, or the one named by YUME_BROWSER_BIN. */
-export function findBrowser(env: NodeJS.ProcessEnv = process.env, platform = process.platform): BrowserApp | null {
+const BROWSER_CACHE_HIT_MS = 30_000;
+const BROWSER_CACHE_MISS_MS = 5_000;
+
+let browserCache: { key: string; value: BrowserApp | null; expiresAt: number } | undefined;
+
+export function clearBrowserCache(): void {
+  browserCache = undefined;
+}
+
+function browserCacheKey(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  return [
+    platform,
+    env.CHROMIUM_PATH ?? "",
+    env.YUME_BROWSER_BIN ?? "",
+    env.ProgramFiles ?? "",
+    env["ProgramFiles(x86)"] ?? "",
+    env.LOCALAPPDATA ?? "",
+    env.PATH ?? "",
+  ].join("\0");
+}
+
+function detectBrowser(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): BrowserApp | null {
   if (env.YUME_BROWSER_BIN) return isFile(env.YUME_BROWSER_BIN) ? { label: "Browser", path: env.YUME_BROWSER_BIN } : null;
   for (const { label, windows, mac, linux } of KNOWN) {
     const candidates =
@@ -43,6 +63,18 @@ export function findBrowser(env: NodeJS.ProcessEnv = process.env, platform = pro
     if (path) return { label, path };
   }
   return null;
+}
+
+/** The browser installed on this machine, or the one named by YUME_BROWSER_BIN. */
+export function findBrowser(env: NodeJS.ProcessEnv = process.env, platform = process.platform): BrowserApp | null {
+  const key = browserCacheKey(env, platform);
+  const now = Date.now();
+  if (browserCache && browserCache.key === key && now < browserCache.expiresAt) {
+    return browserCache.value ? { ...browserCache.value } : null;
+  }
+  const value = detectBrowser(env, platform);
+  browserCache = { key, value, expiresAt: now + (value ? BROWSER_CACHE_HIT_MS : BROWSER_CACHE_MISS_MS) };
+  return value ? { ...value } : null;
 }
 
 /**

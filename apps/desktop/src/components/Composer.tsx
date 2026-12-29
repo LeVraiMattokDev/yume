@@ -1,5 +1,6 @@
 import {
   Fragment,
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -134,7 +135,7 @@ function focusIsBusy() {
  * threads or a failed first send never loses it. "/" opens commands and saved prompts, "@" the files of the thread
  * or of the project it will start in, and Up on an empty field recalls earlier prompts.
  */
-export function Composer({
+export const Composer = memo(function Composer({
   selection,
   mode,
   effort,
@@ -171,7 +172,6 @@ export function Composer({
   const text = useApp((s) => s.drafts[key]?.text ?? "");
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
   const design = useApp((s) => s.drafts[key]?.design);
-  const messages = useApp((s) => (threadId ? s.messages[threadId] : undefined));
   // Undefined on a daemon that does not keep them.
   const prompts = useApp((s) => s.settings?.prompts);
   const prefer = hero ? "down" : "up";
@@ -239,9 +239,19 @@ export function Composer({
     focusField();
   };
 
-  const fitHeight = () => {
+  const prevTextRef = useRef(text);
+  const fitHeight = (force = false) => {
     const el = ref.current;
     if (!el) return;
+    const prev = prevTextRef.current;
+    prevTextRef.current = text;
+    if (!force && el.style.height && text.length >= prev.length && text.startsWith(prev)) {
+      // Growing in place: avoid resetting height to "auto" unless the content actually overflows.
+      const sh = el.scrollHeight;
+      if (sh <= el.clientHeight) return;
+      el.style.height = `${Math.min(sh, 260)}px`;
+      return;
+    }
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
   };
@@ -256,7 +266,7 @@ export function Composer({
       nextCaret.current = null;
     }
     // A long text that comes in at once (a quote, an earlier prompt) would show its start.
-    if (el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
+    if (el.selectionStart === el.value.length && el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight;
   }, [text]);
 
   // The lines wrap again when the tools panel opens or the window is resized.
@@ -267,7 +277,7 @@ export function Composer({
     const observer = new ResizeObserver(() => {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
-      fitHeight();
+      fitHeight(true);
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -548,9 +558,9 @@ export function Composer({
     if (shownKey.current === key) focusField();
   }
 
-  const history = useMemo(() => promptsOf(messages), [messages]);
+  const getHistory = () => promptsOf(threadId ? getState().messages[threadId] : undefined);
 
-  function recall(dir: "up" | "down") {
+  function recall(dir: "up" | "down", history: string[]) {
     const at = stepHistory(history, historyAt, dir);
     setHistoryAt(at);
     const value = at === null ? "" : history[at]!;
@@ -581,16 +591,22 @@ export function Composer({
         return;
       }
     }
-    if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && (text === "" || (historyAt !== null && text === history[historyAt]))) {
-      if (!history.length) return;
-      e.preventDefault();
-      recall("up");
-      return;
+    if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && (text === "" || historyAt !== null)) {
+      const history = getHistory();
+      if (text === "" || (historyAt !== null && text === history[historyAt])) {
+        if (!history.length) return;
+        e.preventDefault();
+        recall("up", history);
+        return;
+      }
     }
-    if (e.key === "ArrowDown" && historyAt !== null && text === history[historyAt]) {
-      e.preventDefault();
-      recall("down");
-      return;
+    if (e.key === "ArrowDown" && historyAt !== null) {
+      const history = getHistory();
+      if (text === history[historyAt]) {
+        e.preventDefault();
+        recall("down", history);
+        return;
+      }
     }
     // A phone keyboard has no Shift+Enter: Enter makes a line there, and the button sends.
     if (e.key === "Enter" && !e.shiftKey && !touchOnly()) {
@@ -889,4 +905,4 @@ export function Composer({
       </Toolbar>
     </div>
   );
-}
+});
