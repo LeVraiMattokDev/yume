@@ -1,23 +1,26 @@
 import { useState } from "react";
 import { useT } from "../i18n/index.ts";
 import { REPOSITORY, starProject } from "../lib/github-star.ts";
-import { openExternal } from "../lib/open-external.ts";
+import { openExternalChecked } from "../lib/open-external.ts";
 import { githubStar, neverAskForStar, rememberStarResponse, set, showNotice, useApp } from "../state/store.ts";
 
-export function StarInvite() {
+export function StarInvite({ blocked }: { blocked: boolean }) {
   const visible = useApp((s) => s.starInvite);
   const { starInvite: t, common } = useT();
   const [phase, setPhase] = useState<"idle" | "pending" | "browser" | "failed">("idle");
-  if (!visible) return null;
+  if (!visible || blocked) return null;
 
-  const close = () => set({ starInvite: false });
+  const pending = phase === "pending";
+  const close = () => {
+    if (!pending) set({ starInvite: false });
+  };
   const thank = () => {
     neverAskForStar();
     showNotice(t.thanks);
   };
   const star = async () => {
     setPhase("pending");
-    const result = await starProject(() => githubStar("star"), openExternal);
+    const result = await starProject(() => githubStar("star"), openExternalChecked);
     if (result === "success") thank();
     else {
       // Accepting the browser handoff is a positive answer, even when gh cannot verify it.
@@ -28,6 +31,7 @@ export function StarInvite() {
 
   return (
     <aside
+      data-star-invite
       aria-label={t.title}
       aria-live="polite"
       onKeyDown={(event) => {
@@ -44,7 +48,7 @@ export function StarInvite() {
           <h2 className="font-semibold">{t.title}</h2>
           <p role="status" className="text-xs text-ink-soft">{phase === "idle" ? t.hint : t[phase]}</p>
         </div>
-        <button type="button" aria-label={common.close} onClick={close} className="size-8 shrink-0 self-start rounded-full text-xl hover:bg-ink/5">×</button>
+        <button type="button" disabled={pending} aria-label={common.close} onClick={close} className="size-8 shrink-0 self-start rounded-full text-xl hover:bg-ink/5 disabled:opacity-50">×</button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {phase === "idle" || phase === "pending" ? (
@@ -54,7 +58,7 @@ export function StarInvite() {
         ) : (
           <a href={REPOSITORY} target="_blank" rel="noreferrer" className="grow text-center underline">LeVraiMattokDev/yume</a>
         )}
-        <button type="button" onClick={close} className="min-h-10 rounded-full bg-ink/5 px-3 hover:bg-ink/10">{phase === "browser" ? common.close : t.later}</button>
+        <button type="button" disabled={pending} onClick={close} className="min-h-10 rounded-full bg-ink/5 px-3 hover:bg-ink/10 disabled:opacity-50">{phase === "browser" ? common.close : t.later}</button>
       </div>
       {phase !== "pending" && (
         <div className="mt-2 flex flex-wrap justify-center gap-x-5 text-xs text-ink-soft">

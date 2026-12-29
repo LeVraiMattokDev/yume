@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { recordPrompt, starProject, stopAsking } from "./github-star.ts";
+import { openExternalChecked } from "./open-external.ts";
 
 function device() {
   const data = new Map<string, string>();
@@ -46,7 +47,12 @@ describe("GitHub invitation", () => {
     }
   });
 
-  it("keeps a manual link available if opening fails", async () => {
-    expect(await starProject(async () => false, async () => { throw new Error("blocked"); })).toBe("failed");
+  it("reports failure when the browser blocks the popup without throwing", async () => {
+    vi.stubGlobal("window", { open: () => null });
+    try {
+      expect(await starProject(async () => false, openExternalChecked)).toBe("failed");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

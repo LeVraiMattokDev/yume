@@ -426,6 +426,42 @@ async function commitChecks(page) {
   check((await pending.count()) === files - 1, `commit: ${await pending.count()} files left out of ${files}, instead of all but one`);
 }
 
+// Keep the star request pending while checking focus and dismissal. Never contact GitHub.
+{
+  const { context, page } = await open("en");
+  await page.evaluate(async () => {
+    const { DaemonClient } = await import("/src/lib/daemon-client.ts");
+    const { promptAccepted } = await import("/src/state/store.ts");
+    const call = DaemonClient.prototype.call;
+    DaemonClient.prototype.call = function (method, params, timeout) {
+      if (method !== "github.yumeStar") return call.call(this, method, params, timeout);
+      if (params.action === "check") return Promise.resolve(false);
+      return new Promise((resolve) => { window.finishStar = () => resolve(false); });
+    };
+    window.open = () => null;
+    for (let i = 0; i < 3; i++) promptAccepted();
+  });
+  const invite = page.getByRole("complementary", { name: "Enjoying Yume?" });
+  await invite.getByRole("button", { name: "Star on GitHub" }).click();
+  await page.waitForFunction(() => Boolean(window.finishStar));
+  for (const name of ["Later", "Close"]) {
+    check(await invite.getByRole("button", { name, exact: true }).isDisabled(), `${name} enabled during star request`);
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("yume:shortcuts")));
+  await page.locator('[aria-modal="true"]').first().waitFor();
+  check(!(await invite.isVisible()), "Star invitation visible over shortcuts");
+  await page.keyboard.press("Escape");
+  await invite.getByRole("button", { name: "Adding your star…" }).waitFor();
+  await page.evaluate(() => window.finishStar());
+  const link = invite.getByRole("link");
+  await link.waitFor();
+  check((await link.getAttribute("href")) === "https://github.com/LeVraiMattokDev/yume", "Missing manual star link");
+  check(await page.evaluate(() => localStorage.getItem("yume.githubStar") !== "done"), "Blocked popup stopped future invitations");
+  await invite.getByRole("button", { name: "Later" }).click();
+  await invite.waitFor({ state: "hidden" });
+  await context.close();
+}
+
 // The painted edge moves every minute, even when the rounded percentage stays the same.
 {
   const { context, page } = await open("en", new Date("2026-12-29T12:00:00Z"));

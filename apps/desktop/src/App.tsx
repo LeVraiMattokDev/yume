@@ -354,7 +354,9 @@ export function App() {
       <ContextMenuHost />
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}
-      <StarInvite />
+      <StarInvite
+        blocked={bootState !== "ready" || Boolean(screen.value || mcp.mounted || maker.value || connectOpen || shortcutsOpen || image.value || covered)}
+      />
       <Notice />
       <UpdateOverlay />
       {/* "What's new" needs no daemon: it also shows over the startup and connect screens. */}

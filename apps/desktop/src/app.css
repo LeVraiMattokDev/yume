@@ -289,6 +289,11 @@ body:has([data-dropping]) iframe {
   pointer-events: none;
 }
 
+/* Some dialogs, including the command palette, manage their own visibility. */
+body:has([aria-modal="true"]) [data-star-invite] {
+  display: none;
+}
+
 /* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */
 :root {
   --motion-fast: 120ms;
