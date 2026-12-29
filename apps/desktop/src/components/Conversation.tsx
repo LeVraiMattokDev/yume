@@ -193,8 +193,10 @@ export function Conversation({
             // The mouse leaves the focus where it was: in the message box, most often.
             onMouseDown={(e) => e.preventDefault()}
             onClick={toLatest}
-            className="yume-enter absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-cloud-line"
+            title={running ? t.thread.newBelow : t.thread.latest}
+            className="yume-enter yume-press absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-cloud-warm px-3 py-1.5 text-xs font-medium text-ink shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade hover:bg-cloud-line"
           >
+            {running && <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-glow motion-reduce:animate-none" />}
             <IconArrowDown width={14} height={14} />
             {t.thread.latest}
           </button>

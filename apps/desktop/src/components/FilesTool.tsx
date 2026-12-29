@@ -194,7 +194,13 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         ) : "error" in root ? (
           <p className="px-2.5 py-2 text-sm text-ember-ink">{root.error}</p>
         ) : root.entries.length === 0 ? (
-          <p className="px-2.5 py-2 text-sm text-ink-mute">{t.files.empty}</p>
+          <div className="flex min-h-full flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+            <span className="grid size-10 place-items-center rounded-full bg-sky/10 text-sky-ink" aria-hidden>
+              <IconFolder width={18} height={18} />
+            </span>
+            <p className="text-sm font-medium text-ink">{t.files.empty}</p>
+            <p className="max-w-xs text-xs text-ink-mute">{t.files.emptyHint}</p>
+          </div>
         ) : (
           rows.map((row) =>
             row.kind === "note" ? (

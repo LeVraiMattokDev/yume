@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 import { cx } from "@yume/ui";
 import type { Project } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
+import { kbd } from "../lib/kbd.ts";
 import { displayPath } from "../lib/paths.ts";
+import { useBakus } from "../state/bakus.ts";
 import { sendToLineup, setLineup, startLineup } from "../state/compare.ts";
 import {
   NO_PROJECT,
@@ -21,6 +23,7 @@ import {
   type Draft,
 } from "../state/store.ts";
 import { Perch } from "./baku/Perch.tsx";
+import { openPalette } from "./CommandPalette.tsx";
 import { CompareSetup } from "./CompareSetup.tsx";
 import { Composer } from "./Composer.tsx";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
@@ -44,6 +47,7 @@ export function Welcome() {
   const isRepo = useApp((s) => (s.activeProjectId ? s.projectGit[s.activeProjectId] : undefined));
   const picked = useApp((s) => s.lineup);
   const lineup = noProject || isRepo === false ? null : picked;
+  const bakus = useBakus((d) => d.bakus);
 
   useEffect(() => {
     if (projectId && !noProject) void checkProjectGit(projectId);
@@ -101,6 +105,34 @@ export function Welcome() {
               : undefined
           }
         />
+        {!lineup && (
+          <div className="mt-3 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/75 sm:flex pointer-coarse:hidden">
+            <button
+              type="button"
+              onClick={openPalette}
+              className="yume-press inline-flex items-center gap-1.5 rounded-chip px-1.5 py-0.5 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <kbd className="rounded-icon bg-white/15 px-1.5 py-0.5 font-sans text-2xs font-medium text-white/90">{kbd("Mod+K")}</kbd>
+              <span>{t.sidebar.search}</span>
+            </button>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="rounded-icon bg-white/15 px-1.5 py-0.5 font-sans text-2xs font-medium text-white/90">/</kbd>
+              <span>{t.welcome.hintCommands}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="rounded-icon bg-white/15 px-1.5 py-0.5 font-sans text-2xs font-medium text-white/90">@</kbd>
+              <span>{bakus?.length ? t.welcome.hintFilesBakus : t.welcome.hintFiles}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("yume:shortcuts"))}
+              className="yume-press inline-flex items-center gap-1.5 rounded-chip px-1.5 py-0.5 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <kbd className="rounded-icon bg-white/15 px-1.5 py-0.5 font-sans text-2xs font-medium text-white/90">?</kbd>
+              <span>{t.welcome.hintShortcuts}</span>
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

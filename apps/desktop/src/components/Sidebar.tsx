@@ -162,7 +162,10 @@ export function Sidebar() {
             </RowList>
             {lists.pinned.length + lists.recent.length === 0 && (
               <>
-                <p className="yume-enter px-2 py-1 text-sm text-white/75 [animation-delay:400ms] [animation-fill-mode:backwards]">{t.sidebar.empty}</p>
+                <div className="yume-enter px-2 py-1 [animation-delay:400ms] [animation-fill-mode:backwards]">
+                  <p className="text-sm font-medium text-white/85">{t.sidebar.empty}</p>
+                  <p className="mt-0.5 text-xs text-white/65">{t.sidebar.emptyHint}</p>
+                </div>
                 {lists.archived.length === 0 && <T3Offer />}
               </>
             )}

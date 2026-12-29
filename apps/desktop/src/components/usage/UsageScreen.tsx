@@ -5,7 +5,7 @@ import { useT } from "../../i18n/index.ts";
 import { unknownMethod } from "../../lib/daemon-client.ts";
 import { PERIODS, type Metric } from "../../lib/usage.ts";
 import { attempt, loadUsage, loadUsageReport, openScreen, readJson, useApp, writeJson } from "../../state/store.ts";
-import { IconRefresh } from "../icons.tsx";
+import { IconGauge, IconRefresh } from "../icons.tsx";
 import { Modal, SoftButton } from "../Modal.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { AgentFilter } from "./AgentFilter.tsx";
@@ -158,6 +158,12 @@ function Spent({ metric, hidden, agentName, onShowAll }: { metric: Metric; hidde
 function Message({ title, text, role, children }: { title: string; text: string; role?: "alert"; children?: React.ReactNode }) {
   return (
     <div role={role} className="grid justify-items-center gap-1 py-24 text-center">
+      <span
+        className={cx("mb-2 grid size-10 place-items-center rounded-full", role === "alert" ? "bg-ember/10 text-ember-ink" : "bg-sky/10 text-sky-ink")}
+        aria-hidden
+      >
+        <IconGauge width={18} height={18} />
+      </span>
       <p className="text-base font-medium text-ink">{title}</p>
       <p className="max-w-md text-sm text-ink-mute">{text}</p>
       {children && <div className="mt-3">{children}</div>}
