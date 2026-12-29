@@ -17,7 +17,7 @@ export type ThreadEvent =
   | { type: "message.delta"; threadId: Id; messageId: Id; partIndex: number; kind: "text" | "reasoning"; text: string }
   /** Full replacement (or addition) of a part: useful for tools whose state changes. */
   | { type: "message.part"; threadId: Id; messageId: Id; partIndex: number; part: MessagePart }
-  | { type: "message.completed"; threadId: Id; messageId: Id; state: Message["state"] }
+  | { type: "message.completed"; threadId: Id; messageId: Id; state: Message["state"]; turnStats?: Message["turnStats"] }
   /** `interrupted`: the user stopped it, or steered it elsewhere. */
   | { type: "turn.completed"; threadId: Id; turnId: Id; usage?: TurnUsage; at: number; interrupted?: boolean }
   | { type: "turn.failed"; threadId: Id; turnId: Id; error: string; at: number }
@@ -95,7 +95,7 @@ export function applyMessageEvent(messages: Message[], event: ThreadEvent): Mess
         return { ...m, parts, updatedAt: Date.now() };
       });
     case "message.completed":
-      return messages.map((m) => (m.id === event.messageId ? { ...m, state: event.state, updatedAt: Date.now() } : m));
+      return messages.map((m) => (m.id === event.messageId ? { ...m, state: event.state, turnStats: event.turnStats, updatedAt: Date.now() } : m));
     case "messages.removed": {
       const i = messages.findIndex((m) => m.id === event.fromMessageId);
       return i < 0 ? messages : messages.slice(0, i);

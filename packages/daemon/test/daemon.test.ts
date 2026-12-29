@@ -417,11 +417,14 @@ describe("daemon WebSocket", () => {
     await waitFor(() => c.events.filter((e) => e.type === "turn.completed" && e.threadId === thread.id).length === 2, 10_000);
     expect(pendingCards()).toHaveLength(1);
     const stored = await c.call<Message[]>("threads.messages", { threadId: thread.id });
+    const turnStats = { durationMs: 2400, averageTps: expect.closeTo(164 / 2.4) };
+    expect(stored[3]?.turnStats).toEqual(turnStats);
+    expect(c.events).toContainEqual(expect.objectContaining({ type: "message.completed", messageId: stored[3]!.id, turnStats }));
     const lastEdit = stored[3]!.parts.find((p) => p.kind === "tool" && p.category === "edit");
     expect(lastEdit).toMatchObject({ status: "done" });
 
     const usage = await c.call<{ turns: number; inputTokens: number; outputTokens: number; costUsd: number | null }>("threads.usage", { threadId: thread.id });
-    expect(usage).toMatchObject({ turns: 2, inputTokens: 1624, outputTokens: 328, lastTurnTps: expect.closeTo(164 / 2.4) });
+    expect(usage).toMatchObject({ turns: 2, inputTokens: 1624, outputTokens: 328 });
 
     expect(await c.call("approvals.allowed", { threadId: thread.id })).toEqual(["Edit"]);
     await c.call("approvals.askAgain", { threadId: thread.id });

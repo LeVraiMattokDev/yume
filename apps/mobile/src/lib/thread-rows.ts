@@ -28,6 +28,12 @@ function rowsOf(message: Message): ThreadRow[] {
   return rows;
 }
 
+/** The live footer follows the reply even before it has a visible row. */
+export function streamingReply(messages: Message[] | undefined) {
+  const last = messages?.at(-1);
+  return last?.role === "assistant" && last.state === "streaming" ? last : null;
+}
+
 /** Latest first, for a list that starts from its end. */
 export const threadRows = (messages: Message[]): ThreadRow[] => messages.flatMap(rowsOf).reverse();
 
