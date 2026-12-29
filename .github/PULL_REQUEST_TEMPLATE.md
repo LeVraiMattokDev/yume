@@ -23,3 +23,4 @@
 - [ ] No em dash or en dash characters
 - [ ] Screenshots updated in `docs/screenshots/` (UI changes)
 - [ ] Docs updated (README, `docs/ARCHITECTURE.md`) if behavior, commands or env vars changed
+- [ ] AI tools are credited with `Assisted-by:`, not `Co-authored-by:` (see [AI assistance](../blob/main/CONTRIBUTING.md#ai-assistance))

@@ -77,6 +77,18 @@ The core contributors have a clear direction for Yume. We may decline a patch or
 - The desktop app uses Tauri v2 only. Do not add Electron.
 - Match the existing design system in `packages/ui` (tokens, the five skies, the logo always keeps its original blue).
 
+## AI assistance
+
+AI coding tools are welcome. You remain the author of what you submit: read it, test it and be ready to explain it in review.
+
+If a tool wrote a meaningful part of a change, please credit it with an `Assisted-by` trailer in the commit message, not `Co-authored-by`, which is for people:
+
+```
+Assisted-by: Claude Code:claude-sonnet-5-6
+```
+
+The format is `Assisted-by: TOOL[:MODEL]`. Small things like autocomplete or rephrasing don't need it, and you don't need to share your transcripts.
+
 ## Contributors page
 
 Want to be listed on the contributors page? Once you have contributed:
