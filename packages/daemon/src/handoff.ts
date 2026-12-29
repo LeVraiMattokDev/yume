@@ -1,10 +1,18 @@
 import type { Message, MessagePart, Thread } from "@yume/protocol";
 
+type ToolPart = Extract<MessagePart, { kind: "tool" }>;
+
 /**
  * Context handoff: when an agent joins a thread it has not followed (switch to another agent, or a
  * session that could not be resumed), it receives the earlier conversation before the new message.
  * Same agent with another model needs nothing: the CLI resumes its own session.
  */
+
+/**
+ * What an agent may know of a tool call. The setup of a worktree names the user's own commands, and prints what
+ * they or a dependency wrote: no agent was given that.
+ */
+export const forAgents = ({ name, title, output }: ToolPart) => (name === "setup" ? { title: "Worktree setup" } : { title, output });
 
 /** Session to resume when a thread switches to `providerId`: that agent's own, if it already had one. */
 export function sessionFor(thread: Thread, providerId: string): string | null {
@@ -136,7 +144,7 @@ function renderPart(p: MessagePart): string {
     case "text":
       return p.text.trim();
     case "tool":
-      return `- ${p.title}${p.status === "error" ? " (failed)" : p.status === "running" ? " (stopped)" : ""}`;
+      return `- ${forAgents(p).title}${p.status === "error" ? " (failed)" : p.status === "running" ? " (stopped)" : ""}`;
     case "origin":
       return p.by === "routine" ? `(Routine "${p.name}")` : `(From ${p.name}, another Baku)`;
     case "design":

@@ -71,7 +71,8 @@ export const en = {
     archiveWorktreeConfirm: "Remove worktree, keep branch",
     deleteConfirm: "Delete for good",
     deleteTitle: "Delete this thread?",
-    deleteNote: "Its worktree and its branch go with it. What was never merged is lost.",
+    deleteNote: "Its worktree and its branch go with it, and so does any other git repository in that folder. What was never merged or pushed is lost.",
+    deleteLeft: (what: string) => `Yume deleted the thread, but left this on the disk: ${what}. It could not make sure that it belongs to the thread: something else took its place, or this disk does not keep creation dates. If you no longer need it, delete it by hand.`,
     projectActions: "Project actions",
     removeProject: "Remove project",
     removeProjectTitle: (name: string) => `Remove ${name} from Yume?`,
@@ -265,6 +266,7 @@ export const en = {
     rewind: "Rewind",
     steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
     stepsFailed: (n: number) => `${n} failed`,
+    stepsWarned: (n: number) => (n === 1 ? "1 warning" : `${n} warnings`),
     /** What the agent did, joined by commas into one line: "Read 2 files, ran 1 command". */
     did: {
       read: (n: number) => (n === 1 ? "read 1 file" : `read ${n} files`),
@@ -556,6 +558,17 @@ export const en = {
     browse: "Browse",
     chooseFolder: "Choose a folder",
   },
+  /** What new worktrees of a project need, and the command that starts it. */
+  setup: {
+    open: "Worktree setup…",
+    title: (name: string) => `Set up ${name}`,
+    copy: "Files to copy",
+    copyHint: "Ignored by git, one path per line",
+    install: "Install command",
+    installHint: "Runs once in a new worktree, before the agent",
+    run: "Run command",
+    runHint: "A button in the terminal types it",
+  },
   git: {
     detached: "detached HEAD",
     notRepo: "Not a git repo",
@@ -585,6 +598,8 @@ export const en = {
     commit: "Commit",
     commitMessage: "Commit message",
     commitPlaceholder: (n: number) => `What changed? (${n} ${n === 1 ? "file" : "files"})`,
+    /** Files the commit takes, next to a box that takes all of them or none. */
+    picked: (n: number, total: number) => `${n} of ${total} files`,
     committed: (n: number, hash: string) => `Committed ${n} ${n === 1 ? "file" : "files"} as ${hash}`,
     /** Title of the files the commits of a worktree changed. */
     inCommits: "Committed",
@@ -699,6 +714,7 @@ export const en = {
   terminal: {
     noPty: "No pseudo-terminal",
     basic: "basic",
+    run: "Run",
     restartShell: "Restart shell",
     hideTerminal: "Hide terminal",
     exited: "[shell exited, press Enter to restart]",
@@ -1158,7 +1174,7 @@ export const en = {
     later: "Not now",
     worktreeLeft: (name: string, reason: string) => `The worktree of ${name} stays. ${reason}`,
     deleteTitle: "Delete these threads?",
-    deleteNote: "Their worktrees and their branches go with them. What was never merged is lost.",
+    deleteNote: "Their worktrees and their branches go with them, and so does any other git repository in those folders. What was never merged or pushed is lost.",
   },
   subagents: {
     title: "Sub-agents",

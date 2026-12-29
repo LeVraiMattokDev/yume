@@ -20,6 +20,8 @@ export default function Changes() {
   const { bottom } = useSafeAreaInsets();
   const connected = useApp((s) => s.connection.state === "open");
   const worktree = useApp((s) => s.threads.find((x) => x.id === id)?.worktree);
+  // The daemon refuses to change anything for it, and without its worktree the files shown are those of the project.
+  const archived = useApp((s) => Boolean(s.threads.find((x) => x.id === id)?.archivedAt));
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [branch, setBranch] = useState<RpcResult<"git.branch"> | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export default function Changes() {
     );
   const row = (file: GitFileChange, committed: boolean) => {
     const key = `${committed}:${file.path}`;
-    return <ChangedFile key={key} threadId={id} file={file} committed={committed} at={status!.at} open={open === key} onToggle={() => setOpen(open === key ? null : key)} onDiscard={() => discard(file)} />;
+    return <ChangedFile key={key} threadId={id} file={file} committed={committed} at={status!.at} open={open === key} onToggle={() => setOpen(open === key ? null : key)} onDiscard={archived ? undefined : () => discard(file)} />;
   };
 
   return (
@@ -153,7 +155,7 @@ export default function Changes() {
           )}
           {inCommits.map((file) => row(file, true))}
         </ScrollView>
-        {status?.isRepo && (files.length > 0 || Boolean(branch?.ahead) || done) && (
+        {status?.isRepo && !archived && (files.length > 0 || Boolean(branch?.ahead) || done) && (
           <View style={{ gap: 10, padding: 12, paddingBottom: Math.max(bottom, 12), borderTopWidth: 1, borderTopColor: c.cloudLine, backgroundColor: c.cloud }}>
             {done && (
               <Text size="sm" tone="leafInk" accessibilityLiveRegion="polite">
@@ -186,7 +188,7 @@ export default function Changes() {
 
 const LETTERS = { added: "A", untracked: "A", modified: "M", deleted: "D", renamed: "R", conflicted: "!" } as const;
 
-function ChangedFile({ threadId, file, committed, at, open, onToggle, onDiscard }: { threadId: string; file: GitFileChange; committed: boolean; /** When the changes were read. */ at: number; open: boolean; onToggle: () => void; onDiscard: () => void }) {
+function ChangedFile({ threadId, file, committed, at, open, onToggle, onDiscard }: { threadId: string; file: GitFileChange; committed: boolean; /** When the changes were read. */ at: number; open: boolean; onToggle: () => void; /** Absent when nothing can be thrown away. */ onDiscard?: () => void }) {
   const c = useColors();
   const [diff, setDiff] = useState<GitDiff | null>(null);
   const [failed, setFailed] = useState(false);
@@ -248,7 +250,7 @@ function ChangedFile({ threadId, file, committed, at, open, onToggle, onDiscard 
           ) : (
             <Diff diff={diff.diff} truncated={diff.truncated} />
           )}
-          {!committed && <Button label={t.git.discardFile} icon="trash" kind="plain" onPress={onDiscard} style={{ alignSelf: "flex-end" }} />}
+          {!committed && onDiscard && <Button label={t.git.discardFile} icon="trash" kind="plain" onPress={onDiscard} style={{ alignSelf: "flex-end" }} />}
         </View>
       )}
     </View>

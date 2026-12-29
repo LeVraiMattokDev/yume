@@ -14,6 +14,7 @@ import type {
   MessagePart,
   ModelOption,
   PendingApproval,
+  Project,
   ProviderQuota,
   QueuedMessage,
   ReturnedFile,
@@ -30,6 +31,7 @@ import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import { checkpointRef, takeCheckpoint } from "./checkpoints.ts";
+import { markWorktree } from "./git.ts";
 import { buildHandoff } from "./handoff.ts";
 import { describeArtifactCall } from "./mcp/artifact-tools.ts";
 import { describeReading } from "./mcp/describe.ts";
@@ -39,6 +41,7 @@ import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
+import { copyIgnored, LostWorktree, runCommand, worktreeTop } from "./worktree-setup.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
 export class EventBus extends EventEmitter<{ event: [DaemonEvent] }> {
@@ -110,7 +113,10 @@ interface ActiveTurn {
 interface QueueEntry extends QueuedMessage {
   inputs: AttachmentInput[];
   origin?: MessageOrigin;
+  position: number;
 }
+
+const describeFile = (a: AttachmentInput) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) });
 
 /**
  * Messages a resumed session has not seen. No entry: a session from before Yume tracked this,
@@ -139,6 +145,7 @@ export const STEERED = "_Steered to a new message._";
  */
 export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
+  /** Saved as they change (`queued_messages`). After a restart they wait for the next turn, or for "Send now". */
   private readonly queues = new Map<string, QueueEntry[]>();
   /** Threads whose next queued message is about to be sent (between two turns). */
   private readonly draining = new Set<string>();
@@ -156,6 +163,10 @@ export class TurnRunner {
     private readonly bus: EventBus,
     private readonly opts: TurnRunnerOptions,
   ) {
+    for (const { files, extras, ...message } of store.listQueued()) {
+      const entry = { ...message, ...extras, attachments: files.map(describeFile), inputs: files };
+      this.queues.set(entry.threadId, [...(this.queues.get(entry.threadId) ?? []), entry]);
+    }
     bus.on("event", (e) => {
       if (e.type === "thread.deleted") store.deleteSetting(allowKey(e.threadId));
     });
@@ -238,12 +249,12 @@ export class TurnRunner {
 
   /**
    * Approval request for a thread's current turn: adds a card to the assistant message
-   * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops.
+   * and waits for the user's answer (`respondApproval`). Denied automatically if the turn stops, or already has.
    */
   requestApproval(threadId: string, req: ApprovalRequest, asker?: AbortSignal): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
     const assembler = turn?.assembler;
-    if (!turn || !assembler || asker?.aborted) return Promise.resolve("deny");
+    if (!turn || !assembler || turn.ctrl.signal.aborted || asker?.aborted) return Promise.resolve("deny");
     // "Allow for this thread" was chosen earlier for this tool: no card, the agent goes on.
     if (this.allowedTools(threadId).includes(req.toolName)) {
       this.store.appendEvent(threadId, turn.turnId, "approval.auto", { ...req });
@@ -313,19 +324,19 @@ export class TurnRunner {
     if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
     if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
-    const entry: QueueEntry = {
-      id: newId("que"),
-      threadId,
-      turnId: newId("turn"),
-      text,
-      attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: Math.floor((a.dataBase64.length * 3) / 4) })),
-      createdAt: Date.now(),
-      ...extras,
-      inputs: attachments,
-    };
     const queue = this.queues.get(threadId) ?? [];
     // Sent after Stop, it only waits for the agent to have stopped.
     const next = delivery === "steer" || (delivery === "auto" && turn.ctrl.signal.aborted && !turn.steered);
+    const message = {
+      id: newId("que"),
+      threadId,
+      turnId: newId("turn"),
+      position: next ? before(queue) : (queue.at(-1)?.position ?? 0) + 1,
+      text,
+      createdAt: Date.now(),
+    };
+    this.store.addQueued({ ...message, files: attachments, extras });
+    const entry: QueueEntry = { ...message, ...extras, attachments: attachments.map(describeFile), inputs: attachments };
     if (next) queue.unshift(entry);
     else queue.push(entry);
     this.queues.set(threadId, queue);
@@ -338,7 +349,7 @@ export class TurnRunner {
   }
 
   queue(threadId: string): QueuedMessage[] {
-    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, ...m }) => m);
+    return (this.queues.get(threadId) ?? []).map(({ inputs: _inputs, origin: _origin, position: _position, ...m }) => m);
   }
 
   /** The files of a message that waits, as they were sent. */
@@ -348,13 +359,17 @@ export class TurnRunner {
   }
 
   dequeue(threadId: string, queueId: string): boolean {
-    const queue = this.queues.get(threadId);
-    const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
-    if (!queue || index < 0) return false;
-    queue.splice(index, 1);
-    if (!queue.length) this.queues.delete(threadId);
-    this.publishQueue(threadId);
+    if (!this.queues.get(threadId)?.some((m) => m.id === queueId)) return false;
+    this.store.removeQueued(queueId);
+    this.leaveQueue(threadId, queueId);
     return true;
+  }
+
+  private leaveQueue(threadId: string, queueId: string) {
+    const left = (this.queues.get(threadId) ?? []).filter((m) => m.id !== queueId);
+    if (left.length) this.queues.set(threadId, left);
+    else this.queues.delete(threadId);
+    this.publishQueue(threadId);
   }
 
   /**
@@ -367,18 +382,18 @@ export class TurnRunner {
     const index = queue?.findIndex((m) => m.id === queueId) ?? -1;
     if (!thread || !queue || index < 0) return false;
     this.assertTakesTurns(thread);
-    const before = [...queue];
-    queue.unshift(...queue.splice(index, 1));
+    const entry = queue[index]!;
     const turn = this.running.get(threadId);
     if (!turn && !this.draining.has(threadId)) {
-      try {
-        this.drain(threadId);
-      } catch (err) {
-        queue.splice(0, queue.length, ...before);
-        throw err;
-      }
+      this.sendQueued(threadId, entry);
       return true;
     }
+    const position = before(queue);
+    // Saved first: when that fails, nothing has moved.
+    this.store.moveQueued(queueId, position);
+    entry.position = position;
+    queue.splice(index, 1);
+    queue.unshift(entry);
     this.publishQueue(threadId);
     if (turn) {
       turn.steered = true;
@@ -393,7 +408,9 @@ export class TurnRunner {
 
   /** Clears the queue (thread or project deleted). */
   clearQueue(threadId: string) {
-    if (!this.queues.delete(threadId)) return;
+    if (!this.queues.has(threadId)) return;
+    this.store.clearQueued(threadId);
+    this.queues.delete(threadId);
     this.publishQueue(threadId);
   }
 
@@ -402,9 +419,12 @@ export class TurnRunner {
     this.draining.delete(threadId);
     if (this.running.has(threadId) || this.stopping.has(threadId)) return;
     const next = this.queues.get(threadId)?.[0];
-    if (!next) return;
-    this.send(threadId, next.text, next.inputs, next);
-    this.dequeue(threadId, next.id);
+    if (next) this.sendQueued(threadId, next);
+  }
+
+  private sendQueued(threadId: string, entry: QueueEntry) {
+    this.send(threadId, entry.text, entry.inputs, { ...entry, queueId: entry.id });
+    this.leaveQueue(threadId, entry.id);
   }
 
   private drainSoon(threadId: string) {
@@ -502,7 +522,13 @@ export class TurnRunner {
     return total;
   }
 
-  send(threadId: string, text: string, attachments: AttachmentInput[] = [], { origin, design, answerTo, turnId = newId("turn") }: MessageExtras & { turnId?: string } = {}): { turnId: string; messageId: string } {
+  /** `queueId`: the message comes from the queue, which it leaves as its turn starts. */
+  send(
+    threadId: string,
+    text: string,
+    attachments: AttachmentInput[] = [],
+    { origin, design, answerTo, turnId = newId("turn"), queueId }: MessageExtras & { turnId?: string; queueId?: string } = {},
+  ): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
@@ -525,18 +551,21 @@ export class TurnRunner {
       ...(text.trim() ? [{ kind: "text" as const, text }] : []),
       ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
     ];
-    const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
-    this.bus.publish({ type: "message.created", message: userMessage });
-
     const isFirst = thread.title === "New thread";
-    this.publishThread(
-      this.store.updateThread(threadId, {
+    // A daemon stopped here leaves the message in the queue, or a reply that the next start marks as cut: never neither.
+    const { userMessage, started, assistant } = this.store.together(() => {
+      if (queueId) this.store.removeQueued(queueId);
+      const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
+      const started = this.store.updateThread(threadId, {
         status: "running",
         ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") ?? "New thread" } : {}),
-      }),
-    );
-
-    const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
+      });
+      const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
+      this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+      return { userMessage, started, assistant };
+    });
+    this.bus.publish({ type: "message.created", message: userMessage });
+    this.publishThread(started);
     this.bus.publish({ type: "message.created", message: assistant });
 
     const ctrl = new AbortController();
@@ -554,7 +583,6 @@ export class TurnRunner {
     };
     let drainAfter = false;
     let completed = false;
-    this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
     // What can fail was done before: without its agent, nothing would ever free the thread.
     this.running.set(threadId, turn);
     this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
@@ -650,33 +678,45 @@ export class TurnRunner {
       ...(answerTo ? ["(Sent with the interface you drew.)"] : []),
     ].join("\n\n");
     const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
-    const started = Date.now();
-    void Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)])
-      .then(([, efforts]) =>
-        adapter.runTurn({
-          threadId,
-          turnId,
-          cwd,
-          projectDir: project.path,
-          prompt,
-          model: thread.model,
-          mode: thread.mode,
-          // Never a level the model does not offer: the closest one, or none.
-          effort: effectiveEffort(thread.effort, efforts),
-          sessionId: thread.providerSessionId,
-          confined,
-          brief,
-          context,
-          // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
-          mcpServers,
-          attachments: stored,
-          yumeMcp,
-          scratchDir,
-          requestApproval: (req) => this.requestApproval(threadId, req),
-          signal: ctrl.signal,
-          emit: (e) => attempt(threadId, () => onEvent(e)),
-        }),
-      )
+    const startedAt = Date.now();
+    const emit = (e: ProviderEvent) => attempt(threadId, () => onEvent(e));
+    const work = async () => {
+      const setupFailure = await this.setUpWorktree(thread, project, ctrl.signal, emit);
+      // Stopped before the agent did anything: a rewind has nothing to put back.
+      if (ctrl.signal.aborted) return;
+      // Neither a checkpoint nor an agent in a repository that took its place.
+      if (thread.worktree) {
+        await worktreeTop(project.path, thread.worktree);
+        await this.markOlderWorktree(threadId);
+      }
+      // After the setup: a rewind must not undo it.
+      const [, efforts] = await Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)]);
+      if (ctrl.signal.aborted) return;
+      await adapter.runTurn({
+        threadId,
+        turnId,
+        cwd,
+        projectDir: project.path,
+        prompt: setupFailure ? `${prompt}\n\n${setupFailure}` : prompt,
+        model: thread.model,
+        mode: thread.mode,
+        // Never a level the model does not offer: the closest one, or none.
+        effort: effectiveEffort(thread.effort, efforts),
+        sessionId: thread.providerSessionId,
+        confined,
+        brief,
+        context,
+        // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
+        mcpServers,
+        attachments: stored,
+        yumeMcp,
+        scratchDir,
+        requestApproval: (req) => this.requestApproval(threadId, req),
+        signal: ctrl.signal,
+        emit,
+      });
+    };
+    void work()
       .then(
         () => {
           const interrupted = ctrl.signal.aborted;
@@ -686,7 +726,7 @@ export class TurnRunner {
           if (interrupted) assembler.apply({ type: "text", text: turn.steered ? STEERED : INTERRUPTED });
           assembler.finish("complete");
           this.store.saveMessage(assembler.message);
-          const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - started };
+          const final = { ...usage, durationMs: usage?.durationMs ?? Date.now() - startedAt };
           this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now(), ...(interrupted ? { interrupted } : {}) });
           this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final });
@@ -772,6 +812,7 @@ export class TurnRunner {
     };
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     try {
+      if (thread.worktree) await worktreeTop(this.store.getProject(thread.projectId)!.path, thread.worktree);
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
       await adapter.runTurn({
         threadId,
@@ -886,6 +927,56 @@ export class TurnRunner {
     if (!session) return usage;
     this.updateSession(thread.id, thread.providerId, { totals: { costUsd: usage.costUsd, models: usage.models } });
     return session.sessionId === thread.providerSessionId ? turnShare(usage, session.totals) : usage;
+  }
+
+  /**
+   * First turn in a worktree just checked out: copies the files git ignores and runs the install command of
+   * the project, shown as calls of the reply. Returns what to tell the agent when it fails. Only a folder that is
+   * not the worktree any more fails the turn. Stopped halfway, or there, it starts again with the next turn.
+   */
+  private async setUpWorktree(thread: Thread, project: Project, signal: AbortSignal, emit: (e: ProviderEvent) => void): Promise<string | null> {
+    const { worktree } = thread;
+    if (!worktree?.bare) return null;
+    const { copy = [], install = null } = project.setup ?? {};
+    const step = async (title: string, input: unknown, work: () => Promise<{ ok: boolean; warning?: boolean; code?: number | null; output: string }>) => {
+      const toolId = newId("setup");
+      emit({ type: "tool.start", toolId, name: "setup", title, input, category: "command" });
+      let lost: LostWorktree | undefined;
+      const result = await work().catch((err: unknown) => {
+        if (err instanceof LostWorktree) lost = err;
+        return { ok: false, warning: false, code: null, output: err instanceof Error ? err.message : String(err) };
+      });
+      emit({ type: "tool.end", toolId, output: result.output, isError: !result.ok, warning: result.warning });
+      if (lost) throw lost;
+      return result;
+    };
+    if (copy.length) {
+      await step(`Copy · ${copy.join(", ")}`, { files: copy }, async () => {
+        const { copied, excluded, problems } = await copyIgnored(project.path, worktree, copy, signal);
+        return { ok: !problems.length, warning: !problems.length && excluded.length > 0, output: [...copied, ...excluded, ...problems].join("\n") };
+      });
+    }
+    let failure: string | null = null;
+    if (install && !signal.aborted) {
+      const { ok, code } = await step(`Run · ${install}`, { command: install }, async () => {
+        await worktreeTop(project.path, worktree);
+        return runCommand(install, { cwd: worktree.path, env: { YUME_PROJECT_DIR: project.path }, signal });
+      });
+      // Neither the command nor its output: they may hold secrets, or text a dependency wrote for the agent to obey.
+      if (!ok) failure = `(Before you started, Yume ran the install command of this project here, and it failed${code == null ? "" : ` with exit code ${code}`}. The user can read its output in Yume.)`;
+    }
+    if (signal.aborted) return null;
+    const { bare: _bare, ...ready } = worktree;
+    attempt(thread.id, () => this.publishThread(this.store.updateThread(thread.id, { worktree: ready })));
+    return failure;
+  }
+
+  /** A worktree an older Yume made goes by its branch only: marked, it is still known once the agent has moved to another one. */
+  private async markOlderWorktree(threadId: string): Promise<void> {
+    const thread = this.store.getThread(threadId);
+    if (!thread?.worktree || thread.worktree.mark) return;
+    const worktree = await markWorktree(thread.worktree);
+    attempt(threadId, () => this.store.updateThread(threadId, { worktree, updatedAt: thread.updatedAt }));
   }
 
   /** Worktree threads: the files as they are before the turn, so a rewind can put them back. Never fails the turn. */
@@ -1046,7 +1137,7 @@ export class MessageAssembler {
         const index = this.toolIndex.get(e.toolId);
         const prev = index === undefined ? undefined : parts[index];
         if (index === undefined || !prev || prev.kind !== "tool") return;
-        const part: MessagePart = { ...prev, output: e.output, status: e.isError ? "error" : "done", ...(e.diff ? { diff: e.diff } : {}) };
+        const part: MessagePart = { ...prev, output: e.output, status: e.isError ? "error" : "done", ...(e.warning ? { warning: true } : {}), ...(e.diff ? { diff: e.diff } : {}) };
         parts[index] = part;
         this.publish({ type: "message.part", ...base, partIndex: index, part });
         return;
@@ -1123,6 +1214,9 @@ function askForDesign(design: DesignKind, hasTools: boolean): string {
   if (!hasTools) return `(${wanted} Take a position that comes from the subject, and avoid the defaults of generated pages.)`;
   return `(${wanted} Work with Yume's tools: design_skill (start, then what you need), one or two design_example, create_artifact with template "design", then look_at_artifact and update_artifact until you would sign it.)`;
 }
+
+/** Position ahead of everything that waits. */
+const before = (queue: QueueEntry[]) => (queue[0]?.position ?? 1) - 1;
 
 const allowKey = (threadId: string) => `approvals.allow.${threadId}`;
 

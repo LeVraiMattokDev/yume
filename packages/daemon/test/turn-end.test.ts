@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb } from "../src/db/index.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
-import type { TurnContext } from "../src/providers/types.ts";
+import { APPROVAL_MS, type ApprovalDecision, type TurnContext } from "../src/providers/types.ts";
 import { Store } from "../src/store.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
 
@@ -96,6 +96,48 @@ describe("a turn that ends badly", () => {
     };
     await say("go");
     expect(reply()).toMatchObject({ state: "error", parts: [{ kind: "approval", status: "expired" }] });
+  });
+
+  it("refuses at once what the agent asks after Stop", async () => {
+    let decision: ApprovalDecision | undefined;
+    run = (ctx) =>
+      new Promise((resolve) => {
+        ctx.signal.addEventListener("abort", async () => {
+          decision = await ctx.requestApproval({ toolName: "Bash", title: "Run · ls", input: {} });
+          resolve();
+        });
+        setImmediate(() => turns.interrupt(threadId));
+      });
+    await say("go");
+    expect(decision).toBe("deny");
+    expect(reply().parts).toMatchObject([{ kind: "text", text: "_Interrupted._" }]);
+  });
+
+  it("refuses for the user after a day, and takes no answer any more", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let decision: ApprovalDecision | undefined;
+      run = async (ctx) => {
+        decision = await ctx.requestApproval({ toolName: "Bash", title: "Run · ls", input: {}, expiresInMs: APPROVAL_MS });
+        await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));
+      };
+      turns.send(threadId, "go");
+      const [asked] = await vi.waitUntil(() => turns.listApprovals(threadId).length && turns.listApprovals(threadId));
+      await vi.advanceTimersByTimeAsync(APPROVAL_MS - 60_000);
+      expect(turns.listApprovals(threadId)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(decision).toBe("deny");
+      expect(turns.listApprovals(threadId)).toEqual([]);
+
+      expect(turns.respondApproval(threadId, asked!.requestId, "allow", true)).toBe(false);
+      expect(turns.allowedTools(threadId)).toEqual([]);
+      expect(reply().parts).toMatchObject([{ kind: "approval", status: "expired" }]);
+      expect(turns.isRunning(threadId)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      turns.interrupt(threadId);
+      await turns.waitForIdle(threadId);
+    }
   });
 
   it("sends the next message though a program still holds the temporary folder", async () => {

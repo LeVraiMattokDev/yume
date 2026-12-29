@@ -33,7 +33,7 @@ export type ProviderEvent =
       input?: unknown;
       diff?: string;
     }
-  | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; diff?: string }
+  | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; warning?: boolean; diff?: string }
   /** `cumulative`: cost and split per model count the whole session, not this turn alone. */
   | { type: "usage"; usage: TurnUsage; cumulative?: boolean }
   /** What the context window holds now; fields left out keep their last value. */
@@ -83,6 +83,9 @@ export interface ApprovalRequest {
 }
 
 export type ApprovalDecision = "allow" | "deny";
+
+/** How long the user has to answer Claude Code, which asks through a call it could otherwise leave open forever. */
+export const APPROVAL_MS = 24 * 60 * 60_000;
 
 export interface TurnContext {
   threadId: string;

@@ -193,6 +193,59 @@ describe("compare", () => {
       await turns.waitForIdle(c.threadIds[0]!);
     });
 
+    it("commits and merges nothing when another repository took the place of the worktree", async () => {
+      const c = await start("write app.ts winner; commit", "write a.txt x");
+      const { path } = thread(c.threadIds[0]!).worktree;
+      run(repo, "worktree", "remove", "--force", path);
+      execFileSync("git", ["clone", "-q", repo, path]);
+      const heads = () => [repo, path].map((folder) => run(folder, "rev-parse", "HEAD"));
+      const before = heads();
+      const keep = () => compare.keep(c.id, c.threadIds[0]!, "Try it");
+      await expect(keep()).rejects.toThrow(/took the place/);
+      writeFileSync(join(path, "app.ts"), "theirs\n");
+      await expect(keep()).rejects.toThrow(/not the worktree of this thread any more/);
+      expect(heads()).toEqual(before);
+      expect(run(path, "status", "--porcelain")).toBe("M app.ts");
+      expect(saved()!.keptThreadId).toBeNull();
+    });
+
+    it("merges the branch of a contender whose worktree was removed", async () => {
+      const c = await start("write app.ts winner", "write a.txt x");
+      await compare.settle(c.id, [c.threadIds[0]!], true);
+      await compare.keep(c.id, c.threadIds[0]!, "Try it");
+      expect(read("app.ts")).toBe("winner\n");
+    });
+
+    it("merges the content of a file the contender took out with git rm --cached", async () => {
+      const c = await start("write app.ts winner", "write a.txt x");
+      run(thread(c.threadIds[0]!).cwd, "rm", "--quiet", "--cached", "app.ts");
+      await compare.keep(c.id, c.threadIds[0]!, "Try it");
+      expect(read("app.ts")).toBe("winner\n");
+    });
+
+    it("merges and archives a contender that took a file out with git rm --cached and left it as it was", async () => {
+      const c = await start("write app.ts winner; commit", "write a.txt x");
+      const id = c.threadIds[0]!;
+      const untrack = () => run(thread(id).cwd, "rm", "--quiet", "--cached", "app.ts");
+      untrack();
+      await compare.keep(c.id, id, "Try it");
+      expect(read("app.ts")).toBe("winner\n");
+      untrack();
+      expect(await compare.settle(c.id, [id], true)).toEqual([]);
+      expect(existsSync(thread(id).worktree.path)).toBe(false);
+      expect(run(repo, "show", `${thread(id).worktree.branch}:app.ts`)).toBe("winner");
+    });
+
+    it("commits nothing for an archived contender", async () => {
+      const c = await start("write app.ts winner", "write a.txt x");
+      const { cwd } = thread(c.threadIds[0]!);
+      await compare.settle(c.id, [c.threadIds[0]!], false);
+      const head = run(cwd, "rev-parse", "HEAD");
+      await expect(compare.keep(c.id, c.threadIds[0]!, "Try it")).rejects.toThrow("This thread is archived");
+      expect(run(cwd, "rev-parse", "HEAD")).toBe(head);
+      expect(run(cwd, "status", "--porcelain")).toBe("M app.ts");
+    });
+
     it("touches nothing when the project folder has changes of its own", async () => {
       const c = await start("write app.ts winner", "write a.txt x");
       writeFileSync(join(repo, "app.ts"), "mine\n");

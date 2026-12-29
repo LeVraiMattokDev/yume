@@ -995,6 +995,33 @@ describe("Sidebar", () => {
     }
   });
 
+  it("says what the deleted threads leave on the disk, until a click", async () => {
+    const { store } = await withThreads(thread("gone"), thread("kept"), thread("last"));
+    daemon.answers["threads.delete"] = ({ threadId }) => ({ ok: true, ...(threadId === "kept" && { left: ["/w/kept", "yume/kept"] }) });
+    await store.deleteThreads(["gone"]);
+    expect(store.getState().notice).toBeNull();
+    await store.deleteThreads(["kept", "last"]);
+    expect(store.getState().notice).toEqual({ text: expect.stringContaining("/w/kept, yume/kept"), stays: true });
+  });
+
+  it("says both what stays on the disk and why the next thread could not be deleted", async () => {
+    const { store } = await withThreads(thread("kept"), thread("busy"), thread("last"));
+    const asked: unknown[] = [];
+    daemon.answers["threads.delete"] = ({ threadId }) => {
+      asked.push(threadId);
+      if (threadId === "busy") throw new Error("A program still uses the files of this thread");
+      return { ok: true, left: ["/w/kept"] };
+    };
+    store.attempt(store.deleteThreads(["kept", "busy", "last"]));
+    await vi.waitFor(() => expect(store.getState().notice).not.toBeNull());
+    expect(store.getState().notice).toEqual({ text: expect.stringMatching(/\/w\/kept[^]*\n\nA program still uses the files of this thread$/), stays: true });
+    expect(asked).toEqual(["kept", "busy"]);
+
+    store.dismissNotice();
+    store.attempt(store.deleteThreads(["busy"]));
+    await vi.waitFor(() => expect(store.getState().notice).toEqual({ text: "A program still uses the files of this thread", stays: false }));
+  });
+
   it("closes the project picker with the thread it was opened for", async () => {
     const { store } = await withThreads(thread("root"));
     store.openProjectPicker("add");

@@ -13,9 +13,11 @@ import {
   isBranch,
   startPoint,
 } from "./git.ts";
+import { NestedLook } from "./nested-repos.ts";
 import { newId, type Store } from "./store.ts";
 import type { ThreadService } from "./threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "./turns.ts";
+import { worktreeTop } from "./worktree-setup.ts";
 
 export interface StartComparisonInput {
   projectId: string;
@@ -120,16 +122,19 @@ export class CompareService {
       : gitDiffBetween(project.path, path, comparison.baseCommit, worktree.branch, options);
   }
 
-  /** Merges a contender into the base branch, its pending changes committed first. The others are left alone. */
+  /** Merges a contender into the base branch, its pending changes committed first unless it is archived. The others are left alone. */
   async keep(comparisonId: string, threadId: string, message: string): Promise<{ base: string; commits: number }> {
     const { turns } = this.deps;
     const { comparison, project } = this.require(comparisonId);
-    const { worktree } = this.contender(comparison, threadId);
+    const { worktree, archivedAt } = this.contender(comparison, threadId);
     if (turns.isRunning(threadId)) throw new RpcError("conflict", "Stop the agent first.");
     return turns.gate.run(project.id, async () => {
       // Before the commit: a project folder that is not ready changes nothing in the contender.
       await checkMergeTarget(project.path, worktree.baseRef);
-      if ((await gitStatus(worktree.path)).files.length) await gitCommit(worktree.path, message);
+      if ((await gitStatus(worktree.path)).files.length) {
+        if (archivedAt) throw new RpcError("conflict", "This thread is archived");
+        await gitCommit(await worktreeTop(project.path, worktree), message, undefined, { everything: true });
+      }
       const merged = await gitMerge(project.path, worktree);
       this.save({ ...this.require(comparisonId).comparison, keptThreadId: threadId });
       return merged;
@@ -141,10 +146,11 @@ export class CompareService {
     const { threads } = this.deps;
     const { comparison } = this.require(comparisonId);
     const left: WorktreeLeft[] = [];
+    const look = new NestedLook();
     for (const { id, worktree } of threadIds.map((t) => this.contender(comparison, t))) {
       await threads.settle(id, false);
       if (!removeWorktrees || !(await hasWorktree(worktree))) continue;
-      await threads.settle(id, true).catch((err: unknown) => {
+      await threads.settle(id, true, look).catch((err: unknown) => {
         if (!(err instanceof RpcError) || err.code !== "conflict") throw err;
         left.push({ threadId: id, reason: err.message });
       });

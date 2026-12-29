@@ -1,9 +1,12 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { realpath, rename, rm, rmdir } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
+import { fileId } from "./file-id.ts";
 import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
@@ -18,6 +21,8 @@ interface GitResult {
 
 /** Settings of a received folder may name commands to run: none of these is needed to read it. */
 const SAFE = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+/** Settings of the user that would change what git answers. `worktree remove` looks for new files as `status` does. */
+const PLAIN = ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "status.showUntrackedFiles=all"];
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 
 /** Exit code of a git that was stopped, as the `timeout` command gives it. */
@@ -33,7 +38,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
     // By its full path: on Windows, a bare name would first be looked for in `cwd`.
     const file = resolveCommand("git");
     if (!file) return reject(new GitError("git not found"));
-    const child = spawnCommand(file, [...SAFE, "-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
+    const child = spawnCommand(file, [...SAFE, ...PLAIN, ...args], {
       cwd,
       detached: process.platform !== "win32",
       env: childEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...askpass(file), ...opts.env }),
@@ -98,10 +103,11 @@ function readable(stderr: string): string {
   return stderr.replace(/^warning: .*(LF|CRLF) will be replaced by (LF|CRLF).*\r?\n/gm, "");
 }
 
-/** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. */
-async function repoPrefix(cwd: string): Promise<string | null> {
+/** Where a folder sits in its repository ("" at the root, "packages/app/" below), null outside of any. Throws when git does not answer in the time given. */
+async function repoPrefix(cwd: string, timeoutMs?: number): Promise<string | null> {
   if (!existsSync(cwd)) return null;
-  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree", "--show-prefix"], { allowFail: true });
+  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree", "--show-prefix"], { allowFail: true, timeoutMs });
+  if (timeoutMs !== undefined && r.code === STOPPED) throw new GitError(r.stderr);
   const [inside, prefix] = r.stdout.split(/\r?\n/);
   return r.code === 0 && inside === "true" ? (prefix ?? "") : null;
 }
@@ -124,7 +130,131 @@ async function refusal(cwd: string): Promise<string | null> {
 const isDeviceName = (path: string) => process.platform === "win32" && /(^|\/)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^/]*)?(\/|$)/i.test(path);
 
 /** Whether a thread's worktree is still there. Its folder alone proves nothing: Windows may keep files that were in use. */
-export const hasWorktree = async ({ path }: ThreadWorktree): Promise<boolean> => (await repoPrefix(path)) === "";
+export const hasWorktree = async ({ path }: ThreadWorktree, timeoutMs?: number): Promise<boolean> => (await repoPrefix(path, timeoutMs)) === "";
+
+/** Folder git keeps for a worktree inside the repository. */
+export const gitDirOf = async (path: string, timeoutMs?: number) => (await git(path, ["rev-parse", "--absolute-git-dir"], { timeoutMs })).stdout.trim();
+
+/** Real path of a folder that may be gone. */
+async function realPathOf(path: string): Promise<string> {
+  const parent = dirname(path);
+  return realpath(path).catch(async () => (parent === path ? path : join(await realPathOf(parent), basename(path))));
+}
+
+/** A worktree a repository knows, whether its folder is still there or not. */
+export interface KnownWorktree {
+  /** Its real path, relative to the folder it was looked for in: "" for that folder itself. */
+  path: string;
+  /** Folder git keeps for it inside the repository. */
+  gitDir: string;
+}
+
+/** The worktrees of a repository at `path` or below. None when there is no repository any more. `timeout`: how long the next step may take, it throws to give up. */
+export async function worktreesWithin(repo: string, path: string, timeout?: () => number): Promise<KnownWorktree[]> {
+  const shared = await git(repo, ["rev-parse", "--git-common-dir"], { allowFail: true, timeoutMs: timeout?.() });
+  if (shared.code !== 0) {
+    if (/not a git repository/i.test(shared.stderr)) return [];
+    throw new GitError(shared.stderr.trim());
+  }
+  const all = join(await realpath(resolve(repo, shared.stdout.trim())), "worktrees");
+  const top = await realPathOf(path);
+  const found: KnownWorktree[] = [];
+  for (const name of existsSync(all) ? await readdir(all) : []) {
+    timeout?.();
+    const gitDir = join(all, name);
+    const dotGit = await readFile(join(gitDir, "gitdir"), "utf8").catch(() => "");
+    if (!dotGit) continue;
+    const folder = await realPathOf(dirname(resolve(gitDir, dotGit.trim())));
+    if (inside(top, folder)) found.push({ path: relative(top, folder), gitDir });
+  }
+  return found;
+}
+
+/**
+ * Makes git forget the worktrees at `path` or below whose folder is gone. `git worktree prune` would forget those of
+ * other threads too, with the commits of their submodules.
+ */
+async function pruneWithin(repo: string, path: string) {
+  for (const { path: below, gitDir } of await worktreesWithin(repo, path)) {
+    if (existsSync(join(path, below, ".git")) || existsSync(join(gitDir, "locked"))) continue;
+    await rm(gitDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+/** File of Yume in the folder git keeps for a worktree, which goes with it. */
+const MARK = "yume";
+const newMark = () => randomBytes(12).toString("hex");
+
+/** What tells a folder from one made later under its name. Undefined for anything else, or on a disk that does not say when a folder was made. */
+export async function folderId(path: string): Promise<string | undefined> {
+  const stat = await lstat(path, { bigint: true }).catch(() => null);
+  return stat?.isDirectory() && stat.birthtimeNs ? fileId(stat) : undefined;
+}
+
+/** Marks a worktree as the thread's, and notes its folder. Where the mark cannot be written, it goes by its branch. */
+export async function markWorktree(worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  const mark = worktree.mark ?? newMark();
+  const folder = await folderId(worktree.path);
+  try {
+    await writeFile(join(await gitDirOf(worktree.path), MARK), mark);
+    return { ...worktree, mark, folder };
+  } catch (err) {
+    console.warn(`[git] could not mark ${worktree.path}`, err);
+    return { ...worktree, mark: undefined, folder };
+  }
+}
+
+/** Whether the branch made for a thread is, or was, the one of a worktree. For those without a mark. */
+async function hasBeenOn(path: string, gitDir: string, branch: string): Promise<boolean> {
+  const ref = `refs/heads/${branch}`;
+  const names = [git(path, ["symbolic-ref", "--quiet", "HEAD"], { allowFail: true }).then((r) => r.stdout)];
+  // Git leaves the branch during a rebase, and notes it there.
+  for (const work of ["rebase-merge", "rebase-apply"]) names.push(readFile(join(gitDir, work, "head-name"), "utf8").catch(() => ""));
+  if ((await Promise.all(names)).some((name) => name.trim() === ref)) return true;
+  const moves = await git(path, ["log", "--walk-reflogs", "--format=%gs", "HEAD", "--"], { allowFail: true });
+  return moves.stdout.split("\n").some((move) => move.startsWith(`checkout: moving from ${branch} to `) || move.startsWith(`Branch: renamed ${ref} to `));
+}
+
+/**
+ * Real path of the worktree made for a thread, whatever branch it is on now. Null when something else took its
+ * place: a link, a repository of its own, or another worktree of `repo`.
+ * Git keeps a folder for each worktree inside the repository, and each of the two names the other.
+ */
+export async function ownWorktree(repo: string, { path, branch, mark }: ThreadWorktree): Promise<string | null> {
+  const stat = await lstat(path).catch(() => null);
+  if (!stat?.isDirectory()) return null;
+  const [shared, found] = await Promise.all([
+    git(repo, ["rev-parse", "--git-common-dir"]),
+    git(path, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { allowFail: true }),
+  ]);
+  if (found.code !== 0) return null;
+  const [top, gitDir] = await Promise.all(found.stdout.trim().split(/\r?\n/).map((dir) => realpath(dir)));
+  const folder = await realpath(path);
+  if (top !== folder || dirname(gitDir!) !== join(await realpath(resolve(repo, shared.stdout.trim())), "worktrees")) return null;
+  // Relative to the folder it is in with `worktree.useRelativePaths`.
+  const named = await readFile(join(gitDir!, "gitdir"), "utf8").then((file) => realpath(dirname(resolve(gitDir!, file.trim()))), () => null);
+  if (named !== folder) return null;
+  const own = mark ? (await readFile(join(gitDir!, MARK), "utf8").catch(() => null)) === mark : await hasBeenOn(path, gitDir!, branch);
+  return own ? folder : null;
+}
+
+/**
+ * Whether a folder of a thread, that of its worktree unless `path` names another, now holds something else, which is
+ * not Yume's to delete. What git does not vouch for is the thread's only if it is the same folder on the disk: one
+ * that a removal could not empty, or a worktree whose project is gone. Nothing there is nothing to protect.
+ */
+export async function isTakenOver(repo: string, worktree: ThreadWorktree, path = worktree.path): Promise<boolean> {
+  if (!existsSync(path)) return false;
+  if (path === worktree.path && (await ownWorktree(repo, worktree).catch(() => null))) return false;
+  const id = await folderId(path);
+  if (!id) return true;
+  const dotGit = join(path, ".git");
+  if (!existsSync(dotGit)) return !worktree.left?.includes(id);
+  // Git gives a worktree a file that leads to its repository, never a folder.
+  const gitDir = await readFile(dotGit, "utf8").then((file) => /^gitdir: (.+)/.exec(file)?.[1], () => undefined);
+  const orphan = gitDir !== undefined && !existsSync(resolve(path, gitDir));
+  return !orphan || !(id === worktree.folder || worktree.left?.includes(id));
+}
 
 function slugify(s: string) {
   const slug =
@@ -176,27 +306,54 @@ export async function createWorktree(opts: {
   // Readable folder: <data>/worktrees/<project>/<branch>.
   const path = join(opts.root, slugify(opts.projectName), name);
   mkdirSync(dirname(path), { recursive: true });
-  const add = () => git(opts.repo, ["worktree", "add", "-b", branch, path, from.commit], { timeoutMs: 120_000 });
-  await add().catch(async (err: Error) => {
-    await dropHalfMade(opts.repo, path);
+  const worktree = { path, branch, baseRef: from.ref, mark: newMark() };
+  const add = () => addWorktree(opts.repo, worktree, ["-b", branch, path, from.commit]);
+  return add().catch(async (err: Error) => {
+    await dropUnfinished(opts.repo, worktree);
     // Git makes the branch first, and leaves it there when it cannot write the files.
     await git(opts.repo, ["branch", "-D", branch], { allowFail: true });
     if (!/Filename too long/.test(err.message)) throw err;
     // Kept in the repository: any other git run in the worktree would take these files for deleted.
     await git(opts.repo, ["config", "core.longpaths", "true"]);
-    await add();
+    return add();
   });
-  return { path, branch, baseRef: from.ref };
 }
 
-/** Takes away a worktree whose files were not all written, git or the daemon having been stopped: it is still locked, and its index comes last. */
-async function dropHalfMade(repo: string, path: string) {
-  if (!existsSync(path)) return;
+/** Why a worktree is locked while Yume makes it. Another one made at the same place, locked or not, does not say so. */
+export const lockReason = ({ mark, branch }: ThreadWorktree) => `Yume is making this worktree (${mark ?? branch})`;
+
+/** Makes the worktree of a thread. Its lock tells whose it is before its mark can, and goes last. */
+async function addWorktree(repo: string, worktree: ThreadWorktree, args: string[]): Promise<ThreadWorktree> {
+  const add = (options: string[]) => git(repo, ["worktree", "add", ...options, ...args], { timeoutMs: 120_000 });
+  await add(["--lock", "--reason", lockReason(worktree)]).catch((err: Error) => {
+    // Before git 2.33, a lock had no reason to give.
+    if (!/unknown option/.test(err.message)) throw err;
+    return add([]);
+  });
+  return finishWorktree(repo, worktree);
+}
+
+async function finishWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+  const marked = await markWorktree(worktree);
+  await git(repo, ["worktree", "unlock", worktree.path], { allowFail: true });
+  return marked;
+}
+
+/** The worktree Yume was making when git or the daemon was stopped, null when there is none. `whole`: git had written every file, since the index comes last. */
+async function unfinished(worktree: ThreadWorktree): Promise<{ whole: boolean } | null> {
+  const { path } = worktree;
+  if (!existsSync(path)) return null;
   const { code, stdout } = await git(path, ["rev-parse", "--git-path", "locked", "--git-path", "index"], { allowFail: true });
+  if (code !== 0) return null;
   const [locked, index] = stdout.split("\n").map((file) => resolve(path, file));
-  if (code !== 0 || !existsSync(locked!) || existsSync(index!)) return;
+  const reason = await readFile(locked!, "utf8").catch(() => "");
+  return reason.trim() === lockReason(worktree) ? { whole: existsSync(index!) } : null;
+}
+
+async function dropUnfinished(repo: string, worktree: ThreadWorktree) {
+  if (!(await unfinished(worktree))) return;
   // Twice, for the lock.
-  await git(repo, ["worktree", "remove", "--force", "--force", path], { allowFail: true, timeoutMs: 120_000 });
+  await git(repo, ["worktree", "remove", "--force", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
 }
 
 /** Commits what is pending in a worktree to its branch, so that removing it loses nothing but what git ignores. */
@@ -206,41 +363,137 @@ export async function saveWorktree(worktree: ThreadWorktree, message: string) {
   if (branch !== worktree.branch && (!branch || files.length)) {
     throw new GitError(`Its worktree is not on ${worktree.branch}: switch it back first, so that nothing is lost.`);
   }
-  if (files.length) await gitCommit(worktree.path, message);
+  if (files.length) await gitCommit(worktree.path, message, undefined, { everything: true });
 }
 
-/** Removes a thread's worktree, and tells where that leaves its branch, which is kept. */
-export async function removeWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
+/** A program that just closed may hold its files for a few seconds (Windows). */
+const MOVE_TRIES = 15;
+const MOVE_EVERY_MS = 200;
+
+/** Moves the folder `id` out of its place. False when another one had come there since the check: it is put back. */
+async function setAside(path: string, aside: string, id: string): Promise<boolean> {
+  await rename(path, aside);
+  if ((await folderId(aside)) === id) return true;
+  await rename(aside, path).catch((err: unknown) => console.warn(`[git] could not put ${path} back, it is now ${aside}`, err));
+  return false;
+}
+
+/**
+ * Deletes what git left of a worktree, whose folder was `id`. It leaves its place first, in one move: a folder that
+ * somebody makes there is never the one being deleted. Answers where the rest is while a file in use keeps it, null
+ * when nothing of it is left.
+ */
+async function eraseRest(path: string, id: string): Promise<string | null> {
+  const aside = `${path}-old-${randomBytes(6).toString("hex")}`;
+  for (let left = MOVE_TRIES; (await folderId(path)) === id; left--) {
+    if (!left) return path;
+    const moved = await setAside(path, aside, id).catch(() => null);
+    if (moved === null) {
+      await wait(MOVE_EVERY_MS);
+      continue;
+    }
+    if (!moved) return null;
+    await rm(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    return existsSync(aside) ? aside : null;
+  }
+  return null;
+}
+
+/** Exit code of a git that refused to start: nothing was changed. */
+const REFUSED = 128;
+
+/** What a removal would lose, submodules included. */
+export async function unsaved(path: string, timeoutMs?: number): Promise<string[]> {
+  const { stdout } = await git(path, ["status", "--porcelain=v2", "-z", "--ignore-submodules=none"], { timeoutMs });
+  return parseStatusV2(stdout).files.map((f) => f.path);
+}
+
+/**
+ * Removes a thread's worktree, and tells where that leaves its branch, which is kept. Fails when the worktree is still
+ * there afterwards (locked by hand, for one), and changes nothing when something else took its place, or when it holds
+ * changes that are not committed. `force`: these go too. `check` throws when it holds something else that would be lost:
+ * it is asked right before git deletes.
+ */
+export async function removeWorktree(repo: string, worktree: ThreadWorktree, { force = false, check = async () => {} }: { force?: boolean; check?: () => Promise<void> } = {}): Promise<ThreadWorktree> {
+  // Read before the check: what comes there from now on has another one.
+  const id = await folderId(worktree.path);
+  if (await isTakenOver(repo, worktree)) throw new GitError(`Something else took the place of this worktree (${worktree.path}): it was left as it is.`);
   const saved = (await hasWorktree(worktree)) && (await isBranch(repo, worktree.branch));
+  const gitDir = saved ? await gitDirOf(worktree.path) : null;
   const head = await ownHead(repo, worktree);
-  await git(repo, ["worktree", "remove", "--force", worktree.path], { allowFail: true, timeoutMs: 120_000 });
-  await git(repo, ["worktree", "prune"], { allowFail: true });
+  const remove = (...options: string[]) => git(repo, ["worktree", "remove", ...options, worktree.path], { allowFail: true, timeoutMs: 120_000 });
+  await check();
+  // Without --force, git looks for changes itself right before it deletes.
+  let { code, stderr } = await remove(...(force ? ["--force"] : []));
+  if (!force && code === REFUSED && (await hasWorktree(worktree))) {
+    await check();
+    const files = await unsaved(worktree.path);
+    if (files.length) {
+      const names = files.slice(0, 3).join(", ") + (files.length > 3 ? ", ..." : "");
+      throw new GitError(`The worktree of this thread (${worktree.path}) changed after its work was saved: ${names}. Nothing was removed. Try again to save these changes too.`);
+    }
+    // Git also refuses for a submodule, or for a file it cannot read under a name Windows keeps for devices.
+    ({ code, stderr } = await remove("--force"));
+  }
+  const stays = () => new GitError(`Git could not remove the worktree of this thread (${worktree.path}): ${stderr.trim() || "it is still there"}`);
+  if (code === REFUSED && (await hasWorktree(worktree))) throw stays();
+  // One of these two is gone once git deletes, which it does after all its checks. Until then, a git that was stopped
+  // or crashed proves nothing.
+  if (gitDir && (code === REFUSED || (existsSync(gitDir) && existsSync(join(worktree.path, ".git"))))) {
+    // Some files may be gone already: the next try would save that as a change. Those still there are left as they are.
+    if (code !== REFUSED) await git(worktree.path, ["checkout-index", "--all", "--quiet"], { allowFail: true, timeoutMs: 120_000 });
+    throw stays();
+  }
   // Git gives up on a file still in use, and leaves the rest of the folder behind. Without its branch in this
-  // repository (cloned again since), the folder is the only copy of the work: it stays.
-  if (saved && !(await hasWorktree(worktree))) await rm(worktree.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-  return head ? { ...worktree, head } : worktree;
+  // repository (cloned again since), the folder is the only copy of the work: it stays. So does a folder made
+  // there meanwhile, and one on a disk that does not tell it from another.
+  const rest = saved && id ? await eraseRest(worktree.path, id) : null;
+  await pruneWithin(repo, worktree.path).catch((err: unknown) => console.warn(`[git] still known, though removed: ${worktree.path}`, err));
+  if (await hasWorktree(worktree)) throw stays();
+  const removed = { ...worktree, ...(head && { head }) };
+  if (!rest) return removed;
+  removed.left = [...new Set([...(worktree.left ?? []), id!])];
+  if (rest !== worktree.path) removed.aside = [...(worktree.aside ?? []), rest];
+  return removed;
 }
 
-/** Checks a removed worktree out again, on its branch and in its folder. Changes nothing when it is still there, or when its branch is gone. */
-export async function restoreWorktree(repo: string, worktree: ThreadWorktree): Promise<ThreadWorktree> {
-  await dropHalfMade(repo, worktree.path);
+/**
+ * Checks a removed worktree out again, on its branch and in its folder. Answers the same `worktree` when there was
+ * nothing to do: something is checked out there, the thread's or not, or its branch is gone. Refused when its folder
+ * holds something else that is not the thread's. `check` throws when git still keeps work for a folder deleted by hand:
+ * making the worktree again deletes that.
+ */
+export async function restoreWorktree(repo: string, worktree: ThreadWorktree, check = async () => {}): Promise<ThreadWorktree> {
+  const started = await unfinished(worktree);
+  if (started?.whole) return finishWorktree(repo, worktree);
+  if (started) await dropUnfinished(repo, worktree);
   if ((await hasWorktree(worktree)) || !(await isGitRepo(repo)) || !(await isBranch(repo, worktree.branch))) return worktree;
+  await check();
+  // An empty folder holds nobody's work. A link is not one: Windows would remove it.
+  if ((await lstat(worktree.path).catch(() => null))?.isDirectory()) await rmdir(worktree.path).catch(() => {});
+  const takenOver = () => new GitError(`Something else is now where the worktree of this thread was (${worktree.path}). Move it away, then try again: nothing was changed.`);
+  const id = await folderId(worktree.path);
+  if (await isTakenOver(repo, worktree)) throw takenOver();
   // Its folder may have been deleted by hand: git still knows it, and would refuse.
-  await git(repo, ["worktree", "prune"]);
+  await pruneWithin(repo, worktree.path);
   // What a file in use kept there is set aside: git wants the folder for itself.
   const aside = existsSync(worktree.path) ? `${worktree.path}-old-${Date.now().toString(36)}` : null;
-  if (aside) await rename(worktree.path, aside);
-  await git(repo, ["worktree", "add", worktree.path, worktree.branch], { timeoutMs: 120_000 }).catch(async (err: unknown) => {
-    await dropHalfMade(repo, worktree.path);
-    if (aside) await rename(aside, worktree.path).catch(() => {});
+  if (aside && !(id && (await setAside(worktree.path, aside, id)))) throw takenOver();
+  // Git may take minutes to write the files: another folder may have taken the place of that one since.
+  const isAside = async () => aside !== null && (await folderId(aside)) === id;
+  const restored = await addWorktree(repo, worktree, [worktree.path, worktree.branch]).catch(async (err: unknown) => {
+    await dropUnfinished(repo, worktree);
+    if (await isAside()) await rename(aside!, worktree.path).catch(() => {});
     throw err;
   });
-  return aside ? { ...worktree, aside: [...(worktree.aside ?? []), aside] } : worktree;
+  // A .git left in there leads to the worktree that just came back.
+  if (await isAside()) await rm(join(aside!, ".git"), { force: true }).catch(() => {});
+  return aside ? { ...restored, aside: [...(restored.aside ?? []), aside] } : restored;
 }
 
 /** Drops a worktree Yume just made for a thread that was never saved: its folder and its branch (no work in it yet). */
 export async function discardWorktree(repo: string, worktree: ThreadWorktree) {
-  await removeWorktree(repo, worktree);
+  await removeWorktree(repo, worktree, { force: true }).catch((err: unknown) => console.warn(`[git] left behind: ${worktree.path}`, err));
   await git(repo, ["branch", "-D", worktree.branch], { allowFail: true });
 }
 
@@ -345,15 +598,17 @@ export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
       const renamed = line.startsWith("2 ");
       const path = parts.slice(renamed ? 9 : 8).join(" ");
       const oldPath = renamed ? fields[++i] : undefined;
+      // With `status.renames=copies`. Its source is still there: nothing to commit or undo on that side.
+      const copied = renamed && parts[8]!.startsWith("C");
       const code = xy[1] !== "." ? xy[1]! : xy[0]!;
       const change: GitFileChange = {
         path,
-        status: renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
+        status: copied && code !== "D" ? "added" : renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
         staged: xy[0] !== "." && xy[1] === ".",
         additions: 0,
         deletions: 0,
       };
-      if (oldPath) change.oldPath = oldPath;
+      if (oldPath && !copied) change.oldPath = oldPath;
       status.files.push(change);
     } else if (line.startsWith("u ")) {
       status.files.push({ path: line.split(" ").slice(10).join(" "), status: "conflicted", staged: false, additions: 0, deletions: 0 });
@@ -503,7 +758,7 @@ async function ownPath(cwd: string, top: string, path: string): Promise<string> 
   return clean;
 }
 
-function inside(base: string, target: string): boolean {
+export function inside(base: string, target: string): boolean {
   const r = relative(base, target);
   return r === "" || (!isAbsolute(r) && r !== ".." && !r.startsWith(`..${sep}`) && !r.startsWith("../"));
 }
@@ -516,8 +771,42 @@ async function ownChanges(cwd: string, top: string): Promise<GitFileChange[]> {
 }
 
 /**
+ * What a checkout of `path` would erase: the file or the link that has its name or that of one of its folders, or
+ * the first file of the folder that has its name. `leaving`, the new name of a file that moved, does not count, whatever
+ * its case: it goes first.
+ */
+async function takenBy(top: string, path: string, leaving?: string): Promise<string | null> {
+  const inode = async (file: string) => {
+    const stat = await lstat(join(top, file), { bigint: true }).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
+      return null;
+    });
+    return stat && { folder: stat.isDirectory(), id: `${stat.dev} ${stat.ino}` };
+  };
+  const first = leaving ? await inode(leaving) : null;
+  const leaves = (file: string, id?: string) => first?.folder === false && id === first.id && file.toLowerCase() === leaving!.toLowerCase();
+  const names = path.split("/");
+  for (let i = 1; i <= names.length; i++) {
+    const file = names.slice(0, i).join("/");
+    const found = await inode(file);
+    if (!found || leaves(file, found.id)) return null;
+    if (!found.folder) return file;
+  }
+  const folders = [path];
+  for (const folder of folders) {
+    for (const entry of await readdir(join(top, folder), { withFileTypes: true })) {
+      const file = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) folders.push(file);
+      else if (!leaves(file, (await inode(file))?.id)) return file;
+    }
+  }
+  return null;
+}
+
+/**
  * Puts one file back as it is in HEAD: edits undone, a new file deleted, a deleted file restored.
- * A rename is undone on both sides. Only files inside the thread's folder.
+ * A rename is undone on both sides. Refused, with nothing changed, when another file took the name to restore.
+ * Only files inside the thread's folder.
  */
 export async function gitDiscard(cwd: string, path: string): Promise<void> {
   const top = await topLevel(cwd);
@@ -526,9 +815,16 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
   if (!change) return;
   const paths = change.oldPath ? [rel, await ownPath(cwd, top, change.oldPath)] : [rel];
   const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
+  const inHead = new Set<string>();
   for (const p of paths) {
-    const inHead = hasHead && (await git(top, ["cat-file", "-e", `HEAD:${p}`], { allowFail: true })).code === 0;
-    if (inHead) {
+    if (!hasHead || (await git(top, ["cat-file", "-e", `HEAD:${p}`], { allowFail: true })).code !== 0) continue;
+    inHead.add(p);
+    // Whatever has the name of a file that was removed came after it.
+    const taken = p !== rel ? await takenBy(top, p, rel) : change.status === "deleted" && (await takenBy(top, p));
+    if (taken) throw new GitError(`${taken} is now where this file was, and would be lost. Move it away, then try again: nothing was changed.`);
+  }
+  for (const p of paths) {
+    if (inHead.has(p)) {
       await git(top, [LITERAL, "checkout", "HEAD", "--", p]);
       continue;
     }
@@ -564,40 +860,94 @@ function safeDiscardParent(top: string, parent: string): boolean {
   }
 }
 
-/** Commits the given files (all changed files of the folder when omitted). Returns the new commit. */
-export async function gitCommit(cwd: string, message: string, paths?: string[]): Promise<{ commit: string; files: number }> {
+/** Runs `fn` with an empty throwaway index, removed afterwards. */
+export async function withTempIndex<T>(fn: (env: { GIT_INDEX_FILE: string }) => Promise<T>): Promise<T> {
+  const file = join(tmpdir(), `yume-index-${randomBytes(6).toString("hex")}`);
+  try {
+    return await fn({ GIT_INDEX_FILE: file });
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+/** Fills a throwaway index with HEAD, and these paths, named as in the index, as they are staged: gone when they are not. */
+async function stageOnly(top: string, paths: string[], env: { GIT_INDEX_FILE: string }) {
+  const staged = (await git(top, ["ls-files", "--stage", "-z"])).stdout.split("\0").filter(Boolean);
+  const own = new Set(paths);
+  const entries = staged.filter((entry) => own.has(entry.slice(entry.indexOf("\t") + 1)));
+  await git(top, ["read-tree", "HEAD"], { env });
+  // Removed first: the new name of a file may only differ from the old one by its case.
+  await git(top, ["update-index", "--force-remove", "-z", "--stdin"], { env, input: paths.join("\0") });
+  await git(top, ["update-index", "-z", "--index-info"], { env, input: entries.join("\0") });
+}
+
+const shortHead = async (top: string) => (await git(top, ["rev-parse", "--short", "HEAD"])).stdout.trim();
+
+/**
+ * Commits the given files (all changed files of the folder when omitted). Returns the new commit.
+ * One taken out of git and kept on the disk (`git rm --cached`) is listed twice under its name, as deleted and as new:
+ * only its removal is committed, or git would track it again. `everything` commits its content too, to lose nothing,
+ * and makes no commit when HEAD already holds it all.
+ */
+export async function gitCommit(cwd: string, message: string, paths?: string[], { everything = false } = {}): Promise<{ commit: string; files: number }> {
   const text = message.trim();
   if (!text) throw new GitError("Write a commit message first.");
   const top = await topLevel(cwd);
   const changes = await ownChanges(cwd, top);
   const wanted = paths ? new Set(await Promise.all(paths.map((p) => ownPath(cwd, top, p)))) : null;
-  const picked = changes.filter((f) => !wanted || wanted.has(f.path));
+  const takenOut = new Set(everything ? [] : changes.filter((f) => f.status === "deleted").map((f) => f.path));
+  const picked = changes.filter((f) => (!wanted || wanted.has(f.path)) && !(f.status === "untracked" && takenOut.has(f.path)));
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
-  const specs = [...new Set(picked.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))];
+  const kept = new Set(picked.flatMap((f) => (f.status === "deleted" ? [] : [f.path])));
+  // A file that came from outside the thread's folder is a new one here: its removal over there stays staged.
+  const base = await realpath(cwd);
+  const left = picked.flatMap((f) => (f.oldPath && inside(base, join(top, f.oldPath)) ? [f.oldPath] : []));
+  // These only count as gone: another file, or a folder, may have taken the name since, which nobody picked.
+  const gone = [...new Set([...picked.map((f) => f.path), ...left])].filter((path) => !kept.has(path));
+  const specs = [...kept, ...gone];
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
   const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
-  const unstaged = specs.filter((path) => index.has(path) || lstatSync(join(top, path), { throwIfNoEntry: false }));
+  const onDisk = async (path: string) => (await lstat(join(top, path)).catch(() => null)) !== null;
+  const existing = await Promise.all(specs.map(onDisk));
+  const unstaged = specs.filter((path, i) => i < kept.size && (index.has(path) || existing[i]));
+  const retaken = existing.slice(kept.size).includes(true);
+  const removed = gone.filter((path) => index.has(path));
+  // Not `add`, which would take what is in a folder of that name.
+  if (removed.length) await git(top, [LITERAL, "rm", "--cached", "--force", "--quiet", ...listed], { input: removed.join("\0"), timeoutMs: 120_000 });
   // Reads every file.
   if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
-  const own = new Set(specs);
+  // A repository in the folder is listed as "clone/", and staged as "clone".
+  const own = new Set(specs.map((path) => path.replace(/\/$/, "")));
   const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
   const partial = staged.some((path) => !own.has(path));
+  const merging = async () => (await git(top, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { allowFail: true })).code === 0;
+  // A file taken out of git, but still as in HEAD, is back in the index: its content is saved already.
+  if (everything && !staged.length && !(await merging()) && !(await ownChanges(cwd, top)).length) return { commit: await shortHead(top), files: 0 };
   // A new file staged then deleted leaves nothing to commit, and git refuses its path.
-  const input = staged.filter((path) => own.has(path)).join("\0");
-  if (partial && !input) throw new GitError("Nothing to commit.");
+  const ownStaged = staged.filter((path) => own.has(path)).join("\0");
+  if (partial && !ownStaged) throw new GitError("Nothing to commit.");
   // A program that signs may ask for a passphrase in a window: time to type it.
-  const r = await git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...(partial ? listed : [])], { allowFail: true, timeoutMs: 120_000, ...(partial && { input }) });
+  const commitWith = (args: string[], opts: { input?: string; env?: Record<string, string> }) =>
+    git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...args], { allowFail: true, timeoutMs: 120_000, ...opts });
+  let r: GitResult;
+  if (!partial) r = await commitWith([], {});
+  else if (retaken && !(await merging())) {
+    // Given paths, git takes what is on disk under each of them, whatever took the name of one that is gone included.
+    r = await withTempIndex(async (env) => {
+      await stageOnly(top, [...own], env);
+      return commitWith([], { env });
+    });
+  } else r = await commitWith(listed, { input: ownStaged });
   if (r.code !== 0) {
     const err = r.stderr.trim() || r.stdout.trim();
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");
     throw new GitError(err || "Commit failed");
   }
-  const commit = (await git(top, ["rev-parse", "--short", "HEAD"])).stdout.trim();
-  return { commit, files: picked.length };
+  return { commit: await shortHead(top), files: picked.length };
 }
 
 /** Commits of the worktree branch not yet in its base branch. */
@@ -634,14 +984,30 @@ export async function checkMergeTarget(repo: string, base: string): Promise<void
 }
 
 /**
+ * Whether the folder of a worktree that git no longer knows as the thread's may hold work that was never committed.
+ * Not when it is gone or empty, nor when it is what a removal left there: everything was committed before.
+ */
+async function mayHideWork(worktree: ThreadWorktree): Promise<boolean> {
+  const { path, left } = worktree;
+  if (!existsSync(path)) return false;
+  const id = await folderId(path);
+  if (id && left?.includes(id) && !(await hasWorktree(worktree))) return false;
+  // What cannot be listed (a file, a folder without the right to read it) is not known to be empty.
+  return (await readdir(path).catch(() => null))?.length !== 0;
+}
+
+/**
  * Merges a thread's branch into its base branch, in the project folder. Refuses when the project
- * folder is not ready for it or when the thread still has uncommitted changes. On a conflict the
- * merge is aborted: the project folder is left as it was.
+ * folder is not ready for it, when the thread still has uncommitted changes, or when its folder is not its worktree
+ * any more (something else took its place, or its `.git` is gone): nobody knows then what it had left to commit.
+ * A worktree that was removed is no obstacle. On a conflict the merge is aborted: the project folder is left as it was.
  */
 export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
   const base = worktree.baseRef;
   await checkMergeTarget(repo, base);
-  if ((await gitStatus(worktree.path)).files.length) throw new GitError("Commit or discard this thread's changes first.");
+  const own = await ownWorktree(repo, worktree);
+  if (!own && (await mayHideWork(worktree))) throw new GitError(`Something else took the place of this thread's worktree, or it lost its .git (${worktree.path}). Move it away, then merge again: nothing was changed.`);
+  if (own && (await gitStatus(own)).files.length) throw new GitError("Commit or discard this thread's changes first.");
   const commits = await branchAhead(repo, worktree);
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);
   const top = await topLevel(repo);
