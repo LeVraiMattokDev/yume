@@ -560,7 +560,6 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (typeof Image === "undefined") return Promise.resolve(null);
   const existing = imageCache.get(src);
   if (existing) {
-    // Refresh recency for bounded cache.
     imageCache.delete(src);
     imageCache.set(src, existing);
     return existing;
@@ -633,7 +632,6 @@ function drawPaperCard(
   ctx.fill();
   ctx.restore();
 
-  // Subtle gouache paper lip at bottom.
   ctx.save();
   roundedRect(ctx, x, y, w, h, r);
   ctx.lineWidth = opts?.ringWidth ?? 1;
@@ -770,7 +768,6 @@ function drawMoonDisc(
   if (moonImg) {
     ctx.drawImage(moonImg, cx - radius, cy - radius, radius * 2, radius * 2);
   } else {
-    // Fallback cobalt moon disc if icon fails to load.
     ctx.fillStyle = "#1f4ea8";
     ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
     ctx.beginPath();
@@ -951,7 +948,6 @@ function drawBakuPortrait(
     const sx = coatIdx * sw;
     ctx.drawImage(portraitsImg, sx, 0, sw, sh, x, y, size, size);
   } else {
-    // Fallback soft gouache portrait circle.
     ctx.beginPath();
     ctx.arc(x + size / 2, y + size * 0.56, size * 0.36, 0, Math.PI * 2);
     ctx.fillStyle = tones.base;
@@ -999,7 +995,6 @@ function drawBakuFull(
       ctx.fillStyle = tones.base;
       ctx.fill();
     }
-    // Gentle floating "z" marks in pale cream.
     ctx.fillStyle = "rgba(255, 250, 236, 0.72)";
     ctx.font = `600 18px ${FONT_DISPLAY}`;
     ctx.textAlign = "left";
@@ -1013,7 +1008,6 @@ function drawBakuFull(
     return;
   }
 
-  // Awake Baku assembled from puppet.json layers.
   ctx.save();
   if (img && img.naturalWidth > 0) {
     const drawLayer = (name: keyof typeof puppet.layers) => {
@@ -1079,14 +1073,12 @@ function drawSkyBackground(
   if (skyImg && skyImg.naturalWidth > 0) {
     drawCoverImage(ctx, skyImg, 0, 0, CARD_WIDTH, CARD_HEIGHT);
   }
-  // Soft top scrim for crisp header typography on every sky.
   const topScrim = ctx.createLinearGradient(0, 0, 0, 180);
   topScrim.addColorStop(0, hexToRgba(palette.shade, palette.dark ? 0.56 : 0.44));
   topScrim.addColorStop(1, hexToRgba(palette.shade, 0));
   ctx.fillStyle = topScrim;
   ctx.fillRect(0, 0, CARD_WIDTH, 180);
 
-  // Soft bottom scrim for the quiet watermark.
   const bottomScrim = ctx.createLinearGradient(0, CARD_HEIGHT - 120, 0, CARD_HEIGHT);
   bottomScrim.addColorStop(0, hexToRgba(palette.shade, 0));
   bottomScrim.addColorStop(1, hexToRgba(palette.shade, palette.dark ? 0.52 : 0.34));
@@ -1161,7 +1153,6 @@ function drawCompareLayout(
   moonImg: HTMLImageElement | null,
   t: Messages,
 ): void {
-  // Comparison title (1-2 lines crisp white Fraunces).
   ctx.save();
   ctx.font = `500 26px ${FONT_DISPLAY}`;
   ctx.fillStyle = "#ffffff";
@@ -1194,14 +1185,12 @@ function drawCompareLayout(
       ringWidth: c.kept ? 2.5 : 1,
     });
 
-    // Top 4px rounded accent bar inset cleanly.
     ctx.save();
     roundedRect(ctx, x + padX, cardY + 14, colW - padX * 2, 4.5, 2.25);
     ctx.fillStyle = accent;
     ctx.fill();
     ctx.restore();
 
-    // Header row: phase mark + kept badge or status pill.
     drawPhaseMark(ctx, c.place, x + padX + 14, cardY + 52, 28, accent, c.kept, moonImg);
 
     const statusColors = statusPillColors(c.state, c.kept, palette);
@@ -1216,7 +1205,6 @@ function drawCompareLayout(
       maxWidth: colW - padX * 2 - 42,
     });
 
-    // Agent name + model line.
     ctx.save();
     ctx.font = `700 ${count >= 4 ? 19 : 21}px ${FONT_SANS}`;
     ctx.fillStyle = palette.ink;
@@ -1229,17 +1217,14 @@ function drawCompareLayout(
     ctx.fillText(truncateText(ctx, c.modelLine || "-", colW - padX * 2), x + padX, cardY + 114);
     ctx.restore();
 
-    // Horizontal divider.
     ctx.save();
     ctx.fillStyle = palette.cloudLine;
     ctx.fillRect(x + padX, cardY + 148, colW - padX * 2, 1.5);
     ctx.restore();
 
-    // Stat rows with generous rhythm.
     let sy = cardY + 174;
     const rowStep = 66;
 
-    // 1. Files changed + additions/deletions.
     ctx.save();
     ctx.font = `600 11.5px ${FONT_SANS}`;
     ctx.fillStyle = palette.inkMute;
@@ -1274,7 +1259,6 @@ function drawCompareLayout(
     ctx.restore();
     sy += count <= 2 ? rowStep : rowStep + 14;
 
-    // 2. Time + optional Fastest pill.
     if (c.elapsedText) {
       ctx.save();
       ctx.font = `600 11.5px ${FONT_SANS}`;
@@ -1304,7 +1288,6 @@ function drawCompareLayout(
       sy += rowStep;
     }
 
-    // 3. Tokens.
     if (c.tokensText) {
       ctx.save();
       ctx.font = `600 11.5px ${FONT_SANS}`;
@@ -1320,7 +1303,6 @@ function drawCompareLayout(
       sy += rowStep;
     }
 
-    // 4. Cost (omitted when hideCost is true or null).
     if (c.costText && sy + 44 <= cardY + cardH - 16) {
       ctx.save();
       ctx.font = `600 11.5px ${FONT_SANS}`;
@@ -1348,7 +1330,6 @@ function drawUsageLayout(
   const sh = 512;
   drawPaperCard(ctx, sx, sy, sw, sh, 26, palette);
 
-  // Left summary column.
   const lx = sx + 40;
   const lw = 340;
   const heroSize = model.heroText.length > 8 ? 44 : 54;
@@ -1380,7 +1361,6 @@ function drawUsageLayout(
     listTop += 10;
   }
 
-  // Top agents bars (up to 5).
   const rowGap = model.agents.length > 4 ? 42 : 48;
   model.agents.forEach((a, i) => {
     const ry = listTop + i * rowGap;
@@ -1409,7 +1389,6 @@ function drawUsageLayout(
     ctx.fillStyle = palette.inkSoft;
     ctx.fillText(a.valueText, lx + lw - shareW - 10, ry + 8);
 
-    // 5px rounded track + filled bar.
     roundedRect(ctx, lx, ry + 22, lw, 5.5, 2.75);
     ctx.fillStyle = palette.cloudLine;
     ctx.fill();
@@ -1423,13 +1402,11 @@ function drawUsageLayout(
     ctx.restore();
   });
 
-  // Subtle vertical divider between summary and chart.
   ctx.save();
   ctx.fillStyle = palette.cloudLine;
   ctx.fillRect(sx + 408, sy + 36, 1.5, 368);
   ctx.restore();
 
-  // Right stacked bar chart column.
   const cx = sx + 436;
   const cw = sx + sw - 40 - cx;
   ctx.save();
@@ -1451,7 +1428,6 @@ function drawUsageLayout(
   const chartH = 266;
   const chartBottom = chartTop + chartH;
 
-  // Three horizontal hairlines.
   ctx.save();
   ctx.fillStyle = palette.cloudLine;
   for (const frac of [0, 0.5, 1]) {
@@ -1497,7 +1473,6 @@ function drawUsageLayout(
     });
   }
 
-  // Date labels below the chart.
   if (model.dateLabels.length > 0) {
     ctx.save();
     ctx.font = `500 12.5px ${FONT_SANS}`;
@@ -1522,7 +1497,6 @@ function drawUsageLayout(
     ctx.restore();
   }
 
-  // Bottom divider + 4-column metric strip.
   const divY = sy + 418;
   ctx.save();
   ctx.fillStyle = palette.cloudLine;
@@ -1583,7 +1557,6 @@ function drawBakusSquadLayout(
 
     drawPaperCard(ctx, x, y, cardW, cardH, 22, palette);
 
-    // Coat-tinted top dusk band clipped to the card's rounded top corners.
     ctx.save();
     roundedRect(ctx, x, y, cardW, cardH, 22);
     ctx.clip();
@@ -1593,7 +1566,6 @@ function drawBakusSquadLayout(
     ctx.fillRect(x, y + bandH - 2, cardW, 2);
     ctx.restore();
 
-    // Status pill top-right with mood dot.
     drawPill(ctx, b.status, x + cardW - 18, y + 18, {
       bg: palette.dark ? "rgba(19, 29, 53, 0.72)" : "rgba(255, 255, 255, 0.86)",
       fg: palette.ink,
@@ -1605,11 +1577,9 @@ function drawBakusSquadLayout(
       maxWidth: cardW - 122,
     });
 
-    // Portrait overlapping the bottom edge of the band.
     const portraitSize = rows === 1 ? 92 : 78;
     drawBakuPortrait(ctx, portraitsImg, b.look, b.mood, x + 20, y + bandH - portraitSize * 0.58, portraitSize);
 
-    // Name, job (clamped to 2 lines), and agent footer.
     const textX = x + 22;
     const textW = cardW - 44;
     const nameY = y + bandH + (rows === 1 ? 44 : 34);
@@ -1663,7 +1633,6 @@ function drawBakuSingleLayout(
 
   drawPaperCard(ctx, cx, cy, cw, ch, 28, palette);
 
-  // Left coat-tinted dream sky visual stage.
   ctx.save();
   roundedRect(ctx, cx, cy, cw, ch, 28);
   ctx.clip();
@@ -1673,13 +1642,11 @@ function drawBakuSingleLayout(
   ctx.fillStyle = stageGrad;
   ctx.fillRect(cx, cy, stageW, ch);
 
-  // Soft matte coat wash circle behind the Baku.
   ctx.beginPath();
   ctx.arc(cx + stageW / 2, cy + ch * 0.52, 138, 0, Math.PI * 2);
   ctx.fillStyle = hexToRgba(tones.base, 0.34);
   ctx.fill();
 
-  // Subtle shadow pad beneath the figure.
   ctx.beginPath();
   ctx.ellipse(cx + stageW / 2, cy + ch * 0.77, 102, 18, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(8, 16, 38, 0.32)";
@@ -1689,7 +1656,6 @@ function drawBakuSingleLayout(
   drawBakuFull(ctx, bakuImg, b.look, b.mood, cx + (stageW - figureSize) / 2, cy + (ch - figureSize) / 2 - 4, figureSize);
   ctx.restore();
 
-  // Right info panel.
   const rx = cx + stageW + 48;
   const rw = cw - stageW - 96;
 
@@ -1717,7 +1683,6 @@ function drawBakuSingleLayout(
     jobLines.forEach((line, i) => ctx.fillText(line, rx, cy + 178 + i * 28));
   }
 
-  // Bottom metadata row.
   const metaY = cy + ch - 82;
   ctx.fillStyle = palette.cloudLine;
   ctx.fillRect(rx, metaY - 22, rw, 1.5);
