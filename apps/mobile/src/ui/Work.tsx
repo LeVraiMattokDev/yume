@@ -44,11 +44,11 @@ function StepLine({ step, cwd }: { step: Step; cwd: string }) {
       </View>
     );
   }
-  const note = answer === "denied" || answer === "expired" ? t.message[answer] : part.status === "error" ? t.common.error : undefined;
+  const note = answer === "denied" || answer === "expired" ? t.message[answer] : part.status === "error" ? t.common.error : part.warning ? t.message.stepsWarned(1) : undefined;
   return (
     <View style={{ gap: 6 }}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 34, opacity: pressed ? 0.6 : 1 })}>
-        <StepText text={relativeTo(toolTitle(part.title, t), cwd)} note={note} />
+        <StepText text={relativeTo(toolTitle(part.title, t), cwd)} note={note} tone={part.warning ? "inkMute" : undefined} />
         <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>
           <Icon name="right" size={14} color={c.inkMute} />
         </View>
@@ -58,11 +58,11 @@ function StepLine({ step, cwd }: { step: Step; cwd: string }) {
   );
 }
 
-const StepText = ({ text, note }: { text: string; note?: string }) => (
+const StepText = ({ text, note, tone = "emberInk" }: { text: string; note?: string; tone?: "emberInk" | "inkMute" }) => (
   <Text size="xs" font="mono" tone="inkSoft" numberOfLines={2} style={{ flexShrink: 1 }}>
     {text}
     {note && (
-      <Text size="xs" tone="emberInk">
+      <Text size="xs" tone={tone}>
         {`  ${note}`}
       </Text>
     )}
@@ -98,6 +98,11 @@ export const Work = memo(function Work({ steps, live, cwd }: { steps: Step[]; /*
         {summary.failed > 0 && (
           <Text size="xs" tone="emberInk">
             {t.message.stepsFailed(summary.failed)}
+          </Text>
+        )}
+        {summary.warned > 0 && (
+          <Text size="xs" tone="inkMute">
+            {t.message.stepsWarned(summary.warned)}
           </Text>
         )}
         <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>

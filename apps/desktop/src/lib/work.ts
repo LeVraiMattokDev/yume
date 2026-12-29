@@ -156,14 +156,17 @@ export interface WorkSummary {
   additions: number;
   deletions: number;
   failed: number;
+  /** Went well, with something to read in their output. */
+  warned: number;
 }
 
 export function summarize(steps: Step[]): WorkSummary {
   const seen = new Map<Deed, Set<string>>();
-  const summary: WorkSummary = { deeds: [], additions: 0, deletions: 0, failed: 0 };
+  const summary: WorkSummary = { deeds: [], additions: 0, deletions: 0, failed: 0, warned: 0 };
   for (const { part, answer } of steps) {
     if (part.kind !== "tool") continue;
     if (part.status === "error") summary.failed++;
+    if (part.warning) summary.warned++;
     if (answer === "denied" || answer === "expired") continue;
     // A command that fails did run. A file that could not be read was not.
     if (part.status === "error" && deedOf(part) !== "ran") continue;

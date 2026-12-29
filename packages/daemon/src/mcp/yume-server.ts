@@ -4,14 +4,15 @@ import type { Socket } from "node:net";
 import { basename, extname, isAbsolute, resolve } from "node:path";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { McpServer } from "@modelcontextprotocol/server";
-import { EXECUTION_MODES, SEND_DELIVERIES, type Message, type MessagePart, type Thread } from "@yume/protocol";
+import { EXECUTION_MODES, SEND_DELIVERIES, type Message, type MessagePart, type Project, type Thread } from "@yume/protocol";
 import { z } from "zod";
 import type { ArtifactService } from "../artifacts.ts";
 import type { Looker } from "../design/look.ts";
 import { gitDiff, gitStatus } from "../git.ts";
 import type { ProviderRegistry } from "../providers/registry.ts";
 import { classifyTool } from "../providers/tools.ts";
-import { sessionFor } from "../handoff.ts";
+import { APPROVAL_MS } from "../providers/types.ts";
+import { forAgents, sessionFor } from "../handoff.ts";
 import type { BakuService } from "../baku/service.ts";
 import { createBakuMcpServer } from "../baku/tools.ts";
 import { CHAT_UI_DESCRIPTION, CHAT_UI_GUIDE, CHAT_UI_HINT } from "../chat-ui/guide.ts";
@@ -78,6 +79,9 @@ const threadSummary = (t: Thread) => ({
   updatedAt: iso(t.updatedAt),
 });
 
+/** Without its setup, whose commands are the user's. */
+const projectView = ({ id, name, path, scratch, createdAt, updatedAt }: Project) => ({ id, name, path, scratch, createdAt, updatedAt });
+
 /** Message part for a remote client: full text, summarized tools (truncated output, optional diff). */
 function partView(p: MessagePart, withDiffs: boolean) {
   switch (p.kind) {
@@ -95,17 +99,19 @@ function partView(p: MessagePart, withDiffs: boolean) {
       return { kind: "compaction", status: p.status };
     case "reasoning":
       return { kind: "reasoning", text: excerpt(p.text, 600) };
-    case "tool":
+    case "tool": {
+      const { title, output } = forAgents(p);
       return {
         kind: "tool",
         toolId: p.toolId,
         name: p.name,
         category: p.category ?? "other",
-        title: p.title,
+        title,
         status: p.status,
-        output: excerpt(p.output),
+        output: excerpt(output),
         ...(p.diff ? (withDiffs ? { diff: excerpt(p.diff, 8000) } : { diffLines: p.diff.split("\n").length }) : {}),
       };
+    }
     case "attachment":
       return { kind: "attachment", name: p.name, mime: p.mime, size: p.size, path: p.path };
     case "artifact":
@@ -276,10 +282,10 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
     async ({ path, name }) => {
       const dir = checkDir(path);
       const existing = store.projectAt(dir);
-      if (existing) return text({ ...existing, alreadyKnown: true });
+      if (existing) return text({ ...projectView(existing), alreadyKnown: true });
       const project = store.createProject({ name: name ?? basename(dir), path: dir });
       bus.publish({ type: "project.updated", project });
-      return text(project);
+      return text(projectView(project));
     },
   );
 
@@ -693,7 +699,7 @@ function registerApprovalTool(server: McpServer, turns: TurnRunner, callerThread
       if (tool_name.startsWith("baku:")) return text({ behavior: "deny", message: "Not a tool of the agent." });
       // The user's own Claude Code settings can still make it ask.
       if (CLAUDE_FREE_TOOLS.includes(tool_name)) return text({ behavior: "allow", updatedInput: input });
-      const request = { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input };
+      const request = { toolName: tool_name, toolId: tool_use_id, title: classifyTool(tool_name, input).title, input, expiresInMs: APPROVAL_MS };
       const decision = await turns.requestApproval(callerThreadId, request, ctx.mcpReq.signal);
       return text(
         decision === "allow"

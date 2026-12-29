@@ -7,19 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addressAllowed, frameRefusal, MAX_REDIRECTS, probePage } from "../src/browser.ts";
 import { HANDLE_DIRS, isBinary, listFolder, locate, MAX_TEXT_BYTES, readPreview } from "../src/files.ts";
-
-/** Windows keeps links to files for administrators and developer mode; junctions to folders are free. */
-const canLinkFiles = (() => {
-  const dir = mkdtempSync(join(tmpdir(), "yume-link-"));
-  try {
-    symlinkSync(join(dir, "target"), join(dir, "link"));
-    return true;
-  } catch {
-    return false;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-})();
+import { canLinkFiles } from "./fixtures/links.ts";
 
 describe("files of a thread's folder", () => {
   const dir = mkdtempSync(join(tmpdir(), "yume-files-"));

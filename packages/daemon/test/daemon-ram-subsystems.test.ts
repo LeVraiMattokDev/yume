@@ -77,7 +77,6 @@ describe("Backlog chunked buffer", () => {
     expect(result.backlog.length).toBe(BACKLOG_MAX);
     expect(result.backlog).toBe(expected);
     expect(result.sizes).toEqual([{ cols: 80, rows: 24, length: BACKLOG_MAX }]);
-    // Calling read() a second time returns identical output.
     expect(backlog.read()).toEqual(result);
   });
 
@@ -99,7 +98,6 @@ describe("Backlog chunked buffer", () => {
     for (let i = 0; i < 25; i++) push(100, 30, "B".repeat(4096));
     for (let i = 0; i < 25; i++) push(120, 40, "C".repeat(4096));
 
-    // Empty adds and no-op resizes must not affect shape.
     backlog.add("");
     expect(backlog.resize(120, 40)).toBe(false);
 
@@ -220,7 +218,6 @@ describe("findFiles cache lifetime and rejection handling", () => {
     expect((await findFiles(root, "alpha")).map((e) => e.path)).toEqual(["src/alpha.ts"]);
     expect(isGitSpy).toHaveBeenCalledTimes(1);
 
-    // Within TTL: reuses cached listing.
     writeFileSync(join(root, "src", "alphabet.ts"), "");
     expect((await findFiles(root, "alpha")).map((e) => e.path)).toEqual(["src/alpha.ts"]);
     expect(isGitSpy).toHaveBeenCalledTimes(1);
@@ -250,7 +247,6 @@ describe("findFiles cache lifetime and rejection handling", () => {
 
     // Query matches the last files beyond 40,000; none should be included.
     expect(await findFiles(root, "file_404")).toEqual([]);
-    // Files inside the first 40,000 are found.
     expect((await findFiles(root, "file_00001")).map((e) => e.path)).toEqual(["file_00001.txt"]);
   });
 });
@@ -302,10 +298,8 @@ describe("findBrowser caching", () => {
     expect(findBrowser(envA)).toEqual({ label: "Browser", path: fakeBin });
     unlinkSync(fakeBin);
 
-    // Same CHROMIUM_PATH still hits cache.
     expect(findBrowser(envA)).toEqual({ label: "Browser", path: fakeBin });
 
-    // Different CHROMIUM_PATH bypasses cache and re-checks the filesystem.
     expect(findBrowser(envB)).toBeNull();
   });
 });

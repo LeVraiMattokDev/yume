@@ -561,6 +561,12 @@ export const IconDice = (p: P) => (
   </Icon>
 );
 
+export const IconWrench = (p: P) => (
+  <Icon {...p}>
+    <path d="M16.6 6.1l-2.5 2.5-2.7-.7-.7-2.7 2.5-2.5a4.4 4.4 0 0 0-5.7 5.6l-4.4 4.4a1.9 1.9 0 0 0 2.7 2.7l4.4-4.4a4.4 4.4 0 0 0 6.4-4.9z" />
+  </Icon>
+);
+
 export const IconPlay = (p: P) => (
   <Icon {...p}>
     <path d="M7 5.35v9.3c0 .8.85 1.25 1.5.85l7.25-4.65a1 1 0 0 0 0-1.7L8.5 4.5C7.85 4.1 7 4.55 7 5.35z" />

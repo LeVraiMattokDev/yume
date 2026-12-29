@@ -1,9 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { copyFileSync, lstatSync, realpathSync, rmdirSync, rmSync, statSync, unlinkSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setImmediate as pause } from "node:timers/promises";
-import { git, GitError } from "./git.ts";
+import { git, GitError, withTempIndex } from "./git.ts";
 
 /**
  * Checkpoints: the files of a thread's worktree just before a turn, kept as a commit under
@@ -22,16 +20,6 @@ const IDENTITY = {
 
 export function checkpointRef(threadId: string, turnId: string): string {
   return `refs/yume/checkpoints/${threadId}/${turnId}`;
-}
-
-/** Runs `fn` with an empty throwaway index, removed afterwards. */
-async function withTempIndex<T>(fn: (env: { GIT_INDEX_FILE: string }) => Promise<T>): Promise<T> {
-  const file = join(tmpdir(), `yume-index-${randomBytes(6).toString("hex")}`);
-  try {
-    return await fn({ GIT_INDEX_FILE: file });
-  } finally {
-    rmSync(file, { force: true });
-  }
 }
 
 /** Copies the stat cache, so that only the files Git sees as changed are read. */

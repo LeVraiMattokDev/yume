@@ -215,16 +215,13 @@ describe("TurnRunner RAM reductions and leak fixes", () => {
     const storedPath = files[0]!;
     expect(readFileSync(storedPath).equals(content)).toBe(true);
 
-    // Raw base64 must not be retained inside the in-memory queue entry.
     const internalEntry = (turns as unknown as { queues: Map<string, unknown[]> }).queues.get(ctx.thread.id)?.[0];
     expect(JSON.stringify(internalEntry)).not.toContain(base64);
 
-    // queuedFiles reads from disk accurately.
     expect(turns.queuedFiles(ctx.thread.id, queued.queueId)).toEqual([
       { name: "note.txt", mime: "text/plain", size: content.length, dataBase64: base64 },
     ]);
 
-    // External dequeue removes the disk file.
     expect(turns.dequeue(ctx.thread.id, queued.queueId)).toBe(true);
     expect(existsSync(storedPath)).toBe(false);
 

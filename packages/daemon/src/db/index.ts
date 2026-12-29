@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { MessagePart } from "@yume/protocol";
+import { backUp, dropOlderCopies } from "./backup.ts";
 import * as schema from "./schema.ts";
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -191,6 +192,31 @@ export const MIGRATIONS: string[] = [
     seen_at INTEGER NOT NULL
   );
   `,
+  // v10: messages that wait for the end of a turn, with their files, so that a restart keeps them.
+  `
+  CREATE TABLE queued_messages (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    turn_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    files TEXT NOT NULL,
+    extras TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX queued_messages_thread_idx ON queued_messages(thread_id, position);
+  `,
+  // v11: what a new worktree of a project needs.
+  `
+  ALTER TABLE projects ADD COLUMN setup TEXT;
+  `,
+  // v12: what the daemon looks for at each start, and the usage of a thread, without reading whole tables.
+  `
+  CREATE INDEX IF NOT EXISTS messages_open_state_idx ON messages(state) WHERE state IN ('streaming', 'error');
+  CREATE INDEX IF NOT EXISTS events_thread_type_seq_idx ON events(thread_id, type, seq);
+  CREATE INDEX IF NOT EXISTS events_turn_idx ON events(turn_id) WHERE turn_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS baku_routines_due_idx ON baku_routines(enabled, next_at) WHERE enabled = 1;
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {
@@ -202,11 +228,18 @@ export function openDb(path: string): { db: Db; sqlite: Database.Database } {
   sqlite.pragma("temp_store = MEMORY");
   sqlite.pragma("cache_size = -8000");
   sqlite.pragma("wal_autocheckpoint = 1000");
-  migrate(sqlite);
-  ensureIndexes(sqlite);
+  try {
+    migrate(sqlite, path);
+  } catch (err) {
+    // Windows locks an open file: the user could not put the copy back in its place.
+    sqlite.close();
+    throw err;
+  }
   // A thread cannot stay "running" or "compacting" after the daemon restarts.
   sqlite.prepare("UPDATE threads SET status = 'idle' WHERE status IN ('running', 'compacting')").run();
   endCutReplies(sqlite);
+  // Left by a daemon that stopped between the start of a turn and the end of its wait, which are one write now.
+  sqlite.prepare("DELETE FROM queued_messages WHERE EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = queued_messages.thread_id AND m.turn_id = queued_messages.turn_id)").run();
   return { db: drizzle(sqlite, { schema }), sqlite };
 }
 
@@ -234,22 +267,29 @@ function endPart(part: MessagePart): MessagePart {
   return part;
 }
 
-function ensureIndexes(sqlite: Database.Database) {
-  sqlite.exec(`
-    CREATE INDEX IF NOT EXISTS messages_open_state_idx ON messages(state) WHERE state IN ('streaming', 'error');
-    CREATE INDEX IF NOT EXISTS events_thread_type_seq_idx ON events(thread_id, type, seq);
-    CREATE INDEX IF NOT EXISTS events_turn_idx ON events(turn_id) WHERE turn_id IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS baku_routines_due_idx ON baku_routines(enabled, next_at) WHERE enabled = 1;
-  `);
-}
-
-function migrate(sqlite: Database.Database) {
+function migrate(sqlite: Database.Database, path: string) {
   const current = sqlite.pragma("user_version", { simple: true }) as number;
-  for (let v = current; v < MIGRATIONS.length; v++) {
-    const sql = MIGRATIONS[v]!;
-    sqlite.transaction(() => {
-      sqlite.exec(sql);
-      sqlite.pragma(`user_version = ${v + 1}`);
-    })();
+  if (current >= MIGRATIONS.length) return;
+  let copied = false;
+  if (current > 0) {
+    try {
+      backUp(sqlite, path, current);
+      copied = true;
+    } catch (err) {
+      // The migrations are applied whole or not at all: better to go on than to keep the user out.
+      console.error(`[db] no copy of ${path} before its migration`, err);
+    }
+  }
+  // All of them or none: a database left between two versions would be copied in its turn at the next start,
+  // in place of the last one that worked.
+  sqlite.transaction(() => {
+    for (const sql of MIGRATIONS.slice(current)) sqlite.exec(sql);
+    sqlite.pragma(`user_version = ${MIGRATIONS.length}`);
+  })();
+  if (!copied) return;
+  try {
+    dropOlderCopies(path, current);
+  } catch (err) {
+    console.error(`[db] older copies of ${path} are still there`, err);
   }
 }

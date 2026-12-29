@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe("SQLite startup pragmas and indexes", () => {
-  it("sets performance pragmas and creates indexes without bumping user_version", () => {
+  it("sets performance pragmas and creates the indexes", () => {
     const dbPath = tempDbPath();
     const { sqlite } = openDb(dbPath);
     try {
@@ -43,7 +43,6 @@ describe("SQLite startup pragmas and indexes", () => {
       sqlite.close();
     }
 
-    // Reopening should be idempotent.
     const reopened = openDb(dbPath);
     try {
       expect(reopened.sqlite.pragma("user_version", { simple: true })).toBe(MIGRATIONS.length);

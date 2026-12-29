@@ -7,8 +7,8 @@
  * (`demo-site.mjs`; YUME_DEMO_SITE_PORT, set for the daemon too, changes the port). The Bakus need
  * Chrome or Edge on the daemon's machine.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { serveDemoSite } from "./demo-site.mjs";
 
@@ -89,6 +89,16 @@ async function shot(page, name, opts = {}) {
 }
 
 const thread = (page, title) => page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${title}`) }).first().click();
+
+// 42. Moon phase and the nights to come
+{
+  const page = await open("dusk");
+  await page.getByRole("button", { name: /^Moon:/ }).click();
+  await page.getByRole("dialog", { name: "Moon" }).waitFor();
+  await page.mouse.move(0, 0);
+  await shot(page, "42-moon");
+  await page.context().close();
+}
 
 // 1. New thread home (project / worktree choice)
 {
@@ -504,6 +514,51 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await skyPainted(page);
   await shot(page, "09-connect");
   await context.close();
+}
+
+// 50. A commit that takes only some of the changed files
+{
+  const page = await open();
+  await thread(page, "xterm.js terminal panel");
+  await page.keyboard.press("Control+Shift+G");
+  await page.locator("[aria-pressed]", { hasText: "Commit" }).click();
+  await page.getByRole("textbox", { name: "Commit message" }).fill("feat: night palette for the terminal");
+  await page.getByRole("listbox", { name: "Changed files" }).locator("input[type=checkbox]").last().uncheck();
+  await page.locator("table").last().waitFor();
+  await shot(page, "50-commit-files", { settle: 900 });
+  await page.context().close();
+}
+
+// 51. What a project gives its new worktrees
+{
+  const page = await open();
+  await page.getByRole("button", { name: /^Project: / }).click();
+  await page.getByRole("option", { name: "yume", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Worktree setup" }).click();
+  const setup = page.getByRole("dialog", { name: "Set up yume" });
+  await setup.getByRole("textbox", { name: "Files to copy" }).fill(".env*\napps/*/.env");
+  await setup.getByRole("textbox", { name: "Install command" }).fill("pnpm install");
+  await setup.getByRole("textbox", { name: "Run command" }).fill("pnpm dev");
+  await shot(page, "51-worktree-setup");
+  await page.context().close();
+}
+
+// 52. A deleted thread whose folder something else took: Yume leaves it and says where. Last, since the thread goes.
+{
+  const worktrees = join(process.env.YUME_DATA_DIR, "worktrees/yume");
+  const folder = join(worktrees, readdirSync(worktrees).find((name) => name.startsWith("xterm")));
+  const page = await open();
+  renameSync(folder, `${folder}-moved`);
+  mkdirSync(folder);
+  writeFileSync(join(folder, "notes.md"), "Not from this thread\n");
+  await page.getByRole("button", { name: /^Actions for xterm/ }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  // A click right after the first one does not count.
+  await page.waitForTimeout(800);
+  await page.getByRole("button", { name: "Delete for good" }).click();
+  await page.getByRole("alert").filter({ hasText: "left this on the disk" }).waitFor();
+  await shot(page, "52-left-on-disk", { settle: 900 });
+  await page.context().close();
 }
 
 await browser.close();

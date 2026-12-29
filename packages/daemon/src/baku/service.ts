@@ -237,9 +237,7 @@ export class BakuService {
     this.live.delete(bakuId);
     bus.publish({ type: "thread.deleted", threadId: baku.threadId, projectId: thread.projectId });
     bus.publish({ type: "baku.deleted", bakuId });
-    for (const path of [this.dir(bakuId), this.attachmentsDir(baku)]) {
-      await this.trash.erase(path).catch((err: unknown) => console.error(`[baku] could not delete ${path}`, err));
-    }
+    await this.trash.erase(this.dir(bakuId), this.attachmentsDir(baku)).catch((err: unknown) => console.error(`[baku] could not delete all the files of ${bakuId}`, err));
   }
 
   /** Empties the conversation; the agent starts a new session and gets its brief again. */
@@ -607,7 +605,7 @@ export class BakuService {
     const live = this.liveOf(bakuId);
     await this.stopTurn(baku);
     await this.closeEverything(bakuId);
-    live.erasing = this.trash.erase(this.profileDir(bakuId)).then(() => this.trash.erase(this.shotFile(bakuId)));
+    live.erasing = this.trash.erase(this.profileDir(bakuId), this.shotFile(bakuId));
     try {
       await live.erasing;
     } catch {

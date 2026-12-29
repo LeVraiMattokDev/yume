@@ -12,7 +12,7 @@ import { openExternal } from "../lib/open-external.ts";
 import { addressesAt } from "../lib/terminal-links.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
-import { IconClipboard, IconClose, IconCopy, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
+import { IconClipboard, IconClose, IconCopy, IconPlay, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
 
 /** Gouache palette on the night sky: no neon, settled colors. */
 const PALETTE: ITheme = {
@@ -49,6 +49,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
   const host = useRef<HTMLDivElement>(null);
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const theme = useApp((s) => s.theme);
+  const run = useApp((s) => s.projects.find((p) => p.id === thread.projectId)?.setup?.run);
   const termRef = useRef<Terminal | null>(null);
   const terminalIdRef = useRef<string | null>(null);
   const [info, setInfo] = useState<{ backend: string; shell: string } | null>(null);
@@ -242,10 +243,26 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
             {info.backend === "pipe" && ` · ${t.terminal.basic}`}
           </span>
         )}
+        <span className="flex-1" />
+        {run && (
+          <button
+            type="button"
+            disabled={!info}
+            onClick={() => {
+              termRef.current?.input(`${run}\r`);
+              termRef.current?.focus();
+            }}
+            className="yume-press flex h-7 shrink-0 items-center gap-1 rounded-chip px-2 font-medium text-night-ink hover:bg-white/10 disabled:opacity-50"
+            title={run}
+          >
+            <IconPlay width={13} height={13} />
+            {t.terminal.run}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void restart()}
-          className="ml-auto grid size-7 place-items-center rounded-chip hover:bg-white/10 hover:text-night-ink"
+          className="grid size-7 place-items-center rounded-chip hover:bg-white/10 hover:text-night-ink"
           aria-label={t.terminal.restartShell}
           title={t.terminal.restartShell}
         >
