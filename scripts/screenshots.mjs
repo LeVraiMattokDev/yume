@@ -586,5 +586,20 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.context().close();
 }
 
+// 56. A single invitation after three accepted submissions.
+{
+  const page = await open();
+  await thread(page, "Design system night mode");
+  const message = page.getByRole("textbox", { name: "Message" });
+  for (const text of ["Review the theme tokens", "Check keyboard focus", "Summarize the changes"]) {
+    await message.fill(text);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((field) => field.value === "", await message.elementHandle());
+  }
+  await page.getByRole("complementary", { name: "Enjoying Yume?" }).waitFor();
+  await shot(page, "56-github-star");
+  await page.context().close();
+}
+
 await browser.close();
 site.close();
