@@ -188,7 +188,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   if (await page.locator("header").getByText(/TPS/).count()) throw new Error("Unexpected header rate");
   await save("07-streaming", await page.screenshot({ animations: "disabled" }));
   await page.locator(".yume-caret").waitFor({ state: "detached", timeout: 30_000 });
-  await reply.getByText(/worked for .*average .* TPS/).waitFor();
+  await reply.getByText(/worked for .* TPS excluding tools and approvals/).waitFor();
   await page.context().close();
 }
 

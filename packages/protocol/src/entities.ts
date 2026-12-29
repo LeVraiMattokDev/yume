@@ -126,7 +126,7 @@ export interface ContextUsage {
   fixed?: { id: string; tokens: number }[];
 }
 
-export type SessionTotals = Pick<TurnUsage, "costUsd" | "models">;
+export type SessionTotals = Pick<TurnUsage, "costUsd" | "models" | "apiMs">;
 
 /** Tokens a session can hold before its agent compacts it; null when unknown. */
 export const contextLimit = (c: ContextUsage): number | null => c.compactAt ?? c.windowTokens;
@@ -236,8 +236,8 @@ export interface Message {
   role: MessageRole;
   /** Agent that started this reply, even if the thread later switches agents. */
   providerId?: string;
-  /** Full turn duration and output rate, including tools and waits. */
-  turnStats?: { durationMs: number; averageTps?: number };
+  /** Full duration and estimated output rate excluding observed tool and approval waits. */
+  turnStats?: { durationMs: number; waitMs?: number; apiMs?: number; averageTps?: number };
   parts: MessagePart[];
   /** "streaming" while the provider is still writing to this message. */
   state: "streaming" | "complete" | "error";
@@ -275,6 +275,8 @@ export interface TurnUsage {
   /** API price the agent itself reported (Claude Code). */
   costUsd?: number;
   durationMs?: number;
+  /** Provider-reported model request time, including prompt processing. */
+  apiMs?: number;
   /** Model that answered, when the agent says so. */
   model?: string;
   /** Split per model when the agent reports it (Claude Code `modelUsage`). */

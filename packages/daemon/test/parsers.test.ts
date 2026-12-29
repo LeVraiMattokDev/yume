@@ -45,6 +45,12 @@ describe("ClaudeStreamParser", () => {
     ]);
   });
 
+  it("keeps Claude API time separate from wall time", () => {
+    const parser = new ClaudeStreamParser();
+    expect(parser.push(j({ type: "result", duration_ms: 8000, duration_api_ms: 1250, usage: { output_tokens: 100 } }))[0])
+      .toMatchObject({ type: "usage", usage: { outputTokens: 100, durationMs: 8000, apiMs: 1250 } });
+  });
+
   it("keeps the text of a non-streamed message and reports errors", () => {
     const p = new ClaudeStreamParser();
     expect(p.push(j({ type: "assistant", message: { id: "m2", content: [{ type: "text", text: "Hi" }] } }))).toEqual([
@@ -104,7 +110,7 @@ describe("AgyStreamParser (Antigravity)", () => {
     expect(events[0]).toEqual({ type: "session", sessionId: "997c1848-93c2-4aef-b3e4-789fa03d6423" });
     expect(events[1]).toMatchObject({ name: "read_file", category: "read", title: expect.stringMatching(/^Read · .*claude\.err$/) });
     expect(events[2]).toMatchObject({ toolId: (events[1] as { toolId: string }).toolId, isError: false });
-    expect(events[5]).toEqual({ type: "usage", usage: { inputTokens: 14017, outputTokens: 525, cacheReadTokens: 9303, durationMs: 6674 } });
+    expect(events[5]).toEqual({ type: "usage", usage: { inputTokens: 14017, outputTokens: 525, cacheReadTokens: 9303, durationMs: 6674, apiMs: 6597 } });
   });
 
   it("reports a failed result and closes tools left open", () => {

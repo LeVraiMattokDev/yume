@@ -109,6 +109,12 @@ describe("turnShare", () => {
     expect(share.costUsd).toBeCloseTo(0.00050258, 8);
   });
 
+  it("handles a missing API baseline and a reset counter on resume", () => {
+    expect(turnShare({ ...second, apiMs: 3000 }, first).apiMs).toBeUndefined();
+    expect(turnShare({ ...second, apiMs: 500 }, { ...first, apiMs: 3000 }).apiMs).toBe(500);
+    expect(turnShare({ ...second, apiMs: 4000 }, { ...first, apiMs: 3000 }).apiMs).toBe(1000);
+  });
+
   it("keeps a report that started again from zero", () => {
     const alone: TurnUsage = { inputTokens: 2, outputTokens: 6, cacheReadTokens: 46_178, cacheWriteTokens: 188, costUsd: 0.0005, models: [model(2, 6, 46_178, 188, 0.0005)] };
     expect(turnShare(alone, first)).toEqual(alone);
@@ -149,9 +155,9 @@ describe("compaction", () => {
       ctx.emit({ type: "text", text: "ok" });
     },
   });
-  const setup = (compact = true) => {
+  const setup = (compact = true, adapter = agent(compact)) => {
     const registry = new ProviderRegistry();
-    registry.register(agent(compact));
+    registry.register(adapter);
     const bus = new EventBus();
     bus.on("event", (e) => events.push(e));
     turns = new TurnRunner(store, registry, bus, { dataDir: dir, autoCompact: () => auto });
@@ -182,6 +188,61 @@ describe("compaction", () => {
       store.appendEvent(threadId, turnId, "turn.completed", { usage: { outputTokens, durationMs: 2000 } });
     }
     expect(turns.messages(threadId).map((m) => m.turnStats?.averageTps)).toEqual([40, undefined, 30]);
+  });
+
+  it("subtracts cumulative API time on two successive resumes", async () => {
+    const totals = [1000, 2500, 3000];
+    setup(true, {
+      ...agent(true),
+      async runTurn(ctx) {
+        ctx.emit({ type: "session", sessionId: "s1" });
+        ctx.emit({ type: "usage", cumulative: true, usage: { outputTokens: 60, durationMs: 5000, apiMs: totals.shift() } });
+      },
+    });
+    await say("first");
+    await say("resume");
+    await say("resume again");
+    expect(thread().sessions?.a?.totals?.apiMs).toBe(3000);
+    const replies = turns.messages(threadId).filter((m) => m.role === "assistant");
+    expect(replies.map((m) => m.turnStats?.apiMs)).toEqual([1000, 1500, 500]);
+    expect(replies.map((m) => m.turnStats?.averageTps)).toEqual([60, 40, 120]);
+  });
+
+  it("restores old replies without wallMs and excludes only actual waits", () => {
+    const clock = vi.spyOn(Date, "now");
+    const event = (at: number, type: string, payload: object) => {
+      clock.mockReturnValue(at);
+      store.appendEvent(threadId, "old", type, payload);
+    };
+    try {
+      event(1000, "turn.started", { providerId: "a" });
+      event(1100, "tool.start", { toolId: "child", category: "agent" });
+      event(2000, "tool.start", { toolId: "cmd", category: "command" });
+      event(3000, "approval.requested", { requestId: "r" });
+      event(4000, "tool.end", { toolId: "cmd" });
+      event(5000, "approval.resolved", { requestId: "r" });
+      event(5900, "tool.end", { toolId: "child" });
+      store.insertMessage({ threadId, turnId: "old", role: "assistant", parts: [], state: "complete" });
+      event(6000, "turn.completed", { usage: { outputTokens: 100, durationMs: 100 } });
+      expect(turns.messages(threadId)[0]?.turnStats).toEqual({ durationMs: 5000, waitMs: 3000, averageTps: 50 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("hides implausible rates from short historical artifacts", () => {
+    store.insertMessage({ threadId, turnId: "old", role: "assistant", parts: [], state: "complete" });
+    store.appendEvent(threadId, "old", "turn.completed", { usage: { outputTokens: 2377, durationMs: 1000 } });
+    expect(turns.messages(threadId)[0]?.turnStats).toEqual({ durationMs: 1000 });
+  });
+
+  it("prefers measured API time and rejects impossible timings", () => {
+    for (const apiMs of [500, 0, 4000]) {
+      const turnId = String(apiMs);
+      store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "complete" });
+      store.appendEvent(threadId, turnId, "turn.completed", { usage: { outputTokens: 60, durationMs: 3000, apiMs } });
+    }
+    expect(turns.messages(threadId).map((m) => m.turnStats?.averageTps)).toEqual([120, 20, 20]);
   });
 
   it("keeps the original agent in the stream and history after switching providers", async () => {
