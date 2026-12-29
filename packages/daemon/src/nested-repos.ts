@@ -286,7 +286,7 @@ async function looseHead(look: NestedLook, dir: string, options: string[], name:
   return loose.stdout.trim() ? `${name} (a worktree with commits on no branch: "git branch <name> ${commit}" keeps them)` : null;
 }
 
-/** How to name a repository in the worktree that holds work which would go with it: commits nothing else has, or changes git does not ignore. Null for any other. Adds the folders git keeps for it to `seen`. */
+/** How to name a repository in the worktree that holds work which would go with it: commits nothing else has, or changes it does not ignore itself. Null for any other. Adds the folders git keeps for it to `seen`. */
 async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { path: string; bare: boolean }, seen: Set<string>): Promise<string | null> {
   const { worktree } = doomed;
   const dir = join(worktree.path, path);
@@ -306,9 +306,7 @@ async function holdsWork(look: NestedLook, doomed: Doomed, { path, bare }: { pat
   const commits = goes && (await holdsCommits(look, doomed, { dir, options, shared: shared!, path }));
   // To git, the files of a bare one are like any others: the branch has those a project keeps for its tests.
   if (bare) return commits && !(await isSaved(look, worktree, path)) ? path : null;
-  if (commits) return path;
-  const ignored = await look.git(worktree.path, ["check-ignore", "--quiet", "--", path], { allowFail: true });
-  return ignored.code !== 0 && (await unsaved(dir, look.timeout())).length ? path : null;
+  return commits || (await unsaved(dir, look.timeout())).length ? path : null;
 }
 
 /** How to name a submodule that git still keeps for the worktree without its folder, when it has commits of its own. `name`: the one git gave it. */

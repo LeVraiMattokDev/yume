@@ -230,13 +230,18 @@ describe("archiving a thread with its worktree, where another repository was mad
     await expectRefused("loose, stashed");
   });
 
-  it("refuses changes in a clone, but for one git ignores", async () => {
-    run(path, "clone", "--quiet", library, "tmp/clone");
-    writeFileSync(join(path, "tmp", "clone", "new.txt"), "new\n");
-    run(path, "clone", "--quiet", library, "clone");
-    writeFileSync(join(path, "clone", "new.txt"), "new\n");
-    await expectRefused("clone");
-    rmSync(join(path, "clone", "new.txt"));
+  it.each([
+    ["", "clone"],
+    [" in a folder the project ignores", "tmp/clone"],
+  ])("refuses edits and new files in a clone%s, but not what the clone ignores", async (_where, name) => {
+    const clone = join(path, name);
+    run(path, "clone", "--quiet", library, name);
+    writeFileSync(join(clone, "first.txt"), "changed\n");
+    await expectRefused(name);
+    run(clone, "checkout", "--quiet", "first.txt");
+    writeFileSync(join(clone, "new.txt"), "new\n");
+    await expectRefused(name);
+    writeFileSync(join(clone, ".git", "info", "exclude"), "new.txt\n");
     await expectArchived();
   });
 
@@ -355,6 +360,7 @@ git -C tmp/late -c user.name=Test -c user.email=test@example.com commit --quiet 
     run(join(path, "tmp", "side"), "submodule", "--quiet", "update", "--init");
     const lib = join(path, "tmp", "side", "lib");
     commit(lib, "mine.txt");
+    run(join(path, "tmp", "side"), "commit", "--quiet", "-am", "mine");
     await expectRefused("tmp/side/lib");
     run(lib, "push", "--quiet", "origin", "HEAD:refs/heads/mine");
     await expectArchived();
