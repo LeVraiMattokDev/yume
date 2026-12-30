@@ -45,7 +45,8 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
  */
 export function ApprovalCards({ place }: { place: Place }) {
   const artifact = useArtifacts((d) => d.full);
-  const inFront = useApp((s) => (artifact ? null : threadInFront(s)));
+  const review = useApp((s) => s.reviewThreadId);
+  const inFront = useApp((s) => (artifact || review ? null : threadInFront(s)));
   const comparison = useApp(comparisonInFront);
   const panel = useApp((s) => Boolean(s.screen || s.mcpOpen));
   const phone = usePhone();
@@ -53,6 +54,8 @@ export function ApprovalCards({ place }: { place: Place }) {
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
+  // Show the hidden conversation first, keeping chronological order within each group.
+  if (review) waiting.sort((a, b) => Number(b.threadId === review) - Number(a.threadId === review));
   const asking = approvals.some((a) => a.threadId === inFront);
   const overPanel = panel || artifact;
   const here: Place = inFront || comparison ? "thread" : phone && phoneList && !overPanel ? "list" : "window";

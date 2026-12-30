@@ -130,6 +130,8 @@ export interface AppState {
   /** Provider, model, mode and workspace of the next thread. */
   draft: Draft;
   daemon: DaemonInfo | null;
+  /** The conversation temporarily hidden by Git review. Never persisted. */
+  reviewThreadId: string | null;
   /** Thread side panels (remembered across sessions): the tools panel and the terminal below the thread. */
   panels: { tools: boolean; terminal: boolean };
   /** Tab of the tools panel (remembered). */
@@ -241,6 +243,7 @@ const initial: AppState = {
   // Ask until the settings load: a new install starts there (the daemon keeps a saved choice).
   draft: { providerId: "claude-code", model: "opus", mode: "approval-required", effort: null, workspace: "root" },
   daemon: null,
+  reviewThreadId: null,
   panels: readPanels(),
   tool: readTool(),
   git: {},
@@ -934,7 +937,7 @@ export async function selectThread(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
   // The conversation of a Baku has no place in the sidebar, nor a project of its own.
   const listed = thread && !thread.bakuId;
-  set({ activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
+  set({ reviewThreadId: null, activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   markRead([threadId]);
   touchThread(threadId);
   await loadThread(threadId);

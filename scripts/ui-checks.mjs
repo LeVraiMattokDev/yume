@@ -439,6 +439,33 @@ async function commitChecks(page) {
   check((await pending.count()) === files - 1, `commit: ${await pending.count()} files left out of ${files}, instead of all but one`);
 }
 
+// Expanded Git hides the conversation, including its inline approval and background stack.
+{
+  const { context, page } = await open("en");
+  const threads = page.getByRole("navigation");
+  await threads.getByRole("button", { name: RUNNING_THREAD }).first().click();
+  const inline = page.locator("main [data-approval-pending]").first();
+  await inline.waitFor();
+  await page.keyboard.press("Control+Shift+G");
+  await page.getByRole("button", { name: "Expand review" }).click();
+  const requests = page.getByRole("region", { name: "Requests waiting for your answer" });
+  const current = requests.getByRole("group", { name: RUNNING_THREAD });
+  await current.waitFor({ timeout: 5000 });
+  check(await current.getByRole("button", { name: "Allow once" }).isEnabled(), "review: cannot allow the current request");
+  check(await current.getByRole("button", { name: "Deny" }).isEnabled(), "review: cannot deny the current request");
+  // A card ignores clicks for the first 400 ms to guard against accidental answers.
+  await page.waitForTimeout(450);
+  await current.getByRole("button", { name: "Open", exact: true }).click();
+  await inline.waitFor({ timeout: 5000 });
+  check(await page.getByRole("button", { name: "Expand review" }).isVisible(), "review: Open did not restore the same thread");
+  await threads.getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  await page.getByRole("button", { name: "Expand review" }).click();
+  const background = requests.getByRole("group", { name: "Night tokens" });
+  await background.waitFor({ timeout: 5000 });
+  check(await background.isVisible(), "review: hidden background request");
+  await context.close();
+}
+
 // Keep the star request pending while checking focus and dismissal. Never contact GitHub.
 {
   const { context, page } = await open("en");
