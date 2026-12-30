@@ -220,27 +220,25 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         workspace: p.workspace,
         parentThreadId: p.parentThreadId,
       }),
-    "threads.update": async (p) => {
-      const existing = requireThread(p.threadId);
-      const providerChanged = p.providerId !== undefined && p.providerId !== existing.providerId;
-      if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Turn in progress");
-      if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Unknown provider: ${p.providerId}`);
+    "threads.update": async ({ threadId, archived, ...patch }) => {
+      let existing = requireThread(threadId);
+      const { providerId } = patch;
+      if (providerId !== undefined && providerId !== existing.providerId && turns.isRunning(threadId)) throw new RpcError("conflict", "Turn in progress");
+      if (providerId !== undefined && !providers.get(providerId)) throw new RpcError("bad_request", `Unknown provider: ${providerId}`);
       if (existing.bakuId) {
         // Its mode is not a choice: it is what keeps its agent to its own folder.
-        if (p.archived !== undefined || p.mode !== undefined) requireOwnThread(p.threadId);
-        if (p.providerId !== undefined) bakus.assertDrives(p.providerId);
+        if (archived !== undefined || patch.mode !== undefined) requireOwnThread(threadId);
+        if (providerId !== undefined) bakus.assertDrives(providerId);
       }
-      if (p.archived === false) await threads.reopen(p.threadId);
-      if (p.title !== undefined) turns.manualTitle(p.threadId);
-      const thread = store.updateThread(p.threadId, {
-        ...(p.title !== undefined ? { title: p.title } : {}),
-        ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
-        ...(p.model !== undefined ? { model: p.model } : {}),
-        ...(p.mode !== undefined ? { mode: p.mode } : {}),
-        ...(p.effort !== undefined ? { effort: p.effort } : {}),
-        ...(p.archived ? { archivedAt: Date.now() } : {}),
+      if (archived !== undefined) {
+        existing = archived ? await threads.settle(threadId, false) : await threads.reopen(threadId);
+        if (!Object.keys(patch).length) return existing;
+      }
+      if (patch.title !== undefined) turns.manualTitle(threadId);
+      const thread = store.updateThread(threadId, {
+        ...patch,
         // Switching agent resumes that agent's own session in this thread, or starts a new one.
-        ...(providerChanged ? { providerSessionId: sessionFor(existing, p.providerId!) } : {}),
+        ...(providerId !== undefined && providerId !== existing.providerId ? { providerSessionId: sessionFor(existing, providerId) } : {}),
         // Its settings are not activity: the thread keeps its place among the latest ones.
         updatedAt: existing.updatedAt,
       });

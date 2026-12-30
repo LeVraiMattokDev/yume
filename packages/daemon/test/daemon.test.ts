@@ -510,6 +510,21 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
+  it("stops the current turn even when the thread is archived through an update", async () => {
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const { id: threadId } = await c.call<{ id: string }>("threads.create", { providerId: "slow-stop" });
+    await c.call("threads.send", { threadId, text: "First" });
+    await c.call("threads.send", { threadId, text: "Later", delivery: "queue" });
+    const archived = await c.call("threads.update", { threadId, archived: true, title: "Paused" });
+    expect(archived).toMatchObject({ status: "idle", archivedAt: expect.any(Number), title: "Paused" });
+    const messages = await c.call<Message[]>("threads.messages", { threadId });
+    expect(messages.at(-1)).toMatchObject({ state: "complete", parts: [{ text: "_Interrupted._" }] });
+    expect(await c.call("threads.queue", { threadId })).toMatchObject([{ text: "Later" }]);
+    c.ws.close();
+  });
+
   it("opens a built-in terminal in the thread's folder", async () => {
     const c = connect();
     await c.ready;
