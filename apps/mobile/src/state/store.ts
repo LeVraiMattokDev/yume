@@ -219,7 +219,7 @@ export async function switchComputer(id: string) {
   next.onStatus = (connection) => {
     if (client !== next) return;
     set({ connection });
-    if (connection.state === "open") void load(next, connection.url).catch(() => {});
+    if (connection.state === "open") load(next, connection.url);
   };
   next.onEvent = (event) => {
     if (client === next) onEvent(event);
@@ -272,16 +272,24 @@ export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeo
 export const isOffline = (error: unknown) => error instanceof DaemonError && error.code === "offline";
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+let threadRequest = 0;
+let providerRequest = 0;
+let addressRequest = 0;
+let settingsReady = Promise.resolve();
+
 async function loadThreads(from: DaemonClient) {
+  const request = ++threadRequest;
+  const connection = state.connection;
+  const current = () => client === from && state.connection === connection && request === threadRequest;
   set({ listError: null });
   try {
     const threads = await from.call("threads.list", { includeArchived: true });
-    if (client === from) set((s) => ({
+    if (current()) set((s) => ({
       threads, suggestions: {}, loaded: true,
       ...(!s.loaded && !s.projectPicked ? { next: { ...s.next, projectId: defaultProject(s.projects, threads) } } : {}),
     }));
   } catch (error) {
-    if (client === from && !isOffline(error)) set({ listError: errorText(error) });
+    if (current() && !isOffline(error)) set({ listError: errorText(error) });
   }
 }
 
@@ -290,10 +298,10 @@ export function retryThreads() {
 }
 
 /** Reload on each connection. Apply each list as it arrives so later events win. */
-async function load(from: DaemonClient, url: string) {
-  const first = !state.loaded;
+function load(from: DaemonClient, url: string) {
+  const { connection, loaded, approvals: previousApprovals, settings: previousSettings, next } = state;
   const put = (patch: Parameters<typeof set>[0]) => {
-    if (client === from) set(patch);
+    if (client === from && connection === state.connection) set(patch);
   };
   // First of all, before the first event about them.
   for (const threadId of open.keys()) retryThread(threadId);
@@ -301,22 +309,36 @@ async function load(from: DaemonClient, url: string) {
   void from.call("compare.list", {}).then((comparisons) => put({ comparisons }), () => {});
   // Older daemons may not support Bakus. Keep the rest of the connection usable.
   void from.call("bakus.list", {}).then(({ bakus }) => put({ bakus }), () => {});
-  const lists = Promise.all([
-    from.call("approvals.list", {}).then((approvals) => put({ approvals })),
-    from.call("projects.list", {}).then((projects) => put({ projects })),
-    from.call("settings.get", {}).then((settings) => put({ settings })),
-    loadThreads(from),
-  ]).then(() => first && put((s) => ({ next: firstChoices(s) })));
-  // Later than the rest when the computer has to look for its agents.
-  const [providers] = await Promise.all([from.call("providers.list", {}), lists]);
-  put((s) => withProviders(s, providers));
+  void from.call("approvals.list", {}).then((approvals) => {
+    if (state.approvals === previousApprovals) put({ approvals });
+  }, () => {});
+  // Whichever arrives second picks the first project, unless the user already did.
+  void from.call("projects.list", {}).then((projects) => {
+    put((s) => {
+      if (!s.loaded || s.projectPicked || (loaded && s.next.projectId)) return { projects };
+      return { projects, next: { ...s.next, projectId: defaultProject(projects, s.threads) } };
+    });
+  }, () => {});
+  void loadThreads(from);
+  // Only the saved model preference matters to the agent list. Other lists can fail or take their time.
+  settingsReady = from.call("settings.get", {}).then((settings) => {
+    if (!settings || state.settings !== previousSettings) return;
+    put((s) => {
+      if (previousSettings) return { settings };
+      const effort = s.next.effort === next.effort ? settings.defaultEffort ?? null : s.next.effort;
+      const mode = s.next.mode === next.mode ? settings.defaultMode ?? s.next.mode : s.next.mode;
+      return { settings, next: { ...s.next, mode, effort } };
+    });
+  }, () => {});
+  refreshProviders();
 }
 
 /** Where the computer can be reached from now on. */
 async function refreshAddresses(from: DaemonClient, url: string) {
+  const request = ++addressRequest;
   const known = await from.call("remote.addresses", {}).catch(() => null);
   const computer = state.computers.find((c) => c.id === state.computerId);
-  if (client !== from || !known || !computer) return;
+  if (client !== from || request !== addressRequest || !known || !computer) return;
   const addresses = mergeAddresses(url, known, computer.addresses);
   from.setUrls(addresses.map((a) => a.url));
   saveComputers(state.computers.map((c) => (c === computer ? { ...c, addresses } : c)));
@@ -327,11 +349,6 @@ function defaultProject(projects: Project[], threads: Thread[]) {
   const latest = threads.find((t) => !t.archivedAt && !t.bakuId)?.projectId;
   const project = projects.find((p) => p.id === latest && !p.scratch) ?? projects.find((p) => !p.scratch);
   return project?.id ?? null;
-}
-
-function firstChoices({ projects, threads, settings, next, loaded, projectPicked }: AppState): NewThread {
-  const projectId = loaded && !projectPicked ? defaultProject(projects, threads) : next.projectId;
-  return { ...next, projectId, effort: settings?.defaultEffort ?? null, mode: settings?.defaultMode ?? next.mode };
 }
 
 /** The next thread keeps its agent as long as it can run, else takes the one of the settings. */
@@ -420,7 +437,11 @@ function onEvent(e: DaemonEvent) {
 }
 
 function refreshProviders() {
-  call("providers.list", {}).then((providers) => set((s) => withProviders(s, providers)), () => {});
+  const request = ++providerRequest;
+  const connection = state.connection;
+  void Promise.all([call("providers.list", {}), settingsReady]).then(([providers]) => {
+    if (request === providerRequest && connection === state.connection) set((s) => withProviders(s, providers));
+  }, () => {});
 }
 
 /* Threads */

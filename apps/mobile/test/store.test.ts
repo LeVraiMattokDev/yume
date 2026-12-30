@@ -63,6 +63,103 @@ beforeEach(() => {
 });
 
 describe("the lists of a computer", () => {
+  it.each(["approvals.list", "projects.list", "settings.get"] as const)("still picks an available agent when %s fails", async (method) => {
+    answers[method] = async () => { throw new Error("Not supported"); };
+    answers["threads.list"] = [thread("latest")];
+    await pair();
+    expect(getState().loaded).toBe(true);
+    expect(getState().next.providerId).toBe("claude-code");
+    expect(getState().providers).toHaveLength(1);
+  });
+
+  it("shows agents and projects without waiting for pending approvals", async () => {
+    const pending = Promise.withResolvers<PendingApproval[]>();
+    answers["approvals.list"] = pending.promise;
+    answers["projects.list"] = [{ id: "p" }];
+    answers["settings.get"] = { defaultMode: "auto-accept-edits" };
+    await pair();
+    expect(getState().next).toMatchObject({ providerId: "claude-code", projectId: "p", mode: "auto-accept-edits" });
+    computer.onEvent({ type: "thread.approvals", threadId: "t", approvals: [request("new")] });
+    pending.resolve([request("old")]);
+    await settled();
+    expect(getState().approvals.map((a) => a.requestId)).toEqual(["new"]);
+  });
+
+  it("discards a provider refresh from a previous computer", async () => {
+    await pair();
+    const old = Promise.withResolvers<ProviderInfo[]>();
+    answers["providers.list"] = old.promise;
+    computer.onEvent({ type: "providers.changed" });
+    answers["providers.list"] = [agent("codex")];
+    await pair();
+    old.resolve([agent("old")]);
+    await settled();
+    expect(getState().next.providerId).toBe("codex");
+    expect(getState().providers.map((p) => p.id)).toEqual(["codex"]);
+  });
+
+  it("keeps the refreshed agents if the initial read finishes last", async () => {
+    const old = Promise.withResolvers<ProviderInfo[]>();
+    answers["providers.list"] = old.promise;
+    await pair();
+    answers["providers.list"] = [agent("codex")];
+    computer.onEvent({ type: "providers.changed" });
+    await settled();
+    old.resolve([agent("old")]);
+    await settled();
+    expect(getState().next.providerId).toBe("codex");
+  });
+
+  it("uses late projects without undoing edits made while defaults load", async () => {
+    const projects = Promise.withResolvers<unknown>();
+    const settings = Promise.withResolvers<unknown>();
+    answers["projects.list"] = projects.promise;
+    answers["threads.list"] = [thread("latest")];
+    answers["settings.get"] = settings.promise;
+    await pair();
+    set((s) => ({ next: { ...s.next, effort: "high", mode: "auto-accept-edits" } }));
+    projects.resolve([{ id: "other" }, { id: "p" }]);
+    settings.resolve({ defaultMode: "full-access", defaultEffort: "low" });
+    await settled();
+    expect(getState().next).toMatchObject({ projectId: "p", effort: "high", mode: "auto-accept-edits" });
+  });
+
+  it("ignores an older thread list and an older retry error", async () => {
+    const old = Promise.withResolvers<Thread[]>();
+    answers["threads.list"] = old.promise;
+    await pair();
+    const failed = Promise.withResolvers<Thread[]>();
+    answers["threads.list"] = failed.promise;
+    retryThreads();
+    answers["threads.list"] = [thread("current")];
+    retryThreads();
+    await settled();
+    old.resolve([thread("old")]);
+    failed.reject(new Error("Late timeout"));
+    await settled();
+    expect(getState().threads.map((t) => t.id)).toEqual(["current"]);
+    expect(getState().listError).toBeNull();
+  });
+
+  it("keeps the lists and settings from the new socket after a reconnect", async () => {
+    const slow = Promise.withResolvers<unknown>();
+    answers["settings.get"] = slow.promise.then(() => ({ defaultMode: "full-access" }));
+    answers["projects.list"] = slow.promise.then(() => [{ id: "old" }]);
+    answers["compare.list"] = slow.promise.then(() => [{ id: "old" }]);
+    await pair();
+    answers["settings.get"] = { defaultMode: "approval-required" };
+    answers["projects.list"] = [{ id: "current" }];
+    answers["compare.list"] = [];
+    computer.connect();
+    await settled();
+    slow.resolve(null);
+    await settled();
+    expect(getState().projects.map((p) => p.id)).toEqual(["current"]);
+    expect(getState().comparisons).toEqual([]);
+    expect(getState().settings?.defaultMode).toBe("approval-required");
+    expect(getState().next.mode).toBe("approval-required");
+  });
+
   it("only connects the latest selection when the user switches back before the keys arrive", async () => {
     await pair();
     const first = getState().computerId!;
