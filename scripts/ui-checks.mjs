@@ -58,6 +58,7 @@ async function open(locale, frozenAt) {
   const page = await context.newPage();
   page.on("pageerror", (e) => failures.push(`${locale}: page error ${e.message}`));
   if (frozenAt) {
+    await context.addInitScript(() => localStorage.setItem("yume.showMoonPhase", "true"));
     await page.clock.install({ time: new Date(frozenAt.getTime() - 60_000) });
     await page.clock.pauseAt(frozenAt);
   }
@@ -393,6 +394,11 @@ async function conversationChecks(page, locale) {
   await page.locator("[data-contender] [data-message]").nth(2).waitFor();
   const out = await wide(page);
   check(!out.length, `${tag}: ${out} in a comparison`);
+  const toggle = page.locator("main header button[data-review-toggle]");
+  await toggle.click();
+  check(!(await page.locator(".thread-rail").isVisible()), `${tag}: comparison did not expand`);
+  await toggle.click();
+  check(await page.locator(".thread-rail").isVisible(), `${tag}: comparison did not restore the thread list`);
 }
 
 async function commitChecks(page) {
@@ -419,6 +425,13 @@ async function commitChecks(page) {
   await page.keyboard.press("Space");
   check((await checked()) === 0, "commit: Space does not leave the file out");
   await page.keyboard.press("Space");
+  const review = page.locator("aside:has(.git-review) header > button[aria-pressed]").first();
+  await review.click();
+  check(!(await page.locator("main").isVisible()), "review: conversation still occupies space");
+  await review.click();
+  check(await page.locator("main").isVisible(), "review: conversation did not return");
+  check((await checked()) === 1, "review: lost partial selection");
+  check((await form.locator("input:not([type=checkbox])").inputValue()) === "Keep one file", "review: lost commit draft");
   if (process.env.YUME_CHECK_SHOT) await page.screenshot({ path: process.env.YUME_CHECK_SHOT });
   await commit.click();
   await form.waitFor({ state: "detached" });
@@ -459,6 +472,31 @@ async function commitChecks(page) {
   check(await page.evaluate(() => localStorage.getItem("yume.githubStar") !== "done"), "Blocked popup stopped future invitations");
   await invite.getByRole("button", { name: "Later" }).click();
   await invite.waitFor({ state: "hidden" });
+  await context.close();
+}
+
+// The device preference survives a reload and is shared with the narrow shell.
+{
+  const { context, page } = await open("en");
+  const moon = page.getByRole("button", { name: /^Moon:/ });
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const widget = page.getByRole("switch", { name: "Moon phase widget" });
+  check((await moon.count()) === 0, "Moon visible on a fresh install");
+  await settings.click();
+  await widget.click();
+  await page.reload();
+  await settings.waitFor();
+  check(await moon.isVisible(), "Moon preference lost after reload");
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (!(await page.locator(".thread-rail").isVisible())) await page.getByRole("button", { name: "Back", exact: true }).first().click();
+  await page.locator(".thread-rail").waitFor();
+  check(await moon.isVisible(), "Moon missing from the phone list");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settings.click();
+  await widget.click();
+  await page.keyboard.press("Escape");
+  await settings.waitFor();
+  check((await moon.count()) === 0, "Moon still mounted after disabling");
   await context.close();
 }
 
