@@ -3,6 +3,7 @@ import { de as deDesktop } from "@yume/desktop/src/i18n/de.ts";
 import { en as enDesktop, type Messages as DesktopMessages } from "@yume/desktop/src/i18n/en.ts";
 import { es as esDesktop } from "@yume/desktop/src/i18n/es.ts";
 import { fr as frDesktop } from "@yume/desktop/src/i18n/fr.ts";
+import { setLocale } from "@yume/desktop/src/i18n/index.ts";
 import { PUSH_LOCALES, type PushLocale } from "@yume/protocol";
 import { de } from "./de.ts";
 import { en, type MobileMessages } from "./en.ts";
@@ -32,3 +33,6 @@ function buildMessages(active: PushLocale): Messages {
 }
 
 export const t: Messages = buildMessages(locale);
+
+// The numbers and dates of the desktop app (`lib/format.ts`) follow.
+void setLocale(locale);
