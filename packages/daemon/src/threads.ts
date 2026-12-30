@@ -82,13 +82,13 @@ export class ThreadService {
   }
 
   /** Opening a shell waits for any operation that could move or remove its working folder. */
-  openTerminal(threadId: string, cols: number, rows: number) {
+  openTerminal(threadId: string, cols: number, rows: number, slot?: number) {
     return this.alone(threadId, async (thread, requested) => {
       if (thread.cwd !== requested.cwd || thread.archivedAt !== requested.archivedAt) {
         throw new RpcError("conflict", "Thread changed while opening the terminal. Try again.");
       }
       try {
-        return await this.deps.terminals.open(thread.id, thread.cwd, cols, rows);
+        return await this.deps.terminals.open(thread.id, thread.cwd, cols, rows, slot);
       } catch (err) {
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
       }
@@ -193,7 +193,7 @@ export class ThreadService {
   }
 
   /**
-   * Settle: stops the turn and the terminal, archives the thread with its queue. If asked, removes the worktree: its
+   * Settle: stops the turn and all terminals, archives the thread with its queue. If asked, removes the worktree: its
    * pending changes go to the branch, which stays. When they cannot be committed, when another repository in there holds
    * work of its own, or when git keeps the worktree, nothing is archived and the answer says why.
    * `look`: that of the request, when it settles several threads.

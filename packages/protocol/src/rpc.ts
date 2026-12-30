@@ -24,6 +24,7 @@ import type {
   ProviderUsage,
   Settings,
   TerminalSession,
+  TerminalSummary,
   Thread,
   ThreadUsage,
   UsageReport,
@@ -31,7 +32,7 @@ import type {
 } from "./entities.ts";
 import { PUSH_LOCALES, type Device, type RemoteAddress, type TunnelStatus } from "./devices.ts";
 import type { DaemonEvent } from "./events.ts";
-import { MAX_MESSAGE, PROMPT_NAME_MAX, PROMPT_TEXT_MAX, SEARCH_MAX } from "./limits.ts";
+import { MAX_MESSAGE, MAX_TERMINAL_SLOTS, PROMPT_NAME_MAX, PROMPT_TEXT_MAX, SEARCH_MAX } from "./limits.ts";
 import type { PairingOffer } from "./pairing.ts";
 
 /* ------------------------------------------------------------------ */
@@ -273,7 +274,13 @@ export const rpcParamSchemas = {
   "compare.keep": z.object({ comparisonId: id, threadId: id, message: z.string().trim().min(1).max(10_000) }),
   /** Settles contenders. Before a worktree is removed, its pending changes are committed to its branch. */
   "compare.settle": z.object({ comparisonId: id, threadIds: z.array(id).min(1).max(MAX_CONTENDERS), removeWorktrees: z.boolean() }),
-  "terminal.open": z.object({ threadId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
+  "terminal.list": z.object({ threadId: id }),
+  "terminal.open": z.object({
+    threadId: id,
+    slot: z.number().int().min(1).max(MAX_TERMINAL_SLOTS).default(1),
+    cols: z.number().int().min(10).max(1000),
+    rows: z.number().int().min(4).max(500),
+  }),
   "terminal.input": z.object({ terminalId: id, data: z.string().max(1_000_000) }),
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.close": z.object({ terminalId: id }),
@@ -500,6 +507,7 @@ export interface RpcResults {
   "compare.diff": GitDiff;
   "compare.keep": { base: string; commits: number };
   "compare.settle": { left: WorktreeLeft[] };
+  "terminal.list": TerminalSummary[];
   "terminal.open": TerminalSession;
   "terminal.input": { ok: true };
   "terminal.resize": { ok: true };

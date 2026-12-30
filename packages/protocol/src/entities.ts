@@ -710,6 +710,8 @@ export interface GitDiff {
 export interface TerminalSession {
   terminalId: Id;
   threadId: Id;
+  /** One-based slot within the thread. Older daemons only support slot one and omit it. */
+  slot?: number;
   cwd: string;
   /** "pty": real terminal (node-pty). "pipe": fallback without a pseudo-terminal (no TUIs). */
   backend: "pty" | "pipe";
@@ -721,3 +723,6 @@ export interface TerminalSession {
   /** Sizes the backlog was printed for, in order, each with its number of characters. Absent from an older daemon. */
   sizes?: { cols: number; rows: number; length: number }[];
 }
+
+/** A live shell, without its scrollback. */
+export type TerminalSummary = Pick<TerminalSession, "terminalId" | "shell"> & { slot: number };

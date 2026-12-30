@@ -99,6 +99,7 @@ export async function startDaemon({ webDir = null, serveStatus, pushFetch = asyn
   const stop = async () => {
     tunnel.stop();
     turns.interruptAll();
+    terminals.closeAll();
     await Promise.all([bakus.stop(), looker.stop(), providers.release()]);
     server.closeAllConnections();
     server.close();

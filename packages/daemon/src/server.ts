@@ -360,7 +360,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path, { oldPath: p.oldPath, images: p.images }),
     "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
     "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
-    "terminal.open": (p) => threads.openTerminal(p.threadId, p.cols, p.rows),
+    "terminal.list": (p) => terminals.list(requireThread(p.threadId).id),
+    "terminal.open": (p) => threads.openTerminal(p.threadId, p.cols, p.rows, p.slot),
     "terminal.input": (p) => {
       try {
         terminals.write(p.terminalId, p.data);

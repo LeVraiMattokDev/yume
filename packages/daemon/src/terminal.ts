@@ -1,7 +1,7 @@
 import { spawn as spawnRaw, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { release } from "node:os";
-import type { TerminalSession } from "@yume/protocol";
+import { MAX_TERMINAL_SLOTS, type TerminalSession, type TerminalSummary } from "@yume/protocol";
 import { childEnv, killTree, resolveCommand } from "./providers/process.ts";
 import { systemTool } from "./providers/resolve.ts";
 import { newId } from "./store.ts";
@@ -16,7 +16,7 @@ interface Backend {
 }
 
 interface Live {
-  session: Omit<TerminalSession, "backlog" | "sizes">;
+  session: Omit<TerminalSession, "backlog" | "sizes"> & { slot: number };
   backlog: Backlog;
   backend: Backend;
 }
@@ -115,7 +115,7 @@ export function defaultShell(): { file: string; args: string[] } {
 }
 
 /**
- * Built-in terminals: one shell per thread, started in its working folder (root or worktree).
+ * Built-in terminals: one shell per slot, started in the thread's working folder (root or worktree).
  * node-pty when available (real TTY, TUIs, colors); otherwise a "pipe" fallback (plain stdin/stdout).
  * Output is broadcast as `terminal.data` events and kept in memory to redraw the terminal.
  */
@@ -144,12 +144,24 @@ export class TerminalManager {
     return this.terminals.get(terminalId);
   }
 
-  /** Opens the thread's terminal, or returns the one already open (with its history). */
-  async open(threadId: string, cwd: string, cols: number, rows: number): Promise<TerminalSession> {
+  /** Discover live shells without starting, resizing or reading the history of any of them. */
+  list(threadId: string): TerminalSummary[] {
+    const sessions: TerminalSummary[] = [];
+    for (const { session } of this.terminals.values()) {
+      if (session.threadId !== threadId) continue;
+      const { slot, terminalId, shell } = session;
+      sessions.push({ slot, terminalId, shell });
+    }
+    return sessions.sort((a, b) => a.slot - b.slot);
+  }
+
+  /** Opens a thread's slot or reattaches to the existing shell with its history. */
+  async open(threadId: string, cwd: string, cols: number, rows: number, slot = 1): Promise<TerminalSession> {
+    if (!Number.isInteger(slot) || slot < 1 || slot > MAX_TERMINAL_SLOTS) throw new RangeError("Invalid terminal slot");
     // Nothing may yield between checking for an existing shell and recording a new one.
     const pty = await this.loadPty();
     for (const t of this.terminals.values()) {
-      if (t.session.threadId === threadId) {
+      if (t.session.threadId === threadId && t.session.slot === slot) {
         this.resize(t.session.terminalId, cols, rows);
         return { ...t.session, ...t.backlog.read() };
       }
@@ -209,7 +221,7 @@ export class TerminalManager {
     }
 
     const windowsBuild = kind === "pty" && process.platform === "win32" ? Number(release().split(".")[2]) : undefined;
-    live = { session: { terminalId, threadId, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: new Backlog(cols, rows), backend };
+    live = { session: { terminalId, threadId, slot, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: new Backlog(cols, rows), backend };
     this.terminals.set(terminalId, live);
     if (kind === "pipe") onData("\x1b[2m(basic terminal: node-pty unavailable, no full-screen programs)\x1b[0m\r\n");
     return { ...live.session, ...live.backlog.read() };

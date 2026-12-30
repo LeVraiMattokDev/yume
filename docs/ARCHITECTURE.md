@@ -26,7 +26,7 @@ The UI, on the desktop or on a phone, never talks to the CLIs. It talks to the *
    ├── SQLite (projects, threads, messages, MCP servers)
    ├── providers ── claude · codex · gemini · cursor-agent · agy
    ├── git ──────── worktrees, status, diff
-   ├── terminal ─── one shell per thread (node-pty or pipes)
+   ├── terminal ─── up to four shells per thread (node-pty or pipes)
    └── MCP client ─ stdio / HTTP servers declared by the user
 ```
 
@@ -35,7 +35,7 @@ The UI, on the desktop or on a phone, never talks to the CLIs. It talks to the *
 - Frames: `challenge` (a nonce), `proof` (the daemon signs it with the token: any program can take the port of a daemon that is down), `auth` (the client signs in turn, 5 s max) then `hello`. The app never sends the token itself; older clients may, in `auth`; after that `req`/`res` (typed RPC, params validated with zod) and `evt`.
 - Message events: `message.created`, `message.delta`, `message.part` (tool, approval, with category and diff), `message.completed`, `turn.started/completed/failed`, `thread.updated`.
 - Thread-scoped events, sent only to subscribers (`threads.subscribe`): message stream, `terminal.data`, `terminal.exit`, `git.changed`.
-- RPCs added in phase 2: `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.open/write/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.
+- RPCs added in phase 2: `threads.settle`, `approvals.respond`, `approvals.list`, `git.status`, `git.diff`, `terminal.list/open/input/resize/close`, `mcp.update`, `threads.queue`, `threads.dequeue`, `threads.promote`.
 - `threads.send` accepts `delivery` (`now`, `auto`, `queue`, `steer`) and returns `{ status: "started", turnId }` or `{ status: "queued", queueId, position }`. The global `thread.queue` event broadcasts a thread's queue.
 - `threads.search` reads the messages back, latest first and 100 at a time (`src/search.ts`), so it needs no index: SQLite takes the written text out of `parts`, then case and accents are folded in JavaScript. A common word answers in milliseconds; a word found nowhere reads everything (about 1.3 s for 550 MB), without ever holding the daemon for more than a page. A new search on the same connection ends the previous one.
 
@@ -202,7 +202,9 @@ In the app, `ChatUi.tsx` creates the frame when the block is less than a screen 
 
 ## Terminal (`src/terminal.ts`)
 
-One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel. On reopen, the daemon returns up to 262,144 UTF-16 code units with the dimensions of each part. Desktop and mobile share `lib/terminal-output.ts`. They wait for xterm to parse each part at its recorded size, fit the latest viewport and then display live output. The phone keeps a typed command until the shell accepts it. Without node-pty, the daemon uses pipes with local echo, decodes UTF-8 separately for each stream and forwards `Ctrl+C` to child processes.
+Each thread can run up to four shells in its `cwd` (`YUME_SHELL` or the machine's shell). `terminal.open` reuses a numbered slot. Slot 1 is the default for phones and older clients. `terminal.list` returns the live slots, shell names and IDs without starting or resizing a shell. Stream events, input, resizing and closing use the terminal ID so a replacement in the same slot never receives stale input. Closing the panel keeps its sessions. Archiving or deleting the thread closes them all.
+
+On reopen, the daemon returns up to 262,144 UTF-16 code units with the dimensions of each part. Desktop and mobile share `lib/terminal-output.ts`. They wait for xterm to parse each part at its recorded size, fit the latest viewport and then display live output. The phone keeps a typed command until the shell accepts it. Without node-pty, the daemon uses pipes with local echo, decodes UTF-8 separately for each stream and forwards `Ctrl+C` to child processes.
 
 ## Database (`src/db`)
 

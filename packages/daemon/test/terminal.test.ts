@@ -1,6 +1,7 @@
 import { ChildProcess, spawn } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { rpcParamSchemas } from "@yume/protocol";
 import { Backlog, TerminalManager } from "../src/terminal.ts";
 import { EventBus } from "../src/turns.ts";
 
@@ -9,10 +10,24 @@ vi.mock("node:child_process", async (original) => {
   return { ...child, spawn: vi.fn(child.spawn) };
 });
 
+it("defaults legacy opens to slot one and accepts only slots one through four", () => {
+  const open = rpcParamSchemas["terminal.open"];
+  const params = { threadId: "thread", cols: 80, rows: 24 };
+  expect(open.parse(params).slot).toBe(1);
+  for (const slot of [1, 2, 3, 4]) expect(open.parse({ ...params, slot }).slot).toBe(slot);
+  for (const slot of [0, -1, 5, 1.5, "2", null, NaN]) expect(open.safeParse({ ...params, slot }).success).toBe(false);
+  expect(rpcParamSchemas["terminal.list"].safeParse({}).success).toBe(false);
+});
+
+function pipeChild() {
+  const child = Object.assign(new ChildProcess(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  vi.mocked(spawn).mockReturnValueOnce(child);
+  return child;
+}
+
 describe("pipe terminal", () => {
   async function pipe() {
-    const child = Object.assign(new ChildProcess(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
-    vi.mocked(spawn).mockReturnValueOnce(child);
+    const child = pipeChild();
     const bus = new EventBus();
     const terminals = new TerminalManager(bus, { disablePty: true });
     const { terminalId } = await terminals.open("thread", process.cwd(), 80, 24);
@@ -73,7 +88,8 @@ it("opens only one shell when desktop and phone ask for a new terminal together"
       terminals.open("thread", process.cwd(), 80, 24),
       terminals.open("thread", process.cwd(), 40, 16),
     ]);
-    expect(phone.terminalId).toBe(desktop.terminalId);
+    expect(desktop.slot).toBe(1);
+    expect(phone).toMatchObject({ slot: 1, terminalId: desktop.terminalId });
     expect(phone.sizes?.at(-1)).toMatchObject({ cols: 40, rows: 16 });
     terminals.close(phone.terminalId);
     expect(terminals.get(desktop.terminalId)).toBeUndefined();
@@ -81,6 +97,90 @@ it("opens only one shell when desktop and phone ask for a new terminal together"
     terminals.closeAll();
     vi.unstubAllEnvs();
   }
+});
+
+describe("terminal slots", () => {
+  it("does not start a shell to list a thread or when given an invalid slot", async () => {
+    const terminals = new TerminalManager(new EventBus(), { disablePty: true });
+    vi.mocked(spawn).mockClear();
+    for (const slot of [0, 5, 1.5, NaN]) {
+      await expect(terminals.open("thread", process.cwd(), 80, 24, slot)).rejects.toThrow("Invalid terminal slot");
+    }
+    expect(terminals.list("thread")).toEqual([]);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("shares only matching slots across concurrent opens and keeps input, history and sizes separate", async () => {
+    const terminals = new TerminalManager(new EventBus(), { disablePty: true });
+    const open = (slot?: number) => terminals.open("thread", process.cwd(), 80, 24, slot);
+    vi.mocked(spawn).mockClear();
+    const third = pipeChild();
+    const first = pipeChild();
+    const [three, one, again, legacy] = await Promise.all([open(3), open(1), open(3), open()]);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(again.terminalId).toBe(three.terminalId);
+    expect(legacy.terminalId).toBe(one.terminalId);
+    expect(one.terminalId).not.toBe(three.terminalId);
+
+    terminals.write(three.terminalId, "third command\r");
+    expect(third.stdin.read().toString()).toBe("third command\n");
+    expect(first.stdin.read()).toBeNull();
+    first.stdout.write("first output");
+    terminals.resize(three.terminalId, 120, 50);
+    third.stderr.write("third output");
+    const list = terminals.list("thread");
+    expect(list).toEqual([
+      { slot: 1, terminalId: one.terminalId, shell: one.shell },
+      { slot: 3, terminalId: three.terminalId, shell: three.shell },
+    ]);
+    list[0]!.slot = 2;
+    const attached = await open();
+    expect(attached.terminalId).toBe(one.terminalId);
+    expect(attached.backlog).toContain("first output");
+    expect(attached.backlog).not.toContain("third");
+    expect(attached.sizes).toEqual([{ cols: 80, rows: 24, length: attached.backlog.length }]);
+    const history = parts(terminals.get(three.terminalId)!.backlog);
+    expect(history).toEqual([[80, 24, expect.stringContaining("third command")], [120, 50, "third output"]]);
+    expect(history[0]![2]).not.toContain("first output");
+    terminals.closeAll();
+  });
+
+  it("isolates exits, ignores late output after a slot is reused and closes every shell in the requested thread", async () => {
+    const bus = new EventBus();
+    const terminals = new TerminalManager(bus, { disablePty: true });
+    const start = async (slot: number, thread = "thread") => {
+      const child = pipeChild();
+      const { terminalId } = await terminals.open(thread, process.cwd(), 80, 24, slot);
+      return { child, terminalId };
+    };
+    const exits: [string, number | null][] = [];
+    bus.on("event", (e) => {
+      if (e.type === "terminal.exit") exits.push([e.terminalId, e.exitCode]);
+    });
+    const one = await start(1);
+    const two = await start(2);
+    const three = await start(3);
+    const four = await start(4);
+    const other = await start(1, "other");
+    expect(terminals.list("thread").map((s) => s.slot)).toEqual([1, 2, 3, 4]);
+    terminals.close(one.terminalId);
+    expect(() => terminals.write(one.terminalId, "late")).toThrow("Terminal closed");
+    const replacement = await start(1);
+    expect(replacement.terminalId).not.toBe(one.terminalId);
+    one.child.stdout.write("late output");
+    one.child.emit("close", 9);
+    two.child.emit("close", 7);
+    expect(exits).toEqual([[one.terminalId, null], [two.terminalId, 7]]);
+    expect(terminals.get(replacement.terminalId)!.backlog.read().backlog).not.toContain("late output");
+    expect(terminals.list("thread").map((s) => s.slot)).toEqual([1, 3, 4]);
+    terminals.closeThread("thread");
+    expect(terminals.list("thread")).toEqual([]);
+    expect(exits.slice(2)).toEqual([[three.terminalId, null], [four.terminalId, null], [replacement.terminalId, null]]);
+    expect(terminals.list("other").map((s) => s.terminalId)).toEqual([other.terminalId]);
+    terminals.closeAll();
+    expect(terminals.list("other")).toEqual([]);
+    expect(exits.at(-1)).toEqual([other.terminalId, null]);
+  });
 });
 
 /** The parts of a backlog as the interface cuts them again. */

@@ -15,6 +15,9 @@ export const MAX_MESSAGE = 200_000;
 /** Longest text to search for. */
 export const SEARCH_MAX = 200;
 
+/** Maximum number of live shells in one thread. */
+export const MAX_TERMINAL_SLOTS = 4;
+
 /** Longest name and text of a saved prompt. */
 export const PROMPT_NAME_MAX = 60;
 export const PROMPT_TEXT_MAX = 50_000;
