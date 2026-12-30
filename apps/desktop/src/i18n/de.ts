@@ -62,6 +62,8 @@ export const de: Messages = {
     unreachable: "Nicht erreichbar",
   },
   sidebar: {
+    expand: "Threads anzeigen",
+    collapse: "Seitenleiste einklappen",
     groupByProject: "Nach Projekt gruppieren",
     threadFilter: "Threads filtern",
     allThreads: "Alle Threads",
@@ -604,6 +606,7 @@ export const de: Messages = {
       tools: "Werkzeuge",
     },
     items: {
+      toggleSidebar: "Seitenleiste umschalten",
       quickOpen: "Zu Datei wechseln",
       stash: "Entwurf ablegen oder holen",
       newThread: "Neuer Thread",

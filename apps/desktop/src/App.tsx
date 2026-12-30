@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
@@ -8,7 +8,7 @@ import { revealConversation } from "./components/Conversation.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { ImageView } from "./components/ImageView.tsx";
 import { Moon } from "./components/Moon.tsx";
-import { Sidebar, threadsOnScreen } from "./components/Sidebar.tsx";
+import { DesktopSidebar, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { StarInvite } from "./components/StarInvite.tsx";
 import { Notice } from "./components/Notice.tsx";
@@ -20,10 +20,11 @@ import { modalOpen, PanelClosing } from "./components/Modal.tsx";
 import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
-import { readSidebarWidth, saveSidebarWidth, sidebarLimit, SIDEBAR_DEFAULT, SIDEBAR_MIN, toolsLimit } from "./lib/layout.ts";
+import { readSidebarWidth, saveSidebarWidth, sidebarLimit, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_RAIL, toolsLimit } from "./lib/layout.ts";
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isComposing, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
 import { usePanelWidth } from "./lib/panel-width.ts";
 import { usePhone } from "./lib/phone.ts";
+import { preferences } from "./lib/preferences.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { isServedApp } from "./lib/served-app.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
@@ -135,6 +136,24 @@ export function App() {
   const phoneList = useApp((s) => s.phoneList);
   useVisibleHeight();
 
+  const withBakus = den || Boolean(thread?.bakuId);
+  const withTools = Boolean(thread && toolsOpen && !withBakus);
+  const limit = sidebarLimit(windowWidth, withTools);
+  const { width: listWidth, dragging, separator } = usePanelWidth({
+    side: "left", read: readSidebarWidth, save: saveSidebarWidth,
+    min: SIDEBAR_MIN, max: limit, defaultWidth: SIDEBAR_DEFAULT,
+  });
+  const [collapsed, setCollapsed] = useState(() => preferences.getItem("yume.compactSidebar") === "true");
+  const narrow = limit === 0;
+  const compact = narrow || collapsed;
+  const sidebarWidth = compact ? SIDEBAR_RAIL : listWidth;
+  const toggleSidebar = useCallback(() => {
+    // At tablet width the full list and tools cannot both fit beside the thread.
+    if (narrow) togglePanel("tools", false);
+    setCollapsed(!compact);
+    preferences.setItem("yume.compactSidebar", String(!compact));
+  }, [compact, narrow]);
+
   // The command palette (and anyone else) opens the shortcuts list with this event.
   useEffect(() => {
     const open = () => setShortcutsOpen(true);
@@ -215,6 +234,9 @@ export function App() {
       if (mod && !e.shiftKey && !e.altKey && key === "n") {
         e.preventDefault();
         startNewThread();
+      } else if (mod && !e.shiftKey && !e.altKey && key === "b" && !phone) {
+        e.preventDefault();
+        if (!e.repeat) toggleSidebar();
       } else if (mod && !e.shiftKey && !e.altKey && key === "l") {
         e.preventDefault();
         revealConversation();
@@ -257,7 +279,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [phone, toggleSidebar]);
 
   // A file or a link dropped where nothing takes it would open in place of the app.
   useEffect(() => {
@@ -276,12 +298,6 @@ export function App() {
     };
   }, []);
 
-  const withBakus = den || Boolean(thread?.bakuId);
-  const withTools = Boolean(thread && toolsOpen && !withBakus);
-  const { width: sidebarWidth, dragging, separator } = usePanelWidth({
-    side: "left", read: readSidebarWidth, save: saveSidebarWidth,
-    min: SIDEBAR_MIN, max: sidebarLimit(windowWidth, withTools), defaultWidth: SIDEBAR_DEFAULT,
-  });
   useEffect(() => {
     const resize = () => setWindowWidth(window.innerWidth);
     window.addEventListener("resize", resize);
@@ -330,11 +346,11 @@ export function App() {
         ) : (
           <div
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
-            className={cx("clairiere grid h-full", !sidebarWidth && "pl-3")}
+            className="clairiere grid h-full"
           >
-            <div hidden={!sidebarWidth} inert={covered} className="relative h-full min-h-0 min-w-0">
-              <Sidebar />
-              {sidebarWidth > 0 && (
+            <div inert={covered} className="relative h-full min-h-0 min-w-0">
+              <DesktopSidebar compact={compact} onToggle={toggleSidebar} />
+              {!compact && (
                 <div
                   {...separator}
                   aria-label={t.shell.resizeSidebar}

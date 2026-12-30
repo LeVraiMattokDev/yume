@@ -66,6 +66,8 @@ export const en = {
     unreachable: "Unreachable",
   },
   sidebar: {
+    expand: "Show threads",
+    collapse: "Collapse sidebar",
     groupByProject: "Group by project",
     threadFilter: "Filter threads",
     allThreads: "All threads",
@@ -556,6 +558,7 @@ export const en = {
       tools: "Tools",
     },
     items: {
+      toggleSidebar: "Toggle sidebar",
       quickOpen: "Go to file",
       stash: "Stash or recall a draft",
       newThread: "New thread",

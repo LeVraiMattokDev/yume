@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, sidebarLimit, toolsLimit } from "./layout.ts";
+import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_RAIL, sidebarLimit, toolsLimit } from "./layout.ts";
 
 describe("sidebar width", () => {
   it("clamps to 220..420", () => {
@@ -32,11 +32,11 @@ describe("a conversation beside the tools", () => {
     expect(sidebarLimit(900, false)).toBe(420);
   });
 
-  it("always leaves room for a 256 px composer, hiding the sidebar only as a last resort", () => {
+  it("leaves room for a 256 px composer and a compact rail on narrow desktops", () => {
     expect(sidebarLimit(855, true)).toBe(0);
     expect(sidebarLimit(856, true)).toBe(220);
     for (const width of [768, 855, 856, 900, 1024, 1056, 1366, 1500]) {
-      const sidebar = sidebarLimit(width, true);
+      const sidebar = sidebarLimit(width, true) || SIDEBAR_RAIL;
       const tools = toolsLimit(width - sidebar);
       expect(tools).toBeGreaterThanOrEqual(320);
       expect(width - sidebar - tools - 60).toBeGreaterThanOrEqual(256);

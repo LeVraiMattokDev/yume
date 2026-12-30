@@ -1,6 +1,7 @@
 /** Sidebar column width: dragged by its right edge, remembered on this computer. */
 export const SIDEBAR_DEFAULT = 264;
 export const SIDEBAR_MIN = 220;
+export const SIDEBAR_RAIL = 56;
 export const SIDEBAR_MAX = 420;
 export const TOOLS_MIN = 320;
 const SIDEBAR_KEY = "yume.sidebarWidth";

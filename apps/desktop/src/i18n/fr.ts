@@ -62,6 +62,8 @@ export const fr: Messages = {
     unreachable: "Injoignable",
   },
   sidebar: {
+    expand: "Afficher les fils",
+    collapse: "Réduire la barre latérale",
     groupByProject: "Grouper par projet",
     threadFilter: "Filtrer les fils",
     allThreads: "Tous les fils",
@@ -603,6 +605,7 @@ export const fr: Messages = {
       tools: "Outils",
     },
     items: {
+      toggleSidebar: "Afficher ou réduire la barre latérale",
       quickOpen: "Accéder à un fichier",
       stash: "Mettre de côté ou reprendre un brouillon",
       newThread: "Nouveau fil",

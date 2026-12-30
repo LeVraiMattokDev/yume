@@ -11,7 +11,7 @@ import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
 import { openPalette } from "./CommandPalette.tsx";
 import { CompareRow } from "./CompareRow.tsx";
-import { IconGauge, IconPin, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
+import { IconGauge, IconPanel, IconPin, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
 import { MoonPhaseButton } from "./MoonPhase.tsx";
 import { Moon } from "./Moon.tsx";
 import { RowList } from "./RowList.tsx";
@@ -69,6 +69,71 @@ function useGroups() {
   return { groups, comparisons, hold, release };
 }
 
+/** Keep the list mounted so its scroll position, filters and keyboard targets survive a resize. */
+export function DesktopSidebar({ compact, onToggle }: { compact: boolean; onToggle: () => void }) {
+  const t = useT();
+  const pending = useApp((s) => s.approvals.length);
+  const unread = useApp((s) => s.unread.length);
+  const label = compact ? t.sidebar.expand : t.sidebar.collapse;
+  const status = compact && (pending ? t.approvals.waiting(pending) : unread && t.sidebar.unread);
+  return (
+    <>
+      <Tooltip label={label} keys="Mod+B" side="bottom">
+        <button
+          type="button" data-toggle-sidebar
+          aria-label={status ? `${label}, ${status}` : label}
+          aria-expanded={!compact}
+          aria-controls="desktop-threads"
+          onClick={onToggle}
+          className={cx(
+            "yume-item absolute z-10 grid place-items-center rounded-chip text-white/85 hover:bg-white/12 hover:text-white",
+            compact ? "top-3 right-2 size-10" : "top-5 right-3 size-8 short:top-4",
+          )}
+        >
+          <IconPanel className="-scale-x-100" />
+          {!!status && <span aria-hidden className="absolute top-2 right-1.5 size-2 rounded-full bg-glow" />}
+        </button>
+      </Tooltip>
+      {compact && <CompactSidebar />}
+      <div id="desktop-threads" hidden={compact} className="h-full min-h-0">
+        <Sidebar />
+      </div>
+    </>
+  );
+}
+
+function CompactSidebar() {
+  const t = useT();
+  const button = "yume-item grid size-10 shrink-0 place-items-center rounded-control hover:bg-white/14";
+  return (
+    <aside data-compact-sidebar aria-label={t.sidebar.nav} className="yume-scroll-sky flex h-full flex-col items-center gap-1 overflow-y-auto pt-16 pb-3 text-white">
+      <Tooltip label={t.sidebar.newThread} keys="Mod+N">
+        <button type="button" aria-label={t.sidebar.newThread} onClick={() => startNewThread()}
+          className="yume-press grid size-10 shrink-0 place-items-center rounded-control bg-cloud text-sky-ink shadow-[var(--shadow-ink-sm)] hover:bg-cloud-line">
+          <IconPlus />
+        </button>
+      </Tooltip>
+      <Tooltip label={t.sidebar.search} keys="Mod+K">
+        <button type="button" aria-label={t.sidebar.search} aria-haspopup="dialog" className={button} onClick={openPalette}>
+          <IconSearch />
+        </button>
+      </Tooltip>
+      <div className="mt-auto">
+        <Tooltip label={t.sidebar.usage}>
+          <button type="button" aria-label={t.sidebar.usage} className={button} onClick={() => openScreen("usage")}>
+            <IconGauge />
+          </button>
+        </Tooltip>
+      </div>
+      <Tooltip label={t.sidebar.settings} keys="Mod+,">
+        <button type="button" aria-label={t.sidebar.settings} className={button} onClick={() => openScreen("settings")}>
+          <IconSettings />
+        </button>
+      </Tooltip>
+    </aside>
+  );
+}
+
 /** Sidebar painted directly on the sky: white text, no card. */
 export function Sidebar() {
   const { groups, comparisons, hold, release } = useGroups();
@@ -121,7 +186,7 @@ export function Sidebar() {
         </span>
       </header>
 
-      <div className="flex flex-col gap-2 px-3 short:flex-row short:pt-3">
+      <div className="thread-actions flex flex-col gap-2 px-3 short:flex-row short:pt-3">
         <button
           type="button"
           onClick={() => startNewThread()}
@@ -135,6 +200,7 @@ export function Sidebar() {
           type="button"
           onClick={openPalette}
           aria-haspopup="dialog"
+          aria-label={t.sidebar.search}
           className="flex w-full items-center gap-2 rounded-chip yume-item bg-white/10 px-2.5 py-1.5 text-sm text-white/80 transition-colors hover:bg-white/14 hover:text-white"
         >
           <IconSearch width={16} height={16} className="shrink-0" />

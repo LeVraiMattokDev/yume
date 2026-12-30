@@ -62,6 +62,8 @@ export const es: Messages = {
     unreachable: "Inaccesible",
   },
   sidebar: {
+    expand: "Mostrar hilos",
+    collapse: "Contraer barra lateral",
     groupByProject: "Agrupar por proyecto",
     threadFilter: "Filtrar hilos",
     allThreads: "Todos los hilos",
@@ -604,6 +606,7 @@ export const es: Messages = {
       tools: "Herramientas",
     },
     items: {
+      toggleSidebar: "Alternar barra lateral",
       quickOpen: "Ir al archivo",
       stash: "Guardar o recuperar un borrador",
       newThread: "Nuevo hilo",

@@ -9,6 +9,7 @@ export type ShortcutGroup = "general" | "threads" | "composer" | "tools";
 
 export type ShortcutId =
   | "newThread"
+  | "toggleSidebar"
   | "search"
   | "focusComposer"
   | "bakus"
@@ -44,6 +45,7 @@ export interface Shortcut {
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: "newThread", group: "general", keys: ["Mod+N"] },
   { id: "search", group: "general", keys: ["Mod+K"] },
+  { id: "toggleSidebar", group: "general", keys: ["Mod+B"] },
   { id: "focusComposer", group: "general", keys: ["Mod+L"] },
   { id: "bakus", group: "general", keys: ["Mod+Shift+D"] },
   { id: "settings", group: "general", keys: ["Mod+,"] },
