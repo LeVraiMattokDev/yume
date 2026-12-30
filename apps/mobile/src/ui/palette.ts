@@ -111,6 +111,14 @@ export const PALETTES: Record<Sky, Colors> = {
   },
 };
 
+/** The agents in charts (`--agent-<id>`), checked together for color blind eyes on light paper and at dusk. */
+const AGENTS = {
+  light: { "claude-code": "#c04a20", codex: "#259077", gemini: "#3e75d1", cursor: "#85407f", antigravity: "#ac8c13", "mistral-vibe": "#df63a4" },
+  dark: { "claude-code": "#d45730", codex: "#44a88d", gemini: "#5d8be1", cursor: "#a8609e", antigravity: "#bd990b", "mistral-vibe": "#ec88c2" },
+};
+
+export const agentColors = (sky: Sky): Record<string, string | undefined> => (sky === "dusk" ? AGENTS.dark : AGENTS.light);
+
 /** Text and icons on the sky, in every theme. */
 export const WHITE = "#ffffff";
 
