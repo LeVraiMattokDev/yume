@@ -666,6 +666,11 @@ export const fr: Messages = {
     runHint: "Un bouton du terminal la tape",
   },
   git: {
+    comment: "Ajouter un commentaire",
+    commentHint: "Sélectionnez du code ou cliquez sur un numéro de ligne pour préciser l’emplacement.",
+    notePlaceholder: "Que doit vérifier l’agent ?",
+    addToDraft: "Ajouter au message",
+    draftHint: "Modifiable avant envoi.",
     history: "Historique",
     historySearch: "Commit, auteur ou hash",
     historyFailed: "Impossible de lire l’historique",

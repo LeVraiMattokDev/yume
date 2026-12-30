@@ -620,6 +620,11 @@ export const en = {
     runHint: "A button in the terminal types it",
   },
   git: {
+    comment: "Add comment",
+    commentHint: "Select code or click a line number to include a location.",
+    notePlaceholder: "What should the agent check?",
+    addToDraft: "Add to message",
+    draftHint: "Edit it before sending.",
     history: "History",
     historySearch: "Commit, author or hash",
     historyFailed: "Could not read history",

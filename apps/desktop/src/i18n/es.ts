@@ -667,6 +667,11 @@ export const es: Messages = {
     runHint: "Un botón del terminal lo escribe",
   },
   git: {
+    comment: "Añadir comentario",
+    commentHint: "Selecciona código o pulsa un número de línea para indicar la ubicación.",
+    notePlaceholder: "¿Qué debe revisar el agente?",
+    addToDraft: "Añadir al mensaje",
+    draftHint: "Puedes editarlo antes de enviarlo.",
     history: "Historial",
     historySearch: "Commit, autor o hash",
     historyFailed: "No se pudo leer el historial",

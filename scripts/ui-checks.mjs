@@ -539,7 +539,52 @@ async function workspaceChecks(page, locale) {
   }
 }
 
-/** A short phone with pending approvals. The thread list, Find and the message box stay usable. */
+async function reviewChecks(page, locale) {
+  const tag = `${locale} review`;
+  const field = page.locator("main [data-composer]");
+  const original = await field.inputValue();
+  await field.fill("Keep these words.");
+  await page.keyboard.press("Control+Shift+g");
+  const review = page.locator(".git-review");
+  const lines = review.locator("[data-review-code]");
+  await lines.first().waitFor();
+  const expand = page.locator("aside:has(.git-review) > header > button[aria-pressed]").first();
+  await expand.click();
+  const range = await lines.evaluateAll((rows) => {
+    const selection = document.createRange();
+    selection.setStartBefore(rows[0]);
+    selection.setEndAfter(rows[2]);
+    getSelection().removeAllRanges();
+    getSelection().addRange(selection);
+    return `:${rows[0].dataset.new}-${rows[2].dataset.new}`;
+  });
+  await review.locator("[data-add-comment]").click();
+  const editor = page.locator("[data-review-note]");
+  const note = editor.locator("textarea");
+  check((await editor.locator("code").textContent()).endsWith(range), `${tag}: selected lines missing`);
+  await note.fill("Check the contrast.");
+  await note.press("Control+Enter");
+  await editor.waitFor({ state: "hidden" });
+  check(await field.evaluate((el) => el === document.activeElement), `${tag}: review did not return to the message box`);
+  const draft = await field.inputValue();
+  check(draft.startsWith("Keep these words.\n\n") && draft.includes(range) && draft.endsWith("Check the contrast."), `${tag}: replaced or submitted an existing draft`);
+  await review.locator('[data-kind="add"] button').last().click();
+  await note.press("Escape");
+  check((await field.inputValue()) === draft, `${tag}: cancel changed the draft`);
+
+  const showFile = { en: "Show in Files", fr: "Voir dans Fichiers", de: "In Dateien zeigen", es: "Ver en Archivos" };
+  await review.getByRole("button", { name: showFile[locale] }).click();
+  const preview = page.locator("section:has([data-review-source])");
+  const gutter = preview.locator("pre[aria-hidden]").first();
+  await gutter.click({ position: { x: 8, y: 20 } });
+  check(/:\d+$/.test(await editor.locator("code").textContent()), `${tag}: file line missing from review`);
+  await note.fill("Also check this line.");
+  await editor.locator("button[type=submit]").click();
+  check((await field.inputValue()).startsWith(draft + "\n\n"), `${tag}: the second comment replaced the first`);
+  await field.fill(original);
+  await page.keyboard.press("Control+Shift+e");
+}
+
 /** Switching drafts never submits a message or overwrites what was being typed. */
 async function stashChecks(page, locale, touch = false) {
   const tag = `${locale} ${touch ? "phone" : "desktop"} drafts`;
@@ -571,6 +616,7 @@ async function stashChecks(page, locale, touch = false) {
   await field.fill(before);
 }
 
+/** A short phone with pending approvals. The thread list, Find and the message box stay usable. */
 async function phoneChecks(locale) {
   const { page, context } = await open(locale, undefined, { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
   const requests = page.locator(".thread-rail [role=region] button[aria-expanded]");
@@ -888,6 +934,7 @@ for (const locale of locales) {
   await usageChecks(page, locale);
   await conversationChecks(page, locale);
   await workspaceChecks(page, locale);
+  await reviewChecks(page, locale);
   await sidebarChecks(page, locale);
   await stashChecks(page, locale);
   await phoneChecks(locale);

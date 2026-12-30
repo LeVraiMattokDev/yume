@@ -667,6 +667,11 @@ export const de: Messages = {
     runHint: "Ein Knopf im Terminal tippt ihn ein",
   },
   git: {
+    comment: "Kommentar hinzufügen",
+    commentHint: "Code auswählen oder auf eine Zeilennummer klicken, um eine Stelle anzugeben.",
+    notePlaceholder: "Was soll der Agent prüfen?",
+    addToDraft: "Zur Nachricht hinzufügen",
+    draftHint: "Vor dem Senden bearbeitbar.",
     history: "Verlauf",
     historySearch: "Commit, Autor oder Hash",
     historyFailed: "Verlauf konnte nicht geladen werden",

@@ -13,6 +13,7 @@ import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { FileStatus } from "./FileStatus.tsx";
 import { IconChevron, IconClose, IconCopy, IconDiff, IconExplorer, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+import { ReviewButton, reviewSelection, useReview } from "./ReviewNote.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
 /**
@@ -331,6 +332,7 @@ function Preview({ threadId, place, onShowChange, onClose }: { threadId: string;
   const { path, line } = place;
   const here = useHere();
   const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
+  const source = useRef<HTMLDivElement>(null);
   const [version, setVersion] = useState(0);
 
   // The previewed file follows the agent's edits too.
@@ -359,6 +361,7 @@ function Preview({ threadId, place, onShowChange, onClose }: { threadId: string;
     <section className="flex min-h-0 flex-1 flex-col" aria-label={path}>
       <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
         <FilePath path={path} className="text-xs" />
+        {text !== undefined && <ReviewButton target={() => ({ path, lines: reviewSelection(source.current) })} />}
         {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
         {onShowChange && (
           <button
@@ -401,7 +404,7 @@ function Preview({ threadId, place, onShowChange, onClose }: { threadId: string;
           <IconClose width={15} height={15} />
         </button>
       </div>
-      <div className="min-h-0 flex-1 px-3 pb-3">
+      <div ref={source} className="min-h-0 flex-1 px-3 pb-3">
         {!preview ? (
           <p className="px-1 text-sm text-ink-mute">{t.common.loading}</p>
         ) : "error" in preview ? (
@@ -428,25 +431,42 @@ function Notice({ children }: { children: React.ReactNode }) {
 
 /** Code on a piece of night sky, with line numbers. It scrolls to the line of `place`, which stays lit. */
 export function Code({ text, html, truncated = null, place }: { text: string; html: string | null; truncated?: string | null; place?: Place }) {
+  const t = useT();
+  const review = useReview();
   const lines = useMemo(() => {
     const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
     return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1);
   }, [text]);
   const box = useRef<HTMLDivElement>(null);
   const lit = useRef<HTMLSpanElement>(null);
+  // One gutter for the whole file, regardless of how many lines it contains.
+  const comment = (e: MouseEvent<HTMLPreElement>) => {
+    if (!place || !review) return;
+    const el = e.currentTarget;
+    const style = getComputedStyle(el);
+    const y = e.clientY - el.getBoundingClientRect().top - parseFloat(style.paddingTop);
+    const index = Math.floor(y / parseFloat(style.lineHeight));
+    const line = lines[index];
+    if (line) review({ path: place.path, lines: { start: line, end: line, before: false, excerpt: text.split("\n")[index]! } });
+  };
   useEffect(() => {
     if (lit.current) box.current!.scrollTop = lit.current.offsetTop - box.current!.clientHeight / 3;
   }, [place]);
   return (
     <div ref={box} className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">
       <div className="relative flex min-w-max font-mono text-[0.8125rem] leading-[1.65]">
-        <pre aria-hidden className="sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right text-night-mute/60 select-none">
+        <pre
+          aria-hidden
+          title={review && place ? t.git.comment : undefined}
+          onClick={review && place ? comment : undefined}
+          className={cx("sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right text-night-mute/60 select-none", review && place && "cursor-pointer hover:text-night-ink")}
+        >
           {lines.join("\n")}
         </pre>
         {html !== null ? (
-          <pre className="yume-code py-3 pr-5 text-night-ink" dangerouslySetInnerHTML={{ __html: html }} />
+          <pre data-review-source className="yume-code py-3 pr-5 text-night-ink" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
-          <pre className="py-3 pr-5 text-night-ink">{text}</pre>
+          <pre data-review-source className="py-3 pr-5 text-night-ink">{text}</pre>
         )}
         {place?.line && (
           <span

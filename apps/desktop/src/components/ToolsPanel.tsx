@@ -11,6 +11,7 @@ import { ArtifactsTool } from "./ArtifactsTool.tsx";
 import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
 import { GitPanel } from "./GitPanel.tsx";
+import { ReviewNotes } from "./ReviewNote.tsx";
 import { IconExpand, IconShrink, IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
 
@@ -152,22 +153,24 @@ export function ToolsPanel({ thread, maxWidth }: { thread: Thread; maxWidth: num
         </header>
 
         <div className="relative min-h-0 flex-1">
-          {visited.has("files") && (
-            <div hidden={tool !== "files"} className="yume-tool-in absolute inset-0">
-              <FilesTool key={thread.id} thread={thread} active={tool === "files"} />
-            </div>
-          )}
-          {visited.has("browser") && (
-            <div hidden={tool !== "browser"} className="yume-tool-in absolute inset-0">
-              <BrowserTool key={thread.projectId} projectId={thread.projectId} />
-            </div>
-          )}
-          {/* Changes poll Git while shown: mounted only in front. */}
-          {tool === "git" && (
-            <div className="yume-tool-in absolute inset-0">
-              <GitPanel key={thread.id} thread={thread} />
-            </div>
-          )}
+          <ReviewNotes thread={thread}>
+            {visited.has("files") && (
+              <div hidden={tool !== "files"} className="yume-tool-in absolute inset-0">
+                <FilesTool key={thread.id} thread={thread} active={tool === "files"} />
+              </div>
+            )}
+            {visited.has("browser") && (
+              <div hidden={tool !== "browser"} className="yume-tool-in absolute inset-0">
+                <BrowserTool key={thread.projectId} projectId={thread.projectId} />
+              </div>
+            )}
+            {/* Changes poll Git while shown: mounted only in front. */}
+            {tool === "git" && (
+              <div className="yume-tool-in absolute inset-0">
+                <GitPanel key={thread.id} thread={thread} />
+              </div>
+            )}
+          </ReviewNotes>
           {visited.has("artifacts") && (
             <div hidden={tool !== "artifacts"} className={cx("yume-tool-in absolute inset-0", covering && "z-20")}>
               <ArtifactsTool key={thread.id} thread={thread} />

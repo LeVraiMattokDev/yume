@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { GitDiff, GitFileChange, GitStatus } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { stepHunk } from "../lib/diff.ts";
+import { stepHunk, type DiffLine } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
+import { diffLines, type ReviewPlace } from "../lib/review.ts";
 import { call, showDiff, showFile, showNotice, useApp, useHere } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
@@ -14,6 +15,7 @@ import { FilePath } from "./FilePath.tsx";
 import { FileStatus } from "./FileStatus.tsx";
 import { IconChevron, IconCopy, IconExternal, IconFile, IconTrash } from "./icons.tsx";
 import { modalOpen } from "./Modal.tsx";
+import { ReviewButton, reviewSelection, useReview } from "./ReviewNote.tsx";
 import { onRadioKey } from "./Segmented.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
@@ -104,6 +106,9 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
   };
 
   if (!current) return null;
+  const target: ReviewPlace = {
+    path: current.file.path, oldPath: current.file.oldPath, commit, committed: current.committed,
+  };
   return (
     <div ref={column} className="git-review flex min-h-0 flex-1 flex-col">
       <div
@@ -140,6 +145,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-w-0 items-center gap-1 py-1.5 pr-2 pl-4 text-xs">
           <FilePath path={current.file.path} />
+          <ReviewButton target={() => ({ ...target, lines: reviewSelection(diff.current) })} />
           <IconButton label={t.shortcuts.items.prevChange} keys="Shift+F7" onClick={() => step(-1)}>
             <IconChevron width={15} height={15} className="rotate-180" />
           </IconButton>
@@ -228,10 +234,20 @@ function FileRow({ row: { id, file }, selected, onSelect, onMenu, picked, onPick
   );
 }
 
-function SelectedDiff({ threadId, row, at, commit, scroller }: { threadId: string; row: Row; at: number; commit?: string; scroller: RefObject<HTMLDivElement | null> }) {
+function SelectedDiff({ threadId, row, at, commit, scroller }: {
+  threadId: string;
+  row: Row;
+  at: number;
+  commit?: string;
+  scroller: RefObject<HTMLDivElement | null>;
+}) {
   const t = useT();
+  const open = useReview();
   const { id, committed } = row;
   const { path, oldPath } = row.file;
+  const onReview = useCallback((line: DiffLine) => {
+    open?.({ path, oldPath, commit, committed, lines: diffLines([line]) });
+  }, [open, path, oldPath, commit, committed]);
   const [read, setRead] = useState<{ id: string; at: number; result: GitDiff | { error: string } }>();
   const reading = useRef(false);
   useEffect(() => {
@@ -252,7 +268,11 @@ function SelectedDiff({ threadId, row, at, commit, scroller }: { threadId: strin
       ? call("git.commitDiff", { threadId, path, oldPath, commit, images: true })
       : call("git.diff", { threadId, path, oldPath, committed, images: true })} />
   );
-  return <DiffView key={id} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
+  return (
+    <DiffView key={id} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3"
+      onReview={open ? onReview : undefined}
+    />
+  );
 }
 
 /** Tops of the hunks in the scroll area of a diff. */

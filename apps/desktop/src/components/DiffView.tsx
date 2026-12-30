@@ -3,6 +3,7 @@ import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { diffPath, escapeHtml, hunkRange, indentOf, markRanges, markWordChanges, parseUnifiedDiff, splitHighlightedLines, type DiffLine } from "../lib/diff.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
+import { IconPlus } from "./icons.tsx";
 
 export { diffStats, parseUnifiedDiff } from "../lib/diff.ts";
 
@@ -36,7 +37,15 @@ function renderLines(lines: DiffLine[], path: string | null, highlight?: (path: 
  * Readable diff on paper: additions on a sage wash, deletions on a vermilion wash, changed words
  * a shade deeper, syntax colors, quiet line numbers, hunk headers with the lines they cover.
  */
-export const DiffView = memo(function DiffView({ diff, path, truncated, className, maxHeight, ref }: { diff: string; path?: string; truncated?: boolean; className?: string; maxHeight?: number; ref?: Ref<HTMLDivElement> }) {
+export const DiffView = memo(function DiffView({ diff, path, truncated, className, maxHeight, ref, onReview }: {
+  diff: string;
+  path?: string;
+  truncated?: boolean;
+  className?: string;
+  maxHeight?: number;
+  ref?: Ref<HTMLDivElement>;
+  onReview?: (line: DiffLine) => void;
+}) {
   const t = useT();
   const [limit, setLimit] = useState(PAGE_LINES);
   const all = useMemo(() => parseUnifiedDiff(diff), [diff]);
@@ -76,7 +85,19 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
             }
             return (
               <tr key={i} className={cx(l.kind === "add" && "bg-[var(--diff-add)]", l.kind === "del" && "bg-[var(--diff-del)]")} data-kind={l.kind}>
-                <td className="w-[1%] pt-px pr-2 pl-3 text-right align-top text-2xs text-ink-mute tabular-nums select-none">{l.new ?? l.old}</td>
+                <td className="w-[1%] pt-px pr-2 pl-3 text-right align-top text-2xs text-ink-mute tabular-nums select-none">
+                  {onReview ? (
+                    <button
+                      type="button" title={t.git.comment} tabIndex={-1}
+                      aria-label={`${t.git.comment}, ${t.git.line((l.new ?? l.old)!)}`}
+                      className="group relative min-w-5 rounded text-right hover:bg-sky hover:text-transparent"
+                      onClick={() => onReview(l)}
+                    >
+                      {l.new ?? l.old}
+                      <IconPlus width={14} height={14} className="absolute inset-0 m-auto hidden text-white group-hover:block" />
+                    </button>
+                  ) : l.new ?? l.old}
+                </td>
                 {/* What wraps starts under the code of its line, never under the sign. */}
                 <td
                   className="relative pr-3 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"
@@ -85,7 +106,12 @@ export const DiffView = memo(function DiffView({ diff, path, truncated, classNam
                   {l.kind !== "ctx" && (
                     <span className={cx("absolute left-0 indent-0 select-none", l.kind === "add" ? "text-leaf-ink" : "text-ember-ink")}>{l.kind === "add" ? "+" : "−"}</span>
                   )}
-                  {l.text ? <span dangerouslySetInnerHTML={{ __html: html[i]! }} /> : <br />}
+                  <span
+                    data-review-code={onReview ? "" : undefined}
+                    data-old={onReview ? l.old : undefined}
+                    data-new={onReview ? l.new : undefined}
+                    dangerouslySetInnerHTML={{ __html: html[i] || "<br>" }}
+                  />
                 </td>
               </tr>
             );
