@@ -57,17 +57,39 @@ export function sectionsOf(threads: Thread[], query: string, now: number): Threa
     ].filter((s) => s.lines.length);
   }
   const active = shown.filter((t) => !t.archivedAt);
-  const ids = new Set(active.map((t) => t.id));
-  const childrenOf = (id: string): Thread[] => active.filter((t) => t.parentThreadId === id).sort((a, b) => a.createdAt - b.createdAt).flatMap((t) => [t, ...childrenOf(t.id)]);
+  const position = new Map(active.map((t, i) => [t.id, i]));
+  const children = new Map<string, Thread[]>();
+  for (const thread of active) {
+    if (!thread.parentThreadId) continue;
+    const siblings = children.get(thread.parentThreadId) ?? [];
+    siblings.push(thread);
+    children.set(thread.parentThreadId, siblings);
+  }
+  for (const siblings of children.values()) siblings.sort((a, b) => a.createdAt - b.createdAt);
+
+  // The list arrives latest first. Keep each family at its first member's position.
+  const families: ThreadLine[][] = [];
+  for (const root of active) {
+    if (root.parentThreadId && position.has(root.parentThreadId)) continue;
+    let first = position.get(root.id)!;
+    const family: ThreadLine[] = [];
+    const stack = [root];
+    while (stack.length) {
+      const thread = stack.pop()!;
+      first = Math.min(first, position.get(thread.id)!);
+      family.push({ thread, nested: thread !== root });
+      const next = children.get(thread.id);
+      if (next) for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]!);
+    }
+    families[first] = family;
+  }
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const today: ThreadLine[] = [];
   const earlier: ThreadLine[] = [];
-  for (const thread of active) {
-    if (thread.parentThreadId && ids.has(thread.parentThreadId)) continue;
-    const family = childrenOf(thread.id);
-    const latest = Math.max(thread.updatedAt, ...family.map((t) => t.updatedAt));
-    (latest >= midnight ? today : earlier).push({ thread, nested: false }, ...family.map((t) => ({ thread: t, nested: true })));
-  }
+  families.forEach((family) => {
+    const section = family.some((line) => line.thread.updatedAt >= midnight) ? today : earlier;
+    for (const line of family) section.push(line);
+  });
   const archived = shown.filter((t) => t.archivedAt).sort((a, b) => b.archivedAt! - a.archivedAt!);
   return [
     { key: "bakus" as const, lines: bakus },

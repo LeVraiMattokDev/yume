@@ -63,6 +63,27 @@ describe("the list of threads", () => {
     expect(today!.lines).toMatchObject([{ thread: { id: "child" }, nested: false }]);
   });
 
+  it("uses the most recent family activity but keeps siblings in creation order", () => {
+    const old = NOW - 48 * HOUR;
+    const list = [
+      thread("grandchild", { parentThreadId: "first" }),
+      thread("other", { updatedAt: NOW - HOUR }),
+      thread("second", { parentThreadId: "parent", createdAt: old + 2, updatedAt: old + 2 }),
+      thread("first", { parentThreadId: "parent", createdAt: old + 1, updatedAt: old + 1 }),
+      thread("parent", { createdAt: old, updatedAt: old }),
+    ];
+    const sections = sectionsOf(list, "", NOW);
+    expect(sections.map((s) => s.key)).toEqual(["today"]);
+    expect(sections[0]!.lines.map((l) => l.thread.id)).toEqual(["parent", "first", "grandchild", "second", "other"]);
+  });
+
+  it("walks long chains of sub-agents without growing the call stack", () => {
+    const list = Array.from({ length: 4000 }, (_, i) => thread(String(i), { parentThreadId: i ? String(i - 1) : null }));
+    const lines = sectionsOf(list, "", NOW)[0]!.lines;
+    expect(lines).toHaveLength(list.length);
+    expect(lines.at(-1)).toMatchObject({ thread: { id: "3999" }, nested: true });
+  });
+
   it("finds titles whatever the accents and the order of the words", () => {
     expect(matches("Réparer la connexion", "connexion reparer")).toBe(true);
     expect(matches("Réparer la connexion", "connexion mobile")).toBe(false);
