@@ -131,6 +131,7 @@ export const de: Messages = {
     manage: "Projekte verwalten",
   },
   composer: {
+    readingFiles: "Dateien werden gelesen…",
     insertSuggestion: "Vorschlag einfügen",
     stash: "Entwurf zurücklegen",
     stashed: (n) => n === 1 ? "1 zurückgelegter Entwurf" : `${n} zurückgelegte Entwürfe`,

@@ -135,6 +135,7 @@ export const en = {
     manage: "Manage projects",
   },
   composer: {
+    readingFiles: "Reading files…",
     insertSuggestion: "Insert suggestion",
     stash: "Stash draft",
     stashed: (n: number) => n === 1 ? "1 stashed draft" : `${n} stashed drafts`,

@@ -131,6 +131,7 @@ export const fr: Messages = {
     manage: "Gérer les projets",
   },
   composer: {
+    readingFiles: "Lecture des fichiers…",
     insertSuggestion: "Insérer la suggestion",
     stash: "Mettre de côté",
     stashed: (n) => n === 1 ? "1 brouillon de côté" : `${n} brouillons de côté`,

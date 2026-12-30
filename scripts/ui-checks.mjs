@@ -585,6 +585,39 @@ async function reviewChecks(page, locale) {
   await page.keyboard.press("Control+Shift+e");
 }
 
+/** A second file selection joins an unfinished one and respects the same limit. */
+async function attachmentChecks(page, locale) {
+  const tag = `${locale} files`;
+  const composer = page.locator(`main ${COMPOSER}`);
+  const field = composer.locator("[data-composer]");
+  const before = await field.inputValue();
+  await field.fill("Read these in order");
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      FileReader.prototype.readAsDataURL = read;
+      window.finishRead = () => read.call(this, file);
+    };
+  });
+  const files = Array.from({ length: 12 }, (_, i) => ({ name: `note-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("Yume") }));
+  const input = composer.locator("input[type=file]");
+  await input.setInputFiles(files.slice(0, 6));
+  await input.setInputFiles(files.slice(6));
+  check(await composer.getByRole("button").last().isDisabled(), `${tag}: send available before the first file`);
+  await field.press("Control+s");
+  check((await field.inputValue()) === "Read these in order", `${tag}: stashed a partial draft`);
+  await page.evaluate(() => window.finishRead());
+  await composer.getByRole("alert").waitFor();
+  const attached = composer.locator("li span[title]");
+  const names = await attached.evaluateAll((els) => els.map((el) => el.title));
+  check(names.join() === files.slice(0, 10).map((f) => f.name).join(), `${tag}: attachments out of order or over the limit`);
+  check(await composer.getByRole("button").last().isEnabled(), `${tag}: send still disabled after reading`);
+  await field.fill("/clear-draft");
+  await field.press("Enter");
+  check((await attached.count()) === 0 && !(await field.inputValue()), `${tag}: clearing left files in the composer`);
+  await field.fill(before);
+}
+
 /** Switching drafts never submits a message or overwrites what was being typed. */
 async function stashChecks(page, locale, touch = false) {
   const tag = `${locale} ${touch ? "phone" : "desktop"} drafts`;
@@ -934,6 +967,7 @@ for (const locale of locales) {
   await usageChecks(page, locale);
   await conversationChecks(page, locale);
   await workspaceChecks(page, locale);
+  await attachmentChecks(page, locale);
   await reviewChecks(page, locale);
   await sidebarChecks(page, locale);
   await stashChecks(page, locale);

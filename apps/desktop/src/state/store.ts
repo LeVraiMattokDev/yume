@@ -3,6 +3,7 @@ import { getT } from "../i18n/index.ts";
 import { PERIODS } from "../lib/usage.ts";
 import { recordPrompt, stopAsking } from "../lib/github-star.ts";
 import { preferences } from "../lib/preferences.ts";
+import { DraftFiles } from "../lib/draft-files.ts";
 import { openStash, saveStash, STASH_LIMIT, type PromptStash, type StashedDraft } from "../lib/prompt-stash.ts";
 import { APP_VERSION, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
@@ -177,6 +178,8 @@ export interface AppState {
   whatsNew: Release[];
   /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). The texts are remembered on this computer. */
   drafts: Record<string, ComposerDraft | undefined>;
+  /** Files being read into each draft, or the files left out of its last drop. */
+  fileReads: Record<string, { pending?: DraftFiles; error?: string } | undefined>;
   /** Unsent drafts put aside on this computer, newest first. */
   stash: PromptStash | null;
   /** Drafts on their way to the agent, with what their send is doing now (same keys). */
@@ -274,6 +277,7 @@ const initial: AppState = {
   settingsPane: null,
   whatsNew: [],
   drafts: readDrafts(),
+  fileReads: {},
   stash: null,
   sending: {},
   sendErrors: {},
@@ -582,12 +586,13 @@ function evictInactiveThreads() {
 /** Makes an accepted client the app's connection; data of another computer is dropped. */
 function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) {
   if (remember) saveConnection(target);
-  const switching = state.target !== null && state.target.url !== target.url;
+  const switching = state.target !== null && (state.target.url !== target.url || state.target.token !== target.token);
   const previous = client;
   client = next;
   if (previous !== next) previous?.close();
   subscriptions.clear();
   if (switching) {
+    for (const read of Object.values(state.fileReads)) read?.pending?.cancel();
     threadLru.clear();
     gitReads.clear();
     reopen = null;
@@ -623,6 +628,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           suggestions: {},
           messages: {},
           queues: {},
+          fileReads: {},
           approvals: [],
           laterApprovals: [],
           lastUsage: {},
@@ -856,8 +862,7 @@ function onEvent(e: DaemonEvent) {
       const gone = new Set([e.threadId]);
       releaseThread(e.threadId);
       unanswered.delete(e.threadId);
-      state.drafts[e.threadId]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-      setComposerDraft(e.threadId, { text: "", files: [], design: undefined });
+      discardDraft(e.threadId);
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
@@ -880,6 +885,7 @@ function onEvent(e: DaemonEvent) {
       return;
     case "compare.deleted": {
       const open = state.activeComparisonId === e.comparisonId;
+      discardDraft(e.comparisonId);
       set((s) => ({ comparisons: s.comparisons.filter((c) => c.id !== e.comparisonId), ...(open ? { activeComparisonId: null } : {}) }));
       if (open && state.threads.some((t) => t.id === e.leftThreadId)) void selectThread(e.leftThreadId);
       return;
@@ -1173,6 +1179,7 @@ function forgetProject(projectId: string) {
   }
   const removedDrafts = new Set([...gone, ...state.comparisons.filter((c) => c.projectId === projectId).map((c) => c.id)]);
   for (const key of removedDrafts) {
+    state.fileReads[key]?.pending?.cancel();
     state.drafts[key]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   }
   set((s) => {
@@ -1193,8 +1200,9 @@ function forgetProject(projectId: string) {
       git: omitKeys(s.git, gone),
       gitErrors: omitKeys(s.gitErrors, gone),
       diffFile: omitKeys(s.diffFile, gone),
-      sending: omitKeys(s.sending, gone),
-      sendErrors: omitKeys(s.sendErrors, gone),
+      sending: omitKeys(s.sending, removedDrafts),
+      sendErrors: omitKeys(s.sendErrors, removedDrafts),
+      fileReads: omitKeys(s.fileReads, removedDrafts),
       drafts: omitKeys(s.drafts, removedDrafts),
       projectGit: omitKeys(s.projectGit, goneProjects),
     };
@@ -1336,16 +1344,45 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
   set((s) => {
     const next = { text: "", files: [], ...s.drafts[key], ...patch };
     const empty = !next.text && !next.files.length && !next.design;
-    return { drafts: { ...s.drafts, [key]: empty ? undefined : next } };
+    return {
+      drafts: { ...s.drafts, [key]: empty ? undefined : next },
+      ...(patch.files && s.fileReads[key]?.error ? { fileReads: { ...s.fileReads, [key]: undefined } } : {}),
+    };
   });
   saveDrafts([key]);
+}
+
+export function discardDraft(key: string) {
+  state.fileReads[key]?.pending?.cancel();
+  state.drafts[key]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+  set((s) => ({
+    drafts: { ...s.drafts, [key]: undefined },
+    fileReads: { ...s.fileReads, [key]: undefined },
+    sendErrors: { ...s.sendErrors, [key]: undefined },
+  }));
+  saveDrafts([key]);
+}
+
+export function addDraftFiles(key: string, files: FileList | File[]) {
+  if (!files.length) return;
+  const current = state.fileReads[key]?.pending;
+  if (current) return current.add(files);
+  const pending = new DraftFiles();
+  pending.add(files);
+  set((s) => ({ fileReads: { ...s.fileReads, [key]: { pending } } }));
+  const attached = () => state.drafts[key]?.files ?? [];
+  return pending.drain(
+    () => attached().length,
+    (file) => setComposerDraft(key, { files: [...attached(), file] }),
+    (error) => set((s) => ({ fileReads: { ...s.fileReads, [key]: error ? { error } : undefined } })),
+  );
 }
 
 /** A choice with a draft already on screen swaps them, keeping both even at the limit. */
 export function stashDraft(key: string, selected?: StashedDraft) {
   const { stash, drafts, sending } = state;
   if (!stash || key !== draftKeyOf(state)) return "idle";
-  if (sending[key] || unanswered.has(key)) return "pending";
+  if (sending[key] || state.fileReads[key]?.pending || unanswered.has(key)) return "pending";
   const current = drafts[key];
   const restore = selected ?? (current ? undefined : stash.items[0]);
   if (restore ? !stash.items.includes(restore) : !current) return "idle";
@@ -1357,6 +1394,7 @@ export function stashDraft(key: string, selected?: StashedDraft) {
   set((s) => ({
     stash: { key: stash.key, items },
     drafts: { ...s.drafts, [key]: restore?.draft },
+    fileReads: { ...s.fileReads, [key]: undefined },
     sendErrors: { ...s.sendErrors, [key]: undefined },
   }));
   saveDrafts([key]);
@@ -1441,7 +1479,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   const { files } = draft;
   const text = draft.text.trim();
   const message = { ...draft, text };
-  if (state.sending[key] || (!text && !files.length)) return;
+  if (state.sending[key] || state.fileReads[key]?.pending || (!text && !files.length)) return;
   const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
   let threadId = via || key === NEW_DRAFT ? null : key;

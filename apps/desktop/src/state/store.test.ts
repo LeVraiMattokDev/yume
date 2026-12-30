@@ -1117,6 +1117,88 @@ describe("Drafts", () => {
   });
 });
 
+describe("Files arriving in a draft", () => {
+  const file = (name: string) => new File(["A"], name, { type: "text/plain" });
+  const reads: (() => void)[] = [];
+
+  beforeEach(() => {
+    reads.length = 0;
+    vi.stubGlobal("FileReader", class {
+      result = "data:text/plain;base64,QQ==";
+      onload!: () => void;
+      onerror!: () => void;
+      onabort!: () => void;
+      readAsDataURL(f: File) { reads.push(() => f.name === "bad" ? this.onerror() : this.onload()); }
+      abort() { this.onabort(); }
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+  });
+
+  it("keeps a second drop in order and blocks send and stash until the last read", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().stash).not.toBeNull());
+    const key = store.NEW_DRAFT;
+    store.setComposerDraft(key, { text: "Wait" });
+    const send = vi.fn();
+    const files = Array.from({ length: 12 }, (_, i) => file(String(i)));
+    const loaded = store.addDraftFiles(key, files.slice(0, 6));
+    store.addDraftFiles(key, files.slice(6));
+    await store.sendDraft(key, "auto", send);
+    expect(send).not.toHaveBeenCalled();
+    expect(store.stashDraft(key)).toBe("pending");
+    for (let i = 0; i < 10; i++) {
+      await vi.waitFor(() => expect(reads).toHaveLength(1), { interval: 1 });
+      reads.shift()!();
+    }
+    await loaded;
+    expect(reads).toHaveLength(0);
+    expect(store.getState().drafts[key]?.files.map((f) => f.name)).toEqual(files.slice(0, 10).map((f) => f.name));
+    expect(store.getState().fileReads[key]?.error).toContain("10");
+    await store.sendDraft(key, "auto", send);
+    expect(send).toHaveBeenCalledOnce();
+    expect(store.getState().fileReads[key]).toBeUndefined();
+  });
+
+  it("skips oversized and unreadable files without losing their neighbors or editing another thread", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const large = Object.defineProperty(file("large"), "size", { value: 11 * 1024 * 1024 });
+    const loaded = store.addDraftFiles("a", [large, file("bad"), file("good")]);
+    store.set({ activeThreadId: "b" });
+    reads.shift()!();
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    reads.shift()!();
+    await loaded;
+    expect(store.getState().drafts.a?.files).toEqual([{ name: "good", mime: "text/plain", size: 1, dataBase64: "QQ==" }]);
+    expect(store.getState().fileReads.a?.error).toMatch(/large.*bad/);
+    expect(store.getState().fileReads.b).toBeUndefined();
+    expect(store.getState().drafts.b).toBeUndefined();
+  });
+
+  it.each(["clear", "thread", "comparison", "project", "switch"])("stops a late file on %s", async (action) => {
+    daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", status: "idle", archivedAt: null }];
+    const { store, connect } = await startFresh();
+    await connect();
+    const key = action === "comparison" ? "cmp_1" : "thr_1";
+    const loaded = store.addDraftFiles(key, [file("first"), file("second")]);
+    if (action === "clear") store.discardDraft(key);
+    if (action === "thread") daemon.emit!({ type: "thread.deleted", threadId: key, projectId: "prj_1" });
+    if (action === "comparison") daemon.emit!({ type: "compare.deleted", comparisonId: key, leftThreadId: "thr_2" });
+    if (action === "project") daemon.emit!({ type: "project.deleted", projectId: "prj_1" });
+    if (action === "switch") {
+      const switching = store.connectTo({ ...store.getState().target!, token: "other-token" });
+      daemon.open!();
+      await switching;
+    }
+    reads.shift()!();
+    await loaded;
+    expect(reads).toHaveLength(0);
+    expect(store.getState().drafts[key]).toBeUndefined();
+    expect(store.getState().fileReads[key]).toBeUndefined();
+  });
+});
+
 describe("Stashed drafts", () => {
   const file = { name: "shot.png", mime: "image/png", dataBase64: "QQ==", size: 1, previewUrl: "blob:shot" };
   const draft = { text: "  Keep these spaces\n👋   \n", design: "poster" as const, files: [file] };

@@ -16,6 +16,7 @@ import { fold, MAX_MESSAGE, type DesignKind, type ExecutionMode, type FileEntry,
 import { useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { MAX_FILES } from "../lib/draft-files.ts";
 import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
@@ -27,9 +28,11 @@ import { isComposing } from "../lib/shortcuts.ts";
 import { answerCard } from "../lib/use-approval.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
+  addDraftFiles,
   attempt,
   call,
   connectTo,
+  discardDraft,
   draftKeyOf,
   getState,
   interrupt,
@@ -62,8 +65,6 @@ import { NoAgent, noAgentReady } from "./NoAgent.tsx";
 import { PromptStash } from "./PromptStash.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 
-const MAX_FILES = 10;
-const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
@@ -77,24 +78,6 @@ const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "br
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
-
-function readFile(file: File): Promise<OutgoingAttachment> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => {
-      const url = String(reader.result);
-      resolve({
-        name: file.name || "image.png",
-        mime: file.type || "application/octet-stream",
-        size: file.size,
-        dataBase64: url.slice(url.indexOf(",") + 1),
-        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
-      });
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 /** What the composer writes to when it is not one thread: agents to compare, or the ones being compared. */
 export interface ComposerTarget {
@@ -183,10 +166,11 @@ export const Composer = memo(function Composer({
   const prompts = useApp((s) => s.settings?.prompts);
   const prefer = hero ? "down" : "up";
   const [dragging, setDragging] = useState(false);
-  const [reading, setReading] = useState(0);
+  const fileRead = useApp((s) => s.fileReads[key]);
+  const reading = Boolean(fileRead?.pending);
   const [localError, setError] = useState<string | null>(null);
   const sendError = useApp((s) => s.sendErrors[key]);
-  const error = localError ?? sendError;
+  const error = localError ?? fileRead?.error ?? sendError;
   const phase = useApp((s) => s.sending[key]);
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -216,7 +200,7 @@ export const Composer = memo(function Composer({
   const bakus = useBakus((d) => (baku ? null : d.bakus));
   // "@Momo ...": the message is for a Baku, and answered on the edge of the composer (Perch).
   const recipient = useRecipient(key);
-  const canSend = ((recipient ? recipient.rest : text.trim()).length > 0 || files.length > 0) && connected && !sending;
+  const canSend = ((recipient ? recipient.rest : text.trim()).length > 0 || files.length > 0) && connected && !sending && !reading;
   // A daemon that runs no pages of agents has no guide for them either.
   const designs = useApp((s) => Boolean(s.daemon?.frame)) && !baku && !recipient;
 
@@ -226,7 +210,7 @@ export const Composer = memo(function Composer({
     return item && s.messages[thread.id]?.at(-1)?.id === item.messageId ? item : undefined;
   });
   const [ignored, ignore] = useState<string | undefined>(undefined);
-  const offer = !text && !files.length && !design && !sending && !running && connected && suggestion?.messageId !== ignored ? suggestion : undefined;
+  const offer = !text && !files.length && !design && !sending && !reading && !running && connected && suggestion?.messageId !== ignored ? suggestion : undefined;
   const setText = (value: string) => {
     if (value && suggestion) ignore(suggestion.messageId);
     setComposerDraft(key, { text: value });
@@ -403,12 +387,14 @@ export const Composer = memo(function Composer({
   }, [t, efforts?.length, compactable, prompts, baku, picks, designs]);
 
   function runCommand(id: CommandId) {
-    setText("");
     if (id === "clear-draft") {
-      files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-      setFiles([]);
-      setDesign();
-    } else if (id === "new") {
+      discardDraft(key);
+      setError(null);
+      focusField();
+      return;
+    }
+    setText("");
+    if (id === "new") {
       startNewThread();
     } else if (id === "model") setOpenModel((n) => n + 1);
     else if (id === "design") setOpenDesign((n) => n + 1);
@@ -416,7 +402,7 @@ export const Composer = memo(function Composer({
     else if (id === "effort") setOpenEffort((n) => n + 1);
     else if (id === "compact") window.dispatchEvent(new CustomEvent(COMPACT_EVENT));
     else if (id === "prompts") openScreen("settings", "prompts");
-    if (id === "new" || id === "clear-draft") focusField();
+    if (id === "new") focusField();
   }
 
   function pickPrompt(prompt: string) {
@@ -513,27 +499,9 @@ export const Composer = memo(function Composer({
 
   /* Files ----------------------------------------------------------------------------------- */
 
-  async function addFiles(list: FileList | File[]) {
-    const incoming = [...list];
-    if (!incoming.length) return;
-    // A file too large, one too many or a folder is left out alone: the others still come in.
-    const tooBig = incoming.filter((f) => f.size > MAX_BYTES);
-    const fitting = incoming.filter((f) => f.size <= MAX_BYTES);
-    const room = Math.max(0, MAX_FILES - files.length);
-    const taken = fitting.slice(0, room);
-    setReading((n) => n + 1);
-    const read = await Promise.all(taken.map((f) => readFile(f).catch(() => null)));
-    setReading((n) => n - 1);
-    const unread = taken.filter((_, i) => !read[i]);
-    const names = (list: File[]) => list.map((f) => f.name).join(", ");
-    const problems = [
-      tooBig.length ? t.composer.tooBig(names(tooBig)) : null,
-      unread.length ? t.composer.readError(names(unread)) : null,
-      fitting.length > room ? t.composer.maxFiles(MAX_FILES) : null,
-    ];
-    setError(problems.filter(Boolean).join(". ") || null);
-    const current = getState().drafts[key]?.files ?? [];
-    setComposerDraft(key, { files: [...current, ...read.filter((f) => f !== null)] });
+  function addFiles(list: FileList | File[]) {
+    if (list.length) setError(null);
+    return addDraftFiles(key, list);
   }
   // The end of an AppShot (or any other part of the app) hands files to the composer on screen.
   const addFilesRef = useRef(addFiles);
@@ -698,7 +666,7 @@ export const Composer = memo(function Composer({
   if (noAgent) return <NoAgent providers={providers} />;
 
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
-  const status = phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
+  const status = reading ? t.composer.readingFiles : phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
   const sendLabel = recipient ? t.baku.perch.send(recipient.baku.name) : t.composer.send;
   const listId = `composer-menu-${hero ? "home" : "thread"}`;
   const optionId = (i: number) => `${listId}-${i}`;
@@ -802,7 +770,7 @@ export const Composer = memo(function Composer({
         </button>
       )}
       {showStash && (
-        <PromptStash key={key} items={stash.items} writing={writing} disabled={sending || reading > 0}
+        <PromptStash key={key} items={stash.items} writing={writing} disabled={sending || reading}
           prefer={prefer} onOpen={() => setDismissed(menuKey)} onPick={moveDraft} />
       )}
       <textarea

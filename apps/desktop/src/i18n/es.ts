@@ -131,6 +131,7 @@ export const es: Messages = {
     manage: "Gestionar proyectos",
   },
   composer: {
+    readingFiles: "Leyendo archivos…",
     insertSuggestion: "Insertar sugerencia",
     stash: "Apartar borrador",
     stashed: (n) => n === 1 ? "1 borrador apartado" : `${n} borradores apartados`,
