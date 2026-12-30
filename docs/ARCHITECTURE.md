@@ -201,7 +201,7 @@ In the app, `ChatUi.tsx` creates the frame when the block is less than a screen 
 
 ## Terminal (`src/terminal.ts`)
 
-One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel; on reopen, the daemon sends back the last 256 KB with the sizes they were printed for, and the interface draws each part at its own size before it takes the size of the panel. Without node-pty, it falls back to pipes with local echo, and `Ctrl+C` is forwarded to child processes.
+One shell per thread, started in the thread's `cwd` (`YUME_SHELL` or the machine's shell). It survives closing the panel. On reopen, the daemon returns up to 262,144 UTF-16 code units with the dimensions of each part. Desktop and mobile share `lib/terminal-output.ts`. They wait for xterm to parse each part at its recorded size, fit the latest viewport and then display live output. The phone keeps a typed command until the shell accepts it. Without node-pty, the daemon uses pipes with local echo, decodes UTF-8 separately for each stream and forwards `Ctrl+C` to child processes.
 
 ## Database (`src/db`)
 

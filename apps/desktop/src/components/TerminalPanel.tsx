@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { TerminalSession, Thread } from "@yume/protocol";
+import type { Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import { displayPath } from "../lib/paths.ts";
@@ -10,6 +10,7 @@ import { call, onDaemonEvent, showPage, togglePanel, useApp } from "../state/sto
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { addressesAt } from "../lib/terminal-links.ts";
+import { TerminalOutput } from "../lib/terminal-output.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconPlay, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
@@ -54,6 +55,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
   const terminalIdRef = useRef<string | null>(null);
   const [info, setInfo] = useState<{ backend: string; shell: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
   const [generation, setGeneration] = useState(0);
   /** Whether the next shell takes the focus: the user asked for it, or the one it replaces had it. */
   const takeFocus = useRef(autoFocus);
@@ -118,85 +120,81 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
     let terminalId: string | null = null;
     let exited = false;
     let disposed = false;
-    /** What the shell printed before is on screen: the rest waits for it. */
-    let drawn = Promise.resolve();
-
-    const print = async (text: string) => {
-      await drawn;
-      if (!disposed) term.write(text);
-    };
-
-    /** Draws the backlog at the sizes it was printed for. The last one is the size of this panel, where the lines wrap again. */
-    const draw = async ({ backlog, sizes }: TerminalSession) => {
-      let from = 0;
-      for (const { cols, rows, length } of sizes ?? [{ cols: term.cols, rows: term.rows, length: backlog.length }]) {
-        if (disposed) return;
-        term.resize(cols, rows);
-        const part = backlog.slice(from, (from += length));
-        await new Promise<void>((done) => term.write(part, done));
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    const dimensions = () => ({ cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) });
+    let requested = dimensions();
+    const output = new TerminalOutput(term, () => {
+      try {
+        fit.fit();
+      } catch {
+        return;
       }
-    };
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (disposed || !terminalId) return;
+        const size = dimensions();
+        if (requested.cols === size.cols && requested.rows === size.rows) return;
+        requested = size;
+        void call("terminal.resize", { terminalId, ...size }).catch(() => {});
+      }, 120);
+    });
 
     const start = async () => {
+      if (disposed) return;
       setError(null);
-      exited = false;
+      setInfo(null);
+      setBusy(true);
       try {
-        const session = await call("terminal.open", { threadId: thread.id, cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) });
+        const session = await call("terminal.open", { threadId: thread.id, ...requested });
         if (disposed) return;
-        terminalId = session.terminalId;
-        terminalIdRef.current = session.terminalId;
-        setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
+        terminalId = terminalIdRef.current = session.terminalId;
         // Else the lines that come back in view when the terminal grows are lost under the screen that Windows draws again.
         if (session.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
-        drawn = draw(session);
+        await output.restore(session);
+        if (disposed) return;
+        if (terminalId) setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
         if (takeFocus.current) term.focus();
         takeFocus.current = false;
       } catch (err) {
         if (!disposed) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!disposed) setBusy(false);
       }
     };
 
     // Data received before the terminal.open reply is already in the returned history.
     const off = onDaemonEvent((e) => {
-      if (e.type === "terminal.data" && e.terminalId === terminalId) void print(e.data);
+      if (e.type === "terminal.data" && e.terminalId === terminalId) output.write(e.data);
       else if (e.type === "terminal.exit" && e.terminalId === terminalId) {
         exited = true;
         terminalId = null;
         if (terminalIdRef.current === e.terminalId) terminalIdRef.current = null;
-        void print(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
+        setInfo(null);
+        output.write(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
       }
     });
 
     const input = term.onData((data) => {
       if (exited) {
         if (data === "\r") {
-          term.reset();
           takeFocus.current = true;
-          void start();
+          setGeneration((g) => g + 1);
         }
         return;
       }
-      if (terminalId) void call("terminal.input", { terminalId, data }).catch(() => {});
+      if (!terminalId || terminalIdRef.current !== terminalId || !output.ready) return;
+      const id = terminalId;
+      void call("terminal.input", { terminalId, data }).then(() => {
+        if (!disposed && terminalId === id) setError(null);
+      }, (err) => {
+        if (!disposed && terminalId === id) setError(err instanceof Error ? err.message : String(err));
+      });
     });
 
-    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const observer = new ResizeObserver(async () => {
-      await drawn;
-      if (disposed) return;
-      try {
-        fit.fit();
-      } catch {
-        return;
-      }
-      if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(async () => {
-        await drawn;
-        if (terminalId) void call("terminal.resize", { terminalId, cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) }).catch(() => {});
-      }, 120);
-    });
+    const observer = new ResizeObserver(() => output.resize());
     observer.observe(el);
-
-    void start();
+    // A render discarded before the first paint should not start a shell.
+    queueMicrotask(() => void start());
     return () => {
       // The shell keeps running in the daemon: it comes back (with its history) on reopen.
       disposed = true;
@@ -204,7 +202,8 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       off();
       input.dispose();
       observer.disconnect();
-      if (resizeTimer) clearTimeout(resizeTimer);
+      clearTimeout(resizeTimer);
+      output.dispose();
       term.dispose();
       if (termRef.current === term) termRef.current = null;
       if (terminalIdRef.current === terminalId) terminalIdRef.current = null;
@@ -220,9 +219,22 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
   }, [theme]);
 
   async function restart() {
+    if (busy || !online) return;
     const activeId = terminalIdRef.current;
+    const current = termRef.current;
+    setBusy(true);
     terminalIdRef.current = null;
-    if (activeId) await call("terminal.close", { terminalId: activeId }).catch(() => {});
+    try {
+      if (activeId) await call("terminal.close", { terminalId: activeId });
+    } catch (err) {
+      if (current === termRef.current) {
+        terminalIdRef.current = activeId;
+        setBusy(false);
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    if (current !== termRef.current) return;
     takeFocus.current = true;
     setGeneration((g) => g + 1);
   }
@@ -247,7 +259,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
         {run && (
           <button
             type="button"
-            disabled={!info}
+            disabled={!online || busy || !info}
             onClick={() => {
               termRef.current?.input(`${run}\r`);
               termRef.current?.focus();
@@ -261,8 +273,9 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
         )}
         <button
           type="button"
+          disabled={!online || busy}
           onClick={() => void restart()}
-          className="grid size-7 place-items-center rounded-chip hover:bg-white/10 hover:text-night-ink"
+          className="grid size-7 place-items-center rounded-chip hover:bg-white/10 hover:text-night-ink disabled:opacity-50"
           aria-label={t.terminal.restartShell}
           title={t.terminal.restartShell}
         >

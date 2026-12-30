@@ -1,4 +1,5 @@
 import { GlassPanel } from "../../../src/ui/Glass.tsx";
+import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
 import { memo, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, Text as NativeText, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -48,7 +49,7 @@ function Shell({ id }: { id: string }) {
   const [exited, setExited] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [generation, setGeneration] = useState(0);
-  const term = useRef<Terminal | null>(null);
+  const term = useRef<TerminalOutput | null>(null);
   const terminalId = useRef<string | null>(null);
 
   const cols = char && room ? Math.max(20, Math.floor((room.width - 2 * PADDING) / char)) : 0;
@@ -63,8 +64,8 @@ function Shell({ id }: { id: string }) {
   const measured = cols > 0;
   useEffect(() => {
     if (!connected || !measured) return;
-    const screen = new Terminal({ cols: size.current.cols, rows: size.current.rows, scrollback: SCROLLBACK, allowProposedApi: true });
-    term.current = screen;
+    let requested = size.current;
+    const screen = new Terminal({ ...requested, scrollback: SCROLLBACK, allowProposedApi: true });
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
@@ -75,11 +76,24 @@ function Shell({ id }: { id: string }) {
       const written = all.findIndex((l) => l.runs.length > 0);
       setLines(written < 0 ? [] : all.slice(written));
     };
-    const parsed = screen.onWriteParsed(() => {
+    const schedule = () => {
       timer ??= setTimeout(draw, DRAW_MS);
+    };
+    const output = new TerminalOutput(screen, () => {
+      const { cols, rows } = size.current;
+      if (!cols) return;
+      screen.resize(cols, rows);
+      schedule();
+      if (!terminalId.current || (cols === requested.cols && rows === requested.rows)) return;
+      requested = size.current;
+      void call("terminal.resize", { terminalId: terminalId.current, cols, rows }).catch(() => {});
+    });
+    term.current = output;
+    const parsed = screen.onWriteParsed(() => {
+      if (output.ready) schedule();
     });
     const off = onDaemonEvent((e) => {
-      if (e.type === "terminal.data" && e.terminalId === terminalId.current) screen.write(e.data);
+      if (e.type === "terminal.data" && e.terminalId === terminalId.current) output.write(e.data);
       else if (e.type === "terminal.exit" && e.terminalId === terminalId.current) {
         terminalId.current = null;
         input.connect(null);
@@ -87,17 +101,20 @@ function Shell({ id }: { id: string }) {
       }
     });
     setError(null);
+    setLines([]);
     setExited(false);
     setRestarting(false);
-    call("terminal.open", { threadId: id, ...size.current }).then(
-      (session) => {
-        if (!live) return;
-        terminalId.current = session.terminalId;
-        input.connect((data) => call("terminal.input", { terminalId: session.terminalId, data }));
-        if (session.backlog) screen.write(session.backlog);
-      },
-      (e: unknown) => live && setError(errorText(e)),
-    );
+    const start = async () => {
+      if (!live) return;
+      const session = await call("terminal.open", { threadId: id, ...requested });
+      if (!live) return;
+      terminalId.current = session.terminalId;
+      if (session.windowsBuild) screen.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
+      await output.restore(session);
+      if (!live || terminalId.current !== session.terminalId) return;
+      input.connect((data) => call("terminal.input", { terminalId: session.terminalId, data }));
+    };
+    queueMicrotask(() => void start().catch((e: unknown) => live && setError(errorText(e))));
     return () => {
       // The shell goes on in the daemon: it is there again next time.
       live = false;
@@ -106,6 +123,7 @@ function Shell({ id }: { id: string }) {
       off();
       parsed.dispose();
       clearTimeout(timer);
+      output.dispose();
       screen.dispose();
       term.current = null;
     };
@@ -114,10 +132,7 @@ function Shell({ id }: { id: string }) {
   // The keyboard came, or the phone was turned.
   useEffect(() => {
     if (!cols) return;
-    const timer = setTimeout(() => {
-      term.current?.resize(cols, rows);
-      if (terminalId.current) void call("terminal.resize", { terminalId: terminalId.current, cols, rows }).catch(() => {});
-    }, 150);
+    const timer = setTimeout(() => term.current?.resize(), 150);
     return () => clearTimeout(timer);
   }, [cols, rows]);
 

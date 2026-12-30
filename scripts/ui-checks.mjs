@@ -25,6 +25,7 @@
  *    the keyboard. In the first language only: it really commits.
  * 7. A wide sidebar and tools leave room for the conversation and find bar, even after resizing.
  * 8. On a short phone, requests leave the list and Send within reach. Back closes Find first.
+ * 9. Resize while a terminal opens, exit its shell, then start a new one with Enter.
  */
 import { chromium } from "playwright-core";
 
@@ -533,6 +534,46 @@ async function phoneChecks(locale) {
   await context.close();
 }
 
+async function terminalChecks(page) {
+  await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  await page.evaluate(async () => {
+    const { getState, set } = await import("/src/state/store.ts");
+    set({ projects: getState().projects.map((p) => ({ ...p, setup: { ...p.setup, run: "echo hello" } })) });
+    const send = WebSocket.prototype.send;
+    window.terminalRequests = [];
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === "string" && data.includes('"terminal.open"')) {
+        window.terminalRequests.push(() => send.call(this, data));
+        return;
+      }
+      return send.call(this, data);
+    };
+    window.releaseShell = () => {
+      WebSocket.prototype.send = send;
+      for (const start of window.terminalRequests) start();
+    };
+  });
+  await page.keyboard.press("Control+Backquote");
+  await page.waitForFunction(() => window.terminalRequests.length);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.releaseShell());
+  const run = page.locator('button[title="echo hello"]');
+  await page.locator('button[title="echo hello"]:enabled').waitFor();
+  check(await page.evaluate(() => window.terminalRequests.length === 1), "terminal: opened the same shell twice");
+  check(await page.locator(".xterm-screen").evaluate((screen) => screen.clientWidth <= screen.closest(".yume-term").clientWidth), "terminal: old width after resize");
+  const input = page.locator(".xterm-helper-textarea");
+  await input.focus();
+  await page.keyboard.type("exit\r");
+  await page.locator('button[title="echo hello"]:disabled').waitFor();
+  check(await run.isDisabled(), "terminal: Run still enabled after exit");
+  await page.keyboard.press("Enter");
+  await page.locator('button[title="echo hello"]:enabled').waitFor();
+  check(await input.evaluate((e) => e === document.activeElement), "terminal: Enter lost focus on restart");
+  await page.keyboard.type("exit\r");
+  await page.locator('button[title="echo hello"]:disabled').waitFor();
+}
+
 async function commitChecks(page) {
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
   await page.keyboard.press("Control+Shift+G");
@@ -742,6 +783,12 @@ for (const locale of locales) {
   await sidebarChecks(page, locale);
   await phoneChecks(locale);
   if (locale === locales[0]) await commitChecks(page);
+  await context.close();
+}
+
+{
+  const { context, page } = await open(locales[0]);
+  await terminalChecks(page);
   await context.close();
 }
 

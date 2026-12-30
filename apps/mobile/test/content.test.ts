@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/headless";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message, Thread } from "@yume/protocol";
 import { en as desktop } from "@yume/desktop/src/i18n/en.ts";
+import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
 import { de } from "../src/i18n/de.ts";
 import { en, type MobileMessages } from "../src/i18n/en.ts";
 import { es } from "../src/i18n/es.ts";
@@ -209,6 +210,25 @@ describe("the terminal keyboard", () => {
 });
 
 describe("the terminal", () => {
+  it("replays cursor movements at the original width before fitting the phone", async () => {
+    const screen = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });
+    const output = new TerminalOutput(screen, () => screen.resize(32, 6));
+    const first = "left\x1b[30Gend\r\n";
+    const restoring = output.restore({
+      backlog: first + "next",
+      sizes: [{ cols: 40, rows: 4, length: first.length }, { cols: 20, rows: 4, length: 4 }],
+    });
+    output.write(" line");
+    await restoring;
+    await new Promise<void>((done) => screen.write("\r\n", done));
+    const text = Array.from({ length: screen.buffer.active.length }, (_, i) => screen.buffer.active.getLine(i)!.translateToString(true));
+    expect(text).toContain("left" + " ".repeat(25) + "end");
+    expect(text).toContain("next line");
+    expect([screen.cols, screen.rows]).toEqual([32, 6]);
+    output.dispose();
+    screen.dispose();
+  });
+
   const colors = { night: "#000001", ink: "#eeeeee", cursor: "#ffcc00" };
   const print = async (data: string) => {
     const term = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });
