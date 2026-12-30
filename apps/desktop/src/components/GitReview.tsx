@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { GitDiff, GitFileChange, GitStatus } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { stepHunk, type DiffLine } from "../lib/diff.ts";
+import { followSelection } from "../lib/follow-selection.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { diffLines, type ReviewPlace } from "../lib/review.ts";
 import { call, showDiff, showFile, showNotice, useApp, useHere } from "../state/store.ts";
@@ -54,7 +55,24 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
   const files = status?.files ?? [];
   const column = useRef<HTMLDivElement>(null);
   const diff = useRef<HTMLDivElement>(null);
-  const split = useSplit("yume.gitSplit", 0.38);
+  const contents = useRef<HTMLDivElement>(null);
+  const [share, setShare] = useState(0.38);
+  const split = useSplit("yume.gitSplit", share);
+  const hasRows = Boolean(files.length || committedFiles.length);
+  // When the list is short, give unused space to the diff until the user sets a custom split.
+  useLayoutEffect(() => {
+    const pane = column.current;
+    const list = contents.current;
+    if (!pane || !list) return;
+    const measure = () => {
+      if (pane.clientHeight) setShare(Math.min(0.38, (list.offsetHeight + 1) / pane.clientHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [hasRows]);
 
   const pendingRows = rowsOf(files, false);
   const committedRows = rowsOf(committedFiles, true);
@@ -115,31 +133,33 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
         role="listbox"
         aria-label={t.git.changedFiles}
         onKeyDown={(e) => onRadioKey(e, rows.map((r) => r.id), current.id, (id) => show(rows.find((r) => r.id === id)!))}
-        className="yume-scroll shrink-0 overflow-y-auto border-b border-cloud-line p-1.5"
+        className="yume-scroll shrink-0 overflow-y-auto border-b border-cloud-line"
         style={{ height: `${split.value * 100}%` }}
       >
-        {pendingRows.map((row) => (
-          <FileRow
-            key={row.id}
-            row={row}
-            selected={row === current}
-            onSelect={() => show(row)}
-            onMenu={(e) => openMenu(e, row)}
-            picked={picking ? !picking.leftOut.has(row.file.path) : undefined}
-            onPick={() => picking?.toggle(row.file.path)}
-          />
-        ))}
-        {committedRows.length > 0 && (
-          <div role="group" aria-label={t.git.inCommits}>
-            <p aria-hidden className={cx("flex items-baseline justify-between px-2 pb-1 text-xs font-medium text-ink-mute", files.length > 0 ? "pt-3" : "pt-1")}>
-              {t.git.inCommits}
-              <Counts {...totalsOf(committedFiles)} />
-            </p>
-            {committedRows.map((row) => (
-              <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} onMenu={(e) => openMenu(e, row)} />
-            ))}
-          </div>
-        )}
+        <div ref={contents} className="p-1.5">
+          {pendingRows.map((row) => (
+            <FileRow
+              key={row.id}
+              row={row}
+              selected={row === current}
+              onSelect={() => show(row)}
+              onMenu={(e) => openMenu(e, row)}
+              picked={picking ? !picking.leftOut.has(row.file.path) : undefined}
+              onPick={() => picking?.toggle(row.file.path)}
+            />
+          ))}
+          {committedRows.length > 0 && (
+            <div role="group" aria-label={t.git.inCommits}>
+              <p aria-hidden className={cx("flex items-baseline justify-between px-2 pb-1 text-xs font-medium text-ink-mute", files.length > 0 ? "pt-3" : "pt-1")}>
+                {t.git.inCommits}
+                <Counts {...totalsOf(committedFiles)} />
+              </p>
+              {committedRows.map((row) => (
+                <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} onMenu={(e) => openMenu(e, row)} />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       <SplitHandle container={column} split={split} label={t.git.resize} />
       <div className="flex min-h-0 flex-1 flex-col">
@@ -197,9 +217,10 @@ function FileRow({ row: { id, file }, selected, onSelect, onMenu, picked, onPick
   useEffect(() => {
     if (!selected) return;
     const row = button.current!;
-    row.scrollIntoView({ block: "nearest" });
+    const list = row.closest<HTMLElement>("[role=listbox]")!;
     // F7 went to another file: the focus follows, if it was on the list.
-    if (row.closest("[role=listbox]")!.contains(document.activeElement)) row.focus();
+    if (list.contains(document.activeElement)) row.focus({ preventScroll: true });
+    return followSelection(list, row);
   }, [selected]);
   const option = (
     <button
