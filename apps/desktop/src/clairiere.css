@@ -1,0 +1,73 @@
+/* Desktop only. The phone shell keeps its sky and compact controls. */
+.rail-label, .tool-name { display: none; }
+/* The rail sits on the shaded side of the full-window painting. */
+.clairiere .thread-rail footer {
+  border-top: 1px solid rgb(255 255 255 / 16%);
+  flex-wrap: wrap;
+}
+.clairiere .thread-rail footer > div:has(.compact-link) { display: contents; }
+.clairiere .thread-rail footer button:has(.compact-link) {
+  order: -1;
+  display: flex;
+  gap: .6rem;
+  width: 100%;
+  padding-inline: .6rem;
+  border-radius: var(--radius-chip);
+  color: white;
+}
+.clairiere footer button:has(.compact-link):hover { background: rgb(255 255 255 / 12%); }
+.clairiere .compact-link + .rail-label { display: inline; font-size: var(--text-sm); }
+.clairiere .thread-rail footer > div:has(.compact-link) button:not(:has(.compact-link)) {
+  background-color: var(--color-cloud);
+  box-shadow: var(--shadow-ink-sm);
+}
+
+.clairiere .clearing h1, .clairiere .workspace p, .clairiere .home-hints {
+  color: white;
+  text-shadow: 0 1px 4px rgb(9 28 71 / 70%);
+}
+.clairiere .home-hints {
+  width: fit-content;
+  margin-inline: auto;
+  padding: .25rem .6rem;
+  border-radius: var(--radius-control);
+  background: rgb(10 31 70 / 50%);
+}
+.clairiere .home-hints button { color: white; }
+.clairiere .workspace p { text-shadow: 0 1px 3px rgb(9 28 71 / 95%), 0 0 10px rgb(9 28 71 / 65%); }
+.clairiere .design-label { display: none; }
+.clairiere .conversation-sheet { container: sheet / inline-size; }
+@container sheet (min-width: 680px) {
+  button:has(> .tool-name) {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    width: auto;
+    padding-inline: .7rem;
+    font-size: var(--text-sm);
+  }
+  .tool-name { display: inline; }
+}
+
+/* Expand in place so the editor, file selection and comparison stay mounted. */
+.clairiere:has(> [data-review="wide"]) > main { display: none; }
+.clairiere > [data-review="wide"] {
+  grid-column: 2 / -1;
+  min-width: 0;
+  container: review / inline-size;
+}
+@container review (min-width: 760px) {
+  .git-review { flex-direction: row; }
+  .git-review > [role="listbox"] {
+    width: min(32%, 22rem);
+    height: auto !important;
+    border-right: 1px solid var(--color-cloud-line);
+  }
+  .git-review > [role="separator"] { display: none; }
+  .git-review > :last-child { min-width: 0; }
+}
+.clairiere:has([data-compare="wide"]) > :first-child { display: none; }
+.clairiere:has([data-compare="wide"]) > main { grid-column: 1 / -1; }
+.clairiere [data-reviewing] > [data-contender] {
+  min-width: min(100%, max(24rem, calc(50% - .375rem)));
+}

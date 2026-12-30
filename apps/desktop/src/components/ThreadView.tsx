@@ -21,7 +21,7 @@ import { Tooltip } from "./Tooltip.tsx";
 // xterm.js is only loaded the first time the terminal opens.
 const TerminalPanel = lazy(() => import("./TerminalPanel.tsx").then((m) => ({ default: m.TerminalPanel })));
 
-/** The thread lives on a large sheet of cloud paper floating on the sky. */
+/** The conversation keeps a compact toolbar when tools share its space. */
 export function ThreadView({ thread }: { thread: Thread }) {
   const t = useT();
   const providers = useApp((s) => s.providers);
@@ -68,7 +68,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
   }, []);
 
   return (
-    <section ref={section} className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
+    <section ref={section} className="conversation-sheet flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
       <header className="flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4 phone:gap-1 phone:px-2 phone:pt-2 phone:pb-2">
         <BackButton className="text-ink-soft" />
         <div className="min-w-0 flex-1">
@@ -130,6 +130,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
             active={panels.tools}
             onClick={() => togglePanel("tools")}
             label={changes ? `${t.tools.label}, ${t.thread.changes(changes)}` : t.tools.label}
+            caption={t.tools.label}
             badge={changes || undefined}
           >
             <IconPanel width={18} height={18} />
@@ -218,6 +219,7 @@ function ToolbarButton({
   onClick,
   label,
   keys,
+  caption,
   badge,
   menu,
   className,
@@ -228,6 +230,7 @@ function ToolbarButton({
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   label: string;
   keys?: string;
+  caption?: string;
   badge?: number;
   menu?: boolean;
   children: React.ReactNode;
@@ -247,6 +250,7 @@ function ToolbarButton({
         )}
       >
         {children}
+        {!menu && <span className="tool-name">{caption ?? label}</span>}
         {badge !== undefined && !active && (
           <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-glow px-1 text-[0.6875rem] font-semibold text-night-deep">{badge}</span>
         )}

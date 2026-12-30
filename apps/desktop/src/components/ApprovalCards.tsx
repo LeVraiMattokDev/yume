@@ -45,7 +45,8 @@ const comparisonInFront = (s: AppState) => (s.screen || s.mcpOpen ? undefined : 
  */
 export function ApprovalCards({ place }: { place: Place }) {
   const artifact = useArtifacts((d) => d.full);
-  const inFront = useApp((s) => (artifact ? null : threadInFront(s)));
+  const review = useApp((s) => s.reviewThreadId);
+  const inFront = useApp((s) => (artifact || review ? null : threadInFront(s)));
   const comparison = useApp(comparisonInFront);
   const panel = useApp((s) => Boolean(s.screen || s.mcpOpen));
   const phone = usePhone();
@@ -53,6 +54,8 @@ export function ApprovalCards({ place }: { place: Place }) {
   const connected = useApp((s) => s.connection.state === "open");
   const approvals = useApp((s) => s.approvals);
   const waiting = approvals.filter((a) => a.threadId !== inFront && !comparison?.threadIds.includes(a.threadId));
+  // Show the hidden conversation first, keeping chronological order within each group.
+  if (review) waiting.sort((a, b) => Number(b.threadId === review) - Number(a.threadId === review));
   const asking = approvals.some((a) => a.threadId === inFront);
   const overPanel = panel || artifact;
   const here: Place = inFront || comparison ? "thread" : phone && phoneList && !overPanel ? "list" : "window";
@@ -72,7 +75,11 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   const inList = place === "list";
   const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const tight = inThread ? height < ROOM_PX : window.innerHeight < WINDOW_PX;
+  // On short desktop home screens a floating card covers the workspace controls.
+  // Keep the request counter there, but always surface the card over expanded Git.
+  const review = useApp((s) => s.reviewThreadId);
+  const compactHome = place === "window" && !review && !overPanel && width >= 768 && height < 780;
+  const tight = inThread ? height < ROOM_PX : compactHome || window.innerHeight < WINDOW_PX;
   const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : asking ? 0 : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
@@ -285,7 +292,8 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
               onClick={onSettled(() => void answer("allow"))}
               className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60 pointer-coarse:px-4 pointer-coarse:py-2"
             >
-              {t.message.allow}
+              <span className="phone:hidden">{t.message.allowOnce}</span>
+              <span className="hidden phone:inline">{t.message.allow}</span>
             </button>
           </>
         )}

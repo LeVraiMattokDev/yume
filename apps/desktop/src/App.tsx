@@ -305,7 +305,7 @@ export function App() {
         ) : (
           <div
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
-            className="grid h-full"
+            className="clairiere grid h-full"
           >
             <div inert={covered} className="relative h-full min-h-0 min-w-0">
               <Sidebar />

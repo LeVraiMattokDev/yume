@@ -97,6 +97,7 @@ export const es: Messages = {
     unread: "Respuesta nueva",
   },
   moon: {
+    widget: "Widget de fases de la luna",
     label: "Luna",
     stats: (lit: string, day: string) => `${lit} iluminada, día ${day}`,
     week: "La Luna de los próximos siete días",
@@ -323,6 +324,7 @@ export const es: Messages = {
       "Turn stopped: agent limit reached.": "Respuesta detenida: límite del agente alcanzado.",
     },
     noReply: "Sin respuesta",
+    allowOnce: "Permitir una vez",
     allowThread: "Permitir en este hilo",
     allowThreadHint: "Permitir esta herramienta sin volver a preguntar en este hilo",
     details: "Detalles",
@@ -707,6 +709,8 @@ export const es: Messages = {
     working: "En curso…",
   },
   tools: {
+    expandReview: "Ampliar revisi?n",
+    restoreLayout: "Restaurar dise?o",
     label: "Herramientas",
     files: "Archivos",
     browser: "Navegador",

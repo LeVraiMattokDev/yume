@@ -90,6 +90,7 @@ export function Sidebar() {
   const mcpCount = Math.floor(mcpPacked / 65536);
   const mcpFailing = mcpPacked % 65536;
   const t = useT();
+  const showMoonPhase = useApp((s) => s.showMoonPhase);
 
   const lists = useMemo(() => {
     const unfolded = ({ key, threads }: ThreadGroup) => key === activeComparisonId || threads.some((x) => x.id === activeThreadId);
@@ -110,7 +111,7 @@ export function Sidebar() {
   );
 
   return (
-    <aside className="flex h-full min-h-0 flex-col text-white">
+    <aside className="thread-rail flex h-full min-h-0 flex-col text-white">
       <header className="flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5 short:hidden">
         <Moon size={30} />
         <span className="font-display text-xl font-medium">Yume</span>
@@ -142,8 +143,9 @@ export function Sidebar() {
       </div>
 
       <BakuStrip />
+      <h2 className="mt-4 px-5 text-xs font-semibold tracking-wide text-white/80 phone:hidden">{t.sidebar.nav}</h2>
 
-      <nav className="[container-type:size] mt-4 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
+      <nav className="[container-type:size] mt-1 phone:mt-4 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
         <div data-scroll-box onPointerMove={hold} onPointerLeave={release} onKeyDown={hold} className="yume-scroll-sky min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-2">
           {/* As wide with a scrollbar as without: it takes its room in the padding. */}
           <div className="w-[calc(100cqw-1.5rem)]">
@@ -179,14 +181,13 @@ export function Sidebar() {
 
       <ApprovalCards place="list" />
       <UpdateCard />
-      {/* The footer rests on the painted clouds: every control sits on its own cloud paper pill,
-          ink on paper, so it reads on white clouds as well as on the deep sky, in every theme. */}
+      {/* The desktop rail names Usage and Settings. The phone keeps its compact buttons. */}
       <footer className="flex items-center gap-1.5 px-3 pt-2 pb-3">
         <DaemonStatus />
         <div className="ml-auto flex shrink-0 items-center rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
-          <MoonPhaseButton />
+          {showMoonPhase && <MoonPhaseButton />}
           <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
-            <IconGauge width={18} height={18} />
+            <IconGauge className="compact-link" width={18} height={18} />
           </FooterButton>
           <FooterButton label={mcpFailing > 0 ? t.sidebar.mcpDown(mcpFailing) : t.sidebar.mcp} count={mcpCount} onClick={() => openMcp()}>
             <IconPlug width={18} height={18} />
@@ -202,7 +203,7 @@ export function Sidebar() {
             )}
           </FooterButton>
           <FooterButton label={t.sidebar.settings} onClick={() => openScreen("settings")}>
-            <IconSettings width={18} height={18} />
+            <IconSettings className="compact-link" width={18} height={18} />
           </FooterButton>
         </div>
       </footer>
@@ -221,6 +222,7 @@ function FooterButton({ label, count, onClick, children }: { label: string; coun
         aria-label={count ? `${label}, ${count}` : label}
       >
         {children}
+        <span className="rail-label">{label}</span>
       </button>
     </Tooltip>
   );

@@ -100,6 +100,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 // 42. Moon phase and the nights to come
 {
   const page = await open("dusk");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("switch", { name: "Moon phase widget" }).click();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Moon:/ }).click();
   await page.getByRole("dialog", { name: "Moon" }).waitFor();
   await page.mouse.move(0, 0);
@@ -300,7 +303,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
+  await page.locator("div:has(> [data-composer]) button[aria-haspopup=dialog]").nth(1).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
   await page.getByRole("option", { name: /Opus/ }).first().waitFor();
   await shot(page, "20-models");
@@ -397,7 +400,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
+  await page.locator("div:has(> [data-composer]) button[aria-haspopup=dialog]").nth(1).click();
   await page.getByText("Manage agents").click();
   await page.getByRole("dialog", { name: "Settings" }).waitFor();
   await shot(page, "24-manage-agents", { settle: 700 });
@@ -420,7 +423,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
-  await page.locator("main button[aria-haspopup=dialog]").nth(2).click();
+  await page.locator("div:has(> [data-composer]) button[aria-haspopup=dialog]").nth(1).click();
   await page.getByRole("option", { name: /Claude Code/ }).hover();
   await page.getByRole("option", { name: /Opus/ }).first().click();
   await page.getByRole("textbox", { name: "Message" }).fill("Find why the reconnect test is flaky");
@@ -527,6 +530,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 
   await page.getByRole("radio", { name: /^Files/ }).click();
   await page.locator("table").last().waitFor();
+  await page.getByRole("button", { name: "Expand review" }).click();
   await shot(page, "37-compare-files", { settle: 900 });
   await page.context().close();
 }
@@ -552,6 +556,7 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.getByRole("textbox", { name: "Commit message" }).fill("feat: night palette for the terminal");
   await page.getByRole("listbox", { name: "Changed files" }).locator("input[type=checkbox]").last().uncheck();
   await page.locator("table").last().waitFor();
+  await page.getByRole("button", { name: "Expand review" }).click();
   await shot(page, "50-commit-files", { settle: 900 });
   await page.context().close();
 }

@@ -101,6 +101,7 @@ export const en = {
     unread: "New reply",
   },
   moon: {
+    widget: "Moon phase widget",
     label: "Moon",
     stats: (lit: string, day: string) => `${lit} lit, day ${day}`,
     week: "The Moon over the next seven days",
@@ -272,6 +273,7 @@ export const en = {
     /** Last line the daemon gives to a reply that was stopped. */
     endings: {} as Record<string, string>,
     noReply: "No reply",
+    allowOnce: "Allow once",
     allowThread: "Allow for this thread",
     allowThreadHint: "Allow this tool without asking again in this thread",
     details: "Details",
@@ -662,6 +664,8 @@ export const en = {
     working: "Working…",
   },
   tools: {
+    expandReview: "Expand review",
+    restoreLayout: "Restore layout",
     label: "Tools",
     files: "Files",
     browser: "Browser",

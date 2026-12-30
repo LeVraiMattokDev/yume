@@ -58,6 +58,7 @@ async function open(locale, frozenAt) {
   const page = await context.newPage();
   page.on("pageerror", (e) => failures.push(`${locale}: page error ${e.message}`));
   if (frozenAt) {
+    await context.addInitScript(() => localStorage.setItem("yume.showMoonPhase", "true"));
     await page.clock.install({ time: new Date(frozenAt.getTime() - 60_000) });
     await page.clock.pauseAt(frozenAt);
   }
@@ -393,6 +394,11 @@ async function conversationChecks(page, locale) {
   await page.locator("[data-contender] [data-message]").nth(2).waitFor();
   const out = await wide(page);
   check(!out.length, `${tag}: ${out} in a comparison`);
+  const toggle = page.locator("main header button[data-review-toggle]");
+  await toggle.click();
+  check(!(await page.locator(".thread-rail").isVisible()), `${tag}: comparison did not expand`);
+  await toggle.click();
+  check(await page.locator(".thread-rail").isVisible(), `${tag}: comparison did not restore the thread list`);
 }
 
 async function commitChecks(page) {
@@ -419,11 +425,45 @@ async function commitChecks(page) {
   await page.keyboard.press("Space");
   check((await checked()) === 0, "commit: Space does not leave the file out");
   await page.keyboard.press("Space");
+  const review = page.locator("aside:has(.git-review) header > button[aria-pressed]").first();
+  await review.click();
+  check(!(await page.locator("main").isVisible()), "review: conversation still occupies space");
+  await review.click();
+  check(await page.locator("main").isVisible(), "review: conversation did not return");
+  check((await checked()) === 1, "review: lost partial selection");
+  check((await form.locator("input:not([type=checkbox])").inputValue()) === "Keep one file", "review: lost commit draft");
   if (process.env.YUME_CHECK_SHOT) await page.screenshot({ path: process.env.YUME_CHECK_SHOT });
   await commit.click();
   await form.waitFor({ state: "detached" });
   await page.waitForTimeout(1000);
   check((await pending.count()) === files - 1, `commit: ${await pending.count()} files left out of ${files}, instead of all but one`);
+}
+
+// Expanded Git hides the conversation, including its inline approval and background stack.
+{
+  const { context, page } = await open("en");
+  const threads = page.getByRole("navigation");
+  await threads.getByRole("button", { name: RUNNING_THREAD }).first().click();
+  const inline = page.locator("main [data-approval-pending]").first();
+  await inline.waitFor();
+  await page.keyboard.press("Control+Shift+G");
+  await page.getByRole("button", { name: "Expand review" }).click();
+  const requests = page.getByRole("region", { name: "Requests waiting for your answer" });
+  const current = requests.getByRole("group", { name: RUNNING_THREAD });
+  await current.waitFor({ timeout: 5000 });
+  check(await current.getByRole("button", { name: "Allow once" }).isEnabled(), "review: cannot allow the current request");
+  check(await current.getByRole("button", { name: "Deny" }).isEnabled(), "review: cannot deny the current request");
+  // A card ignores clicks for the first 400 ms to guard against accidental answers.
+  await page.waitForTimeout(450);
+  await current.getByRole("button", { name: "Open", exact: true }).click();
+  await inline.waitFor({ timeout: 5000 });
+  check(await page.getByRole("button", { name: "Expand review" }).isVisible(), "review: Open did not restore the same thread");
+  await threads.getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  await page.getByRole("button", { name: "Expand review" }).click();
+  const background = requests.getByRole("group", { name: "Night tokens" });
+  await background.waitFor({ timeout: 5000 });
+  check(await background.isVisible(), "review: hidden background request");
+  await context.close();
 }
 
 // Keep the star request pending while checking focus and dismissal. Never contact GitHub.
@@ -462,6 +502,31 @@ async function commitChecks(page) {
   await context.close();
 }
 
+// The device preference survives a reload and is shared with the narrow shell.
+{
+  const { context, page } = await open("en");
+  const moon = page.getByRole("button", { name: /^Moon:/ });
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const widget = page.getByRole("switch", { name: "Moon phase widget" });
+  check((await moon.count()) === 0, "Moon visible on a fresh install");
+  await settings.click();
+  await widget.click();
+  await page.reload();
+  await settings.waitFor();
+  check(await moon.isVisible(), "Moon preference lost after reload");
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (!(await page.locator(".thread-rail").isVisible())) await page.getByRole("button", { name: "Back", exact: true }).first().click();
+  await page.locator(".thread-rail").waitFor();
+  check(await moon.isVisible(), "Moon missing from the phone list");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settings.click();
+  await widget.click();
+  await page.keyboard.press("Escape");
+  await settings.waitFor();
+  check((await moon.count()) === 0, "Moon still mounted after disabling");
+  await context.close();
+}
+
 // The painted edge moves every minute, even when the rounded percentage stays the same.
 {
   const { context, page } = await open("en", new Date("2026-12-29T12:00:00Z"));
@@ -487,6 +552,24 @@ for (const locale of locales) {
   // Home: a new thread, a message typed.
   await page.keyboard.press("Control+n");
   await page.waitForTimeout(400);
+  const sky = page.locator(".yume-sky-in").last();
+  await sky.waitFor();
+  for (const [width, height] of [[900, 600], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 900) {
+      await page.locator("[data-card]:visible").first().waitFor({ state: "hidden" });
+      check(await page.locator(".workspace").isVisible(), `${locale} home: workspace hidden behind approvals`);
+    }
+    const bounds = await sky.boundingBox();
+    check(bounds?.width === width && bounds.height === height, `${locale} home: painting clipped at ${width}px`);
+    const clear = await page.locator(".clearing, .thread-rail").evaluateAll((surfaces) =>
+      surfaces.length === 2 && surfaces.every((el) => {
+        const style = getComputedStyle(el);
+        return style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none";
+      }),
+    );
+    check(clear, `${locale} home: opaque surface over the painting`);
+  }
   await composer.locator("textarea").fill("Add a search panel to threads");
   await fullAccess(page, mode);
   await toolbarChecks(page, locale, "home");

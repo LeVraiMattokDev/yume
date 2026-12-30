@@ -4,12 +4,12 @@ import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { kbd } from "../lib/kbd.ts";
 import { useArtifacts } from "../state/artifacts.ts";
-import { openTool, togglePanel, useApp, type Tool } from "../state/store.ts";
+import { openTool, set, togglePanel, useApp, type Tool } from "../state/store.ts";
 import { ArtifactsTool } from "./ArtifactsTool.tsx";
 import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
 import { GitPanel } from "./GitPanel.tsx";
-import { IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
+import { IconExpand, IconShrink, IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
 
 const TABS = [
@@ -53,6 +53,9 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   const covering = useArtifacts((d) => d.full);
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);
   const [visited, setVisited] = useState<ReadonlySet<Tool>>(() => new Set([tool]));
+  const wide = useApp((s) => s.reviewThreadId === thread.id && s.tool === "git");
+  // The window owns approvals only while this panel hides the conversation.
+  useLayoutEffect(() => () => set({ reviewThreadId: null }), [thread.id, tool, terminalOpen]);
   const [width, setWidth] = useState(readWidth);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const [dragging, setDragging] = useState(false);
@@ -119,8 +122,9 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   };
 
   return (
-    <div className={cx("relative h-full min-h-0 py-3 pr-3", covering && "z-40")} style={{ width: shown }}>
+    <div data-review={wide ? "wide" : undefined} className={cx("relative h-full min-h-0 py-3 pr-3", covering && "z-40")} style={{ width: wide ? "100%" : shown }}>
       <div
+        hidden={wide}
         role="separator"
         aria-orientation="vertical"
         aria-label={t.tools.resize}
@@ -178,6 +182,11 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
               </div>
             </div>
           </div>
+          {tool === "git" && (
+            <HeaderButton active={wide} label={wide ? t.tools.restoreLayout : t.tools.expandReview} onClick={() => set({ reviewThreadId: wide ? null : thread.id })}>
+              {wide ? <IconShrink width={17} height={17} /> : <IconExpand width={17} height={17} />}
+            </HeaderButton>
+          )}
           <HeaderButton active={terminalOpen} label={`${t.thread.terminal} (${kbd("Ctrl+`")})`} onClick={() => togglePanel("terminal")}>
             <IconTerminal width={17} height={17} />
           </HeaderButton>
