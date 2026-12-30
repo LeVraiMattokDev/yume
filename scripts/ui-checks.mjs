@@ -571,6 +571,20 @@ async function quickOpenChecks(page, locale) {
   await line.waitFor();
   check(await line.getAttribute("data-file-line") === "120", `${tag}: missed the requested line`);
   check(await field.evaluate((e) => e === document.activeElement) && (await field.inputValue()).startsWith("Keep my draft"), `${tag}: focus or draft lost`);
+  const normal = page.viewportSize();
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.waitForTimeout(300);
+  const visible = (el) => {
+    const box = el.closest('[role="tree"], .yume-scroll-sky').getBoundingClientRect();
+    const item = el.getBoundingClientRect();
+    return item.top >= box.top - 1 && item.bottom <= box.bottom + 1;
+  };
+  check(await row.evaluate(visible) && await line.evaluate(visible), `${tag}: resized past the selected file or line`);
+  await line.evaluate((el) => { el.closest(".yume-scroll-sky").scrollTop = 0; });
+  await page.waitForTimeout(100);
+  await page.setViewportSize(normal);
+  await page.waitForTimeout(200);
+  check(!(await line.evaluate(visible)), `${tag}: forced a reader back to the highlighted line`);
   const open = page.locator("aside [data-quick-open]");
   await open.click();
   await search.fill("README");
@@ -581,8 +595,47 @@ async function quickOpenChecks(page, locale) {
   await search.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   check(await open.evaluate((e) => e === document.activeElement), `${tag}: did not return focus to the file tool`);
+  if (locale === locales[0]) await delayedFileChecks(page);
   await page.keyboard.press("Control+Shift+e");
   await field.fill(before);
+}
+
+/** An old reply from the same directory must not overwrite a newer refresh. */
+async function delayedFileChecks(page) {
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    window.listings = [];
+    window.previews = [];
+    window.restoreReads = () => { WebSocket.prototype.send = send; };
+    WebSocket.prototype.send = function (data) {
+      const request = typeof data === "string" ? JSON.parse(data) : {};
+      const respond = (result) => this.onmessage(new MessageEvent("message", {
+        data: JSON.stringify({ t: "res", id: request.id, ok: true, result }),
+      }));
+      if (request.method === "files.list" && !request.params.path) {
+        window.listings.push((name) => respond({ path: "", entries: [{ path: name, name, kind: "file" }], truncated: false }));
+      } else if (request.method === "files.read") {
+        window.previews.push((content) => respond({ path: request.params.path, kind: "text", content, size: content.length }));
+      } else return send.call(this, data);
+    };
+  });
+  const refresh = page.locator("[data-refresh-files]");
+  for (const n of [1, 2]) {
+    await refresh.click();
+    await page.waitForFunction((n) => window.previews.length >= n && window.listings.length >= n, n);
+  }
+  await page.evaluate(() => {
+    window.restoreReads();
+    for (const [i, name] of [[1, "fresh.txt"], [0, "old.txt"]]) {
+      window.listings[i](name);
+      window.previews[i](name);
+    }
+  });
+  await page.waitForTimeout(150);
+  check(await page.locator('aside [role=treeitem][title="fresh.txt"]').isVisible(), "Files: an older listing replaced the new one");
+  check((await page.locator("aside [data-review-source]").textContent()).trim() === "fresh.txt", "Files: preview out of date after refresh");
+  await refresh.click();
+  await page.locator('aside [role=treeitem][title="README.md"]').waitFor();
 }
 
 async function reviewChecks(page, locale) {

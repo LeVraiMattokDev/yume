@@ -27,6 +27,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
   const [folders, setFolders] = useState<Map<string, Folder>>(() => new Map());
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
   const [selected, setSelected] = useState<Place | null>(null);
+  const [reached, setReached] = useState<string>();
   const connected = useApp((s) => s.connection.state === "open");
   const here = useHere();
   const reveal = revealLabel(useApp((s) => s.daemon?.platform), t);
@@ -35,30 +36,43 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
   const activeRef = useRef(active);
   activeRef.current = active;
   const dirtyRef = useRef(false);
+  const reads = useRef(new Map<string, symbol>());
+  const [version, setVersion] = useState(0);
   const column = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.filesSplit", 0.4);
 
   const load = useCallback(
     async (path: string, quiet = false) => {
+      // Refresh, a file link and git.changed may all list the same folder.
+      const request = Symbol();
+      reads.current.set(path, request);
       if (!quiet) setFolders((m) => new Map(m).set(path, "loading"));
+      let folder: Folder;
       try {
         const listing = await call("files.list", { threadId: thread.id, path });
-        setFolders((m) => new Map(m).set(path, { entries: listing.entries, truncated: listing.truncated }));
+        folder = { entries: listing.entries, truncated: listing.truncated };
       } catch (err) {
-        setFolders((m) => new Map(m).set(path, { error: err instanceof Error ? err.message : String(err) }));
+        folder = { error: err instanceof Error ? err.message : String(err) };
       }
+      if (reads.current.get(path) !== request) return;
+      reads.current.delete(path);
+      setFolders((m) => new Map(m).set(path, folder));
     },
     [thread.id],
   );
 
-  // Every open folder again, quietly (after an agent changed files, or on demand).
+  // Every open folder and the preview, quietly after an edit, reconnect or manual refresh.
   const reloadOpen = useCallback(() => {
     for (const path of openRef.current) void load(path, true);
+    setVersion((v) => v + 1);
   }, [load]);
 
   // On open, and when a lost connection is back: nobody told what changed meanwhile.
   useEffect(() => {
-    if (!connected) return;
+    if (!connected) {
+      reads.current.clear();
+      return;
+    }
     if (activeRef.current) reloadOpen();
     else dirtyRef.current = true;
   }, [connected, reloadOpen]);
@@ -97,13 +111,11 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
   }, [thread.id, reloadOpen]);
 
   const toggle = (path: string) => {
+    if (!open.has(path) && !reads.current.has(path)) void load(path, folders.has(path));
     setOpen((s) => {
       const next = new Set(s);
       if (next.has(path)) next.delete(path);
-      else {
-        next.add(path);
-        if (!folders.has(path) || typeof folders.get(path) === "object") void load(path, folders.has(path));
-      }
+      else next.add(path);
       return next;
     });
   };
@@ -117,6 +129,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
     setOpen((s) => new Set([...s, ...parents]));
     for (const path of parents) void load(path, true);
     setSelected(asked);
+    setReached(asked.path);
     set({ fileToShow: null });
   }, [asked, load]);
 
@@ -133,8 +146,13 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
 
   // One stop for the Tab key, on the row last reached. The arrows go from row to row.
   const tree = useRef<HTMLDivElement>(null);
-  const [reached, setReached] = useState<string>();
   const entries = useMemo(() => rows.filter((row) => row.kind === "entry"), [rows]);
+  const selectedIndex = selected && entries.findIndex((row) => row.entry.path === selected.path);
+  useEffect(() => {
+    const view = tree.current;
+    const row = view?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]');
+    if (view && row) return followSelection(view, row);
+  }, [selected, selectedIndex]);
   const stop = [reached, selected?.path].find((path) => entries.some((row) => row.entry.path === path)) ?? entries[0]?.entry.path;
   const onKeyDown = (e: KeyboardEvent) => {
     const items = [...tree.current!.querySelectorAll<HTMLElement>("[role=treeitem]")];
@@ -184,6 +202,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         )}
         <button
           type="button"
+          data-refresh-files=""
           onClick={reloadOpen}
           className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
           aria-label={t.common.refresh}
@@ -245,6 +264,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         <Preview
           key={JSON.stringify([thread.id, selected.path])}
           threadId={thread.id}
+          version={version}
           place={selected}
           onShowChange={changed.has(selected.path) ? () => showChange(selected.path) : undefined}
           onClose={() => setSelected(null)}
@@ -292,14 +312,9 @@ function TreeRow({
   const t = useT();
   const dir = entry.kind === "dir";
   const off = inert(entry);
-  const row = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (selected) row.current!.scrollIntoView({ block: "nearest" });
-  }, [selected]);
   const why = entry.kind === "outside" ? t.files.outside : entry.kind === "loop" ? t.files.loop : entry.kind === "special" ? t.files.special : null;
   return (
     <button
-      ref={row}
       type="button"
       role="treeitem"
       tabIndex={tabStop ? 0 : -1}
@@ -339,21 +354,12 @@ function TreeRow({
   );
 }
 
-function Preview({ threadId, place, onShowChange, onClose }: { threadId: string; place: Place; onShowChange?: () => void; onClose: () => void }) {
+function Preview({ threadId, place, version, onShowChange, onClose }: { threadId: string; place: Place; version: number; onShowChange?: () => void; onClose: () => void }) {
   const t = useT();
   const { path, line } = place;
   const here = useHere();
   const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
   const source = useRef<HTMLDivElement>(null);
-  const [version, setVersion] = useState(0);
-
-  // The previewed file follows the agent's edits too.
-  useEffect(() => {
-    const off = onDaemonEvent((e) => {
-      if (e.type === "git.changed" && e.threadId === threadId) setVersion((v) => v + 1);
-    });
-    return off;
-  }, [threadId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -441,6 +447,34 @@ function Notice({ children }: { children: React.ReactNode }) {
   return <p className="rounded-control bg-cloud-warm px-4 py-3 text-sm text-ink-soft ring-1 ring-cloud-line">{children}</p>;
 }
 
+/** Keep a visible selection in view on resize, without pulling a reader back to it. */
+function followSelection(view: HTMLElement, target: HTMLElement, line = false) {
+  let follow = true;
+  let height = view.clientHeight;
+  const offset = () => target.getBoundingClientRect().top - view.getBoundingClientRect().top;
+  const remember = () => {
+    if (view.clientHeight !== height || !height) return;
+    const y = offset();
+    follow = y + target.offsetHeight > 0 && y < height;
+  };
+  const reveal = () => {
+    height = view.clientHeight;
+    if (!follow || !height) return;
+    const y = offset();
+    if (line) view.scrollTop += y - height / 3;
+    else if (y < 0) view.scrollTop += y;
+    else if (y + target.offsetHeight > height) view.scrollTop += y + target.offsetHeight - height;
+  };
+  reveal();
+  const observer = new ResizeObserver(reveal);
+  observer.observe(view);
+  view.addEventListener("scroll", remember);
+  return () => {
+    observer.disconnect();
+    view.removeEventListener("scroll", remember);
+  };
+}
+
 /** Code on a piece of night sky, with line numbers. It scrolls to the line of `place`, which stays lit. */
 export function Code({ text, html, truncated = null, place }: { text: string; html: string | null; truncated?: string | null; place?: Place }) {
   const t = useT();
@@ -462,7 +496,7 @@ export function Code({ text, html, truncated = null, place }: { text: string; ht
     if (line) review({ path: place.path, lines: { start: line, end: line, before: false, excerpt: text.split("\n")[index]! } });
   };
   useEffect(() => {
-    if (lit.current) box.current!.scrollTop = lit.current.offsetTop - box.current!.clientHeight / 3;
+    if (box.current && lit.current) return followSelection(box.current, lit.current, true);
   }, [place]);
   return (
     <div ref={box} className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">
