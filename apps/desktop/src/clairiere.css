@@ -1,79 +1,42 @@
 /* Desktop only. The phone shell keeps its sky and compact controls. */
 .rail-label, .tool-name { display: none; }
-.clairiere {
-  --radius-panel: 1rem;
-  --radius-control: 0.7rem;
-  --radius-chip: 0.55rem;
-}
-.clairiere .thread-rail {
-  background: var(--color-cloud);
-  border-right: 1px solid var(--color-cloud-line);
-  color: var(--color-ink);
-}
-.clairiere .thread-rail :is(header, nav, section, header + div) {
-  --color-white: var(--color-ink);
-}
-.clairiere .thread-rail .start-thread {
-  --color-white: white;
-  color: white;
-  background: var(--color-sky);
-  box-shadow: none;
-}
-.clairiere .start-thread :is(svg, kbd) { color: inherit; }
-.clairiere .thread-rail [data-row] > :hover { background-color: var(--color-cloud-line); }
-.clairiere .thread-rail .yume-scroll-sky { scrollbar-color: var(--color-cloud-shade) transparent; }
+/* The rail sits on the shaded side of the full-window painting. */
 .clairiere .thread-rail footer {
-  border-top: 1px solid var(--color-cloud-line);
+  border-top: 1px solid rgb(255 255 255 / 16%);
   flex-wrap: wrap;
 }
-.clairiere .thread-rail footer > div:has(.compact-link) {
+.clairiere .thread-rail footer > div:has(.compact-link) { display: contents; }
+.clairiere .thread-rail footer button:has(.compact-link) {
   order: -1;
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  box-shadow: none;
-}
-.clairiere footer button:has(.compact-link) {
-  grid-column: 1;
-  grid-row: auto;
   display: flex;
   gap: .6rem;
+  width: 100%;
   padding-inline: .6rem;
-  width: auto;
   border-radius: var(--radius-chip);
+  color: white;
+}
+.clairiere footer button:has(.compact-link):hover { background: rgb(255 255 255 / 12%); }
+.clairiere .compact-link + .rail-label { display: inline; font-size: var(--text-sm); }
+.clairiere .thread-rail footer > div:has(.compact-link) button:not(:has(.compact-link)) {
+  background-color: var(--color-cloud);
+  box-shadow: var(--shadow-ink-sm);
 }
 
-.clairiere .compact-link + .rail-label { display: inline; font-size: var(--text-sm); }
-/* Frame the clouds in the shallow home banner. */
-.yume-backdrop:has(.clairiere .clearing:not([data-lineup])) .yume-sky-in {
-  bottom: 64%;
-  background-position: center 72%;
+.clairiere .clearing h1, .clairiere .workspace p, .clairiere .home-hints {
+  color: white;
+  text-shadow: 0 1px 4px rgb(9 28 71 / 70%);
 }
-.clairiere .clearing:not([data-lineup]) {
-  background: linear-gradient(to bottom, rgb(10 30 70 / 15%) 0 36%, var(--color-cloud-warm) 36%);
-  scrollbar-color: var(--color-cloud-shade) transparent;
+.clairiere .home-hints {
+  width: fit-content;
+  margin-inline: auto;
+  padding: .25rem .6rem;
+  border-radius: var(--radius-control);
+  background: rgb(10 31 70 / 50%);
 }
-.clairiere .clearing:not([data-lineup]) > :first-child {
-  flex: 0 0 30%;
-  min-height: min-content;
-  padding-top: 2rem;
-}
-.clairiere .clearing:not([data-lineup]) > :last-child {
-  max-width: 46.5rem;
-}
-.clairiere .clearing:not([data-lineup]) > :last-child > :last-child {
-  margin-top: 2rem;
-  --color-white: var(--color-ink);
-}
-.clairiere .clearing:not([data-lineup]) .workspace p { color: var(--color-ink-soft); --color-white: var(--color-ink); }
-.clairiere .clearing h1 { text-shadow: 0 1px 6px rgb(0 20 60 / 35%); }
+.clairiere .home-hints button { color: white; }
+.clairiere .workspace p { text-shadow: 0 1px 3px rgb(9 28 71 / 95%), 0 0 10px rgb(9 28 71 / 65%); }
 .clairiere .design-label { display: none; }
-.clairiere .conversation-sheet {
-  container: sheet / inline-size;
-  border-radius: 0;
-  box-shadow: none;
-  background: var(--color-cloud-warm);
-}
+.clairiere .conversation-sheet { container: sheet / inline-size; }
 @container sheet (min-width: 680px) {
   button:has(> .tool-name) {
     display: flex;

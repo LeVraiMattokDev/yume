@@ -291,7 +291,7 @@ export function App() {
 
   return (
     // Clip, not hidden: the sky is wider than a phone, and WebKit slides what is hidden as a field takes the focus.
-    <div className="yume-backdrop relative h-full overflow-clip">
+    <div className="relative h-full overflow-clip">
       <Sky theme={theme} shade={bootState === "ready" ? shade : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
@@ -311,7 +311,7 @@ export function App() {
               <Sidebar />
               <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
             </div>
-            <main inert={covered} className={cx("min-h-0", (comparison || withBakus) && "p-3")}>
+            <main inert={covered} className="min-h-0 py-3 pr-3">
               {view}
             </main>
             {withTools && thread && (

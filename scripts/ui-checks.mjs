@@ -552,6 +552,24 @@ for (const locale of locales) {
   // Home: a new thread, a message typed.
   await page.keyboard.press("Control+n");
   await page.waitForTimeout(400);
+  const sky = page.locator(".yume-sky-in").last();
+  await sky.waitFor();
+  for (const [width, height] of [[900, 600], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 900) {
+      await page.locator("[data-card]:visible").first().waitFor({ state: "hidden" });
+      check(await page.locator(".workspace").isVisible(), `${locale} home: workspace hidden behind approvals`);
+    }
+    const bounds = await sky.boundingBox();
+    check(bounds?.width === width && bounds.height === height, `${locale} home: painting clipped at ${width}px`);
+    const clear = await page.locator(".clearing, .thread-rail").evaluateAll((surfaces) =>
+      surfaces.length === 2 && surfaces.every((el) => {
+        const style = getComputedStyle(el);
+        return style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none";
+      }),
+    );
+    check(clear, `${locale} home: opaque surface over the painting`);
+  }
   await composer.locator("textarea").fill("Add a search panel to threads");
   await fullAccess(page, mode);
   await toolbarChecks(page, locale, "home");

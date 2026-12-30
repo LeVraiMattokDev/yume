@@ -122,7 +122,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   };
 
   return (
-    <div data-review={wide ? "wide" : undefined} className={cx("relative h-full min-h-0 border-l border-cloud-line bg-cloud", covering && "z-40")} style={{ width: wide ? "100%" : shown }}>
+    <div data-review={wide ? "wide" : undefined} className={cx("relative h-full min-h-0 py-3 pr-3", covering && "z-40")} style={{ width: wide ? "100%" : shown }}>
       <div
         hidden={wide}
         role="separator"
@@ -168,7 +168,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
         />
       </div>
 
-      <aside className="yume-slide-in flex h-full min-h-0 flex-col overflow-hidden bg-cloud" aria-label={t.tools.label}>
+      <aside className="yume-slide-in flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]" aria-label={t.tools.label}>
         <header inert={covering} className="flex min-w-0 items-center gap-1 border-b border-cloud-line py-2.5 pr-2.5 pl-3">
           <div className="relative min-w-0 flex-1">
             {/* Scrolls rather than covering the buttons, should even the icons not fit. */}

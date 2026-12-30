@@ -142,7 +142,7 @@ Both requests use a separate temporary folder and session, no Yume tools or atta
 
 ## Desktop workspace
 
-The desktop grid in `App.tsx` scopes the paper navigation and conversation styles in `clairiere.css`. PhoneShell keeps the compact layout. Both shells read the local `yume.showMoonPhase` preference. Only an explicit true mounts MoonPhaseButton and its timer. The home screen keeps active Baku conversations above the composer and leaves idle Bakus in the sidebar. The project and workspace controls move above the composer for comparison setup.
+The desktop grid in `App.tsx` keeps the painted sky at full window size behind the transparent home screen and sidebar. Conversation and tools float on separate rounded sheets. PhoneShell keeps the compact layout. Both shells read the local `yume.showMoonPhase` preference. Only an explicit true mounts MoonPhaseButton and its timer. The home screen perches Bakus above the composer for direct mentions. The project and workspace controls move above the composer for comparison setup.
 
 The review buttons change the grid without remounting its children. Compare gives the sidebar space to the contenders and keeps horizontal navigation for additional agents. Changes temporarily uses the conversation space. While expanded, the window shows pending approvals, prioritizing the hidden thread. Opening a request restores the conversation even for the current thread. At 760 CSS pixels of review width the file list sits beside the diff. Below that it keeps the vertical splitter. Restoring the layout preserves the saved panel width, file selection and commit draft. Leaving the Git tab resets expansion.
 

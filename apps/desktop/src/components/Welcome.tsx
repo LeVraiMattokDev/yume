@@ -86,17 +86,17 @@ export function Welcome() {
   );
 
   return (
-    <section data-lineup={lineup ? "" : undefined} className="clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
+    <section className="clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
       {/* What comes and goes up there never moves the composer. */}
-      <div className="flex w-full flex-[47] flex-col items-center justify-end">
+      <div className="flex w-full flex-[40] phone:flex-[47] flex-col items-center justify-end">
         <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
         {(phone || lineup) && workspace}
         {lineup && <CompareSetup lineup={lineup} />}
-        <div className={cx("w-full max-w-[680px]", lineup ? "mt-3" : "mt-6")}>
-          <Perch resting={phone} />
+        <div className={cx("w-full max-w-[744px] phone:max-w-[680px]", lineup ? "mt-3" : "mt-6")}>
+          <Perch resting />
         </div>
       </div>
-      <div className="w-full max-w-[680px] flex-[53]">
+      <div className="w-full max-w-[744px] flex-[60] phone:max-w-[680px] phone:flex-[53]">
         <Composer
           selection={draft}
           mode={draft.mode}
@@ -117,7 +117,7 @@ export function Welcome() {
         />
         {!phone && !lineup && workspace}
         {!lineup && (
-          <div className="mt-3 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/75 sm:flex pointer-coarse:hidden">
+          <div className="home-hints mt-3 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/75 sm:flex pointer-coarse:hidden">
             <button
               type="button"
               onClick={openPalette}

@@ -124,7 +124,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => startNewThread()}
-          className="start-thread flex w-full items-center gap-2 rounded-control bg-cloud px-3.5 py-2.5 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] transition-transform duration-150 hover:-translate-y-px active:translate-y-0 active:scale-[0.98] disabled:opacity-60"
+          className="flex w-full items-center gap-2 rounded-control bg-cloud px-3.5 py-2.5 text-sm font-medium text-ink shadow-[var(--shadow-ink-sm)] transition-transform duration-150 hover:-translate-y-px active:translate-y-0 active:scale-[0.98] disabled:opacity-60"
         >
           <IconPlus className="text-sky-ink" />
           {t.sidebar.newThread}
@@ -143,7 +143,7 @@ export function Sidebar() {
       </div>
 
       <BakuStrip />
-      <h2 className="mt-4 px-5 text-xs font-semibold tracking-wide text-ink-mute phone:hidden">{t.sidebar.nav}</h2>
+      <h2 className="mt-4 px-5 text-xs font-semibold tracking-wide text-white/80 phone:hidden">{t.sidebar.nav}</h2>
 
       <nav className="[container-type:size] mt-1 phone:mt-4 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
         <div data-scroll-box onPointerMove={hold} onPointerLeave={release} onKeyDown={hold} className="yume-scroll-sky min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-2">

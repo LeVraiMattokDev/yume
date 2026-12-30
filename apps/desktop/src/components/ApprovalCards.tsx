@@ -75,7 +75,11 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   const inList = place === "list";
   const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  const tight = inThread ? height < ROOM_PX : window.innerHeight < WINDOW_PX;
+  // On short desktop home screens a floating card covers the workspace controls.
+  // Keep the request counter there, but always surface the card over expanded Git.
+  const review = useApp((s) => s.reviewThreadId);
+  const compactHome = place === "window" && !review && !overPanel && width >= 768 && height < 780;
+  const tight = inThread ? height < ROOM_PX : compactHome || window.innerHeight < WINDOW_PX;
   const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : asking ? 0 : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
