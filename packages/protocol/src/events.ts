@@ -105,3 +105,11 @@ export function applyMessageEvent(messages: Message[], event: ThreadEvent): Mess
       return messages;
   }
 }
+
+/** A new agent cannot inherit the previous agent's draft. Handle both RPC replies and live updates. */
+export function dropPreviousSuggestion<T extends Record<string, unknown>>(state: { threads: Thread[]; suggestions: T }, thread: Thread) {
+  if (!state.suggestions[thread.id] || state.threads.find((t) => t.id === thread.id)?.providerId === thread.providerId) return {};
+  const suggestions = { ...state.suggestions };
+  delete suggestions[thread.id];
+  return { suggestions };
+}

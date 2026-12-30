@@ -10,6 +10,7 @@ import { finishedSince, prunePins, toggleId } from "../lib/sidebar.ts";
 import { inBatches } from "../lib/batches.ts";
 import {
   applyMessageEvent,
+  dropPreviousSuggestion,
   findModel,
   titleFrom,
   type CompactOutcome,
@@ -680,7 +681,7 @@ async function loadAll(first: boolean) {
     c.call("projects.list", {}).then((projects) => set({ projects })),
     c.call("threads.list", { includeArchived: true }).then((threads) => {
       markFinished(threads);
-      set({ threads });
+      set({ threads, suggestions: {} });
     }),
     // An older daemon has no comparisons.
     c.call("compare.list", {}).then((comparisons) => set({ comparisons }), () => {}),
@@ -754,7 +755,7 @@ function onEvent(e: DaemonEvent) {
       return;
     case "thread.updated":
       markFinished([e.thread]);
-      set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt) }));
+      set((s) => ({ threads: upsert(s.threads, e.thread).sort((a, b) => b.updatedAt - a.updatedAt), ...dropPreviousSuggestion(s, e.thread) }));
       return;
     case "thread.deleted": {
       const gone = new Set([e.threadId]);
@@ -1114,7 +1115,7 @@ export async function setSelection(sel: Selection) {
     return;
   }
   const thread = await rpc().call("threads.update", { threadId, providerId: sel.providerId, model: sel.model });
-  set((s) => ({ threads: upsert(s.threads, thread), ...(thread.bakuId ? {} : { draft: { ...s.draft, ...sel } }) }));
+  set((s) => ({ threads: upsert(s.threads, thread), ...dropPreviousSuggestion(s, thread), ...(thread.bakuId ? {} : { draft: { ...s.draft, ...sel } }) }));
 }
 
 export async function setMode(mode: ExecutionMode) {

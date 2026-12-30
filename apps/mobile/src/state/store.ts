@@ -3,6 +3,7 @@ import { AppState as Phone } from "react-native";
 import { getRandomBytes } from "expo-crypto";
 import {
   applyMessageEvent,
+  dropPreviousSuggestion,
   titleFrom,
   type Baku,
   type DaemonEvent,
@@ -267,7 +268,7 @@ async function load(from: DaemonClient, url: string) {
     from.call("approvals.list", {}).then((approvals) => put({ approvals })),
     from.call("projects.list", {}).then((projects) => put({ projects })),
     from.call("settings.get", {}).then((settings) => put({ settings })),
-    from.call("threads.list", { includeArchived: true }).then((threads) => put({ threads, loaded: true })),
+    from.call("threads.list", { includeArchived: true }).then((threads) => put({ threads, suggestions: {}, loaded: true })),
   ]).then(() => first && put((s) => ({ next: firstChoices(s) })));
   // Later than the rest when the computer has to look for its agents.
   const [providers] = await Promise.all([from.call("providers.list", {}), lists]);
@@ -345,7 +346,7 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: { messageId: e.messageId, text: e.text } } }));
       return;
     case "thread.updated":
-      return set((s) => ({ threads: latestFirst(upsert(s.threads, e.thread)) }));
+      return keep(e.thread);
     case "thread.deleted":
       setDraft(e.threadId, NO_DRAFT);
       return set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, threads: s.threads.filter((t) => t.id !== e.threadId) }));
@@ -458,7 +459,7 @@ export async function startThread(): Promise<string | null> {
         mode: next.mode,
         workspace: worktree ? "worktree" : "root",
         // Names the branch.
-        title: worktree ? (titleFrom(text) ?? undefined) : undefined,
+        worktreeTitle: worktree ? (titleFrom(text) ?? undefined) : undefined,
       },
       120_000,
     );
@@ -479,7 +480,10 @@ export async function choose(threadId: string | null, patch: Partial<Pick<NewThr
 }
 
 function keep(thread: Thread) {
-  set((s) => ({ threads: latestFirst(upsert(s.threads, thread)) }));
+  set((s) => ({
+    threads: latestFirst(upsert(s.threads, thread)),
+    ...dropPreviousSuggestion(s, thread),
+  }));
 }
 
 export const renameThread = async (threadId: string, title: string) => keep(await call("threads.update", { threadId, title }));

@@ -519,6 +519,19 @@ describe("Loading", () => {
   });
 });
 
+it("clears a suggestion when switching agents, even before a thread update arrives", async () => {
+  const thread = { id: "thr_1", projectId: "prj_1", providerId: "codex", title: "Login", status: "idle", archivedAt: null, updatedAt: 1 };
+  daemon.answers["threads.list"] = () => [thread];
+  daemon.answers["threads.update"] = () => ({ ...thread, providerId: "claude-code" });
+  const { store, connect } = await startFresh();
+  await connect();
+  await vi.waitFor(() => expect(store.getState().activeThreadId).toBe(thread.id));
+  daemon.emit!({ type: "reply.suggested", threadId: thread.id, messageId: "m", text: "Test it" });
+  expect(store.getState().suggestions[thread.id]?.text).toBe("Test it");
+  await store.setSelection({ providerId: "claude-code", model: "haiku" });
+  expect(store.getState().suggestions[thread.id]).toBeUndefined();
+});
+
 describe("Threads that finish out of sight", () => {
   const thread = (id: string, status: Thread["status"] = "idle") => ({ id, projectId: "prj_1", title: id, status, archivedAt: null, updatedAt: 1 }) as Thread;
   const finish = (id: string) => daemon.emit!({ type: "thread.updated", thread: thread(id) });

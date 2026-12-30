@@ -108,6 +108,31 @@ it("archives a thread with the ones it started, their agents stopped", async () 
   expect(getState().threads.filter((t) => !t.archivedAt)).toEqual([]);
 });
 
+it("names the worktree branch without setting a manual thread title", async () => {
+  await pair();
+  answers["threads.create"] = thread("made");
+  set({ next: { ...getState().next, projectId: "p", worktree: true } });
+  setDraft(NEW_DRAFT, { text: "Fix login\nAdd coverage" });
+  expect(await startThread()).toBe("made");
+  const params = calls.find((c) => c.method === "threads.create")!.params;
+  expect(params).toMatchObject({ workspace: "worktree", worktreeTitle: "Fix login" });
+  expect(params).not.toHaveProperty("title");
+  expect(calls.find((c) => c.method === "threads.send")!.params).toMatchObject({ text: "Fix login\nAdd coverage" });
+});
+
+it("drops an old agent's suggestion without losing typed text", async () => {
+  const current = { ...thread("t"), providerId: "codex" };
+  answers["threads.list"] = [current];
+  await pair();
+  computer.onEvent({ type: "reply.suggested", threadId: "t", messageId: "m", text: "Run tests" });
+  computer.onEvent({ type: "thread.updated", thread: { ...current, title: "Build" } });
+  expect(getState().suggestions.t?.text).toBe("Run tests");
+  setDraft("t", { text: "My own draft" });
+  computer.onEvent({ type: "thread.updated", thread: { ...current, providerId: "claude-code" } });
+  expect(getState().suggestions.t).toBeUndefined();
+  expect(getState().drafts.t?.text).toBe("My own draft");
+});
+
 describe("a message that could not leave", () => {
   const offline = () => Promise.reject(new Error("Not connected"));
 

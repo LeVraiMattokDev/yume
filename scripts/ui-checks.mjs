@@ -522,6 +522,29 @@ for (const locale of locales) {
   await context.close();
 }
 
+// An offered reply is never a send action, including at phone width.
+if (locales.includes("en")) {
+  const { context, page } = await open("en");
+  await page.getByRole("navigation").getByRole("button", { name: /^WebSocket reconnect/ }).first().click();
+  const box = page.locator("[data-composer]");
+  const offer = page.getByRole("button", { name: /^Insert suggestion/ });
+  const draft = "Add a test for reconnecting after a restart";
+  for (const action of ["Tab", "typing", "tap"]) {
+    await box.fill("Check the reconnect logic after sleep");
+    await box.press("Enter");
+    await offer.waitFor();
+    check((await box.inputValue()) === "", "An offer filled the draft automatically");
+    if (action === "tap") {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await offer.click();
+    } else if (action === "Tab") await box.press("Tab");
+    else await box.fill("My own reply");
+    await offer.waitFor({ state: "hidden" });
+    check((await box.inputValue()) === (action === "typing" ? "My own reply" : draft), "Unexpected draft after " + action);
+  }
+  await context.close();
+}
+
 await browser.close();
 console.log(`${passed} checks passed, ${failures.length} failed.`);
 for (const f of failures) console.log(`  failed: ${f}`);
