@@ -54,7 +54,7 @@ describe("DaemonClient", () => {
 describe("signing in", () => {
   const token = "secret-token";
   /** What answers at the address of the daemon, and all that it was sent. */
-  const listen = (answer: (frame: ClientFrame, send: (frame: ServerFrame) => void, close: (code: number) => void) => unknown) => {
+  const listen = (answer: (frame: ClientFrame, send: (frame: ServerFrame) => void, close: (code: number) => void) => unknown, delayClose = false) => {
     const sent: string[] = [];
     vi.useRealTimers();
     vi.stubGlobal(
@@ -71,7 +71,7 @@ describe("signing in", () => {
           void answer(JSON.parse(raw), (frame) => this.onmessage?.({ data: JSON.stringify(frame) }), (code) => this.onclose?.({ code }));
         }
         close() {
-          this.onclose?.({ code: 1005 });
+          if (!delayClose) this.onclose?.({ code: 1005 });
         }
       },
     );
@@ -106,11 +106,11 @@ describe("signing in", () => {
   });
 
   describe("then the computer falls asleep", () => {
-    const silent = async () => {
+    const silent = async (delayClose = false) => {
       const { client, sent } = listen(async (frame, send) => {
         if (frame.t === "challenge") send({ t: "proof", proof: await proofOf(token, `daemon:${frame.nonce}`), nonce: "theirs" });
         else if (frame.t === "auth") send({ t: "hello", daemon: {} as never, protocol: 1 });
-      });
+      }, delayClose);
       await vi.waitFor(() => expect(client.status.state).toBe("open"));
       vi.useFakeTimers();
       return { client, sent };
@@ -121,6 +121,29 @@ describe("signing in", () => {
       client.check();
       await vi.advanceTimersByTimeAsync(10_000);
       expect(client.status.state).toBe("connecting");
+    });
+
+    it("releases pending calls on manual close even when the network does not respond", async () => {
+      const { client } = await silent(true);
+      const failed = vi.fn();
+      const pending = client.call("threads.list", {}, 60_000).catch(failed);
+      client.close();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(client.status.state).toBe("closed");
+      await pending;
+    });
+
+    it("cleans up a request if the socket throws while sending", async () => {
+      const { client } = await silent();
+      vi.spyOn(WebSocket.prototype, "send").mockImplementationOnce(() => { throw new Error("Send failed"); });
+      await expect(client.call("daemon.info", {})).rejects.toThrow("Send failed");
+      expect(vi.getTimerCount()).toBe(0);
+      client.check();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(client.status.state).toBe("connecting");
+      client.close();
     });
 
     it("reconnects only once when two wake checks lose the same socket", async () => {

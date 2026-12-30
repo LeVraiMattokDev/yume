@@ -50,9 +50,12 @@ export class DaemonClient {
   }
 
   close() {
+    if (this.stopped) return;
     this.stopped = true;
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.ws?.close();
+    this.retireSocket();
+    if (this.status.state !== "closed" || this.status.retryInMs !== null) {
+      this.setStatus({ state: "closed", reason: getT().connection.disconnected, retryInMs: null });
+    }
   }
 
   /** A phone back from the background: retries now, and drops a socket that no longer answers. */
@@ -77,16 +80,21 @@ export class DaemonClient {
 
   private reopen() {
     if (this.stopped) return;
+    this.retireSocket();
+    this.attempt = 0;
+    this.open();
+  }
+
+  private retireSocket() {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     const stale = this.ws;
+    this.ws = null;
     // A dead socket can take minutes to say it closed: it is not waited for.
     if (stale) {
       stale.onopen = stale.onmessage = stale.onclose = null;
       stale.close();
     }
     this.dropPending();
-    this.attempt = 0;
-    this.open();
   }
 
   private dropPending() {
@@ -125,7 +133,13 @@ export class DaemonClient {
         reject(new Error(getT().connection.timedOut(method)));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-      ws.send(JSON.stringify({ t: "req", id, method, params }));
+      try {
+        ws.send(JSON.stringify({ t: "req", id, method, params }));
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 

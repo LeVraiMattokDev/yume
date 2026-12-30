@@ -580,7 +580,9 @@ function evictInactiveThreads() {
 function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) {
   if (remember) saveConnection(target);
   const switching = state.target !== null && state.target.url !== target.url;
-  if (client && client !== next) client.close();
+  const previous = client;
+  client = next;
+  if (previous !== next) previous?.close();
   subscriptions.clear();
   if (switching) {
     threadLru.clear();
@@ -588,7 +590,6 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
     reopen = null;
     draftTouched = picking = false;
   }
-  client = next;
   // Listeners of a replaced client stay quiet: its last "closed" must not reach the new state.
   next.onStatus((connection) => {
     if (client !== next) return;
