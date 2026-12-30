@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Baku, Comparison, DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
+import type { Baku, Comparison, DaemonEvent, DaemonInfo, GitStatus, Message, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
@@ -85,6 +85,20 @@ async function startFresh(saved: Record<string, unknown> = {}) {
 }
 
 describe("star invitation after accepted drafts", () => {
+  it("does not display an old computer's invitation after a switch during the check", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (starred: boolean) => void;
+    daemon.answers["github.yumeStar"] = () => new Promise<boolean>((resolve) => (finish = resolve));
+    for (let i = 0; i < 3; i++) store.promptAccepted();
+    const change = store.connectTo({ url: "wss://other.example/ws", token: "other" });
+    daemon.open!();
+    await change;
+    finish(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.getState().starInvite).toBe(false);
+  });
+
   it.each([true, false])("checks GitHub once (already starred: %s)", async (starred) => {
     const { store, connect } = await startFresh();
     await connect();
@@ -1483,6 +1497,77 @@ describe("A queued message taken back", () => {
 });
 
 describe("A message sent from a thread", () => {
+  const message: Message = {
+    id: "msg_1", threadId: "thr_1", turnId: "turn_1", role: "user", state: "complete", createdAt: 0, updatedAt: 0,
+    parts: [{ kind: "text", text: "Try again" }, { kind: "design", of: "poster" }, { kind: "answer", to: "msg_0" }],
+  };
+
+  it("sends a retry once even when asked twice before the daemon answers", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (result: unknown) => void;
+    const send = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+    daemon.answers["threads.send"] = send;
+    const first = store.resend(message);
+    const second = store.resend({ ...message });
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      threadId: "thr_1", text: "Try again", design: "poster", answerTo: "msg_0", filesOf: "msg_1", delivery: "now",
+    });
+    finish({ status: "started" });
+    await Promise.all([first, second]);
+    expect(store.getState().sentTo).toEqual({ threadId: "thr_1" });
+    expect(store.readJson("yume.githubStar", null)).toMatchObject({ count: 1 });
+  });
+
+  it("refuses a retry behind a competing turn and allows it again once idle", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers["threads.send"] = ({ delivery }) => {
+      if (delivery === "now") throw new Error("Already running");
+      return { status: "queued" };
+    };
+    await expect(store.resend(message)).rejects.toThrow("Already running");
+    expect(store.getState().sentTo).toBeNull();
+    expect(store.readJson("yume.githubStar", null)).toBeNull();
+    daemon.answers["threads.send"] = () => ({ status: "started" });
+    await store.resend(message);
+    expect(store.getState().sentTo).toEqual({ threadId: "thr_1" });
+  });
+
+  it("ignores an old retry after a reconnect, without blocking another one", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (result: unknown) => void;
+    daemon.answers["threads.send"] = () => new Promise((resolve) => (finish = resolve));
+    const old = store.resend(message);
+    daemon.open!();
+    const send = vi.fn(() => ({ status: "started" }));
+    daemon.answers["threads.send"] = send;
+    const current = store.resend(message);
+    expect(send).toHaveBeenCalledTimes(1);
+    await current;
+    store.set({ sentTo: null });
+    finish({ status: "started" });
+    await old;
+    expect(store.getState().sentTo).toBeNull();
+    expect(store.readJson("yume.githubStar", null)).toMatchObject({ count: 1 });
+  });
+
+  it("does not jump or prompt on the next connection for a late acknowledgement", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (result: unknown) => void;
+    daemon.answers["threads.send"] = () => new Promise((resolve) => (finish = resolve));
+    store.setComposerDraft("thr_1", { text: "Send now" });
+    const sent = store.sendDraft("thr_1");
+    daemon.open!();
+    finish({ status: "started" });
+    await sent;
+    expect(store.getState().sentTo).toBeNull();
+    expect(store.readJson("yume.githubStar", null)).toBeNull();
+    expect(store.getState().drafts.thr_1).toBeUndefined();
+  });
+
   it("brings its conversation back to the bottom, unless it waits its turn", async () => {
     daemon.answers["threads.send"] = () => ({ status: "queued" });
     const { store, connect } = await startFresh();

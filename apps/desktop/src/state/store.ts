@@ -392,7 +392,9 @@ export async function githubStar(action: "check" | "star") {
 /** Count one submission even when a comparison sends it to several agents. */
 export function promptAccepted() {
   if (!recordPrompt(preferences, APP_VERSION)) return;
+  const { connection } = state;
   void githubStar("check").catch(() => false).then((starred) => {
+    if (state.connection !== connection) return;
     if (starred) neverAskForStar();
     else set({ starInvite: true });
   });
@@ -1285,13 +1287,14 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
  * `answerTo`: the interface it was sent with.
  */
 export async function send(threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
+  const { connection } = state;
   const sent = await call(
     "threads.send",
     { threadId, text, design, answerTo, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
   // One that waits its turn leaves the reader where they are.
-  if (sent.status === "started" || delivery === "steer") set({ sentTo: { threadId } });
+  if (state.connection === connection && (sent.status === "started" || delivery === "steer")) set({ sentTo: { threadId } });
   return sent;
 }
 
@@ -1301,14 +1304,27 @@ export const isConflict = (error: string) => error.startsWith("Merge conflict in
 /** The agent brings the base branch into its worktree and solves the conflict: the next merge goes through. */
 export const askToSolve = (threadId: string, conflict: string, base: string) => send(threadId, { text: getT().git.conflictRequest(conflict, base), files: [] });
 
-/** Sends a message of the user again, with its files. */
-export async function resend(message: Message) {
+const retrying = new Map<string, { connection: ConnectionStatus; result: Promise<void> }>();
+
+/** Retry the same message once, with its files. A competing turn must not leave a duplicate in the queue. */
+export function resend(message: Message) {
+  const { connection } = state;
+  const pending = retrying.get(message.id);
+  if (pending?.connection === connection) return pending.result;
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const design = message.parts.find((p) => p.kind === "design")?.of;
   const answerTo = message.parts.find((p) => p.kind === "answer")?.to;
-  await call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "auto" }, 120_000);
-  promptAccepted();
-  set({ sentTo: { threadId: message.threadId } });
+  const result = call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "now" }, 120_000)
+    .then((sent) => {
+      if (state.connection !== connection) return;
+      promptAccepted();
+      if (sent.status === "started") set({ sentTo: { threadId: message.threadId } });
+    })
+    .finally(() => {
+      if (retrying.get(message.id)?.result === result) retrying.delete(message.id);
+    });
+  retrying.set(message.id, { connection, result });
+  return result;
 }
 
 export type SendPhase = "worktree" | "starting" | "sending";
@@ -1475,6 +1491,7 @@ function dropIfSent(threadId: string) {
  * `via`: who takes the message in place of the thread on screen.
  */
 export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", via?: DraftSender) {
+  const { connection } = state;
   const draft: ComposerDraft = state.drafts[key] ?? { text: "", files: [] };
   const { files } = draft;
   const text = draft.text.trim();
@@ -1507,7 +1524,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   } finally {
     setPhase();
   }
-  promptAccepted();
+  if (state.connection === connection) promptAccepted();
   confirmDraft(key, draft);
 }
 
