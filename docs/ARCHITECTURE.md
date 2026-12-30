@@ -148,6 +148,8 @@ The desktop grid in `App.tsx` keeps the painted sky at full window size behind t
 
 The review buttons change the grid without remounting its children. Compare gives the sidebar space to the contenders and keeps horizontal navigation for additional agents. Changes temporarily uses the conversation space. While expanded, the window shows pending approvals, prioritizing the hidden thread. Opening a request restores the conversation even for the current thread. At 760 CSS pixels of review width the file list sits beside the diff. Below that it keeps the vertical splitter. Restoring the layout preserves the saved panel width, file selection and commit draft. Leaving the Git tab resets expansion.
 
+When the tools are open, `lib/layout.ts` limits both side columns to leave room for the conversation and a message box at least 256 px wide. Below 856 px the tools temporarily take the place of the thread list. Closing them or widening the window restores the saved widths. Narrow conversations use smaller insets, keep Find within the sheet and fold background requests to a count when the sheet is also short.
+
 ## Worktrees and Git (`src/git.ts`)
 
 - Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree. When a path gets longer than Windows allows, `core.longpaths` is turned on in the repository and git tries again: set for Yume alone, the git an agent runs there would take these files for deleted.

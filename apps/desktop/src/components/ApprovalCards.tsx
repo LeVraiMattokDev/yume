@@ -79,7 +79,8 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   // Keep the request counter there, but always surface the card over expanded Git.
   const review = useApp((s) => s.reviewThreadId);
   const compactHome = place === "window" && !review && !overPanel && width >= 768 && height < 780;
-  const tight = inThread ? height < ROOM_PX : compactHome || window.innerHeight < WINDOW_PX;
+  // On narrow sheets the actions wrap onto a second row and can cover most of a short conversation.
+  const tight = inThread ? height < ROOM_PX || (width < 380 && height < 460) : compactHome || window.innerHeight < WINDOW_PX;
   const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : asking ? 0 : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;

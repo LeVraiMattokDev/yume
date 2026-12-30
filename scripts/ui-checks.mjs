@@ -23,6 +23,7 @@
  *    the keyboard, and nothing sticks out of the text, in a thread as in the narrow columns of a comparison.
  * 6. Changes: a commit takes every file at first, then only the ones left checked, with the mouse and from
  *    the keyboard. In the first language only: it really commits.
+ * 7. A wide sidebar and tools leave room for the conversation and find bar, even after resizing.
  */
 import { chromium } from "playwright-core";
 
@@ -401,6 +402,59 @@ async function conversationChecks(page, locale) {
   check(await page.locator(".thread-rail").isVisible(), `${tag}: comparison did not restore the thread list`);
 }
 
+async function workspaceChecks(page, locale) {
+  const rail = page.locator(".thread-rail");
+  const resize = page.locator(".clairiere > :first-child > [role=separator]");
+  const tools = page.locator(".clairiere > :last-child > [role=separator]");
+  await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  await resize.focus();
+  for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Control+Shift+G");
+  await page.locator(".git-review").waitFor();
+  await page.keyboard.press("Control+f");
+  const find = page.locator("main [role=search]");
+  await find.locator("input").fill("no such text");
+  for (const width of [900, 856, 768, 1440]) {
+    await page.setViewportSize({ width, height: 600 });
+    await page.waitForTimeout(200);
+    const tag = `${locale} workspace at ${width} px`;
+    const sheet = await page.locator(".conversation-sheet").boundingBox();
+    const box = await page.locator("main [data-composer]").boundingBox();
+    const search = await find.boundingBox();
+    check(box?.width >= 256, `${tag}: only ${box?.width} px for a message`);
+    check(search && sheet && search.x >= sheet.x && search.x + search.width <= sheet.x + sheet.width, `${tag}: find bar clipped`);
+    check((await rail.isVisible()) === (width >= 856), `${tag}: unexpected thread list visibility`);
+    if (width === 900) {
+      await resize.click();
+      await page.keyboard.press("ArrowRight");
+      await tools.click();
+      await page.keyboard.press("ArrowLeft");
+    }
+    if (width === 768) {
+      await page.keyboard.press("Control+k");
+      const palette = page.getByRole("dialog").getByRole("combobox");
+      await palette.waitFor();
+      check(await palette.evaluate((e) => e === document.activeElement), `${tag}: cannot switch threads from the keyboard`);
+      await page.keyboard.press("Escape");
+      await palette.waitFor({ state: "hidden" });
+    }
+  }
+  check((await rail.boundingBox())?.width === 420, `${locale} workspace: lost the chosen sidebar width`);
+  check((await tools.getAttribute("aria-valuenow")) === "440", `${locale} workspace: lost the chosen tools width`);
+  const handle = await tools.boundingBox();
+  await page.mouse.move(handle.x + 5, handle.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 75, handle.y + 50, { steps: 4 });
+  await page.mouse.up();
+  check((await tools.getAttribute("aria-valuenow")) === "520", `${locale} workspace: cannot drag the tools`);
+  await tools.dblclick();
+  check((await tools.getAttribute("aria-valuenow")) === "440", `${locale} workspace: double click did not restore the tools`);
+  await find.locator("input").focus();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Shift+G");
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 async function commitChecks(page) {
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
   await page.keyboard.press("Control+Shift+G");
@@ -606,6 +660,7 @@ for (const locale of locales) {
   await pickerChecks(page, locale, "mode (turn)", mode);
   await usageChecks(page, locale);
   await conversationChecks(page, locale);
+  await workspaceChecks(page, locale);
   await sidebarChecks(page, locale);
   if (locale === locales[0]) await commitChecks(page);
   await context.close();

@@ -18,8 +18,9 @@ import { modalOpen, PanelClosing } from "./components/Modal.tsx";
 import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
-import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "./lib/layout.ts";
+import { readSidebarWidth, saveSidebarWidth, sidebarLimit, SIDEBAR_DEFAULT, SIDEBAR_MIN, toolsLimit } from "./lib/layout.ts";
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isComposing, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
+import { usePanelWidth } from "./lib/panel-width.ts";
 import { usePhone } from "./lib/phone.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { isServedApp } from "./lib/served-app.ts";
@@ -114,7 +115,8 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const shortcutsRef = useRef(false);
   shortcutsRef.current = shortcutsOpen;
-  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
+  const t = useT();
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const theme = useApp((s) => s.theme);
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
@@ -261,15 +263,25 @@ export function App() {
     };
   }, []);
 
+  const withBakus = den || Boolean(thread?.bakuId);
+  const withTools = Boolean(thread && toolsOpen && !withBakus);
+  const { width: sidebarWidth, dragging, separator } = usePanelWidth({
+    side: "left", read: readSidebarWidth, save: saveSidebarWidth,
+    min: SIDEBAR_MIN, max: sidebarLimit(windowWidth, withTools), defaultWidth: SIDEBAR_DEFAULT,
+  });
+  useEffect(() => {
+    const resize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+
   // Other panels can follow the sidebar's width (CSS var on the root).
   useEffect(() => {
     document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
   }, [sidebarWidth]);
 
-  const withBakus = den || Boolean(thread?.bakuId);
-  const withTools = Boolean(thread && toolsOpen && !withBakus);
   // On a phone the list takes the whole screen, shaded all over; what is open has the sky to itself.
-  const shade = phone ? (phoneList ? window.innerWidth : 0) : sidebarWidth;
+  const shade = phone ? (phoneList ? windowWidth : 0) : sidebarWidth;
 
   const view = (
     <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
@@ -305,18 +317,31 @@ export function App() {
         ) : (
           <div
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
-            className="clairiere grid h-full"
+            className={cx("clairiere grid h-full", !sidebarWidth && "pl-3")}
           >
-            <div inert={covered} className="relative h-full min-h-0 min-w-0">
+            <div hidden={!sidebarWidth} inert={covered} className="relative h-full min-h-0 min-w-0">
               <Sidebar />
-              <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
+              {sidebarWidth > 0 && (
+                <div
+                  {...separator}
+                  aria-label={t.shell.resizeSidebar}
+                  className="group absolute top-3 -right-1.5 bottom-3 z-10 flex w-3 cursor-col-resize touch-none justify-center outline-none"
+                >
+                  <span
+                    className={cx(
+                      "my-auto h-12 w-1 rounded-full transition-colors",
+                      dragging ? "bg-white/80" : "bg-transparent group-hover:bg-white/40 group-focus-visible:bg-glow pointer-coarse:bg-white/40",
+                    )}
+                  />
+                </div>
+              )}
             </div>
-            <main inert={covered} className="min-h-0 py-3 pr-3">
+            <main inert={covered} className="col-start-2 min-h-0 py-3 pr-3">
               {view}
             </main>
             {withTools && thread && (
               <Suspense fallback={null}>
-                <ToolsPanel thread={thread} />
+                <ToolsPanel thread={thread} maxWidth={toolsLimit(windowWidth - sidebarWidth)} />
               </Suspense>
             )}
           </div>
@@ -379,62 +404,6 @@ export function App() {
           </Suspense>
         </PanelClosing.Provider>
       )}
-    </div>
-  );
-}
-
-/** Right edge of the sidebar: drag, arrow keys when focused, double click for the default width. */
-function SidebarResizer({ width, onChange }: { width: number; onChange: (width: number) => void }) {
-  const t = useT();
-  const drag = useRef<{ x: number; width: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const commit = (next: number) => {
-    const value = clampSidebarWidth(next);
-    onChange(value);
-    saveSidebarWidth(value);
-  };
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={t.shell.resizeSidebar}
-      aria-valuenow={width}
-      aria-valuemin={SIDEBAR_MIN}
-      aria-valuemax={SIDEBAR_MAX}
-      tabIndex={0}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { x: e.clientX, width };
-        setDragging(true);
-      }}
-      onPointerMove={(e) => {
-        if (drag.current) onChange(clampSidebarWidth(drag.current.width + e.clientX - drag.current.x));
-      }}
-      onPointerUp={(e) => {
-        if (!drag.current) return;
-        commit(drag.current.width + e.clientX - drag.current.x);
-        drag.current = null;
-        setDragging(false);
-      }}
-      onLostPointerCapture={() => {
-        drag.current = null;
-        setDragging(false);
-      }}
-      onDoubleClick={() => commit(SIDEBAR_DEFAULT)}
-      onKeyDown={(e) => {
-        if (e.key === "ArrowLeft") commit(width - 24);
-        else if (e.key === "ArrowRight") commit(width + 24);
-        else return;
-        e.preventDefault();
-      }}
-      className="group absolute top-3 -right-1.5 bottom-3 z-10 flex w-3 cursor-col-resize justify-center outline-none"
-    >
-      <span
-        className={cx(
-          "my-auto h-12 w-1 rounded-full transition-colors",
-          dragging ? "bg-white/80" : "bg-transparent group-hover:bg-white/40 group-focus-visible:bg-glow pointer-coarse:bg-white/40",
-        )}
-      />
     </div>
   );
 }
