@@ -61,3 +61,47 @@ export function runsOf(term: Terminal, row: number, { night, ink, cursor }: { ni
 
 /** Keys a phone keyboard does not have, as a terminal sends them. */
 export const KEYS = { escape: "\x1b", tab: "\t", ctrlC: "\x03", ctrlD: "\x04", up: "\x1b[A", down: "\x1b[B", right: "\x1b[C", left: "\x1b[D", enter: "\r" } as const;
+
+export const EMPTY_INPUT = { typed: "", ready: false, pending: false };
+
+/** Enter and Tab take the current line. Only the shell that accepted it can clear the field. */
+export class TerminalInput {
+  private state = EMPTY_INPUT;
+  private write: ((data: string) => Promise<unknown>) | null = null;
+
+  constructor(
+    private readonly update: (next: typeof EMPTY_INPUT) => void,
+    private readonly failed: (error: unknown) => void,
+  ) {}
+
+  private patch(changes: Partial<typeof EMPTY_INPUT>) {
+    this.state = { ...this.state, ...changes };
+    this.update(this.state);
+  }
+
+  connect(write: ((data: string) => Promise<unknown>) | null) {
+    this.write = write;
+    this.patch({ ready: !!write, pending: false });
+  }
+
+  type(typed: string) {
+    this.patch({ typed });
+  }
+
+  async press(key: keyof typeof KEYS) {
+    const write = this.write;
+    const { typed, pending } = this.state;
+    const line = key === "enter" || key === "tab";
+    // Control keys, especially Ctrl+C, still work during a slow send.
+    if (!write || (line && pending)) return;
+    if (line) this.patch({ pending: true });
+    try {
+      await write((line ? typed : "") + KEYS[key]);
+      if (this.write === write && line && this.state.typed === typed) this.patch({ typed: "" });
+    } catch (error) {
+      if (this.write === write) this.failed(error);
+    } finally {
+      if (this.write === write && line) this.patch({ pending: false });
+    }
+  }
+}

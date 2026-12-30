@@ -12,7 +12,7 @@ import { fr } from "../src/i18n/fr.ts";
 import { batcher } from "../src/lib/batch.ts";
 import { ageOf, bytesOf, matches, sectionsOf } from "../src/lib/format.ts";
 import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
-import { paletteColor, runsOf } from "../src/lib/terminal.ts";
+import { EMPTY_INPUT, paletteColor, runsOf, TerminalInput } from "../src/lib/terminal.ts";
 import { streamingReply, textOf, threadRows } from "../src/lib/thread-rows.ts";
 
 const t = { ...desktop, mobile: en };
@@ -151,6 +151,60 @@ describe("code", () => {
 
   it("is cut into lines", () => {
     expect(linesOf([{ text: "a\n\nb", tone: "comment" }, { text: "c", tone: null }])).toEqual([[{ text: "a", tone: "comment" }], [], [{ text: "b", tone: "comment" }, { text: "c", tone: null }]]);
+  });
+});
+
+describe("the terminal keyboard", () => {
+  function keyboard() {
+    let state = EMPTY_INPUT;
+    const failed = vi.fn();
+    const keys = new TerminalInput((next) => (state = next), failed);
+    keys.type("git status");
+    return { keys, failed, read: () => state };
+  }
+
+  it.each(["enter", "tab"] as const)("keeps the line until the shell accepts %s", async (key) => {
+    const { keys, read, failed } = keyboard();
+    await keys.press(key);
+    expect(read()).toEqual({ typed: "git status", ready: false, pending: false });
+    const write = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({});
+    keys.connect(write);
+    await keys.press(key);
+    expect(read()).toEqual({ typed: "git status", ready: true, pending: false });
+    expect(failed).toHaveBeenCalledOnce();
+    await keys.press(key);
+    expect(write).toHaveBeenCalledWith(key === "enter" ? "git status\r" : "git status\t");
+    expect(read()).toEqual({ typed: "", ready: true, pending: false });
+  });
+
+  it("ignores a second submit but allows Ctrl+C and edits while the command travels", async () => {
+    const { keys, read } = keyboard();
+    let accept!: () => void;
+    const write = vi.fn().mockReturnValueOnce(new Promise<void>((done) => (accept = done))).mockResolvedValue({});
+    keys.connect(write);
+    const sending = keys.press("enter");
+    await keys.press("enter");
+    await keys.press("tab");
+    await keys.press("ctrlC");
+    expect(write.mock.calls).toEqual([["git status\r"], ["\x03"]]);
+    expect(read().pending).toBe(true);
+    keys.type("git status --short");
+    accept();
+    await sending;
+    expect(read()).toEqual({ typed: "git status --short", ready: true, pending: false });
+  });
+
+  it("ignores the result of a command from a disconnected shell", async () => {
+    const { keys, read, failed } = keyboard();
+    keys.connect(async () => {});
+    const sent = keys.press("enter");
+    keys.connect(null);
+    keys.connect(async () => { throw new Error("Old shell"); });
+    const rejected = keys.press("tab");
+    keys.connect(async () => {});
+    await Promise.all([sent, rejected]);
+    expect(failed).not.toHaveBeenCalled();
+    expect(read()).toEqual({ typed: "git status", ready: true, pending: false });
   });
 });
 

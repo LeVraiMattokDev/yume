@@ -1,11 +1,11 @@
 import { GlassPanel } from "../../../src/ui/Glass.tsx";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, Text as NativeText, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../../../src/i18n/index.ts";
-import { KEYS, runsOf, type Run } from "../../../src/lib/terminal.ts";
+import { EMPTY_INPUT, KEYS, runsOf, TerminalInput, type Run } from "../../../src/lib/terminal.ts";
 import { Terminal } from "../../../src/lib/xterm.ts";
 import { call, errorText, onDaemonEvent, openThread, useApp } from "../../../src/state/store.ts";
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
@@ -30,6 +30,11 @@ interface Line {
 /** The shell of the thread, the same one as on the computer. Lines are typed in a field, where the keyboard of the phone is at ease. */
 export default function ThreadTerminal() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const computerId = useApp((s) => s.computerId);
+  return <Shell key={`${computerId}:${id}`} id={id} />;
+}
+
+function Shell({ id }: { id: string }) {
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
   const connected = useApp((s) => s.connection.state === "open");
@@ -37,9 +42,11 @@ export default function ThreadTerminal() {
   const [char, setChar] = useState(0);
   const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
-  const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [{ typed, ready, pending }, setInput] = useState(EMPTY_INPUT);
+  const [input] = useState(() => new TerminalInput(setInput, (e) => setError(errorText(e))));
   const [exited, setExited] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [generation, setGeneration] = useState(0);
   const term = useRef<Terminal | null>(null);
   const terminalId = useRef<string | null>(null);
@@ -75,15 +82,18 @@ export default function ThreadTerminal() {
       if (e.type === "terminal.data" && e.terminalId === terminalId.current) screen.write(e.data);
       else if (e.type === "terminal.exit" && e.terminalId === terminalId.current) {
         terminalId.current = null;
+        input.connect(null);
         setExited(true);
       }
     });
     setError(null);
     setExited(false);
+    setRestarting(false);
     call("terminal.open", { threadId: id, ...size.current }).then(
       (session) => {
         if (!live) return;
         terminalId.current = session.terminalId;
+        input.connect((data) => call("terminal.input", { terminalId: session.terminalId, data }));
         if (session.backlog) screen.write(session.backlog);
       },
       (e: unknown) => live && setError(errorText(e)),
@@ -92,13 +102,14 @@ export default function ThreadTerminal() {
       // The shell goes on in the daemon: it is there again next time.
       live = false;
       terminalId.current = null;
+      input.connect(null);
       off();
       parsed.dispose();
       clearTimeout(timer);
       screen.dispose();
       term.current = null;
     };
-  }, [connected, measured, id, generation, night, ink, cursor]);
+  }, [connected, measured, id, generation, night, ink, cursor, input]);
 
   // The keyboard came, or the phone was turned.
   useEffect(() => {
@@ -110,28 +121,41 @@ export default function ThreadTerminal() {
     return () => clearTimeout(timer);
   }, [cols, rows]);
 
-  const send = useCallback((data: string) => {
-    if (terminalId.current) call("terminal.input", { terminalId: terminalId.current, data }).catch((e: unknown) => setError(errorText(e)));
-  }, []);
   const enter = () => {
+    if (!connected || restarting) return;
     if (exited) return setGeneration((g) => g + 1);
-    send(typed + KEYS.enter);
-    setTyped("");
+    if (ready) setError(null);
+    void input.press("enter");
   };
   /** Tab completes what is typed: it goes to the shell first, and goes on there. */
   const key = (name: Exclude<keyof typeof KEYS, "enter">) => {
     tap();
-    send((name === "tab" ? typed : "") + KEYS[name]);
-    if (name === "tab") setTyped("");
+    setError(null);
+    void input.press(name);
   };
-  const restart = () => {
+  const restart = async () => {
     const old = terminalId.current;
-    void (old ? call("terminal.close", { terminalId: old }).catch(() => {}) : Promise.resolve()).then(() => setGeneration((g) => g + 1));
+    const screen = term.current;
+    if (old) {
+      input.connect(null);
+      setRestarting(true);
+      try {
+        await call("terminal.close", { terminalId: old });
+      } catch (e) {
+        if (term.current === screen) {
+          setRestarting(false);
+          setError(errorText(e));
+        }
+        return;
+      }
+    }
+    if (term.current === screen) setGeneration((g) => g + 1);
   };
+  const disabled = !connected || !ready;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.nightDeep }}>
-      <Header night title={t.thread.terminal} hint={cwd} right={<IconButton icon="refresh" color={c.nightMute} label={t.terminal.restartShell} onPress={restart} disabled={!connected} />} />
+      <Header night title={t.thread.terminal} hint={cwd} right={<IconButton icon="refresh" color={c.nightMute} label={t.terminal.restartShell} onPress={restart} disabled={!connected || restarting || (!ready && !exited && !error)} />} />
       <ConnectionBar />
       {/* Ten characters wide: how many fit on a line is known from it. */}
       <NativeText allowFontScaling={false} onLayout={(e) => setChar(e.nativeEvent.layout.width / 10)} style={{ position: "absolute", opacity: 0, fontFamily: FONT.mono, fontSize: FONT_SIZE }}>
@@ -155,18 +179,18 @@ export default function ThreadTerminal() {
         )}
         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 4, paddingHorizontal: 8, paddingTop: 8 }}>
           {(["escape", "tab", "ctrlC", "ctrlD"] as const).map((name) => (
-            <Key key={name} label={t.mobile.keys[name]} onPress={() => key(name)} />
+            <Key key={name} label={t.mobile.keys[name]} disabled={disabled || (pending && name === "tab")} onPress={() => key(name)} />
           ))}
-          <Key icon="up" label={t.mobile.keys.up} onPress={() => key("up")} />
-          <Key icon="arrowDown" label={t.mobile.keys.down} onPress={() => key("down")} />
-          <Key icon="back" label={t.mobile.keys.left} onPress={() => key("left")} />
-          <Key icon="right" label={t.mobile.keys.right} onPress={() => key("right")} />
+          <Key icon="up" label={t.mobile.keys.up} disabled={disabled} onPress={() => key("up")} />
+          <Key icon="arrowDown" label={t.mobile.keys.down} disabled={disabled} onPress={() => key("down")} />
+          <Key icon="back" label={t.mobile.keys.left} disabled={disabled} onPress={() => key("left")} />
+          <Key icon="right" label={t.mobile.keys.right} disabled={disabled} onPress={() => key("right")} />
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8, paddingBottom: Math.max(bottom, 10) }}>
           <GlassPanel night radius={RADIUS.control} fallback={night} style={{ flex: 1 }}>
             <TextInput
               value={typed}
-              onChangeText={setTyped}
+              onChangeText={(text) => input.type(text)}
               onSubmitEditing={enter}
               submitBehavior="submit"
               placeholder={exited ? t.terminal.restartShell : t.mobile.command}
@@ -183,7 +207,7 @@ export default function ThreadTerminal() {
               style={{ minHeight: 46, color: ink, paddingHorizontal: 14, fontFamily: FONT.mono, fontSize: 14 }}
             />
           </GlassPanel>
-          <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color={WHITE} disabled={!connected} onPress={enter} style={{ backgroundColor: c.sky }} />
+          <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color={WHITE} disabled={!connected || restarting || pending || (!ready && !exited)} onPress={enter} style={{ backgroundColor: c.sky }} />
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -206,14 +230,24 @@ const TerminalLine = memo(
   (a, b) => a.ink === b.ink && JSON.stringify(a.runs) === JSON.stringify(b.runs),
 );
 
-function Key({ label, icon, onPress }: { label: string; icon?: IconName; onPress: () => void }) {
+function Key({ label, icon, disabled, onPress }: { label: string; icon?: IconName; disabled: boolean; onPress: () => void }) {
   const c = useColors();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => ({ flexGrow: 1, minWidth: 34, height: 38, paddingHorizontal: 6, borderRadius: RADIUS.chip, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.sky : c.night })}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexGrow: 1, flexShrink: 1, minWidth: 30, height: 40, paddingHorizontal: 3, borderRadius: RADIUS.chip,
+        alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.sky : c.night, opacity: disabled ? 0.5 : 1,
+      })}
+    >
       {icon ? (
         <Icon name={icon} size={18} color={c.nightInk} />
       ) : (
-        <Text size="2xs" font="monoMedium" color={c.nightInk} maxFontSizeMultiplier={1.1}>
+        <Text size="2xs" font="monoMedium" color={c.nightInk} maxFontSizeMultiplier={1.1} numberOfLines={1} adjustsFontSizeToFit>
           {label}
         </Text>
       )}
