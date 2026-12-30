@@ -61,21 +61,36 @@ export class ThreadService {
   }
 
   /** One at a time on a thread: `work` gets it as the operation before left it. */
-  private async alone<T>(threadId: string, work: (thread: Thread) => Promise<T>): Promise<T> {
+  private async alone<T>(threadId: string, work: (thread: Thread, requested: Thread) => Promise<T>): Promise<T> {
     const { store, turns } = this.deps;
     const find = () => {
       const thread = store.getThread(threadId);
       if (!thread) throw new RpcError("not_found", "Thread not found");
       return thread;
     };
-    return turns.gate.run(find().projectId, async () => {
-      const done = (this.lastOn.get(threadId) ?? Promise.resolve()).then(() => work(find()));
+    const requested = find();
+    return turns.gate.run(requested.projectId, async () => {
+      const done = (this.lastOn.get(threadId) ?? Promise.resolve()).then(() => work(find(), requested));
       const over = done.catch(() => {});
       this.lastOn.set(threadId, over);
       try {
         return await done;
       } finally {
         if (this.lastOn.get(threadId) === over) this.lastOn.delete(threadId);
+      }
+    });
+  }
+
+  /** Opening a shell waits for any operation that could move or remove its working folder. */
+  openTerminal(threadId: string, cols: number, rows: number) {
+    return this.alone(threadId, async (thread, requested) => {
+      if (thread.cwd !== requested.cwd || thread.archivedAt !== requested.archivedAt) {
+        throw new RpcError("conflict", "Thread changed while opening the terminal. Try again.");
+      }
+      try {
+        return await this.deps.terminals.open(thread.id, thread.cwd, cols, rows);
+      } catch (err) {
+        throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
       }
     });
   }

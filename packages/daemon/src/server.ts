@@ -354,17 +354,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path, { oldPath: p.oldPath, images: p.images }),
     "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
     "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
-    "terminal.open": (p) => {
-      const thread = requireThread(p.threadId);
-      // No terminal left open on a project being removed.
-      return turns.gate.run(thread.projectId, async () => {
-        try {
-          return await terminals.open(thread.id, thread.cwd, p.cols, p.rows);
-        } catch (err) {
-          throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
-        }
-      });
-    },
+    "terminal.open": (p) => threads.openTerminal(p.threadId, p.cols, p.rows),
     "terminal.input": (p) => {
       try {
         terminals.write(p.terminalId, p.data);

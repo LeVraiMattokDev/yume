@@ -144,6 +144,8 @@ export class TerminalManager {
 
   /** Opens the thread's terminal, or returns the one already open (with its history). */
   async open(threadId: string, cwd: string, cols: number, rows: number): Promise<TerminalSession> {
+    // Nothing may yield between checking for an existing shell and recording a new one.
+    const pty = await this.loadPty();
     for (const t of this.terminals.values()) {
       if (t.session.threadId === threadId) {
         this.resize(t.session.terminalId, cols, rows);
@@ -168,7 +170,6 @@ export class TerminalManager {
       this.bus.publish({ type: "terminal.exit", threadId, terminalId, exitCode });
     };
 
-    const pty = await this.loadPty();
     let backend: Backend | undefined;
     let kind: TerminalSession["backend"] = "pipe";
     if (pty) {

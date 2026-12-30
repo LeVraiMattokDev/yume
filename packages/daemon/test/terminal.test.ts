@@ -1,5 +1,24 @@
-import { describe, expect, it } from "vitest";
-import { Backlog } from "../src/terminal.ts";
+import { describe, expect, it, vi } from "vitest";
+import { Backlog, TerminalManager } from "../src/terminal.ts";
+import { EventBus } from "../src/turns.ts";
+
+it("opens only one shell when desktop and phone ask for a new terminal together", async () => {
+  vi.stubEnv("YUME_SHELL", process.execPath);
+  const terminals = new TerminalManager(new EventBus(), { disablePty: true });
+  try {
+    const [desktop, phone] = await Promise.all([
+      terminals.open("thread", process.cwd(), 80, 24),
+      terminals.open("thread", process.cwd(), 40, 16),
+    ]);
+    expect(phone.terminalId).toBe(desktop.terminalId);
+    expect(phone.sizes?.at(-1)).toMatchObject({ cols: 40, rows: 16 });
+    terminals.close(phone.terminalId);
+    expect(terminals.get(desktop.terminalId)).toBeUndefined();
+  } finally {
+    terminals.closeAll();
+    vi.unstubAllEnvs();
+  }
+});
 
 /** The parts of a backlog as the interface cuts them again. */
 function parts(backlog: Backlog) {

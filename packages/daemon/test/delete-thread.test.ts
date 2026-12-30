@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
 import { checkpointRef } from "../src/checkpoints.ts";
 import { folderId } from "../src/git.ts";
+import { TerminalManager } from "../src/terminal.ts";
 import { Trash } from "../src/trash.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
@@ -54,6 +55,22 @@ describe("deleting a thread", () => {
   const newThread = (workspace: "root" | "worktree") => client.call("threads.create", { projectId, providerId: "mock", model: "cloud", mode: "full-access", title: "Lanterns", workspace });
   const attachmentsOf = (thread: Thread) => join(daemon.dir, "attachments", thread.id);
   const note = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("note").toString("base64") };
+
+  it.each(["deleted", "archived"])("does not start a shell while its thread is being %s", async (action) => {
+    const { id: threadId } = await newThread("root");
+    let resume!: () => void;
+    const halt = vi.spyOn(daemon.turns, "halt").mockImplementationOnce(() => new Promise<void>((done) => (resume = done)));
+    const open = vi.spyOn(TerminalManager.prototype, "open").mockRejectedValueOnce(new Error("Unexpected shell"));
+    const removing = action === "deleted" ? client.call("threads.delete", { threadId }) : client.call("threads.settle", { threadId, removeWorktree: false });
+    await vi.waitFor(() => expect(halt).toHaveBeenCalled());
+    const opening = client.call("terminal.open", { threadId, cols: 80, rows: 24 }).catch((e: Error) => e.message);
+    // Both requests have reached the server before closing resumes.
+    await client.call("daemon.info", {});
+    resume();
+    await removing;
+    expect(await opening).toMatch(action === "deleted" ? /Thread not found/ : /Thread changed/);
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it("erases its worktree, its branch, its checkpoints and its attachments", async () => {
     const thread = await newThread("worktree");
