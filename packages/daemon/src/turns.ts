@@ -616,7 +616,7 @@ export class TurnRunner {
       const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
       const started = this.store.updateThread(threadId, {
         status: "running",
-        ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") ?? "New thread" } : {}),
+        ...(isFirst ? { title: titleFrom(text) ?? titleFrom(stored[0]?.name ?? "") ?? "New thread" } : {}),
       });
       const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
       this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
@@ -815,7 +815,9 @@ export class TurnRunner {
           if (interactive && this.opts.replySuggestions?.()) {
             const answer = assembler.message.parts.map((part) => part.kind === "text" ? part.text : "").join("").trim();
             void writeLine(this.providers, thread.providerId, text, answer).then((line) => {
-              if (line && this.opts.replySuggestions?.() && this.store.getThread(threadId)?.providerId === thread.providerId && this.store.lastMessage(threadId)?.id === assistant.id) {
+              if (!line || !this.opts.replySuggestions?.()) return;
+              const current = this.store.getThread(threadId);
+              if (current?.providerId === thread.providerId && !current.archivedAt && this.store.lastMessage(threadId)?.id === assistant.id) {
                 this.bus.publish({ type: "reply.suggested", threadId, messageId: assistant.id, text: line });
               }
             }).catch(() => {});
@@ -840,7 +842,7 @@ export class TurnRunner {
       void writeLine(this.providers, thread.providerId, text).then((title) => {
         if (!title) return;
         const current = this.store.getThread(threadId);
-        if (current?.title === started.title && !this.store.getSetting(titleKey(threadId))) {
+        if (current?.title === started.title && !this.store.getSetting(titleKey(threadId)) && this.store.getMessage(threadId, userMessage.id)) {
           this.publishThread(this.store.updateThread(threadId, { title, updatedAt: current.updatedAt }));
         }
       }).catch(() => {});
