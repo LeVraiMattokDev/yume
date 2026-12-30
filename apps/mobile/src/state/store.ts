@@ -44,6 +44,8 @@ export interface Draft {
   pictures: Picture[];
   /** What was in it is on its way. */
   sending?: boolean;
+  /** Keep the original text on disk until the computer confirms delivery. */
+  pendingText?: string;
   /** Why it is still here. */
   error?: string;
 }
@@ -179,7 +181,10 @@ export async function boot() {
   // "inactive" is a glance at the notifications or a call: the connection stays.
   Phone.addEventListener("change", (now) => {
     if (now === "active") client?.resume();
-    else if (now === "background") client?.pause();
+    else if (now === "background") {
+      if (savingDrafts !== undefined) saveDrafts();
+      client?.pause();
+    }
   });
   setInterval(() => client?.check(), CHECK_MS);
 }
@@ -393,7 +398,7 @@ function onEvent(e: DaemonEvent) {
     case "thread.updated":
       return keep(e.thread);
     case "thread.deleted":
-      setDraft(e.threadId, NO_DRAFT);
+      setDraft(e.threadId, { ...NO_DRAFT, sending: false, pendingText: undefined, error: undefined });
       return set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, threads: s.threads.filter((t) => t.id !== e.threadId) }));
     case "thread.queue":
       return set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue } }));
@@ -482,7 +487,9 @@ export const NO_DRAFT: Draft = { text: "", pictures: [] };
 
 export function setDraft(key: string, patch: Partial<Draft>) {
   set((s) => ({ drafts: { ...s.drafts, [key]: { ...(s.drafts[key] ?? NO_DRAFT), ...patch } } }));
-  saveDrafts();
+  if (patch.sending !== undefined) return saveDrafts();
+  clearTimeout(savingDrafts);
+  savingDrafts = setTimeout(saveDrafts, 300);
 }
 
 let savingDrafts: ReturnType<typeof setTimeout> | undefined;
@@ -490,34 +497,56 @@ let savingDrafts: ReturnType<typeof setTimeout> | undefined;
 /** What is typed outlives the app, once the typing pauses. Pictures are too heavy for that. */
 function saveDrafts() {
   clearTimeout(savingDrafts);
-  savingDrafts = setTimeout(() => {
-    const texts = Object.entries(state.drafts).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
-    writeJson("drafts", Object.fromEntries(texts));
-  }, 300);
+  savingDrafts = undefined;
+  const texts = Object.entries(state.drafts).flatMap(([key, draft]) => {
+    const text = [draft?.pendingText, draft?.text].filter(Boolean).join("\n\n");
+    return text ? [[key, text]] : [];
+  });
+  writeJson("drafts", Object.fromEntries(texts));
 }
 
 const attachmentsOf = (draft: Draft) => draft.pictures.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 }));
 
-/** Sends what is written in a thread. What could not leave is there again, before what was written since. */
-export async function sendDraft(threadId: string, delivery: SendDelivery) {
-  const draft = state.drafts[threadId] ?? NO_DRAFT;
-  if (draft.sending) return;
-  setDraft(threadId, { ...NO_DRAFT, sending: true, error: undefined });
+/** Make room for a follow-up even while the computer is still creating a worktree. */
+function takeDraft(key: string) {
+  const draft = state.drafts[key];
+  if (!draft || draft.sending || (!draft.text.trim() && !draft.pictures.length)) return;
+  setDraft(key, { ...NO_DRAFT, sending: true, pendingText: draft.text, error: undefined });
+  return draft;
+}
+
+function restoreDraft(key: string, draft: Draft, error: unknown) {
+  const since = state.drafts[key];
+  if (!since?.sending) return;
+  setDraft(key, {
+    text: [draft.text, since.text.trim()].filter(Boolean).join("\n\n"),
+    pictures: [...draft.pictures, ...since.pictures],
+    sending: false, pendingText: undefined, error: errorText(error),
+  });
+}
+
+async function deliver(threadId: string, draft: Draft, delivery: SendDelivery) {
   try {
     await call("threads.send", { threadId, text: draft.text, attachments: attachmentsOf(draft), delivery }, 120_000);
-    setDraft(threadId, { sending: false });
+    if (state.drafts[threadId]?.sending) setDraft(threadId, { sending: false, pendingText: undefined });
   } catch (error) {
-    const since = state.drafts[threadId] ?? NO_DRAFT;
-    setDraft(threadId, { text: [draft.text, since.text.trim()].filter(Boolean).join("\n\n"), pictures: [...draft.pictures, ...since.pictures], sending: false, error: errorText(error) });
+    restoreDraft(threadId, draft, error);
   }
+}
+
+/** Sends what is written in a thread. What could not leave is there again, before what was written since. */
+export async function sendDraft(threadId: string, delivery: SendDelivery) {
+  const draft = takeDraft(threadId);
+  if (draft) await deliver(threadId, draft, delivery);
 }
 
 /** Creates the thread, which then sends its first message. Null without a thread: the draft says why. */
 export async function startThread(): Promise<string | null> {
   const { next } = state;
-  const { text, pictures, sending } = state.drafts[NEW_DRAFT] ?? NO_DRAFT;
-  if (!next.providerId || sending) return null;
-  setDraft(NEW_DRAFT, { sending: true, error: undefined });
+  if (!next.providerId) return null;
+  const from = client;
+  const draft = takeDraft(NEW_DRAFT);
+  if (!draft) return null;
   const worktree = next.worktree && next.projectId !== null;
   try {
     const thread = await call(
@@ -530,15 +559,17 @@ export async function startThread(): Promise<string | null> {
         mode: next.mode,
         workspace: worktree ? "worktree" : "root",
         // Names the branch.
-        worktreeTitle: worktree ? (titleFrom(text) ?? undefined) : undefined,
+        worktreeTitle: worktree ? (titleFrom(draft.text) ?? undefined) : undefined,
       },
       120_000,
     );
-    set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: { text, pictures } } }));
-    void sendDraft(thread.id, "auto");
+    if (from !== client) throw new DaemonError("offline", "Connection closed");
+    set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: s.drafts[NEW_DRAFT] } }));
+    saveDrafts();
+    void deliver(thread.id, draft, "auto");
     return thread.id;
   } catch (error) {
-    setDraft(NEW_DRAFT, { sending: false, error: errorText(error) });
+    restoreDraft(NEW_DRAFT, draft, error);
     return null;
   }
 }

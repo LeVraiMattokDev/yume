@@ -4,7 +4,8 @@ import type { ConnectionStatus } from "../src/lib/client.ts";
 
 /** What the phone keeps. */
 const kept = vi.hoisted(() => new Map<string, string>());
-vi.mock("react-native", () => ({ AppState: { addEventListener: () => {} }, Platform: { OS: "ios" } }));
+const phone = vi.hoisted(() => ({ addEventListener: vi.fn() }));
+vi.mock("react-native", () => ({ AppState: phone, Platform: { OS: "ios" } }));
 vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async (key: string) => kept.get(key) ?? null, setItem: async (key: string, value: string) => kept.set(key, value) },
@@ -37,6 +38,7 @@ class FakeClient {
   }
   setUrls() {}
   close() {}
+  pause() {}
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
@@ -291,6 +293,85 @@ it("drops an old agent's suggestion without losing typed text", async () => {
 
 describe("a message that could not leave", () => {
   const offline = () => Promise.reject(new Error("Not connected"));
+
+  it("keeps the original and the follow-up on disk until the computer confirms delivery", async () => {
+    await pair();
+    const reply = Promise.withResolvers<unknown>();
+    answers["threads.send"] = reply.promise;
+    vi.useFakeTimers();
+    try {
+      const saved = () => JSON.parse(kept.get("yume.drafts") ?? "{}");
+      setDraft("t", { text: "First" });
+      const sent = sendDraft("t", "auto");
+      setDraft("t", { text: "Second" });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(saved()).toEqual({ t: "First\n\nSecond" });
+      reply.resolve({});
+      await sent;
+      expect(saved()).toEqual({ t: "Second" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("saves the last few keystrokes as soon as the phone locks", async () => {
+    await pair();
+    await boot();
+    setDraft("typing", { text: "Not finished yet" });
+    phone.addEventListener.mock.calls.at(-1)![1]("background");
+    expect(JSON.parse(kept.get("yume.drafts") ?? "{}")).toMatchObject({ typing: "Not finished yet" });
+  });
+
+  it("keeps follow-up edits and photos made while a worktree is created", async () => {
+    await pair();
+    const worktree = Promise.withResolvers<Thread>();
+    answers["threads.create"] = worktree.promise;
+    const picture = { uri: "file:second", name: "second.jpg", mime: "image/jpeg", dataBase64: "two" };
+    setDraft(NEW_DRAFT, { text: "First" });
+    const started = startThread();
+    setDraft(NEW_DRAFT, { text: "Second", pictures: [picture] });
+    worktree.resolve(thread("made"));
+    expect(await started).toBe("made");
+    await settled();
+    expect(calls.find((c) => c.method === "threads.send")?.params).toMatchObject({ text: "First", attachments: [] });
+    expect(getState().drafts.made).toMatchObject({ text: "Second", pictures: [picture], sending: false });
+    expect(getState().drafts[NEW_DRAFT]).toBeUndefined();
+  });
+
+  it("restores both drafts if creating a worktree fails", async () => {
+    await pair();
+    answers["threads.create"] = offline;
+    setDraft(NEW_DRAFT, { text: "First" });
+    const started = startThread();
+    setDraft(NEW_DRAFT, { text: "Second" });
+    expect(await started).toBeNull();
+    expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "First\n\nSecond", sending: false });
+  });
+
+  it("does not restore a failed send after its thread has been deleted", async () => {
+    await pair();
+    answers["threads.send"] = offline;
+    setDraft("t", { text: "First" });
+    const sent = sendDraft("t", "auto");
+    computer.onEvent({ type: "thread.deleted", threadId: "t", projectId: "p" });
+    await sent;
+    expect(getState().drafts.t?.text).toBeFalsy();
+    expect(JSON.parse(kept.get("yume.drafts") ?? "{}")).not.toHaveProperty("t");
+  });
+
+  it("never sends the first message to a computer selected while creating a thread", async () => {
+    await pair();
+    const worktree = Promise.withResolvers<Thread>();
+    answers["threads.create"] = worktree.promise;
+    setDraft(NEW_DRAFT, { text: "First" });
+    const started = startThread();
+    await pair();
+    worktree.resolve(thread("made"));
+    expect(await started).toBeNull();
+    expect(calls.some((c) => c.method === "threads.send")).toBe(false);
+    expect(getState().threads).toEqual([]);
+    expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "First", sending: false });
+  });
 
   it("comes back before what was written since", async () => {
     await pair();
