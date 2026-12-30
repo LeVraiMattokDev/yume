@@ -212,7 +212,22 @@ export const Composer = memo(function Composer({
   // A daemon that runs no pages of agents has no guide for them either.
   const designs = useApp((s) => Boolean(s.daemon?.frame)) && !baku && !recipient;
 
-  const setText = (value: string) => setComposerDraft(key, { text: value });
+  const suggestion = useApp((s) => {
+    if (!thread || s.settings?.replySuggestions === false) return;
+    const item = s.suggestions[thread.id];
+    return item && s.messages[thread.id]?.at(-1)?.id === item.messageId ? item : undefined;
+  });
+  const [ignored, ignore] = useState<string | undefined>(undefined);
+  const offer = !text && !files.length && !design && !sending && !running && connected && suggestion?.messageId !== ignored ? suggestion : undefined;
+  const setText = (value: string) => {
+    if (value && suggestion) ignore(suggestion.messageId);
+    setComposerDraft(key, { text: value });
+  };
+  function insertSuggestion() {
+    if (!offer) return;
+    setText(offer.text);
+    ref.current?.focus();
+  }
   const setDesign = (kind?: DesignKind) => {
     setComposerDraft(key, { design: kind });
     afterPick();
@@ -570,6 +585,11 @@ export const Composer = memo(function Composer({
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (isComposing(e.nativeEvent)) return;
+    if (offer && !menu && e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      insertSuggestion();
+      return;
+    }
     if (menu) {
       if (e.key === "Escape") {
         // Closes the menu only: never stops the agent.
@@ -731,6 +751,14 @@ export const Composer = memo(function Composer({
             </li>
           ))}
         </ul>
+      )}
+      {offer && (
+        <button type="button" onClick={insertSuggestion} title={t.composer.insertSuggestion}
+          className="flex w-full items-center gap-2 px-4 pt-3 text-left text-sm text-ink-mute hover:text-ink">
+          <span className="sr-only">{t.composer.insertSuggestion} </span>
+          <span className="truncate">{offer.text}</span>
+          {!phone && <kbd className="rounded border border-cloud-line px-1 text-xs">Tab</kbd>}
+        </button>
       )}
       <textarea
         ref={ref}

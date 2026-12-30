@@ -56,6 +56,7 @@ async function main() {
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: config.dataDir,
     shareContext: () => settings.get().shareContext,
+    replySuggestions: () => settings.get().replySuggestions !== false,
     autoCompact: () => settings.get().autoCompact,
     learn: {
       resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),

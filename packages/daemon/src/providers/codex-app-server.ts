@@ -442,7 +442,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
   ctx.signal.addEventListener("abort", onAbort, { once: true });
 
   const policy = CODEX_POLICY[ctx.mode];
-  const sandbox = opts.sandbox ?? policy.sandbox;
+  const sandbox = ctx.textOnly ? "read-only" : opts.sandbox ?? policy.sandbox;
   try {
     await conn.request("initialize", {
       clientInfo: { name: "yume", title: "Yume", version: opts.clientVersion },
@@ -452,6 +452,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
 
     const threadParams = {
       cwd: ctx.cwd,
+      ...(ctx.textOnly ? { ephemeral: true } : {}),
       approvalPolicy: policy.approvalPolicy,
       sandbox,
       config: { ...codexMcpConfig(ctx), ...(ctx.confined ? { ...CODEX_CONFINED, ...(await ownServersOff(conn, ctx.cwd)) } : {}) },

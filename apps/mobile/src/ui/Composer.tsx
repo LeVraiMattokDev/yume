@@ -76,6 +76,13 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
 
   const running = thread?.status === "running";
   const busy = running || thread?.status === "compacting";
+  const suggestion = useApp((s) => {
+    if (!thread || s.settings?.replySuggestions === false) return;
+    const item = s.suggestions[thread.id];
+    return item && s.messages[thread.id]?.at(-1)?.id === item.messageId ? item : undefined;
+  });
+  const [ignored, ignore] = useState<string | undefined>(undefined);
+  const offer = !busy && !disabled && connected && !draft.sending && !draft.text && !draft.pictures.length && suggestion?.messageId !== ignored ? suggestion : undefined;
   const written = draft.text.trim() !== "" || draft.pictures.length > 0;
   const tooLong = draft.text.length > MAX_MESSAGE;
   const canSend = written && connected && !disabled && !draft.sending && !tooLong;
@@ -135,9 +142,22 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           ))}
         </ScrollView>
       )}
+      {offer && (
+        <Pressable accessibilityRole="button" accessibilityLabel={t.composer.insertSuggestion + " " + offer.text}
+          style={{ paddingHorizontal: 12, paddingVertical: 10 }}
+          onPress={() => {
+            ignore(offer.messageId);
+            setDraft(draftKey, { text: offer.text });
+          }}>
+          <Text numberOfLines={2} style={{ color: c.inkMute }}>{offer.text}</Text>
+        </Pressable>
+      )}
       <TextInput
         value={draft.text}
-        onChangeText={(text) => setDraft(draftKey, { text })}
+        onChangeText={(text) => {
+          if (text && suggestion) ignore(suggestion.messageId);
+          setDraft(draftKey, { text });
+        }}
         placeholder={placeholder}
         placeholderTextColor={c.inkMute}
         selectionColor={c.skyInk}

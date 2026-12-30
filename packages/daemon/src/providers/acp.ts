@@ -434,7 +434,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     mapper.apply({ ...asked, sessionUpdate: "tool_call_update" });
     const toolCall = mapper.callOf(asked);
     const free = FREE_TOOLS.includes(yumeTool(toolCall) ?? "");
-    const auto = ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, toolCall, ctx.cwd);
+    const auto = ctx.textOnly ? "deny" : ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, toolCall, ctx.cwd);
     if (auto) return permissionOutcome(auto, options);
     const title = mapper.titleOf(String(toolCall.toolCallId ?? "")) ?? "Agent action";
     let cancel!: () => void;
@@ -511,7 +511,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (!wantedMode && opts.requireMode) throw new Error("The agent did not offer the requested execution mode.");
     if (wantedMode && (waiting || wantedMode !== modes.currentModeId)) {
       await conn.request("session/set_mode", { sessionId, modeId: wantedMode }).catch((err: Error) => {
-        if (opts.requireMode) throw err;
+        if (opts.requireMode || ctx.textOnly) throw err;
         ctx.emit({ type: "raw", data: `[yume] mode ${wantedMode} rejected: ${err.message}\n` });
       });
     }
@@ -539,6 +539,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (result?.usage) mapper.addUsage(result.usage as Json);
     if (Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });
     const stop = result?.stopReason;
+    if (ctx.textOnly && stop && stop !== "end_turn") throw new Error("Incomplete text generation");
     if (stop === "refusal") ctx.emit({ type: "text", text: "_The agent refused to continue._" });
     else if (stop === "max_tokens" || stop === "max_turn_requests") ctx.emit({ type: "text", text: "_Turn stopped: agent limit reached._" });
   } catch (err) {
@@ -591,9 +592,11 @@ async function setModel(conn: AcpConnection, session: AcpSession, model: string,
       // The thinking levels on offer depend on the model: the answer lists them again.
       if (option.currentValue !== model) session.configOptions = (await conn.request<Json>("session/set_config_option", { sessionId, configId: option.id, value: model }))?.configOptions;
     } else {
+      if (ctx.textOnly) throw new Error("Model unavailable");
       ctx.emit({ type: "raw", data: `[yume] model ${model} unknown to the agent, keeping the default model\n` });
     }
   } catch (err) {
+    if (ctx.textOnly) throw err;
     ctx.emit({ type: "raw", data: `[yume] model change rejected: ${(err as Error).message}\n` });
   }
 }

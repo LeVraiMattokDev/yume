@@ -128,6 +128,7 @@ export const en = {
     manage: "Manage projects",
   },
   composer: {
+    insertSuggestion: "Insert suggestion",
     askAnything: "Ask anything. @ for files, / for commands",
     askAnythingBakus: "Ask anything. @ for files or a Baku, / for commands",
     readError: (name: string) => `Could not read ${name}`,
@@ -796,6 +797,8 @@ export const en = {
     defaultEffortHint: "Closest level per model",
     shareContext: "Share context on switch",
     shareContextHint: "A new agent gets the conversation so far",
+    replySuggestions: "Suggest replies",
+    replySuggestionsHint: "Offer a draft after each reply using a small model. May use provider quota.",
     autoCompactHint: "Summarizes a nearly full context between replies",
     folder: "Chats folder",
     home: "Home folder",

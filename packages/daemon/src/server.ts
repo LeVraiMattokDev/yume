@@ -215,6 +215,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         title: p.title,
         mode: p.mode,
         effort: p.effort,
+        worktreeTitle: p.worktreeTitle,
         workspace: p.workspace,
         parentThreadId: p.parentThreadId,
       }),
@@ -229,6 +230,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         if (p.providerId !== undefined) bakus.assertDrives(p.providerId);
       }
       if (p.archived === false) await threads.reopen(p.threadId);
+      if (p.title !== undefined) turns.manualTitle(p.threadId);
       const thread = store.updateThread(p.threadId, {
         ...(p.title !== undefined ? { title: p.title } : {}),
         ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
@@ -766,6 +768,7 @@ function threadScope(event: DaemonEvent): string | null {
     case "message.part":
     case "message.completed":
     case "turn.started":
+    case "reply.suggested":
     case "turn.completed":
     case "turn.failed":
     case "terminal.output":

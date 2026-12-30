@@ -30,6 +30,7 @@ export interface CreateThreadInput {
   providerId?: string;
   model?: string | null;
   title?: string;
+  worktreeTitle?: string;
   mode?: ExecutionMode;
   /** Most freedom the default mode may give, for a thread an agent starts. */
   maxMode?: ExecutionMode;
@@ -107,7 +108,7 @@ export class ThreadService {
           root: join(dataDir, "worktrees"),
           projectName: project.name,
           threadId: id,
-          title: input.title || project.name,
+          title: input.worktreeTitle || input.title || project.name,
           from: input.from,
         });
       } catch (err) {

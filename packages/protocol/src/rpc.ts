@@ -135,6 +135,7 @@ export const rpcParamSchemas = {
     /** Omitted: the `defaultEffort` setting. */
     effort: effort.optional(),
     /** "root": project root. "worktree": isolated git worktree with its own branch. */
+    worktreeTitle: z.string().max(200).optional(),
     workspace: z.enum(["root", "worktree"]).optional(),
     parentThreadId: id.optional(),
   }),
@@ -287,6 +288,7 @@ export const rpcParamSchemas = {
     defaultEffort: effort.optional(),
     scratchDir: z.string().min(1).max(4096).nullable().optional(),
     shareContext: z.boolean().optional(),
+    replySuggestions: z.boolean().optional(),
     autoCompact: z.boolean().optional(),
     favoriteModels: z.array(z.object({ providerId: z.string().min(1).max(64), model: z.string().max(200) })).max(100).optional(),
     bakus: z.boolean().optional(),

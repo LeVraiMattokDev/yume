@@ -111,7 +111,9 @@ describe("what agents are told", () => {
     const answerTo = `${(await messages()).at(-1)!.id}:0:0`;
     await app.call("threads.send", { threadId, text: "The 07:42", answerTo });
     await daemon.turns.waitForIdle(threadId);
-    expect(runTurn.mock.calls.map(([turn]) => turn.prompt)).toEqual(["Which train?", "The 07:42\n\n(Sent with the interface you drew.)"]);
+    // Background writing runs in its own session. Only these prompts belong to the conversation.
+    const conversation = runTurn.mock.calls.filter(([turn]) => turn.threadId === threadId);
+    expect(conversation.map(([turn]) => turn.prompt)).toEqual(["Which train?", "The 07:42\n\n(Sent with the interface you drew.)"]);
     expect((await messages()).at(-2)!.parts).toEqual([{ kind: "answer", to: answerTo }, { kind: "text", text: "The 07:42" }]);
     runTurn.mockRestore();
   });

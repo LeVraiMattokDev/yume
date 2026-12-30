@@ -392,6 +392,7 @@ export interface Settings {
   /** Give the earlier conversation to an agent that joins a thread (agent switch). */
   shareContext: boolean;
   /** Compact a nearly full context between turns, for the agents that can (`capabilities.compact`). */
+  replySuggestions?: boolean;
   autoCompact: boolean;
   /** Models pinned under Favorites in the picker, in order. */
   favoriteModels: FavoriteModel[];

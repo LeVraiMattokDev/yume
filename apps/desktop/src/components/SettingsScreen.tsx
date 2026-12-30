@@ -371,6 +371,9 @@ function Context() {
       <Row label={t.settings.shareContext} hint={t.settings.shareContextHint}>
         <Toggle checked={settings.shareContext !== false} onChange={(on) => save({ shareContext: on })} label={t.settings.shareContext} />
       </Row>
+      <Row label={t.settings.replySuggestions} hint={t.settings.replySuggestionsHint}>
+        <Toggle checked={settings.replySuggestions !== false} onChange={(on) => save({ replySuggestions: on })} label={t.settings.replySuggestions} />
+      </Row>
       <Row label={t.context.auto} hint={t.settings.autoCompactHint}>
         <Toggle checked={settings.autoCompact !== false} onChange={(on) => save({ autoCompact: on })} label={t.context.auto} />
       </Row>

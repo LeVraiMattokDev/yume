@@ -111,6 +111,14 @@ export class ProviderRegistry {
    * Effort levels of a thread's model (null: the provider's default model), from the last detection
    * when there is one, so that starting a turn never waits for its CLI to answer.
    */
+  /** Use the same learned catalog as the picker without probing other agents. */
+  catalog(id: string): ModelOption[] {
+    const adapter = this.get(id);
+    if (!adapter) return [];
+    const info = this.known.get(id)?.info ?? infoOf(adapter.descriptor, { state: "checking" });
+    return this.withSettings([info])[0]?.models ?? [];
+  }
+
   async efforts(providerId: string, model: string | null): Promise<string[] | undefined> {
     const adapter = this.adapters.get(providerId);
     if (!adapter) return undefined;
