@@ -113,24 +113,3 @@ export class WaitingReleases {
     this.releases = null;
   }
 }
-
-/** localStorage, or memory when it is unavailable. */
-export function browserStorage(): SeenStorage {
-  const memory = new Map<string, string>();
-  return {
-    getItem(key) {
-      try {
-        return localStorage.getItem(key);
-      } catch {
-        return memory.get(key) ?? null;
-      }
-    },
-    setItem(key, value) {
-      try {
-        localStorage.setItem(key, value);
-      } catch {
-        memory.set(key, value);
-      }
-    },
-  };
-}

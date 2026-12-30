@@ -3,7 +3,8 @@ import { formatPairingCode, normalizePairingCode, PAIRING_CODE_LENGTH } from "@y
 import { useT } from "../i18n/index.ts";
 import { loadSavedConnection, saveConnection } from "../lib/connection.ts";
 import { claimPairing, CodeRefused, linkedCode, needsInstall } from "../lib/served-app.ts";
-import { browserStorage, markReleasesSeen } from "../lib/whats-new.ts";
+import { preferences } from "../lib/preferences.ts";
+import { markReleasesSeen } from "../lib/whats-new.ts";
 import { boot, connectTo, useApp } from "../state/store.ts";
 import { useLookAgain } from "./ConnectScreen.tsx";
 import { Moon } from "./Moon.tsx";
@@ -48,7 +49,7 @@ function CodeForm({ onPaired }: { onPaired: () => void }) {
       // Before connecting: the code is spent, the access must not be lost with a failed first try.
       saveConnection(target);
       // A new device is not told what changed in the versions it never had.
-      markReleasesSeen(browserStorage());
+      markReleasesSeen(preferences);
       // Accepted, the app takes over from this screen. Otherwise it stays, to say so and try again.
       const failure = await connectTo(target);
       if (failure) onPaired();

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { getT } from "../i18n/index.ts";
 import { PERIODS } from "../lib/usage.ts";
 import { recordPrompt, stopAsking } from "../lib/github-star.ts";
-import { APP_VERSION, browserStorage, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
+import { preferences } from "../lib/preferences.ts";
+import { APP_VERSION, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import type { Contender } from "../lib/compare.ts";
@@ -367,10 +368,8 @@ function rpc() {
   return client;
 }
 
-const starStorage = browserStorage();
-
 export function rememberStarResponse() {
-  stopAsking(starStorage);
+  stopAsking(preferences);
 }
 
 export function neverAskForStar() {
@@ -384,7 +383,7 @@ export async function githubStar(action: "check" | "star") {
 
 /** Count one submission even when a comparison sends it to several agents. */
 export function promptAccepted() {
-  if (!recordPrompt(starStorage, APP_VERSION)) return;
+  if (!recordPrompt(preferences, APP_VERSION)) return;
   void githubStar("check").catch(() => false).then((starred) => {
     if (starred) neverAskForStar();
     else set({ starInvite: true });
@@ -1781,7 +1780,6 @@ export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
   }
 }
 
-const seenStorage = browserStorage();
 /** Startup decision taken (shown, queued or nothing to show). */
 let announced = false;
 /** Notes waiting for the panel in front (a screen, the MCP window) to close. */
@@ -1800,17 +1798,17 @@ function showWaitingReleases() {
  */
 function announceReleases(hasHistory: boolean | null) {
   if (announced) return;
-  const releases = releasesToAnnounce(seenStorage, hasHistory);
+  const releases = releasesToAnnounce(preferences, hasHistory);
   if (releases === null) return; // fresh device: wait for the daemon's history
   announced = true;
-  if (!releases.length) return markReleasesSeen(seenStorage);
+  if (!releases.length) return markReleasesSeen(preferences);
   const whatsNew = waitingReleases.offer(releases, panelInFront(state));
   if (whatsNew) set({ screen: "whatsNew", whatsNew });
 }
 
 /** Closes "What's new" and remembers the current version as seen. */
 export function dismissWhatsNew() {
-  markReleasesSeen(seenStorage);
+  markReleasesSeen(preferences);
   waitingReleases.clear();
   openScreen(null);
 }
