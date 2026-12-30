@@ -5,7 +5,7 @@ import { lstat, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitStatus, ThreadWorktree } from "@yume/protocol";
+import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitLogEntry, GitStatus, Thread, ThreadWorktree } from "@yume/protocol";
 import { fileId } from "./file-id.ts";
 import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
@@ -24,6 +24,8 @@ const SAFE = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"
 /** Settings of the user that would change what git answers. `worktree remove` looks for new files as `status` does. */
 const PLAIN = ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "status.showUntrackedFiles=all"];
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
+/** Reading history and previewing committed images must not fetch objects from a partial clone. */
+const LOCAL_OBJECTS = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 
 /** Exit code of a git that was stopped, as the `timeout` command gives it. */
 const STOPPED = 124;
@@ -626,7 +628,7 @@ export function parseNumstatZ(out: string): [string, number, number][] {
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i];
     if (!f) continue;
-    const m = /^(-|\d+)\t(-|\d+)\t(.*)$/.exec(f);
+    const m = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(f);
     if (!m) continue;
     let path = m[3]!;
     if (!path) {
@@ -685,7 +687,7 @@ async function imagesOf(top: string, path: string, diff: string, type: string, f
   const [, before, after] = /^index (\w+)\.\.(\w+)/m.exec(diff)!;
   const committed = async (hash: string) => {
     if (/^0+$/.test(hash)) return undefined;
-    const { stdout, stdoutTruncated } = await git(top, ["cat-file", "blob", hash], { maxStdoutBytes: MAX_IMAGE_BYTES, encoding: "base64" });
+    const { stdout, stdoutTruncated } = await git(top, ["cat-file", "blob", hash], { maxStdoutBytes: MAX_IMAGE_BYTES, encoding: "base64", env: LOCAL_OBJECTS });
     return stdoutTruncated ? undefined : `data:${type};base64,${stdout}`;
   };
   const onDisk = async () => (await readPreview(top, path).catch(() => null))?.dataUrl;
@@ -711,20 +713,113 @@ export async function changesSince(cwd: string, commit: string, to?: string): Pr
     git(cwd, [...DIFF, "--numstat", "-M", "-z", ...range]),
     to ? null : git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]),
   ]);
-  const lines = new Map(parseNumstatZ(counts.stdout).map(([path, additions, deletions]) => [path, { additions, deletions }]));
+  const files = parseChangedFiles(names.stdout, counts.stdout);
+  for (const path of untracked?.stdout.split("\0").filter((name) => name && !isDeviceName(name)) ?? []) {
+    files.push({ path, status: "added", staged: false, additions: countLines(join(cwd, path)), deletions: 0 });
+  }
+  return files.sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+/** Match `--name-status -z` with `--numstat -z` by the new path, including renames. */
+function parseChangedFiles(names: string, counts: string, limit = Infinity): GitFileChange[] {
+  const lines = new Map(parseNumstatZ(counts).map(([path, additions, deletions]) => [path, { additions, deletions }]));
   const files: GitFileChange[] = [];
-  const fields = names.stdout.split("\0");
+  const fields = names.split("\0");
   for (let i = 0; i < fields.length - 1; ) {
+    if (files.length >= limit) throw new GitError("This commit changes too many files to show.");
     const code = fields[i++]![0]!;
     // A rename or a copy names both sides: the old path, then the new one.
     const oldPath = code === "R" || code === "C" ? fields[i++] : undefined;
     const path = fields[i++]!;
     files.push({ path, ...(oldPath ? { oldPath } : {}), status: STATUS_CODES[code] ?? "modified", staged: false, additions: 0, deletions: 0, ...lines.get(path) });
   }
-  for (const path of untracked?.stdout.split("\0").filter((name) => name && !isDeviceName(name)) ?? []) {
-    files.push({ path, status: "added", staged: false, additions: countLines(join(cwd, path)), deletions: 0 });
+  return files;
+}
+
+/* ------------------------------------------------------------------ */
+/* Commit history                                                     */
+/* ------------------------------------------------------------------ */
+
+const MAX_HISTORY_BYTES = 1_000_000;
+const MAX_HISTORY_FILES = 5000;
+
+export interface GitHistory {
+  top: string;
+  head: string | null;
+  /** Pathspec for a project that only covers part of the repository. */
+  scope: string[];
+}
+
+/** A removed worktree keeps its branch. Never read history from a folder that took its place. */
+export async function gitHistory(project: string, { cwd, worktree, archivedAt }: Thread): Promise<GitHistory> {
+  const folder = worktree ? project : cwd;
+  const root = await topLevel(folder);
+  const base = await realpath(folder);
+  if (!inside(root, base)) throw new GitError("The project folder moved while reading its history.");
+  const prefix = relative(root, base).split(sep).join("/");
+  const removed = worktree && archivedAt && (cwd === project || !existsSync(worktree.path));
+  const top = worktree && !removed ? await ownWorktree(project, worktree) : root;
+  if (!top) throw new GitError("This folder is no longer the thread's worktree.");
+  const ref = removed ? `refs/heads/${worktree.branch}` : "HEAD";
+  const result = await git(top, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { env: LOCAL_OBJECTS, allowFail: true });
+  if (result.code !== 0 && (removed || result.code !== 1)) throw new GitError(result.stderr.trim() || "The thread's branch is no longer available.");
+  return { top, head: result.stdout.trim() || null, scope: prefix ? [prefix + "/"] : [] };
+}
+
+/** NUL separators keep spaces, punctuation and empty subjects unambiguous. */
+export async function gitLog({ top, head, scope }: GitHistory): Promise<GitLogEntry[]> {
+  if (!head) return [];
+  const args = [LITERAL, "log", "-100", "--no-show-signature", "--no-notes", "--no-decorate", "-z", "--format=%H%x00%ct%x00%an%x00%s", head, "--", ...scope];
+  const { stdout, stdoutTruncated } = await git(top, args, { env: LOCAL_OBJECTS, maxStdoutBytes: MAX_HISTORY_BYTES });
+  if (stdoutTruncated) throw new GitError("This commit history is too large to show.");
+  const fields = stdout.split("\0");
+  const entries: GitLogEntry[] = [];
+  for (let i = 0; i + 3 < fields.length; i += 4) {
+    entries.push({ hash: fields[i]!, timestamp: Number(fields[i + 1]) * 1000, author: fields[i + 2]!, subject: fields[i + 3]! });
   }
-  return files.sort((a, b) => (a.path < b.path ? -1 : 1));
+  return entries;
+}
+
+/** Resolve the first parent ourselves, so every Git version compares a merge the same way. */
+async function commitRange({ top, head }: GitHistory, id: string): Promise<string[]> {
+  const commit = id.toLowerCase();
+  if (!head || commit.length !== head.length || !/^[a-f0-9]+$/.test(commit)) throw new GitError("Invalid commit id.");
+  const options = { env: LOCAL_OBJECTS, allowFail: true, maxStdoutBytes: 512 };
+  const [ancestor, parents] = await Promise.all([
+    git(top, ["merge-base", "--is-ancestor", commit, head], options),
+    git(top, ["rev-list", "--parents", "-1", commit, "--"], options),
+  ]);
+  const [actual, first] = parents.stdout.trim().split(" ");
+  // Git also accepts a tag that points at a commit. Only the commit's own id is valid.
+  if (ancestor.code !== 0 || parents.code !== 0 || actual !== commit) throw new GitError("This commit is not in the thread's history.");
+  return first ? [first, commit] : [commit];
+}
+
+const COMMIT_DIFF = ["diff-tree", "-r", "--root", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "-M", "-l1000"];
+
+async function changedIn({ top, scope }: GitHistory, range: string[], withCounts: boolean): Promise<GitFileChange[]> {
+  const read = async (option: string) => {
+    const r = await git(top, [LITERAL, ...COMMIT_DIFF, option, "-z", ...range, "--", ...scope], { env: LOCAL_OBJECTS, maxStdoutBytes: MAX_HISTORY_BYTES });
+    if (r.stdoutTruncated) throw new GitError("This commit changes too many files to show.");
+    return r.stdout;
+  };
+  const [names, counts] = await Promise.all([read("--name-status"), withCounts ? read("--numstat") : ""]);
+  return parseChangedFiles(names, counts, MAX_HISTORY_FILES);
+}
+
+export async function gitCommitFiles(history: GitHistory, commit: string): Promise<GitFileChange[]> {
+  return changedIn(history, await commitRange(history, commit), true);
+}
+
+export async function gitCommitDiff(history: GitHistory, commit: string, path: string, { oldPath, images }: { oldPath?: string; images?: boolean }): Promise<GitDiff> {
+  const range = await commitRange(history, commit);
+  // Only a changed file within the project, never a directory, arbitrary pathspec or unrelated rename source.
+  const file = (await changedIn(history, range, false)).find((f) => f.path === path);
+  if (!file || (oldPath !== undefined && file.oldPath !== oldPath)) throw new GitError("This file is not part of the commit.");
+  const paths = file.oldPath ? [file.oldPath, path] : [path];
+  const args = [LITERAL, ...COMMIT_DIFF, "-p", "--full-index", ...range, "--", ...paths];
+  const result = await git(history.top, args, { env: LOCAL_OBJECTS, maxStdoutBytes: MAX_DIFF_BYTES });
+  return asGitDiff(history.top, path, result, images ? "commit" : false);
 }
 
 function nullDevice() {

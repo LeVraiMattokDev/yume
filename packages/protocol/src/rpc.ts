@@ -12,6 +12,7 @@ import type {
   FilePreview,
   GitDiff,
   GitFileChange,
+  GitLogEntry,
   GitStatus,
   McpServerInfo,
   McpToolInfo,
@@ -38,6 +39,8 @@ import type { PairingOffer } from "./pairing.ts";
 /* ------------------------------------------------------------------ */
 
 const id = z.string().min(1).max(128);
+/** Only full Git object ids. The daemon checks the commit against this thread's history. */
+const commitId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i);
 /** The reader's IANA time zone: days and hours are cut in it. */
 const timeZone = z.string().min(1).max(64);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
@@ -195,6 +198,17 @@ export const rpcParamSchemas = {
   /** Asks again about all of it. */
   "approvals.askAgain": z.object({ threadId: id }),
   "git.status": z.object({ threadId: id }),
+  /** The latest 100 commits in the thread's folder. */
+  "git.log": z.object({ threadId: id }),
+  /** One commit against its first parent, or the empty tree for an initial commit. */
+  "git.commitFiles": z.object({ threadId: id, commit: commitId }),
+  "git.commitDiff": z.object({
+    threadId: id,
+    commit: commitId,
+    path: z.string().min(1).max(4096),
+    oldPath: z.string().min(1).max(4096).optional(),
+    images: z.boolean().optional(),
+  }),
   /**
    * `oldPath`: the name a renamed file had, to tell what changed in it. `committed` (worktree threads): what its
    * commits did to the file, instead of what is not committed yet. `images`: with both versions of an image.
@@ -459,6 +473,9 @@ export interface RpcResults {
   "approvals.allowed": string[];
   "approvals.askAgain": { ok: true };
   "git.status": GitStatus;
+  "git.log": GitLogEntry[];
+  "git.commitFiles": GitFileChange[];
+  "git.commitDiff": GitDiff;
   "git.diff": GitDiff;
   "git.discard": { ok: true };
   "git.discardAll": { ok: true };

@@ -655,6 +655,16 @@ export interface DaemonInfo {
 
 export type GitFileStatus = "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflicted";
 
+/** A commit reachable from the thread's current branch or detached HEAD. */
+export interface GitLogEntry {
+  /** Full object id, also used to request the files and diff. */
+  hash: string;
+  subject: string;
+  author: string;
+  /** Commit time in Unix milliseconds. */
+  timestamp: number;
+}
+
 export interface GitFileChange {
   path: string;
   oldPath?: string;

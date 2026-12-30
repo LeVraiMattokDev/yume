@@ -27,7 +27,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar } from "./git.ts";
+import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type GitHistory } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -166,6 +166,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
       return run(thread);
     });
+  /** History reads also work on archived threads and never trigger a status refresh. */
+  const readHistory = <T,>(threadId: string, read: (history: GitHistory) => Promise<T>) =>
+    gitAction(threadId, async (thread) => read(await gitHistory(requireProject(thread.projectId).path, thread)), false);
   /** The folder of a thread, opened in another app of this computer. */
   const openFolder = (threadId: string, open: (cwd: string) => Promise<void>) => {
     if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.");
@@ -292,6 +295,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
+    "git.log": (p) => readHistory(p.threadId, gitLog),
+    "git.commitFiles": (p) => readHistory(p.threadId, (history) => gitCommitFiles(history, p.commit)),
+    "git.commitDiff": (p) => readHistory(p.threadId, (history) => gitCommitDiff(history, p.commit, p.path, p)),
     "git.diff": (p) => {
       const thread = requireThread(p.threadId);
       if (!p.committed) return gitDiff(thread.cwd, p.path, { oldPath: p.oldPath, images: p.images });
