@@ -141,7 +141,7 @@ describe("design tools", { timeout: 60_000 }, () => {
     });
 
     it("takes the demo agent through the whole path", async () => {
-      await ui.call("threads.send", { threadId, text: "Lanterns on the river, for the shop window", design: "poster" });
+      await ui.call("threads.send", { threadId, text: "Make a Perseids poster with demo data", design: "poster" });
       await idle();
       const reply = messages().at(-1)!;
       const tools = reply.parts.flatMap((p) => (p.kind === "tool" ? [`${p.title}: ${p.status}`] : []));
@@ -149,7 +149,7 @@ describe("design tools", { timeout: 60_000 }, () => {
         "Design guide · start: done",
         "Design guide · color: done",
         "Example · oompah: done",
-        "Artifact · Lanterns on the river: done",
+        "Artifact · Perseids · Kyoto: done",
         "Look at the design: done",
         "Artifact: done",
         "Look on a phone: done",
