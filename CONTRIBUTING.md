@@ -58,6 +58,12 @@ Example: `fix/queue-drain-after-error`.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) in English, with the package as scope when it helps: `feat(daemon): add send-now for queued messages`, `fix(desktop): keep the terminal scrollback on reopen`, `docs: explain remote MCP recipes`.
 - Keep commits small and focused. One logical change per commit.
 
+Use the same format for the PR title. CI checks the title and each non-merge commit for `type(scope): description`. Use a package scope when relevant. The scope is optional and a breaking change can add `!` before the colon. Supported types are `feat`, `fix`, `build`, `chore`, `ci`, `docs`, `perf`, `refactor`, `revert`, `style` and `test`. Reviewers check English and AI attribution.
+
+### Before confirming a squash
+
+GitHub can use the only commit subject or the PR title. Check the actual squash subject against the approved English PR title, including after manual edits. Keep **What changed** in the body. Collect distinct [AI credits](#ai-assistance) from the commits and put them together at the end, separated from the body by a blank line.
+
 ## Pull requests
 
 The core contributors have a clear direction for Yume. We may decline a patch or close a pull request even when the code works well. Please don't take that personally. We appreciate the time you put in. For larger changes, open an issue first so we can discuss whether the idea fits before you start coding.
