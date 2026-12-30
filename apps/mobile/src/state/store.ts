@@ -148,8 +148,9 @@ export const useApp = <T,>(selector: (s: AppState) => T): T => useSyncExternalSt
 /* Computers */
 
 let client: DaemonClient | null = null;
+let selection = 0;
 /** Threads on screen: their messages come live. */
-const open = new Map<string, number>();
+const open = new Map<string, { readers: number; request: number }>();
 const eventListeners = new Set<(e: DaemonEvent) => void>();
 
 export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
@@ -186,18 +187,25 @@ export async function boot() {
 const nonce = () => hex(getRandomBytes(32));
 const targetOf = (computer: Computer, token: string) => ({ urls: computer.addresses.map((a) => a.url), deviceId: computer.deviceId, token });
 
+function leaveComputer() {
+  selection++;
+  client?.close();
+  client = null;
+  open.clear();
+  messageEvents.drop(() => true);
+}
+
 /** Shows another computer; the one before is left. */
 export async function switchComputer(id: string) {
   const computer = state.computers.find((c) => c.id === id);
   if (!computer) return;
-  client?.close();
-  client = null;
-  open.clear();
+  leaveComputer();
+  const picked = selection;
   set({ ...EMPTY, computerId: id, connection: { state: "connecting" } });
   writeJson("computer", id);
   const token = await readToken(id);
-  // Another one was picked while the keychain answered.
-  if (state.computerId !== id) return;
+  // The user may even have switched away and back while the keychain answered.
+  if (picked !== selection) return;
   // A backup restored on another phone has the list, not the keys.
   if (!token) return set({ connection: { state: "refused" } });
 
@@ -239,8 +247,7 @@ export async function forgetComputer(id: string) {
   await forgetToken(id);
   saveComputers(state.computers.filter((c) => c.id !== id));
   if (id !== state.computerId) return;
-  client?.close();
-  client = null;
+  leaveComputer();
   set({ ...EMPTY, computerId: null });
   if (state.computers[0]) await switchComputer(state.computers[0].id);
 }
@@ -425,16 +432,18 @@ export async function readOutcome(thread: Thread) {
 
 export function retryThread(threadId: string) {
   const from = client;
-  if (!from || !open.has(threadId)) return;
+  const subscription = open.get(threadId);
+  if (!from || !subscription) return;
+  const request = ++subscription.request;
+  const active = () => client === from && open.get(threadId) === subscription && subscription.request === request;
   set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
-  void loadThread(threadId, from).catch((error: unknown) => {
-    if (client !== from || !open.has(threadId) || isOffline(error)) return;
+  void loadThread(threadId, from, active).catch((error: unknown) => {
+    if (!active() || isOffline(error)) return;
     set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: errorText(error) } }));
   });
 }
 
-async function loadThread(threadId: string, from: DaemonClient) {
-  const active = () => client === from && open.has(threadId);
+async function loadThread(threadId: string, from: DaemonClient, active: () => boolean) {
   // Before the messages are read: nothing said in between is lost.
   await from.call("threads.subscribe", { threadId });
   if (!active()) return;
@@ -452,14 +461,15 @@ async function loadThread(threadId: string, from: DaemonClient) {
 
 /** While a screen shows the thread. Two of them (the thread and its changes) share the subscription. */
 export function openThread(threadId: string): () => void {
-  const from = client;
-  open.set(threadId, (open.get(threadId) ?? 0) + 1);
-  // Offline: `load` does it once connected.
-  if (open.get(threadId) === 1) retryThread(threadId);
+  // A notification can open the screen before the computer's key has arrived.
+  const subscription = open.get(threadId) ?? { readers: 0, request: 0 };
+  if (++subscription.readers === 1) {
+    open.set(threadId, subscription);
+    // Offline: `load` does it once connected.
+    retryThread(threadId);
+  }
   return () => {
-    if (client !== from) return;
-    const left = (open.get(threadId) ?? 1) - 1;
-    if (left > 0) return void open.set(threadId, left);
+    if (open.get(threadId) !== subscription || --subscription.readers > 0) return;
     open.delete(threadId);
     call("threads.unsubscribe", { threadId }).catch(() => {});
     // Read again next time: it goes on without telling this phone.

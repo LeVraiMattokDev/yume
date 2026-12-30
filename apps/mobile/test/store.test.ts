@@ -40,7 +40,7 @@ class FakeClient {
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
-const { addComputer, archiveThread, boot, getState, NEW_DRAFT, openThread, readOutcome, retryThread, retryThreads, sendDraft, set, setDraft, startThread } = await import("../src/state/store.ts");
+const { addComputer, archiveThread, boot, getState, NEW_DRAFT, openThread, readOutcome, retryThread, retryThreads, sendDraft, set, setDraft, startThread, switchComputer } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -61,6 +61,64 @@ beforeEach(() => {
 });
 
 describe("the lists of a computer", () => {
+  it("only connects the latest selection when the user switches back before the keys arrive", async () => {
+    await pair();
+    const first = getState().computerId!;
+    await pair();
+    const second = getState().computerId!;
+    calls = [];
+    await Promise.all([switchComputer(first), switchComputer(second), switchComputer(first)]);
+    await settled();
+    expect(getState().computerId).toBe(first);
+    expect(calls.filter((c) => c.method === "threads.list")).toHaveLength(1);
+  });
+
+  it("unsubscribes a notification opened while the computer key is being read", async () => {
+    await pair();
+    const switching = switchComputer(getState().computerId!);
+    const close = openThread("a");
+    await switching;
+    await settled();
+    expect(calls.filter((c) => c.method === "threads.subscribe")).toHaveLength(1);
+    close();
+    expect(calls.filter((c) => c.method === "threads.unsubscribe")).toHaveLength(1);
+    expect(getState().messages.a).toBeUndefined();
+    computer.connect();
+    await settled();
+    expect(calls.filter((c) => c.method === "threads.subscribe")).toHaveLength(1);
+  });
+
+  it("ignores older reads after closing and reopening a thread", async () => {
+    await pair();
+    const before = Promise.withResolvers<unknown>();
+    answers["threads.messages"] = before.promise;
+    const close = openThread("a");
+    await settled();
+    close();
+    answers["threads.messages"] = [{ id: "latest" }];
+    const done = openThread("a");
+    await settled();
+    before.resolve([{ id: "old" }]);
+    await settled();
+    expect(getState().messages.a?.[0]?.id).toBe("latest");
+    done();
+  });
+
+  it("keeps a successful retry when a previous read fails late", async () => {
+    await pair();
+    const before = Promise.withResolvers<unknown>();
+    answers["threads.messages"] = before.promise;
+    const close = openThread("a");
+    await settled();
+    answers["threads.messages"] = [{ id: "latest" }];
+    retryThread("a");
+    await settled();
+    before.reject(new Error("Late failure"));
+    await settled();
+    expect(getState().loadErrors.a).toBeUndefined();
+    close();
+  });
+
   it("selects the latest project only after the first successful list", async () => {
     answers["projects.list"] = [{ id: "wrong" }, { id: "p" }];
     answers["threads.list"] = async () => { throw new Error("Timeout"); };
