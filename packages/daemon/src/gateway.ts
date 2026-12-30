@@ -1,3 +1,4 @@
+import { request } from "node:http";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const GRANT_HEADER = "x-yume-task-proof";
@@ -13,25 +14,40 @@ export function validProof(task: string, header: unknown) {
     timingSafeEqual(Buffer.from(taskProof(task)), Buffer.from(header));
 }
 
-export function gatewayOrigin() {
-  const raw = process.env.YUME_GATEWAY_ORIGIN;
-  if (!raw) return null;
-  const url = new URL(raw);
-  if (url.protocol !== "https:" || url.origin !== raw) throw new Error("Invalid gateway origin");
-  return url.origin;
+export const LOCAL_PROXY = "http://127.0.0.1:8787";
+
+// No environment proxy, redirects, DNS or user-supplied address on this hop.
+function localPost(url: string, options: { headers: Record<string, string>; body: string; signal: AbortSignal }) {
+  return new Promise<Response>((resolve, reject) => {
+    const req = request(url, { method: "POST", headers: options.headers, signal: options.signal, agent: false }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 65536) res.destroy(new Error("Oversized proxy reply"));
+      });
+      res.on("error", reject);
+      res.on("end", () => {
+        if (res.statusCode !== 200) reject(new Error("Proxy refused"));
+        else resolve(new Response(body));
+      });
+    });
+    req.on("error", reject);
+    req.end(options.body);
+  });
 }
 
 export class TaskGrants {
   private readonly tasks = new Map<string, { token: string; expires: number }>();
 
-  private readonly send: typeof fetch;
-  constructor(send = fetch) {
+  private readonly send: typeof localPost;
+  constructor(send = localPost) {
     this.send = send;
   }
 
   async manage(task: string, action: "status" | "pair" | "revoke") {
-    const origin = gatewayOrigin();
-    if (!origin) return null;
+    const origin = LOCAL_PROXY;
+    if (process.env.YUME_LOCAL_PROXY !== "1") return null;
     let grant = this.tasks.get(task);
     if (grant && grant.expires <= Date.now()) {
       this.tasks.delete(task);
@@ -56,12 +72,12 @@ export class TaskGrants {
 
   async request(task: string, action: "chat" | "revoke", prompt?: string) {
     const grant = this.tasks.get(task);
-    const origin = gatewayOrigin();
-    const denied = () => new Error("Gateway unavailable, expired or over budget");
-    if (!grant || !origin || grant.expires <= Date.now()) throw denied();
+    const origin = LOCAL_PROXY;
+    const denied = () => new Error("Local proxy unavailable, expired or over budget");
+    if (!grant || process.env.YUME_LOCAL_PROXY !== "1" || grant.expires <= Date.now()) throw denied();
     try {
       const response = await this.send(origin + "/" + action, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(50000),
+        signal: AbortSignal.timeout(50000),
         headers: { authorization: "Bearer " + grant.token, "content-type": "application/json" },
         body: JSON.stringify({ task, prompt }),
       });

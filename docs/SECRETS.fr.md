@@ -1,50 +1,46 @@
-# Passerelle distante Yume
+# Coffre local Yume sous Windows
 
-Mathys a retenu une passerelle distante. Aucun serveur ni compte fournisseur n’est créé par Yume. La fonction est désactivée sans configuration.
+La clé API se saisit dans [une fenêtre Windows dédiée](screenshots/vault.png). Le proxy fonctionne sur le même PC que Yume, sous un compte Windows standard distinct. Aucun hébergement, domaine ou tunnel à prévoir. Le texte envoyé à OpenAI quitte le PC et les appels réels sont facturés.
 
-## Décisions avant mise en service
+## Limites de sécurité
 
-- Choisir un serveur Linux de confiance séparé des agents, sa région, un nom DNS et le budget d’hébergement. Un serveur existant avec systemd, Node 26, Caddy et SSH suffit.
-- Désigner l’administrateur et son appareil de confiance. Ne jamais utiliser la machine d’un agent à accès complet pour l’administration, la saisie de la clé ou les accès SSH au serveur.
-- Valider le fournisseur OpenAI, la transmission du texte à son API et le plafond par autorisation. Le contrat initial couvre uniquement Chat Completions texte, modèle fixe `gpt-4.1-mini-2025-04-14`, tarif standard USD, hors taxes. Revalider les tarifs avant activation et suspendre le service si les prix ou les conditions changent.
+**Un agent avec accès complet à la machine peut compromettre cette protection.** Un administrateur local ou un agent capable de contrôler la session du coffre peut observer la saisie, lire un processus, modifier un exécutable ou utiliser le coffre à votre place. DPAPI protège les données au repos dans le contexte du compte du coffre. Il ne protège pas contre du code qui tourne déjà dans ce compte. Un agent ayant accès à la mémoire du daemon peut consommer le crédit d’un fil. Le plafond n’est plus fiable si l’agent contrôle le proxy ou sa base.
 
-## Installation après validation
+Le proxy refuse une exécution élevée et vérifie que le compte déclaré des agents est différent du sien. Cette vérification repose sur le nom fourni. Préférer deux sessions Windows séparées et des agents sans droits administrateur. Ne pas accorder de clé si le PC n’est pas de confiance. Ne jamais la saisir dans un fil, un terminal ou le presse-papiers de la session des agents.
 
-Exemple pour un serveur dédié. Le service ne doit jamais être hébergé avec des agents. Ouvrir uniquement HTTPS et l’administration SSH filtrée, ainsi que HTTP si nécessaire au certificat. Utiliser une clé de projet dédiée aux seules opérations utiles. Ne jamais consigner les corps, en-têtes, captures réseau, dumps ou entrées console.
+## Mise en route
 
-1. Copier le dossier `gateway/` vers `/opt/yume-gateway`, propriété de root, sans droit d’écriture pour le service. Vérifier que `/usr/bin/node` est Node 26. Depuis ce dossier sur le serveur, en administrateur, lancer une seule fois
+1. Prévoir un second compte Windows local standard pour le coffre, avec son propre profil et un mot de passe. Dans la session habituelle, relever le résultat de `whoami` pour identifier le compte des agents. Installer Node.js 26 x64 dans `C:\Program Files\nodejs`. Depuis une copie vérifiée de cette version, placer `Vault.ps1`, `main.mjs` et `service.mjs` du dossier `gateway` dans `C:\Program Files\YumeVault`. Seuls les administrateurs doivent pouvoir modifier ces fichiers. Ne pas lancer le coffre depuis un dépôt modifiable par les agents.
+2. Dans la session des agents, définir uniquement `YUME_LOCAL_PROXY=1` pour le daemon, puis redémarrer Yume, le daemon et les sessions MCP. La fonctionnalité est désactivée par défaut. L’ancienne adresse distante est ignorée.
+3. Dans la session du coffre, ouvrir Windows PowerShell 5.1 sans élévation. Remplacer `PC\Mathys` par le compte des agents relevé à la première étape. Respecter la politique de signature PowerShell du PC.
 
-```sh
-node init.mjs
-install -m 0644 yume-gateway.service /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now yume-gateway
+```powershell
+powershell.exe -NoProfile -STA -File "C:\Program Files\YumeVault\Vault.ps1" -AgentAccount "PC\Mathys"
 ```
 
-2. Définir `YUME_GATEWAY_HOST` dans l’environnement de Caddy avec le nom DNS seul. Intégrer le bloc fourni dans sa configuration, valider puis recharger Caddy. Aucune redirection vers un autre fournisseur, aucune publication du port 8788. Les ports 8787 et 8788 doivent rester en boucle locale. Vérifier depuis l’extérieur que `GET /` et `POST /grant` renvoient 404 et que `POST /chat` sans jeton renvoie 403.
-3. Sur le poste Yume, configurer uniquement `YUME_GATEWAY_ORIGIN=https://nom-dns` (sans barre finale) dans l’environnement du daemon. Redémarrer le daemon et les sessions MCP. Ne mettre aucune clé dans cet environnement.
-4. Sur l’appareil de confiance, accéder au fichier `/etc/yume-gateway/admin` via le canal sécurisé de l’administrateur. Ouvrir un tunnel `ssh -N -L 127.0.0.1:8788:127.0.0.1:8788 operateur@nom-dns` puis visiter `http://127.0.0.1:8788`. Le fichier `master` ne quitte jamais le serveur. Utiliser une session privée sans extensions ni enregistrement des mots de passe.
+4. Garder le coffre ouvert. Dans un fil existant du desktop local, utiliser **Settings > Connection > OpenAI > Associer ce fil**. Copier le code public dans le coffre, par exemple via un fichier texte partagé entre les deux sessions. Vérifier le fil et le code complet avant validation. Ne transférer que le code. Renseigner la clé OpenAI et le plafond en centimes USD dans le coffre. Le formulaire efface le champ après soumission. Utiliser une clé de projet dédiée. Chaque autorisation demande une nouvelle saisie.
+5. Demander à l’agent d’utiliser **gateway_chat**. Seuls les agents prenant en charge les outils MCP Yume et leurs en-têtes peuvent l’utiliser. L’outil ne remplace pas leur authentification. Les textes des appels et les réponses peuvent figurer dans l’historique du fil.
 
-## Autoriser un appel
+## Accès et révocation
 
-Dans un fil existant du desktop local, ouvrir **Settings > Connection > OpenAI > Associer ce fil**. Copier le code vers la console de confiance. Vérifier le fil, renseigner l’accès administrateur, le code, la clé fournisseur et le plafond en centimes USD. Le code contient le fil, l’échéance et l’empreinte du jeton. Il ne contient aucun secret. Un seul accord par code. La clé est demandée pour chaque nouvelle autorisation.
+La tâche correspond à un fil, tous ses tours inclus pendant 15 minutes à compter de la création du code. Le code contient le fil, l’échéance et l’empreinte du jeton. Le daemon conserve le jeton aléatoire de 256 bits en mémoire. Il vérifie une preuve MCP propre au fil et contacte exclusivement `127.0.0.1:8787`, sans proxy système ni redirection. Le port accepte uniquement les requêtes POST authentifiées pour le texte et la révocation. L’administration et la clé passent par les tubes privés entre la fenêtre et son processus enfant. Seul celui-ci ajoute la clé à l’en-tête HTTPS vers OpenAI.
 
-Demander explicitement à l’agent d’utiliser **gateway_chat**. Le texte de cet appel et sa réponse peuvent figurer dans l’historique du fil. Seuls les agents prenant en charge les outils MCP Yume et leurs en-têtes peuvent appeler cet outil. Il ne remplace pas leur propre authentification. Aucun autre outil, fichier, paramètre, URL ou modèle ne peut être transmis à l’API.
+**Révoquer** dans Yume ou dans le coffre bloque les appels suivants et la restitution des réponses en cours. Les appels déjà envoyés peuvent rester facturés. Après un redémarrage du daemon, utiliser la liste du coffre. Fermer le coffre arrête le proxy mais ne révoque pas les autorisations encore valides à la réouverture. En cas de doute, révoquer aussi la clé chez OpenAI.
 
-La tâche est un fil, tous ses tours inclus pendant 15 minutes à compter de la génération du code. Le budget est commun à ces tours. Le daemon conserve le jeton aléatoire de 256 bits en mémoire. Une preuve liée au fil est requise en plus de l’accès MCP commun. L’agent n’obtient ni la clé OpenAI ni le jeton de la passerelle dans ses arguments. Un agent privilégié qui lit la mémoire locale pourrait utiliser le crédit restant. Le plafond et l’échéance restent imposés à distance.
+## Stockage et dépenses
 
-**Révocation** depuis Yume ou la liste de la console. Après un redémarrage du daemon, utiliser la console. Elle fait foi en cas de panne ou de réponse perdue. La révocation supprime le secret chiffré, interdit les nouveaux appels et bloque le retour des appels en cours, sans annuler les frais déjà engagés. Les lignes expirées sont purgées au plus tard au prochain nettoyage de 30 secondes. Fermer la session privée et le tunnel. En cas de compromission, révoquer aussi la clé chez OpenAI, arrêter le service, renouveler les deux fichiers de secrets et invalider les autorisations existantes avant redémarrage.
+La base SQLite se trouve dans `%LOCALAPPDATA%\YumeVault` du compte du coffre. Les clés sont chiffrées individuellement en AES-256-GCM, nonce aléatoire de 96 bits, avec le fil, l’empreinte du jeton, l’échéance et le plafond authentifiés. Le fichier `master.dpapi` contient la clé maître protégée par Windows DPAPI en mode CurrentUser. La clé fournisseur existe en clair en mémoire pendant la saisie et l’appel. Le proxy purge les autorisations expirées au démarrage et toutes les 30 secondes.
 
-## Plafond et chiffrement
-
-SQLite conserve uniquement l’empreinte du jeton, les métadonnées et la clé chiffrée en AES-256-GCM avec nonce aléatoire de 96 bits. L’identifiant, le fil, l’échéance et le plafond sont authentifiés. La clé maître est fournie par systemd séparément de la base. La passerelle déchiffre la clé en mémoire pour l’en-tête sortant. Le serveur et son administrateur font partie du périmètre de confiance.
+Modèle unique `gpt-4.1-mini-2025-04-14`, Chat Completions texte au tarif standard USD hors taxes. Vérifier les tarifs avant activation et interrompre l’utilisation en cas de changement.
 
 Chaque accord porte sur 0,43 à 100 USD. Avant chaque appel, la passerelle réserve atomiquement 0,4206688 USD, soit 1 047 576 jetons en entrée à 0,40 USD par million et 1 024 en sortie à 1,60 USD par million. L’entrée est aussi limitée à 8 192 caractères. Le solde inutilisé est recrédité après confirmation de la consommation. Les entrées en cache sont comptées au tarif plein. En cas d’incertitude, la réservation reste déduite. Un faible reliquat peut donc rester inutilisable. Le plafond concerne cette autorisation et ce tarif, pas les autres usages de la clé ni la facture globale. Ne pas restaurer une ancienne base avec des autorisations encore valides.
 
 ## Vérification sans dépense
 
-Depuis la racine, `node --test scripts/gateway.test.mjs` utilise une clé factice, deux ports locaux éphémères et un fournisseur simulé. Le test MCP est dans `packages/daemon/test/gateway.test.ts`. Aucun appel fournisseur réel n’est nécessaire.
+Depuis la racine du dépôt, `node --test scripts/gateway.test.mjs` teste le proxy avec un fournisseur simulé. Le test MCP est dans `packages/daemon/test/gateway.test.ts`. Sur Windows avec le port 8787 libre, `powershell.exe -NoProfile -STA -File gateway/Vault.ps1 -SelfTest` utilise un dossier temporaire et une clé factice. Il vérifie DPAPI, le processus enfant, la création et la révocation sans appel à OpenAI. Le mode test ne donne jamais accès au coffre de production.
 
 ## Références
 
 [Tarifs, limites et version du modèle](https://developers.openai.com/api/docs/models/gpt-4.1-mini) · [API Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) · [OWASP, stockage chiffré](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html) · [OWASP, gestion des secrets](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)
+
+[Microsoft, portée de DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.dataprotectionscope)

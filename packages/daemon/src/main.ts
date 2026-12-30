@@ -75,7 +75,7 @@ async function main() {
           headers: {
             Authorization: `Bearer ${config.token}`,
             [THREAD_HEADER]: threadId,
-            ...(process.env.YUME_GATEWAY_ORIGIN ? { [GRANT_HEADER]: taskProof(threadId) } : {}),
+            ...(process.env.YUME_LOCAL_PROXY === "1" ? { [GRANT_HEADER]: taskProof(threadId) } : {}),
           },
         }),
   });

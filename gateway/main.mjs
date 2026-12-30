@@ -1,10 +1,30 @@
-import { readFileSync } from "node:fs";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { gateway } from "./service.mjs";
 
-process.umask(0o077);
-const credential = (name) => readFileSync(process.env.CREDENTIALS_DIRECTORY + "/" + name, "utf8").trim();
-const service = gateway({
-  path: "./grants.sqlite", master: Buffer.from(credential("master"), "base64url"), admin: credential("admin"),
-});
-service.api.listen(8787, "127.0.0.1");
-service.control.listen(8788, "127.0.0.1");
+// Private pipes inherited from the Windows vault. Never echo input or exception details.
+const respond = (data) => process.stdout.write(JSON.stringify(data) + "\n");
+const input = createInterface({ input: process.stdin, terminal: false });
+let service;
+try {
+  for await (const line of input) {
+    if (!service) {
+      service = gateway({ path: "grants.sqlite", master: Buffer.from(line, "base64") });
+      await once(service.api.listen(8787, "127.0.0.1"), "listening");
+      respond({ ok: true });
+      continue;
+    }
+    try {
+      const { action, ...data } = JSON.parse(line);
+      respond({ ok: true, grants: service.manage(action, data) });
+    } catch {
+      respond({ ok: false });
+    }
+  }
+} catch {
+  respond({ ok: false });
+} finally {
+  input.close();
+  service?.close();
+  process.exitCode = 0;
+}

@@ -20,7 +20,7 @@ it("requires a thread-specific MCP proof and keeps the bearer out of the owner R
     }
   };
   try {
-    vi.stubEnv("YUME_GATEWAY_ORIGIN", "https://gateway.example.org");
+    vi.stubEnv("YUME_LOCAL_PROXY", "1");
     const result = await ui.call("gateway.task", { threadId, action: "pair" });
     expect(result?.code).toMatch(/^thr_[\w-]+\.\d{13}\.[\w-]{43}$/);
     expect(Object.keys(result!).sort()).toEqual(["code", "origin"]);

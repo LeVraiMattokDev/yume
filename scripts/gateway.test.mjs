@@ -13,13 +13,13 @@ import { TaskGrants } from "../packages/daemon/src/gateway.ts";
 const random = () => randomBytes(32).toString("base64url");
 const task = "thr_test";
 const apiKey = "sk-" + random();
-const admin = random();
+
 
 function post(port, action, token, body) {
   return new Promise((resolve, reject) => {
     const req = request({
       host: "127.0.0.1", port, path: "/" + action, method: "POST",
-      headers: { host: "127.0.0.1:8788", authorization: "Bearer " + token, "content-type": "application/json" },
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     }, async (res) => {
       let text = "";
       for await (const part of res) text += part;
@@ -33,31 +33,34 @@ function post(port, action, token, body) {
 async function fixture(t, send) {
   const dir = mkdtempSync(join(tmpdir(), "yume-grant-"));
   const path = join(dir, "grants.sqlite");
-  const before = process.env.YUME_GATEWAY_ORIGIN;
-  process.env.YUME_GATEWAY_ORIGIN = "https://gateway.example.org";
+  const before = process.env.YUME_LOCAL_PROXY;
+  process.env.YUME_LOCAL_PROXY = "1";
   let time = Date.now();
-  const service = gateway({ path, master: randomBytes(32), admin, send, now: () => time });
+  const service = gateway({ path, master: randomBytes(32), send, now: () => time });
   t.after(() => {
-    if (before === undefined) delete process.env.YUME_GATEWAY_ORIGIN;
-    else process.env.YUME_GATEWAY_ORIGIN = before;
+    if (before === undefined) delete process.env.YUME_LOCAL_PROXY;
+    else process.env.YUME_LOCAL_PROXY = before;
     service.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  await Promise.all([service.control, service.api].map((s) => once(s.listen(0, "127.0.0.1"), "listening")));
+  await once(service.api.listen(0, "127.0.0.1"), "listening");
   const api = service.api.address().port;
-  const control = service.control.address().port;
   let bearer;
   const client = new TaskGrants(async (url, options) => {
-    assert.equal(options.redirect, "error");
+    assert.equal(new URL(url).origin, "http://127.0.0.1:8787");
     bearer = options.headers.authorization.slice(7);
     return post(api, new URL(url).pathname.slice(1), bearer, JSON.parse(options.body));
   });
   const { code } = await client.manage(task, "pair");
   time = Date.now();
   const grant = { code, cents: 43, key: apiKey };
-  const manage = (action, data = {}) => post(control, action, admin, data);
-  assert.equal((await post(control, "grant", random(), grant)).status, 403);
-  assert.equal((await post(api, "grant", admin, grant)).status, 403);
+  const manage = (action, data = {}) => {
+    try { return Response.json(service.manage("/" + action, data)); }
+    catch { return new Response(null, { status: 403 }); }
+  };
+  for (const action of ["grant", "list"]) {
+    assert.equal((await post(api, action, random(), grant)).status, 403);
+  }
   assert.equal((await manage("grant", { ...grant, cents: 42 })).status, 403);
   const response = await manage("grant", grant);
   assert.equal(response.status, 200);
@@ -122,8 +125,19 @@ test("expired grant, altered ciphertext and operator revocation fail closed", as
   assert.equal((await f.manage("grant", f.grant)).status, 403);
 });
 
-test("expiration is enforced at the gateway", async (t) => {
+test("expiration is enforced at the local proxy", async (t) => {
   const f = await fixture(t, async () => reply());
   f.expire();
   await assert.rejects(f.call());
+});
+
+test("remote configuration alone cannot enable local grants", async () => {
+  const before = process.env;
+  process.env = { ...before, YUME_GATEWAY_ORIGIN: "https://gateway.example.org" };
+  delete process.env.YUME_LOCAL_PROXY;
+  try {
+    assert.equal(await new TaskGrants().manage(task, "pair"), null);
+  } finally {
+    process.env = before;
+  }
 });

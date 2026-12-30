@@ -672,7 +672,7 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   // Only the replies of a thread are drawn by the app.
   if (callerThreadId) {
     registerChatUiGuide(server);
-    if (process.env.YUME_GATEWAY_ORIGIN && caller && !caller.bakuId && validProof(callerThreadId, proof)) {
+    if (process.env.YUME_LOCAL_PROXY === "1" && caller && !caller.bakuId && validProof(callerThreadId, proof)) {
       server.registerTool("gateway_chat", {
         description: "Send text to OpenAI GPT-4.1 mini using this thread's temporary paid grant. Only on explicit user request.",
         inputSchema: z.object({ prompt: z.string().trim().min(1).max(8192) }),

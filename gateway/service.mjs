@@ -1,7 +1,6 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
 
 const MODEL = "gpt-4.1-mini-2025-04-14";
 const ENDPOINT = "https://api.openai.com/v1/chat/completions";
@@ -29,8 +28,8 @@ function open(master, aad, blob) {
   return Buffer.concat([decipher.update(blob.slice(12, -16)), decipher.final()]).toString();
 }
 
-export function gateway({ path, master, admin, send = fetch, now = Date.now }) {
-  valid(master.length === 32 && /^[\w-]{43}$/.test(admin) && admin !== encode(master));
+export function gateway({ path, master, send = fetch, now = Date.now }) {
+  valid(Buffer.isBuffer(master) && master.length === 32);
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS grants (
@@ -98,40 +97,29 @@ export function gateway({ path, master, admin, send = fetch, now = Date.now }) {
     return { text };
   }
 
-  function listener(privateOnly) {
-    return createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Content-Type", "application/json");
-      try {
-        if (privateOnly) {
-          valid(req.headers.host === "127.0.0.1:8788");
-          if (req.method === "GET" && ["/", "/admin.js"].includes(req.url)) {
-            const js = req.url === "/admin.js";
-            res.setHeader("Content-Security-Policy", "default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-            res.setHeader("Content-Type", js ? "text/javascript" : "text/html; charset=utf-8");
-            return res.end(readFileSync(new URL(js ? "admin.js" : "admin.html", import.meta.url)));
-          }
-        }
-        valid(req.method === "POST" && req.headers["content-type"] === "application/json");
-        const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
-        valid(token && (!privateOnly || timingSafeEqual(hash(admin), hash(token))));
-        const chunks = [];
-        let size = 0;
-        for await (const chunk of req) {
-          size += chunk.length;
-          valid(size <= 65536);
-          chunks.push(chunk);
-        }
-        const data = JSON.parse(Buffer.concat(chunks).toString());
-        const result = privateOnly ? manage(req.url, data) : await use(req.url, token, data);
-        res.end(JSON.stringify(result));
-      } catch {
-        res.writeHead(403).end('{"error":"denied"}');
+  // Only the desktop vault process can issue a grant. No HTTP administration.
+  const api = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    try {
+      valid(req.socket.remoteAddress === "127.0.0.1" && !req.headers.origin &&
+        req.headers.host === "127.0.0.1:" + req.socket.localPort);
+      valid(req.method === "POST" && ["/chat", "/revoke"].includes(req.url) &&
+        req.headers["content-type"] === "application/json");
+      const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
+      valid(token);
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        valid(size <= 65536);
+        chunks.push(chunk);
       }
-    });
-  }
-  const api = listener(false);
-  const control = listener(true);
-  return { api, control, close() { clearInterval(timer); api.close(); control.close(); db.close(); } };
+      const data = JSON.parse(Buffer.concat(chunks).toString());
+      res.end(JSON.stringify(await use(req.url, token, data)));
+    } catch {
+      res.writeHead(403).end('{"error":"denied"}');
+    }
+  });
+  return { api, manage, close() { clearInterval(timer); api.close(); db.close(); master.fill(0); } };
 }

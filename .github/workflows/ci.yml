@@ -13,6 +13,18 @@ permissions:
   contents: read
 
 jobs:
+  vault:
+    name: Local vault (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Check DPAPI, native controls and private proxy pipe with a fake key
+        shell: powershell
+        run: ./gateway/Vault.ps1 -SelfTest
+
   check:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
