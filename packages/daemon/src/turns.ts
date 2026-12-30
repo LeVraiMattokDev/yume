@@ -152,8 +152,8 @@ export class TurnRunner {
   private readonly queues = new Map<string, QueueEntry[]>();
   /** Threads whose next queued message is about to be sent (between two turns). */
   private readonly draining = new Set<string>();
-  /** Threads being archived: no turn starts on them any more. */
-  private readonly stopping = new Set<string>();
+  /** Thread operations that must finish before another turn can start. */
+  private readonly paused = new Map<string, "close" | "rewind">();
   /** Threads where a background compaction did not help: only the user asks again. */
   private readonly keepAsIs = new Set<string>();
   baku: BakuHooks | null = null;
@@ -240,16 +240,19 @@ export class TurnRunner {
   }
 
   /**
-   * Stops the thread's turn, then archives it with `work`: nothing starts in between. The messages that
-   * wait in the queue stay there, for the day the thread is reopened.
+   * Closing a thread stops its turn. A rewind needs an idle thread, and a queued turn about
+   * to start counts as busy. Both keep new turns out while changing the files and session.
    */
-  async stopFor<T>(threadId: string, work: () => Promise<T>): Promise<T> {
-    this.stopping.add(threadId);
+  async pauseFor<T>(threadId: string, action: "close" | "rewind", work: () => Promise<T>): Promise<T> {
+    if (action === "rewind" && (this.running.has(threadId) || this.draining.has(threadId))) {
+      throw new RpcError("conflict", "Stop the turn before rewinding");
+    }
+    this.paused.set(threadId, action);
     try {
-      await this.halt(threadId);
+      if (action === "close") await this.halt(threadId);
       return await work();
     } finally {
-      this.stopping.delete(threadId);
+      this.paused.delete(threadId);
     }
   }
 
@@ -458,7 +461,8 @@ export class TurnRunner {
   }
 
   private assertTakesTurns({ id, archivedAt }: Thread) {
-    if (archivedAt || this.stopping.has(id)) throw new RpcError("conflict", "This thread is archived");
+    if (this.paused.get(id) === "rewind") throw new RpcError("conflict", "This thread is being rewound");
+    if (archivedAt || this.paused.has(id)) throw new RpcError("conflict", "This thread is archived");
   }
 
   /** Clears the queue (thread or project deleted). */
@@ -474,7 +478,7 @@ export class TurnRunner {
   /** Sends the next queued message if the thread is idle. One that cannot go out stays in the queue. */
   private drain(threadId: string) {
     this.draining.delete(threadId);
-    if (this.running.has(threadId) || this.stopping.has(threadId)) return;
+    if (this.running.has(threadId) || this.paused.has(threadId)) return;
     const next = this.queues.get(threadId)?.[0];
     if (next) this.sendQueued(threadId, next);
   }
@@ -938,7 +942,7 @@ export class TurnRunner {
 
   /** Between two turns: compacts a nearly full context now, so the agent never has to stop for it mid-turn. */
   private compactIfFull(threadId: string) {
-    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId) || this.running.has(threadId) || this.stopping.has(threadId)) return;
+    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId) || this.running.has(threadId) || this.paused.has(threadId)) return;
     const thread = this.store.getThread(threadId);
     if (!thread || thread.archivedAt || !this.isNearlyFull(thread)) return;
     if (!this.providers.get(thread.providerId)?.descriptor.capabilities.compact) return;

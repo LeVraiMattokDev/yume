@@ -184,7 +184,7 @@ export class ThreadService {
    * `look`: that of the request, when it settles several threads.
    */
   async settle(threadId: string, removeWorktreeDir: boolean, look = new NestedLook()): Promise<Thread> {
-    return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir, look)));
+    return this.alone(threadId, (thread) => this.deps.turns.pauseFor(threadId, "close", () => this.settleIn(thread, removeWorktreeDir, look)));
   }
 
   private async settleIn(thread: Thread, removeWorktreeDir: boolean, look: NestedLook): Promise<Thread> {
@@ -225,7 +225,7 @@ export class ThreadService {
    * when the worktree is one of them.
    */
   async delete(threadId: string): Promise<string[]> {
-    return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.deleteIn(thread)));
+    return this.alone(threadId, (thread) => this.deps.turns.pauseFor(threadId, "close", () => this.deleteIn(thread)));
   }
 
   private async deleteIn(thread: Thread): Promise<string[]> {
@@ -298,9 +298,8 @@ export class ThreadService {
    */
   async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<RpcResult<"threads.rewind">> {
     const { store, turns, bus } = this.deps;
-    return this.alone(threadId, async (thread) => {
+    return this.alone(threadId, (thread) => turns.pauseFor(threadId, "rewind", async () => {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
-      if (turns.isRunning(threadId)) throw new RpcError("conflict", "Stop the turn before rewinding");
       const repo = store.getProject(thread.projectId)!.path;
       const messages = store.listMessages(threadId);
       const from = messages.findIndex((m) => m.id === messageId);
@@ -336,7 +335,7 @@ export class ThreadService {
       }
       const design = target.parts.find((p) => p.kind === "design")?.of;
       return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), design, attachments, restored };
-    });
+    }));
   }
 
   /** Files sent with a message of the thread. */
@@ -378,9 +377,15 @@ export class ThreadService {
 
 /** Files sent with a message, as the composer holds them. One that is no longer on disk is left out. */
 function attachmentsOf(m: Message) {
-  return m.parts.flatMap((p) =>
-    p.kind === "attachment" && existsSync(p.path) ? [{ name: p.name, mime: p.mime, size: p.size, dataBase64: readFileSync(p.path, "base64") }] : [],
-  );
+  return m.parts.flatMap((p) => {
+    if (p.kind !== "attachment") return [];
+    try {
+      return [{ name: p.name, mime: p.mime, size: p.size, dataBase64: readFileSync(p.path, "base64") }];
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw new RpcError("conflict", `Could not read attachment: ${p.name}`);
+    }
+  });
 }
 
 /** Text rendering of a message (text + summarized tools), for MCP clients. */

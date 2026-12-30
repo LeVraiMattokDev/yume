@@ -288,6 +288,37 @@ describe("rewind", () => {
     expect(prompt.endsWith("New message:\nwrite c.txt three")).toBe(true);
   });
 
+  it("refuses a new turn or compaction while restoring a checkpoint", async () => {
+    await send("write a.txt one");
+    const restore = checkpoints.restoreCheckpoint;
+    vi.spyOn(checkpoints, "restoreCheckpoint").mockImplementationOnce(async (cwd, ref) => {
+      try {
+        expect(() => turns.submit(threadId, "write b.txt two")).toThrow(/being rewound/);
+        await expect(turns.compact(threadId)).rejects.toThrow(/being rewound/);
+      } finally {
+        await turns.waitForIdle(threadId);
+      }
+      return restore(cwd, ref);
+    });
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(store.listMessages(threadId)).toEqual([]);
+    await send("write b.txt two");
+    expect(read("b.txt")).toBe("two");
+  });
+
+  it("refuses a rewind between a reply and the next queued turn", async () => {
+    turns.send(threadId, "write a.txt one");
+    turns.submit(threadId, "write b.txt two", [], "queue");
+    await turns.waitForIdle(threadId);
+    try {
+      await expect(threads.rewind(threadId, userMessage("write a.txt one").id, false)).rejects.toThrow(/Stop the turn/);
+    } finally {
+      await vi.waitFor(() => expect(turns.isBusy(threadId)).toBe(false), { timeout: 10_000 });
+    }
+    expect(store.listMessages(threadId)).toHaveLength(4);
+    expect(read("b.txt")).toBe("two");
+  });
+
   it("gives the files of the message back, and only its own text", async () => {
     turns.send(threadId, "write a.txt one", [{ name: "été.png", mime: "image/png", dataBase64: "aW1n" }, { name: "gone.txt", mime: "text/plain", dataBase64: "eA==" }]);
     await turns.waitForIdle(threadId);
@@ -308,7 +339,7 @@ describe("rewind", () => {
     const file = sent.parts.find((part) => part.kind === "attachment")!;
     unlinkSync(file.path);
     mkdirSync(file.path);
-    await expect(threads.rewind(threadId, sent.id, true)).rejects.toThrow();
+    await expect(threads.rewind(threadId, sent.id, true)).rejects.toThrow(/notes\.txt/);
     expect(store.listMessages(threadId)).toHaveLength(2);
     expect(read("a.txt")).toBe("one");
     expect(await hasCheckpoint(repo, checkpointRef(threadId, sent.turnId!))).toBe(true);
