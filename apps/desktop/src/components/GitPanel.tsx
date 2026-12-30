@@ -1,39 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
-import type { GitDiff, GitFileChange, Thread } from "@yume/protocol";
+import type { GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
-import { copyText } from "../lib/clipboard.ts";
 import { pickFiles, toggleFile } from "../lib/commit-pick.ts";
-import { stepHunk } from "../lib/diff.ts";
-import { hasMod, kbd } from "../lib/kbd.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
-import { askToSolve, call, isConflict, refreshGit, reopenThread, showDiff, showFile, useApp, useHere } from "../state/store.ts";
-import { BinaryDiff } from "./BinaryDiff.tsx";
-import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
-import { DiffView } from "./DiffView.tsx";
-import { FilePath } from "./FilePath.tsx";
-import { FileStatus } from "./FileStatus.tsx";
-import { IconBranch, IconCheck, IconChevron, IconCopy, IconExternal, IconFile, IconRefresh, IconTrash } from "./icons.tsx";
-import { modalOpen } from "./Modal.tsx";
-import { onRadioKey } from "./Segmented.tsx";
-import { SplitHandle, useSplit } from "./Splitter.tsx";
+import { askToSolve, call, isConflict, refreshGit, reopenThread, useApp } from "../state/store.ts";
+import { ActionButton, GitReview, IconButton, ReadError } from "./GitReview.tsx";
+import { IconBranch, IconCheck, IconRefresh } from "./icons.tsx";
 
 const POLL_MS = 4000;
 /** A confirm button armed by a click ignores clicks this soon after, so a double click never confirms. */
 const ARM_GUARD_MS = 400;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** A line of the list. A file changed again since its commit has two. */
-interface Row {
-  id: string;
-  file: GitFileChange;
-  committed: boolean;
-}
-
-const rowsOf = (files: GitFileChange[], committed: boolean): Row[] => files.map((file) => ({ id: `${committed}:${file.path}`, file, committed }));
 
 /** Action waiting for its confirm click, shown as a strip above the list. */
 interface Pending {
@@ -48,8 +29,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const t = useT();
   const status = useApp((s) => s.git[thread.id]);
   const statusError = useApp((s) => s.gitErrors[thread.id]);
-  const shown = useApp((s) => s.diffFile[thread.id]);
-  const here = useHere();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -60,9 +39,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
   // Undefined until it is read, null when it cannot be.
   const [branch, setBranch] = useState<{ ahead: number; base: string; files: GitFileChange[] } | null>();
   const panel = useRef<HTMLDivElement>(null);
-  const column = useRef<HTMLDivElement>(null);
-  const diff = useRef<HTMLDivElement>(null);
-  const split = useSplit("yume.gitSplit", 0.38);
 
   // Poll only while Changes is on screen. Git events still refresh the tools badge in the store.
   useEffect(() => {
@@ -80,21 +56,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
   const files = status?.files ?? [];
   const picked = pickFiles(files, leftOut);
-  const pendingRows = rowsOf(files, false);
-  const committedRows = rowsOf(branch?.files ?? [], true);
-  const rows = [...pendingRows, ...committedRows];
-  // Once committed, the file on screen stays there.
-  const same = rows.filter((r) => r.file.path === shown?.path);
-  const current = same.find((r) => r.committed === shown!.committed) ?? same[0] ?? rows[0];
-  const show = (row: Row) => showDiff(thread.id, row.file.path, row.committed);
-  /** Path of a file in the thread's folder and, for the one on screen, the line of the change in front. */
-  const placeOf = (row: Row) => ({ path: row.file.path.slice(status?.prefix?.length ?? 0), line: row === current ? lineOnScreen(diff.current) : undefined });
-  const onDisk = (row: Row) => row.file.status !== "deleted" && !status?.missing;
-  const showInFiles = (row: Row) => {
-    const { path, line } = placeOf(row);
-    showFile(thread.id, path, line);
-  };
-  const openInEditor = (row: Row) => void call("files.open", { threadId: thread.id, ...placeOf(row) }).catch((e) => setNotice({ text: errorText(e), error: true }));
+  const empty = !files.length && !branch?.files.length;
   const at = status?.at;
 
   // Worktree threads: commits not yet in the base branch, and their files.
@@ -111,25 +73,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
       cancelled = true;
     };
   }, [thread.id, worktree, at]);
-
-  /** The next change of this file, else the next file. */
-  const step = (way: 1 | -1) => {
-    const box = diff.current;
-    const top = box && stepHunk(hunkTops(box), box, way);
-    if (box && top !== null) box.scrollTop = top;
-    else if (current) show(rows[(rows.indexOf(current) + way + rows.length) % rows.length]!);
-  };
-  const stepRef = useRef(step);
-  stepRef.current = step;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.key !== "F7" || hasMod(e) || e.altKey || modalOpen()) return;
-      e.preventDefault();
-      stepRef.current(e.shiftKey ? -1 : 1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   // Once a question or the commit form closes, what had the focus is gone: the next Escape would stop the agent.
   const asking = committing || pending !== null;
@@ -197,21 +140,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
         return null;
       },
     });
-
-  const openMenu = (e: MouseEvent<HTMLElement>, row: Row) => {
-    e.preventDefault();
-    const entries: MenuEntry[] = [{ id: "copy", label: t.files.copyPath, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(placeOf(row).path) }];
-    if (onDisk(row)) {
-      if (here) entries.unshift({ id: "editor", label: t.git.openInEditor, icon: <IconExternal width={16} height={16} />, onSelect: () => openInEditor(row) });
-      entries.unshift({ id: "files", label: t.git.showInFiles, icon: <IconFile width={16} height={16} />, onSelect: () => showInFiles(row) });
-    }
-    if (!row.committed && !archived)
-      entries.push(
-        { id: "sep", separator: true },
-        { id: "discard", label: t.git.discardFile, icon: <IconTrash width={16} height={16} />, danger: true, disabled: busy, onSelect: () => askDiscard(row.file) },
-      );
-    openContextMenu(menuPoint(e), row.file.path, entries, e.currentTarget);
-  };
 
   return (
     <div ref={panel} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none" aria-label={t.tools.changes}>
@@ -351,7 +279,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <p className="font-medium text-ink">{t.git.refused}</p>
           <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-ink-soft [overflow-wrap:anywhere]">{status.refusal}</pre>
         </div>
-      ) : !status.isRepo && !current ? (
+      ) : !status.isRepo && empty ? (
         !status.missing && (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
             <span className="grid size-10 place-items-center rounded-full bg-cloud-line text-ink-soft" aria-hidden>
@@ -361,7 +289,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
             <p className="max-w-xs text-xs text-ink-mute">{t.git.notRepoHint}</p>
           </div>
         )
-      ) : !current ? (
+      ) : empty ? (
         worktree && branch === undefined ? (
           <p role="status" className="px-5 py-6 text-sm text-ink-mute">{t.common.loading}</p>
         ) : (
@@ -380,236 +308,18 @@ export function GitPanel({ thread }: { thread: Thread }) {
           </div>
         )
       ) : (
-        <div ref={column} className="git-review flex min-h-0 flex-1 flex-col">
-          <div
-            role="listbox"
-            aria-label={t.git.changedFiles}
-            onKeyDown={(e) => onRadioKey(e, rows.map((r) => r.id), current.id, (id) => show(rows.find((r) => r.id === id)!))}
-            className="yume-scroll shrink-0 overflow-y-auto border-b border-cloud-line p-1.5"
-            style={{ height: `${split.value * 100}%` }}
-          >
-            {pendingRows.map((row) => (
-              <FileRow
-                key={row.id}
-                row={row}
-                selected={row === current}
-                onSelect={() => show(row)}
-                onMenu={(e) => openMenu(e, row)}
-                picked={committing ? !leftOut.has(row.file.path) : undefined}
-                onPick={() => setLeftOut(toggleFile(leftOut, row.file.path))}
-              />
-            ))}
-            {committedRows.length > 0 && (
-              <div role="group" aria-label={t.git.inCommits}>
-                <p aria-hidden className={cx("flex items-baseline justify-between px-2 pb-1 text-xs font-medium text-ink-mute", files.length > 0 ? "pt-3" : "pt-1")}>
-                  {t.git.inCommits}
-                  <Counts {...totalsOf(branch!.files)} />
-                </p>
-                {committedRows.map((row) => (
-                  <FileRow key={row.id} row={row} selected={row === current} onSelect={() => show(row)} onMenu={(e) => openMenu(e, row)} />
-                ))}
-              </div>
-            )}
-          </div>
-          <SplitHandle container={column} split={split} label={t.git.resize} />
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex min-w-0 items-center gap-1 py-1.5 pr-2 pl-4 text-xs">
-              <FilePath path={current.file.path} />
-              <IconButton label={t.shortcuts.items.prevChange} keys="Shift+F7" onClick={() => step(-1)}>
-                <IconChevron width={15} height={15} className="rotate-180" />
-              </IconButton>
-              <IconButton label={t.shortcuts.items.nextChange} keys="F7" onClick={() => step(1)}>
-                <IconChevron width={15} height={15} />
-              </IconButton>
-              {onDisk(current) && (
-                <IconButton label={t.git.showInFiles} onClick={() => showInFiles(current)}>
-                  <IconFile width={15} height={15} />
-                </IconButton>
-              )}
-              {here && onDisk(current) && (
-                <IconButton label={t.git.openInEditor} onClick={() => openInEditor(current)}>
-                  <IconExternal width={15} height={15} />
-                </IconButton>
-              )}
-              {!current.committed && !archived && (
-                <IconButton label={t.git.discardFile} onClick={() => askDiscard(current.file)} disabled={busy} danger>
-                  <IconTrash width={15} height={15} />
-                </IconButton>
-              )}
-            </div>
-            <SelectedDiff threadId={thread.id} row={current} at={status.at} scroller={diff} />
-          </div>
-        </div>
+        <GitReview
+          threadId={thread.id}
+          committedFiles={branch?.files ?? []}
+          working={{
+            status, busy,
+            onDiscard: archived ? undefined : askDiscard,
+            onError: (text) => setNotice({ text, error: true }),
+            picking: committing && !archived ? { leftOut, toggle: (path) => setLeftOut(toggleFile(leftOut, path)) } : undefined,
+          }}
+        />
       )}
     </div>
-  );
-}
-
-function Counts({ additions, deletions }: { additions: number | null; deletions: number | null }) {
-  return (
-    <span className="shrink-0 font-mono text-2xs font-normal tabular-nums">
-      {(additions ?? 0) > 0 && <span className="text-leaf-ink">+{additions}</span>} {(deletions ?? 0) > 0 && <span className="text-ember-ink">−{deletions}</span>}
-    </span>
-  );
-}
-
-interface FileRowProps {
-  row: Row;
-  selected: boolean;
-  onSelect: () => void;
-  onMenu: (e: MouseEvent<HTMLElement>) => void;
-  /** Whether the next commit takes it. Undefined when that is not asked. */
-  picked?: boolean;
-  onPick?: () => void;
-}
-
-function FileRow({ row: { id, file }, selected, onSelect, onMenu, picked, onPick }: FileRowProps) {
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!selected) return;
-    const row = button.current!;
-    row.scrollIntoView({ block: "nearest" });
-    // F7 went to another file: the focus follows, if it was on the list.
-    if (row.closest("[role=listbox]")!.contains(document.activeElement)) row.focus();
-  }, [selected]);
-  const option = (
-    <button
-      ref={button}
-      type="button"
-      role="option"
-      aria-selected={selected}
-      aria-checked={picked}
-      tabIndex={selected ? 0 : -1}
-      data-radio={id}
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.key !== " " || picked === undefined) return;
-        e.preventDefault();
-        onPick?.();
-      }}
-      onContextMenu={onMenu}
-      className={cx("yume-item flex w-full min-w-0 items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-sm", selected ? "bg-cloud-line" : "hover:bg-cloud-line/60 data-[menu-open]:bg-cloud-line/60")}
-    >
-      <FileStatus status={file.status} className="size-5" />
-      <FilePath path={file.path} />
-      <Counts additions={file.additions} deletions={file.deletions} />
-    </button>
-  );
-  if (picked === undefined) return option;
-  return (
-    <div role="presentation" className="flex items-center gap-1 pl-2">
-      {/* For the mouse: from the keyboard, Space on the row does it, and the row says it. */}
-      <input type="checkbox" checked={picked} onChange={onPick} tabIndex={-1} aria-hidden className="size-3.5 shrink-0 accent-sky" />
-      {option}
-    </div>
-  );
-}
-
-function SelectedDiff({ threadId, row, at, scroller }: { threadId: string; row: Row; at: number; scroller: RefObject<HTMLDivElement | null> }) {
-  const t = useT();
-  const { id, committed } = row;
-  const { path, oldPath } = row.file;
-  const [read, setRead] = useState<{ id: string; at: number; result: GitDiff | { error: string } }>();
-  const reading = useRef(false);
-  useEffect(() => {
-    // One read at a time, or the polls and the files gone through would pile up on a slow repository.
-    if (reading.current || (read?.id === id && read.at === at)) return;
-    reading.current = true;
-    void readDiff({ threadId, path, oldPath, committed }).then((result) => {
-      reading.current = false;
-      setRead({ id, at, result });
-    });
-  }, [threadId, id, path, oldPath, committed, at, read]);
-  // A late answer never shows under another file. The word waits: most diffs come before it is read.
-  if (read?.id !== id) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
-  const { result } = read;
-  if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={() => setRead(undefined)} />;
-  if (result.binary) return <BinaryDiff key={id} diff={result.diff} read={() => call("git.diff", { threadId, path, oldPath, committed, images: true })} className="px-4 text-sm" />;
-  return <DiffView key={id} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
-}
-
-/** Tops of the hunks in the scroll area of a diff. */
-function hunkTops(box: HTMLElement): number[] {
-  const origin = box.getBoundingClientRect().top - box.scrollTop;
-  return [...box.querySelectorAll('[data-kind="hunk"]')].map((hunk) => hunk.getBoundingClientRect().top - origin);
-}
-
-/** Line of the first change in view, in the file as it is now: where lines were removed, the one that follows them. */
-function lineOnScreen(box: HTMLElement | null): number | undefined {
-  const top = box?.getBoundingClientRect().top ?? 0;
-  const lines = [...(box?.querySelectorAll<HTMLTableRowElement>('[data-kind="add"], [data-kind="del"], [data-kind="ctx"]') ?? [])];
-  const first = lines.findIndex((r) => r.dataset.kind !== "ctx" && r.getBoundingClientRect().bottom > top);
-  const row = lines.find((r, i) => i >= first && r.dataset.kind !== "del") ?? lines.findLast((r) => r.dataset.kind !== "del");
-  return row && Number(row.cells[0]!.textContent);
-}
-
-async function readDiff(file: { threadId: string; path: string; oldPath?: string; committed: boolean }): Promise<GitDiff | { error: string }> {
-  try {
-    return await call("git.diff", file);
-  } catch (error) {
-    return { error: errorText(error) };
-  }
-}
-
-function ReadError({ title, error, retry }: { title: string; error: string; retry: () => void }) {
-  const t = useT();
-  return (
-    <div className="flex items-start gap-2 px-4 py-2 text-xs">
-      <p role="alert" className="min-w-0 flex-1 text-ember-ink [overflow-wrap:anywhere]">{title}{t.common.colon}{error}</p>
-      <ActionButton onClick={retry}>{t.common.retry}</ActionButton>
-    </div>
-  );
-}
-
-function IconButton({ label, keys, onClick, disabled, danger, children }: { label: string; keys?: string; onClick: () => void; disabled?: boolean; danger?: boolean; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={keys ? `${label} (${kbd(keys)})` : label}
-      className={cx(
-        "grid size-7 shrink-0 place-items-center rounded-icon text-ink-mute disabled:opacity-40",
-        danger ? "hover:bg-ember/10 hover:text-ember-ink" : "hover:bg-cloud-line hover:text-ink",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function ActionButton({
-  children,
-  onClick,
-  disabled,
-  title,
-  primary,
-  danger,
-  pressed,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  title?: string;
-  primary?: boolean;
-  danger?: boolean;
-  pressed?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-pressed={pressed}
-      className={cx(
-        "yume-press h-7 shrink-0 rounded-chip px-2.5 text-xs font-medium whitespace-nowrap disabled:opacity-45",
-        primary ? "bg-sky text-white shadow-[var(--shadow-ink-sm)]" : danger ? "text-ember-ink hover:bg-ember/10" : "text-sky-ink ring-1 ring-cloud-shade hover:bg-sky/8",
-      )}
-    >
-      {children}
-    </button>
   );
 }
 
