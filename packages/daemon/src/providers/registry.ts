@@ -181,7 +181,7 @@ export function exactModels(
   ).map((m) => withEfforts(m.resolved ? m : { ...m, label: withVersion(m.id, m.label) }));
   const fallback = byId.get("");
   if (!fallback) return models;
-  const used = resolved[""];
+  const used = fallback.resolved ?? resolved[""];
   const same = used ? models.find((m) => m.id === used || m.resolved === used) : undefined;
   const entry = used ? { ...fallback, hint: same?.label ?? prettyModelId(used), resolved: used } : fallback;
   return [withEfforts(entry, same?.efforts ?? commonEfforts(models)), ...models];

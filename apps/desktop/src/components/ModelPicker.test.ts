@@ -10,9 +10,9 @@ describe("modelLabel", () => {
   const chosen = { providerId: "mistral-vibe", model: null };
 
   it("names the default model once the agent told it", () => {
-    expect(modelLabel(vibe({}), chosen, en).model).toBe("Default model");
+    expect(modelLabel(vibe({}), chosen, en).model).toBe(en.welcome.configured);
     expect(modelLabel(vibe({ hint: "Mistral Large 4", resolved: "mistral-large-4-0" }), chosen, en).model).toBe("Mistral Large 4");
-    expect(modelLabel(vibe({ hint: "config.toml" }), chosen, en).model).toBe("Default model");
+    expect(modelLabel(vibe({ hint: "config.toml" }), chosen, en).model).toBe(en.welcome.configured);
   });
 });
 

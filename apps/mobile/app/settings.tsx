@@ -74,6 +74,7 @@ function Computers() {
 }
 
 function AgentSettings() {
+  const router = useRouter();
   const c = useColors();
   const settings = useApp((s) => s.settings);
   const computer = useApp((s) => s.computers.find((item) => item.id === s.computerId));
@@ -103,6 +104,8 @@ function AgentSettings() {
   );
   return (
     <Card title={[t.settings.agent, computer.name].join(" · ")}>
+      {connected && <Row title={t.settings.newThreads} hint={settings.mobileModel?.model ?? t.settings.auto}
+        onPress={() => router.push({ pathname: "/choose", params: { what: "defaultModel" } })} />}
       {toggle("replySuggestions", t.settings.replySuggestions, t.settings.replySuggestionsHint)}
       {toggle("shareContext", t.settings.shareContext, t.settings.shareContextHint)}
       {error && <ErrorNote text={error} />}

@@ -68,14 +68,22 @@ export class CodexProvider extends CliProvider {
 
   /** Model list read from Codex's local cache (what `model/list` returns), if present. */
   async listModels(): Promise<ModelOption[]> {
+    const home = process.env.CODEX_HOME ?? join(homedir(), ".codex");
+    let models: ModelOption[] = [];
     try {
-      const codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex");
-      const models = parseCodexModels(readFileSync(join(codexHome, "models_cache.json"), "utf8"));
-      // "Default model" first: what config.toml picks; it takes the levels of the model it ran.
-      return [...this.descriptor.models, ...models];
+      models = parseCodexModels(readFileSync(join(home, "models_cache.json"), "utf8"));
     } catch {
-      return this.descriptor.models;
+      // The CLI may not have populated its cache yet.
     }
+    let configured: string | undefined;
+    try {
+      configured = codexConfiguredModel(readFileSync(join(home, "config.toml"), "utf8"));
+    } catch {
+      // No user configuration.
+    }
+    if (!configured) return [...this.descriptor.models, ...models];
+    if (!models.some((m) => m.id === configured)) models.unshift({ id: configured, label: configured });
+    return [{ ...this.descriptor.models[0]!, resolved: configured, hint: configured }, ...models];
   }
 
   protected buildInvocation(ctx: TurnContext): Invocation {
@@ -103,6 +111,13 @@ export class CodexProvider extends CliProvider {
   protected createParser(): LineParser {
     return new CodexJsonParser();
   }
+}
+
+/** Only a simple root setting. A profile or a nested table may name an unrelated model. */
+export function codexConfiguredModel(source: string) {
+  const root = source.split(/^[ \t]*\[/m, 1)[0]!;
+  if (/^[ \t]*profile[ \t]*=/m.test(root)) return;
+  return /^[ \t]*model[ \t]*=[ \t]*(["'])([\w.:/-]+)\1[ \t]*(?:#.*)?$/m.exec(root)?.[2];
 }
 
 /** `models_cache.json`: visible models with the reasoning levels each one advertises. */

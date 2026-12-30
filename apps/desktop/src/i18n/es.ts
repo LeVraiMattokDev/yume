@@ -625,6 +625,12 @@ export const es: Messages = {
     hintCommands: "comandos",
     hintFiles: "archivos",
     hintFilesBakus: "archivos o Bakus",
+    hideHints: "Ocultar atajos",
+    showHints: "Mostrar atajos",
+    configured: "Configuración del agente",
+    installSkill: "Instalar skill",
+    removeSkill: "Eliminar",
+    emptyModels: "Sin resultados",
     hintShortcuts: "atajos",
   },
   project: {

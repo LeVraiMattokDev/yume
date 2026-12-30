@@ -625,6 +625,12 @@ export const de: Messages = {
     hintCommands: "Befehle",
     hintFiles: "Dateien",
     hintFilesBakus: "Dateien oder Bakus",
+    hideHints: "Kürzel ausblenden",
+    showHints: "Kürzel anzeigen",
+    configured: "Agentenkonfiguration",
+    installSkill: "Skill installieren",
+    removeSkill: "Entfernen",
+    emptyModels: "Keine Treffer",
     hintShortcuts: "Tastenkürzel",
   },
   project: {

@@ -5,16 +5,15 @@ import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
 import { holdOrder, rowsOf, rowState, sidebarGroups, switchTargets, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
-import { openMcp, openScreen, startNewThread, useApp } from "../state/store.ts";
+import { openScreen, startNewThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
 import { CommandPalette, openPalette } from "./CommandPalette.tsx";
 import { CompareRow } from "./CompareRow.tsx";
-import { DaemonStatus } from "./DaemonStatus.tsx";
-import { IconGauge, IconPin, IconPlug, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
-import { Moon } from "./Moon.tsx";
+import { IconGauge, IconPin, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
 import { MoonPhaseButton } from "./MoonPhase.tsx";
+import { Moon } from "./Moon.tsx";
 import { RowList } from "./RowList.tsx";
 import { T3Offer } from "./T3Import.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
@@ -76,21 +75,8 @@ export function Sidebar() {
   const activeComparisonId = useApp((s) => s.activeComparisonId);
   const approvals = useApp((s) => s.approvals);
   const unread = useApp((s) => s.unread);
-  // Single pass packed primitive: avoids running mcpSummary's filter passes twice per store update.
-  const mcpPacked = useApp((s) => {
-    let enabled = 0;
-    let failing = 0;
-    for (const m of s.mcpServers) {
-      if (!m.enabled) continue;
-      enabled++;
-      if (m.state.status === "error") failing++;
-    }
-    return enabled * 65536 + failing;
-  });
-  const mcpCount = Math.floor(mcpPacked / 65536);
-  const mcpFailing = mcpPacked % 65536;
-  const t = useT();
   const showMoonPhase = useApp((s) => s.showMoonPhase);
+  const t = useT();
 
   const lists = useMemo(() => {
     const unfolded = ({ key, threads }: ThreadGroup) => key === activeComparisonId || threads.some((x) => x.id === activeThreadId);
@@ -113,7 +99,7 @@ export function Sidebar() {
   return (
     <aside className="thread-rail flex h-full min-h-0 flex-col text-white">
       <header className="flex items-center gap-2.5 pt-5 pr-3 pb-4 pl-5 short:hidden">
-        <Moon size={30} />
+        {showMoonPhase ? <MoonPhaseButton /> : <Moon size={30} />}
         <span className="font-display text-xl font-medium">Yume</span>
         <span className="text-sm text-white/70" lang="ja" aria-hidden="true">
           夢
@@ -183,24 +169,9 @@ export function Sidebar() {
       <UpdateCard />
       {/* The desktop rail names Usage and Settings. The phone keeps its compact buttons. */}
       <footer className="flex items-center gap-1.5 px-3 pt-2 pb-3">
-        <DaemonStatus />
         <div className="ml-auto flex shrink-0 items-center rounded-full bg-cloud/95 p-0.5 shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5">
-          {showMoonPhase && <MoonPhaseButton />}
           <FooterButton label={t.sidebar.usage} onClick={() => openScreen("usage")}>
             <IconGauge className="compact-link" width={18} height={18} />
-          </FooterButton>
-          <FooterButton label={mcpFailing > 0 ? t.sidebar.mcpDown(mcpFailing) : t.sidebar.mcp} count={mcpCount} onClick={() => openMcp()}>
-            <IconPlug width={18} height={18} />
-            {mcpCount > 0 && (
-              <span
-                className={cx(
-                  "absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[0.6875rem] leading-none font-semibold text-white ring-2 ring-cloud",
-                  mcpFailing > 0 ? "bg-ember" : "bg-sky",
-                )}
-              >
-                {mcpCount}
-              </span>
-            )}
           </FooterButton>
           <FooterButton label={t.sidebar.settings} onClick={() => openScreen("settings")}>
             <IconSettings className="compact-link" width={18} height={18} />

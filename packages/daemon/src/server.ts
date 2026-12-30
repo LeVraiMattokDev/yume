@@ -1,3 +1,4 @@
+import { manageSkills } from "./skills.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -420,6 +421,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "tunnel.stop": (_p, s) => {
       requireOwner(s);
       return tunnel.stop();
+    },
+    "skills.manage": (p, s) => {
+      requireOwner(s);
+      return manageSkills(p);
     },
     "settings.get": () => settings.get(),
     "settings.update": (p) => {

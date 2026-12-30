@@ -577,6 +577,12 @@ export const en = {
     hintCommands: "commands",
     hintFiles: "files",
     hintFilesBakus: "files or Bakus",
+    hideHints: "Hide shortcuts",
+    showHints: "Show shortcuts",
+    configured: "Agent configuration",
+    installSkill: "Install skill",
+    removeSkill: "Remove",
+    emptyModels: "No results",
     hintShortcuts: "shortcuts",
   },
   project: {

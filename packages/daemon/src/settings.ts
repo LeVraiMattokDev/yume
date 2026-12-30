@@ -62,7 +62,12 @@ export class SettingsService {
   update(patch: Partial<Settings>): Settings {
     const next = { ...this.get() };
     if (patch.enabledProviders !== undefined) next.enabledProviders = patch.enabledProviders ? [...new Set(patch.enabledProviders)] : null;
-    if (patch.defaultProviderId !== undefined) next.defaultProviderId = patch.defaultProviderId;
+    if (patch.defaultProviderId !== undefined) {
+      next.defaultProviderId = patch.defaultProviderId;
+      next.defaultModelId = null;
+    }
+    if (patch.defaultModelId !== undefined) next.defaultModelId = patch.defaultModelId;
+    if (patch.mobileModel !== undefined) next.mobileModel = patch.mobileModel;
     if (patch.defaultMode !== undefined) next.defaultMode = patch.defaultMode;
     if (patch.defaultEffort !== undefined) next.defaultEffort = patch.defaultEffort;
     if (patch.scratchDir !== undefined) next.scratchDir = patch.scratchDir === null ? null : checkDir(patch.scratchDir);

@@ -150,7 +150,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 {
   const page = await open();
   await thread(page, "Design system night mode");
-  await page.getByRole("button", { name: "MCP servers" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Connection" }).click();
+  await page.getByRole("button", { name: "Open", exact: true }).first().click();
   await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
   // The first server is switched off: its tools cannot be shown.
   await page.getByRole("button", { name: "Show tools" }).last().click();
@@ -260,7 +262,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 {
   const page = await open();
   await thread(page, "Design system night mode");
-  await page.getByRole("button", { name: "MCP servers" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Connection" }).click();
+  await page.getByRole("button", { name: "Open", exact: true }).first().click();
   await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
   await page.getByRole("button", { name: "Remote access" }).click();
   await page.getByRole("radio", { name: "Tailscale" }).click();
@@ -307,6 +311,13 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.getByRole("option", { name: /Claude Code/ }).hover();
   await page.getByRole("option", { name: /Opus/ }).first().waitFor();
   await shot(page, "20-models");
+  await page.getByRole("searchbox").fill("opus");
+  await shot(page, "54-model-search");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: /Skills/ }).click();
+  await page.locator('textarea[aria-label="SKILL.md"]').fill("---\nname: review\ndescription: Review a change before opening a pull request\n---\nRead the diff. Check error paths and summarize missing tests.");
+  await shot(page, "55-skills");
   await page.context().close();
 }
 
@@ -389,6 +400,8 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Connection" }).click();
   await page.getByRole("button", { name: "This computer" }).click();
   await page.getByText("yume-local").waitFor();
   await shot(page, "23-daemon-status");
