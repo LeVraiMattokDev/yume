@@ -8,7 +8,7 @@ import { amountIn, PERIODS, quotaPace, summarize, totalTokens, type Amount, type
 import { locale, t } from "../src/i18n/index.ts";
 import { ageOf } from "../src/lib/format.ts";
 import { readJson, writeJson } from "../src/lib/storage.ts";
-import { amountText, leftOf, limitsShown, tokensText } from "../src/lib/usage.ts";
+import { amountText, leftOf, limitsShown, outdated, tokensText } from "../src/lib/usage.ts";
 import { useApp } from "../src/state/store.ts";
 import { useUsage } from "../src/state/usage.ts";
 import { AgentMark } from "../src/ui/AgentMark.tsx";
@@ -45,8 +45,8 @@ export default function Usage() {
   const [period, setPeriod] = useSaved<UsagePeriod>("usagePeriod", PERIODS, "30d");
   const usage = useUsage(period);
   const connection = useApp((s) => s.connection.state);
-  const { connected, report, limits, busy, refresh } = usage;
-  const shown = tab === "limits" ? limits : report;
+  const { connected, spent, limits, busy, refresh } = usage;
+  const shown = tab === "limits" ? limits : spent.report;
 
   return (
     <View style={{ flex: 1 }}>
@@ -65,7 +65,7 @@ export default function Usage() {
             {t.mobile.status[connection]}
           </Text>
         )}
-        {tab === "limits" ? <Limits {...usage} /> : <Spent metric={tab} stale={report?.period !== period} {...usage} />}
+        {tab === "limits" ? <Limits {...usage} /> : <Spent metric={tab} {...usage} />}
       </ScrollView>
     </View>
   );
@@ -81,12 +81,12 @@ function Waiting() {
   return <ActivityIndicator color={c.inkMute} style={{ paddingVertical: 64 }} accessibilityLabel={t.common.loading} />;
 }
 
-function Spent({ metric, stale, report, reportError, loadReport }: Loaded & { metric: Metric; stale: boolean }) {
-  if (!report && reportError) {
+function Spent({ metric, spent: { report, fading, error }, loadReport }: Loaded & { metric: Metric }) {
+  if (!report && error !== null) {
     // Yume on the computer is older than the app: it does not know this report.
-    const old = /unknown method/i.test(reportError);
+    const old = /unknown method/i.test(error);
     return (
-      <Empty icon="alert" title={old ? t.usage.reportOld : t.usage.reportFailed} hint={old ? t.usage.reportOldHint : reportError}>
+      <Empty icon="alert" title={old ? t.usage.reportOld : t.usage.reportFailed} hint={old ? t.usage.reportOldHint : error}>
         <Button label={t.common.retry} icon="refresh" onPress={() => void loadReport()} />
       </Empty>
     );
@@ -94,8 +94,8 @@ function Spent({ metric, stale, report, reportError, loadReport }: Loaded & { me
   if (!report) return <Waiting />;
   // The period before stays in place, faded, until the new one answers.
   return (
-    <View style={{ gap: 20, opacity: stale ? 0.4 : 1 }} accessibilityState={{ busy: stale }}>
-      {reportError && <ErrorNote text={reportError} onRetry={() => void loadReport()} />}
+    <View style={{ gap: 20, opacity: fading ? 0.4 : 1 }} accessibilityState={{ busy: fading }}>
+      {error !== null && <ErrorNote text={error} onRetry={() => void loadReport()} />}
       {report.models.length ? <Overview report={report} metric={metric} /> : <Empty icon="gauge" title={t.usage.empty} hint={t.usage.emptyHint} />}
     </View>
   );
@@ -220,9 +220,10 @@ function LimitCard({ usage, busy, disabled, onCheck }: { usage: ProviderUsage; b
   const c = useColors();
   const { quota } = usage;
   const now = Date.now();
+  const failed = outdated(usage);
   const week = usage.local.last7d;
   const tokens = totalTokens(week);
-  const details = [quota?.plan && quota.plan[0]!.toUpperCase() + quota.plan.slice(1), quota && now - quota.checkedAt > OLD_MS && ageOf(quota.checkedAt, now, t)].filter(Boolean).join(" · ");
+  const details = [quota?.plan && quota.plan[0]!.toUpperCase() + quota.plan.slice(1), quota && (failed || now - quota.checkedAt > OLD_MS) && ageOf(quota.checkedAt, now, t)].filter(Boolean).join(" · ");
   return (
     <Card>
       <View style={{ padding: 16, gap: 16 }}>
@@ -242,6 +243,7 @@ function LimitCard({ usage, busy, disabled, onCheck }: { usage: ProviderUsage; b
             <Button label={busy ? t.usage.checking : t.usage.check} disabled={disabled} onPress={onCheck} accessibilityHint={usage.refresh === "request" ? t.usage.checkHint : undefined} />
           )}
         </View>
+        {failed && <ErrorNote text={`${t.usage.failed}${t.common.colon}${failed}`} />}
         {quota?.groups.length ? (
           quota.groups.map((group, i) => (
             <View key={group.name ?? i} style={{ gap: 14 }}>
@@ -257,7 +259,7 @@ function LimitCard({ usage, busy, disabled, onCheck }: { usage: ProviderUsage; b
           ))
         ) : (
           <Text size="sm" tone="inkSoft">
-            {usage.status === "pending" ? (usage.refresh === "free" ? t.usage.checking : t.usage.afterTurn) : usage.status === "error" ? t.usage.failed : t.usage.unavailable}
+            {usage.status === "pending" ? (usage.refresh === "free" ? t.usage.checking : t.usage.afterTurn) : usage.error ? t.usage.failed : t.usage.unavailable}
           </Text>
         )}
         {usage.refresh === "request" && (

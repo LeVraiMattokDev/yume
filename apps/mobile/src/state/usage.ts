@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import type { ProviderUsage, UsagePeriod, UsageReport } from "@yume/protocol";
+import { reportShown, type ReportFailure } from "../lib/usage.ts";
 import { call, errorText, isOffline, useApp } from "./store.ts";
 
 /** While the screen is open: the daemon reuses free reads for 60 s. */
@@ -15,7 +16,7 @@ const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function useUsage(period: UsagePeriod) {
   const connected = useApp((s) => s.connection.state === "open");
   const [report, setReport] = useState<UsageReport | null>(null);
-  const [reportError, setReportError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ReportFailure | null>(null);
   const [limits, setLimits] = useState<ProviderUsage[] | null>(null);
   const [limitsError, setLimitsError] = useState<string | null>(null);
   /** Agents asked by hand, "all" for the button of the screen. */
@@ -30,9 +31,9 @@ export function useUsage(period: UsagePeriod) {
       const next = await call("usage.report", { period, timeZone: timeZone() });
       if (asked !== reportAsked.current) return;
       setReport(next);
-      setReportError(null);
+      setFailure(null);
     } catch (error) {
-      if (asked === reportAsked.current && !isOffline(error)) setReportError(errorText(error));
+      if (asked === reportAsked.current && !isOffline(error)) setFailure({ period, text: errorText(error) });
     }
   }, [period]);
 
@@ -82,5 +83,5 @@ export function useUsage(period: UsagePeriod) {
     }, [connected, loadReport]),
   );
 
-  return { connected, report, reportError, limits, limitsError, busy, refresh, loadReport };
+  return { connected, spent: reportShown(period, report, failure, connected), limits, limitsError, busy, refresh, loadReport };
 }

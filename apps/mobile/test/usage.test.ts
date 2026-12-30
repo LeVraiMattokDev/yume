@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ProviderInfo, ProviderUsage } from "@yume/protocol";
-import { amountText, leftOf, limitsShown, tickText, tokensText } from "../src/lib/usage.ts";
+import type { ProviderInfo, ProviderUsage, UsageReport } from "@yume/protocol";
+import { amountText, leftOf, limitsShown, outdated, reportShown, tickText, tokensText } from "../src/lib/usage.ts";
 
 describe("the usage screen", () => {
   it("writes tokens and dollars", () => {
@@ -26,6 +26,39 @@ describe("the usage screen", () => {
     ] as ProviderUsage[];
     const providers = [{ id: "claude-code", enabled: false }, { id: "codex", enabled: true }] as ProviderInfo[];
     expect(limitsShown(usage, providers).map((u) => u.providerId)).toEqual(["codex", "gemini"]);
+  });
+
+  it("warns when a check failed and the limits on show are older", () => {
+    const quota = { groups: [{ name: null, windows: [] }], plan: null, checkedAt: 1 };
+    expect(outdated({ quota, error: "agy usage failed" })).toBe("agy usage failed");
+    expect(outdated({ quota })).toBeNull();
+    // Nothing older on show: the card says that the check failed instead of the limits.
+    expect(outdated({ quota: null, error: "agy usage failed" })).toBeNull();
+  });
+
+  describe("with the figures of 7 days, once 30 days are chosen", () => {
+    const week = { period: "7d" } as UsageReport;
+    const failure = { period: "30d", text: "Timed out" } as const;
+
+    it("fades them while the others are on their way", () => {
+      expect(reportShown("30d", week, null, true)).toEqual({ report: week, fading: true, error: null });
+    });
+
+    it("hides them when the others failed", () => {
+      expect(reportShown("30d", week, failure, true)).toEqual({ report: null, fading: false, error: "Timed out" });
+    });
+
+    it("hides them when the computer is out of reach", () => {
+      expect(reportShown("30d", week, null, false)).toEqual({ report: null, fading: false, error: null });
+    });
+
+    it("shows them again for 7 days, without the failure of the others", () => {
+      expect(reportShown("7d", week, failure, false)).toEqual({ report: week, fading: false, error: null });
+    });
+
+    it("keeps them when only their refresh failed", () => {
+      expect(reportShown("7d", week, { period: "7d", text: "Timed out" }, true)).toEqual({ report: week, fading: false, error: "Timed out" });
+    });
   });
 
   it("says nothing of a window that ended", () => {

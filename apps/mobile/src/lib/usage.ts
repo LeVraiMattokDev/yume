@@ -1,4 +1,4 @@
-import type { ProviderInfo, ProviderUsage, QuotaWindow } from "@yume/protocol";
+import type { ProviderInfo, ProviderUsage, QuotaWindow, UsagePeriod, UsageReport } from "@yume/protocol";
 import { formatCount, formatTokens, formatTokensTick, formatUsd, formatUsdTick } from "@yume/desktop/src/lib/format.ts";
 import type { Amount, Metric } from "@yume/desktop/src/lib/usage.ts";
 
@@ -27,6 +27,25 @@ export function limitsShown(usage: ProviderUsage[], providers: ProviderInfo[]): 
   return usage
     .filter((u) => u.status !== "missing" && !off.has(u.providerId))
     .sort((a, b) => Number(a.status === "unsupported") - Number(b.status === "unsupported"));
+}
+
+/** Why the limits on show are older than the last check: the daemon keeps them, with status "ok", when a check fails. */
+export const outdated = ({ quota, error }: Pick<ProviderUsage, "quota" | "error">): string | null => (quota?.groups.length && error ? error : null);
+
+/** A report that did not come, and the period it was asked for. */
+export interface ReportFailure {
+  period: UsagePeriod;
+  text: string;
+}
+
+/**
+ * What to show for the chosen period. The figures of another one only stay, faded, while its own are on
+ * their way: never once they failed, nor when the computer cannot be asked.
+ */
+export function reportShown(period: UsagePeriod, report: UsageReport | null, failure: ReportFailure | null, connected: boolean): { report: UsageReport | null; fading: boolean; error: string | null } {
+  const error = failure?.period === period ? failure.text : null;
+  if (report?.period === period) return { report, fading: false, error };
+  return report && connected && error === null ? { report, fading: true, error } : { report: null, fading: false, error };
 }
 
 /** What is left of a window, in percent; null once a new window started since the last read. */
