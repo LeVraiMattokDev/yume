@@ -363,6 +363,51 @@ it("archives a thread with the ones it started, their agents stopped", async () 
   expect(getState().threads.filter((t) => !t.archivedAt)).toEqual([]);
 });
 
+it("stops archiving a family when another computer has taken over", async () => {
+  const child = { ...thread("child"), parentThreadId: "parent" };
+  const parent = thread("parent");
+  const pending = Promise.withResolvers<Thread>();
+  answers["threads.list"] = [parent, child];
+  answers["threads.settle"] = pending.promise;
+  await pair();
+  const archive = archiveThread(parent);
+  answers["threads.list"] = [thread("other")];
+  answers["threads.settle"] = { ...parent, archivedAt: 2 };
+  await pair();
+  pending.resolve({ ...child, archivedAt: 1 });
+  await expect(archive).rejects.toMatchObject({ code: "offline" });
+  expect(calls.filter((c) => c.method === "threads.settle")).toHaveLength(1);
+  expect(getState().threads.map((t) => t.id)).toEqual(["other"]);
+});
+
+it.each(["thread.deleted", "project.deleted"] as const)("releases the conversation and ignores late history after %s", async (type) => {
+  answers["threads.list"] = [thread("t"), { ...thread("other"), projectId: "elsewhere" }];
+  answers["approvals.list"] = [request("question")];
+  const pending = Promise.withResolvers<unknown>();
+  answers["threads.messages"] = pending.promise;
+  answers["threads.failure"] = { error: "Try again" };
+  answers["threads.queue"] = [{ id: "waiting" }];
+  await pair();
+  const close = openThread("t");
+  await settled();
+  setDraft("t", { text: "Removed" });
+  setDraft("other", { text: "Keep me" });
+  computer.onEvent(type === "thread.deleted" ? { type, threadId: "t", projectId: "p" } : { type, projectId: "p" });
+  pending.resolve([{ id: "late" }]);
+  await settled();
+  const s = getState();
+  expect(s.threads.map((t) => t.id)).toEqual(["other"]);
+  expect(s.messages.t).toBeUndefined();
+  expect(s.approvals).toEqual([]);
+  expect(s.queues.t).toBeUndefined();
+  expect(s.errors.t).toBeUndefined();
+  expect(s.drafts.t).toBeUndefined();
+  expect(JSON.parse(kept.get("yume.drafts")!)).toEqual({ other: "Keep me" });
+  expect(calls.filter((c) => c.method === "threads.unsubscribe")).toHaveLength(1);
+  close();
+  expect(calls.filter((c) => c.method === "threads.unsubscribe")).toHaveLength(1);
+});
+
 it("names the worktree branch without setting a manual thread title", async () => {
   await pair();
   answers["threads.create"] = thread("made");

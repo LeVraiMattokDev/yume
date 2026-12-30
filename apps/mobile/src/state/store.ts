@@ -265,8 +265,12 @@ function saveComputers(computers: Computer[]) {
 export const retryConnection = () => client?.resume();
 
 /** One call to the computer in use. Rejects with a `DaemonError`. */
-export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
-  return client ? client.call(method, params, timeoutMs) : Promise.reject(new DaemonError("offline", "Not connected"));
+export async function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
+  const from = client;
+  if (!from) throw new DaemonError("offline", "Not connected");
+  const result = await from.call(method, params, timeoutMs);
+  if (from !== client) throw new DaemonError("offline", "Connection closed");
+  return result;
 }
 
 export const isOffline = (error: unknown) => error instanceof DaemonError && error.code === "offline";
@@ -369,19 +373,45 @@ const upsert = <T extends { id: string }>(list: T[], item: T): T[] => (list.some
 const latestFirst = (threads: Thread[]) => [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
 
 type MessageEvent = Extract<ThreadEvent, { type: "message.created" | "message.delta" | "message.part" | "message.completed" | "messages.removed" }>;
+const messageThread = (e: MessageEvent) => e.type === "message.created" ? e.message.threadId : e.threadId;
 
 /** A reply comes word by word: they are drawn together, a few times per second. */
 const messageEvents = batcher<MessageEvent>((events) =>
   set((s) => {
     const messages = { ...s.messages };
     for (const e of events) {
-      const threadId = e.type === "message.created" ? e.message.threadId : e.threadId;
+      const threadId = messageThread(e);
       const current = messages[threadId];
       if (current) messages[threadId] = applyMessageEvent(current, e);
     }
     return { messages };
   }),
 );
+
+/** A project deletion covers all its threads, with no separate event for each one. */
+function forgetThreads(ids: Set<string>) {
+  if (!ids.size) return;
+  for (const threadId of ids) {
+    if (open.delete(threadId)) void call("threads.unsubscribe", { threadId }).catch(() => {});
+  }
+  messageEvents.drop((event) => ids.has(messageThread(event)));
+  const omit = <T,>(record: Record<string, T>) => {
+    const remaining = { ...record };
+    for (const id of ids) delete remaining[id];
+    return remaining;
+  };
+  set((s) => ({
+    threads: s.threads.filter((t) => !ids.has(t.id)),
+    approvals: s.approvals.filter((a) => !ids.has(a.threadId)),
+    drafts: omit(s.drafts),
+    suggestions: omit(s.suggestions),
+    messages: omit(s.messages),
+    queues: omit(s.queues),
+    errors: omit(s.errors),
+    loadErrors: omit(s.loadErrors),
+  }));
+  saveDrafts();
+}
 
 function onEvent(e: DaemonEvent) {
   for (const listener of eventListeners) listener(e);
@@ -395,10 +425,10 @@ function onEvent(e: DaemonEvent) {
     case "project.updated":
       return set((s) => ({ projects: upsert(s.projects, e.project) }));
     case "project.deleted":
+      forgetThreads(new Set(state.threads.filter((t) => t.projectId === e.projectId).map((t) => t.id)));
       return set((s) => ({
         comparisons: s.comparisons.filter((item) => item.projectId !== e.projectId),
         projects: s.projects.filter((p) => p.id !== e.projectId),
-        threads: s.threads.filter((t) => t.projectId !== e.projectId),
         next: s.next.projectId === e.projectId ? { ...s.next, projectId: null, worktree: false } : s.next,
       }));
     case "compare.updated":
@@ -415,8 +445,7 @@ function onEvent(e: DaemonEvent) {
     case "thread.updated":
       return keep(e.thread);
     case "thread.deleted":
-      setDraft(e.threadId, { ...NO_DRAFT, sending: false, pendingText: undefined, error: undefined });
-      return set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, threads: s.threads.filter((t) => t.id !== e.threadId) }));
+      return forgetThreads(new Set([e.threadId]));
     case "thread.queue":
       return set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue } }));
     case "thread.approvals":
@@ -477,7 +506,7 @@ async function loadThread(threadId: string, from: DaemonClient, active: () => bo
     from.call("threads.messages", { threadId }).then((messages) => {
       if (!active()) return;
       // At once, before the next event: what waited to be drawn is already in there.
-      messageEvents.drop((e) => (e.type === "message.created" ? e.message.threadId : e.threadId) === threadId);
+      messageEvents.drop((e) => messageThread(e) === threadId);
       set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
     }),
     from.call("threads.queue", { threadId }).then((queue) => active() && set((s) => ({ queues: { ...s.queues, [threadId]: queue } }))),
@@ -565,7 +594,6 @@ export async function sendDraft(threadId: string, delivery: SendDelivery) {
 export async function startThread(): Promise<string | null> {
   const { next } = state;
   if (!next.providerId) return null;
-  const from = client;
   const draft = takeDraft(NEW_DRAFT);
   if (!draft) return null;
   const worktree = next.worktree && next.projectId !== null;
@@ -584,7 +612,6 @@ export async function startThread(): Promise<string | null> {
       },
       120_000,
     );
-    if (from !== client) throw new DaemonError("offline", "Connection closed");
     set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: s.drafts[NEW_DRAFT] } }));
     saveDrafts();
     void deliver(thread.id, draft, "auto");
