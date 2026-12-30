@@ -930,6 +930,7 @@ export const de: Messages = {
     importFailed: (n) => (n === 1 ? "1 Thread konnte nicht importiert werden" : `${n} Threads konnten nicht importiert werden`),
   },
   prompts: {
+    withSkills: "Skills & Prompts",
     title: "Gespeicherte Prompts",
     new: "Neuer Prompt",
     hint: "In einer Nachricht / eingeben, um einen einzufügen",

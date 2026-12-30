@@ -101,6 +101,7 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
     <button
       type="button"
       aria-expanded={unfolded}
+      data-panel-approvals={overPanel || undefined}
       onClick={() => {
         setAll(!unfolded);
         if (!unfolded) resumeApprovals();

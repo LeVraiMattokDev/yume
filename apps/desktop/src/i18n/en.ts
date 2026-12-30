@@ -885,6 +885,7 @@ export const en = {
     importFailed: (n: number) => (n === 1 ? "1 thread could not be imported" : `${n} threads could not be imported`),
   },
   prompts: {
+    withSkills: "Skills & prompts",
     title: "Saved prompts",
     new: "New prompt",
     hint: "Type / in a message to insert one",

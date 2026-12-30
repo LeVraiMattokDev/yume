@@ -332,6 +332,13 @@ body:has([aria-modal="true"]) [data-star-invite] {
   display: none;
 }
 
+/* Leave the folded request count below the dialog. Keep a full-size settings panel
+   centered whenever its 40rem height fits with the same clearance on both sides. */
+body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
+  padding-top: clamp(0.75rem, 50vh - 20rem, 3.25rem);
+  padding-bottom: 3.25rem;
+}
+
 /* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */
 :root {
   --motion-fast: 120ms;

@@ -163,8 +163,19 @@ async function deliveryChecks(page, locale) {
   let queueLabel;
   for (const queue of [false, true]) {
     if (queue) {
+      await page.setViewportSize({ width: 900, height: 600 });
       await page.keyboard.press("Control+,");
       await page.locator("#settings-tab-shortcuts").click();
+      await page.locator("[data-panel-approvals]").waitFor();
+      await page.waitForFunction(() => !document.querySelector(".yume-panel")?.getAnimations().length);
+      check(await page.evaluate(() => {
+        const panel = document.querySelector(".yume-panel").getBoundingClientRect();
+        const badge = document.querySelector("[data-panel-approvals]").getBoundingClientRect();
+        return panel.bottom <= badge.top && panel.top >= 0;
+      }), `${tag}: pending requests cover settings`);
+      check(await page.locator('[id^="settings-tab-"] span').evaluateAll((spans) =>
+        spans.every((span) => span.scrollWidth <= span.clientWidth && span.scrollHeight <= span.parentElement.clientHeight)
+      ), `${tag}: a settings label is cut off`);
       const option = page.locator('#settings-shortcuts [data-radio="steer"]');
       check(await option.getAttribute("aria-checked") === "true", `${tag}: unexpected initial selection`);
       await option.press("ArrowRight");

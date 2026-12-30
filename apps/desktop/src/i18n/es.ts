@@ -930,6 +930,7 @@ export const es: Messages = {
     importFailed: (n) => (n === 1 ? "No se pudo importar 1 hilo" : `No se pudieron importar ${n} hilos`),
   },
   prompts: {
+    withSkills: "Skills y prompts",
     title: "Prompts guardados",
     new: "Nuevo prompt",
     hint: "Escribe / en un mensaje para insertar uno",

@@ -929,6 +929,7 @@ export const fr: Messages = {
     importFailed: (n) => (n === 1 ? "1 fil n'a pas pu être importé" : `${n} fils n'ont pas pu être importés`),
   },
   prompts: {
+    withSkills: "Skills et prompts",
     title: "Prompts enregistrés",
     new: "Nouveau prompt",
     hint: "Tapez / dans un message pour en insérer un",

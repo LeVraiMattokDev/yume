@@ -59,7 +59,7 @@ export function SettingsScreen() {
     { id: "general", label: t.settings.general, Icon: IconSettings, content: <General /> },
     { id: "agents", label: t.settings.agents, Icon: IconAgents, content: <Agents /> },
   ];
-  if (keepsPrompts) panes.push({ id: "prompts", label: isServedApp() ? t.prompts.title : "Skills & " + t.prompts.title, Icon: IconNote, content: <>{!isServedApp() && <Skills />}<SavedPrompts onDirty={setDirty} /></> });
+  if (keepsPrompts) panes.push({ id: "prompts", label: isServedApp() ? t.prompts.title : t.prompts.withSkills, Icon: IconNote, content: <>{!isServedApp() && <Skills />}<SavedPrompts onDirty={setDirty} /></> });
   if (!phone) panes.push({ id: "shortcuts", label: t.shortcuts.title, Icon: IconKeyboard, content: <Shortcuts /> });
   panes.push(
     { id: "connection", label: t.settings.connection, Icon: IconPlug, content: <Connection /> },
@@ -122,12 +122,12 @@ function PaneList({ panes, current, onChange }: { panes: Pane[]; current: Settin
           data-radio={id}
           onClick={() => onChange(id)}
           className={cx(
-            "yume-item flex h-9 w-full items-center gap-2.5 rounded-item px-2.5 text-left text-sm font-medium",
+            "yume-item flex min-h-9 w-full items-center gap-2.5 rounded-item px-2.5 py-2 text-left text-sm font-medium",
             id === current ? "bg-cloud-line text-ink" : "text-ink-soft hover:bg-cloud-line/60 hover:text-ink",
           )}
         >
           <Icon width={17} height={17} className="shrink-0" />
-          <span className="min-w-0 truncate">{label}</span>
+          <span className="min-w-0 text-balance wrap-anywhere">{label}</span>
         </button>
       ))}
     </div>
