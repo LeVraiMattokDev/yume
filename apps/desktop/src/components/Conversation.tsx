@@ -16,7 +16,7 @@ import { useFollow } from "../lib/follow.ts";
 import { EDITORS, revealLabel } from "../lib/open-in.ts";
 import { PiecesContext, usePieces, type Pieces } from "../lib/pieces.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { attempt, call, getState, isHere, reopenThread, resend, selectThread, set, useApp } from "../state/store.ts";
+import { attempt, call, getState, isHere, loadThread, reopenThread, resend, set, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
@@ -178,18 +178,8 @@ export function Conversation({
         {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={closeFind} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] @max-md/sheet:px-4 @max-md/sheet:pt-5 phone:px-4 phone:pt-5">
-            {loadError && !loaded ? (
-              <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
-                <IconAlert className="shrink-0 text-ember-ink" />
-                <p className="min-w-0 flex-1 text-ink-soft">
-                  {t.thread.loadFailed} <span className="text-ink-mute">{loadError}</span>
-                </p>
-                <button type="button" onClick={() => void selectThread(thread.id)} className="shrink-0 rounded-chip px-3 py-1.5 font-medium text-ink hover:bg-cloud-line">
-                  {t.common.retry}
-                </button>
-              </div>
-            ) : !loaded ? (
-              <Skeleton label={t.common.loading} />
+            {!loaded ? (
+              !loadError && <Skeleton label={t.common.loading} />
             ) : empty && !messages.length && !running ? (
               empty
             ) : (
@@ -197,7 +187,19 @@ export function Conversation({
                 <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
               </PiecesContext>
             )}
-            {error && !running && <TurnError error={error} asked={archived ? undefined : lastUser} />}
+            {loadError ? (
+              <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
+                <IconAlert className="shrink-0 text-ember-ink" />
+                <p className="min-w-0 flex-1 text-ink-soft">
+                  {t.thread.loadFailed} <span className="text-ink-mute">{loadError}</span>
+                </p>
+                <button type="button" onClick={() => void loadThread(thread.id)} className="shrink-0 rounded-chip px-3 py-1.5 font-medium text-ink hover:bg-cloud-line">
+                  {t.common.retry}
+                </button>
+              </div>
+            ) : error && !running && (
+              <TurnError error={error} asked={archived ? undefined : lastUser} />
+            )}
           </div>
         </div>
         {!atBottom && loaded && messages.length > 0 && (

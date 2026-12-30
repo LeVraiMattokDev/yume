@@ -418,6 +418,41 @@ const wide = (page) =>
     return [...boxes].filter((box) => box.scrollWidth > box.clientWidth).map((box) => `${box.scrollWidth} px in ${box.clientWidth}`);
   });
 
+async function historyRetryChecks(page, locale, area) {
+  // A stale local copy can coexist with a failed reload. Retrying reloads history, never a new turn.
+  const contender = await area.getAttribute("data-contender");
+  for (const cached of [true, false]) {
+    await page.evaluate(async ({ contender, cached }) => {
+      const { getState, set } = await import("/src/state/store.ts");
+      const threadId = contender ?? getState().activeThreadId;
+      const send = WebSocket.prototype.send;
+      window.retryRequests = [];
+      WebSocket.prototype.send = function (data) {
+        const { method, params, id } = JSON.parse(data);
+        if (params?.threadId === threadId && ["threads.messages", "threads.send"].includes(method)) {
+          window.retryRequests.push(method);
+          if (method === "threads.send") {
+            const reply = { t: "res", id, ok: false, error: { code: "conflict", message: "Unexpected retry" } };
+            queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(reply) })));
+            return;
+          }
+        }
+        return send.call(this, data);
+      };
+      window.undoRetryCheck = () => { WebSocket.prototype.send = send; };
+      const { messages, loadErrors } = getState();
+      set({ loadErrors: { ...loadErrors, [threadId]: "History unavailable" },
+        ...(!cached && { messages: { ...messages, [threadId]: undefined } }) });
+    }, { contender, cached });
+    const retry = area.getByRole("alert").filter({ hasText: "History unavailable" }).getByRole("button");
+    await retry.click();
+    await page.waitForFunction(() => window.retryRequests.length > 0);
+    const requests = await page.evaluate(() => { window.undoRetryCheck(); return window.retryRequests; });
+    check(requests.join() === "threads.messages", `${locale} ${contender ? "comparison" : "thread"}: retry with cached=${cached} sent ${requests.join()}`);
+    await area.locator("[data-message]").first().waitFor();
+  }
+}
+
 async function conversationChecks(page, locale) {
   const tag = `${locale} conversation`;
   const threads = page.getByRole("navigation");
@@ -438,9 +473,11 @@ async function conversationChecks(page, locale) {
   }
   await page.keyboard.press("Enter");
   check((await steps.count()) === 0, `${tag}: Enter does not close the steps`);
+  await historyRetryChecks(page, locale, page.locator(".conversation-sheet"));
 
   await threads.getByRole("button", { name: /^Readable durations/ }).first().click();
   await page.locator("[data-contender] [data-message]").nth(2).waitFor();
+  await historyRetryChecks(page, locale, page.locator("[data-contender]").first());
   const out = await wide(page);
   check(!out.length, `${tag}: ${out} in a comparison`);
   const toggle = page.locator("main header button[data-review-toggle]");
