@@ -159,6 +159,8 @@ export interface AppState {
   projectPicker: "list" | "add" | null;
   theme: Theme;
   showMoonPhase: boolean;
+  /** Queue on Enter while the agent is busy. Local to this app, like the other keyboard settings. */
+  enterQueues: boolean;
   /** Daemon settings (Settings panel). */
   settings: Settings | null;
   /** Subscription usage per provider (Usage screen), null until first loaded. */
@@ -267,6 +269,7 @@ const initial: AppState = {
   projectPicker: null,
   theme: readTheme(),
   showMoonPhase: readJson<unknown>("yume.showMoonPhase", false) === true,
+  enterQueues: readJson<unknown>("yume.enterQueues", false) === true,
   settings: null,
   usage: null,
   usageBusy: [],
@@ -1700,6 +1703,11 @@ export function showPage(url: string) {
 }
 
 export type { Theme };
+
+export function setEnterQueues(enterQueues: boolean) {
+  writeJson("yume.enterQueues", enterQueues);
+  set({ enterQueues });
+}
 
 export function setShowMoonPhase(showMoonPhase: boolean) {
   writeJson("yume.showMoonPhase", showMoonPhase);

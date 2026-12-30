@@ -197,6 +197,7 @@ export const es: Messages = {
     checking: "Comprobando…",
   },
   thread: {
+    queueFor: (agent, keys) => `Encolar para ${agent}, ${keys} para redirigir`,
     title: "Título del hilo",
     renameHint: "Clic o F2 para renombrar",
     worktreeFrom: (ref) => `Worktree desde ${ref}`,
@@ -598,6 +599,7 @@ export const es: Messages = {
     resizeSidebar: "Cambiar ancho de la barra lateral",
   },
   shortcuts: {
+    duringReply: "Intro durante una respuesta",
     title: "Atajos",
     groups: {
       general: "General",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { kbd } from "./kbd.ts";
-import { escapeStopsAgent, goesToComposer, groupedShortcuts, isComposing, isTypingTarget, pickThread, SHORTCUTS } from "./shortcuts.ts";
+import { enterDelivery, escapeStopsAgent, goesToComposer, groupedShortcuts, isComposing, isTypingTarget, pickThread, SHORTCUTS, turnKeys } from "./shortcuts.ts";
 
 const el = (tagName: string, inside: string[] = []) => ({ tagName, closest: (sel: string) => (inside.includes(sel) ? {} : null) });
 
@@ -72,6 +72,25 @@ describe("thread switching", () => {
     expect(pickThread(list, "a", { index: 2 })?.id).toBe("c");
     expect(pickThread(list, "a", { index: 9 })).toBeNull();
     expect(pickThread([], null, { step: 1 })).toBeNull();
+  });
+});
+
+describe("delivery shortcuts", () => {
+  const enter = { ctrlKey: false, metaKey: false };
+  const ctrl = { ...enter, ctrlKey: true };
+  const cmd = { ...enter, metaKey: true };
+
+  it.each([true, false])("keeps all send shortcuts when idle (queue on Enter: %s)", (queue) => {
+    for (const keys of [enter, ctrl, cmd]) expect(enterDelivery(false, queue, keys)).toBe("auto");
+  });
+
+  it.each([true, false])("matches both button hints during a turn (queue on Enter: %s)", (queue) => {
+    const hints = turnKeys(queue);
+    for (const keys of [enter, ctrl, cmd]) {
+      const delivery = enterDelivery(true, queue, keys);
+      expect(delivery).toBe((keys === enter) === queue ? "auto" : "steer");
+      expect(hints[delivery === "auto" ? "queue" : "steer"]).toBe(keys === enter ? "Enter" : "Mod+Enter");
+    }
   });
 });
 

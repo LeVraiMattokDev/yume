@@ -96,6 +96,11 @@ export function Conversation({
   const selection = useMemo(() => ({ providerId: thread.providerId, model: thread.model }), [thread.providerId, thread.model]);
   const label = modelLabel(providers, selection, t);
   const running = thread.status === "running";
+  const enterQueues = useApp((s) => s.enterQueues);
+  const recipient = agentName ?? label.provider;
+  const busyHint = enterQueues && !touchOnly()
+    ? t.thread.queueFor(recipient, kbd("Mod+Enter"))
+    : t.thread.steer(recipient, touchOnly() ? undefined : kbd("Mod+Enter"));
   const compacting = thread.status === "compacting";
   const archived = thread.archivedAt !== null;
 
@@ -233,7 +238,7 @@ export function Conversation({
               effort={thread.effort ?? null}
               thread={thread}
               running={running}
-              placeholder={running ? t.thread.steer(agentName ?? label.provider, touchOnly() ? undefined : kbd("Mod+Enter")) : placeholder}
+              placeholder={running ? busyHint : placeholder}
             />
           </>
         )}

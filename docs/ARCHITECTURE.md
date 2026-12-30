@@ -120,6 +120,8 @@ Every client knows what waits in every thread without polling: it reads `approva
 
 ## Queue and steer (`src/turns.ts`)
 
+During a running turn, the desktop composer sends `steer` on Enter and `auto` on Ctrl+Enter or Cmd+Enter. The local `yume.enterQueues` preference swaps those shortcuts. Idle sends remain `auto` and touch keyboards keep Enter for a line break.
+
 A message sent during a turn goes into the thread's queue (`auto` or `queue`). The queue drains when the turn completes, not after an interrupt or an error. `steer` puts the message at the head of the queue and interrupts the turn, which ends with `_Steered to a new message._` before the message is sent. `auto` does the same on a turn that was stopped and is still ending. A plain interrupt ends the turn with `_Interrupted._`. `threads.promote` does the same as `steer` for a message already in the queue, attachments included. `threads.dequeue` takes one out; with `files` it gives its attachments back, for the composer. The queue is saved as it changes (`queued_messages`; the files of a message are on the disk from the start, with the attachments of the thread, and the row keeps their paths). A message leaves it in the same transaction that starts its turn, so a daemon stopped at that moment finds it either still waiting or in the thread with a reply marked as interrupted. After a daemon restart it waits like after an interrupt: nothing starts by itself, it goes out with **Send now** or after the next turn. Archiving a thread stops its turn and keeps its queue, which is there again when the thread is reopened.
 
 ## Thread titles and reply suggestions

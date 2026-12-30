@@ -73,6 +73,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["general", "threads", "composer", "tools"];
 
+/** Sending to an idle agent always starts a turn. Only a running turn can be steered. */
+export function enterDelivery(running: boolean, enterQueues: boolean, event: Parameters<typeof hasMod>[0]) {
+  const queue = hasMod(event) ? !enterQueues : enterQueues;
+  return running && !queue ? "steer" : "auto";
+}
+
+export function turnKeys(enterQueues: boolean) {
+  return enterQueues ? { queue: "Enter", steer: "Mod+Enter" } : { queue: "Mod+Enter", steer: "Enter" };
+}
+
 /** Shortcuts grouped for display, in list order. */
 export function groupedShortcuts(list: readonly Shortcut[] = SHORTCUTS): { group: ShortcutGroup; items: Shortcut[] }[] {
   return SHORTCUT_GROUPS.map((group) => ({ group, items: list.filter((s) => s.group === group) })).filter((g) => g.items.length > 0);

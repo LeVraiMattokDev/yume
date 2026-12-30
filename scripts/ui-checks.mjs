@@ -153,6 +153,55 @@ async function actionChecks(page, locale) {
   await toolbar(page, 0, null);
 }
 
+/** Test the real keyboard path, including a rejected send, without interrupting the demo turn. */
+async function deliveryChecks(page, locale) {
+  const tag = `${locale} delivery`;
+  const running = page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first();
+  const field = page.locator(`${COMPOSER} textarea`);
+  const [mod, enter] = TURN_KEYS[locale];
+  const notice = "Check this again";
+  let queueLabel;
+  for (const queue of [false, true]) {
+    if (queue) {
+      await page.keyboard.press("Control+,");
+      await page.locator("#settings-tab-shortcuts").click();
+      const option = page.locator('#settings-shortcuts [data-radio="steer"]');
+      check(await option.getAttribute("aria-checked") === "true", `${tag}: unexpected initial selection`);
+      await option.press("ArrowRight");
+      await page.locator('#settings-shortcuts [data-radio="queue"][aria-checked="true"]').waitFor();
+      await page.reload();
+    }
+    await running.click();
+    await field.fill(notice);
+    const button = page.locator(`${COMPOSER} button[title*="${queue ? enter : mod}"]`);
+    const label = await button.getAttribute("aria-label");
+    if (!queue) queueLabel = label;
+    check(label && label === queueLabel, `${tag}: Queue hint does not match the saved shortcut`);
+    await page.evaluate(() => {
+      const send = WebSocket.prototype.send;
+      window.deliveries = [];
+      WebSocket.prototype.send = function (data) {
+        const { method, params, id } = JSON.parse(data);
+        if (method !== "threads.send") return send.call(this, data);
+        window.deliveries.push(params.delivery);
+        const reply = { t: "res", id, ok: false, error: { code: "conflict", message: "Test send rejected" } };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(reply) })));
+      };
+    });
+    await field.press("End");
+    await field.press("Shift+Enter");
+    check(await field.inputValue() === notice + "\n", `${tag}: Shift+Enter lost its line break`);
+    await field.fill(notice);
+    for (const [i, key] of ["Enter", "Control+Enter"].entries()) {
+      await field.press(key);
+      await page.waitForFunction((i) => window.deliveries.length > i, i);
+      const sent = await page.evaluate(() => window.deliveries);
+      check(sent.length === i + 1 && sent[i] === (queue === (i === 0) ? "auto" : "steer"), `${tag}: ${key} sent ${sent[i]} with queue on Enter ${queue}`);
+      check(await field.inputValue() === notice, `${tag}: draft lost on rejection`);
+    }
+  }
+}
+
 /** State of the focus: in which dialog, list and entry. */
 const focusState = (page) =>
   page.evaluate(() => {
@@ -1336,6 +1385,9 @@ for (const locale of locales) {
   await phoneChecks(locale);
   if (locale === locales[0]) await commitChecks(page);
   await context.close();
+  const fresh = await open(locale);
+  await deliveryChecks(fresh.page, locale);
+  await fresh.context.close();
 }
 
 {

@@ -197,6 +197,7 @@ export const de: Messages = {
     checking: "Prüfe…",
   },
   thread: {
+    queueFor: (agent, keys) => `Für ${agent} einreihen, ${keys} zum Umlenken`,
     title: "Thread-Titel",
     renameHint: "Klicken oder F2 zum Umbenennen",
     worktreeFrom: (ref) => `Worktree von ${ref}`,
@@ -598,6 +599,7 @@ export const de: Messages = {
     resizeSidebar: "Breite der Seitenleiste ändern",
   },
   shortcuts: {
+    duringReply: "Eingabe während einer Antwort",
     title: "Tastenkürzel",
     groups: {
       general: "Allgemein",

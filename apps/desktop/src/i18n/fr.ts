@@ -197,6 +197,7 @@ export const fr: Messages = {
     checking: "Vérification…",
   },
   thread: {
+    queueFor: (agent, keys) => `Mettre en file pour ${agent}, ${keys} pour réorienter`,
     title: "Titre du fil",
     renameHint: "Clic ou F2 pour renommer",
     worktreeFrom: (ref) => `Worktree depuis ${ref}`,
@@ -597,6 +598,7 @@ export const fr: Messages = {
     resizeSidebar: "Redimensionner la barre latérale",
   },
   shortcuts: {
+    duringReply: "Entrée pendant une réponse",
     title: "Raccourcis",
     groups: {
       general: "Général",

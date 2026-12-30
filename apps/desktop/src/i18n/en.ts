@@ -201,6 +201,7 @@ export const en = {
     checking: "Checking…",
   },
   thread: {
+    queueFor: (agent: string, keys: string) => `Queue for ${agent}, ${keys} to steer`,
     title: "Thread title",
     renameHint: "Click or press F2 to rename",
     worktreeFrom: (ref: string) => `Worktree from ${ref}`,
@@ -550,6 +551,7 @@ export const en = {
     resizeSidebar: "Resize sidebar",
   },
   shortcuts: {
+    duringReply: "Enter while the agent replies",
     title: "Shortcuts",
     groups: {
       general: "General",

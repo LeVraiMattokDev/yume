@@ -24,7 +24,7 @@ import { touchOnly, usePhone } from "../lib/phone.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
 import { STASH_LIMIT, type StashedDraft } from "../lib/prompt-stash.ts";
-import { isComposing } from "../lib/shortcuts.ts";
+import { enterDelivery, isComposing, turnKeys } from "../lib/shortcuts.ts";
 import { answerCard } from "../lib/use-approval.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
@@ -160,6 +160,8 @@ export const Composer = memo(function Composer({
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
   const design = useApp((s) => s.drafts[key]?.design);
   const stash = useApp((s) => s.stash);
+  const enterQueues = useApp((s) => s.enterQueues);
+  const turn = turnKeys(enterQueues);
   const writing = Boolean(text || files.length || design);
   const showStash = stash && (writing || stash.items.length > 0);
   // Undefined on a daemon that does not keep them.
@@ -662,8 +664,7 @@ export const Composer = memo(function Composer({
     // A phone keyboard has no Shift+Enter: Enter makes a line there, and the button sends.
     if (e.key === "Enter" && !e.shiftKey && !touchOnly()) {
       e.preventDefault();
-      // During a turn Enter steers (the agent reads it now), Mod+Enter queues it for after the reply.
-      void submit(running && !(e.ctrlKey || e.metaKey) ? "steer" : "auto");
+      void submit(recipient ? "auto" : enterDelivery(running, enterQueues, e));
     }
   }
 
@@ -948,7 +949,7 @@ export const Composer = memo(function Composer({
                 onClick={() => void submit("auto")}
                 className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
                 aria-label={t.composer.queue}
-                title={`${t.composer.queue}. ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
+                title={`${t.composer.queue}. ${t.composer.queueHint} (${kbd(turn.queue)})`}
               >
                 <IconQueue width={16} height={16} className="hidden shrink-0 group-data-[tight~=queue]/bar:block" />
                 <span className="px-0.5 group-data-[tight~=queue]/bar:hidden">{t.composer.queue}</span>
@@ -958,7 +959,7 @@ export const Composer = memo(function Composer({
                 onClick={() => void submit("steer")}
                 className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
                 aria-label={t.composer.steer}
-                title={`${t.composer.steer}. ${t.composer.steerHint} (${kbd("Enter")})`}
+                title={`${t.composer.steer}. ${t.composer.steerHint} (${kbd(turn.steer)})`}
               >
                 <IconSteer />
               </button>

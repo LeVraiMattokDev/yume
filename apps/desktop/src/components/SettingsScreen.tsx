@@ -7,11 +7,12 @@ import { isTauri, saveConnection } from "../lib/connection.ts";
 import { isServedApp } from "../lib/served-app.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { pickFolder } from "../lib/folder-picker.ts";
+import { kbd } from "../lib/kbd.ts";
 import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, selectChannel, updateChannel, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, setEnterQueues, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconCheck, IconChevron, IconContributor, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
@@ -483,13 +484,25 @@ function ChatsFolder() {
 
 function Shortcuts() {
   const t = useT();
+  const enterQueues = useApp((s) => s.enterQueues);
+  const primary = enterQueues ? t.composer.queueHint : t.composer.steerHint;
+  const alternate = enterQueues ? t.composer.steer : t.composer.queue;
   return (
     <>
-      {isTauri() && (
-        <Section title={t.shortcuts.title}>
-          <AppShotSetting />
-        </Section>
-      )}
+      <Section title={t.shortcuts.title}>
+        <Row label={t.shortcuts.duringReply} hint={`${primary}. ${kbd("Mod+Enter")} · ${alternate}`}>
+          <Segmented
+            label={t.shortcuts.duringReply}
+            value={enterQueues ? "queue" : "steer"}
+            options={[
+              { id: "steer", label: t.composer.steer, title: t.composer.steerHint },
+              { id: "queue", label: t.composer.queue, title: t.composer.queueHint },
+            ]}
+            onChange={(choice) => setEnterQueues(choice === "queue")}
+          />
+        </Row>
+        {isTauri() && <AppShotSetting />}
+      </Section>
       <ShortcutList />
     </>
   );
