@@ -62,6 +62,35 @@ beforeEach(() => {
   answers = { "bakus.list": { bakus: [] }, "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
 });
 
+describe("saved phone data", () => {
+  it("can start with unreadable preferences and a null draft list", async () => {
+    kept.set("yume.computers", JSON.stringify({}));
+    kept.set("yume.theme", JSON.stringify("old-sky"));
+    kept.set("yume.notify", "null");
+    kept.set("yume.drafts", "null");
+    await boot();
+    expect(getState()).toMatchObject({ ready: true, computers: [], theme: "auto", notify: { approvals: true, finished: true }, drafts: {} });
+  });
+
+  it("restores usable addresses and drafts beside invalid entries", async () => {
+    const url = "https://pc.tail1.ts.net";
+    kept.set("yume.computers", JSON.stringify([
+      null, { id: "incomplete" },
+      { id: "valid", name: "Desktop", deviceId: "dev_1", addresses: [null, {}, { url: "not an address" }, { kind: null, url }] },
+    ]));
+    kept.set("yume.computer", JSON.stringify("valid"));
+    kept.set("yume.key.valid", "key");
+    kept.set("yume.theme", JSON.stringify("mist"));
+    kept.set("yume.notify", JSON.stringify({ finished: false }));
+    kept.set("yume.drafts", JSON.stringify({ bad: {}, empty: null, good: "Keep it" }));
+    await boot();
+    await settled();
+    expect(getState()).toMatchObject({ computerId: "valid", theme: "mist", notify: { approvals: true, finished: false } });
+    expect(getState().computers).toMatchObject([{ id: "valid", addresses: [{ kind: null, url }] }]);
+    expect(getState().drafts).toEqual({ good: { text: "Keep it", pictures: [] } });
+  });
+});
+
 describe("the lists of a computer", () => {
   it.each(["approvals.list", "projects.list", "settings.get"] as const)("still picks an available agent when %s fails", async (method) => {
     answers[method] = async () => { throw new Error("Not supported"); };

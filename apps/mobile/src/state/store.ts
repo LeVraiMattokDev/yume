@@ -26,10 +26,10 @@ import {
 import { familyOf } from "@yume/desktop/src/lib/sidebar.ts";
 import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from "../lib/client.ts";
 import { batcher } from "../lib/batch.ts";
-import { mergeAddresses, type Computer, type PairedComputer } from "../lib/pairing.ts";
+import { mergeAddresses, savedComputers, type Computer, type PairedComputer } from "../lib/pairing.ts";
 import { hex } from "../lib/proof.ts";
 import { forgetToken, readJson, readToken, writeJson, writeToken } from "../lib/storage.ts";
-import type { Theme } from "../ui/palette.ts";
+import { SKIES, type Theme } from "../ui/palette.ts";
 
 export interface Picture {
   uri: string;
@@ -166,14 +166,24 @@ export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
 const CHECK_MS = 20_000;
 
 export async function boot() {
-  const [computers, computerId, theme, notify, texts] = await Promise.all([
-    readJson<Computer[]>("computers", []),
+  const [saved, computerId, theme, notify, texts] = await Promise.all([
+    readJson<unknown>("computers", []),
     readJson<string | null>("computer", null),
     readJson<Theme>("theme", "auto"),
     readJson<NotifyChoices>("notify", state.notify),
-    readJson<Record<string, string>>("drafts", {}),
+    readJson<unknown>("drafts", {}),
   ]);
-  set({ computers, theme, notify, drafts: Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { ...NO_DRAFT, text }])) });
+  const computers = savedComputers(saved, typeof __DEV__ !== "undefined" && __DEV__);
+  const drafts = texts && typeof texts === "object" && !Array.isArray(texts) ? Object.entries(texts) : [];
+  set({
+    computers,
+    theme: theme !== "auto" && SKIES.includes(theme) ? theme : "auto",
+    notify: {
+      approvals: typeof notify?.approvals === "boolean" ? notify.approvals : state.notify.approvals,
+      finished: typeof notify?.finished === "boolean" ? notify.finished : state.notify.finished,
+    },
+    drafts: Object.fromEntries(drafts.flatMap(([key, text]) => typeof text === "string" && text ? [[key, { ...NO_DRAFT, text }]] : [])),
+  });
   const first = computers.find((c) => c.id === computerId) ?? computers[0];
   if (first) await switchComputer(first.id);
   set({ ready: true });
