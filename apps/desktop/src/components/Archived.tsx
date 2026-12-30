@@ -6,7 +6,7 @@ import { usePresence } from "../lib/presence.ts";
 import { undoArchive } from "../state/archive.ts";
 import { attempt, toggleArchived, useApp } from "../state/store.ts";
 import { IconArchive, IconChevron } from "./icons.tsx";
-import { ROW, RowList } from "./RowList.tsx";
+import { RowList, useRowHeight } from "./RowList.tsx";
 
 /** How long the archive takes to slide, as `.yume-drawer` in app.css. */
 const SLIDE_MS = 280;
@@ -19,6 +19,7 @@ const drawer = (height: string) => ({ "--drawer": height }) as CSSProperties;
  */
 export function Archived({ rows, current, children }: { rows: SidebarRow[]; current?: string; children: (row: SidebarRow) => ReactNode }) {
   const t = useT();
+  const rowHeight = useRowHeight();
   const undo = useApp((s) => s.justArchived);
   const wanted = useApp((s) => s.showArchived);
   const empty = rows.length === 0;
@@ -63,7 +64,7 @@ export function Archived({ rows, current, children }: { rows: SidebarRow[]; curr
         </div>
       )}
       {panel.mounted && (
-        <div className="yume-drawer shrink-0" data-closing={panel.closing || undefined} inert={panel.closing} style={drawer(`min(${rows.length * ROW + 8}px, 60cqh)`)}>
+        <div className="yume-drawer shrink-0" data-closing={panel.closing || undefined} inert={panel.closing} style={drawer(`min(${rows.length * rowHeight + 8}px, 60cqh)`)}>
           <div id="archived-threads" data-scroll-box className="yume-scroll-sky h-[var(--drawer)] overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-1.5">
             <RowList rows={rows} current={current} label={t.archive.title} className="w-[calc(100cqw-1.5rem)]">
               {children}

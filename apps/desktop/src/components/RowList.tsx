@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
-import { isPhone } from "../lib/phone.ts";
+import { usePhone } from "../lib/phone.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 
 /** Height of a row with the gap under it, in pixels. Every row has the same: their places need no measure. Taller under a finger. */
-export const ROW = isPhone() ? 44 : 33;
+export const useRowHeight = () => usePhone() ? 44 : 33;
 
 /** Rows drawn past each edge of the view, and by how many the drawn part moves. */
 const MARGIN = 12;
 const STEP = 8;
-
-/** A row never glides from further than this, however far it comes from. */
-const FAR = 10 * ROW;
 
 const GLIDE: KeyframeAnimationOptions = { duration: 260, easing: "cubic-bezier(0.22, 0.8, 0.24, 1)" };
 const GONE: KeyframeAnimationOptions = { duration: 140, easing: "ease-out", fill: "forwards" };
@@ -20,7 +17,7 @@ const GONE: KeyframeAnimationOptions = { duration: 140, easing: "ease-out", fill
 const boxOf = (list: RefObject<HTMLElement | null>) => list.current!.closest<HTMLElement>("[data-scroll-box]")!;
 
 /** The rows in view, by index. */
-function useWindow(list: RefObject<HTMLUListElement | null>, count: number) {
+function useWindow(list: RefObject<HTMLUListElement | null>, count: number, rowHeight: number) {
   const [range, setRange] = useState({ from: 0, to: 40 });
   const read = useCallback(() => {
     const el = list.current;
@@ -28,10 +25,10 @@ function useWindow(list: RefObject<HTMLUListElement | null>, count: number) {
     const box = boxOf(list);
     if (!box) return;
     const top = box.getBoundingClientRect().top - el.getBoundingClientRect().top;
-    const from = Math.max(0, Math.floor((top / ROW - MARGIN) / STEP) * STEP);
-    const to = Math.ceil(((top + box.clientHeight) / ROW + MARGIN) / STEP) * STEP;
+    const from = Math.max(0, Math.floor((top / rowHeight - MARGIN) / STEP) * STEP);
+    const to = Math.ceil(((top + box.clientHeight) / rowHeight + MARGIN) / STEP) * STEP;
     setRange((r) => (r.from === from && r.to === to ? r : { from, to }));
-  }, [list]);
+  }, [list, rowHeight]);
   useLayoutEffect(read, [read, count]);
   // A layout effect too: it stops watching before the list is gone, not a moment after.
   useLayoutEffect(() => {
@@ -67,7 +64,8 @@ export function RowList<T extends { key: string }>({
   children: (row: T) => ReactNode;
 }) {
   const list = useRef<HTMLUListElement>(null);
-  const { from, to } = useWindow(list, rows.length);
+  const rowHeight = useRowHeight();
+  const { from, to } = useWindow(list, rows.length, rowHeight);
   const last = useRef({ places: new Map<string, number>(), drawn: new Map<string, HTMLElement>() });
   /** Row that holds the keyboard focus. */
   const focused = useRef<string | null>(null);
@@ -86,7 +84,8 @@ export function RowList<T extends { key: string }>({
         if (was === undefined) {
           el.animate([{ opacity: 0, transform: "translateY(7px)" }, {}], GLIDE);
         } else if (was !== places.get(key)) {
-          const by = Math.max(-FAR, Math.min(FAR, (was - places.get(key)!) * ROW));
+          // A row glides from at most ten places away.
+          const by = Math.max(-10, Math.min(10, was - places.get(key)!)) * rowHeight;
           // Added to a glide still under way, which goes on from where it is.
           el.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], { ...GLIDE, composite: "add" });
         }
@@ -106,28 +105,28 @@ export function RowList<T extends { key: string }>({
       focused.current = null;
       if (next) drawn.get(next.key)?.querySelector("button")?.focus({ preventScroll: true });
     }
-  }, [rows, from, to]);
+  }, [rows, from, to, rowHeight]);
 
   const at = rows.findIndex((row) => row.key === current);
   useEffect(() => {
     if (at < 0) return;
     const box = boxOf(list);
-    const top = list.current!.getBoundingClientRect().top - box.getBoundingClientRect().top + at * ROW;
-    if (top < 0) box.scrollTop += top - ROW;
-    else if (top + ROW > box.clientHeight) box.scrollTop += top + 2 * ROW - box.clientHeight;
-  }, [current, at < 0]);
+    const top = list.current!.getBoundingClientRect().top - box.getBoundingClientRect().top + at * rowHeight;
+    if (top < 0) box.scrollTop += top - rowHeight;
+    else if (top + rowHeight > box.clientHeight) box.scrollTop += top + 2 * rowHeight - box.clientHeight;
+  }, [current, at < 0, rowHeight]);
 
   return (
     <ul
       ref={list}
       aria-label={label}
-      style={{ height: rows.length * ROW }}
+      style={{ height: rows.length * rowHeight }}
       className={cx("relative", className)}
       onFocus={(e) => (focused.current = (e.target as HTMLElement).closest<HTMLElement>("[data-row]")?.dataset.row ?? null)}
       onBlur={() => (focused.current = null)}
     >
       {rows.slice(from, to).map((row, i) => (
-        <li key={row.key} data-row={row.key} aria-setsize={rows.length} aria-posinset={from + i + 1} className="absolute inset-x-0" style={{ top: (from + i) * ROW, height: ROW - 1 }}>
+        <li key={row.key} data-row={row.key} aria-setsize={rows.length} aria-posinset={from + i + 1} className="absolute inset-x-0" style={{ top: (from + i) * rowHeight, height: rowHeight - 1 }}>
           {children(row)}
         </li>
       ))}

@@ -397,6 +397,18 @@ async function sidebarChecks(page, locale) {
   check((await match.textContent()).includes("xterm.js terminal panel"), `${tag}: cannot find a thread by its worktree branch`);
   await search.press("Escape");
   await search.waitFor({ state: "hidden" });
+
+  const desktop = page.viewportSize();
+  const first = list.locator("[data-row]").first();
+  await page.setViewportSize({ width: 640, height: 810 });
+  await page.locator(".clairiere").waitFor({ state: "hidden" });
+  if (!(await list.isVisible())) await page.locator("main header button").first().click();
+  await first.waitFor();
+  check((await first.boundingBox()).height === 43, `${tag}: phone rows did not grow on resize`);
+  await page.setViewportSize(desktop);
+  await page.locator(".clairiere").waitFor();
+  await first.waitFor();
+  check((await first.boundingBox()).height === 32, `${tag}: desktop rows did not shrink on resize`);
 }
 
 /** What is wider than the boxes that scroll the conversations up and down. */
