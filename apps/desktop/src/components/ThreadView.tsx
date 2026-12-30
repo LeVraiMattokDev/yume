@@ -263,7 +263,7 @@ function ToolbarButton({
 const TERMINAL_KEY = "yume.terminalHeight";
 const TERMINAL_MIN = 160;
 /** Room kept above the terminal for the header, a few messages and the composer. */
-const TERMINAL_ROOM = 300;
+const TERMINAL_ROOM = 360;
 
 function readTerminalHeight(): number | null {
   try {

@@ -479,6 +479,7 @@ async function workspaceChecks(page, locale) {
     const search = await find.boundingBox();
     check(box?.width >= 256, `${tag}: only ${box?.width} px for a message`);
     check(await field.evaluate((e) => e.clientHeight === Math.min(260, e.scrollHeight)), `${tag}: draft text clipped`);
+    check(await field.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight <= 1), `${tag}: the end of the draft went out of view`);
     check(search && sheet && search.x >= sheet.x && search.x + search.width <= sheet.x + sheet.width, `${tag}: find bar clipped`);
     check((await rail.isVisible()) === (width >= 856), `${tag}: unexpected thread list visibility`);
     if (width === 900) {
@@ -612,6 +613,43 @@ async function attachmentChecks(page, locale) {
   const names = await attached.evaluateAll((els) => els.map((el) => el.title));
   check(names.join() === files.slice(0, 10).map((f) => f.name).join(), `${tag}: attachments out of order or over the limit`);
   check(await composer.getByRole("button").last().isEnabled(), `${tag}: send still disabled after reading`);
+  await field.fill("A message long enough to wrap. ".repeat(30));
+  // Keep the terminal, the draft and the queue usable together even on a short screen.
+  await page.evaluate(async () => {
+    const { getState, set, setComposerDraft } = await import("/src/state/store.ts");
+    const { activeThreadId: id, queues } = getState();
+    setComposerDraft(id, { design: "page" });
+    window.restoreQueue = () => set({ queues });
+    const notes = Array.from({ length: 10 }, (_, i) => ({ id: "queued" + i, text: "Check " + i, attachments: [] }));
+    set({ queues: { ...queues, [id]: notes } });
+  });
+  const normal = page.viewportSize();
+  const queue = page.locator("main [data-queue]");
+  for (const [width, height] of [[320, 568], [568, 320], [900, 600]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 900) {
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".xterm-screen").waitFor();
+    }
+    await page.waitForTimeout(250);
+    check(await composer.getByRole("button").last().evaluate((button) => {
+      const r = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }), `${tag} at ${width}: toolbar clipped`);
+    check(await field.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight <= 1), `${tag} at ${width}: last line clipped`);
+    check(await composer.locator("[data-attachments]").evaluate((e) => e.scrollWidth === e.clientWidth && e.clientHeight <= 100), `${tag} at ${width}: file list overflowed`);
+    if (width === 320) continue;
+    await queue.click();
+    const rows = page.getByRole("dialog").locator("li");
+    await rows.last().scrollIntoViewIfNeeded();
+    check((await rows.count()) === 10 && await rows.last().isVisible(), `${tag} at ${width}: queued messages inaccessible`);
+    await page.keyboard.press("Escape");
+    await rows.last().waitFor({ state: "hidden" });
+  }
+  check(await page.locator(".xterm-screen").evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight), `${tag}: terminal clipped`);
+  await page.keyboard.press("Control+Backquote");
+  await page.setViewportSize(normal);
+  await page.evaluate(() => window.restoreQueue());
   await field.fill("/clear-draft");
   await field.press("Enter");
   check((await attached.count()) === 0 && !(await field.inputValue()), `${tag}: clearing left files in the composer`);

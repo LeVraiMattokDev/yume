@@ -99,6 +99,7 @@ export function Conversation({
   const compacting = thread.status === "compacting";
   const archived = thread.archivedAt !== null;
 
+  const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const { box, stick, atBottom, settle, release } = useFollow();
   const pieces = usePieces(box.ref);
@@ -172,7 +173,7 @@ export function Conversation({
   }, [messages]);
 
   return (
-    <>
+    <div ref={body} className="flex min-h-0 flex-1 flex-col [container:messages/size]">
       <div className="@container/transcript relative flex min-h-0 flex-1 flex-col">
         {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={closeFind} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
@@ -216,13 +217,13 @@ export function Conversation({
         <ApprovalCards place="thread" />
       </div>
 
-      <div onKeyDown={turnPage} className="mx-auto w-full max-w-[808px] px-6 pb-4 @max-md/sheet:px-3 @max-md/sheet:pb-3 phone:px-2 phone:pb-2">
+      <div onKeyDown={turnPage} className="thread-footer relative mx-auto flex max-h-[calc(100%-56px)] w-full max-w-[808px] flex-col px-6 pb-4 @max-md/sheet:px-3 @max-md/sheet:pb-3 phone:px-2 phone:pb-2">
         {archived ? (
           <ArchivedBar threadId={thread.id} />
         ) : (
           <>
             {compacting && <CompactionStrip provider={label.provider} />}
-            <QueueStrip threadId={thread.id} />
+            <QueueStrip key={thread.id} threadId={thread.id} body={body} />
             <Perch />
             <Composer
               selection={selection}
@@ -235,7 +236,7 @@ export function Conversation({
           </>
         )}
       </div>
-    </>
+    </div>
   );
 }
 

@@ -100,6 +100,43 @@ body {
   scrollbar-color: rgb(255 255 255 / 0.25) transparent;
 }
 
+/* A terminal, a queue and a long draft can all be open in a short window.
+   Leave room for the controls and let the two scrollable fields give way. */
+.thread-footer > [data-popover-edge] {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.thread-footer > [data-popover-edge] > :not([data-composer]) {
+  flex-shrink: 0;
+}
+.thread-footer [data-attachments] {
+  min-height: 46px;
+  flex-shrink: 2;
+}
+.thread-footer [data-composer] {
+  min-height: 48px;
+}
+.draft-extras:not(:empty) ~ [data-composer][data-scrolled] {
+  mask-image: linear-gradient(transparent, currentColor 10px);
+}
+@container messages (max-height: 350px) {
+  .thread-footer .draft-extras {
+    display: flex;
+  }
+  .thread-footer [data-attachments] {
+    min-width: 0;
+    max-height: 46px;
+    flex: 1;
+  }
+  .thread-footer [role="alert"],
+  .thread-footer [role="status"] {
+    max-height: 1.25rem;
+    overflow-y: auto;
+    padding-bottom: 0;
+  }
+}
+
 /* Assistant text (Markdown). Sizes follow the text: a narrow column only changes `--text-md`. */
 .yume-prose {
   color: var(--color-ink);

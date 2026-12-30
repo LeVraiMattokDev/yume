@@ -191,6 +191,22 @@ export const Composer = memo(function Composer({
   }, [noAgent]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const attachments = useRef<HTMLUListElement>(null);
+  const previousCount = useRef(0);
+  const followingFiles = useRef(true);
+  useLayoutEffect(() => {
+    const list = attachments.current;
+    if (files.length > previousCount.current) followingFiles.current = true;
+    previousCount.current = files.length;
+    if (!list) return;
+    const reveal = () => {
+      if (followingFiles.current) list.scrollTop = list.scrollHeight;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [files.length]);
   const nextCaret = useRef<number | null>(null);
   const sending = phase !== undefined;
   const efforts = selectedModel(providers, selection)?.efforts;
@@ -247,6 +263,7 @@ export const Composer = memo(function Composer({
   };
 
   const prevTextRef = useRef(text);
+  const followingEnd = useRef(true);
   const fitHeight = (force = false) => {
     const el = ref.current;
     if (!el) return;
@@ -261,6 +278,7 @@ export const Composer = memo(function Composer({
     }
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    if (force && followingEnd.current && el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
   };
 
   useLayoutEffect(() => {
@@ -274,6 +292,7 @@ export const Composer = memo(function Composer({
     }
     // A long text that comes in at once (a quote, an earlier prompt) would show its start.
     if (el.selectionStart === el.value.length && el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight;
+    followingEnd.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
   }, [text]);
 
   // The lines wrap again when the tools panel opens or the window is resized.
@@ -283,7 +302,10 @@ export const Composer = memo(function Composer({
     let width = el.clientWidth;
     let frame = 0;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
+      if (el.clientWidth === width) {
+        if (followingEnd.current && el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
+        return;
+      }
       width = el.clientWidth;
       // Changing the observed height here would cause a ResizeObserver loop.
       cancelAnimationFrame(frame);
@@ -677,7 +699,7 @@ export const Composer = memo(function Composer({
       data-popover-edge
       onMouseDown={onMouseDown}
       className={cx(
-        "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
+        "relative flow-root rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
         dragging ? "ring-2 ring-sky" : "ring-cloud-shade/70",
       )}
     >
@@ -726,41 +748,52 @@ export const Composer = memo(function Composer({
           {menu.note && <p className="px-4 pt-0.5 pb-3 text-xs text-ink-mute">{menu.note}</p>}
         </div>
       )}
-      {design && !recipient && <DesignTag kind={design} onRemove={() => setDesign()} disabled={sending} />}
-      {files.length > 0 && (
-        <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t.composer.attachments}>
-          {files.map((f, i) => (
-            <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
-              {f.previewUrl ? (
-                <ImageButton name={f.name} className="shrink-0 rounded-icon">
-                  <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 rounded-icon object-cover" />
-                </ImageButton>
-              ) : (
-                <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
-                  <IconFile width={16} height={16} />
+      <div className="draft-extras contents">
+        {design && !recipient && <DesignTag kind={design} onRemove={() => setDesign()} disabled={sending} />}
+        {files.length > 0 && (
+          <ul
+            ref={attachments}
+            data-attachments=""
+            className="yume-scroll mx-2 mt-3 flex max-h-[min(100px,18dvh)] flex-wrap gap-2 overflow-y-auto px-1"
+            aria-label={t.composer.attachments}
+            onScroll={(e) => {
+              const list = e.currentTarget;
+              followingFiles.current = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+            }}
+          >
+            {files.map((f, i) => (
+              <li key={i} className="group relative flex max-w-[min(100%,220px)] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
+                {f.previewUrl ? (
+                  <ImageButton name={f.name} className="shrink-0 rounded-icon">
+                    <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 rounded-icon object-cover" />
+                  </ImageButton>
+                ) : (
+                  <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
+                    <IconFile width={16} height={16} />
+                  </span>
+                )}
+                <span className="min-w-0" title={f.name}>
+                  <span className="block truncate font-medium">{f.name}</span>
+                  <span className="block text-2xs text-ink-mute">{formatBytes(f.size)}</span>
                 </span>
-              )}
-              <span className="min-w-0" title={f.name}>
-                <span className="block truncate font-medium">{f.name}</span>
-                <span className="block text-2xs text-ink-mute">{formatBytes(f.size)}</span>
-              </span>
-              <button
-                type="button"
-                disabled={sending}
-                onClick={() => {
-                  if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
-                  setFiles(files.filter((_, j) => j !== i));
-                  setError(null);
-                }}
-                className="yume-press absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
-                aria-label={t.composer.removeFile(f.name)}
-              >
-                <IconClose width={14} height={14} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => {
+                    if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+                    setFiles(files.filter((_, j) => j !== i));
+                    setError(null);
+                  }}
+                  className="yume-press absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
+                  aria-label={t.composer.removeFile(f.name)}
+                >
+                  <IconClose width={14} height={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {offer && (
         <button type="button" onClick={insertSuggestion} title={t.composer.insertSuggestion}
           className="flex w-full items-center gap-2 px-4 pt-3 text-left text-sm text-ink-mute hover:text-ink">
@@ -770,8 +803,10 @@ export const Composer = memo(function Composer({
         </button>
       )}
       {showStash && (
-        <PromptStash key={key} items={stash.items} writing={writing} disabled={sending || reading}
-          prefer={prefer} onOpen={() => setDismissed(menuKey)} onPick={moveDraft} />
+        <div className="relative">
+          <PromptStash key={key} items={stash.items} writing={writing} disabled={sending || reading}
+            prefer={prefer} onOpen={() => setDismissed(menuKey)} onPick={moveDraft} />
+        </div>
       )}
       <textarea
         ref={ref}
@@ -784,6 +819,11 @@ export const Composer = memo(function Composer({
           setDismissed(null);
         }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          el.toggleAttribute("data-scrolled", el.scrollTop > 1);
+          followingEnd.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+        }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         rows={hero ? (phone ? 2 : 3) : 1}
@@ -800,7 +840,7 @@ export const Composer = memo(function Composer({
         )}
       />
       {error && (
-        <p role="alert" className="yume-unfold px-4 pb-2 text-xs text-ember-ink">
+        <p role="alert" className="yume-unfold yume-scroll max-h-[min(72px,12dvh)] overflow-y-auto px-4 pb-2 text-xs wrap-anywhere text-ember-ink">
           {error}
         </p>
       )}
