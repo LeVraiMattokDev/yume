@@ -1287,15 +1287,23 @@ export function returnToDraft(key: string, { text, files, design }: ComposerDraf
   });
 }
 
-/** Clears a draft that is gone. The field was read-only meanwhile, but files or a quote may have come in: they stay. */
+/** Keep later files, an appended quote or a draft revised while the service was away. */
 function clearDraft(key: string, sent: ComposerDraft) {
-  const { text, files } = state.drafts[key] ?? { text: "", files: [] };
+  const current = state.drafts[key];
+  if (!current) return;
+  const { text, files, design } = current;
   const gone = sent.text.trimEnd();
+  const appended = gone && text.startsWith(`${gone}\n\n`);
   setComposerDraft(key, {
-    text: text.startsWith(gone) ? text.slice(gone.length).trimStart() : text,
-    design: undefined,
+    text: text.trimEnd() === gone ? "" : appended ? text.slice(gone.length + 2) : text,
+    design: design === sent.design ? undefined : design,
     files: files.filter((f) => !sent.files.includes(f)),
   });
+}
+
+function confirmDraft(key: string, sent: ComposerDraft) {
+  sent.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+  clearDraft(key, sent);
 }
 
 /** Drafts whose answer was lost with the connection, by thread, and what it held before. */
@@ -1306,12 +1314,28 @@ function dropIfSent(threadId: string) {
   const lost = unanswered.get(threadId);
   if (!lost) return;
   unanswered.delete(threadId);
-  const text = lost.draft.text.trim();
+  const { draft, before } = lost;
+  const text = draft.text.trim();
+  const matches = (content: string, design: DesignKind | undefined, files: QueuedMessage["attachments"]) =>
+    content === text &&
+    design === draft.design &&
+    files.length === draft.files.length &&
+    files.every((file, i) => {
+      const expected = draft.files[i]!;
+      return file.name === expected.name && file.mime === expected.mime && file.size === expected.size;
+    });
   const sent =
-    state.messages[threadId]?.some((m) => m.role === "user" && !lost.before.has(m.id) && m.parts.some((p) => p.kind === "text" && p.text === text)) ||
-    state.queues[threadId]?.some((m) => !lost.before.has(m.id) && m.text === text);
+    state.messages[threadId]?.some((m) => {
+      if (m.role !== "user" || before.has(m.turnId ?? m.id)) return false;
+      return matches(
+        m.parts.find((p) => p.kind === "text")?.text ?? "",
+        m.parts.find((p) => p.kind === "design")?.of,
+        m.parts.filter((p) => p.kind === "attachment"),
+      );
+    }) ||
+    state.queues[threadId]?.some((m) => !before.has(m.turnId ?? m.id) && matches(m.text, m.design, m.attachments));
   if (!sent) return;
-  clearDraft(threadId, lost.draft);
+  confirmDraft(threadId, draft);
   set((s) => ({ sendErrors: { ...s.sendErrors, [threadId]: undefined } }));
 }
 
@@ -1329,7 +1353,8 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
   const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
   let threadId = via || key === NEW_DRAFT ? null : key;
-  const before = new Set([...(state.messages[key] ?? []), ...(state.queues[key] ?? [])].map((m) => m.id));
+  // A queued message keeps its turn id when it moves into the conversation.
+  const before = new Set([...(state.messages[key] ?? []), ...(state.queues[key] ?? [])].map((m) => m.turnId ?? m.id));
   try {
     if (via) {
       setPhase("sending");
@@ -1346,15 +1371,14 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
       clearDraft(key, draft);
     }
     // Not again for a second try without a connection: it never left.
-    if (state.connection.state !== "open" && !unanswered.has(holder)) unanswered.set(holder, { draft, before });
+    if (threadId && state.connection.state !== "open" && !unanswered.has(holder)) unanswered.set(holder, { draft, before });
     set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
     return;
   } finally {
     setPhase();
   }
   promptAccepted();
-  files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-  clearDraft(key, draft);
+  confirmDraft(key, draft);
 }
 
 export const showImage = (image: ShownImage | null) => set({ image });

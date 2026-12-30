@@ -895,6 +895,65 @@ describe("Drafts", () => {
   });
 });
 
+describe("A send whose acknowledgement was lost", () => {
+  const file = { name: "shot.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
+  const attachment = { kind: "attachment", name: file.name, mime: file.mime, size: file.size, path: "/shot.png" };
+  const queued = { id: "que_1", threadId: "thr_1", turnId: "turn_1", text: "Check", attachments: [], createdAt: 0 };
+  const message = (parts: unknown[]) => ({ id: "msg_1", threadId: "thr_1", turnId: "turn_1", role: "user", parts });
+
+  async function lost(draft: import("./store.ts").ComposerDraft, before: unknown[] = []) {
+    daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", status: "idle" }];
+    daemon.answers["threads.queue"] = () => before;
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().messages.thr_1).toBeDefined());
+    daemon.answers["threads.send"] = () => {
+      daemon.lose!(500);
+      throw new Error("Connection closed");
+    };
+    store.setComposerDraft("thr_1", draft);
+    await store.sendDraft("thr_1");
+    const reconnect = async (messages: unknown[], queue: unknown[] = []) => {
+      daemon.answers["threads.messages"] = () => messages;
+      daemon.answers["threads.queue"] = () => queue;
+      daemon.open!();
+      await vi.waitFor(() => expect(store.getState().messages.thr_1).toBe(messages));
+    };
+    return { store, reconnect };
+  }
+
+  it("recognizes an attachment-only message and leaves later files alone", async () => {
+    const { store, reconnect } = await lost({ text: "", files: [file] });
+    const later = { ...file, name: "later.png" };
+    store.setComposerDraft("thr_1", { files: [file, later] });
+    await reconnect([message([attachment])]);
+    expect(store.getState().drafts.thr_1?.files).toEqual([later]);
+    expect(store.getState().sendErrors.thr_1).toBeUndefined();
+  });
+
+  it("does not mistake another attachment with the same caption for this one", async () => {
+    const draft = { text: "Check", files: [file] };
+    const { store, reconnect } = await lost(draft);
+    await reconnect([message([{ kind: "text", text: "Check" }, { ...attachment, size: 2 }])], [{ ...queued, attachments: [{ ...attachment, name: "other.png" }] }]);
+    expect(store.getState().drafts.thr_1).toEqual(draft);
+  });
+
+  it("knows an earlier queued turn even after it moved to the conversation", async () => {
+    const draft = { text: "Check", files: [] };
+    const { store, reconnect } = await lost(draft, [queued]);
+    await reconnect([message([{ kind: "text", text: "Check" }])]);
+    expect(store.getState().drafts.thr_1).toEqual(draft);
+  });
+
+  it("keeps a revised draft when a queued send is confirmed on reconnect", async () => {
+    const { store, reconnect } = await lost({ text: "Check", files: [] });
+    store.setComposerDraft("thr_1", { text: "Check another file", design: "page" });
+    await reconnect([], [queued]);
+    expect(store.getState().sendErrors.thr_1).toBeUndefined();
+    expect(store.getState().drafts.thr_1).toMatchObject({ text: "Check another file", design: "page" });
+  });
+});
+
 describe("A queued message taken back", () => {
   it("goes before what is typed, with its files, unless it just went out", async () => {
     const image = { name: "a.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
