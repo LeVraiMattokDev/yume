@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { fuzzyMatcher } from "@yume/protocol";
 import { fuzzyScore, moveActive, rankItems } from "./palette.ts";
 
 describe("fuzzyScore", () => {
+  it("reuses a search across labels and scores characters after an emoji as consecutive", () => {
+    const match = fuzzyMatcher("x🌜o");
+    expect(match("x-🌜o")).toEqual(match("x🌜-o"));
+    expect(match("x-🌜o")).toEqual(fuzzyScore("x🌜o", "x-🌜o"));
+    expect(match("x🌜")).toBeNull();
+  });
   it("matches letters in order, ignoring case and accents", () => {
     expect(fuzzyScore("cafe", "Café au lait")).not.toBeNull();
     expect(fuzzyScore("stg", "Settings")).not.toBeNull();

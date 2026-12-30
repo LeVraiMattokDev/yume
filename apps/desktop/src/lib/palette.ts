@@ -1,40 +1,6 @@
-import { fold, stripAccents } from "@yume/protocol";
+import { fuzzyMatcher } from "@yume/protocol";
 
-/** Start of a word: after a separator, or a capital after a small letter ("ModelPicker"). */
-function isBoundary(text: string, i: number): boolean {
-  const before = text[i - 1];
-  const here = text[i] ?? "";
-  if (before === undefined) return true;
-  if (/[\s/_.\-:]/.test(before)) return true;
-  return /[a-z]/.test(before) && /[A-Z]/.test(here);
-}
-
-/**
- * How well `query` matches `text`, higher is better, null when it does not match.
- * Every query letter must appear in order. A prefix beats a word start, which beats a plain
- * substring, which beats scattered letters; shorter texts win ties.
- */
-export function fuzzyScore(query: string, text: string): number | null {
-  const q = fold(query.trim());
-  if (!q) return 0;
-  const source = stripAccents(text);
-  const folded = source.toLowerCase();
-  const at = folded.indexOf(q);
-  if (at === 0) return 1000 - folded.length;
-  if (at > 0) return (isBoundary(source, at) ? 800 : 600) - folded.length;
-  let score = 0;
-  let from = 0;
-  let prev = -2;
-  for (const ch of q) {
-    if (ch === " ") continue;
-    const i = folded.indexOf(ch, from);
-    if (i === -1) return null;
-    score += i === prev + 1 ? 6 : isBoundary(source, i) ? 4 : 1;
-    prev = i;
-    from = i + 1;
-  }
-  return Math.min(score * 10, 500) - folded.length;
-}
+export const fuzzyScore = (query: string, text: string) => fuzzyMatcher(query)(text);
 
 export interface PaletteItem {
   id: string;
@@ -48,13 +14,14 @@ export interface PaletteItem {
 /** Items that match the query, best first; an empty query keeps the given order. */
 export function rankItems<T extends PaletteItem>(items: T[], query: string, limit = 50): T[] {
   if (!query.trim()) return items.slice(0, limit);
+  const match = fuzzyMatcher(query);
   const scored: { item: T; score: number; index: number }[] = [];
   items.forEach((item, index) => {
-    const main = fuzzyScore(query, item.label);
+    const main = match(item.label);
     let best = main ?? -Infinity;
     if (item.keywords) {
       for (const word of typeof item.keywords === "string" ? [item.keywords] : item.keywords) {
-        const score = fuzzyScore(query, word);
+        const score = match(word);
         if (score !== null) best = Math.max(best, score - 200);
       }
     }
