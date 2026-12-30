@@ -334,7 +334,7 @@ export function writeJson(key: string, value: unknown) {
 let state: AppState = initial;
 const listeners = new Set<() => void>();
 let client: DaemonClient | null = null;
-const subscribed = new Set<string>();
+const subscriptions = new Map<string, Promise<RpcResult<"threads.subscribe">>>();
 
 export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
@@ -484,11 +484,32 @@ function tryConnection(target: ConnectionTarget, remember: boolean): Promise<str
 }
 
 const MAX_CACHED_THREADS = 16;
-const threadLru = new Set<string>();
+const threadLru = new Map<string, symbol>();
 
+/** Moving the entry to the end also invalidates older reads, even after eviction and reopening. */
 function touchThread(threadId: string) {
+  const read = Symbol();
   threadLru.delete(threadId);
-  threadLru.add(threadId);
+  threadLru.set(threadId, read);
+  return read;
+}
+
+/** Callers opening the same thread together wait for the same subscription. */
+function followThread(c: DaemonClient, threadId: string) {
+  const known = subscriptions.get(threadId);
+  if (known) return known;
+  const pending = c.call("threads.subscribe", { threadId });
+  subscriptions.set(threadId, pending);
+  pending.catch(() => {
+    if (subscriptions.get(threadId) === pending) subscriptions.delete(threadId);
+  });
+  return pending;
+}
+
+function releaseThread(threadId: string) {
+  threadLru.delete(threadId);
+  gitReads.delete(threadId);
+  if (subscriptions.delete(threadId)) client?.call("threads.unsubscribe", { threadId }).catch(() => {});
 }
 
 function omitKeys<T>(record: Record<string, T>, ids: ReadonlySet<string>): Record<string, T> {
@@ -526,7 +547,7 @@ function evictInactiveThreads() {
 
   const toEvict = new Set<string>();
   let remaining = threadLru.size;
-  for (const id of threadLru) {
+  for (const id of threadLru.keys()) {
     if (remaining <= MAX_CACHED_THREADS) break;
     if (pinned.has(id)) continue;
     toEvict.add(id);
@@ -534,12 +555,7 @@ function evictInactiveThreads() {
   }
   if (!toEvict.size) return;
 
-  for (const id of toEvict) {
-    threadLru.delete(id);
-    if (subscribed.delete(id)) {
-      client?.call("threads.unsubscribe", { threadId: id }).catch(() => {});
-    }
-  }
+  for (const id of toEvict) releaseThread(id);
   set((s) => ({
     suggestions: omitKeys(s.suggestions, toEvict),
     messages: omitKeys(s.messages, toEvict),
@@ -557,7 +573,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
   if (remember) saveConnection(target);
   const switching = state.target !== null && state.target.url !== target.url;
   if (client && client !== next) client.close();
-  subscribed.clear();
+  subscriptions.clear();
   if (switching) threadLru.clear();
   client = next;
   // Listeners of a replaced client stay quiet: its last "closed" must not reach the new state.
@@ -699,7 +715,7 @@ async function loadAll(first: boolean) {
   void c.call("approvals.list", {}).then((approvals) => client === c && set({ approvals }), () => {});
   clearInterval(approvalsTimer);
   if (isOldDaemon(state)) approvalsTimer = setInterval(() => void readApprovals(c), APPROVALS_MS);
-  subscribed.clear();
+  subscriptions.clear();
   // An older daemon has no settings: the app still loads, with the default ones.
   const settings = c.call("settings.get", {}).then((settings) => set({ settings }), () => {});
   const work = Promise.all([
@@ -788,9 +804,8 @@ function onEvent(e: DaemonEvent) {
       return;
     case "thread.deleted": {
       const gone = new Set([e.threadId]);
-      subscribed.delete(e.threadId);
+      releaseThread(e.threadId);
       unanswered.delete(e.threadId);
-      threadLru.delete(e.threadId);
       setComposerDraft(e.threadId, { text: "", files: [], design: undefined });
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
@@ -963,9 +978,7 @@ export async function selectThread(threadId: string) {
   const listed = thread && !thread.bakuId;
   set({ reviewThreadId: null, activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   markRead([threadId]);
-  touchThread(threadId);
   await loadThread(threadId);
-  evictInactiveThreads();
 }
 
 /** Opens a thread in front of whatever covers it: the user comes from a notification. */
@@ -981,46 +994,47 @@ export async function selectComparison(comparisonId: string) {
   reopen = null;
   set({ activeComparisonId: comparisonId, activeThreadId: null, den: false, phoneList: false, activeProjectId: comparison.projectId });
   markRead(comparison.threadIds);
-  for (const id of comparison.threadIds) touchThread(id);
   await Promise.all(comparison.threadIds.map(loadThread));
-  evictInactiveThreads();
 }
 
 /** Loads a thread's messages and follows its events from now on. */
 export async function loadThread(threadId: string) {
-  touchThread(threadId);
+  const read = touchThread(threadId);
+  const connection = state.connection;
+  const current = () => state.connection === connection && threadLru.get(threadId) === read;
   const thread = state.threads.find((t) => t.id === threadId);
   if (state.loadErrors[threadId]) set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
   // It went on while the connection was lost.
   if (thread?.status !== "error" && state.turnErrors[threadId]) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
   try {
     const c = rpc();
-    if (!subscribed.has(threadId)) {
-      subscribed.add(threadId);
-      try {
-        await c.call("threads.subscribe", { threadId });
-      } catch (err) {
-        subscribed.delete(threadId);
-        throw err;
-      }
-    }
+    await followThread(c, threadId);
+    if (!current()) return;
     // With the tools closed too: their button counts the changes.
     if (threadId === state.activeThreadId) void refreshGit(threadId);
     // Each answer goes in as it comes: the events that follow it build on it.
     await Promise.all([
       c.call("threads.messages", { threadId }).then((messages) => {
+        if (!current()) return;
         // These messages have it already.
         written.flush();
         set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
       }),
-      c.call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }))),
+      c.call("threads.queue", { threadId }).then((queue) => {
+        if (current()) set((s) => ({ queues: { ...s.queues, [threadId]: queue.length ? queue : undefined } }));
+      }),
     ]);
+    if (!current()) return;
     dropIfSent(threadId);
     if (thread?.status === "error") {
       const { error } = await c.call("threads.failure", { threadId }).catch(() => ({ error: null }));
-      if (error) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: error } }));
+      const latest = state.threads.find((t) => t.id === threadId);
+      if (error && current() && latest?.status === "error" && latest.updatedAt === thread.updatedAt) {
+        set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: error } }));
+      }
     }
   } catch (err) {
+    if (!current()) return;
     // Shown in the thread view with Retry, instead of an empty thread.
     set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
   }
@@ -1104,9 +1118,8 @@ function forgetProject(projectId: string) {
   const goneProjects = new Set([projectId]);
   let draftsChanged = false;
   for (const id of gone) {
-    subscribed.delete(id);
+    releaseThread(id);
     unanswered.delete(id);
-    threadLru.delete(id);
     if (state.drafts[id]) draftsChanged = true;
   }
   set((s) => {
@@ -1198,8 +1211,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
   touchThread(thread.id);
-  subscribed.add(thread.id);
-  rpc().call("threads.subscribe", { threadId: thread.id }).catch(() => subscribed.delete(thread.id));
+  void followThread(rpc(), thread.id);
   return thread.id;
 }
 
@@ -1351,7 +1363,9 @@ export const showImage = (image: ShownImage | null) => set({ image });
 export async function checkProjectGit(projectId: string) {
   if (state.projectGit[projectId] !== undefined || projectId === NO_PROJECT) return;
   try {
-    const { isRepo } = await rpc().call("projects.git", { projectId });
+    const c = rpc();
+    const { isRepo } = await c.call("projects.git", { projectId });
+    if (client !== c || !state.projects.some((p) => p.id === projectId)) return;
     set((s) => ({ projectGit: { ...s.projectGit, [projectId]: isRepo } }));
   } catch {
     // unknown: the worktree choice stays open and the daemon explains if it fails
@@ -1507,7 +1521,9 @@ export function setTheme(theme: Theme) {
 let gitTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleGitRefresh(threadId: string) {
   if (gitTimer) clearTimeout(gitTimer);
-  gitTimer = setTimeout(() => void refreshGit(threadId), 250);
+  gitTimer = setTimeout(() => {
+    if (state.activeThreadId === threadId) void refreshGit(threadId);
+  }, 250);
 }
 
 const gitReads = new Map<string, { issued: number; applied: number; pending: number }>();
@@ -1519,7 +1535,7 @@ export async function refreshGit(threadId: string) {
   const source = client;
   // Accept a usable result while a newer read is still pending. Slow repositories can take longer than the poll interval.
   const apply = () => {
-    if (client !== source || request <= reads.applied) return false;
+    if (client !== source || gitReads.get(threadId) !== reads || request <= reads.applied) return false;
     reads.applied = request;
     return true;
   };
@@ -1529,7 +1545,7 @@ export async function refreshGit(threadId: string) {
   } catch (err) {
     if (apply()) set((s) => ({ gitErrors: { ...s.gitErrors, [threadId]: err instanceof Error ? err.message : String(err) } }));
   } finally {
-    if (--reads.pending === 0) gitReads.delete(threadId);
+    if (--reads.pending === 0 && gitReads.get(threadId) === reads) gitReads.delete(threadId);
   }
 }
 
