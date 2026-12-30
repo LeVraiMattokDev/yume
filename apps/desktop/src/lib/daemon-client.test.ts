@@ -123,6 +123,31 @@ describe("signing in", () => {
       expect(client.status.state).toBe("connecting");
     });
 
+    it("reconnects only once when two wake checks lose the same socket", async () => {
+      const { client } = await silent();
+      const attempts = vi.fn();
+      client.onStatus(attempts);
+      client.wake();
+      client.wake();
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(attempts).toHaveBeenCalledTimes(1);
+      expect(client.status.state).toBe("connecting");
+      client.close();
+    });
+
+    it("leaves a permanent disconnect alone when a wake check was in flight", async () => {
+      const { client } = listen(async (frame, send, close) => {
+        if (frame.t === "challenge") send({ t: "proof", proof: await proofOf(token, `daemon:${frame.nonce}`), nonce: "theirs" });
+        else if (frame.t === "auth") send({ t: "hello", daemon: {} as never, protocol: 1 });
+        else close(4401);
+      });
+      await vi.waitFor(() => expect(client.status.state).toBe("open"));
+      client.wake();
+      await Promise.resolve();
+      expect(client.status).toMatchObject({ state: "closed", retryInMs: null });
+      client.close();
+    });
+
     it("leaves a heavy answer the time to arrive", async () => {
       const { client, sent } = await silent();
       client.call("threads.list", {}, 60_000).catch(() => {});

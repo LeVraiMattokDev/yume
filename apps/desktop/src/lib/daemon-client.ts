@@ -58,9 +58,16 @@ export class DaemonClient {
   /** A phone back from the background: retries now, and drops a socket that no longer answers. */
   wake(patience = 4000) {
     if (this.stopped) return;
-    if (this.status.state === "open") this.call("daemon.info", {}, patience).catch(() => this.reopen());
+    if (this.status.state === "open") {
+      const ws = this.ws;
+      this.call("daemon.info", {}, patience).catch(() => {
+        // A close or another wake check may already have retired this socket.
+        if (this.ws === ws && this.status.state === "open") this.reopen();
+      });
+      return;
+    }
     // A try made before the network was back can hang for a minute.
-    else if (this.status.state === "connecting" || (this.status.state === "closed" && this.status.retryInMs !== null)) this.reopen();
+    if (this.status.state === "connecting" || (this.status.state === "closed" && this.status.retryInMs !== null)) this.reopen();
   }
 
   /** A computer that falls asleep closes nothing: a connection that waits for no answer is asked for one. */
