@@ -242,8 +242,8 @@ export const rpcParamSchemas = {
   "files.openInEditor": z.object({ threadId: id }),
   /** What a folder holds ("" for the root); paths always relative, never outside the root. */
   "files.list": z.object({ ...root, path: z.string().max(4096) }),
-  /** Files and folders whose name holds what is typed, at any depth, the closest first. */
-  "files.find": z.object({ ...root, query: z.string().min(1).max(4096) }),
+  /** Files and folders for @ mentions, or just files with fuzzy matching in Quick Open. */
+  "files.find": z.object({ ...root, query: z.string().min(1).max(4096), mode: z.literal("open").optional() }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** A file sent with a message of the thread, by its name in the thread's attachments folder (images come back as a data URL). */
   "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),

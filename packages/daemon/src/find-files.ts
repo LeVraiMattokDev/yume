@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { FileEntry } from "@yume/protocol";
+import { fuzzyMatcher, type FileEntry } from "@yume/protocol";
 import { git, isGitRepo } from "./git.ts";
 
 const MAX_FOUND = 40;
@@ -21,7 +21,7 @@ function clearLast(entry?: typeof last) {
 }
 
 /** Files and folders of `root` named like "comp", or like "lib/comp" with the end of their folder: the closest first. */
-export async function findFiles(root: string, query: string): Promise<FileEntry[]> {
+export async function findFiles(root: string, query: string, mode?: "open"): Promise<FileEntry[]> {
   const now = Date.now();
   if (!last || last.root !== root || now - last.at > KEEP_MS) {
     clearLast();
@@ -41,12 +41,29 @@ export async function findFiles(root: string, query: string): Promise<FileEntry[
     clearLast(current);
     throw err;
   }
+  if (mode === "open") return quickOpen(entries, typed);
   return entries
     .map((entry) => ({ entry, rank: rankOf(entry, typed) }))
     .filter(({ rank }) => rank >= 0)
     .sort((a, b) => a.rank - b.rank || a.entry.name.length - b.entry.name.length || a.entry.path.length - b.entry.path.length)
     .slice(0, MAX_FOUND)
     .map(({ entry }) => entry);
+}
+
+/** Quick Open searches filenames, or paths when the query includes a directory. */
+function quickOpen(entries: FileEntry[], typed: string): FileEntry[] {
+  const query = typed.trim();
+  if (!query) return [];
+  const path = query.includes("/");
+  const match = fuzzyMatcher(query);
+  const ranked: { entry: FileEntry; score: number }[] = [];
+  for (const entry of entries) {
+    if (entry.kind !== "file") continue;
+    const score = match(path ? entry.path : entry.name);
+    if (score !== null) ranked.push({ entry, score });
+  }
+  ranked.sort((a, b) => b.score - a.score || a.entry.path.length - b.entry.path.length || a.entry.path.localeCompare(b.entry.path));
+  return ranked.slice(0, MAX_FOUND).map(({ entry }) => entry);
 }
 
 /** 0: the whole name, with or without its extension; 1: the start of the name; 2: further in it; -1: not in it. */
@@ -94,6 +111,7 @@ async function diskFiles(root: string): Promise<string[]> {
   for (const folder of folders) {
     if (files.length + folders.length > MAX_NAMES) break;
     for (const e of await readdir(join(root, folder), { withFileTypes: true }).catch(() => [])) {
+      if (files.length + folders.length > MAX_NAMES) return files;
       if (e.isFile()) files.push(folder + e.name);
       else if (e.isDirectory() && !e.name.startsWith(".") && !SKIPPED.has(e.name)) folders.push(`${folder}${e.name}/`);
     }

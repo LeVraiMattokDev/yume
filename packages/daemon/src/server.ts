@@ -348,7 +348,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "files.reveal": (p) => openFolder(p.threadId, revealFolder),
     "files.openInEditor": (p) => openFolder(p.threadId, openFolderInEditor),
     "files.list": (p) => listFolder(rootOf(p), p.path),
-    "files.find": (p) => findFiles(rootOf(p), p.query),
+    "files.find": (p) => findFiles(rootOf(p), p.query, p.mode),
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),

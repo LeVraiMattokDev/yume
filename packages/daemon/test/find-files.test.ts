@@ -59,4 +59,30 @@ describe("finding a file by its name", () => {
     // The folder alone is not every file below it.
     expect(await found(repo, "docs")).toEqual(["docs/"]);
   });
+
+  it.each([repo, plain])("finds abbreviations in Quick Open without changing @ mentions in %s", async (root) => {
+    const open = async (q: string) => (await findFiles(root, q, "open")).map((e) => e.path);
+    expect(await open("CmpTsx")).toEqual(["apps/web/src/components/Composer.tsx", "apps/web/src/components/ComposerHint.tsx"]);
+    expect(await open("LIB\\strts")).toEqual(["apps/web/src/lib/store.ts", "apps/web/src/lib/store.test.ts"]);
+    expect(await open("store")).toEqual(["apps/web/src/lib/store.ts", "apps/web/src/lib/store.test.ts"]);
+    expect(await open("readme")).toEqual(["README.md"]);
+    expect(await open("docs")).toEqual([]);
+    expect(await open("index")).toEqual([]);
+    expect(await open("  ")).toEqual([]);
+    expect(await found(root, "CmpTsx")).toEqual([]);
+  });
+
+  it("applies the limit after ranking even when many folders match", async () => {
+    const many = join(dir, "many");
+    for (let i = 0; i < 80; i++) {
+      const folder = join(many, "hit" + i);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "hit-long-" + i + ".md"), "");
+    }
+    writeFileSync(join(many, "hit.md"), "");
+    const opened = await findFiles(many, "hit", "open");
+    expect(opened).toHaveLength(40);
+    expect(opened[0]?.path).toBe("hit.md");
+    expect(opened.every((e) => e.kind === "file")).toBe(true);
+  });
 });
