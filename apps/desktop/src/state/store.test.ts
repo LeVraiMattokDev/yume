@@ -518,6 +518,65 @@ describe("Usage limits", () => {
 describe("Loading", () => {
   const thread = { id: "thr_1", projectId: "prj_1", title: "Latest", status: "idle", archivedAt: null, updatedAt: 1 };
 
+  it("discards the previous computer's lists and settings after switching", async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => (finish = resolve));
+    daemon.answers["threads.list"] = () => wait.then(() => [thread]);
+    daemon.answers["settings.get"] = () => wait.then(() => ({ bakus: true }));
+    daemon.answers["providers.list"] = () => wait.then(() => [{ id: "old", availability: { state: "ready" } }]);
+    daemon.answers["mcp.list"] = () => wait.then(() => [{ id: "old" }]);
+    daemon.answers["compare.list"] = () => wait.then(() => [{ id: "old", threadIds: [] }]);
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers = {};
+    const change = store.connectTo({ url: "wss://other.example/ws", token: "other" });
+    daemon.open!();
+    await change;
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.getState()).toMatchObject({ threads: [], activeThreadId: null, settings: null, providers: [], mcpServers: [], comparisons: [] });
+  });
+
+  it("does not apply an earlier load on a reconnected socket", async () => {
+    let answer!: (rows: unknown[]) => void;
+    daemon.answers["threads.list"] = () => new Promise((resolve) => (answer = resolve));
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers["threads.list"] = () => [{ ...thread, title: "Current" }];
+    daemon.open!();
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    answer([thread]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.getState().threads[0]?.title).toBe("Current");
+  });
+
+  it("waits for the initial thread list even when optional tools are unavailable", async () => {
+    let answer!: (rows: unknown[]) => void;
+    daemon.answers["threads.list"] = () => new Promise((resolve) => (answer = resolve));
+    daemon.answers["mcp.list"] = () => Promise.reject(new Error("Unavailable"));
+    const { store, connect } = await startFresh();
+    await connect();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.getState().boot).toBe("resolving");
+    answer([thread]);
+    await vi.waitFor(() => expect(store.getState().activeThreadId).toBe(thread.id));
+  });
+
+  it("keeps the result of a newer provider refresh", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let answer!: (rows: unknown[]) => void;
+    daemon.answers["providers.list"] = () => new Promise((resolve) => (answer = resolve));
+    const previous = store.refreshProviders();
+    daemon.answers["providers.list"] = () => [{ id: "current", availability: { state: "ready" } }];
+    await store.refreshProviders(true);
+    answer([{ id: "old", availability: { state: "ready" } }]);
+    await previous;
+    expect(store.getState().providers[0]?.id).toBe("current");
+    expect(store.getState().draft.providerId).toBe("current");
+  });
+
   it("opens the latest thread without waiting for the agents to be detected", async () => {
     daemon.answers["threads.list"] = () => [thread];
     daemon.answers["providers.list"] = () => new Promise(() => {});

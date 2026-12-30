@@ -592,7 +592,10 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
   next.onOpen(() => {
     if (client !== next) return;
     // Lost on the way: the app opens all the same, and the next connection loads again.
-    loadAll(state.boot !== "ready").catch(() => client === next && set({ boot: "ready" }));
+    const connection = state.connection;
+    loadAll(state.boot !== "ready").catch(() => {
+      if (client === next && (state.connection === connection || state.connection.state !== "open")) set({ boot: "ready" });
+    });
   });
   const connection = next.status;
   set({
@@ -686,6 +689,7 @@ let picking = false;
 
 /** Settles once the agents are detected, and the draft has the right one. */
 let agentsKnown: Promise<void> = Promise.resolve();
+let providerRequest = 0;
 
 /** Before 0.5 a daemon cannot compare agents, nor tell which requests wait. */
 export const isOldDaemon = (s: AppState) => s.daemon !== null && compareVersions(s.daemon.version, "0.5.0") < 0;
@@ -696,9 +700,9 @@ let approvalsTimer: ReturnType<typeof setInterval> | undefined;
 /** Asks an old daemon for the requests that wait, as long as an agent may have one. */
 async function readApprovals(c: DaemonClient) {
   if (client !== c || (!state.approvals.length && !state.threads.some((t) => t.status === "running"))) return;
+  const { connection, approvals: before } = state;
   const now = await c.call("approvals.list", {}).catch(() => null);
-  if (!now || client !== c) return;
-  const before = state.approvals;
+  if (!now || state.connection !== connection || state.approvals !== before) return;
   const idsOf = (list: PendingApproval[], threadId: string) => list.flatMap((a) => (a.threadId === threadId ? [a.requestId] : [])).join();
   for (const threadId of new Set([...before, ...now].map((a) => a.threadId))) {
     if (idsOf(before, threadId) !== idsOf(now, threadId)) onEvent({ type: "thread.approvals", threadId, approvals: now.filter((a) => a.threadId === threadId) });
@@ -712,29 +716,44 @@ async function readApprovals(c: DaemonClient) {
  */
 async function loadAll(first: boolean) {
   const c = rpc();
+  // The same client can reopen on a new socket before its previous reads settle.
+  const { connection, approvals: previousApprovals, settings: previousSettings } = state;
+  const current = () => state.connection === connection;
   // Apart from the rest, to be in place before the first change the daemon announces.
-  void c.call("approvals.list", {}).then((approvals) => client === c && set({ approvals }), () => {});
+  void c.call("approvals.list", {}).then((approvals) => {
+    if (current() && state.approvals === previousApprovals) set({ approvals });
+  }, () => {});
   clearInterval(approvalsTimer);
   if (isOldDaemon(state)) approvalsTimer = setInterval(() => void readApprovals(c), APPROVALS_MS);
   subscriptions.clear();
-  // An older daemon has no settings: the app still loads, with the default ones.
-  const settings = c.call("settings.get", {}).then((settings) => set({ settings }), () => {});
-  const work = Promise.all([
+  // These optional lists can fail independently of the thread list.
+  void c.call("mcp.list", {}).then((mcpServers) => {
+    if (current()) set({ mcpServers });
+  }, () => {});
+  const settings = c.call("settings.get", {}).then((settings) => {
+    if (current() && state.settings === previousSettings) set({ settings });
+  }, () => {});
+  const request = ++providerRequest;
+  const agents = c.call("providers.list", {}).then((providers) => {
+    if (current() && request === providerRequest) set({ providers });
+  }, () => {});
+  agentsKnown = Promise.all([settings, agents]).then(() => {
+    if (!current()) return;
+    picking = state.providers.some((p) => p.availability.state === "checking");
+    set((s) => ({ draft: loadedDraft(s) }));
+  });
+  await Promise.all([
     settings,
-    c.call("projects.list", {}).then((projects) => set({ projects })),
+    c.call("projects.list", {}).then((projects) => current() && set({ projects })),
     c.call("threads.list", { includeArchived: true }).then((threads) => {
+      if (!current()) return;
       markFinished(threads);
       set({ threads, suggestions: {} });
     }),
     // An older daemon has no comparisons.
-    c.call("compare.list", {}).then((comparisons) => set({ comparisons }), () => {}),
-  ]).then(() => openAfterLoad(first));
-  const agents = Promise.all([settings, c.call("providers.list", {}).then((providers) => set({ providers }))]).then(() => {
-    picking = state.providers.some((p) => p.availability.state === "checking");
-    set((s) => ({ draft: loadedDraft(s) }));
-  });
-  agentsKnown = agents.catch(() => {});
-  await Promise.all([work, agents, c.call("mcp.list", {}).then((mcpServers) => set({ mcpServers }))]);
+    c.call("compare.list", {}).then((comparisons) => current() && set({ comparisons }), () => {}),
+  ]);
+  if (current()) await openAfterLoad(first);
 }
 
 function openAfterLoad(first: boolean): Promise<void> | undefined {
@@ -1498,7 +1517,10 @@ export async function deleteThreads(threadIds: string[]) {
 }
 
 export async function refreshProviders(refresh = false) {
+  const connection = state.connection;
+  const request = ++providerRequest;
   const providers = await rpc().call("providers.list", refresh ? { refresh } : {}, refresh ? 90_000 : undefined);
+  if (request !== providerRequest || connection !== state.connection) return;
   const pick = picking || !canRun(providers, state.draft.providerId);
   picking &&= providers.some((p) => p.availability.state === "checking");
   set((s) => ({ providers, ...(pick ? { draft: loadedDraft({ ...s, providers }) } : {}) }));
