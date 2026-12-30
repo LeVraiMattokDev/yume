@@ -331,6 +331,57 @@ describe("Requests waiting for an answer", () => {
 describe("A service that does not answer", () => {
   const remote = { url: "wss://other.example/ws", token: "other" };
 
+  it("uses the new computer's approval defaults and checks its project folder again", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.startNewThread();
+    await store.setMode("full-access");
+    store.setWorkspace("worktree");
+    daemon.answers["projects.git"] = () => ({ isRepo: true });
+    await store.checkProjectGit("prj_1");
+    expect(store.getState().projectGit.prj_1).toBe(true);
+    const change = store.connectTo(remote);
+    daemon.open!();
+    await change;
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    expect(store.getState().draft).toMatchObject({ mode: "approval-required", workspace: "root" });
+    daemon.answers["projects.git"] = () => ({ isRepo: false });
+    await store.checkProjectGit("prj_1");
+    expect(store.getState().projectGit.prj_1).toBe(false);
+  });
+
+  it("stops a batch when the user changes computers between deletions", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (result: unknown) => void;
+    const remove = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+    daemon.answers["threads.delete"] = remove;
+    const old = store.deleteThreads(["first", "second"]);
+    const change = store.connectTo(remote);
+    daemon.open!();
+    await change;
+    daemon.answers["threads.delete"] = vi.fn(() => ({}));
+    finish({});
+    await expect(old).rejects.toThrow();
+    expect(daemon.answers["threads.delete"]).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restore the old computer's project state after a slow rename", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (result: unknown) => void;
+    daemon.answers["projects.update"] = () => new Promise((resolve) => (finish = resolve));
+    const old = store.renameProject("prj_1", "Other folder");
+    const change = store.connectTo(remote);
+    daemon.open!();
+    await change;
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    finish({ id: "prj_1", name: "Other folder" });
+    await expect(old).rejects.toThrow();
+    expect(store.getState().projects[0]?.name).toBe("Yume");
+  });
+
   it("keeps the original connection when a cancelled switch answers late", async () => {
     const { store, connect } = await startFresh();
     await connect();
@@ -786,6 +837,62 @@ describe("First send of a new thread", () => {
     expect(store.getState().activeThreadId).toBe("thr_new");
     expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
     expect(store.getState().sending[store.NEW_DRAFT]).toBeUndefined();
+  });
+
+  it("limits subscriptions when starting many threads in a row", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let id = 0;
+    daemon.answers["threads.create"] = () => ({ ...made, id: "thr_" + ++id });
+    const release = vi.fn(() => ({}));
+    daemon.answers["threads.unsubscribe"] = release;
+    for (let i = 0; i < 20; i++) {
+      store.selectProject("prj_1");
+      store.setComposerDraft(store.NEW_DRAFT, { text: "Next" });
+      await store.sendDraft(store.NEW_DRAFT);
+    }
+    expect(store.getState().activeThreadId).toBe("thr_20");
+    expect(Object.keys(store.getState().messages)).toHaveLength(16);
+    expect(release).toHaveBeenCalledTimes(4);
+    expect(release).toHaveBeenCalledWith({ threadId: "thr_1" });
+  });
+
+  it("keeps the message local if the computer changes while a worktree is being made", async () => {
+    const { store, create } = await typed();
+    store.setWorkspace("worktree");
+    daemon.answers["threads.send"] = vi.fn(() => ({ status: "started" }));
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    await new Promise((r) => setTimeout(r, 0));
+    const change = store.connectTo({ url: "wss://other.example/ws", token: "other" });
+    daemon.open!();
+    await change;
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    await create();
+    await sent;
+    expect(daemon.answers["threads.send"]).not.toHaveBeenCalled();
+    expect(store.getState().activeThreadId).toBeNull();
+    expect(store.getState().threads).toEqual([]);
+    expect(store.getState().drafts[store.NEW_DRAFT]?.text).toBe("Fix the build");
+    expect(store.getState().sendErrors[store.NEW_DRAFT]).toBeTruthy();
+  });
+
+  it("does not create a thread on another computer while waiting for an agent", async () => {
+    let finish!: (result: unknown) => void;
+    daemon.answers["providers.list"] = () => new Promise((resolve) => (finish = resolve));
+    daemon.answers["threads.create"] = vi.fn(() => made);
+    const { store, connect } = await startFresh();
+    await connect();
+    store.selectProject("prj_1");
+    store.setComposerDraft(store.NEW_DRAFT, { text: "Still here" });
+    const sent = store.sendDraft(store.NEW_DRAFT);
+    daemon.answers["providers.list"] = () => [];
+    const change = store.connectTo({ url: "wss://other.example/ws", token: "other" });
+    daemon.open!();
+    await change;
+    finish([]);
+    await sent;
+    expect(daemon.answers["threads.create"]).not.toHaveBeenCalled();
+    expect(store.getState().drafts[store.NEW_DRAFT]?.text).toBe("Still here");
   });
 
   it("stays on the thread opened while it was being made", async () => {

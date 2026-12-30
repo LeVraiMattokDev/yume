@@ -391,9 +391,16 @@ export function promptAccepted() {
   });
 }
 
-/** Direct RPC, for components that manage their own state (terminal, diff). */
-export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
-  return rpc().call(method, params, timeoutMs);
+function requireClient(source: DaemonClient) {
+  if (client !== source) throw new Error(getT().connection.disconnected);
+}
+
+/** Do not apply a reply or continue a sequence of actions on a different computer. */
+export async function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
+  const source = rpc();
+  const result = await source.call(method, params, timeoutMs);
+  requireClient(source);
+  return result;
 }
 
 const eventListeners = new Set<(e: DaemonEvent) => void>();
@@ -575,7 +582,12 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
   const switching = state.target !== null && state.target.url !== target.url;
   if (client && client !== next) client.close();
   subscriptions.clear();
-  if (switching) threadLru.clear();
+  if (switching) {
+    threadLru.clear();
+    gitReads.clear();
+    reopen = null;
+    draftTouched = picking = false;
+  }
   client = next;
   // Listeners of a replaced client stay quiet: its last "closed" must not reach the new state.
   next.onStatus((connection) => {
@@ -608,11 +620,21 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           messages: {},
           queues: {},
           approvals: [],
+          laterApprovals: [],
           lastUsage: {},
           turnErrors: {},
           loadErrors: {},
           activeProjectId: null,
           activeThreadId: null,
+          draft: initial.draft,
+          phoneList: true,
+          projectPicker: null,
+          projectGit: {},
+          fileToShow: null,
+          pageToShow: null,
+          jump: null,
+          sentTo: null,
+          image: null,
           den: false,
           comparisons: [],
           activeComparisonId: null,
@@ -1112,24 +1134,24 @@ export function togglePin(threadId: string, on?: boolean) {
 }
 
 export async function createProject(name: string, path: string) {
-  const project = await rpc().call("projects.create", { name, path });
+  const project = await call("projects.create", { name, path });
   set((s) => ({ projects: upsert(s.projects, project), activeProjectId: project.id, activeThreadId: null, activeComparisonId: null, den: false }));
   return project;
 }
 
 export async function renameProject(projectId: string, name: string) {
-  const project = await rpc().call("projects.update", { projectId, name });
+  const project = await call("projects.update", { projectId, name });
   set((s) => ({ projects: upsert(s.projects, project) }));
 }
 
 export async function setUpProject(projectId: string, setup: ProjectSetup) {
-  const project = await rpc().call("projects.update", { projectId, setup });
+  const project = await call("projects.update", { projectId, setup });
   set((s) => ({ projects: upsert(s.projects, project) }));
 }
 
 /** Forgets the project in Yume (database only): its folder and files stay on disk. */
 export async function removeProject(projectId: string) {
-  await rpc().call("projects.delete", { projectId }, 60_000);
+  await call("projects.delete", { projectId }, 60_000);
   forgetProject(projectId);
 }
 
@@ -1178,7 +1200,7 @@ export async function setSelection(sel: Selection) {
     set((s) => ({ draft: { ...s.draft, ...sel } }));
     return;
   }
-  const thread = await rpc().call("threads.update", { threadId, providerId: sel.providerId, model: sel.model });
+  const thread = await call("threads.update", { threadId, providerId: sel.providerId, model: sel.model });
   set((s) => ({ threads: upsert(s.threads, thread), ...dropPreviousSuggestion(s, thread), ...(thread.bakuId ? {} : { draft: { ...s.draft, ...sel } }) }));
 }
 
@@ -1189,7 +1211,7 @@ export async function setMode(mode: ExecutionMode) {
     draftTouched = true;
     return;
   }
-  const thread = await rpc().call("threads.update", { threadId, mode });
+  const thread = await call("threads.update", { threadId, mode });
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
@@ -1200,7 +1222,7 @@ export async function setEffort(effort: string | null) {
     draftTouched = true;
     return;
   }
-  const thread = await rpc().call("threads.update", { threadId, effort });
+  const thread = await call("threads.update", { threadId, effort });
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
@@ -1218,14 +1240,16 @@ export function setWorkspace(workspace: Draft["workspace"]) {
 
 /** Makes the thread of a first send, and shows it unless the user went elsewhere meanwhile. */
 async function createThread(text: string, onPhase: (phase: SendPhase) => void): Promise<string> {
+  const source = rpc();
   const target = state.activeProjectId;
   const scratch = isNoProject();
   if (!scratch && !target) throw new Error(getT().project.pickFirst);
   const workspace = scratch ? "root" : state.draft.workspace;
   onPhase(workspace === "worktree" ? "worktree" : "starting");
   await agentsKnown;
+  requireClient(source);
   const { providerId, model, mode, effort } = state.draft;
-  const thread = await rpc().call(
+  const thread = await call(
     "threads.create",
     { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, worktreeTitle: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
     150_000,
@@ -1233,7 +1257,8 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
   touchThread(thread.id);
-  void followThread(rpc(), thread.id);
+  void followThread(source, thread.id);
+  evictInactiveThreads();
   return thread.id;
 }
 
@@ -1243,7 +1268,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
  * `answerTo`: the interface it was sent with.
  */
 export async function send(threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
-  const sent = await rpc().call(
+  const sent = await call(
     "threads.send",
     { threadId, text, design, answerTo, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
@@ -1264,7 +1289,7 @@ export async function resend(message: Message) {
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const design = message.parts.find((p) => p.kind === "design")?.of;
   const answerTo = message.parts.find((p) => p.kind === "answer")?.to;
-  await rpc().call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "auto" }, 120_000);
+  await call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "auto" }, 120_000);
   promptAccepted();
   set({ sentTo: { threadId: message.threadId } });
 }
@@ -1432,34 +1457,34 @@ export async function checkProjectGit(projectId: string) {
 }
 
 export async function removeQueued(threadId: string, queueId: string) {
-  await rpc().call("threads.dequeue", { threadId, queueId });
+  await call("threads.dequeue", { threadId, queueId });
 }
 
 /** Takes a queued message back to the composer, unless it just went out. */
 export async function editQueued(threadId: string, { id, text, design }: QueuedMessage) {
-  const { ok, attachments } = await rpc().call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
+  const { ok, attachments } = await call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
   if (ok) returnToDraft(threadId, { text, files: outgoing(attachments), design });
 }
 
 /** Sends a queued message right away (the running turn is steered). */
 export async function sendQueuedNow(threadId: string, queueId: string) {
-  await rpc().call("threads.promote", { threadId, queueId });
+  await call("threads.promote", { threadId, queueId });
   set({ sentTo: { threadId } });
 }
 
 /** Has the agent summarize the conversation; a long one takes minutes. */
 export async function compactThread(threadId: string): Promise<CompactOutcome> {
-  return (await rpc().call("threads.compact", { threadId }, 15 * 60_000)).outcome;
+  return (await call("threads.compact", { threadId }, 15 * 60_000)).outcome;
 }
 
 export async function interrupt() {
   const threadId = state.activeThreadId;
-  if (threadId) await rpc().call("threads.interrupt", { threadId });
+  if (threadId) await call("threads.interrupt", { threadId });
 }
 
 /** `remember`: "Allow for this thread", later requests of the same tool go through without a card. */
 export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny", remember = false) {
-  await rpc().call("approvals.respond", { threadId, requestId, decision, ...(remember ? { remember } : {}) });
+  await call("approvals.respond", { threadId, requestId, decision, ...(remember ? { remember } : {}) });
   // An older daemon does not announce it.
   set((s) => ({ approvals: s.approvals.filter((a) => a.requestId !== requestId) }));
 }
@@ -1476,29 +1501,29 @@ export function resumeApprovals() {
 
 /** Turns of a thread whose files a rewind can restore. */
 export async function threadCheckpoints(threadId: string): Promise<string[]> {
-  return rpc().call("threads.checkpoints", { threadId });
+  return call("threads.checkpoints", { threadId });
 }
 
 /** Rewinds to one of the user's messages; its text goes back to the composer. */
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
-  const result = await rpc().call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
+  const result = await call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
   set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
   returnToDraft(threadId, { text: result.text, files: outgoing(result.attachments), design: result.design });
   return result;
 }
 
 export async function renameThread(threadId: string, title: string) {
-  const thread = await rpc().call("threads.update", { threadId, title });
+  const thread = await call("threads.update", { threadId, title });
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
 export async function settleThread(threadId: string, removeWorktree: boolean) {
-  const thread = await rpc().call("threads.settle", { threadId, removeWorktree }, 150_000);
+  const thread = await call("threads.settle", { threadId, removeWorktree }, 150_000);
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
 export async function reopenThread(threadId: string) {
-  const thread = await rpc().call("threads.update", { threadId, archived: false }, 150_000);
+  const thread = await call("threads.update", { threadId, archived: false }, 150_000);
   set((s) => ({ threads: upsert(s.threads, thread) }));
 }
 
@@ -1507,7 +1532,7 @@ export async function deleteThreads(threadIds: string[]) {
   const left: string[] = [];
   let failed: string | undefined;
   try {
-    for (const threadId of threadIds) left.push(...((await rpc().call("threads.delete", { threadId }, 60_000)).left ?? []));
+    for (const threadId of threadIds) left.push(...((await call("threads.delete", { threadId }, 60_000)).left ?? []));
   } catch (err) {
     // The caller shows it, unless something else has to be known too.
     if (!left.length) throw err;
@@ -1628,13 +1653,13 @@ export function openMcp(open = true) {
 }
 
 export async function addMcpServer(name: string, transport: McpTransportConfig) {
-  const server = await rpc().call("mcp.add", { name, transport, enabled: true });
+  const server = await call("mcp.add", { name, transport, enabled: true });
   set((s) => ({ mcpServers: upsert(s.mcpServers, server) }));
   return server;
 }
 
 export async function updateMcpServer(serverId: string, patch: { enabled?: boolean; name?: string; transport?: McpTransportConfig }) {
-  const server = await rpc().call("mcp.update", { serverId, ...patch });
+  const server = await call("mcp.update", { serverId, ...patch });
   set((s) => ({ mcpServers: upsert(s.mcpServers, server) }));
   return server;
 }
@@ -1650,17 +1675,17 @@ export function mcpSummary(servers: readonly McpServerInfo[]): { enabled: number
 }
 
 export async function removeMcpServer(serverId: string) {
-  await rpc().call("mcp.remove", { serverId });
+  await call("mcp.remove", { serverId });
   set((s) => ({ mcpServers: s.mcpServers.filter((x) => x.id !== serverId) }));
 }
 
 export async function testMcpServer(serverId: string) {
   // Longer than the daemon waits for the server, which then says why. The state itself comes as an event.
-  return rpc().call("mcp.connect", { serverId }, 150_000);
+  return call("mcp.connect", { serverId }, 150_000);
 }
 
 export async function loadMcpTools(serverId: string) {
-  const tools = await rpc().call("mcp.tools", { serverId });
+  const tools = await call("mcp.tools", { serverId });
   set((s) => ({ mcpTools: { ...s.mcpTools, [serverId]: tools } }));
 }
 
@@ -1679,14 +1704,14 @@ export function openScreen(screen: Screen | null, settingsPane: SettingsPane | n
 
 async function reloadSettings() {
   try {
-    set({ settings: await rpc().call("settings.get", {}) });
+    set({ settings: await call("settings.get", {}) });
   } catch {
     // older daemon: Settings shows what it can
   }
 }
 
 export async function updateSettings(patch: RpcParams<"settings.update">) {
-  const settings = await rpc().call("settings.update", patch);
+  const settings = await call("settings.update", patch);
   set({ settings });
   if (patch.defaultMode !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, mode: settings.defaultMode } }));
   if (patch.defaultEffort !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, effort: settings.defaultEffort } }));
