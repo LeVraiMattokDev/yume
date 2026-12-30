@@ -1,3 +1,5 @@
+<!-- English PR title and commit subjects, e.g. fix(desktop): restore keyboard focus. -->
+
 ## Summary
 
 <!-- What does this change do, and why? Link related issues (Closes #123). -->
@@ -19,6 +21,8 @@
 - [ ] `pnpm -r typecheck` passes
 - [ ] `pnpm -r test` passes
 - [ ] `pnpm -r build` passes
+- [ ] The PR title and non-merge commits follow Conventional Commits in English
+<!-- Maintainer: verify the final squash subject, What changed and Assisted-by trailers before merging. -->
 - [ ] All text (code, UI, docs, commits) is in English
 - [ ] No em dash or en dash characters
 - [ ] Screenshots updated in `docs/screenshots/` (UI changes)
