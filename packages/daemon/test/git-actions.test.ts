@@ -543,7 +543,9 @@ describe("git actions", () => {
     rmSync(join(repo, "a.txt"));
     writeFileSync(join(repo, "b.txt"), "changed\n");
     run(repo, "config", "commit.gpgsign", "true");
-    run(repo, "config", "gpg.program", "no-such-program");
+    // The user's default may be SSH signing, which ignores gpg.program.
+    run(repo, "config", "gpg.format", "openpgp");
+    run(repo, "config", "gpg.openpgp.program", "no-such-program");
     await expect(gitCommit(repo, "x", ["a.txt"])).rejects.toThrow();
     run(repo, "config", "commit.gpgsign", "false");
     expect((await gitCommit(repo, "x", ["a.txt"])).files).toBe(1);
