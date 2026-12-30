@@ -190,11 +190,15 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isComposing(e)) return;
+      if (e.defaultPrevented || isComposing(e)) return;
       const s = getState();
       const mod = hasMod(e);
       const key = e.key.toLowerCase();
       const focused = document.activeElement;
+      const terminalKey = e.ctrlKey && (e.key === "`" || e.code === "Backquote");
+      const tool = mod && e.shiftKey && !e.altKey ? TOOL_KEYS[key] : undefined;
+      // Shell shortcuts stay in the terminal. Only panel switches work over it.
+      if (focused?.closest(".xterm") && !terminalKey && !tool) return;
       // Anything over the app (Settings, MCP, a dialog) keeps the keyboard: shortcuts wait behind it.
       const blocked = Boolean(s.screen || s.mcpOpen || s.connectOpen || modalOpen());
 
@@ -223,15 +227,15 @@ export function App() {
         if (isTypingTarget(focused) && (focused as HTMLInputElement).value) return;
         e.preventDefault();
         switchThread({ step: e.key === "ArrowUp" ? -1 : 1 });
-      } else if (e.ctrlKey && (e.key === "`" || e.code === "Backquote")) {
+      } else if (terminalKey) {
         e.preventDefault();
         if (s.activeThreadId && !amongBakus()) togglePanel("terminal");
       } else if (mod && e.shiftKey && !e.altKey && key === "a") {
         e.preventDefault();
         if (!e.repeat) archiveOnScreen();
-      } else if (mod && e.shiftKey && !e.altKey && TOOL_KEYS[key]) {
+      } else if (tool) {
         e.preventDefault();
-        if (s.activeThreadId && !amongBakus()) openTool(TOOL_KEYS[key]!);
+        if (s.activeThreadId && !amongBakus()) openTool(tool);
       } else if (mod && e.shiftKey && !e.altKey && key === "d" && s.settings?.bakus) {
         e.preventDefault();
         openDen();

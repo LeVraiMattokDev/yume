@@ -856,6 +856,22 @@ async function terminalChecks(page) {
   check(await page.evaluate(() => window.terminalRequests.length === 1), "terminal: opened the same shell twice");
   check(await page.locator(".xterm-screen").evaluate((screen) => screen.clientWidth <= screen.closest(".yume-term").clientWidth), "terminal: old width after resize");
   const input = page.locator(".xterm-helper-textarea");
+  await input.focus();
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    window.archiveAttempted = false;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === "string" && data.includes('"threads.settle"')) {
+        window.archiveAttempted = true;
+        return;
+      }
+      return send.call(this, data);
+    };
+    window.restoreSend = () => { WebSocket.prototype.send = send; };
+  });
+  await page.keyboard.press("Control+Shift+A");
+  check(!await page.evaluate(() => window.archiveAttempted), "terminal: tried to archive the thread while typing in its shell");
+  await page.evaluate(() => window.restoreSend());
   const tab = (n) => page.locator(`[data-terminal-slot="${n}"]`);
   const add = page.locator("[data-terminal-add]");
   const ready = async (n) => {
