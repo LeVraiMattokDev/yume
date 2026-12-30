@@ -62,6 +62,8 @@ Mode mapping:
 | Auto-edit | `acceptEdits` + approval tool | `untrusted` / `workspace-write`; Yume accepts edits inside the thread's folder on its own | `accept-edits`, `acceptEdits`, `auto_edit`, ...; Yume accepts edits on its own |
 | Full access | `--dangerously-skip-permissions` | `never` / `danger-full-access` | `yolo`, `bypassPermissions`, `auto`, ...; Yume accepts everything |
 
+The desktop and mobile model pickers show each exact selection id (`resolved` or `id`) once per agent. When a default or alias points to a listed model, its explicit entry represents both choices, including in search and favorites.
+
 The first mode the agent offers from the candidate list wins. The model is set with `session/set_model` or the `model` config option.
 
 Reasoning effort, only where the agent really has one:
