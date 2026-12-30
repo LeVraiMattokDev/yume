@@ -85,9 +85,24 @@ export interface ThreadGroup {
  */
 export function groupThreads(list: Thread[], comparisons: Comparison[]): ThreadGroup[] {
   const byId = new Map(list.map((t) => [t.id, t]));
+  const roots = new Map<string, Thread>();
   const rootOf = (t: Thread): Thread => {
-    const parent = t.parentThreadId ? byId.get(t.parentThreadId) : undefined;
-    return parent ? rootOf(parent) : t;
+    if (!t.parentThreadId) return t;
+    const path = new Set<string>();
+    let root = t;
+    while (root.parentThreadId && !path.has(root.id)) {
+      const known = roots.get(root.id);
+      if (known) {
+        root = known;
+        break;
+      }
+      const parent = byId.get(root.parentThreadId);
+      if (!parent) break;
+      path.add(root.id);
+      root = parent;
+    }
+    for (const id of path) roots.set(id, root);
+    return root;
   };
   const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
   const groups = new Map<string, ThreadGroup>();

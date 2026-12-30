@@ -33,9 +33,36 @@ export function rowState(threads: readonly Thread[], waiting: ReadonlySet<string
   return threads.some((t) => unread.has(t.id)) ? "unread" : null;
 }
 
+function childrenOf(threads: Thread[]) {
+  const children = new Map<string, Thread[]>();
+  for (const thread of threads) {
+    if (!thread.parentThreadId) continue;
+    const siblings = children.get(thread.parentThreadId) ?? [];
+    siblings.push(thread);
+    children.set(thread.parentThreadId, siblings);
+  }
+  return children;
+}
+
+/** Walk each family once, even when an imported parent link points back to its own branch. */
+function walkFamilies(roots: Thread[], children: Map<string, Thread[]>) {
+  const rows: { thread: Thread; depth: number; children: Thread[] }[] = [];
+  const visited = new Set<string>();
+  const stack = roots.map((thread) => ({ thread, depth: 0 })).reverse();
+  while (stack.length) {
+    const { thread, depth } = stack.pop()!;
+    if (visited.has(thread.id)) continue;
+    visited.add(thread.id);
+    const next = children.get(thread.id) ?? [];
+    rows.push({ thread, depth, children: next });
+    for (let i = next.length - 1; i >= 0; i--) stack.push({ thread: next[i]!, depth: depth + 1 });
+  }
+  return rows;
+}
+
 /** A thread and the ones it started, at any depth, among `threads`. */
 export function familyOf(threads: Thread[], root: Thread): Thread[] {
-  return [root, ...threads.filter((t) => t.parentThreadId === root.id).flatMap((t) => familyOf(threads, t))];
+  return walkFamilies([root], childrenOf(threads)).map((row) => row.thread);
 }
 
 export interface SidebarGroups {
@@ -51,11 +78,13 @@ export interface SidebarGroups {
 export function sidebarGroups(threads: Thread[], comparisons: Comparison[], pins: readonly string[]): SidebarGroups {
   const contenders = new Set(comparisons.flatMap((c) => c.threadIds));
   const open = threads.filter((t) => !t.archivedAt);
-  const unpinned = open.filter((t) => !pins.includes(t.id));
-  const pinned = pins.flatMap((id): ThreadGroup[] => {
-    const thread = open.find((t) => t.id === id);
+  const pinIds = new Set(pins);
+  const byId = new Map(open.map((t) => [t.id, t]));
+  const children = childrenOf(pinIds.size ? open.filter((t) => !pinIds.has(t.id)) : []);
+  const pinned = [...pinIds].flatMap((id): ThreadGroup[] => {
+    const thread = byId.get(id);
     if (!thread) return [];
-    return [{ key: id, threads: contenders.has(id) ? [thread] : familyOf(unpinned, thread) }];
+    return [{ key: id, threads: contenders.has(id) ? [thread] : walkFamilies([thread], children).map((row) => row.thread) }];
   });
   const above = new Set(pinned.flatMap((g) => g.threads.map((t) => t.id)).filter((id) => !contenders.has(id)));
 
@@ -130,12 +159,13 @@ export function rowsOf(groups: ThreadGroup[], comparisons: Comparison[], unfolde
 
 /** Sub-threads in the order they were started, so that a tree stays still while its agents work. */
 function treeOf(list: Thread[]): { thread: Thread; depth: number; children: Thread[] }[] {
+  if (list.length === 1) return [{ thread: list[0]!, depth: 0, children: [] }];
   const ids = new Set(list.map((t) => t.id));
-  const walk = (thread: Thread, depth: number): ReturnType<typeof treeOf> => {
-    const children = list.filter((t) => t.parentThreadId === thread.id).sort((a, b) => a.createdAt - b.createdAt);
-    return [{ thread, depth, children }, ...children.flatMap((c) => walk(c, depth + 1))];
-  };
-  return list.filter((t) => !t.parentThreadId || !ids.has(t.parentThreadId)).flatMap((t) => walk(t, 0));
+  const children = childrenOf(list);
+  for (const siblings of children.values()) siblings.sort((a, b) => a.createdAt - b.createdAt);
+  const roots = list.filter((t) => !t.parentThreadId || !ids.has(t.parentThreadId));
+  // A cycle has no root. Keep its rows accessible after the intact families.
+  return walkFamilies([...roots, ...list], children);
 }
 
 export interface SwitchTarget {

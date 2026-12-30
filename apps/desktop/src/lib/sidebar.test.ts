@@ -20,6 +20,26 @@ describe("toggleId", () => {
 });
 
 describe("sidebarGroups", () => {
+  it("can list, pin and archive a long chain of sub-agents in either order", () => {
+    const threads = Array.from({ length: 6000 }, (_, i) => thread(String(i), { parentThreadId: i ? String(i - 1) : null }));
+    const root = threads[0]!;
+    const latest = [...threads].reverse();
+    const { recent } = sidebarGroups(latest, [], []);
+    expect(keys(recent)).toEqual([root.id]);
+    const rows = rowsOf(recent, [], () => false);
+    expect(rows).toHaveLength(threads.length);
+    expect(rows.at(-1)).toMatchObject({ key: "5999", depth: 5999 });
+    expect(sidebarGroups(threads, [], ["0", "3000"]).pinned.map((g) => g.threads.length)).toEqual([3000, 3000]);
+    expect(familyOf(latest, root)).toEqual(threads);
+  });
+
+  it("shows each thread once even with a cycle in the parent links", () => {
+    const threads = [thread("child", { parentThreadId: "a" }), thread("a", { parentThreadId: "b" }), thread("b", { parentThreadId: "a" })];
+    const { recent } = sidebarGroups(threads, [], []);
+    expect(keys(rowsOf(recent, [], () => false)).sort()).toEqual(["a", "b", "child"]);
+    expect(keysOf(familyOf(threads, threads[1]!)).sort()).toEqual(["a", "b", "child"]);
+  });
+
   it("lists every project in one go, pins on top in pin order", () => {
     const threads = [thread("1", { projectId: "a" }), thread("2", { projectId: "b" }), thread("3", { projectId: "a" })];
     const { pinned, recent } = sidebarGroups(threads, [], ["3", "gone", "2"]);
