@@ -408,24 +408,37 @@ export function onDaemonEvent(fn: (e: DaemonEvent) => void) {
 /* Connection                                                          */
 /* ------------------------------------------------------------------ */
 
+let connectionAttempt = 0;
+let cancelConnection: (() => void) | undefined;
+
+/** A new choice of computer supersedes both address lookup and an unfinished connection. */
+function beginConnection() {
+  cancelConnection?.();
+  return ++connectionAttempt;
+}
+
 export async function boot() {
+  const attempt = beginConnection();
   set({ boot: "resolving", connectError: null });
   // Decided before the daemon answers: the notes show even on the connect screen.
   announceReleases(null);
   const target = await resolveConnection();
+  if (attempt !== connectionAttempt) return;
   if (!target) {
     set({ boot: "no-daemon" });
     return;
   }
-  const error = await connectTo(target);
+  const error = await tryConnection(target, false);
   // A saved address that no longer answers, or a rejected token: the connect screen says why.
-  if (error) set({ boot: "no-daemon", target, connectError: error });
+  if (error && attempt === connectionAttempt) set({ boot: "no-daemon", target, connectError: error });
 }
 
 /** Looks again for a service that did not answer, without leaving the connect screen: the app opens as soon as it does. */
 export async function lookAgain() {
+  if (cancelConnection || state.boot !== "no-daemon") return;
+  const attempt = connectionAttempt;
   const target = await resolveConnection(false);
-  if (target && state.boot === "no-daemon") await connectTo(target);
+  if (target && attempt === connectionAttempt && state.boot === "no-daemon") await connectTo(target);
 }
 
 /** How long a first connection may take before it counts as unreachable. */
@@ -437,6 +450,11 @@ const CONNECT_TIMEOUT = 10_000;
  * address or token never leaves an empty app. `remember` saves it for the next launches.
  */
 export function connectTo(target: ConnectionTarget, remember = false): Promise<string | null> {
+  beginConnection();
+  return tryConnection(target, remember);
+}
+
+function tryConnection(target: ConnectionTarget, remember: boolean): Promise<string | null> {
   const next = new DaemonClient(target);
   // The first connection is the app's right away (calls made meanwhile fail softly); a switch
   // keeps the current one until the new one is accepted.
@@ -446,6 +464,7 @@ export function connectTo(target: ConnectionTarget, remember = false): Promise<s
     const settle = (error: string | null) => {
       if (done) return;
       done = true;
+      cancelConnection = undefined;
       off();
       clearTimeout(timer);
       if (error) {
@@ -459,6 +478,7 @@ export function connectTo(target: ConnectionTarget, remember = false): Promise<s
       else if (status.state === "closed") settle(status.reason);
     });
     const timer = setTimeout(() => settle(getT().connection.unreachable), CONNECT_TIMEOUT);
+    cancelConnection = () => settle(getT().connection.disconnected);
     next.connect();
   });
 }
@@ -638,6 +658,7 @@ export function goBack() {
 
 /** Shows or hides the "Connect to another computer" dialog. */
 export function openConnect(open = true) {
+  if (!open && state.connectOpen) cancelConnection?.();
   set({ connectOpen: open });
 }
 

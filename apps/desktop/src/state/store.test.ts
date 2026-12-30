@@ -327,6 +327,56 @@ describe("Requests waiting for an answer", () => {
 });
 
 describe("A service that does not answer", () => {
+  const remote = { url: "wss://other.example/ws", token: "other" };
+
+  it("keeps the original connection when a cancelled switch answers late", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const original = store.getState().target;
+    store.openConnect();
+    const switching = store.connectTo(remote, true);
+    store.openConnect(false);
+    daemon.open!();
+    expect(await switching).toBeTruthy();
+    expect(store.getState()).toMatchObject({ boot: "ready", target: original, connectOpen: false });
+  });
+
+  it("does not let a background retry take over from a manual connection", async () => {
+    const { store } = await startFresh();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    daemon.lose!(1000);
+    await vi.waitFor(() => expect(store.getState().boot).toBe("no-daemon"));
+    daemon.open = null;
+    const retry = store.lookAgain();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    const old = daemon.open!;
+    const switching = store.connectTo(remote, true);
+    const accept = daemon.open!;
+    const automatic = store.lookAgain();
+    await Promise.resolve();
+    expect(daemon.open).toBe(accept);
+    accept();
+    await switching;
+    old();
+    await Promise.all([retry, automatic]);
+    expect(store.getState().target).toEqual(remote);
+  });
+
+  it("ignores an earlier startup failure after a successful retry", async () => {
+    const { store } = await startFresh();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    const oldFailure = daemon.lose!;
+    daemon.open = null;
+    const retry = store.boot();
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    daemon.open!();
+    await retry;
+    await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
+    oldFailure(1000);
+    await Promise.resolve();
+    expect(store.getState()).toMatchObject({ boot: "ready", connectError: null });
+  });
+
   it("opens the app when it does at last", async () => {
     const { store } = await startFresh();
     await vi.waitFor(() => expect(daemon.open).not.toBeNull());
