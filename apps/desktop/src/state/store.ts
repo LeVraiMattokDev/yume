@@ -782,6 +782,8 @@ async function loadAll(first: boolean) {
   clearInterval(approvalsTimer);
   if (isOldDaemon(state)) approvalsTimer = setInterval(() => void readApprovals(c), APPROVALS_MS);
   subscriptions.clear();
+  usageReads.clear();
+  if (state.usageBusy.length) set({ usageBusy: [] });
   // These optional lists can fail independently of the thread list.
   void c.call("mcp.list", {}).then((mcpServers) => {
     if (current()) set({ mcpServers });
@@ -1832,31 +1834,42 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** Latest check per provider, or all providers. A manual check supersedes a background read (null). */
+const usageReads = new Map<string | null, symbol>();
+
 /** Reads the usage; `refresh` asks the CLIs again (free), `providerId` alone checks one (Claude: a tiny request). */
 /** `silent`: a background refresh of the open Usage screen, no spinner and no error thrown. */
 export async function loadUsage(opts: { refresh?: boolean; providerId?: string; silent?: boolean } = {}) {
   const { silent, ...asked } = opts;
   const query = { ...asked, timeZone: timeZone() };
-  if (silent) {
-    if (state.usageBusy.length) return;
-    try {
-      set({ usage: await rpc().call("usage.list", query, 90_000) });
-    } catch {
-      // the next tick tries again; the figures on screen stay
-    }
-    return;
-  }
-  const read = opts.providerId ?? "all";
-  set((s) => ({ usageBusy: [...s.usageBusy, read] }));
+  if (silent && (state.usageBusy.length || usageReads.has(null))) return;
+  const { connection } = state;
+  const read = silent ? null : (opts.providerId ?? "all");
+  const request = Symbol();
+  usageReads.delete(null);
+  usageReads.set(read, request);
+  const current = () => connection === state.connection && usageReads.get(read) === request;
+  if (read !== null && !state.usageBusy.includes(read)) set({ usageBusy: [...state.usageBusy, read] });
   try {
+    const source = rpc();
     // An agent takes seconds to answer: until then, what the daemon already knows.
-    if (!opts.refresh) set({ usage: await rpc().call("usage.list", { ...query, stored: true }, 90_000) });
-    const usage = await rpc().call("usage.list", query, 90_000);
+    if (!silent && !opts.refresh) {
+      const stored = await source.call("usage.list", { ...query, stored: true }, 90_000);
+      if (!current()) return;
+      set({ usage: stored });
+    }
+    const usage = await source.call("usage.list", query, 90_000);
+    if (!current()) return;
     set({ usage });
     const error = usage.find((u) => u.providerId === opts.providerId)?.error;
     if (error) throw new Error(`${getT().usage.failed}${getT().common.colon}${error}`);
+  } catch (err) {
+    if (!silent && current()) throw err;
   } finally {
-    set((s) => ({ usageBusy: s.usageBusy.filter((id) => id !== read) }));
+    if (usageReads.get(read) === request) {
+      usageReads.delete(read);
+      if (read !== null) set((s) => ({ usageBusy: s.usageBusy.filter((id) => id !== read) }));
+    }
   }
 }
 
@@ -1865,7 +1878,9 @@ let reportRequest = 0;
 
 /** Tokens and their API equivalent over a period (remembered), cut in the days and hours of this device. */
 export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
+  const { connection } = state;
   const request = ++reportRequest;
+  const current = () => request === reportRequest && state.connection === connection;
   if (period !== state.usagePeriod) {
     writeJson("yume.usagePeriod", period);
     set({ usagePeriod: period });
@@ -1875,9 +1890,9 @@ export async function loadUsageReport(period: UsagePeriod = state.usagePeriod) {
   try {
     const report = await rpc().call("usage.report", { period, timeZone: timeZone() });
     // An answer to an older request (another period, or the same one asked again) is dropped.
-    if (request === reportRequest) set({ usageReport: report, usageReportError: null });
+    if (current()) set({ usageReport: report, usageReportError: null });
   } catch (err) {
-    if (request !== reportRequest) return;
+    if (!current()) return;
     // A report of this period stays shown; one of another period would be wrong.
     set({
       usageReport: state.usageReport?.period === period ? state.usageReport : null,

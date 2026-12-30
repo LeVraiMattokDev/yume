@@ -651,6 +651,62 @@ describe("Usage report", () => {
 });
 
 describe("Usage limits", () => {
+  it("does not continue a stored usage read on a different computer", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (list: unknown[]) => void;
+    daemon.answers["usage.list"] = () => new Promise<unknown[]>((resolve) => (finish = resolve));
+    const old = store.loadUsage();
+    const change = store.connectTo({ url: "wss://other.example/ws", token: "other" });
+    daemon.open!();
+    await change;
+    const busy = store.getState().usageBusy;
+    const read = vi.fn(() => []);
+    daemon.answers["usage.list"] = read;
+    finish([{ providerId: "old" }]);
+    await old;
+    expect(read).not.toHaveBeenCalled();
+    expect(busy).toEqual([]);
+    expect(store.getState().usage).toBeNull();
+  });
+
+  it("drops late background limits and reports from a different computer", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (list: unknown[]) => void;
+    let report!: (result: unknown) => void;
+    daemon.answers["usage.list"] = () => new Promise<unknown[]>((resolve) => (finish = resolve));
+    daemon.answers["usage.report"] = () => new Promise((resolve) => (report = resolve));
+    const old = Promise.all([store.loadUsage({ silent: true }), store.loadUsageReport()]);
+    const change = store.connectTo({ url: "wss://other.example/ws", token: "other" });
+    daemon.open!();
+    await change;
+    daemon.answers["usage.list"] = () => [{ providerId: "current" }];
+    await store.loadUsage({ refresh: true });
+    finish([{ providerId: "old" }]);
+    report({ period: "30d", agents: [{ providerId: "old" }] });
+    await old;
+    expect(store.getState()).toMatchObject({ usage: [{ providerId: "current" }], usageReport: null, usageReportError: null });
+  });
+
+  it("keeps a second check busy and drops an older background answer after a manual refresh", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const replies: ((list: unknown[]) => void)[] = [];
+    daemon.answers["usage.list"] = () => new Promise<unknown[]>((resolve) => replies.push(resolve));
+    const background = store.loadUsage({ silent: true });
+    const first = store.loadUsage({ refresh: true, providerId: "codex" });
+    const second = store.loadUsage({ refresh: true, providerId: "codex" });
+    replies[1]!([{ providerId: "codex", status: "pending" }]);
+    await first;
+    expect(store.getState().usageBusy).toEqual(["codex"]);
+    replies[2]!([{ providerId: "codex", status: "ok" }]);
+    await second;
+    replies[0]!([{ providerId: "codex", status: "pending" }]);
+    await background;
+    expect(store.getState()).toMatchObject({ usage: [{ status: "ok" }], usageBusy: [] });
+  });
+
   it("shows what the daemon stored while the agents are asked", async () => {
     const { store, connect } = await startFresh();
     await connect();
