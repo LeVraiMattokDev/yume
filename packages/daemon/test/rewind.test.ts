@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkpointRef, hasCheckpoint } from "../src/checkpoints.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as checkpoints from "../src/checkpoints.ts";
 import { openDb } from "../src/db/index.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { withContext, type ProviderAdapter } from "../src/providers/types.ts";
@@ -13,6 +13,7 @@ import { TerminalManager } from "../src/terminal.ts";
 import { ThreadService } from "../src/threads.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
 
+const { checkpointRef, hasCheckpoint } = checkpoints;
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 /** An agent whose turns edit files: "write <file> <text>" or "delete <file>". */
@@ -81,6 +82,7 @@ describe("rewind", () => {
     }).id;
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     sqlite.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -297,6 +299,41 @@ describe("rewind", () => {
       attachments: [{ name: "été.png", mime: "image/png", size: 3, dataBase64: "aW1n" }],
       restored: false,
     });
+  });
+
+  it("keeps the conversation and checkpoint when a returned attachment cannot be read", async () => {
+    turns.send(threadId, "write a.txt one", [{ name: "notes.txt", mime: "text/plain", dataBase64: "aGk=" }]);
+    await turns.waitForIdle(threadId);
+    const sent = userMessage("write a.txt one");
+    const file = sent.parts.find((part) => part.kind === "attachment")!;
+    unlinkSync(file.path);
+    mkdirSync(file.path);
+    await expect(threads.rewind(threadId, sent.id, true)).rejects.toThrow();
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    expect(read("a.txt")).toBe("one");
+    expect(await hasCheckpoint(repo, checkpointRef(threadId, sent.turnId!))).toBe(true);
+  });
+
+  it("keeps the conversation and checkpoint when it cannot reset the session", async () => {
+    await send("write a.txt one");
+    const sent = userMessage("write a.txt one");
+    sqlite.exec("CREATE TEMP TRIGGER fail_reset BEFORE UPDATE ON threads BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    await expect(threads.rewind(threadId, sent.id, false)).rejects.toThrow("disk full");
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    expect(threads.checkpoints(threadId)).toContain(sent.turnId);
+    expect(await hasCheckpoint(repo, checkpointRef(threadId, sent.turnId!))).toBe(true);
+    sqlite.exec("DROP TRIGGER fail_reset");
+    await expect(threads.rewind(threadId, sent.id, false)).resolves.toMatchObject({ text: "write a.txt one" });
+  });
+
+  it("still gives the draft back if Git cannot clean up an unused checkpoint", async () => {
+    await send("write a.txt one");
+    const sent = userMessage("write a.txt one");
+    vi.spyOn(checkpoints, "dropCheckpoints").mockRejectedValueOnce(new Error("git did not start"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(threads.rewind(threadId, sent.id, false)).resolves.toMatchObject({ text: "write a.txt one" });
+    expect(store.listMessages(threadId)).toEqual([]);
+    expect(store.getThread(threadId)).toMatchObject({ providerSessionId: null, sessions: null });
   });
 
   it("still gives the agent its own replies when sharing is off", async () => {

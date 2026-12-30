@@ -306,6 +306,8 @@ export class ThreadService {
       const from = messages.findIndex((m) => m.id === messageId);
       const target = messages[from];
       if (!target || target.role !== "user") throw new RpcError("bad_request", "Rewind starts at one of your messages");
+      // Read the draft before changing either the files or the conversation.
+      const attachments = attachmentsOf(target);
       const removed = messages.slice(from);
       const turnIds = [...new Set(removed.map((m) => m.turnId).filter((t): t is string => Boolean(t)))];
 
@@ -321,14 +323,19 @@ export class ThreadService {
         restored = true;
       }
 
-      store.removeMessages(threadId, removed.map((m) => m.id), turnIds);
-      if (thread.worktree && existsSync(repo)) await dropCheckpoints(repo, turnIds.map((t) => checkpointRef(threadId, t)));
-      const updated = store.updateThread(threadId, { providerSessionId: null, sessions: null, status: "idle" });
+      const updated = store.together(() => {
+        store.removeMessages(threadId, removed.map((m) => m.id), turnIds);
+        return store.updateThread(threadId, { providerSessionId: null, sessions: null, status: "idle" });
+      });
       bus.publish({ type: "messages.removed", threadId, fromMessageId: messageId });
       bus.publish({ type: "thread.updated", thread: updated });
       if (restored) bus.publish({ type: "git.changed", threadId });
+      if (thread.worktree && existsSync(repo)) {
+        // The rewind is committed. A leftover checkpoint can still be removed on archive.
+        await dropCheckpoints(repo, turnIds.map((t) => checkpointRef(threadId, t))).catch((err: unknown) => console.error(`[threads] could not drop checkpoints for ${threadId}`, err));
+      }
       const design = target.parts.find((p) => p.kind === "design")?.of;
-      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), design, attachments: attachmentsOf(target), restored };
+      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), design, attachments, restored };
     });
   }
 
