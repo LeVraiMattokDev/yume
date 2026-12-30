@@ -53,6 +53,8 @@ export class Backlog {
     while (extra > 0) {
       const first = this.parts[0]!;
       const chunk = first.chunks[first.head]!;
+      // The buffer counts UTF-16 code units. Trim both halves of a character together.
+      if (extra < chunk.length && /[\uDC00-\uDFFF]/.test(chunk[extra]!)) extra++;
       if (chunk.length <= extra) {
         extra -= chunk.length;
         first.length -= chunk.length;
@@ -162,6 +164,7 @@ export class TerminalManager {
 
     let live!: Live;
     const onData = (data: string) => {
+      if (!this.terminals.has(terminalId)) return;
       live.backlog.add(data);
       this.bus.publish({ type: "terminal.data", threadId, terminalId, data });
     };
@@ -227,39 +230,53 @@ export class TerminalManager {
       windowsHide: true,
       detached: process.platform !== "win32",
     });
-    // Without a TTY, line endings are bare \n: xterm.js expects \r\n.
-    const forward = (d: Buffer) => onData(d.toString("utf8").replace(/\r?\n/g, "\r\n"));
-    child.stdout?.on("data", forward);
-    child.stderr?.on("data", forward);
+    // Both UTF-8 characters and CRLF can span reads. Each stream has its own decoder.
+    for (const stream of [child.stdout, child.stderr]) {
+      let afterCR = false;
+      stream?.setEncoding("utf8").on("data", (text: string) => {
+        const split = afterCR && text.startsWith("\n");
+        afterCR = text.endsWith("\r");
+        onData((split ? "\n" : "") + text.slice(split ? 1 : 0).replace(/\r?\n/g, "\r\n"));
+      });
+    }
+    const report = (error: Error) => onData(`\r\n[shell] ${error.message}\r\n`);
+    child.stdin?.on("error", report);
     child.on("error", (e) => {
-      onData(`\r\n[shell] ${e.message}\r\n`);
+      report(e);
       onExit(null);
     });
     child.on("close", (code) => onExit(code));
     let line = "";
+    let afterReturn = false;
     return {
       // Minimal local echo and line editing (no TTY to do it for us).
       write: (d) => {
+        if (!child.stdin?.writable) throw new Error("Terminal closed");
+        let echo = "";
         for (const ch of d) {
-          if (ch === "\r") {
-            onData("\r\n");
-            child.stdin?.write(line + "\n");
+          const paired = afterReturn && ch === "\n";
+          afterReturn = ch === "\r";
+          if (paired) continue;
+          if (ch === "\r" || ch === "\n") {
+            echo += "\r\n";
+            child.stdin.write(line + "\n");
             line = "";
           } else if (ch === "\x7f" || ch === "\b") {
             if (line) {
-              line = line.slice(0, -1);
-              onData("\b \b");
+              line = line.replace(/.$/u, "");
+              echo += "\b \b";
             }
           } else if (ch === "\x03") {
             line = "";
-            onData("^C\r\n");
+            echo += "^C\r\n";
             // Interrupts commands started by the shell, not the shell itself.
             if (child.pid && process.platform !== "win32") spawnRaw("pkill", ["-INT", "-P", String(child.pid)], { stdio: "ignore" }).on("error", () => {});
           } else if (ch >= " " || ch === "\t") {
             line += ch;
-            onData(ch);
+            echo += ch;
           }
         }
+        if (echo) onData(echo);
       },
       resize: () => {},
       kill: () => killTree(child.pid, "SIGKILL"),
@@ -280,8 +297,8 @@ export class TerminalManager {
   close(terminalId: string) {
     const t = this.terminals.get(terminalId);
     if (!t) return;
-    t.backend.kill();
     this.terminals.delete(terminalId);
+    t.backend.kill();
     this.bus.publish({ type: "terminal.exit", threadId: t.session.threadId, terminalId, exitCode: null });
   }
 
