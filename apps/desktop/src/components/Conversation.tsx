@@ -2,6 +2,7 @@ import { replyAgent } from "../lib/reply-time.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { closestMatch, findRanges, NEAR_PX, stepMatch } from "../lib/find.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
@@ -135,6 +136,7 @@ export function Conversation({
     setFindOpen(false);
     if (!touchOnly()) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
   };
+  useBack(findOpen, closeFind);
 
   // Mod+F finds in the conversation (not from the terminal nor a dialog).
   useEffect(() => {
@@ -162,7 +164,7 @@ export function Conversation({
 
   return (
     <>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="@container/transcript relative flex min-h-0 flex-1 flex-col">
         {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={closeFind} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] @max-md/sheet:px-4 @max-md/sheet:pt-5 phone:px-4 phone:pt-5">
@@ -440,6 +442,7 @@ function FindBar({
   };
 
   const count = ranges.length;
+  const status = words && (count ? t.thread.findCount(index + 1, count) : found.words === words ? t.thread.noMatches : "…");
   return (
     <div
       role="search"
@@ -466,8 +469,11 @@ function FindBar({
         aria-label={t.thread.find}
         className="w-44 min-w-0 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none phone:flex-1"
       />
-      <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute" aria-live="polite">
-        {words && (count ? t.thread.findCount(index + 1, count) : found.words === words ? t.thread.noMatches : "…")}
+      <span className="shrink-0 text-right text-xs text-ink-mute @sm/transcript:min-w-14" aria-live="polite" title={status}>
+        <span className="@max-sm/transcript:sr-only">{status}</span>
+        <span className="rounded-chip bg-cloud-line px-1.5 py-0.5 tabular-nums empty:hidden @sm/transcript:hidden" aria-hidden>
+          {words && (count ? `${index + 1}/${count}` : found.words === words ? "0" : "…")}
+        </span>
       </span>
       <button
         type="button"

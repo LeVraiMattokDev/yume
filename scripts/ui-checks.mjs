@@ -24,6 +24,7 @@
  * 6. Changes: a commit takes every file at first, then only the ones left checked, with the mouse and from
  *    the keyboard. In the first language only: it really commits.
  * 7. A wide sidebar and tools leave room for the conversation and find bar, even after resizing.
+ * 8. On a short phone, requests leave the list and Send within reach. Back closes Find first.
  */
 import { chromium } from "playwright-core";
 
@@ -47,8 +48,8 @@ const check = (ok, what) => (ok ? passed++ : failures.push(what));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 
-async function open(locale, frozenAt) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+async function open(locale, frozenAt, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", ...options });
   await context.addInitScript((l) => {
     if (window !== top) return;
     localStorage.setItem("yume.theme", JSON.stringify("day"));
@@ -475,6 +476,41 @@ async function workspaceChecks(page, locale) {
   }
 }
 
+/** A short phone with pending approvals. The thread list, Find and the message box stay usable. */
+async function phoneChecks(locale) {
+  const { page, context } = await open(locale, undefined, { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  const requests = page.locator(".thread-rail [role=region] button[aria-expanded]");
+  await requests.waitFor();
+  const list = page.locator("nav [data-scroll-box]").first();
+  check((await list.boundingBox())?.height >= 132, `${locale} phone: fewer than three rows of threads`);
+  await requests.tap();
+  await page.locator(".thread-rail [data-card]").first().waitFor();
+  await requests.tap();
+  await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().tap();
+  const field = page.locator("main [data-composer]");
+  await field.waitFor();
+  await page.keyboard.press("Control+f");
+  const search = page.locator("main [role=search] input");
+  await search.fill("no matches here");
+  await page.waitForFunction(() => history.state?.layers === 2);
+  await page.waitForTimeout(200);
+  check((await search.boundingBox())?.width >= 90, `${locale} phone: search term squeezed out by the count`);
+  await page.evaluate(() => history.back());
+  await search.waitFor({ state: "hidden" });
+  check(await field.isVisible(), `${locale} phone: Back left the conversation while searching`);
+  await field.fill("A long message. ".repeat(35));
+  check((await field.boundingBox())?.height <= 200, `${locale} phone: long draft covers the conversation`);
+  await page.keyboard.press("Control+n");
+  const send = page.locator(".clearing [data-composer] ~ div").last().getByRole("button").last();
+  await send.waitFor();
+  await page.waitForTimeout(250);
+  check(await send.evaluate((button) => {
+    const r = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }), `${locale} phone: home approval hides Send`);
+  await context.close();
+}
+
 async function commitChecks(page) {
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
   await page.keyboard.press("Control+Shift+G");
@@ -682,6 +718,7 @@ for (const locale of locales) {
   await conversationChecks(page, locale);
   await workspaceChecks(page, locale);
   await sidebarChecks(page, locale);
+  await phoneChecks(locale);
   if (locale === locales[0]) await commitChecks(page);
   await context.close();
 }

@@ -10,7 +10,7 @@ import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { commandOf, mcpInputOf, purposeOf } from "../lib/work.ts";
 import { useArtifacts } from "../state/artifacts.ts";
 import { useBakus } from "../state/bakus.ts";
-import { postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
+import { NEW_DRAFT, postponeApproval, respondApproval, resumeApprovals, selectThread, showNotice, useApp, type AppState } from "../state/store.ts";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { ContenderModel } from "./ContenderModel.tsx";
 import { IconClose, IconShield } from "./icons.tsx";
@@ -24,8 +24,8 @@ const CARD_PX = 125;
 const BESIDE_PX = 1480;
 /** Under this height (the terminal open in a small window), a card would leave nothing of the messages to read. */
 const ROOM_PX = 260;
-/** A phone on its side: a card would leave nothing of the list, and hide the message box of the home screen. */
-const WINDOW_PX = 560;
+/** Leave several thread rows visible even with Bakus and the archive above the card. */
+const LIST_PX = 720;
 
 type Place = "thread" | "list" | "window";
 
@@ -70,17 +70,19 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   const [all, setAll] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const { width, height } = useSize(area);
   const inThread = place === "thread";
   const inList = place === "list";
+  // In the list, the stack itself is only as tall as the cards it shows.
+  const { width, height } = useSize(area, inList);
   const beside = inThread && width >= BESIDE_PX;
   const cards = waiting.filter((a) => !later.includes(a.requestId));
-  // On short desktop home screens a floating card covers the workspace controls.
+  // On short home screens or with a growing draft, a floating card can cover Send.
   // Keep the request counter there, but always surface the card over expanded Git.
   const review = useApp((s) => s.reviewThreadId);
-  const compactHome = place === "window" && !review && !overPanel && width >= 768 && height < 780;
+  const writing = useApp((s) => Boolean(s.drafts[NEW_DRAFT] || s.lineup));
+  const compactHome = place === "window" && !review && !overPanel && (height < 780 || writing);
   // On narrow sheets the actions wrap onto a second row and can cover most of a short conversation.
-  const tight = inThread ? height < ROOM_PX || (width < 380 && height < 460) : compactHome || window.innerHeight < WINDOW_PX;
+  const tight = inThread ? height < ROOM_PX || (width < 380 && height < 460) : inList ? height < LIST_PX : compactHome || height < 560;
   const most = folded || tight ? 0 : beside ? Math.min(Math.floor((height * 0.5) / CARD_PX), SHOWN) : asking ? 0 : 1;
   const shown = all ? cards : cards.slice(0, most);
   const rest = waiting.length - shown.length;
@@ -136,17 +138,17 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   );
 }
 
-export function useSize(ref: RefObject<HTMLElement | null>) {
+export function useSize(ref: RefObject<HTMLElement | null>, parent = false) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
-    const el = ref.current;
+    const el = parent ? ref.current?.parentElement : ref.current;
     if (!el) return;
     const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     measure();
     return () => observer.disconnect();
-  }, [ref]);
+  }, [ref, parent]);
   return size;
 }
 

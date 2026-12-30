@@ -52,6 +52,7 @@ export function Welcome() {
   const picked = useApp((s) => s.lineup);
   const lineup = noProject || isRepo === false ? null : picked;
   const phone = usePhone();
+  const waiting = useApp((s) => s.connection.state === "open" && s.approvals.length > 0);
   const bakus = useBakus((d) => d.bakus);
 
   useEffect(() => {
@@ -92,7 +93,7 @@ export function Welcome() {
           hide(!hidden);
         },
       }]);
-    }} className="clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
+    }} className={cx("clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6 phone:px-3", waiting && "phone:pb-14")}>
       {/* What comes and goes up there never moves the composer. */}
       <div className="flex w-full flex-[40] phone:flex-[47] flex-col items-center justify-end">
         <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
