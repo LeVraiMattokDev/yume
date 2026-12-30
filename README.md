@@ -22,7 +22,7 @@ The [full feature list](docs/FEATURES.md) also covers dictation, usage and limit
 
 | | |
 | --- | --- |
-| ![Three agents compared side by side](docs/screenshots/36-compare.webp) | ![A design in the panel, as an artifact](docs/screenshots/40-artifact.webp) |
+| ![Three agents compared side by side](docs/screenshots/36-compare.webp) | ![Perseids poster with simulated meteor rates in the artifact panel](docs/screenshots/40-artifact.webp) |
 
 ## Install
 

@@ -92,8 +92,8 @@ for (const [title, text] of [
 
 const loan = await thread({ providerId: "mock", model: "moon", title: "What the house would cost" });
 await turn(loan.id, "What would a loan for the house cost me each month?");
-const poster = await thread({ providerId: "mock", model: "moon", title: "Lantern night poster" });
-await turn(poster.id, "A poster for the lantern night", { design: "poster" });
+const poster = await thread({ providerId: "mock", model: "moon", title: "Perseids poster" });
+await turn(poster.id, "Make a Perseids poster with demo data", { design: "poster" });
 
 // MCP servers: a local stdio server, Yume itself over HTTP, and a disabled server.
 const inProject = join(projectRoot, "packages/daemon/scripts/demo-mcp-server.ts");
