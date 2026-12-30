@@ -834,7 +834,15 @@ async function terminalChecks(page) {
     set({ projects: getState().projects.map((p) => ({ ...p, setup: { ...p.setup, run: "echo hello" } })) });
     const send = WebSocket.prototype.send;
     window.terminalRequests = [];
+    let firstList = true;
     WebSocket.prototype.send = function (data) {
+      if (firstList && typeof data === "string" && data.includes('"terminal.list"')) {
+        firstList = false;
+        const { id } = JSON.parse(data);
+        const reply = { t: "res", id, ok: false, error: { code: "conflict", message: "Failed to read shells" } };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(reply) })));
+        return;
+      }
       if (typeof data === "string" && data.includes('"terminal.open"')) {
         window.terminalRequests.push(() => send.call(this, data));
         return;
@@ -847,6 +855,9 @@ async function terminalChecks(page) {
     };
   });
   await page.keyboard.press("Control+Backquote");
+  await page.locator("[data-terminal-refresh]").waitFor();
+  check(await page.evaluate(() => window.terminalRequests.length === 0), "terminal: list failure started an unknown shell");
+  await page.locator("[data-terminal-refresh]").click();
   await page.waitForFunction(() => window.terminalRequests.length);
   await page.setViewportSize({ width: 900, height: 600 });
   await page.waitForTimeout(300);

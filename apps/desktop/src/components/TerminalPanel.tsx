@@ -13,10 +13,11 @@ import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { addressesAt } from "../lib/terminal-links.ts";
 import { TerminalOutput } from "../lib/terminal-output.ts";
+import { expectedSession, listTerminals, openParams } from "../lib/terminal-sessions.ts";
 import { afterTerminalStop, rememberTerminal, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
-import { IconClipboard, IconClose, IconCopy, IconPlay, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
+import { IconClipboard, IconClose, IconCopy, IconPlay, IconRefresh, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
 import { StopTerminal, TerminalTabs, terminalAction } from "./TerminalTabs.tsx";
 
 /** Gouache palette on the night sky: no neon, settled colors. */
@@ -81,6 +82,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
   const [pending, setPending] = useState<"opening" | "stopping" | null>("opening");
   const busy = pending !== null;
   const [generation, setGeneration] = useState(0);
+  const [discovery, setDiscovery] = useState(0);
   /** Whether the next shell takes the focus: the user asked for it, or the one it replaces had it. */
   const takeFocus = useRef(autoFocus);
 
@@ -89,6 +91,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
   const attached = tabs?.connection;
   const slot = tabs?.slot;
   const online = connection.state === "open" && connection === attached;
+  const retry = !!error && !info;
 
   // Discover the live shells first. The daemon may have restarted while this window was away.
   useEffect(() => {
@@ -107,23 +110,32 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
       if (!current()) return;
       // Reconnect can precede the thread list. Its subscription is idempotent and must precede terminal.open.
       void call("threads.subscribe", { threadId }).catch(() => {});
-      const live = await call("terminal.list", { threadId }, 5000).catch(() => null);
-      if (!current()) return;
-      listed = true;
-      setTabs({ connection, ...terminalTabs(getState().target, threadId, live?.filter((item) => !exited.has(item.terminalId)) ?? null) });
+      try {
+        const live = await listTerminals(() => call("terminal.list", { threadId }, 5000), exited, getT().terminal.changed);
+        if (!current()) return;
+        listed = true;
+        setTabs({ connection, ...terminalTabs(getState().target, threadId, live) });
+      } catch (err) {
+        if (!current()) return;
+        setInfo(null);
+        setError(err instanceof Error ? err.message : String(err));
+        setPending(null);
+      }
     });
     return () => {
       disposed = true;
       off();
     };
-  }, [connection, thread.id]);
+  }, [connection, thread.id, discovery]);
 
   // Only the selected tab owns an xterm. The daemon holds the scrollback of all the others.
   useLayoutEffect(() => {
     const el = host.current;
-    if (!el || !attached || attached !== getState().connection || slot === undefined) return;
+    if (!el || !tabs || !attached || attached !== getState().connection || slot === undefined) return;
     rememberTerminal(getState().target, thread.id, slot);
     if (slot === null) return togglePanel("terminal", false);
+    // Capture the identity on selection. A late exit must not turn a reattach into a new shell.
+    const target = { slot, terminalId: tabs.live.find((item) => item.slot === slot)?.terminalId ?? null };
     setPending("opening");
     setError(null);
     setInfo(null);
@@ -210,9 +222,9 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     const start = async () => {
       if (!active.isCurrent()) return;
       try {
-        const session = await call("terminal.open", { threadId: thread.id, ...(slot === 1 ? {} : { slot }), ...requested });
+        const session = await call("terminal.open", openParams(thread.id, target, !tabs.multiple, requested));
         if (!active.isCurrent()) return;
-        if (session.threadId !== thread.id || (session.slot ?? 1) !== slot) throw new Error(getT().terminal.changed);
+        if (!expectedSession(session, thread.id, target)) throw new Error(getT().terminal.changed);
         if (earlyExits.has(session.terminalId)) exit();
         else {
           active.id = session.terminalId;
@@ -315,8 +327,18 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     }
     if (!active.isCurrent()) return;
     takeFocus.current = true;
-    if (restart) setGeneration((g) => g + 1);
-    else setTabs((s) => s && { ...s, ...afterTerminalStop(s.live, slot) });
+    if (restart) {
+      setTabs((s) => s && { ...s, live: s.live.filter((item) => item.slot !== slot) });
+      setGeneration((g) => g + 1);
+    } else setTabs((s) => s && { ...s, ...afterTerminalStop(s.live, slot) });
+  }
+
+  function rediscover() {
+    takeFocus.current = true;
+    setPending("opening");
+    setError(null);
+    setTabs(null);
+    setDiscovery((n) => n + 1);
   }
 
   return (
@@ -366,13 +388,14 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         )}
         <button
           type="button"
-          disabled={!online || busy}
-          onClick={() => void stop(true)}
+          disabled={busy || (retry ? connection.state !== "open" : !online)}
+          onClick={retry ? rediscover : () => void stop(true)}
           className={terminalAction}
-          aria-label={t.terminal.restartShell}
-          title={t.terminal.restartShell}
+          aria-label={retry ? t.common.refresh : t.terminal.restartShell}
+          title={retry ? t.common.refresh : t.terminal.restartShell}
+          data-terminal-refresh={retry || undefined}
         >
-          <IconRestart width={15} height={15} />
+          {retry ? <IconRefresh width={15} height={15} /> : <IconRestart width={15} height={15} />}
         </button>
         <button
           type="button" data-terminal-hide
