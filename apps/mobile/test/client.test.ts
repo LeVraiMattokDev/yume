@@ -164,6 +164,43 @@ describe("the connection of a phone", () => {
     expect(sockets).toHaveLength(1);
   });
 
+  it("leaves when the last unanswered call times out in the background", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    const sent = client.call("threads.send", { threadId: "t", text: "Hello" }, 1000);
+    const timedOut = expect(sent).rejects.toMatchObject({ code: "timeout" });
+    client.pause();
+    await tick(1000);
+    await timedOut;
+    expect(client.status.state).toBe("paused");
+    expect(sockets[0]!.closed).toBe(true);
+  });
+
+  it("does not reconnect when a health check expires after the phone locks", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    client.check();
+    client.pause();
+    await tick(10_000);
+    expect(sockets).toHaveLength(1);
+    expect(client.status.state).toBe("paused");
+    client.resume();
+    await tick();
+    expect(client.status.state).toBe("open");
+  });
+
+  it("does not keep a failed send pending when the socket throws", async () => {
+    answers = { [HOME]: "daemon" };
+    const { client } = start();
+    await tick();
+    sockets[0]!.send = () => { throw new Error("Cannot write"); };
+    await expect(client.call("threads.list", {})).rejects.toThrow("Cannot write");
+    client.pause();
+    expect(client.status.state).toBe("paused");
+  });
+
   it("drops a connection that died in its sleep", async () => {
     answers = { [HOME]: "daemon" };
     const { client } = start();
