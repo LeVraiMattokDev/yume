@@ -519,21 +519,6 @@ describe("daemon WebSocket", () => {
     c.ws.close();
   });
 
-  it("stops the current turn even when the thread is archived through an update", async () => {
-    registry.register(slowStop);
-    const c = connect();
-    await c.ready;
-    const { id: threadId } = await c.call<{ id: string }>("threads.create", { providerId: "slow-stop" });
-    await c.call("threads.send", { threadId, text: "First" });
-    await c.call("threads.send", { threadId, text: "Later", delivery: "queue" });
-    const archived = await c.call("threads.update", { threadId, archived: true, title: "Paused" });
-    expect(archived).toMatchObject({ status: "idle", archivedAt: expect.any(Number), title: "Paused" });
-    const messages = await c.call<Message[]>("threads.messages", { threadId });
-    expect(messages.at(-1)).toMatchObject({ state: "complete", parts: [{ text: "_Interrupted._" }] });
-    expect(await c.call("threads.queue", { threadId })).toMatchObject([{ text: "Later" }]);
-    c.ws.close();
-  });
-
   it("opens a built-in terminal in the thread's folder", async () => {
     const c = connect();
     await c.ready;
@@ -977,7 +962,7 @@ describe("v0.2.2: renaming and removing a project", () => {
   });
 });
 
-describe("a failed turn", () => {
+describe("failed and interrupted turns", () => {
   it("tells a client that comes later why the last turn failed", async () => {
     registry.register({
       ...slowStop,
@@ -999,6 +984,21 @@ describe("a failed turn", () => {
     expect(await c.call("threads.failure", { threadId: thread.id })).toEqual({ error: null });
     c.ws.close();
   }, 20_000);
+
+  it("stops the current turn even when the thread is archived through an update", async () => {
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const { id: threadId } = await c.call<{ id: string }>("threads.create", { providerId: "slow-stop" });
+    await c.call("threads.send", { threadId, text: "First" });
+    await c.call("threads.send", { threadId, text: "Later", delivery: "queue" });
+    const archived = await c.call("threads.update", { threadId, archived: true, title: "Paused" });
+    expect(archived).toMatchObject({ status: "idle", archivedAt: expect.any(Number), title: "Paused" });
+    const messages = await c.call<Message[]>("threads.messages", { threadId });
+    expect(messages.at(-1)).toMatchObject({ state: "complete", parts: [{ text: "_Interrupted._" }] });
+    expect(await c.call("threads.queue", { threadId })).toMatchObject([{ text: "Later" }]);
+    c.ws.close();
+  });
 
   it("keeps the messages that wait when their thread is settled, and gives them back with it", async () => {
     registry.register(slowStop);
