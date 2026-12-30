@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
+import type { Baku, DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
@@ -330,6 +330,65 @@ describe("Requests waiting for an answer", () => {
 
 describe("A service that does not answer", () => {
   const remote = { url: "wss://other.example/ws", token: "other" };
+
+  it("does not forward a Baku message to a different computer if its conversation was still loading", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const { askBaku } = await import("./bakus.ts");
+    const baku = { id: "baku_1", name: "Momo", threadId: "thr_b" } as Baku;
+    let finish!: (messages: unknown[]) => void;
+    daemon.answers["threads.messages"] = () => new Promise((resolve) => (finish = resolve));
+    const draft = { text: "@Momo Check this", files: [{ name: "notes.txt", mime: "text/plain", size: 1, dataBase64: "QQ==" }] };
+    store.setComposerDraft(store.NEW_DRAFT, draft);
+    const sent = store.sendDraft(store.NEW_DRAFT, "auto", askBaku(store.NEW_DRAFT, baku));
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const change = store.connectTo(remote);
+    daemon.open!();
+    await change;
+    const send = vi.fn(() => ({ status: "started", turnId: "turn_1" }));
+    daemon.answers["threads.send"] = send;
+    finish([]);
+    await sent;
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().drafts[store.NEW_DRAFT]).toEqual(draft);
+    expect(store.getState().sending[store.NEW_DRAFT]).toBeUndefined();
+  });
+
+  it("keeps the new computer's Bakus when the old list fails late", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const { getBakus, loadBakus } = await import("./bakus.ts");
+    let fail!: (err: Error) => void;
+    daemon.answers["bakus.list"] = () => new Promise((_, reject) => (fail = reject));
+    const pending = loadBakus().catch(() => {});
+    const change = store.connectTo(remote);
+    daemon.open!();
+    await change;
+    daemon.answers["bakus.list"] = () => ({ bakus: [{ id: "baku_2" }], states: [], browser: null });
+    await loadBakus();
+    fail(new Error("Old computer went away"));
+    await pending;
+    expect(getBakus()).toMatchObject({ bakus: [{ id: "baku_2" }], loadError: null });
+  });
+
+  it("only releases a Baku's mouse on the computer where it was taken", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const { leaveMouse, loadBakus, takeMouse } = await import("./bakus.ts");
+    const hold = vi.fn(() => ({ ok: true }));
+    daemon.answers["bakus.hold"] = hold;
+    daemon.answers["bakus.list"] = () => ({ bakus: [], states: [{ bakuId: "baku_1", holder: "user" }], browser: null });
+    await loadBakus();
+    await takeMouse("baku_1");
+    const change = store.connectTo(remote);
+    daemon.open!();
+    await change;
+    leaveMouse("baku_1");
+    expect(hold).toHaveBeenCalledTimes(1);
+    await takeMouse("baku_1");
+    leaveMouse("baku_1");
+    expect(hold).toHaveBeenLastCalledWith({ bakuId: "baku_1", holder: "baku" });
+  });
 
   it("uses the new computer's approval defaults and checks its project folder again", async () => {
     const { store, connect } = await startFresh();

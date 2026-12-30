@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Baku, BakuState, DaemonEvent } from "@yume/protocol";
+import { getT } from "../i18n/index.ts";
 import { plainText, type TemplateId } from "../lib/baku.ts";
 import { recipientOf } from "../lib/composer-input.ts";
+import type { ConnectionTarget } from "../lib/daemon-client.ts";
 import { inProgress, readErrand, type Errand } from "../lib/errand.ts";
 import { notifyAttention } from "../lib/notify.ts";
 import { call, getState, loadThread, onDaemonEvent, openDen, readJson, selectThread, send, showThread, startNewThread, useApp, writeJson, type DraftSender } from "./store.ts";
@@ -65,28 +67,38 @@ function readHeard(): Record<string, number> {
 /** Follows the beta setting and the connection. Mounted once, by the app. */
 export function useBakuSync() {
   const enabled = useApp((s) => Boolean(s.settings?.bakus));
-  const open = useApp((s) => s.connection.state === "open");
-  const url = useApp((s) => s.target?.url);
-  useEffect(() => () => shots.clear(), [url]);
+  const connection = useApp((s) => s.connection);
+  const target = useApp((s) => s.target);
+  useEffect(() => () => {
+    shots.clear();
+    taken.clear();
+  }, [target]);
   useEffect(() => {
-    if (enabled) return () => set({ bakus: null, loadError: null, states: {}, making: null });
+    if (enabled) return () => set({ bakus: null, loadError: null, states: {}, browser: null, making: null });
     const s = getState();
     if (s.den || s.threads.find((t) => t.id === s.activeThreadId)?.bakuId) startNewThread();
-  }, [enabled, url]);
+  }, [enabled, target]);
   useEffect(() => {
-    if (enabled && open) void loadBakus().catch(() => {});
-  }, [enabled, open, url]);
+    if (enabled && connection.state === "open") void loadBakus().catch(() => {});
+  }, [enabled, connection]);
 }
+
+let latestList = 0;
 
 /** Reads the list; again when the user asks: it failed, or a browser was installed since. */
 export async function loadBakus() {
+  const { connection } = getState();
+  const request = ++latestList;
+  const current = () => getState().connection === connection && request === latestList;
   try {
     const { bakus, states, browser } = await call("bakus.list", {});
+    if (!current()) return;
     set({ bakus, browser, states: Object.fromEntries(states.map((s) => [s.bakuId, s])), loadError: null });
     // The answers are read from their conversations, which a new connection no longer follows.
     const asked = new Set(Object.values(data.errands).flatMap((list) => list?.map((e) => e.bakuId)));
     for (const baku of bakus) if (asked.has(baku.id)) void loadThread(baku.threadId);
   } catch (err) {
+    if (!current()) return;
     set({ loadError: err instanceof Error ? err.message : String(err) });
     throw err;
   }
@@ -154,22 +166,26 @@ export function showView(view: RoomView) {
 }
 
 /** Bakus whose mouse was taken in this window: another window may have the one of the others. */
-const taken = new Set<string>();
+const taken = new Map<string, ConnectionTarget | null>();
 
 export async function takeMouse(bakuId: string) {
-  taken.add(bakuId);
+  taken.set(bakuId, getState().target);
   await call("bakus.hold", { bakuId, holder: "user" }, 60_000);
 }
 
 /** Leaving with the mouse in hand would keep the Baku waiting for nothing. */
 export function leaveMouse(bakuId: string) {
-  if (taken.delete(bakuId) && data.states[bakuId]?.holder === "user") void call("bakus.hold", { bakuId, holder: "baku" }).catch(() => {});
+  const target = taken.get(bakuId);
+  taken.delete(bakuId);
+  if (target === getState().target && data.states[bakuId]?.holder === "user") void call("bakus.hold", { bakuId, holder: "baku" }).catch(() => {});
 }
 
 /** Sends the draft `key` to the Baku it starts with. The Baku perches on that composer until its answer is closed. */
 export const askBaku = (key: string, baku: Baku): DraftSender => async ({ text, files }) => {
   // Its conversation is followed from before the message goes: the answer is read there.
+  const { connection } = getState();
   await loadThread(baku.threadId);
+  if (getState().connection !== connection) throw new Error(getT().connection.disconnected);
   const here = data.errands[key] ?? [];
   const before = here.find((e) => e.bakuId === baku.id);
   const { messages, queues } = getState();
