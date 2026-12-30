@@ -41,7 +41,7 @@ export function MoonDisc({ fraction, size = 24, className }: { fraction: number;
   );
 }
 
-/** Today's Moon in the sidebar footer: its true phase, and the nights to come on click. */
+/** Today's Moon in the sidebar header: its true phase, and the nights to come on click. */
 export function MoonPhaseButton() {
   const t = useT();
   const locale = useLocale();

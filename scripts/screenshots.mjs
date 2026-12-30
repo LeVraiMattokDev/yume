@@ -150,7 +150,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 {
   const page = await open();
   await thread(page, "Design system night mode");
-  await page.getByRole("button", { name: "MCP servers" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Connection" }).click();
+  await page.getByRole("button", { name: "Open", exact: true }).first().click();
   await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
   // The first server is switched off: its tools cannot be shown.
   await page.getByRole("button", { name: "Show tools" }).last().click();
@@ -260,7 +262,9 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 {
   const page = await open();
   await thread(page, "Design system night mode");
-  await page.getByRole("button", { name: "MCP servers" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Connection" }).click();
+  await page.getByRole("button", { name: "Open", exact: true }).first().click();
   await page.getByRole("dialog", { name: "MCP servers" }).waitFor();
   await page.getByRole("button", { name: "Remote access" }).click();
   await page.getByRole("radio", { name: "Tailscale" }).click();

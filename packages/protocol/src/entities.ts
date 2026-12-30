@@ -383,6 +383,8 @@ export interface Settings {
   enabledProviders: ProviderId[] | null;
   /** Provider of new threads; null: the first ready one. */
   defaultProviderId: ProviderId | null;
+  defaultModelId?: string | null;
+  mobileModel?: { providerId: string; model: string } | null;
   /** Execution mode of new threads. */
   defaultMode: ExecutionMode;
   /** Reasoning effort of new threads; null: the agent's own setting. */

@@ -16,7 +16,7 @@ export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Message
   const p = providers.find((x) => x.id === sel.providerId);
   const m: Partial<ModelOption> | undefined = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
   // The default model goes by its name, once the agent told it.
-  const name = m?.id === "" && m.resolved ? m.hint : m?.label;
+  const name = m?.id === "" ? (m.resolved ? m.hint ?? m.resolved : t.welcome.configured) : m?.label;
   return { provider: p?.label ?? sel.providerId, model: name ?? t.models.default };
 }
 
@@ -92,6 +92,13 @@ export function ModelPicker({
   const installed = on.filter((p) => p.availability.state === "ready");
   const providers = [...installed, ...on.filter((p) => !installed.includes(p))];
   const [open, setOpen] = useState(false);
+  const [query, search] = useState("");
+  useEffect(() => { if (!open) search(""); }, [open]);
+  const term = query.trim().toLowerCase();
+  const matches = installed.flatMap((p) => p.models
+    .filter((m) => (m.id || m.resolved) && [p.label, p.id, m.id, m.label, m.resolved].join(" ").toLowerCase().includes(term))
+    .map((model) => ({ provider: p, model })));
+  const custom = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(query.trim()) && !matches.length;
   const [focused, setFocused] = useState<string | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const models = useRef<HTMLDivElement>(null);
@@ -165,9 +172,9 @@ export function ModelPicker({
   const modelRow = (provider: ProviderInfo, model: ModelOption, hint?: string) => (
     <ModelRow
       key={`${provider.id}:${model.id}`}
-      providerId={onFavorites ? provider.id : undefined}
-      model={model}
-      hint={hint}
+      providerId={term || onFavorites ? provider.id : undefined}
+      model={model.id ? model : { ...model, label: model.resolved || t.welcome.configured }}
+      hint={[term || onFavorites ? provider.label : "", model.id || model.hint].filter(Boolean).join(" · ") || hint}
       checked={model === current}
       pinned={isFavorite(saved, provider, model)}
       onPick={() => {
@@ -220,6 +227,30 @@ export function ModelPicker({
         prefer={prefer}
         label={t.models.picker}
       >
+        <input type="search" value={query} placeholder={t.sidebar.search} aria-label={t.sidebar.search}
+          className="w-full shrink-0 border-b border-cloud-line bg-cloud px-4 py-3 text-sm text-ink outline-none focus:border-sky"
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || (term && e.key === "Enter" && !e.nativeEvent.isComposing)) {
+              e.preventDefault();
+              const first = models.current?.querySelector<HTMLButtonElement>('[role="option"]');
+              if (e.key === "Enter" && !custom) first?.click();
+              else first?.focus();
+            }
+          }} />
+        {term ? (
+          <div ref={models} role="listbox" aria-label={t.models.picker} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-2">
+            {matches.map(({ provider, model }) => modelRow(provider, model))}
+            {custom && installed.map((p) => (
+              <button type="button" role="option" aria-selected={false} key={p.id}
+                className="flex w-full items-center gap-2 rounded-item px-3 py-2 text-sm hover:bg-cloud-line"
+                onClick={() => { onChange({ providerId: p.id, model: query.trim() }); setOpen(false); }}>
+                <AgentMark id={p.id} /> {p.label} <code className="truncate">+ {query.trim()}</code>
+              </button>
+            ))}
+            {!matches.length && !custom && <p className="p-3 text-sm text-ink-mute">{t.welcome.emptyModels}</p>}
+          </div>
+        ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[190px_minmax(0,1fr)] phone:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div className="flex min-h-0 min-w-0 flex-col border-r border-cloud-line bg-cloud">
           <ul
@@ -288,6 +319,7 @@ export function ModelPicker({
             </div>
           )}
         </div>
+        )}
       </Popover>
     </>
   );

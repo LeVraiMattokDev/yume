@@ -175,6 +175,13 @@ describe("the lists of a computer", () => {
     expect(getState().approvals.map((a) => a.requestId)).toEqual(["new"]);
   });
 
+  it("prefers the phone model over the desktop model", async () => {
+    answers = { ...answers, "settings.get": { defaultProviderId: "claude-code", defaultModelId: "desktop", mobileModel: { providerId: "codex", model: "phone" } } as Settings,
+      "providers.list": [agent("claude-code"), agent("codex")] };
+    await pair();
+    expect(getState().next).toMatchObject({ providerId: "codex", model: "phone" });
+  });
+
   it("leave the agent of the next thread alone while it can run", async () => {
     answers = { ...answers, "settings.get": { defaultProviderId: "codex" } as Settings, "providers.list": [agent("claude-code"), agent("codex", "checking")] };
     await pair();

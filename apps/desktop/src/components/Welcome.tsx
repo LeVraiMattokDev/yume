@@ -43,6 +43,7 @@ import { RenameInput, useRename } from "./SidebarRow.tsx";
  */
 export function Welcome() {
   const t = useT();
+  const [hidden, hide] = useState(() => localStorage.getItem("yume.hideHints") === "1");
   const draft = useApp((s) => s.draft);
   const noProject = useApp((s) => isNoProject(s));
   const projectId = useApp((s) => s.activeProjectId);
@@ -76,21 +77,26 @@ export function Welcome() {
           />
         )}
       </div>
-      {!noProject && (
-        <p className="mt-2 text-center text-sm text-white/80">
-          {lineup ? t.compare.hint : draft.workspace === "worktree" ? t.composer.worktreeHint : t.composer.localHint}
-          {isRepo === false && <span className="text-white/70">. {t.composer.gitless}</span>}
-        </p>
-      )}
+
     </div>
   );
 
   return (
-    <section className="clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
+    <section onContextMenu={(e) => {
+      if (!(e.target instanceof Element) || (!e.target.closest(".home-hints") && (!hidden || e.target.closest("button,input,textarea,[contenteditable]")))) return;
+      e.preventDefault();
+      openContextMenu(menuPoint(e), t.shortcuts.title, [{
+        id: "hints", label: hidden ? t.welcome.showHints : t.welcome.hideHints, icon: <IconCheck />,
+        onSelect: () => {
+          localStorage.setItem("yume.hideHints", hidden ? "0" : "1");
+          hide(!hidden);
+        },
+      }]);
+    }} className="clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
       {/* What comes and goes up there never moves the composer. */}
       <div className="flex w-full flex-[40] phone:flex-[47] flex-col items-center justify-end">
         <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>
-        {(phone || lineup) && workspace}
+        {phone && workspace}
         {lineup && <CompareSetup lineup={lineup} />}
         <div className={cx("w-full max-w-[744px] phone:max-w-[680px]", lineup ? "mt-3" : "mt-6")}>
           <Perch resting />
@@ -115,8 +121,8 @@ export function Welcome() {
               : undefined
           }
         />
-        {!phone && !lineup && workspace}
-        {!lineup && (
+        {!phone && workspace}
+        {!hidden && (
           <div className="home-hints mt-3 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/75 sm:flex pointer-coarse:hidden">
             <button
               type="button"

@@ -22,7 +22,7 @@ export function modelOf(providers: ProviderInfo[], choice: Choice): { provider: 
 export function modelLabel(providers: ProviderInfo[], choice: Choice, t: Messages): string {
   const { provider, model } = modelOf(providers, choice);
   if (!provider) return choice.providerId ?? t.models.picker;
-  const name = model?.label ?? choice.model;
+  const name = model?.id === "" ? model.resolved || t.welcome.configured : model?.label ?? choice.model;
   return name ? compactModel(provider.label, name) : provider.label;
 }
 

@@ -736,7 +736,7 @@ function pickDefault(providers: ProviderInfo[], settings: Settings | null): Sele
     enabled[0] ??
     usable.find((x) => x.id !== "mock") ??
     usable[0];
-  return { providerId: p?.id ?? "claude-code", model: p?.defaultModel ?? null };
+  return { providerId: p?.id ?? "claude-code", model: p && p.id === settings?.defaultProviderId && settings.defaultModelId ? settings.defaultModelId : p?.defaultModel ?? null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1588,9 +1588,9 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
   set({ settings });
   if (patch.defaultMode !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, mode: settings.defaultMode } }));
   if (patch.defaultEffort !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, effort: settings.defaultEffort } }));
-  if (patch.defaultProviderId !== undefined || patch.enabledProviders !== undefined) {
+  if (patch.defaultModelId !== undefined || patch.defaultProviderId !== undefined || patch.enabledProviders !== undefined) {
     await refreshProviders();
-    if (!draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled !== false)) {
+    if (patch.defaultModelId !== undefined || !draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled !== false)) {
       set((s) => ({ draft: { ...s.draft, ...pickDefault(s.providers, settings) } }));
     }
   }

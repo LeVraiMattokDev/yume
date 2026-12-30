@@ -327,8 +327,11 @@ function withProviders({ next, settings }: AppState, providers: ProviderInfo[]):
   // One still being looked for may well be ready.
   const usable = ["ready", "checking"].flatMap((state) => providers.filter((p) => p.enabled && p.availability.state === state));
   if (usable.some((p) => p.id === next.providerId)) return { providers };
-  const provider = usable.find((p) => p.id === settings?.defaultProviderId) ?? usable[0];
-  return { providers, next: { ...next, providerId: provider?.id ?? null, model: provider?.defaultModel ?? null } };
+  const mobile = settings?.mobileModel;
+  const provider = usable.find((p) => p.id === mobile?.providerId) ?? usable.find((p) => p.id === settings?.defaultProviderId) ?? usable[0];
+  const preferred = mobile && provider?.id === mobile.providerId ? mobile.model :
+    settings && provider?.id === settings.defaultProviderId ? settings.defaultModelId : null;
+  return { providers, next: { ...next, providerId: provider?.id ?? null, model: preferred ?? provider?.defaultModel ?? null } };
 }
 
 /* Events */

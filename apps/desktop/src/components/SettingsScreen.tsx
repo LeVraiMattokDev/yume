@@ -20,6 +20,8 @@ import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { canBeFixed, CheckProviders, providerSetup } from "./NoAgent.tsx";
 import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
+import { Skills } from "./Skills.tsx";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
 import { onRadioKey, Segmented } from "./Segmented.tsx";
 import { ShortcutList } from "./ShortcutsOverlay.tsx";
@@ -55,7 +57,7 @@ export function SettingsScreen() {
     { id: "general", label: t.settings.general, Icon: IconSettings, content: <General /> },
     { id: "agents", label: t.settings.agents, Icon: IconAgents, content: <Agents /> },
   ];
-  if (keepsPrompts) panes.push({ id: "prompts", label: t.prompts.title, Icon: IconNote, content: <SavedPrompts onDirty={setDirty} /> });
+  if (keepsPrompts) panes.push({ id: "prompts", label: isServedApp() ? t.prompts.title : "Skills & " + t.prompts.title, Icon: IconNote, content: <>{!isServedApp() && <Skills />}<SavedPrompts onDirty={setDirty} /></> });
   if (!phone) panes.push({ id: "shortcuts", label: t.shortcuts.title, Icon: IconKeyboard, content: <Shortcuts /> });
   panes.push(
     { id: "connection", label: t.settings.connection, Icon: IconPlug, content: <Connection /> },
@@ -348,6 +350,13 @@ function NewThreads() {
           onChange={(id) => save({ defaultProviderId: id || null })}
         />
       </Row>
+      {choices.length > 0 && (
+        <Row label={t.models.picker}>
+          <ModelPicker providers={choices}
+            value={{ providerId: settings.defaultProviderId ?? choices[0]!.id, model: settings.defaultModelId ?? null }}
+            onChange={({ providerId, model }) => save({ defaultProviderId: providerId, defaultModelId: model })} />
+        </Row>
+      )}
       <Row label={t.effort.label} hint={t.settings.defaultEffortHint}>
         <Choice
           label={t.effort.label}

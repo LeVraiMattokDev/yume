@@ -624,6 +624,12 @@ export const fr: Messages = {
     hintCommands: "commandes",
     hintFiles: "fichiers",
     hintFilesBakus: "fichiers ou Bakus",
+    hideHints: "Masquer les raccourcis",
+    showHints: "Afficher les raccourcis",
+    configured: "Configuration de l’agent",
+    installSkill: "Installer un skill",
+    removeSkill: "Retirer",
+    emptyModels: "Aucun résultat",
     hintShortcuts: "raccourcis",
   },
   project: {
