@@ -29,6 +29,7 @@ import {
   openMessage,
   openProjectPicker,
   openScreen,
+  openTool,
   selectComparison,
   selectThread,
   setTheme,
@@ -36,6 +37,7 @@ import {
   startNewThread,
   startScratchThread,
   toggleArchived,
+  togglePanel,
   useApp,
   type AppState,
 } from "../state/store.ts";
@@ -44,7 +46,7 @@ import { startLineup } from "../state/compare.ts";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconArtifact, IconBranch, IconCamera, IconClose, IconCompact, IconCompare, IconFile, IconFolder, IconGauge, IconHome, IconMessage, IconPlug, IconPlus, IconSearch, IconSettings, IconSun } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconClose, IconCompact, IconCompare, IconFile, IconFolder, IconGauge, IconGlobe, IconHome, IconMessage, IconPanel, IconPlug, IconPlus, IconSearch, IconSettings, IconSun, IconTerminal } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
 import { RowMark } from "./SidebarRow.tsx";
 
@@ -113,8 +115,10 @@ const subscribe = (l: () => void) => {
   };
 };
 
+type SidebarActions = { compact: boolean; toggleSidebar: () => void };
+
 /** Search over threads, messages, projects and actions, even when the sidebar is off screen. */
-export function CommandPalette() {
+export function CommandPalette(props: SidebarActions) {
   const mode = useSyncExternalStore(subscribe, () => open);
   const last = useRef<Mode>("commands");
   if (mode) last.current = mode;
@@ -136,10 +140,10 @@ export function CommandPalette() {
   }, []);
 
   if (!mounted) return null;
-  return createPortal(<Panel mode={last.current} closing={closing} />, document.body);
+  return createPortal(<Panel mode={last.current} closing={closing} {...props} />, document.body);
 }
 
-function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
+function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing: boolean } & SidebarActions) {
   const t = useT();
   const phone = usePhone();
   const threads = useApp((s) => s.threads);
@@ -154,7 +158,6 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
   const workspaceId = useApp(workspace);
   const folder = phone ? null : workspaceId;
   const files = mode === "files";
-  const label = files ? t.shortcuts.items.quickOpen : t.palette.label;
   const bakus = useBakus((d) => d.bakus);
   const artifacts = useArtifacts((d) => d.artifacts);
   const compactable = useApp((s) => {
@@ -163,6 +166,8 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
   });
   const archivable = useApp((s) => Boolean(s.activeComparisonId ?? s.threads.find((x) => x.id === s.activeThreadId && !x.archivedAt && !x.bakuId)));
   const [query, setQuery] = useState("");
+  const actionsOnly = !files && query.trimStart().startsWith(">");
+  const label = files ? t.shortcuts.items.quickOpen : actionsOnly ? t.palette.actions : t.palette.label;
   const [active, setActive] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -176,7 +181,7 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
     input.current?.focus();
   }, [mode, closing]);
 
-  const { hits, pending, slow } = useMessageSearch(files ? "" : query);
+  const { hits, pending, slow } = useMessageSearch(files || actionsOnly ? "" : query);
   const search = useFileSearch(files ? folder : null, files ? query : "");
   const items = useMemo<Item[]>(() => {
     if (files) {
@@ -193,7 +198,14 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
     const nameOf = new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name]));
     const actions: Item[] = [
       { id: "a:new", label: t.sidebar.newThread, keys: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
-      ...(folder ? [{ id: "a:files", label: t.shortcuts.items.quickOpen, keys: kbd("Mod+P"), icon: <IconFile width={16} height={16} />, keepOpen: true, run: openFilePalette }] : []),
+      ...(folder ? [
+        { id: "a:files", label: t.shortcuts.items.quickOpen, keys: kbd("Mod+P"), keywords: "quick open", icon: <IconFile width={16} height={16} />, keepOpen: true, run: openFilePalette },
+        { id: "a:git", label: t.tools.changes, keys: kbd("Mod+Shift+G"), keywords: "git diff", icon: <IconBranch width={16} height={16} />, run: () => openTool("git", false) },
+        { id: "a:tree", label: t.tools.files, keys: kbd("Mod+Shift+E"), keywords: "explorer tree", icon: <IconFolder width={16} height={16} />, run: () => openTool("files", false) },
+        { id: "a:browser", label: t.tools.browser, keys: kbd("Mod+Shift+B"), keywords: "web preview", icon: <IconGlobe width={16} height={16} />, run: () => openTool("browser", false) },
+        { id: "a:terminal", label: t.thread.terminal, keys: kbd("Ctrl+`"), keywords: "shell", icon: <IconTerminal width={16} height={16} />, run: () => togglePanel("terminal") },
+      ] : []),
+      ...(!phone ? [{ id: "a:sidebar", label: compact ? t.sidebar.expand : t.sidebar.collapse, keys: kbd("Mod+B"), keywords: "sidebar", icon: <IconPanel width={16} height={16} className="-scale-x-100" />, run: toggleSidebar }] : []),
       ...(compareIn ? [{ id: "a:compare", label: t.compare.name, keywords: "agents models side by side", icon: <IconCompare width={16} height={16} />, run: () => (startNewThread(compareIn), startLineup()) }] : []),
       ...(archivable ? [{ id: "a:archive", label: t.archive.this, keys: kbd("Mod+Shift+A"), icon: <IconArchive width={16} height={16} />, run: archiveOnScreen }] : []),
       { id: "a:add-project", label: t.sidebar.addProject, keywords: "folder", icon: <IconFolder width={16} height={16} />, run: () => openProjectPicker("add") },
@@ -232,7 +244,10 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
         id: "a:archived",
         label: showArchived ? t.palette.hideArchived : t.palette.showArchived,
         icon: <IconArchive width={16} height={16} />,
-        run: toggleArchived,
+        run: () => {
+          if (!phone && compact && !showArchived) toggleSidebar();
+          toggleArchived();
+        },
       },
       ...THEMES.map((th) => ({
         id: `a:theme:${th.id}`,
@@ -249,6 +264,11 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
           ...inOrder(bakus).map((b) => ({ id: `b:${b.id}`, label: b.name, hint: t.baku.title, keywords: "baku", icon: <BakuFace look={b.look} size={22} className="-mx-[3px]" />, run: () => openBaku(b) })),
         ]
       : [];
+    // Do not scan message bodies or rank the whole thread list in action mode.
+    if (actionsOnly) {
+      const commands = [...actions, ...bakuItems.filter((item) => item.id.startsWith("a:"))];
+      return rankItems(commands, query.trimStart().slice(1).trim());
+    }
     // Contenders share the title of their comparison: one entry leads to all of them, at the place of the latest.
     const threadById = new Map(threads.map((thread) => [thread.id, thread]));
     const comparisonOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id) => [id, c] as const)));
@@ -336,7 +356,7 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
     });
     const titles = rankItems([...actions, ...bakuItems, ...threadItems, ...artifactItems, ...projectItems], query, query.trim().length < MIN_SEARCH ? 40 : TITLES);
     return [...titles, ...messages];
-  }, [threads, projects, comparisons, approvals, unread, here, bakus, artifacts, compareIn, compactable, archivable, showArchived, phone, query, hits, t, files, folder, search.entries, search.line]);
+  }, [threads, projects, comparisons, approvals, unread, here, bakus, artifacts, compareIn, compactable, archivable, showArchived, compact, toggleSidebar, phone, query, hits, t, files, folder, actionsOnly, search.entries, search.line]);
 
   const activeIndex = items.findIndex((item) => item.id === active);
   const current = activeIndex >= 0 ? activeIndex : items.length ? 0 : -1;
@@ -382,7 +402,20 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
         onMouseDown={(e) => e.target !== input.current && e.preventDefault()}
         className="yume-pop flex max-h-[min(480px,100%)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
       >
-        <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
+        <div className="flex items-center gap-2.5 border-b border-cloud-line px-4"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && e.target !== input.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              close();
+            } else if (e.key === "Tab") {
+              e.preventDefault();
+              const controls = [...e.currentTarget.querySelectorAll<HTMLElement>("input, button")];
+              const next = controls.indexOf(document.activeElement as HTMLElement) + (e.shiftKey ? -1 : 1);
+              controls[(next + controls.length) % controls.length]?.focus();
+            }
+          }}
+        >
           {files ? <IconFile width={18} height={18} className="shrink-0 text-sky-ink" /> : <IconSearch width={18} height={18} className="shrink-0 text-ink-mute" />}
           <input
             ref={input}
@@ -412,8 +445,6 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 runItem(items[current]);
-              } else if (e.key === "Tab") {
-                e.preventDefault();
               }
             }}
             maxLength={files ? 4096 : SEARCH_MAX}
@@ -428,6 +459,19 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none"
           />
+          {!files && (
+            <button type="button" aria-pressed={actionsOnly} data-palette-actions
+              onClick={() => {
+                setQuery(actionsOnly ? query.trimStart().slice(1).trimStart() : "> " + query);
+                setActive(undefined);
+                input.current?.focus();
+              }}
+              className={cx("yume-item flex shrink-0 items-center gap-1.5 rounded-chip px-2 py-1 text-xs font-medium phone:py-2",
+                actionsOnly ? "bg-sky text-white" : "bg-cloud-line text-ink-soft hover:bg-cloud-shade")}>
+              <kbd aria-hidden className="font-mono">&gt;</kbd>
+              {t.palette.actions}
+            </button>
+          )}
           {touchOnly() ? (
             <button type="button" onClick={close} aria-label={t.common.close} className="-mr-2.5 grid size-10 shrink-0 place-items-center rounded-icon text-ink-mute">
               <IconClose />
@@ -453,6 +497,7 @@ function Panel({ mode, closing }: { mode: Mode; closing: boolean }) {
               <li
                 id={optionId(item.id)}
                 data-index={i}
+                data-palette-action={item.id.startsWith("a:") ? item.id.slice(2) : undefined}
                 role="option"
                 aria-selected={i === current}
                 onMouseMove={() => i !== current && setActive(item.id)}

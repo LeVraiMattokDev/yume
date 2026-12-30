@@ -406,7 +406,7 @@ export function App() {
         </PanelClosing.Provider>
       )}
       <ContextMenuHost />
-      {bootState === "ready" && <CommandPalette />}
+      {bootState === "ready" && <CommandPalette compact={compact} toggleSidebar={toggleSidebar} />}
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}
       <StarInvite

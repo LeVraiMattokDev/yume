@@ -637,6 +637,32 @@ async function paletteChecks(page, locale) {
     await box.press("Escape");
     await box.waitFor({ state: "hidden" });
   }
+  const field = page.locator("main [data-composer]");
+  const original = await field.inputValue();
+  await field.fill("Keep this draft");
+  await field.press("Control+k");
+  const filter = page.locator("[data-palette-actions]");
+  await box.press("Tab");
+  check(await filter.evaluate((b) => b === document.activeElement), `${locale}: cannot reach the action filter`);
+  await filter.press("Enter");
+  check((await box.inputValue()).startsWith(">") && await filter.getAttribute("aria-pressed") === "true", `${locale}: action mode not selected`);
+  check(!(await page.locator('[role="dialog"] [role="option"]:not([data-palette-action])').count()), `${locale}: non-action in filtered list`);
+  await page.evaluate(() => { window.searchRequests = []; });
+  await box.fill("> git");
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => window.searchRequests.length === 0), `${locale}: action filter searched private messages or files`);
+  await box.press("Enter");
+  await page.locator(".git-review").waitFor();
+  check((await field.inputValue()) === "Keep this draft", `${locale}: opening a tool lost the draft`);
+  await page.keyboard.press("Control+Shift+g");
+  await page.keyboard.press("Control+k");
+  await box.fill("> sidebar");
+  await box.press("Enter");
+  await page.locator("[data-compact-sidebar]").waitFor();
+  await box.waitFor({ state: "hidden" });
+  await page.keyboard.press("Control+b");
+  await page.locator(".thread-rail").waitFor();
+  await field.fill(original);
   await page.evaluate(() => window.restoreSearch());
 }
 
