@@ -128,6 +128,12 @@ export const IconMessage = (p: P) => (
   </Icon>
 );
 
+export const IconFilter = (p: P) => (
+  <Icon {...p}>
+    <path d="M3 5.25h14M5.5 10h9M8.25 14.75h3.5" />
+  </Icon>
+);
+
 export const IconSearch = (p: P) => (
   <Icon {...p}>
     <circle cx="9" cy="9" r="4.9" />

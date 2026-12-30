@@ -66,6 +66,12 @@ export const en = {
     unreachable: "Unreachable",
   },
   sidebar: {
+    groupByProject: "Group by project",
+    threadFilter: "Filter threads",
+    allThreads: "All threads",
+    attention: "Needs attention",
+    clearFilter: "Clear filter",
+    noMatches: "No matching threads",
     settings: "Settings",
     usage: "Usage",
     newThread: "New thread",

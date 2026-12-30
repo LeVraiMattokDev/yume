@@ -62,6 +62,12 @@ export const fr: Messages = {
     unreachable: "Injoignable",
   },
   sidebar: {
+    groupByProject: "Grouper par projet",
+    threadFilter: "Filtrer les fils",
+    allThreads: "Tous les fils",
+    attention: "À voir",
+    clearFilter: "Effacer le filtre",
+    noMatches: "Aucun fil correspondant",
     settings: "Réglages",
     usage: "Utilisation",
     newThread: "Nouveau fil",

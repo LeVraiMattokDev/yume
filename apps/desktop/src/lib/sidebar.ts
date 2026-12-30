@@ -136,6 +136,46 @@ export interface CompareRowData {
 
 export type SidebarRow = ThreadRowData | CompareRowData;
 
+export const activityFilters = ["all", "working", "attention", "unread"] as const;
+export type ActivityFilter = (typeof activityFilters)[number];
+
+/** Keep the family or comparison around a matching thread, including folded contenders. */
+export function withActivity(groups: ThreadGroup[], filter: ActivityFilter, waiting: ReadonlySet<string>, unread: ReadonlySet<string>): ThreadGroup[] {
+  if (filter === "all") return groups;
+  return groups.filter(({ threads }) => threads.some((thread) => {
+    if (filter === "working") return isAtWork(thread);
+    if (filter === "attention") return waiting.has(thread.id) || thread.status === "error";
+    return unread.has(thread.id);
+  }));
+}
+
+export interface ProjectHeading {
+  key: string;
+  projectId: string;
+  count: number;
+  folded: boolean;
+}
+
+/** Project headings participate in the same virtual list as threads, even with many projects. */
+export function projectRows(rows: SidebarRow[], folded: ReadonlySet<string>, alsoShow: string[] = []): (ProjectHeading | SidebarRow)[] {
+  const sections = new Map<string, { rows: SidebarRow[]; count: number }>();
+  let section: { rows: SidebarRow[]; count: number } | undefined;
+  for (const row of rows) {
+    if (!section || "comparison" in row || (!row.nested && !row.depth)) {
+      const projectId = "comparison" in row ? row.comparison.projectId : row.thread.projectId;
+      section = sections.get(projectId) ?? { rows: [], count: 0 };
+      section.count++;
+      sections.set(projectId, section);
+    }
+    section.rows.push(row);
+  }
+  for (const id of alsoShow) if (!sections.has(id)) sections.set(id, { rows: [], count: 0 });
+  return [...sections].flatMap(([projectId, { rows, count }]) => {
+    const closed = folded.has(projectId);
+    return [{ key: `project:${projectId}`, projectId, count, folded: closed }, ...(closed ? [] : rows)];
+  });
+}
+
 /** Lines of a list: sub-threads under their parent, contenders under their comparison while it is unfolded. */
 export function rowsOf(groups: ThreadGroup[], comparisons: Comparison[], unfolded: (group: ThreadGroup) => boolean): SidebarRow[] {
   const placeOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id, place) => [id, place] as const)));
@@ -158,7 +198,7 @@ export function rowsOf(groups: ThreadGroup[], comparisons: Comparison[], unfolde
 }
 
 /** Sub-threads in the order they were started, so that a tree stays still while its agents work. */
-function treeOf(list: Thread[]): { thread: Thread; depth: number; children: Thread[] }[] {
+export function treeOf(list: Thread[]): { thread: Thread; depth: number; children: Thread[] }[] {
   if (list.length === 1) return [{ thread: list[0]!, depth: 0, children: [] }];
   const ids = new Set(list.map((t) => t.id));
   const children = childrenOf(list);
@@ -174,6 +214,9 @@ export interface SwitchTarget {
 }
 
 /** What Mod+1..9 and Alt+Up/Down go through: every row, a comparison counting for one. */
-export function switchTargets(rows: SidebarRow[]): SwitchTarget[] {
-  return rows.flatMap((row): SwitchTarget[] => ("comparison" in row ? [{ id: row.key, comparison: true }] : row.nested ? [] : [{ id: row.key, comparison: false }]));
+export function switchTargets(rows: (SidebarRow | ProjectHeading)[]): SwitchTarget[] {
+  return rows.flatMap((row): SwitchTarget[] => {
+    if ("comparison" in row) return [{ id: row.key, comparison: true }];
+    return "projectId" in row || row.nested ? [] : [{ id: row.key, comparison: false }];
+  });
 }

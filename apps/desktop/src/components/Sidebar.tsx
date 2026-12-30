@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
-import type { Comparison, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
-import { holdOrder, rowsOf, rowState, sidebarGroups, switchTargets, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
+import { preferences } from "../lib/preferences.ts";
+import { holdOrder, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
 import { openScreen, startNewThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
@@ -15,6 +15,7 @@ import { IconGauge, IconPin, IconPlus, IconSearch, IconSettings } from "./icons.
 import { MoonPhaseButton } from "./MoonPhase.tsx";
 import { Moon } from "./Moon.tsx";
 import { RowList } from "./RowList.tsx";
+import { ProjectRow, SidebarControls } from "./SidebarControls.tsx";
 import { T3Offer } from "./T3Import.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
 import { Tooltip } from "./Tooltip.tsx";
@@ -76,21 +77,35 @@ export function Sidebar() {
   const approvals = useApp((s) => s.approvals);
   const unread = useApp((s) => s.unread);
   const showMoonPhase = useApp((s) => s.showMoonPhase);
+  const projects = useApp((s) => s.projects);
+  const activeProject = useApp((s) => s.activeProjectId);
+  const [grouped, setGrouped] = useState(() => preferences.getItem("yume.groupByProject") === "true");
+  const [folded, setFolded] = useState<string[]>([]);
+  const [filter, setFilter] = useState<ActivityFilter>("all");
   const t = useT();
+  const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
+  const unreadIds = useMemo(() => new Set(unread), [unread]);
+  const current = activeComparisonId ?? activeThreadId ?? undefined;
+  useEffect(() => {
+    if (grouped && activeProject) setFolded((ids) => ids.includes(activeProject) ? toggleId(ids, activeProject, false) : ids);
+  }, [grouped, activeProject, current]);
 
   const lists = useMemo(() => {
     const unfolded = ({ key, threads }: ThreadGroup) => key === activeComparisonId || threads.some((x) => x.id === activeThreadId);
-    const rows = (list: ThreadGroup[]) => rowsOf(list, comparisons, unfolded);
-    return { pinned: rows(groups.pinned), recent: rows(groups.recent), archived: rows(groups.archived) };
-  }, [groups, comparisons, activeThreadId, activeComparisonId]);
+    const rows = (list: ThreadGroup[]) => rowsOf(withActivity(list, filter, waiting, unreadIds), comparisons, unfolded);
+    const recent = rows(groups.recent);
+    const extra = filter === "all" ? projects.filter((p) => !p.scratch).map((p) => p.id) : [];
+    return {
+      pinned: rows(groups.pinned),
+      recent: grouped ? projectRows(recent, new Set(folded), extra) : recent,
+      archived: rowsOf(groups.archived, comparisons, unfolded),
+    };
+  }, [groups, comparisons, activeThreadId, activeComparisonId, filter, waiting, unreadIds, grouped, folded, projects]);
   useEffect(() => {
     targets = switchTargets([...lists.pinned, ...lists.recent]);
   }, [lists]);
 
-  const current = activeComparisonId ?? activeThreadId ?? undefined;
   const pinnedIds = useMemo(() => new Set(groups.pinned.map((g) => g.key)), [groups]);
-  const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
-  const unreadIds = useMemo(() => new Set(unread), [unread]);
   const draw = useCallback(
     (row: SidebarRow) => <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds} />,
     [current, waiting, unreadIds, pinnedIds],
@@ -129,9 +144,20 @@ export function Sidebar() {
       </div>
 
       <BakuStrip />
-      <h2 className="mt-4 px-5 text-xs font-semibold tracking-wide text-white/80 phone:hidden">{t.sidebar.nav}</h2>
+      <SidebarControls
+        grouped={grouped}
+        onGroup={() => {
+          preferences.setItem("yume.groupByProject", String(!grouped));
+          setGrouped(!grouped);
+        }}
+        filter={filter}
+        onFilter={(next) => {
+          setFilter(next);
+          if (next !== "all") setFolded([]);
+        }}
+      />
 
-      <nav className="[container-type:size] mt-1 phone:mt-4 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
+      <nav className="[container-type:size] mt-1 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
         <div data-scroll-box onPointerMove={hold} onPointerLeave={release} onKeyDown={hold} className="yume-scroll-sky min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-2">
           {/* As wide with a scrollbar as without: it takes its room in the padding. */}
           <div className="w-[calc(100cqw-1.5rem)]">
@@ -146,10 +172,21 @@ export function Sidebar() {
                 </RowList>
               </section>
             )}
-            <RowList rows={lists.recent} current={lists.pinned.some((row) => row.key === current) ? undefined : current} label={t.sidebar.nav}>
-              {draw}
+            <RowList key={String(grouped)} rows={lists.recent} current={lists.pinned.some((row) => row.key === current) ? undefined : current} label={t.sidebar.nav}>
+              {(row) => "projectId" in row ? (
+                <ProjectRow row={row} onFold={() => setFolded((ids) => toggleId(ids, row.projectId))} />
+              ) : grouped ? (
+                <div className="ml-2.5 h-full border-l border-white/15 pl-1">{draw(row)}</div>
+              ) : draw(row)}
             </RowList>
-            {lists.pinned.length + lists.recent.length === 0 && (
+            {lists.pinned.length + lists.recent.length === 0 && (filter !== "all" ? (
+              <div className="px-2 py-3 text-sm text-white/85">
+                <p role="status">{t.sidebar.noMatches}</p>
+                <button type="button" className="yume-item mt-1 rounded-chip py-1 text-xs text-white underline underline-offset-2" onClick={() => setFilter("all")}>
+                  {t.sidebar.clearFilter}
+                </button>
+              </div>
+            ) : (
               <>
                 <div className="yume-enter px-2 py-1 [animation-delay:400ms] [animation-fill-mode:backwards]">
                   <p className="text-sm font-medium text-white/85">{t.sidebar.empty}</p>
@@ -157,7 +194,7 @@ export function Sidebar() {
                 </div>
                 {lists.archived.length === 0 && <T3Offer />}
               </>
-            )}
+            ))}
           </div>
         </div>
         <Archived rows={lists.archived} current={current}>

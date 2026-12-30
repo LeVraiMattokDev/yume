@@ -62,6 +62,12 @@ export const es: Messages = {
     unreachable: "Inaccesible",
   },
   sidebar: {
+    groupByProject: "Agrupar por proyecto",
+    threadFilter: "Filtrar hilos",
+    allThreads: "Todos los hilos",
+    attention: "Revisar",
+    clearFilter: "Quitar filtro",
+    noMatches: "No hay hilos que coincidan",
     settings: "Ajustes",
     usage: "Uso",
     newThread: "Nuevo hilo",

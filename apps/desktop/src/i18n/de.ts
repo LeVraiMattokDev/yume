@@ -62,6 +62,12 @@ export const de: Messages = {
     unreachable: "Nicht erreichbar",
   },
   sidebar: {
+    groupByProject: "Nach Projekt gruppieren",
+    threadFilter: "Threads filtern",
+    allThreads: "Alle Threads",
+    attention: "Prüfen",
+    clearFilter: "Filter löschen",
+    noMatches: "Keine passenden Threads",
     settings: "Einstellungen",
     usage: "Nutzung",
     newThread: "Neuer Thread",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comparison, Thread } from "@yume/protocol";
-import { familyOf, finishedSince, holdOrder, prunePins, rowsOf, rowState, sidebarGroups, switchTargets, toggleId } from "./sidebar.ts";
+import { familyOf, finishedSince, holdOrder, projectRows, prunePins, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity } from "./sidebar.ts";
 
 const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "p", status: "idle", archivedAt: null, parentThreadId: null, createdAt: 0, ...more }) as Thread;
 const comparison = (id: string, ...threadIds: string[]) => ({ id, threadIds }) as Comparison;
@@ -88,6 +88,38 @@ describe("rowsOf", () => {
       { id: "cmp", comparison: true },
       { id: "alone", comparison: false },
     ]);
+  });
+});
+
+describe("thread views", () => {
+  const comparisons = [{ ...comparison("cmp", "a", "b"), projectId: "p" }];
+  const threads = [
+    thread("a"), thread("child", { parentThreadId: "root", status: "compacting" }),
+    thread("b", { status: "error" }), thread("root", { projectId: "q" }), thread("last"),
+  ];
+  const { recent } = sidebarGroups(threads, comparisons, []);
+  const rows = rowsOf(recent, comparisons, () => true);
+
+  it("keeps context when only a child or one contender matches", () => {
+    const waiting = new Set(["child"]);
+    const fresh = new Set(["a", "last"]);
+    expect(keys(withActivity(recent, "all", waiting, fresh))).toEqual(["cmp", "root", "last"]);
+    expect(keys(withActivity(recent, "attention", waiting, fresh))).toEqual(["cmp", "root"]);
+    expect(keys(withActivity(recent, "unread", waiting, fresh))).toEqual(["cmp", "last"]);
+    expect(keysOf(withActivity(recent, "working", waiting, fresh)[0]!.threads)).toEqual(["child", "root"]);
+  });
+
+  it("groups by the most recent family, counting roots and comparisons once", () => {
+    const view = projectRows(rows, new Set(), ["q", "r"]);
+    expect(keys(view)).toEqual(["project:p", "cmp", "a", "b", "last", "project:q", "root", "child", "project:r"]);
+    expect(view[0]).toMatchObject({ count: 2, folded: false });
+    expect(view.at(-1)).toMatchObject({ count: 0 });
+  });
+
+  it("leaves headings and folded projects out of keyboard navigation", () => {
+    const view = projectRows(rows, new Set(["q"]));
+    expect(keys(view)).toEqual(["project:p", "cmp", "a", "b", "last", "project:q"]);
+    expect(switchTargets(view)).toEqual([{ id: "cmp", comparison: true }, { id: "last", comparison: false }]);
   });
 });
 

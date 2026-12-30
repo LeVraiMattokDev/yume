@@ -322,7 +322,7 @@ const titles = (page) => page.locator("aside nav [data-scroll-box]").first().loc
 async function sidebarChecks(page, locale) {
   const tag = `${locale} sidebar`;
   const list = page.locator("aside nav [data-scroll-box]").first();
-  const archive = page.locator("aside nav button[aria-expanded]");
+  const archive = page.locator("aside nav .yume-drawer button[aria-expanded]");
   // Undo sits beside the button that opens the archive, for a few seconds.
   const undo = archive.locator("xpath=following-sibling::button");
   const row = (title) => list.locator("[data-row]", { hasText: title });
@@ -363,6 +363,30 @@ async function sidebarChecks(page, locale) {
   await archive.click();
   await page.waitForTimeout(500);
   check((await archive.boundingBox()).y === closedAt, `${tag}: the archive does not close where it opened`);
+
+  const group = page.locator("[data-group-projects]");
+  await group.click();
+  const project = list.locator("[data-project]").filter({ hasText: "yume" });
+  const fold = project.locator("button[aria-expanded]");
+  await fold.click();
+  await running.waitFor({ state: "hidden" });
+  check(await idle.isVisible(), `${tag}: folding a project hides other threads`);
+  await fold.click();
+  await running.waitFor();
+  const filter = page.locator("[data-thread-filter]");
+  await filter.click();
+  await page.getByRole("menuitem").nth(2).click();
+  await idle.waitFor({ state: "hidden" });
+  check((await running.isVisible()) && (await row("Night tokens").isVisible()), `${tag}: approval requests missing from filtered list`);
+  await filter.click();
+  await page.getByRole("menuitem").first().click();
+  await idle.waitFor();
+  await page.reload();
+  await project.waitFor();
+  check((await group.getAttribute("aria-pressed")) === "true", `${tag}: lost the project view on reload`);
+  await group.click();
+  await project.waitFor({ state: "hidden" });
+  check(JSON.stringify(await titles(page)) === JSON.stringify(before), `${tag}: project view changed the recent order`);
 }
 
 /** What is wider than the boxes that scroll the conversations up and down. */
