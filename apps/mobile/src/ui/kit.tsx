@@ -142,12 +142,13 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
             key={option.id}
             accessibilityRole="radio"
             accessibilityState={{ checked }}
+            hitSlop={{ top: 2, bottom: 2 }}
             onPress={() => {
               if (checked) return;
               tap();
               onChange(option.id);
             }}
-            style={{ flexGrow: 1, flexShrink: 1, minHeight: 40, paddingHorizontal: 4, alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control - 3, backgroundColor: checked ? c.cloudWarm : "transparent" }}
+            style={{ flexGrow: 1, flexShrink: 1, minWidth: 44, minHeight: 40, paddingHorizontal: 4, alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control - 3, backgroundColor: checked ? c.cloudWarm : "transparent" }}
           >
             <Text size="xs" font="medium" tone={checked ? "ink" : "inkMute"} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {option.label}

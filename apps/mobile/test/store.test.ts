@@ -42,7 +42,7 @@ class FakeClient {
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
-const { addComputer, archiveThread, boot, getState, NEW_DRAFT, openThread, readOutcome, retryThread, retryThreads, sendDraft, set, setDraft, startThread, switchComputer } = await import("../src/state/store.ts");
+const { addComputer, archiveThread, boot, getState, NEW_DRAFT, openThread, readOutcome, retryThread, retryThreads, sendDraft, set, setDraft, setGroupByProject, startThread, switchComputer } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -63,13 +63,30 @@ beforeEach(() => {
 });
 
 describe("saved phone data", () => {
+  it("uses recent activity by default and remembers project grouping only on this phone", async () => {
+    kept.delete("yume.groupByProject");
+    await boot();
+    expect(getState().groupByProject).toBe(false);
+    setGroupByProject(true);
+    expect(kept.get("yume.groupByProject")).toBe("true");
+    await pair();
+    expect(getState().groupByProject).toBe(true);
+    expect(calls.some(({ method }) => method === "settings.update")).toBe(false);
+    set({ groupByProject: false });
+    await boot();
+    expect(getState().groupByProject).toBe(true);
+    setGroupByProject(false);
+    expect(kept.get("yume.groupByProject")).toBe("false");
+  });
+
   it("can start with unreadable preferences and a null draft list", async () => {
     kept.set("yume.computers", JSON.stringify({}));
+    kept.set("yume.groupByProject", JSON.stringify("true"));
     kept.set("yume.theme", JSON.stringify("old-sky"));
     kept.set("yume.notify", "null");
     kept.set("yume.drafts", "null");
     await boot();
-    expect(getState()).toMatchObject({ ready: true, computers: [], theme: "auto", notify: { approvals: true, finished: true }, drafts: {} });
+    expect(getState()).toMatchObject({ ready: true, computers: [], theme: "auto", groupByProject: false, notify: { approvals: true, finished: true }, drafts: {} });
   });
 
   it("restores usable addresses and drafts beside invalid entries", async () => {

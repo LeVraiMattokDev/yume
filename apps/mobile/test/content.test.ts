@@ -11,7 +11,7 @@ import { en, type MobileMessages } from "../src/i18n/en.ts";
 import { es } from "../src/i18n/es.ts";
 import { fr } from "../src/i18n/fr.ts";
 import { batcher } from "../src/lib/batch.ts";
-import { ageOf, bytesOf, matches, sectionsOf } from "../src/lib/format.ts";
+import { ageOf, bytesOf, listSections, matchesQuery, sectionsOf } from "../src/lib/format.ts";
 import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
 import { EMPTY_INPUT, paletteColor, runsOf, TerminalInput } from "../src/lib/terminal.ts";
 import { streamingReply, textOf, threadRows } from "../src/lib/thread-rows.ts";
@@ -57,6 +57,7 @@ describe("the list of threads", () => {
     const rows = [thread("dream", { bakuId: "b", title: "Night watch" }), thread("ordinary", { title: "Night" })];
     expect(sectionsOf(rows, "night", NOW).map((s) => s.key)).toEqual(["bakus", "earlier"]);
     expect(sectionsOf(rows, "other", NOW)).toEqual([]);
+    expect(sectionsOf(rows, "luna", NOW, { bakus: new Map([["b", "Luna"]]), groupByProject: true }).map((s) => s.key)).toEqual(["bakus"]);
   });
 
   it("shows a sub-agent whose thread is archived on its own", () => {
@@ -86,9 +87,117 @@ describe("the list of threads", () => {
   });
 
   it("finds titles whatever the accents and the order of the words", () => {
-    expect(matches("Réparer la connexion", "connexion reparer")).toBe(true);
-    expect(matches("Réparer la connexion", "connexion mobile")).toBe(false);
+    expect(matchesQuery("connexion reparer")("Réparer la connexion")).toBe(true);
+    expect(matchesQuery("connexion mobile")("Réparer la connexion")).toBe(false);
     expect(sectionsOf([thread("a", { title: "Été" }), thread("b", { title: "Hiver", archivedAt: 1 })], "ete", NOW).map((s) => s.key)).toEqual(["earlier"]);
+  });
+
+  it("groups by the root project in order of recent activity, even for cross-project sub-agents", () => {
+    const list = [
+      thread("child", { projectId: "q", parentThreadId: "parent" }),
+      thread("other", { projectId: "q" }),
+      thread("parent"),
+      thread("chat", { projectId: "scratch" }),
+      thread("older", { updatedAt: NOW - 48 * HOUR }),
+      thread("gone", { archivedAt: NOW }),
+      thread("bot", { bakuId: "b" }),
+    ];
+    const sections = sectionsOf(list, "", NOW, { groupByProject: true });
+    expect(sections.map((s) => [s.key, s.lines.map((l) => l.thread.id)])).toEqual([
+      ["bakus", ["bot"]],
+      ["project:p", ["parent", "child", "older"]],
+      ["project:q", ["other"]],
+      ["project:scratch", ["chat"]],
+      ["archive", ["gone"]],
+    ]);
+    expect(sections[1]!.lines[1]!.nested).toBe(true);
+    expect(sections.flatMap((s) => s.lines)).toHaveLength(list.length);
+  });
+
+  it("keeps a family together under the activity of any member", () => {
+    const list = [
+      thread("parent"), thread("child", { parentThreadId: "parent", status: "running" }),
+      thread("compact", { status: "compacting" }), thread("asked", { status: "running" }),
+      thread("error", { status: "error", projectId: "q" }), thread("idle"),
+      thread("bot", { bakuId: "b", status: "running" }), thread("gone", { archivedAt: NOW, status: "error" }),
+    ];
+    const asking = new Set(["asked"]);
+    for (const groupByProject of [false, true]) {
+      const selected = (filter: "working" | "attention") =>
+        sectionsOf(list, "", NOW, { filter, asking, groupByProject }).flatMap((s) => s.lines.map((line) => line.thread.id));
+      expect(selected("working")).toEqual(["bot", "parent", "child", "compact", "asked"]);
+      expect(selected("attention")).toEqual(["asked", "error"]);
+      asking.add("child");
+      expect(selected("attention")).toEqual(["parent", "child", "asked", "error"]);
+      asking.delete("child");
+    }
+  });
+
+  it("keeps a comparison in the chosen order when a contender or a sub-agent matches", () => {
+    const list = [
+      thread("two", { status: "running" }), thread("unrelated"), thread("one"),
+      thread("child", { parentThreadId: "one", status: "error", projectId: "q" }),
+    ];
+    const comparison = {
+      id: "c", title: "Task", projectId: "p", threadIds: ["one", "two"], baseRef: "main", baseCommit: "abc", keptThreadId: null, createdAt: NOW,
+    };
+    for (const filter of ["attention", "working"] as const) {
+      const selected = sectionsOf(list, "task", NOW, { comparisons: [comparison], groupByProject: true, filter });
+      expect(selected.map((s) => s.key)).toEqual(["project:p"]);
+      expect(selected[0]!.lines.map(({ thread, nested }) => [thread.id, nested])).toEqual([["one", false], ["child", true], ["two", false]]);
+    }
+  });
+
+  it("keeps damaged parent links reachable only once", () => {
+    const list = [thread("a", { parentThreadId: "b" }), thread("b", { parentThreadId: "a" })];
+    expect(sectionsOf(list, "", NOW).flatMap((s) => s.lines.map((l) => l.thread.id))).toEqual(["a", "b"]);
+  });
+
+  it("searches across project names, worktree branches and titles while keeping family context", () => {
+    const projects = new Map([["p", "Café"], ["q", "Café"], ["scratch", "Chats"]]);
+    const list = [
+      thread("parent"),
+      thread("Fix", { parentThreadId: "parent", worktree: { branch: "feature/login", baseRef: "main", path: "/work" } }),
+      thread("other", { projectId: "q" }), thread("chat", { projectId: "scratch" }),
+    ];
+    const found = (query: string) => sectionsOf(list, query, NOW, { projects, groupByProject: true });
+    expect(found("cafe").map((s) => s.projectId)).toEqual(["p", "q"]);
+    expect(found("login CAFE fix")[0]?.lines.map((l) => l.thread.id)).toEqual(["parent", "Fix"]);
+    expect(found("chats")[0]?.projectId).toBe("scratch");
+    expect(found("nonexistent")).toEqual([]);
+  });
+
+  it("keeps one row per thread across filtered title and message results", () => {
+    const list = [
+      thread("report"), thread("parent", { projectId: "q" }),
+      thread("child", { projectId: "q", parentThreadId: "parent", status: "error" }),
+      thread("bot", { bakuId: "b" }), thread("gone", { archivedAt: NOW }),
+    ];
+    const hits = ["missing", "report", "child", "child", "bot", "gone"].map((threadId, i) => ({
+      threadId, messageId: String(i), before: "a ", match: "report", after: " arrived",
+    }));
+    const sections = sectionsOf(list, "report", NOW, { hits });
+    expect(sections.map((s) => [s.key, s.lines.map((l) => l.thread.id)])).toEqual([
+      ["bakus", ["bot"]], ["earlier", ["report"]], ["messages", ["parent", "child"]], ["archive", ["gone"]],
+    ]);
+    expect(sections[1]!.lines[0]!.hit).toBeUndefined();
+    expect(sections[2]!.lines[1]!.hit?.messageId).toBe("2");
+    const filtered = sectionsOf(list, "report", NOW, { hits, filter: "attention", groupByProject: true });
+    expect(filtered.map((s) => s.key)).toEqual(["project:q"]);
+    expect(filtered[0]!.lines.map((l) => l.thread.id)).toEqual(["parent", "child"]);
+    expect(filtered[0]!.lines[1]!.hit).toBe(hits[2]);
+    expect(sectionsOf(list, "report", NOW, { hits, filter: "working" })).toEqual([]);
+    expect(sectionsOf(list, "   ", NOW, { hits }).flatMap((s) => s.lines).some((l) => l.hit)).toBe(false);
+  });
+
+  it("temporarily reveals collapsed projects and the archive when filtering", () => {
+    const rows = [thread("one"), thread("two", { projectId: "q" }), thread("gone", { archivedAt: NOW })];
+    const found = sectionsOf(rows, "", NOW, { groupByProject: true });
+    const closed = new Set(["project:p", "archive"]);
+    const display = (filtered: boolean) => listSections(found, closed, filtered).map((s) => [s.count, s.data.length, s.expanded]);
+    expect(display(false)).toEqual([[1, 0, false], [1, 1, true], [1, 0, false]]);
+    expect(display(true)).toEqual([[1, 1, true], [1, 1, true], [1, 1, true]]);
+    expect(display(false)).toEqual([[1, 0, false], [1, 1, true], [1, 0, false]]);
   });
 
   it("says how long ago, and how large", () => {

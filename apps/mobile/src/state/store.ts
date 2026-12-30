@@ -92,6 +92,7 @@ export interface AppState {
   drafts: Record<string, Draft | undefined>;
   next: NewThread;
   theme: Theme;
+  groupByProject: boolean;
   notify: NotifyChoices;
   /** Whether this phone can receive them; null until it is known. */
   push: "on" | "local" | "missing" | "blocked" | null;
@@ -122,6 +123,7 @@ let state: AppState = {
   computerId: null,
   connection: { state: "connecting" },
   theme: "auto",
+  groupByProject: false,
   notify: { approvals: true, finished: true },
   push: null,
   drafts: {},
@@ -166,10 +168,11 @@ export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
 const CHECK_MS = 20_000;
 
 export async function boot() {
-  const [saved, computerId, theme, notify, texts] = await Promise.all([
+  const [saved, computerId, theme, groupByProject, notify, texts] = await Promise.all([
     readJson<unknown>("computers", []),
     readJson<string | null>("computer", null),
     readJson<Theme>("theme", "auto"),
+    readJson<unknown>("groupByProject", false),
     readJson<NotifyChoices>("notify", state.notify),
     readJson<unknown>("drafts", {}),
   ]);
@@ -178,6 +181,7 @@ export async function boot() {
   set({
     computers,
     theme: theme !== "auto" && SKIES.includes(theme) ? theme : "auto",
+    groupByProject: groupByProject === true,
     notify: {
       approvals: typeof notify?.approvals === "boolean" ? notify.approvals : state.notify.approvals,
       finished: typeof notify?.finished === "boolean" ? notify.finished : state.notify.finished,
@@ -670,6 +674,11 @@ export async function answer(request: PendingApproval, decision: "allow" | "deny
 export function setTheme(theme: Theme) {
   set({ theme });
   writeJson("theme", theme);
+}
+
+export function setGroupByProject(groupByProject: boolean) {
+  set({ groupByProject });
+  writeJson("groupByProject", groupByProject);
 }
 
 export function setNotify(notify: NotifyChoices) {
