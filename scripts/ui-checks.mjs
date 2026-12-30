@@ -613,6 +613,33 @@ async function workspaceChecks(page, locale) {
   }
 }
 
+async function paletteChecks(page, locale) {
+  const box = page.getByRole("dialog").getByRole("combobox");
+  await page.evaluate(async () => {
+    const { getState, set } = await import("/src/state/store.ts");
+    window.reopenConnection = () => set({ connection: { ...getState().connection } });
+    const send = WebSocket.prototype.send;
+    window.searchRequests = [];
+    WebSocket.prototype.send = function (data) {
+      const { method } = JSON.parse(data);
+      if (method === "threads.search" || method === "files.find") window.searchRequests.push(method);
+      return send.call(this, data);
+    };
+    window.restoreSearch = () => { WebSocket.prototype.send = send; };
+  });
+  for (const [key, query, method] of [["Control+k", "terminal", "threads.search"], ["Control+p", "Composer.tsx", "files.find"]]) {
+    await page.keyboard.press(key);
+    await box.fill(query);
+    await page.waitForFunction((name) => window.searchRequests.includes(name), method);
+    await page.evaluate(() => window.reopenConnection());
+    await page.waitForFunction((name) => window.searchRequests.filter((m) => m === name).length >= 2, method);
+    check((await box.inputValue()) === query && await box.evaluate((e) => e === document.activeElement), `${locale}: lost the query on reconnect in ${method}`);
+    await box.press("Escape");
+    await box.waitFor({ state: "hidden" });
+  }
+  await page.evaluate(() => window.restoreSearch());
+}
+
 async function quickOpenChecks(page, locale) {
   const tag = `${locale} Quick Open`;
   const field = page.locator("main [data-composer]");
@@ -1276,6 +1303,7 @@ for (const locale of locales) {
   await workspaceChecks(page, locale);
   await attachmentChecks(page, locale);
   await quickOpenChecks(page, locale);
+  if (locale === locales[0]) await paletteChecks(page, locale);
   await reviewChecks(page, locale);
   await sidebarChecks(page, locale);
   await stashChecks(page, locale);
