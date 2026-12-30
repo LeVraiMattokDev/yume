@@ -4,6 +4,7 @@ import type { FileEntry, FilePreview, GitFileChange, Thread } from "@yume/protoc
 import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { changesIn, type Folder, flatten, inert, treeStep } from "../lib/file-tree.ts";
+import { followSelection } from "../lib/follow-selection.ts";
 import { basename } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
 import { revealLabel } from "../lib/open-in.ts";
@@ -447,34 +448,6 @@ function Notice({ children }: { children: React.ReactNode }) {
   return <p className="rounded-control bg-cloud-warm px-4 py-3 text-sm text-ink-soft ring-1 ring-cloud-line">{children}</p>;
 }
 
-/** Keep a visible selection in view on resize, without pulling a reader back to it. */
-function followSelection(view: HTMLElement, target: HTMLElement, line = false) {
-  let follow = true;
-  let height = view.clientHeight;
-  const offset = () => target.getBoundingClientRect().top - view.getBoundingClientRect().top;
-  const remember = () => {
-    if (view.clientHeight !== height || !height) return;
-    const y = offset();
-    follow = y + target.offsetHeight > 0 && y < height;
-  };
-  const reveal = () => {
-    height = view.clientHeight;
-    if (!follow || !height) return;
-    const y = offset();
-    if (line) view.scrollTop += y - height / 3;
-    else if (y < 0) view.scrollTop += y;
-    else if (y + target.offsetHeight > height) view.scrollTop += y + target.offsetHeight - height;
-  };
-  reveal();
-  const observer = new ResizeObserver(reveal);
-  observer.observe(view);
-  view.addEventListener("scroll", remember);
-  return () => {
-    observer.disconnect();
-    view.removeEventListener("scroll", remember);
-  };
-}
-
 /** Code on a piece of night sky, with line numbers. It scrolls to the line of `place`, which stays lit. */
 export function Code({ text, html, truncated = null, place }: { text: string; html: string | null; truncated?: string | null; place?: Place }) {
   const t = useT();
@@ -496,7 +469,7 @@ export function Code({ text, html, truncated = null, place }: { text: string; ht
     if (line) review({ path: place.path, lines: { start: line, end: line, before: false, excerpt: text.split("\n")[index]! } });
   };
   useEffect(() => {
-    if (box.current && lit.current) return followSelection(box.current, lit.current, true);
+    if (box.current && lit.current) return followSelection(box.current, lit.current, "line");
   }, [place]);
   return (
     <div ref={box} className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">

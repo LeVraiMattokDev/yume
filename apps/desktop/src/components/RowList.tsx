@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
+import { followSelection } from "../lib/follow-selection.ts";
 import { usePhone } from "../lib/phone.ts";
 import { prefersReducedMotion } from "../lib/presence.ts";
 
@@ -109,11 +110,12 @@ export function RowList<T extends { key: string }>({
 
   const at = rows.findIndex((row) => row.key === current);
   useEffect(() => {
-    if (at < 0) return;
-    const box = boxOf(list);
-    const top = list.current!.getBoundingClientRect().top - box.getBoundingClientRect().top + at * rowHeight;
-    if (top < 0) box.scrollTop += top - rowHeight;
-    else if (top + rowHeight > box.clientHeight) box.scrollTop += top + 2 * rowHeight - box.clientHeight;
+    if (!current || at < 0) return;
+    const el = list.current!;
+    return followSelection(boxOf(list), () => ({
+      top: el.getBoundingClientRect().top + (last.current.places.get(current) ?? at) * rowHeight,
+      height: rowHeight,
+    }), "row");
   }, [current, at < 0, rowHeight]);
 
   return (
