@@ -95,7 +95,7 @@ export const isComposing = (e: { isComposing: boolean; keyCode: number }): boole
 export function escapeStopsAgent(el: FocusLike, body: unknown): boolean {
   if (!el || el === body || el.tagName.toUpperCase() === "BODY") return true;
   if (el.tagName.toUpperCase() !== "TEXTAREA") return false;
-  return !el.closest?.(".xterm") && !el.closest?.('[role="dialog"]');
+  return Boolean(el.closest?.("[data-composer]")) && !el.closest?.('[role="dialog"]');
 }
 
 /**

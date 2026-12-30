@@ -461,6 +461,22 @@ async function workspaceChecks(page, locale) {
   check((await tools.getAttribute("aria-valuenow")) === "440", `${locale} workspace: double click did not restore the tools`);
   await find.locator("input").focus();
   await page.keyboard.press("Escape");
+  const review = page.locator("aside:has(.git-review) > header > button[aria-pressed]").first();
+  for (const [key, target] of [
+    ["Control+f", find.locator("input")],
+    ["Control+l", field],
+    ["F2", page.locator("main header input")],
+    ["Escape", review],
+  ]) {
+    const expand = await review.getAttribute("aria-label");
+    await review.click();
+    const restore = await review.getAttribute("aria-label");
+    check(expand && restore && expand !== restore && !/\p{L}\?\p{L}/u.test(expand + restore), `${locale} workspace: broken review labels`);
+    await page.keyboard.press(key);
+    await target.waitFor();
+    check(await target.evaluate((e) => e === document.activeElement) && await field.isVisible(), `${locale} workspace: ${key} lost focus in expanded review`);
+    if (key === "Control+f" || key === "F2") await page.keyboard.press("Escape");
+  }
   await field.fill("");
   check((await field.boundingBox())?.height < 60, `${locale} workspace: message box did not shrink`);
   await page.keyboard.press("Control+Shift+G");
@@ -498,6 +514,12 @@ async function phoneChecks(locale) {
   await page.evaluate(() => history.back());
   await search.waitFor({ state: "hidden" });
   check(await field.isVisible(), `${locale} phone: Back left the conversation while searching`);
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog").getByRole("combobox");
+  await palette.waitFor();
+  check(await palette.evaluate((e) => e === document.activeElement), `${locale} phone: cannot switch threads from the keyboard`);
+  await page.keyboard.press("Escape");
+  await palette.waitFor({ state: "hidden" });
   await field.fill("A long message. ".repeat(35));
   check((await field.boundingBox())?.height <= 200, `${locale} phone: long draft covers the conversation`);
   await page.keyboard.press("Control+n");

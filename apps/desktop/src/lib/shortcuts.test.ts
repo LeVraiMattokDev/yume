@@ -9,13 +9,14 @@ describe("escapeStopsAgent", () => {
   it("stops from the page or the message box", () => {
     expect(escapeStopsAgent(body, body)).toBe(true);
     expect(escapeStopsAgent(null, body)).toBe(true);
-    expect(escapeStopsAgent(el("TEXTAREA"), body)).toBe(true);
+    expect(escapeStopsAgent(el("TEXTAREA", ["[data-composer]"]), body)).toBe(true);
   });
   it("leaves Escape to other fields, the terminal and dialogs", () => {
     expect(escapeStopsAgent(el("INPUT"), body)).toBe(false);
     expect(escapeStopsAgent(el("BUTTON"), body)).toBe(false);
     expect(escapeStopsAgent(el("TEXTAREA", [".xterm"]), body)).toBe(false);
-    expect(escapeStopsAgent(el("TEXTAREA", ['[role="dialog"]']), body)).toBe(false);
+    expect(escapeStopsAgent(el("TEXTAREA"), body)).toBe(false);
+    expect(escapeStopsAgent(el("TEXTAREA", ["[data-composer]", '[role="dialog"]']), body)).toBe(false);
   });
 });
 

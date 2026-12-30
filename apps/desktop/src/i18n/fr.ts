@@ -715,7 +715,7 @@ export const fr: Messages = {
   },
   tools: {
     expandReview: "Agrandir la revue",
-    restoreLayout: "R?tablir la disposition",
+    restoreLayout: "Rétablir la disposition",
     label: "Outils",
     files: "Fichiers",
     browser: "Navigateur",

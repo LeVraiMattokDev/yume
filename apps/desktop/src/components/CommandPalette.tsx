@@ -96,14 +96,14 @@ const subscribe = (l: () => void) => {
   };
 };
 
-/** Search over threads, their messages, projects and actions, over the whole app. Mounted once (in the sidebar). */
+/** Search over threads, messages, projects and actions, even when the sidebar is off screen. */
 export function CommandPalette() {
   const isOpen = useSyncExternalStore(subscribe, () => open);
   const { mounted, closing } = usePresence(isOpen);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!hasMod(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+      if (e.defaultPrevented || isComposing(e) || !hasMod(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
       if (!open && modalOpen()) return;
       e.preventDefault();
       setOpen(!open);

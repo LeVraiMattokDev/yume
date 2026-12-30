@@ -9,7 +9,7 @@ import { openScreen, startNewThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
-import { CommandPalette, openPalette } from "./CommandPalette.tsx";
+import { openPalette } from "./CommandPalette.tsx";
 import { CompareRow } from "./CompareRow.tsx";
 import { IconGauge, IconPin, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
 import { MoonPhaseButton } from "./MoonPhase.tsx";
@@ -178,7 +178,6 @@ export function Sidebar() {
           </FooterButton>
         </div>
       </footer>
-      <CommandPalette />
     </aside>
   );
 }

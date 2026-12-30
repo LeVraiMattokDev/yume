@@ -1,5 +1,6 @@
 import { replyAgent } from "../lib/reply-time.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { useBack } from "../lib/back.ts";
@@ -15,7 +16,7 @@ import { useFollow } from "../lib/follow.ts";
 import { EDITORS, revealLabel } from "../lib/open-in.ts";
 import { PiecesContext, usePieces, type Pieces } from "../lib/pieces.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { attempt, call, getState, isHere, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { attempt, call, getState, isHere, reopenThread, resend, selectThread, set, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
@@ -29,8 +30,16 @@ import { QueueStrip } from "./QueueStrip.tsx";
 const EMPTY: Message[] = [];
 
 const FIND_EVENT = "yume:find";
+/** Expanded review hides the sheet. Reveal it before a shortcut tries to focus a field. */
+export function revealConversation() {
+  if (getState().reviewThreadId) flushSync(() => set({ reviewThreadId: null }));
+}
+
 /** Opens the find bar of the conversation on screen, or focuses it when it is already open. */
-export const findInConversation = () => window.dispatchEvent(new CustomEvent(FIND_EVENT));
+export function findInConversation() {
+  revealConversation();
+  window.dispatchEvent(new CustomEvent(FIND_EVENT));
+}
 
 /** Entries of a menu about a conversation: find in it, take it elsewhere. */
 export function conversationMenu(thread: Thread, agent: string, t: Messages): MenuEntry[] {

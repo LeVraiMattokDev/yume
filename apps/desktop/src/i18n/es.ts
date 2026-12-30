@@ -715,8 +715,8 @@ export const es: Messages = {
     working: "En curso…",
   },
   tools: {
-    expandReview: "Ampliar revisi?n",
-    restoreLayout: "Restaurar dise?o",
+    expandReview: "Ampliar revisión",
+    restoreLayout: "Restaurar diseño",
     label: "Herramientas",
     files: "Archivos",
     browser: "Navegador",

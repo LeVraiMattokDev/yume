@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import { ApprovalCards } from "./components/ApprovalCards.tsx";
 import { AppShotHost } from "./components/AppShot.tsx";
+import { CommandPalette } from "./components/CommandPalette.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
+import { revealConversation } from "./components/Conversation.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { ImageView } from "./components/ImageView.tsx";
 import { Moon } from "./components/Moon.tsx";
@@ -211,6 +213,7 @@ export function App() {
         startNewThread();
       } else if (mod && !e.shiftKey && !e.altKey && key === "l") {
         e.preventDefault();
+        revealConversation();
         window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
       } else if (mod && !e.altKey && digit) {
         e.preventDefault();
@@ -235,12 +238,15 @@ export function App() {
       } else if (mod && !e.shiftKey && !e.altKey && key === ",") {
         e.preventDefault();
         openScreen("settings");
-      } else if (e.key === "Escape" && !e.defaultPrevented && escapeStopsAgent(focused, document.body)) {
+      } else if (e.key === "Escape" && !e.defaultPrevented && s.reviewThreadId && !isTypingTarget(focused)) {
+        e.preventDefault();
+        revealConversation();
+      } else if (e.key === "Escape" && !e.defaultPrevented && !e.repeat && escapeStopsAgent(focused, document.body)) {
         // Only from the page or the message box: Escape in any other field is that field's.
         const t = s.threads.find((x) => x.id === s.activeThreadId);
         if (t?.status === "running") attempt(interrupt());
         else if (s.activeComparisonId) attempt(stopComparison(s.activeComparisonId));
-      } else if (!e.defaultPrevented && goesToComposer(e, focused)) {
+      } else if (!s.reviewThreadId && !e.defaultPrevented && goesToComposer(e, focused)) {
         // It has the focus before the letter is typed: none is lost.
         window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
       }
@@ -380,6 +386,7 @@ export function App() {
         </PanelClosing.Provider>
       )}
       <ContextMenuHost />
+      {bootState === "ready" && <CommandPalette />}
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}
       <StarInvite

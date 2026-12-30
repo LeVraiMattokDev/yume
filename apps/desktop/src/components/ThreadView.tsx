@@ -11,7 +11,7 @@ import { FOCUS_COMPOSER_EVENT, isComposing, isTypingTarget } from "../lib/shortc
 import { getState, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
 import { ComparisonChip } from "./ComparisonChip.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
-import { Conversation, conversationMenu } from "./Conversation.tsx";
+import { Conversation, conversationMenu, revealConversation } from "./Conversation.tsx";
 import { IconAgents, IconArchive, IconBranch, IconMore, IconPanel, IconTerminal } from "./icons.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
@@ -61,6 +61,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (isTypingTarget(target) && !target?.matches("[data-composer]")) return;
       e.preventDefault();
+      revealConversation();
       setRenaming(true);
     };
     window.addEventListener("keydown", onKey);
