@@ -37,8 +37,10 @@ export const sendToLineup: DraftSender = async ({ text, files, design }, _delive
     // A large repository takes a while to check out, once per agent.
     300_000,
   );
-  set({ lineup: null });
   const now = getState();
+  // Checking out each worktree can take minutes. Keep any lineup chosen in the meantime.
+  if (now.lineup !== lineup || now.projectPicker) return;
+  set({ lineup: null });
   if (!now.activeThreadId && !now.activeComparisonId && !now.den && now.activeProjectId === activeProjectId) void selectComparison(comparison.id);
 };
 

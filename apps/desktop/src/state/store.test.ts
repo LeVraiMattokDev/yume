@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Baku, DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
+import type { Baku, Comparison, DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
@@ -1499,6 +1499,27 @@ describe("A message sent from a thread", () => {
 });
 
 describe("Comparison", () => {
+  it("leaves a new lineup in place if the previous comparison starts late", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const { sendToLineup, setLineup } = await import("./compare.ts");
+    const first = ["codex", "claude-code"].map((providerId) => ({ providerId, model: null, effort: null }));
+    const next = first.toReversed();
+    const comparison = { id: "cmp_1", projectId: "prj_1", threadIds: ["a", "b"] } as Comparison;
+    let finish!: (result: Comparison) => void;
+    daemon.answers["compare.start"] = () => new Promise<Comparison>((resolve) => (finish = resolve));
+    store.startNewThread("prj_1");
+    setLineup(first);
+    store.setComposerDraft(store.NEW_DRAFT, { text: "Compare" });
+    const sending = store.sendDraft(store.NEW_DRAFT, "auto", sendToLineup);
+    setLineup(next);
+    daemon.emit!({ type: "compare.updated", comparison });
+    finish(comparison);
+    await sending;
+    expect(store.getState()).toMatchObject({ activeComparisonId: null, lineup: next, comparisons: [comparison] });
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+  });
+
   it("makes way for the contender left, once the others are deleted", async () => {
     const [a, b] = ["thr_1", "thr_2"].map((id) => ({ id, projectId: "prj_1", status: "idle", archivedAt: null }) as Thread);
     daemon.answers["threads.list"] = () => [a, b];
@@ -1667,6 +1688,60 @@ describe("Sidebar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("does not use a thread's confirmation to archive its entire comparison", async () => {
+    const { store, archive } = await withThreads(thread("a", { status: "running" }), thread("b"));
+    const settle = vi.fn(() => ({ left: [] }));
+    daemon.answers["compare.settle"] = settle;
+    const comparison = { id: "cmp_1", projectId: "prj_1", title: "Test", threadIds: ["a", "b"] } as Comparison;
+    daemon.emit!({ type: "compare.updated", comparison });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      archive.archiveOnScreen();
+      await store.selectComparison(comparison.id);
+      vi.advanceTimersByTime(1000);
+      archive.archiveOnScreen();
+      expect(settle).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      archive.archiveOnScreen();
+      expect(settle).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("requires another confirmation after the archive notice was dismissed", async () => {
+    const { store, archive, settled } = await withThreads(thread("a", { status: "running" }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      archive.archiveOnScreen();
+      store.dismissNotice();
+      vi.advanceTimersByTime(1000);
+      archive.archiveOnScreen();
+      await Promise.resolve();
+      expect(settled).toEqual([]);
+      expect(store.getState().notice?.text).toContain("again");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["project", "draft"])("finishes an undo without taking over a new %s", async (change) => {
+    const original = thread("a");
+    const { store, archive, archived } = await withThreads(original);
+    await archive.archiveThread(original);
+    let finish!: (result: Thread) => void;
+    daemon.answers["threads.update"] = () => new Promise<Thread>((resolve) => (finish = resolve));
+    const undo = archive.undoArchive();
+    if (change === "project") store.startScratchThread();
+    else store.setComposerDraft(store.NEW_DRAFT, { text: "Something else" });
+    finish(original);
+    await undo;
+    expect(archived()).toEqual([]);
+    expect(store.getState().activeThreadId).toBeNull();
+    if (change === "project") expect(store.getState().activeProjectId).toBe(store.NO_PROJECT);
+    else expect(store.getState().drafts[store.NEW_DRAFT]?.text).toBe("Something else");
   });
 
   it("says what the deleted threads leave on the disk, until a click", async () => {

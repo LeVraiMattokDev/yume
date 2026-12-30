@@ -5,7 +5,7 @@ import { confirmStep, type Armed } from "../lib/context-menu.ts";
 import { kbd } from "../lib/kbd.ts";
 import { familyOf, isAtWork } from "../lib/sidebar.ts";
 import { archiveContenders } from "./compare.ts";
-import { attempt, dismissNotice, getState, reopenThread, selectComparison, selectThread, set, settleThread, showNotice, startNewThread, type JustArchived } from "./store.ts";
+import { NEW_DRAFT, attempt, dismissNotice, getState, reopenThread, selectComparison, selectThread, set, settleThread, showNotice, startNewThread, type AppState, type JustArchived } from "./store.ts";
 
 /** How long the last archive can be taken back in one click. */
 const UNDO_MS = 8000;
@@ -51,38 +51,42 @@ export async function archiveComparison(comparison: Comparison) {
 
 /** Puts back what was just archived, on screen too when it was there and nothing took its place. */
 export async function undoArchive() {
-  const last = getState().justArchived;
+  const { justArchived: last, activeProjectId, lineup } = getState();
   if (!last) return;
+  const draft = getState().drafts[NEW_DRAFT];
   set({ justArchived: null });
   // One after the other, as git locks the repository while a worktree comes back.
   for (const id of last.threadIds) await reopenThread(id);
-  const { activeThreadId, activeComparisonId, den } = getState();
-  if (!last.open || activeThreadId || activeComparisonId || den) return;
+  const now = getState();
+  if (!last.open || now.activeThreadId || now.activeComparisonId || now.den || now.projectPicker) return;
+  if (now.activeProjectId !== activeProjectId || now.lineup !== lineup || now.drafts[NEW_DRAFT] !== draft) return;
   await ("threadId" in last.open ? selectThread(last.open.threadId) : selectComparison(last.open.comparisonId));
 }
 
 /** How long the shortcut waits to be pressed again, as long as its notice shows. */
 const ARMED_MS = 6000;
-let armed: Armed = null;
+let armed: (Armed & Pick<AppState, "connection" | "notice">) | null = null;
 
 /** Archives what is on screen, from the keyboard. An agent at work is only stopped the second time. */
 export function archiveOnScreen() {
-  const { threads, comparisons, activeThreadId, activeComparisonId } = getState();
+  const { threads, comparisons, activeThreadId, activeComparisonId, connection, notice } = getState();
   const thread = threads.find((t) => t.id === activeThreadId && !t.archivedAt && !t.bakuId);
   const comparison = comparisons.find((c) => c.id === activeComparisonId);
   const leaving = thread ? archivedWith(thread) : comparison ? contendersOf(comparison, threads).filter((t) => !t.archivedAt) : [];
-  const id = leaving[0]?.id;
-  if (!id) return;
+  if (!leaving.length) return;
   if (leaving.some(isAtWork)) {
+    // A contender and its comparison may have the same first thread. Confirm the whole selection.
+    const id = JSON.stringify([activeThreadId, activeComparisonId, leaving.map((t) => t.id).sort()]);
     const now = Date.now();
-    const step = confirmStep(armed && now - armed.at < ARMED_MS ? armed : null, id, now);
+    const same = armed && armed.connection === connection && armed.notice === notice && now - armed.at < ARMED_MS;
+    const step = confirmStep(same ? armed : null, id, now);
     if (step === "arm") {
-      armed = { id, at: now };
       showNotice(getT().archive.again(kbd("Mod+Shift+A")));
+      armed = { id, at: now, connection, notice: getState().notice };
     }
     if (step !== "run") return;
-    armed = null;
-    dismissNotice();
   }
+  if (armed?.notice === notice) dismissNotice();
+  armed = null;
   attempt(thread ? archiveThread(thread) : archiveComparison(comparison!));
 }
