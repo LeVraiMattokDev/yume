@@ -9,7 +9,7 @@ import { ArtifactsTool } from "./ArtifactsTool.tsx";
 import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
 import { GitPanel } from "./GitPanel.tsx";
-import { IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
+import { IconExpand, IconShrink, IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
 
 const TABS = [
@@ -53,6 +53,9 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   const covering = useArtifacts((d) => d.full);
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);
   const [visited, setVisited] = useState<ReadonlySet<Tool>>(() => new Set([tool]));
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => setExpanded(false), [thread.id, tool, terminalOpen]);
+  const wide = expanded && tool === "git";
   const [width, setWidth] = useState(readWidth);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const [dragging, setDragging] = useState(false);
@@ -119,8 +122,9 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
   };
 
   return (
-    <div className={cx("relative h-full min-h-0 py-3 pr-3", covering && "z-40")} style={{ width: shown }}>
+    <div data-review={wide ? "wide" : undefined} className={cx("relative h-full min-h-0 border-l border-cloud-line bg-cloud", covering && "z-40")} style={{ width: wide ? "100%" : shown }}>
       <div
+        hidden={wide}
         role="separator"
         aria-orientation="vertical"
         aria-label={t.tools.resize}
@@ -164,7 +168,7 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
         />
       </div>
 
-      <aside className="yume-slide-in flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]" aria-label={t.tools.label}>
+      <aside className="yume-slide-in flex h-full min-h-0 flex-col overflow-hidden bg-cloud" aria-label={t.tools.label}>
         <header inert={covering} className="flex min-w-0 items-center gap-1 border-b border-cloud-line py-2.5 pr-2.5 pl-3">
           <div className="relative min-w-0 flex-1">
             {/* Scrolls rather than covering the buttons, should even the icons not fit. */}
@@ -178,6 +182,11 @@ export function ToolsPanel({ thread }: { thread: Thread }) {
               </div>
             </div>
           </div>
+          {tool === "git" && (
+            <HeaderButton active={wide} label={wide ? t.tools.restoreLayout : t.tools.expandReview} onClick={() => setExpanded(!wide)}>
+              {wide ? <IconShrink width={17} height={17} /> : <IconExpand width={17} height={17} />}
+            </HeaderButton>
+          )}
           <HeaderButton active={terminalOpen} label={`${t.thread.terminal} (${kbd("Ctrl+`")})`} onClick={() => togglePanel("terminal")}>
             <IconTerminal width={17} height={17} />
           </HeaderButton>

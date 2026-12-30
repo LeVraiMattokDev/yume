@@ -11,7 +11,7 @@ import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, selectChannel, updateChannel, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconCheck, IconChevron, IconContributor, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
@@ -68,7 +68,7 @@ export function SettingsScreen() {
   }, [current]);
 
   return (
-    <Modal title={t.settings.title} onClose={close} width={880} dirty={dirty} nav={!phone && <PaneList panes={panes} current={current} onChange={setCurrent} />}>
+    <Modal title={t.settings.title} onClose={close} width={960} dirty={dirty} nav={!phone && <PaneList panes={panes} current={current} onChange={setCurrent} />}>
       {/* The hidden ones stay: a prompt being written survives a look at another pane. */}
       <div className="space-y-6">
         {panes.map(({ id, content }) => (
@@ -230,6 +230,8 @@ function CopyCommand({ command, label }: { command: string; label: string }) {
 }
 
 function General() {
+  const showMoonPhase = useApp((s) => s.showMoonPhase);
+  const theme = useApp((s) => s.theme);
   const t = useT();
   const locale = useLocale();
   return (
@@ -244,7 +246,13 @@ function General() {
           />
         </Row>
         <Row label={t.themes.sky}>
-          <SkyChoices />
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <span className="text-sm text-ink-soft phone:hidden">{t.themes[theme]}</span>
+            <SkyChoices />
+          </div>
+        </Row>
+        <Row label={t.moon.widget}>
+          <Toggle checked={showMoonPhase} onChange={setShowMoonPhase} label={t.moon.widget} />
         </Row>
         <ChatsFolder />
         <DictationSetting />

@@ -773,7 +773,7 @@ export const Composer = memo(function Composer({
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
-        rows={hero ? 2 : 1}
+        rows={hero ? (phone ? 2 : 3) : 1}
         autoFocus={autoFocus && !touchOnly()}
         placeholder={placeholder ?? (phone || narrow ? t.phone.ask : bakus?.length ? t.composer.askAnythingBakus : t.composer.askAnything)}
         aria-label={t.composer.message}
@@ -855,7 +855,7 @@ export const Composer = memo(function Composer({
             }}
             disabled={!connected}
             prefer={prefer}
-            compact={running}
+            compact={running || (!phone && !effort)}
             openRequest={openEffort}
           />
           {!baku && (

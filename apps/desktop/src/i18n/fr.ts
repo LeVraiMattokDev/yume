@@ -97,6 +97,7 @@ export const fr: Messages = {
     unread: "Nouvelle réponse",
   },
   moon: {
+    widget: "Phases de la lune",
     label: "Lune",
     stats: (lit: string, day: string) => `${lit} éclairée, jour ${day}`,
     week: "La Lune des sept prochains jours",
@@ -322,6 +323,7 @@ export const fr: Messages = {
       "Turn stopped: agent limit reached.": "Réponse arrêtée\u00a0: limite de l'agent atteinte.",
     },
     noReply: "Pas de réponse",
+    allowOnce: "Autoriser une fois",
     allowThread: "Autoriser pour ce fil",
     allowThreadHint: "Autoriser cet outil sans redemander dans ce fil",
     details: "Détails",
@@ -706,6 +708,8 @@ export const fr: Messages = {
     working: "En cours…",
   },
   tools: {
+    expandReview: "Agrandir la revue",
+    restoreLayout: "R?tablir la disposition",
     label: "Outils",
     files: "Fichiers",
     browser: "Navigateur",

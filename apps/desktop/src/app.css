@@ -4,6 +4,7 @@
 @import "@fontsource-variable/fraunces/full.css";
 @import "@fontsource-variable/geist-mono";
 @import "./baku.css";
+@import "./clairiere.css";
 
 @source "../../../packages/ui/src";
 

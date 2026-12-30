@@ -291,7 +291,7 @@ export function App() {
 
   return (
     // Clip, not hidden: the sky is wider than a phone, and WebKit slides what is hidden as a field takes the focus.
-    <div className="relative h-full overflow-clip">
+    <div className="yume-backdrop relative h-full overflow-clip">
       <Sky theme={theme} shade={bootState === "ready" ? shade : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
@@ -305,13 +305,13 @@ export function App() {
         ) : (
           <div
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
-            className="grid h-full"
+            className="clairiere grid h-full"
           >
             <div inert={covered} className="relative h-full min-h-0 min-w-0">
               <Sidebar />
               <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
             </div>
-            <main inert={covered} className="min-h-0 py-3 pr-3">
+            <main inert={covered} className={cx("min-h-0", (comparison || withBakus) && "p-3")}>
               {view}
             </main>
             {withTools && thread && (

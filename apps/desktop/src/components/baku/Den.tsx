@@ -22,6 +22,8 @@ const ShareCardModal = lazy(() => import("../ShareCardModal.tsx").then((m) => ({
 export function Den() {
   const t = useT();
   const bakus = useBakus((d) => d.bakus);
+  const approvals = useApp((s) => s.approvals);
+  const waiting = new Set(approvals.map((a) => a.threadId));
   const browser = useBakus((d) => d.browser);
   const loadError = useBakus((d) => d.loadError);
   const [shareInput, setShareInput] = useState<ShareCardInput | null>(null);
@@ -107,7 +109,7 @@ export function Den() {
           <FirstBaku />
         ) : (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(264px,1fr))] gap-5">
-            {inOrder(bakus).map((baku) => (
+            {inOrder(bakus).sort((a, b) => Number(waiting.has(b.threadId)) - Number(waiting.has(a.threadId))).map((baku) => (
               <li key={baku.id} className="yume-enter min-w-0">
                 <Card baku={baku} />
               </li>
@@ -158,7 +160,7 @@ function Card({ baku }: { baku: Baku }) {
         e.preventDefault();
         openContextMenu(menuPoint(e), baku.name, menu(baku, state), e.currentTarget);
       }}
-      className="group relative flex h-full flex-col overflow-hidden rounded-panel bg-cloud text-ink shadow-[var(--shadow-ink)] transition-transform duration-200 focus-within:-translate-y-1 hover:-translate-y-1"
+      className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-cloud-line bg-cloud text-ink shadow-[var(--shadow-ink-sm)] transition-transform duration-200 focus-within:-translate-y-1 hover:-translate-y-1"
     >
       <button type="button" onClick={() => openBaku(baku)} title={baku.name} aria-label={[baku.name, status, unheard && t.baku.unread].filter(Boolean).join(", ")} className="absolute inset-0 z-10 rounded-panel focus-visible:outline-offset-[-3px]" />
       <div className="relative aspect-[16/9] overflow-hidden bg-night">

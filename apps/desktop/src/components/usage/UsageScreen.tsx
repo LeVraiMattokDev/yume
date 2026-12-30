@@ -91,8 +91,8 @@ export function UsageScreen() {
     <Modal
       title={t.usage.title}
       onClose={() => openScreen(null)}
-      width={1360}
-      tall
+      width={view === "limits" ? 1100 : 1360}
+      tall={view !== "limits"}
       actions={
         <>
           <div className="order-last flex basis-full flex-wrap items-center gap-x-3 gap-y-2 lg:order-none lg:basis-auto">

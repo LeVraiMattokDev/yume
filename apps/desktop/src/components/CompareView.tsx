@@ -130,7 +130,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
       />
       <div className="relative flex min-h-0 flex-1 flex-col gap-3 @min-[52rem]/compare:flex-row">
         {file && <CompareFiles files={files} contenders={contenders} value={file.path} onChange={setPicked} />}
-        <Columns contenders={contenders}>
+        <Columns contenders={contenders} reviewing={Boolean(file)}>
           {threads.map((thread, place) => (
             <CompareColumn
               key={thread.id}
@@ -225,11 +225,12 @@ function Header({
   const task = first?.parts.flatMap((p) => (p.kind === "text" ? [p.text.trim()] : [])).join(" ") ?? "";
   // The title is the start of the task: nothing more to read when it says it all.
   const more = task !== comparison.title || first?.parts.some((p) => p.kind === "attachment");
+  const [wide, setWide] = useState(false);
   const [whole, setWhole] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
 
   return (
-    <header className="px-2 pt-2 pb-3 text-white">
+    <header data-compare={wide ? "wide" : undefined} className="px-2 pt-2 pb-3 text-white">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-64">
           {rename.editing ? (
@@ -253,6 +254,15 @@ function Header({
           ]}
           onChange={onView}
         />
+        <button
+          type="button"
+          className="yume-press rounded-chip bg-cloud px-3 py-2 text-sm font-medium text-ink hover:bg-cloud-line phone:hidden"
+          data-review-toggle
+          aria-pressed={wide}
+          onClick={() => setWide(!wide)}
+        >
+          {wide ? t.tools.restoreLayout : t.tools.expandReview}
+        </button>
         <Tooltip label={t.share.card} side="bottom">
           <button
             type="button"
@@ -305,7 +315,7 @@ function Header({
 }
 
 /** The sheets in a row. When they do not all fit they scroll, and their names above lead to each one. */
-function Columns({ contenders, children }: { contenders: ContenderName[]; children: ReactNode }) {
+function Columns({ contenders, reviewing, children }: { contenders: ContenderName[]; reviewing: boolean; children: ReactNode }) {
   const t = useT();
   const row = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -328,6 +338,7 @@ function Columns({ contenders, children }: { contenders: ContenderName[]; childr
   useLayoutEffect(() => {
     const observer = new ResizeObserver(measure);
     observer.observe(row.current!);
+    for (const child of row.current!.children) observer.observe(child);
     return () => observer.disconnect();
   }, [contenders.length]);
 
@@ -356,7 +367,7 @@ function Columns({ contenders, children }: { contenders: ContenderName[]; childr
         </nav>
       )}
       {/* The row clips: some room around the sheets lets their ink shadow show, and they slide out up to the window's edge. */}
-      <div ref={row} onScroll={measure} className="yume-scroll-sky -mr-3 -mb-3 -ml-1.5 flex min-h-0 flex-1 snap-x snap-mandatory scroll-pl-1.5 gap-3 overflow-x-auto overflow-y-hidden pr-3 pb-3 pl-1.5">
+      <div ref={row} data-reviewing={reviewing || undefined} onScroll={measure} className="yume-scroll-sky -mr-3 -mb-3 -ml-1.5 flex min-h-0 flex-1 snap-x snap-mandatory scroll-pl-1.5 gap-3 overflow-x-auto overflow-y-hidden pr-3 pb-3 pl-1.5">
         {children}
       </div>
     </div>

@@ -327,6 +327,9 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
         </p>
       </div>
       {details && <div className="px-4 pb-3">{details}</div>}
+      <p className="px-4 pb-3 text-xs text-ink-soft phone:hidden">
+        {t.message.allowThreadHint}
+      </p>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-cloud-line bg-cloud px-3 py-2.5">
         <button
           type="button"
@@ -353,7 +356,8 @@ function ApprovalCard({ part, about, threadId, cwd, entering }: { entering: bool
           onClick={() => void decide("allow")}
           className="flex items-center gap-2 rounded-chip bg-sky px-3.5 py-1.5 text-sm font-medium text-white shadow-[var(--shadow-ink-sm)] hover:-translate-y-px disabled:opacity-60 pointer-coarse:py-2.5"
         >
-          {t.message.allow}
+          <span className="phone:hidden">{t.message.allowOnce}</span>
+          <span className="hidden phone:inline">{t.message.allow}</span>
           <kbd className="font-sans text-2xs text-white/85 pointer-coarse:hidden">{kbd("Y")}</kbd>
         </button>
       </div>

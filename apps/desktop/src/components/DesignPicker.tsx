@@ -134,7 +134,7 @@ export function DesignPicker({
         )}
       >
         <IconBrush width={18} height={18} className="shrink-0" />
-        <span className="pr-0.5 group-data-[tight~=design]/bar:hidden">{t.design.label}</span>
+        <span className="design-label pr-0.5 group-data-[tight~=design]/bar:hidden">{t.design.label}</span>
       </button>
       <Popover anchor={anchor} fallback={field} open={open} onClose={() => setOpen(false)} width={468} prefer={prefer} label={t.design.title}>
         <div role="listbox" aria-label={t.design.title} aria-orientation="horizontal" onKeyDown={onKeyDown} className="yume-scroll flex shrink-0 justify-between overflow-x-auto px-3 pt-5 pb-1">

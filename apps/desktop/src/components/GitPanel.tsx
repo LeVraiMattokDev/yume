@@ -380,7 +380,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           </div>
         )
       ) : (
-        <div ref={column} className="flex min-h-0 flex-1 flex-col">
+        <div ref={column} className="git-review flex min-h-0 flex-1 flex-col">
           <div
             role="listbox"
             aria-label={t.git.changedFiles}

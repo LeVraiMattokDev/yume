@@ -153,6 +153,7 @@ export interface AppState {
   /** Project picker of the home screen: its list, or the form to add one. */
   projectPicker: "list" | "add" | null;
   theme: Theme;
+  showMoonPhase: boolean;
   /** Daemon settings (Settings panel). */
   settings: Settings | null;
   /** Subscription usage per provider (Usage screen), null until first loaded. */
@@ -255,6 +256,7 @@ const initial: AppState = {
   justArchived: null,
   projectPicker: null,
   theme: readTheme(),
+  showMoonPhase: readJson<unknown>("yume.showMoonPhase", false) === true,
   settings: null,
   usage: null,
   usageBusy: [],
@@ -1462,6 +1464,11 @@ export function showPage(url: string) {
 }
 
 export type { Theme };
+
+export function setShowMoonPhase(showMoonPhase: boolean) {
+  writeJson("yume.showMoonPhase", showMoonPhase);
+  set({ showMoonPhase });
+}
 
 export function setTheme(theme: Theme) {
   writeJson("yume.theme", theme);

@@ -97,6 +97,7 @@ export const de: Messages = {
     unread: "Neue Antwort",
   },
   moon: {
+    widget: "Mondphasen-Widget",
     label: "Mond",
     stats: (lit: string, day: string) => `${lit} beleuchtet, Tag ${day}`,
     week: "Der Mond in den nächsten sieben Tagen",
@@ -323,6 +324,7 @@ export const de: Messages = {
       "Turn stopped: agent limit reached.": "Antwort gestoppt: Limit des Agenten erreicht.",
     },
     noReply: "Keine Antwort",
+    allowOnce: "Einmal erlauben",
     allowThread: "Für diesen Thread erlauben",
     allowThreadHint: "Dieses Tool in diesem Thread ohne erneute Nachfrage erlauben",
     details: "Details",
@@ -707,6 +709,8 @@ export const de: Messages = {
     working: "Läuft…",
   },
   tools: {
+    expandReview: "Ansicht erweitern",
+    restoreLayout: "Layout wiederherstellen",
     label: "Werkzeuge",
     files: "Dateien",
     browser: "Browser",

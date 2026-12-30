@@ -285,7 +285,8 @@ function Card({ approval, movedAt }: { approval: PendingApproval; movedAt: RefOb
               onClick={onSettled(() => void answer("allow"))}
               className="rounded-chip bg-sky px-3 py-1 font-medium text-white shadow-[var(--shadow-ink-sm)] disabled:opacity-60 pointer-coarse:px-4 pointer-coarse:py-2"
             >
-              {t.message.allow}
+              <span className="phone:hidden">{t.message.allowOnce}</span>
+              <span className="hidden phone:inline">{t.message.allow}</span>
             </button>
           </>
         )}
