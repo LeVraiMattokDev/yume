@@ -827,6 +827,13 @@ export const de: Messages = {
     slow: "Lädt noch. Manche Seiten verweigern die Anzeige in anderen Apps.",
   },
   terminal: {
+    tab: (n) => `Terminal ${n}`,
+    add: "Neues Terminal",
+    limit: (n) => `Bis zu ${n} Terminals pro Thread`,
+    stop: (n) => `Terminal ${n} beenden`,
+    stopNote: "Die Shell und ihre laufenden Prozesse werden beendet.",
+    closeTab: (n) => `Terminal-Tab ${n} schließen`,
+    changed: "Dieses Terminal hat sich geändert. Öffne den Bereich erneut, um die Verbindung wiederherzustellen.",
     noPty: "Kein Pseudoterminal",
     basic: "einfach",
     run: "Starten",

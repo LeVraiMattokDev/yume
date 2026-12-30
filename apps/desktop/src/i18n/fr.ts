@@ -826,6 +826,13 @@ export const fr: Messages = {
     slow: "Chargement en cours. Certains sites refusent de s'ouvrir dans d'autres apps.",
   },
   terminal: {
+    tab: (n) => `Terminal ${n}`,
+    add: "Nouveau terminal",
+    limit: (n) => `Jusqu'à ${n} terminaux par fil`,
+    stop: (n) => `Arrêter le terminal ${n}`,
+    stopNote: "Le shell et ses processus en cours seront arrêtés.",
+    closeTab: (n) => `Fermer l'onglet du terminal ${n}`,
+    changed: "Ce terminal a changé. Rouvrez le panneau pour vous reconnecter.",
     noPty: "Pas de pseudo-terminal",
     basic: "basique",
     run: "Lancer",

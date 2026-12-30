@@ -758,6 +758,52 @@ async function terminalChecks(page) {
   check(await page.evaluate(() => window.terminalRequests.length === 1), "terminal: opened the same shell twice");
   check(await page.locator(".xterm-screen").evaluate((screen) => screen.clientWidth <= screen.closest(".yume-term").clientWidth), "terminal: old width after resize");
   const input = page.locator(".xterm-helper-textarea");
+  const tab = (n) => page.locator(`[data-terminal-slot="${n}"]`);
+  const add = page.locator("[data-terminal-add]");
+  const ready = async (n) => {
+    await page.locator(`[data-terminal-slot="${n}"][aria-selected="true"]`).waitFor();
+    await page.locator('button[title="echo hello"]:enabled').waitFor();
+  };
+  const sent = (n) => page.waitForFunction((marker) => document.querySelector(".xterm-rows")?.textContent.includes(marker), "tab-check-" + n);
+  for (let n = 1; n <= 4; n++) {
+    if (n > 1) await add.click();
+    await ready(n);
+    await input.focus();
+    await page.keyboard.type(`echo tab-check-${n}\r`);
+    await sent(n);
+  }
+  check(await add.isDisabled(), "terminal: offered a fifth shell");
+  await tab(2).click();
+  await ready(2);
+  await sent(2);
+  await page.locator("[data-terminal-hide]").click();
+  await input.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+Backquote");
+  await ready(2);
+  await sent(2);
+  check(!/tab-check-[134]/.test(await page.locator(".xterm-rows").textContent()), "terminal: another tab leaked into the scrollback");
+  await page.keyboard.press("Control+Shift+E");
+  await page.waitForTimeout(300);
+  check(await page.locator("[data-terminal-panel] header").evaluate((e) => e.scrollWidth === e.clientWidth), "terminal: tab strip overflowed");
+  const stop = page.locator("[data-terminal-stop]");
+  const confirm = page.locator("[data-terminal-confirm]");
+  await stop.click();
+  await confirm.waitFor();
+  await page.keyboard.press("Escape");
+  await confirm.waitFor({ state: "hidden" });
+  check(await tab(2).isVisible(), "terminal: cancel stopped the shell");
+  for (const n of [2, 4, 3]) {
+    await tab(n).click();
+    await ready(n);
+    await sent(n);
+    await stop.click();
+    await confirm.click();
+    await tab(n).waitFor({ state: "hidden" });
+  }
+  await ready(1);
+  await sent(1);
+  check(await add.isEnabled(), "terminal: no free slot after stopping extra shells");
+  await page.keyboard.press("Control+Shift+E");
   await input.focus();
   await page.keyboard.type("exit\r");
   await page.locator('button[title="echo hello"]:disabled').waitFor();

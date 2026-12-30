@@ -1,19 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { cx } from "@yume/ui";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { Thread } from "@yume/protocol";
+import type { TerminalSummary, Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { isLoopback } from "../lib/browser-url.ts";
+import type { ConnectionStatus } from "../lib/daemon-client.ts";
 import { displayPath } from "../lib/paths.ts";
-import { call, onDaemonEvent, showPage, togglePanel, useApp } from "../state/store.ts";
+import { call, getState, onDaemonEvent, showPage, togglePanel, useApp } from "../state/store.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { addressesAt } from "../lib/terminal-links.ts";
 import { TerminalOutput } from "../lib/terminal-output.ts";
+import { afterTerminalStop, rememberTerminal, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconPlay, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
+import { StopTerminal, TerminalTabs, terminalAction } from "./TerminalTabs.tsx";
 
 /** Gouache palette on the night sky: no neon, settled colors. */
 const PALETTE: ITheme = {
@@ -44,33 +48,85 @@ function terminalTheme(): ITheme {
   return { ...PALETTE, background, foreground: v("--color-night-ink", "#e6eefc"), cursor: v("--color-glow", "#f5c25a"), cursorAccent: background };
 }
 
-/** Built-in thread terminal, opened in its folder (project root or worktree). `autoFocus`: the user asked for it just now. */
+interface Tabs {
+  connection: ConnectionStatus;
+  multiple: boolean;
+  live: TerminalSummary[];
+  /** Null only when the last tab was deliberately closed. */
+  slot: number | null;
+}
+
+interface Screen {
+  term: Terminal;
+  id: string | null;
+  closing: boolean;
+  isCurrent: () => boolean;
+}
+
+/** A new thread starts with its own selection and no callbacks belonging to the previous shell. */
 export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus: boolean }) {
+  return <ThreadTerminal key={thread.id} thread={thread} autoFocus={autoFocus} />;
+}
+
+function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: boolean }) {
   const t = useT();
+  const panelId = useId();
   const host = useRef<HTMLDivElement>(null);
   const homeDir = useApp((s) => s.daemon?.homeDir);
   const theme = useApp((s) => s.theme);
   const run = useApp((s) => s.projects.find((p) => p.id === thread.projectId)?.setup?.run);
-  const termRef = useRef<Terminal | null>(null);
-  const terminalIdRef = useRef<string | null>(null);
-  const [info, setInfo] = useState<{ backend: string; shell: string } | null>(null);
+  const screen = useRef<Screen | null>(null);
+  const [info, setInfo] = useState<{ terminalId: string; backend: string; shell: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(true);
+  const [pending, setPending] = useState<"opening" | "stopping" | null>("opening");
+  const busy = pending !== null;
   const [generation, setGeneration] = useState(0);
   /** Whether the next shell takes the focus: the user asked for it, or the one it replaces had it. */
   const takeFocus = useRef(autoFocus);
 
-  // A connection that comes back may lead to a restarted daemon: the shell is opened again, with what it printed meanwhile.
-  const online = useApp((s) => s.connection.state === "open");
-  const wasOnline = useRef(online);
-  useEffect(() => {
-    if (online && !wasOnline.current) setGeneration((g) => g + 1);
-    wasOnline.current = online;
-  }, [online]);
+  const connection = useApp((s) => s.connection);
+  const [tabs, setTabs] = useState<Tabs | null>(null);
+  const attached = tabs?.connection;
+  const slot = tabs?.slot;
+  const online = connection.state === "open" && connection === attached;
 
+  // Discover the live shells first. The daemon may have restarted while this window was away.
   useEffect(() => {
+    if (connection.state !== "open") return;
+    let disposed = false;
+    const threadId = thread.id;
+    const current = () => !disposed && connection === getState().connection && getState().activeThreadId === threadId;
+    const exited = new Set<string>();
+    let listed = false;
+    const off = onDaemonEvent((e) => {
+      if (e.type !== "terminal.exit" || e.threadId !== threadId || !current()) return;
+      if (!listed) exited.add(e.terminalId);
+      setTabs((s) => s && s.connection === connection ? { ...s, live: s.live.filter((item) => item.terminalId !== e.terminalId) } : s);
+    });
+    queueMicrotask(async () => {
+      if (!current()) return;
+      // Reconnect can precede the thread list. Its subscription is idempotent and must precede terminal.open.
+      void call("threads.subscribe", { threadId }).catch(() => {});
+      const live = await call("terminal.list", { threadId }, 5000).catch(() => null);
+      if (!current()) return;
+      listed = true;
+      setTabs({ connection, ...terminalTabs(getState().target, threadId, live?.filter((item) => !exited.has(item.terminalId)) ?? null) });
+    });
+    return () => {
+      disposed = true;
+      off();
+    };
+  }, [connection, thread.id]);
+
+  // Only the selected tab owns an xterm. The daemon holds the scrollback of all the others.
+  useLayoutEffect(() => {
     const el = host.current;
-    if (!el) return;
+    if (!el || !attached || attached !== getState().connection || slot === undefined) return;
+    rememberTerminal(getState().target, thread.id, slot);
+    if (slot === null) return togglePanel("terminal", false);
+    setPending("opening");
+    setError(null);
+    setInfo(null);
     /** A page of this machine opens beside the thread, the others in the system browser. */
     const follow = (e: MouseEvent, address: string) => {
       // The end of a selection and a right click are not a click on the address.
@@ -89,7 +145,14 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       // A program can print an address behind another text: it shows before the click.
       linkHandler: { activate: follow, hover: (_, address) => (el.title = address), leave: () => (el.title = "") },
     });
-    termRef.current = term;
+    const active: Screen = {
+      term, id: null, closing: false,
+      isCurrent: () => {
+        const state = getState();
+        return screen.current === active && state.connection === attached && state.activeThreadId === thread.id && state.panels.terminal;
+      },
+    };
+    screen.current = active;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
@@ -117,9 +180,8 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       return !(mod && key === "v");
     });
 
-    let terminalId: string | null = null;
+    const earlyExits = new Set<string>();
     let exited = false;
-    let disposed = false;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const dimensions = () => ({ cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) });
     let requested = dimensions();
@@ -131,63 +193,73 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       }
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (disposed || !terminalId) return;
+        if (!active.isCurrent() || active.closing || !active.id) return;
         const size = dimensions();
         if (requested.cols === size.cols && requested.rows === size.rows) return;
         requested = size;
-        void call("terminal.resize", { terminalId, ...size }).catch(() => {});
+        void call("terminal.resize", { terminalId: active.id, ...size }).catch(() => {});
       }, 120);
     });
 
-    const start = async () => {
-      if (disposed) return;
-      setError(null);
+    const exit = () => {
+      exited = true;
+      active.id = null;
       setInfo(null);
-      setBusy(true);
+      output.write(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
+    };
+    const start = async () => {
+      if (!active.isCurrent()) return;
       try {
-        const session = await call("terminal.open", { threadId: thread.id, ...requested });
-        if (disposed) return;
-        terminalId = terminalIdRef.current = session.terminalId;
+        const session = await call("terminal.open", { threadId: thread.id, ...(slot === 1 ? {} : { slot }), ...requested });
+        if (!active.isCurrent()) return;
+        if (session.threadId !== thread.id || (session.slot ?? 1) !== slot) throw new Error(getT().terminal.changed);
+        if (earlyExits.has(session.terminalId)) exit();
+        else {
+          active.id = session.terminalId;
+          setTabs((s) => s && s.connection === attached && s.slot === slot ? { ...s, live: withTerminal(s.live, session) } : s);
+        }
         // Else the lines that come back in view when the terminal grows are lost under the screen that Windows draws again.
         if (session.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
         await output.restore(session);
-        if (disposed) return;
-        if (terminalId) setInfo({ backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
+        if (!active.isCurrent()) return;
+        if (active.id) setInfo({ terminalId: active.id, backend: session.backend, shell: session.shell.split(/[\\/]/).pop() ?? session.shell });
         if (takeFocus.current) term.focus();
         takeFocus.current = false;
       } catch (err) {
-        if (!disposed) setError(err instanceof Error ? err.message : String(err));
+        if (active.isCurrent()) {
+          // A failed replay can be retried without stopping a shell the user never got to see.
+          active.id = null;
+          setError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        if (!disposed) setBusy(false);
+        if (active.isCurrent()) setPending(null);
       }
     };
 
     // Data received before the terminal.open reply is already in the returned history.
     const off = onDaemonEvent((e) => {
-      if (e.type === "terminal.data" && e.terminalId === terminalId) output.write(e.data);
-      else if (e.type === "terminal.exit" && e.terminalId === terminalId) {
-        exited = true;
-        terminalId = null;
-        if (terminalIdRef.current === e.terminalId) terminalIdRef.current = null;
-        setInfo(null);
-        output.write(`\r\n\x1b[2m${getT().terminal.exited}\x1b[0m\r\n`);
-      }
+      if ((e.type !== "terminal.data" && e.type !== "terminal.exit") || e.threadId !== thread.id || !active.isCurrent()) return;
+      if (e.type === "terminal.data" && e.terminalId === active.id) output.write(e.data);
+      else if (e.type === "terminal.exit" && e.terminalId === active.id) exit();
+      else if (e.type === "terminal.exit" && !active.id && !exited) earlyExits.add(e.terminalId);
     });
 
     const input = term.onData((data) => {
+      if (!active.isCurrent() || active.closing || !output.ready) return;
       if (exited) {
         if (data === "\r") {
+          active.closing = true;
           takeFocus.current = true;
           setGeneration((g) => g + 1);
         }
         return;
       }
-      if (!terminalId || terminalIdRef.current !== terminalId || !output.ready) return;
-      const id = terminalId;
+      const terminalId = active.id;
+      if (!terminalId) return;
       void call("terminal.input", { terminalId, data }).then(() => {
-        if (!disposed && terminalId === id) setError(null);
+        if (active.isCurrent() && active.id === terminalId) setError(null);
       }, (err) => {
-        if (!disposed && terminalId === id) setError(err instanceof Error ? err.message : String(err));
+        if (active.isCurrent() && active.id === terminalId) setError(err instanceof Error ? err.message : String(err));
       });
     });
 
@@ -197,7 +269,7 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
     queueMicrotask(() => void start());
     return () => {
       // The shell keeps running in the daemon: it comes back (with its history) on reopen.
-      disposed = true;
+      screen.current = null;
       takeFocus.current ||= el.contains(document.activeElement);
       off();
       input.dispose();
@@ -205,99 +277,124 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
       clearTimeout(resizeTimer);
       output.dispose();
       term.dispose();
-      if (termRef.current === term) termRef.current = null;
-      if (terminalIdRef.current === terminalId) terminalIdRef.current = null;
     };
-  }, [thread.id, generation]);
+  }, [thread.id, attached, slot, generation]);
 
   useEffect(() => {
     // App sets data-theme in an effect: wait for the next frame to read the new colors.
     const raf = requestAnimationFrame(() => {
-      if (termRef.current) termRef.current.options.theme = terminalTheme();
+      if (screen.current) screen.current.term.options.theme = terminalTheme();
     });
     return () => cancelAnimationFrame(raf);
   }, [theme]);
 
-  async function restart() {
-    if (busy || !online) return;
-    const activeId = terminalIdRef.current;
-    const current = termRef.current;
-    setBusy(true);
-    terminalIdRef.current = null;
+  function select(next: number, focusShell: boolean) {
+    if (!screen.current?.isCurrent() || screen.current.closing) return;
+    if (next === slot) {
+      if (focusShell) screen.current.term.focus();
+      return;
+    }
+    takeFocus.current = focusShell;
+    setTabs((s) => s && { ...s, slot: next });
+  }
+
+  async function stop(restart: boolean) {
+    const active = screen.current;
+    if (!slot || busy || !active?.isCurrent() || active.closing || active.id !== (info?.terminalId ?? null)) return;
+    active.closing = true;
+    setPending("stopping");
     try {
-      if (activeId) await call("terminal.close", { terminalId: activeId });
+      if (active.id) await call("terminal.close", { terminalId: active.id });
     } catch (err) {
-      if (current === termRef.current) {
-        terminalIdRef.current = activeId;
-        setBusy(false);
+      if (active.isCurrent()) {
+        active.closing = false;
+        setPending(null);
         setError(err instanceof Error ? err.message : String(err));
       }
       return;
     }
-    if (current !== termRef.current) return;
+    if (!active.isCurrent()) return;
     takeFocus.current = true;
-    setGeneration((g) => g + 1);
+    if (restart) setGeneration((g) => g + 1);
+    else setTabs((s) => s && { ...s, ...afterTerminalStop(s.live, slot) });
   }
 
   return (
     // Concentric with the thread panel it sits in: its radius minus the 12 px inset.
     <section
-      className="flex h-full min-h-0 flex-col overflow-hidden rounded-[calc(var(--radius-panel)-0.75rem)] bg-night shadow-[var(--shadow-ink)]"
-      aria-label={t.thread.terminal}
+      className="@container/terminal flex h-full min-h-0 flex-col overflow-hidden rounded-[calc(var(--radius-panel)-0.75rem)] bg-night shadow-[var(--shadow-ink)]"
+      aria-label={t.thread.terminal} data-terminal-panel
     >
-      <header className="flex items-center gap-2 pt-1.5 pr-2 pb-1 pl-4 text-xs text-night-mute">
-        <IconTerminal width={15} height={15} className="shrink-0" />
-        <span className="font-medium text-night-ink">{t.thread.terminal}</span>
-        <span className="min-w-0 truncate font-mono">{displayPath(thread.cwd, homeDir)}</span>
+      <header className="flex items-center gap-0.5 px-1.5 pt-1.5 pb-1 text-xs text-night-mute @min-[24rem]/terminal:gap-1 @min-[24rem]/terminal:pr-2 @min-[24rem]/terminal:pl-3 @min-[36rem]/terminal:gap-2">
+        <IconTerminal width={15} height={15} className={cx("shrink-0", tabs?.multiple && "@max-[20rem]/terminal:hidden")} />
+        <span className={cx("font-medium text-night-ink", tabs?.multiple && "@max-[30rem]/terminal:hidden")}>{t.thread.terminal}</span>
+        {tabs?.multiple && slot && (
+          <TerminalTabs
+            live={tabs.live} slot={slot} panelId={panelId}
+            disabled={!online || pending === "stopping" || (busy && !tabs.live.some((item) => item.slot === slot))}
+            busy={busy} onSelect={select}
+          />
+        )}
+        <span className="min-w-0 flex-1 truncate font-mono" title={thread.cwd}>
+          <span className={tabs?.multiple ? "@max-[26rem]/terminal:hidden" : undefined}>{displayPath(thread.cwd, homeDir)}</span>
+        </span>
         {info && (
-          <span className="shrink-0 rounded-full bg-white/8 px-1.5 py-px text-2xs" title={info.backend === "pty" ? "node-pty" : t.terminal.noPty}>
+          <span className="hidden max-w-28 truncate rounded-full bg-white/8 px-1.5 py-px text-2xs @min-[28rem]/terminal:inline" title={info.backend === "pty" ? "node-pty" : t.terminal.noPty}>
             {info.shell}
             {info.backend === "pipe" && ` · ${t.terminal.basic}`}
           </span>
         )}
-        <span className="flex-1" />
         {run && (
           <button
             type="button"
             disabled={!online || busy || !info}
             onClick={() => {
-              termRef.current?.input(`${run}\r`);
-              termRef.current?.focus();
+              const active = screen.current;
+              if (!active?.isCurrent() || !active.id || active.id !== info?.terminalId || active.closing) return;
+              active.term.input(`${run}\r`);
+              active.term.focus();
             }}
-            className="yume-press flex h-7 shrink-0 items-center gap-1 rounded-chip px-2 font-medium text-night-ink hover:bg-white/10 disabled:opacity-50"
-            title={run}
+            className="yume-press flex h-7 w-6 shrink-0 items-center justify-center gap-1 rounded-chip font-medium text-night-ink hover:bg-white/10 disabled:opacity-50 @min-[20rem]/terminal:w-7 @min-[24rem]/terminal:w-auto @min-[24rem]/terminal:px-2"
+            title={run} aria-label={t.terminal.run}
           >
             <IconPlay width={13} height={13} />
-            {t.terminal.run}
+            <span className="hidden @min-[24rem]/terminal:inline">{t.terminal.run}</span>
           </button>
+        )}
+        {tabs?.multiple && slot && slot > 1 && (
+          <StopTerminal key={info?.terminalId ?? slot} slot={slot} running={!!info} disabled={!online || busy} onStop={() => void stop(false)} />
         )}
         <button
           type="button"
           disabled={!online || busy}
-          onClick={() => void restart()}
-          className="grid size-7 place-items-center rounded-chip hover:bg-white/10 hover:text-night-ink disabled:opacity-50"
+          onClick={() => void stop(true)}
+          className={terminalAction}
           aria-label={t.terminal.restartShell}
           title={t.terminal.restartShell}
         >
           <IconRestart width={15} height={15} />
         </button>
         <button
-          type="button"
+          type="button" data-terminal-hide
           onClick={() => togglePanel("terminal", false)}
-          className="grid size-7 place-items-center rounded-chip hover:bg-white/10 hover:text-night-ink"
+          className={terminalAction}
           aria-label={t.terminal.hideTerminal}
           title={`${t.common.hide} (${kbd("Ctrl+`")})`}
         >
           <IconClose width={15} height={15} />
         </button>
       </header>
-      {error && <p role="alert" className="px-3.5 pb-1 text-xs text-night-ink">{error}</p>}
+      {error && <p role="alert" className="max-h-12 overflow-y-auto px-3.5 pb-1 text-xs wrap-anywhere text-night-ink">{error}</p>}
       <div
+        id={panelId}
+        role={tabs?.multiple ? "tabpanel" : undefined}
+        aria-labelledby={tabs?.multiple && slot ? `${panelId}-${slot}` : undefined}
         className="yume-term min-h-0 flex-1 px-3 pb-2"
         onContextMenu={(e) => {
           // xterm keeps its own selection: Yume's menu acts on it.
-          const term = termRef.current;
-          if (!term) return;
+          const active = screen.current;
+          if (!active) return;
+          const { term, id } = active;
           e.preventDefault();
           const selected = term.getSelection();
           openContextMenu(menuPoint(e), t.thread.terminal, [
@@ -306,10 +403,15 @@ export function TerminalPanel({ thread, autoFocus }: { thread: Thread; autoFocus
               id: "paste",
               label: t.menu.paste,
               icon: <IconClipboard width={16} height={16} />,
-              onSelect: () => void readClipboardText().then((text) => (term.paste(text), term.focus())).catch(() => {}),
+              disabled: !id || busy || !online,
+              onSelect: () => void readClipboardText().then((text) => {
+                if (!active.isCurrent() || active.closing || !id || id !== active.id) return;
+                term.paste(text);
+                term.focus();
+              }).catch(() => {}),
             },
             { id: "sep", separator: true },
-            { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: () => term.selectAll() },
+            { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: () => { if (screen.current === active) term.selectAll(); } },
           ]);
         }}
       >

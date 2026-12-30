@@ -827,6 +827,13 @@ export const es: Messages = {
     slow: "Sigue cargando. Algunos sitios no permiten abrirse dentro de otras apps.",
   },
   terminal: {
+    tab: (n) => `Terminal ${n}`,
+    add: "Nuevo terminal",
+    limit: (n) => `Hasta ${n} terminales por hilo`,
+    stop: (n) => `Detener el terminal ${n}`,
+    stopNote: "Se detendrán el shell y sus procesos en ejecución.",
+    closeTab: (n) => `Cerrar la pestaña del terminal ${n}`,
+    changed: "Este terminal ha cambiado. Vuelve a abrir el panel para reconectar.",
     noPty: "Sin pseudoterminal",
     basic: "básico",
     run: "Iniciar",

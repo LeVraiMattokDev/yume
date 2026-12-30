@@ -782,6 +782,13 @@ export const en = {
     slow: "Still loading. Some sites refuse to open inside other apps.",
   },
   terminal: {
+    tab: (n: number) => `Terminal ${n}`,
+    add: "New terminal",
+    limit: (n: number) => `Up to ${n} terminals per thread`,
+    stop: (n: number) => `Stop terminal ${n}`,
+    stopNote: "This ends the shell and its running processes.",
+    closeTab: (n: number) => `Close terminal tab ${n}`,
+    changed: "This terminal changed. Reopen the panel to reconnect.",
     noPty: "No pseudo-terminal",
     basic: "basic",
     run: "Run",
