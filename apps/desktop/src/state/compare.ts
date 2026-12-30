@@ -10,7 +10,7 @@ const LINEUP_KEY = "yume.lineup";
 export function startLineup() {
   const { providers, draft } = getState();
   const first = { providerId: draft.providerId, model: draft.model, effort: draft.effort };
-  set({ lineup: startingLineup(providers, first, readJson<Contender[]>(LINEUP_KEY, [])) });
+  set({ lineup: startingLineup(providers, first, readJson<unknown>(LINEUP_KEY, [])) });
 }
 
 /** Null: back to a single thread. */

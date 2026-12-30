@@ -1,4 +1,4 @@
-import type { Comparison, ContenderChanges, GitFileChange, Message, ProviderInfo, Thread } from "@yume/protocol";
+import { MAX_CONTENDERS, MIN_CONTENDERS, type Comparison, type ContenderChanges, type GitFileChange, type Message, type ProviderInfo, type Thread } from "@yume/protocol";
 
 /** An agent picked to run in a comparison. */
 export interface Contender {
@@ -120,8 +120,15 @@ export function nextContender(providers: ProviderInfo[], lineup: Contender[]): C
 }
 
 /** Agents offered when a comparison is set up: the last ones used when they still work here, else the one of the next thread and another. */
-export function startingLineup(providers: ProviderInfo[], first: Contender, saved: Contender[]): Contender[] {
+export function startingLineup(providers: ProviderInfo[], first: Contender, saved: unknown): Contender[] {
   const usable = usableAgents(providers);
-  const known = saved.filter((c) => usable.some((p) => p.id === c.providerId));
-  return known.length > 1 ? known : [first, nextContender(providers, [first])];
+  const known: Contender[] = [];
+  for (const c of Array.isArray(saved) ? saved : []) {
+    if (!c || !usable.some((p) => p.id === c.providerId)) continue;
+    if (c.model != null && typeof c.model !== "string") continue;
+    if (c.effort != null && typeof c.effort !== "string") continue;
+    known.push({ providerId: c.providerId, model: c.model ?? null, effort: c.effort ?? null });
+    if (known.length === MAX_CONTENDERS) break;
+  }
+  return known.length >= MIN_CONTENDERS ? known : [first, nextContender(providers, [first])];
 }
