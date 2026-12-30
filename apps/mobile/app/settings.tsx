@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Pressable, ScrollView, Switch, View } from "react-native";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
@@ -6,8 +7,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../src/i18n/index.ts";
 import { openSystemSettings } from "../src/lib/notifications.ts";
 import type { Computer } from "../src/lib/pairing.ts";
-import { forgetComputer, setNotify, setTheme, switchComputer, useApp } from "../src/state/store.ts";
-import { ask, Button, Card, Header, IconButton, Row, tap, Text } from "../src/ui/kit.tsx";
+import { call, errorText, forgetComputer, setNotify, setTheme, switchComputer, useApp } from "../src/state/store.ts";
+import { ask, Button, Card, ErrorNote, Header, IconButton, Row, tap, Text } from "../src/ui/kit.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
 import { RADIUS, SKIES, WHITE } from "../src/ui/palette.ts";
 import { paintingOf } from "../src/ui/Sky.tsx";
@@ -20,6 +21,7 @@ export default function Settings() {
       <Header title={t.settings.title} />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: bottom + 32, gap: 24 }}>
         <Computers />
+        <AgentSettings />
         <Notifications />
         <Theme />
         <About />
@@ -68,6 +70,43 @@ function Computers() {
       </Card>
       <Button label={t.mobile.addComputer} icon="plus" onPress={() => router.push("/pair")} />
     </View>
+  );
+}
+
+function AgentSettings() {
+  const c = useColors();
+  const settings = useApp((s) => s.settings);
+  const computer = useApp((s) => s.computers.find((item) => item.id === s.computerId));
+  const connected = useApp((s) => s.connection.state === "open");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  if (!settings || !computer) return null;
+
+  const toggle = (key: "replySuggestions" | "shareContext", title: string, hint: string) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text>{title}</Text>
+        <Text size="xs" tone="inkMute">{hint}</Text>
+      </View>
+      <Switch accessibilityLabel={title} accessibilityHint={hint} disabled={!connected || saving}
+        value={settings[key] !== false} trackColor={{ true: c.sky, false: c.cloudShade }}
+        onValueChange={(value) => {
+          setSaving(true);
+          setError("");
+          // The daemon broadcasts settings.updated to all devices, including this phone.
+          void call("settings.update", { [key]: value })
+            .catch((e: unknown) => setError(errorText(e)))
+            .finally(() => setSaving(false));
+        }}
+      />
+    </View>
+  );
+  return (
+    <Card title={[t.settings.agent, computer.name].join(" / ")}>
+      {toggle("replySuggestions", t.settings.replySuggestions, t.settings.replySuggestionsHint)}
+      {toggle("shareContext", t.settings.shareContext, t.settings.shareContextHint)}
+      {error && <ErrorNote text={error} />}
+    </Card>
   );
 }
 

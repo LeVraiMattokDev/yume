@@ -40,7 +40,7 @@ class FakeClient {
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
-const { addComputer, archiveThread, boot, getState, NEW_DRAFT, sendDraft, set, setDraft, startThread } = await import("../src/state/store.ts");
+const { addComputer, archiveThread, boot, getState, NEW_DRAFT, retryThreads, sendDraft, set, setDraft, startThread } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -61,6 +61,33 @@ beforeEach(() => {
 });
 
 describe("the lists of a computer", () => {
+  it("retries a failed thread list without reconnecting or losing a draft", async () => {
+    answers["threads.list"] = async () => { throw new Error("Timeout"); };
+    await pair();
+    expect(getState().listError).toBe("Timeout");
+    setDraft("a", { text: "keep" });
+    answers["threads.list"] = [thread("a")];
+    retryThreads();
+    await settled();
+    expect(getState()).toMatchObject({ loaded: true, listError: null, threads: [{ id: "a" }], drafts: { a: { text: "keep" } } });
+  });
+
+  it("tracks comparison membership and clears it on a computer without Compare", async () => {
+    const comparison = { id: "cmp", title: "Refactor", threadIds: ["a", "b"], projectId: "p", baseRef: "main", baseCommit: "abc", keptThreadId: null, createdAt: 1 };
+    answers["compare.list"] = [comparison];
+    await pair();
+    expect(getState().comparisons).toEqual([comparison]);
+    computer.onEvent({ type: "compare.updated", comparison: { ...comparison, keptThreadId: "a" } });
+    expect(getState().comparisons.map((item) => item.keptThreadId)).toEqual(["a"]);
+    computer.onEvent({ type: "compare.deleted", comparisonId: "cmp", leftThreadId: "a" });
+    expect(getState().comparisons).toEqual([]);
+    computer.onEvent({ type: "compare.updated", comparison });
+    answers["compare.list"] = async () => { throw new Error("Unknown method"); };
+    await pair();
+    expect(getState().comparisons).toEqual([]);
+    expect(getState().loaded).toBe(true);
+  });
+
   it("loads the Baku and follows changes to its portrait", async () => {
     const baku = { id: "b", name: "Luna", look: { coat: "ink", mark: "moon" } } as import("@yume/protocol").Baku;
     answers["bakus.list"] = { bakus: [baku] };

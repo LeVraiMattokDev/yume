@@ -6,6 +6,7 @@ import {
   dropPreviousSuggestion,
   titleFrom,
   type Baku,
+  type Comparison,
   type DaemonEvent,
   type ExecutionMode,
   type Message,
@@ -70,10 +71,12 @@ export interface AppState {
   connection: ConnectionStatus;
   /** The lists below are those of the computer; false until they came once. */
   loaded: boolean;
+  listError: string | null;
   projects: Project[];
   /** Latest activity first. */
   threads: Thread[];
   bakus: Baku[];
+  comparisons: Comparison[];
   providers: ProviderInfo[];
   settings: Settings | null;
   approvals: PendingApproval[];
@@ -91,9 +94,11 @@ export interface AppState {
 
 const EMPTY = {
   loaded: false,
+  listError: null,
   projects: [],
   threads: [],
   bakus: [],
+  comparisons: [],
   providers: [],
   settings: null,
   approvals: [],
@@ -250,10 +255,21 @@ export function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeo
 export const isOffline = (error: unknown) => error instanceof DaemonError && error.code === "offline";
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/**
- * After each connection: everything again, since what happened meanwhile was not told. Each list goes in
- * as it comes: put in with the slowest one, it would undo what was told since.
- */
+async function loadThreads(from: DaemonClient) {
+  set({ listError: null });
+  try {
+    const threads = await from.call("threads.list", { includeArchived: true });
+    if (client === from) set({ threads, suggestions: {}, loaded: true });
+  } catch (error) {
+    if (client === from && !isOffline(error)) set({ listError: errorText(error) });
+  }
+}
+
+export function retryThreads() {
+  if (client && state.connection.state === "open") void loadThreads(client);
+}
+
+/** Reload on each connection. Apply each list as it arrives so later events win. */
 async function load(from: DaemonClient, url: string) {
   const first = !state.loaded;
   const put = (patch: Parameters<typeof set>[0]) => {
@@ -262,13 +278,14 @@ async function load(from: DaemonClient, url: string) {
   // First of all, before the first event about them.
   for (const threadId of open.keys()) void loadThread(threadId).catch(() => {});
   void refreshAddresses(from, url);
+  void from.call("compare.list", {}).then((comparisons) => put({ comparisons }), () => put({ comparisons: [] }));
   // Older daemons may not support Bakus. Keep the rest of the connection usable.
   void from.call("bakus.list", {}).then(({ bakus }) => put({ bakus }), () => {});
   const lists = Promise.all([
     from.call("approvals.list", {}).then((approvals) => put({ approvals })),
     from.call("projects.list", {}).then((projects) => put({ projects })),
     from.call("settings.get", {}).then((settings) => put({ settings })),
-    from.call("threads.list", { includeArchived: true }).then((threads) => put({ threads, suggestions: {}, loaded: true })),
+    loadThreads(from),
   ]).then(() => first && put((s) => ({ next: firstChoices(s) })));
   // Later than the rest when the computer has to look for its agents.
   const [providers] = await Promise.all([from.call("providers.list", {}), lists]);
@@ -338,6 +355,10 @@ function onEvent(e: DaemonEvent) {
         threads: s.threads.filter((t) => t.projectId !== e.projectId),
         next: s.next.projectId === e.projectId ? { ...s.next, projectId: null, worktree: false } : s.next,
       }));
+    case "compare.updated":
+      return set((s) => ({ comparisons: upsert(s.comparisons, e.comparison) }));
+    case "compare.deleted":
+      return set((s) => ({ comparisons: s.comparisons.filter((item) => item.id !== e.comparisonId) }));
     case "baku.updated":
       return set((s) => ({ bakus: upsert(s.bakus, e.baku) }));
     case "baku.deleted":

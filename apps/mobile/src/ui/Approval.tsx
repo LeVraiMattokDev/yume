@@ -7,7 +7,7 @@ import { relativeTo } from "@yume/desktop/src/lib/paths.ts";
 import { askOf, siteOf, toolTitle, triggerText } from "@yume/desktop/src/lib/requests.ts";
 import { groupParts, purposeOf, type ToolPart } from "@yume/desktop/src/lib/work.ts";
 import { locale, t } from "../i18n/index.ts";
-import { answer, errorText } from "../state/store.ts";
+import { answer, errorText, useApp } from "../state/store.ts";
 import { Icon } from "./Icon.tsx";
 import { Button, success, tap, Text, useOnce } from "./kit.tsx";
 import { alpha, RADIUS } from "./palette.ts";
@@ -29,6 +29,7 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
   const c = useColors();
   const { height } = useWindowDimensions();
   const [error, setError] = useState<string | null>(null);
+  const connected = useApp((s) => s.connection.state === "open");
   const [busy, setBusy] = useState(false);
   const [shownAt] = useState(Date.now);
   const once = useOnce();
@@ -94,11 +95,11 @@ export function ApprovalCard({ request, messages, cwd, more }: { request: Pendin
       )}
       <View style={{ gap: 8, padding: 10, borderTopWidth: 1, borderTopColor: c.cloudLine }}>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <Button label={handedOver ? t.baku.ask.skip : ask ? t.baku.ask.no : t.message.deny} disabled={busy} onPress={() => decide("deny")} grow />
-          {!handedOver && <Button label={ask?.kind === "routine" ? t.baku.ask.save : ask ? t.baku.ask.yes : t.message.allow} kind="main" disabled={busy} onPress={() => decide("allow")} grow />}
+          <Button label={handedOver ? t.baku.ask.skip : ask ? t.baku.ask.no : t.message.deny} disabled={busy || !connected} onPress={() => decide("deny")} grow />
+          {!handedOver && <Button label={ask?.kind === "routine" ? t.baku.ask.save : ask ? t.baku.ask.yes : t.message.allow} kind="main" disabled={busy || !connected} onPress={() => decide("allow")} grow />}
         </View>
         {/* A purchase is asked for each time. */}
-        {!ask && <Button label={t.message.allowThread} kind="plain" disabled={busy} onPress={() => decide("allow", true)} style={{ minHeight: 40 }} />}
+        {!ask && <Button label={t.message.allowThread} kind="plain" disabled={busy || !connected} onPress={() => decide("allow", true)} style={{ minHeight: 40 }} />}
       </View>
     </GlassPanel>
   );

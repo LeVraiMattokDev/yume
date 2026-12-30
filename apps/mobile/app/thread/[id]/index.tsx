@@ -1,6 +1,6 @@
 import { BakuFace } from "../../../src/ui/BakuFace.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, View } from "react-native";
+import { FlatList, Keyboard, Platform, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,6 +35,7 @@ export default function ThreadScreen() {
   const queue = useApp((s) => s.queues[id]);
   const failure = useApp((s) => s.errors[id]);
   const approvals = useApp((s) => s.approvals);
+  const connected = useApp((s) => s.connection.state === "open");
   const loaded = useApp((s) => s.loaded);
   const computerId = useApp((s) => s.computerId);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +50,10 @@ export default function ThreadScreen() {
 
   const rows = useMemo(() => (messages ? threadRows(messages) : NOTHING), [messages]);
   const asked = useMemo(() => approvals.filter((a) => a.threadId === id), [approvals, id]);
+  const requestId = asked[0]?.requestId;
+  useEffect(() => {
+    if (requestId && Platform.OS === "ios") Keyboard.dismiss();
+  }, [requestId]);
   const cwd = thread?.cwd ?? "";
   const running = thread?.status === "running";
 
@@ -96,7 +101,7 @@ export default function ThreadScreen() {
         onTitle={() => router.push({ pathname: "/thread/[id]/menu", params: { id } })}
         right={
           <>
-            <IconButton icon="folder" label={t.tools.files} onPress={() => router.push({ pathname: "/thread/[id]/files", params: { id } })} />
+            {Platform.OS !== "ios" && <IconButton icon="folder" label={t.tools.files} onPress={() => router.push({ pathname: "/thread/[id]/files", params: { id } })} />}
             <IconButton icon="diff" label={t.tools.changes} onPress={() => router.push({ pathname: "/thread/[id]/changes", params: { id } })} />
             <IconButton icon="more" label={t.thread.more} onPress={() => router.push({ pathname: "/thread/[id]/menu", params: { id } })} />
           </>
@@ -111,7 +116,10 @@ export default function ThreadScreen() {
             data={rows}
             keyExtractor={(row) => row.key}
             renderItem={renderItem}
-            keyboardDismissMode="interactive"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            ListEmptyComponent={connected && !running && !failure && !error && !asked.length && !thread.archivedAt ? (
+              <Empty icon="sparkle" title={messages ? t.mobile.placeholder : t.common.loading} hint={messages ? agent : undefined} />
+            ) : undefined}
             keyboardShouldPersistTaps="handled"
             // Reading further up, nothing moves when the agent goes on writing.
             maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
