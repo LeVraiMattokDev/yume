@@ -14,6 +14,8 @@ it("defaults legacy opens to slot one and accepts only slots one through four", 
   const open = rpcParamSchemas["terminal.open"];
   const params = { threadId: "thread", cols: 80, rows: 24 };
   expect(open.parse(params).slot).toBe(1);
+  expect(open.parse(params).expectedTerminalId).toBeUndefined();
+  for (const expectedTerminalId of ["", 1, true]) expect(open.safeParse({ ...params, expectedTerminalId }).success).toBe(false);
   for (const slot of [1, 2, 3, 4]) expect(open.parse({ ...params, slot }).slot).toBe(slot);
   for (const slot of [0, -1, 5, 1.5, "2", null, NaN]) expect(open.safeParse({ ...params, slot }).success).toBe(false);
   expect(rpcParamSchemas["terminal.list"].safeParse({}).success).toBe(false);
@@ -100,6 +102,21 @@ it("opens only one shell when desktop and phone ask for a new terminal together"
 });
 
 describe("terminal slots", () => {
+  it("only lets the first client claim a slot both saw empty", async () => {
+    vi.stubEnv("YUME_SHELL", process.execPath);
+    const terminals = new TerminalManager(new EventBus(), { disablePty: true });
+    try {
+      const claim = () => terminals.open("thread", process.cwd(), 80, 24, 2, null);
+      const results = await Promise.allSettled([claim(), claim()]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(results.find((r) => r.status === "rejected")?.reason).toMatchObject({ code: "conflict" });
+      expect(terminals.list("thread")).toHaveLength(1);
+    } finally {
+      terminals.closeAll();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("does not start a shell to list a thread or when given an invalid slot", async () => {
     const terminals = new TerminalManager(new EventBus(), { disablePty: true });
     vi.mocked(spawn).mockClear();

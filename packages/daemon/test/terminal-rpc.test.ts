@@ -41,12 +41,20 @@ it("discovers and shares live terminals over RPC, isolates their streams and clo
     expect(attached.backlog).toContain(marker);
     expect(attached.sizes?.at(-1)).toMatchObject({ cols: 100, rows: 30 });
     await phone.call("terminal.close", { terminalId: one.terminalId });
+    await expect(phone.call("terminal.open", { ...params, expectedTerminalId: one.terminalId })).rejects.toThrow("Terminal changed");
     expect((await list()).map((s) => s.slot)).toEqual([2]);
     expect(exits()).toEqual([one.terminalId]);
     await expect(phone.call("terminal.input", { terminalId: one.terminalId, data: "late" })).rejects.toThrow("Terminal closed");
-    const replacement = await phone.call("terminal.open", params);
+    const replacement = await phone.call("terminal.open", { ...params, expectedTerminalId: null });
     expect(replacement.terminalId).not.toBe(one.terminalId);
     expect(replacement.backlog).not.toContain(marker);
+    // Neither a late click nor a simultaneous request for an empty tab may attach or resize it.
+    for (const expectedTerminalId of [one.terminalId, two.terminalId, null]) {
+      await expect(desktop.call("terminal.open", { ...params, cols: 45, expectedTerminalId })).rejects.toThrow("Terminal changed");
+    }
+    const shared = await desktop.call("terminal.open", { ...params, expectedTerminalId: replacement.terminalId });
+    expect(shared.terminalId).toBe(replacement.terminalId);
+    expect(shared.sizes?.every((size) => size.cols === 80)).toBe(true);
 
     await desktop.call("threads.settle", { threadId, removeWorktree: false });
     expect(await list()).toEqual([]);

@@ -82,14 +82,15 @@ export class ThreadService {
   }
 
   /** Opening a shell waits for any operation that could move or remove its working folder. */
-  openTerminal(threadId: string, cols: number, rows: number, slot?: number) {
+  openTerminal(threadId: string, cols: number, rows: number, slot?: number, expectedTerminalId?: string | null) {
     return this.alone(threadId, async (thread, requested) => {
       if (thread.cwd !== requested.cwd || thread.archivedAt !== requested.archivedAt) {
         throw new RpcError("conflict", "Thread changed while opening the terminal. Try again.");
       }
       try {
-        return await this.deps.terminals.open(thread.id, thread.cwd, cols, rows, slot);
+        return await this.deps.terminals.open(thread.id, thread.cwd, cols, rows, slot, expectedTerminalId);
       } catch (err) {
+        if (err instanceof RpcError) throw err;
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
       }
     });

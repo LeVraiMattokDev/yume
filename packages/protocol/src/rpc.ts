@@ -278,6 +278,8 @@ export const rpcParamSchemas = {
   "terminal.open": z.object({
     threadId: id,
     slot: z.number().int().min(1).max(MAX_TERMINAL_SLOTS).default(1),
+    /** A listed shell must still own its slot. Null reserves an empty slot. Omit for open-or-create. */
+    expectedTerminalId: id.nullable().optional(),
     cols: z.number().int().min(10).max(1000),
     rows: z.number().int().min(4).max(500),
   }),

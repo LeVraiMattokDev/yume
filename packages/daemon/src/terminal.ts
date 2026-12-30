@@ -2,6 +2,7 @@ import { spawn as spawnRaw, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { release } from "node:os";
 import { MAX_TERMINAL_SLOTS, type TerminalSession, type TerminalSummary } from "@yume/protocol";
+import { RpcError } from "./errors.ts";
 import { childEnv, killTree, resolveCommand } from "./providers/process.ts";
 import { systemTool } from "./providers/resolve.ts";
 import { newId } from "./store.ts";
@@ -156,15 +157,23 @@ export class TerminalManager {
   }
 
   /** Opens a thread's slot or reattaches to the existing shell with its history. */
-  async open(threadId: string, cwd: string, cols: number, rows: number, slot = 1): Promise<TerminalSession> {
+  async open(threadId: string, cwd: string, cols: number, rows: number, slot = 1, expectedTerminalId?: string | null): Promise<TerminalSession> {
     if (!Number.isInteger(slot) || slot < 1 || slot > MAX_TERMINAL_SLOTS) throw new RangeError("Invalid terminal slot");
     // Nothing may yield between checking for an existing shell and recording a new one.
     const pty = await this.loadPty();
-    for (const t of this.terminals.values()) {
-      if (t.session.threadId === threadId && t.session.slot === slot) {
-        this.resize(t.session.terminalId, cols, rows);
-        return { ...t.session, ...t.backlog.read() };
+    let current: Live | undefined;
+    for (const live of this.terminals.values()) {
+      if (live.session.threadId === threadId && live.session.slot === slot) {
+        current = live;
+        break;
       }
+    }
+    if (expectedTerminalId !== undefined && expectedTerminalId !== (current?.session.terminalId ?? null)) {
+      throw new RpcError("conflict", "Terminal changed. Refresh the terminal list and try again.");
+    }
+    if (current) {
+      this.resize(current.session.terminalId, cols, rows);
+      return { ...current.session, ...current.backlog.read() };
     }
     if (!existsSync(cwd)) throw new Error(`Folder not found: ${cwd}`);
     const terminalId = newId("term");
