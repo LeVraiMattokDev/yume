@@ -39,21 +39,25 @@ export interface ThreadLine {
   thread: Thread;
   /** Started by the thread above. */
   nested: boolean;
+  pinned?: boolean;
+  unread?: boolean;
   hit?: MessageHit;
 }
 
 export interface ThreadSection {
-  key: "bakus" | "today" | "earlier" | "messages" | "archive" | `project:${string}`;
+  key: "pinned" | "bakus" | "today" | "earlier" | "messages" | "archive" | `project:${string}`;
   projectId?: string;
   lines: ThreadLine[];
 }
 
-export type ThreadFilter = Exclude<ActivityFilter, "unread">;
+export type ThreadFilter = ActivityFilter;
 
 interface ThreadListOptions {
   groupByProject?: boolean;
   filter?: ThreadFilter;
   asking?: ReadonlySet<string>;
+  pins?: readonly string[];
+  unread?: ReadonlySet<string>;
   projects?: ReadonlyMap<string, string>;
   bakus?: ReadonlyMap<string, string>;
   comparisons?: Comparison[];
@@ -64,7 +68,7 @@ const NONE = new Set<string>();
 
 /** A filter selects whole families and comparisons, so an agent's activity stays in context. */
 export function sectionsOf(threads: Thread[], query: string, now: number, options: ThreadListOptions = {}): ThreadSection[] {
-  const { groupByProject, filter = "all", asking = NONE, projects, bakus, comparisons = [], hits = [] } = options;
+  const { groupByProject, filter = "all", asking = NONE, pins = [], unread = NONE, projects, bakus, comparisons = [], hits = [] } = options;
   const matches = query.trim() ? matchesQuery(query.trim()) : null;
   const excerpts = new Map<string, MessageHit>();
   for (const hit of hits) if (!excerpts.has(hit.threadId)) excerpts.set(hit.threadId, hit);
@@ -86,19 +90,30 @@ export function sectionsOf(threads: Thread[], query: string, now: number, option
 
   const groups = groupThreads(threads.filter((t) => t.archivedAt === null), comparisons);
   const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const rank = new Map(pins.map((id, index) => [id, index]));
+  const pinned: ThreadLine[][] = [];
   const bots: ThreadLine[] = [];
   const today: ThreadLine[] = [];
   const earlier: ThreadLine[] = [];
   const messages: ThreadLine[] = [];
   const grouped = new Map<string, ThreadLine[]>();
-  for (const group of withActivity(groups, filter, asking, NONE)) {
-    const family = treeOf(group.threads).map(({ thread, depth }) => ({ thread, nested: depth > 0 }));
+  for (const group of withActivity(groups, filter, asking, unread)) {
+    // Keep a comparison or family in one place, at the position of its most recent pin.
+    let firstPin = Infinity;
+    const family = treeOf(group.threads).map(({ thread, depth }) => {
+      const place = rank.get(thread.id);
+      if (place !== undefined) firstPin = Math.min(firstPin, place);
+      return { thread, nested: depth > 0, pinned: place !== undefined, unread: unread.has(thread.id) };
+    });
     const match = select(family, group.comparison?.title);
     if (!match) continue;
     const root = family[0]!.thread;
     let lines: ThreadLine[];
     if (root.bakuId) lines = bots;
-    else if (groupByProject) {
+    else if (firstPin !== Infinity) {
+      pinned[firstPin] = family;
+      continue;
+    } else if (groupByProject) {
       const projectId = group.comparison?.projectId ?? root.projectId;
       lines = grouped.get(projectId) ?? [];
       grouped.set(projectId, lines);
@@ -109,6 +124,7 @@ export function sectionsOf(threads: Thread[], query: string, now: number, option
   const archived = filter !== "all" ? [] : threads.filter((t) => !t.bakuId && t.archivedAt !== null)
     .sort((a, b) => b.archivedAt! - a.archivedAt!).map((thread) => ({ thread, nested: false })).filter((line) => select([line]));
   return [
+    { key: "pinned" as const, lines: pinned.flat() },
     { key: "bakus" as const, lines: bots },
     ...Array.from(grouped, ([projectId, lines]) => ({ key: `project:${projectId}` as const, projectId, lines })),
     { key: "today" as const, lines: today },

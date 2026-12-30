@@ -131,7 +131,7 @@ export function Card({ title, note, children }: { title?: string; note?: string;
 }
 
 /** One choice among a few, on one line. */
-export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (value: T) => void }) {
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; accessibilityLabel?: string }[]; onChange: (value: T) => void }) {
   const c = useColors();
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", padding: 3, borderRadius: RADIUS.control, backgroundColor: c.cloudLine }}>
@@ -141,6 +141,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           <Pressable
             key={option.id}
             accessibilityRole="radio"
+            accessibilityLabel={option.accessibilityLabel ?? option.label}
             accessibilityState={{ checked }}
             hitSlop={{ top: 2, bottom: 2 }}
             onPress={() => {

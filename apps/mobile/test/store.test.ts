@@ -4,11 +4,15 @@ import type { ConnectionStatus } from "../src/lib/client.ts";
 
 /** What the phone keeps. */
 const kept = vi.hoisted(() => new Map<string, string>());
-const phone = vi.hoisted(() => ({ addEventListener: vi.fn() }));
+const phone = vi.hoisted(() => ({ currentState: "active", addEventListener: vi.fn() }));
 vi.mock("react-native", () => ({ AppState: phone, Platform: { OS: "ios" } }));
 vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
-  default: { getItem: async (key: string) => kept.get(key) ?? null, setItem: async (key: string, value: string) => kept.set(key, value) },
+  default: {
+    getItem: async (key: string) => kept.get(key) ?? null,
+    setItem: async (key: string, value: string) => kept.set(key, value),
+    removeItem: async (key: string) => kept.delete(key),
+  },
 }));
 vi.mock("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
@@ -39,10 +43,14 @@ class FakeClient {
   setUrls() {}
   close() {}
   pause() {}
+  resume() {}
 }
-vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
+vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient, giveKeyBack: vi.fn() }));
 
-const { addComputer, archiveThread, boot, getState, NEW_DRAFT, openThread, readOutcome, retryThread, retryThreads, sendDraft, set, setDraft, setGroupByProject, startThread, switchComputer } = await import("../src/state/store.ts");
+const {
+  addComputer, archiveThread, boot, forgetComputer, getState, NEW_DRAFT, openThread, readOutcome, readThread, retryThread, retryThreads,
+  sendDraft, set, setDraft, setGroupByProject, startThread, switchComputer, togglePin,
+} = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -105,6 +113,169 @@ describe("saved phone data", () => {
     expect(getState()).toMatchObject({ computerId: "valid", theme: "mist", notify: { approvals: true, finished: false } });
     expect(getState().computers).toMatchObject([{ id: "valid", addresses: [{ kind: null, url }] }]);
     expect(getState().drafts).toEqual({ good: { text: "Keep it", pictures: [] } });
+  });
+});
+
+describe("pins and new replies on this phone", () => {
+  const marks = () => ({ pinnedThreads: getState().pinnedThreads, unread: getState().unread });
+  const saved = () => `yume.threadMarks.${getState().computerId}`;
+  const update = (id: string, status: Thread["status"], more: Partial<Thread> = {}) =>
+    computer.onEvent({ type: "thread.updated", thread: { ...thread(id), status, ...more } });
+
+  it("keeps pin order and replies separate even when two computers use the same ids", async () => {
+    answers["threads.list"] = [thread("a"), thread("b")];
+    await pair();
+    const first = getState().computerId!;
+    const firstKey = saved();
+    const old = computer;
+    calls = [];
+    togglePin("b");
+    togglePin("a");
+    update("b", "running");
+    update("b", "idle");
+    const original = { pinnedThreads: ["a", "b"], unread: ["b"] };
+    expect(marks()).toEqual(original);
+    expect(JSON.parse(kept.get(firstKey)!)).toEqual(original);
+    expect(calls).toEqual([]);
+    await pair();
+    const second = getState().computerId!;
+    const secondKey = saved();
+    old.onEvent({ type: "thread.deleted", threadId: "b", projectId: "p" });
+    expect(marks()).toEqual({ pinnedThreads: [], unread: [] });
+    togglePin("b");
+    await Promise.all([switchComputer(first), switchComputer(second), switchComputer(first)]);
+    await settled();
+    expect(marks()).toEqual(original);
+    togglePin("a");
+    const close = readThread("b");
+    close();
+    await boot();
+    await settled();
+    expect(marks()).toEqual({ pinnedThreads: ["b"], unread: [] });
+    await forgetComputer(second);
+    expect(kept.has(secondKey)).toBe(false);
+    expect(kept.has(firstKey)).toBe(true);
+    await forgetComputer(first);
+    expect(kept.has(firstKey)).toBe(false);
+  });
+
+  it("only marks observed turns that finish away from the conversation", async () => {
+    answers["threads.list"] = [{ ...thread("old"), status: "idle" }, { ...thread("failed"), status: "error" }];
+    await pair();
+    expect(getState().unread).toEqual([]);
+    const closeTerminal = openThread("a");
+    const previous = readThread("x");
+    const close = readThread("visible");
+    previous();
+    for (const id of ["a", "failed", "visible", "child", "bot", "gone", "compact"]) update(id, "running");
+    update("a", "idle");
+    update("a", "idle");
+    update("failed", "error");
+    update("visible", "idle");
+    update("old", "idle", { title: "Renamed" });
+    update("first", "idle");
+    update("child", "idle", { parentThreadId: "a" });
+    update("bot", "idle", { bakuId: "b" });
+    update("gone", "idle", { archivedAt: 1 });
+    update("compact", "compacting");
+    expect(getState().unread).toEqual(["a", "failed"]);
+    closeTerminal();
+    close();
+    update("visible", "running");
+    update("visible", "idle");
+    readThread("a")();
+    expect(JSON.parse(kept.get(saved())!)).toEqual({ pinnedThreads: [], unread: ["failed", "visible"] });
+  });
+
+  it("retains marks through a failed reconnect and notices work that ended offline", async () => {
+    answers["threads.list"] = [{ ...thread("reply"), status: "running" }, thread("keep"), thread("gone")];
+    await pair();
+    togglePin("keep");
+    togglePin("gone");
+    answers["threads.list"] = async () => { throw new Error("Offline"); };
+    computer.connect();
+    await settled();
+    expect(marks()).toEqual({ pinnedThreads: ["gone", "keep"], unread: [] });
+    answers["threads.list"] = [{ ...thread("reply"), status: "idle" }, thread("keep")];
+    retryThreads();
+    await settled();
+    expect(marks()).toEqual({ pinnedThreads: ["keep"], unread: ["reply"] });
+    readThread("reply")();
+    computer.connect();
+    await settled();
+    expect(getState().unread).toEqual([]);
+  });
+
+  it("waits for fresh messages after reconnect before treating the visible reply as read", async () => {
+    answers["threads.list"] = [{ ...thread("a"), status: "running" }];
+    await pair();
+    const unsubscribe = openThread("a");
+    await settled();
+    const close = readThread("a");
+    answers["threads.list"] = [{ ...thread("a"), status: "idle" }];
+    answers["threads.messages"] = async () => { throw new Error("Offline"); };
+    computer.connect();
+    await settled();
+    expect(getState().loadErrors.a).toBe("Offline");
+    expect(getState().unread).toEqual(["a"]);
+    answers["threads.messages"] = [{ id: "fresh" }];
+    retryThread("a");
+    await settled();
+    expect(getState().unread).toEqual([]);
+    close();
+    unsubscribe();
+  });
+
+  it("keeps a reply received while a pending request holds the connection in the background", async () => {
+    await pair();
+    await boot();
+    await settled();
+    const close = readThread("a");
+    update("a", "running");
+    try {
+      phone.currentState = "background";
+      update("a", "idle");
+      expect(getState().unread).toEqual(["a"]);
+    } finally {
+      phone.currentState = "active";
+      phone.addEventListener.mock.calls.at(-1)![1]("active");
+      close();
+    }
+    expect(getState().unread).toEqual([]);
+  });
+
+  it("validates saved ids and waits for a successful list before dropping missing ones", async () => {
+    await pair();
+    kept.set(saved(), JSON.stringify({ pinnedThreads: ["p", "p", null, 2, "", "gone", "baku"], unread: ["p", "gone", "child"] }));
+    answers["threads.list"] = async () => { throw new Error("Offline"); };
+    await switchComputer(getState().computerId!);
+    await settled();
+    update("new", "running");
+    expect(marks()).toEqual({ pinnedThreads: ["p", "gone", "baku"], unread: ["p", "gone", "child"] });
+    answers["threads.list"] = [thread("p"), { ...thread("child"), parentThreadId: "p" }, { ...thread("baku"), bakuId: "b" }];
+    retryThreads();
+    await settled();
+    expect(marks()).toEqual({ pinnedThreads: ["p"], unread: ["p"] });
+    kept.set(saved(), JSON.stringify({ pinnedThreads: {}, unread: 1 }));
+    await switchComputer(getState().computerId!);
+    expect(marks()).toEqual({ pinnedThreads: [], unread: [] });
+  });
+
+  it("cleans up archives, project deletions and individual deletions without changing other pins", async () => {
+    await pair();
+    for (const id of ["archived", "deleted", "project", "keep"]) {
+      update(id, "running");
+      update(id, "idle", { projectId: id === "keep" ? "q" : "p" });
+      togglePin(id);
+    }
+    update("archived", "idle", { archivedAt: 1 });
+    update("baku", "idle", { bakuId: "b" });
+    for (const id of ["archived", "baku", "unknown"]) togglePin(id);
+    expect(marks()).toEqual({ pinnedThreads: ["keep", "project", "deleted"], unread: ["deleted", "project", "keep"] });
+    computer.onEvent({ type: "thread.deleted", threadId: "deleted", projectId: "p" });
+    expect(marks()).toEqual({ pinnedThreads: ["keep", "project"], unread: ["project", "keep"] });
+    computer.onEvent({ type: "project.deleted", projectId: "p" });
+    expect(JSON.parse(kept.get(saved())!)).toEqual({ pinnedThreads: ["keep"], unread: ["keep"] });
   });
 });
 

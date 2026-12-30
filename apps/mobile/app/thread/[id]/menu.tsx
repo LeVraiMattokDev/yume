@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { t } from "../../../src/i18n/index.ts";
-import { archiveThread, deleteThread, errorText, renameThread, reopenThread, useApp } from "../../../src/state/store.ts";
+import { archiveThread, deleteThread, errorText, renameThread, reopenThread, togglePin, useApp } from "../../../src/state/store.ts";
 import { askArchive } from "../../../src/ui/archive.ts";
 import { ask, Button, Card, ErrorNote, Field, Row, useOnce } from "../../../src/ui/kit.tsx";
 
@@ -14,6 +14,7 @@ export default function ThreadMenu() {
   const { bottom } = useSafeAreaInsets();
   const router = useRouter();
   const thread = useApp((s) => s.threads.find((x) => x.id === id));
+  const pinned = useApp((s) => s.pinnedThreads.includes(id));
   const [title, setTitle] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const once = useOnce();
@@ -47,6 +48,10 @@ export default function ThreadMenu() {
       {title === null ? (
         <Card>
           <Row icon="pencil" title={t.common.rename} hint={thread.title} onPress={() => setTitle(thread.title)} />
+          {!archived && !thread.bakuId && <Row icon="pin" title={pinned ? t.sidebar.unpin : t.sidebar.pin} onPress={() => {
+            togglePin(id);
+            close();
+          }} />}
         </Card>
       ) : (
         <View style={{ gap: 10 }}>

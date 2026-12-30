@@ -16,6 +16,10 @@ export function writeJson(key: string, value: unknown) {
   AsyncStorage.setItem(`yume.${key}`, JSON.stringify(value)).catch(() => {});
 }
 
+export function forgetJson(key: string) {
+  return AsyncStorage.removeItem(`yume.${key}`).catch(() => {});
+}
+
 /** Keys live in the keychain (iOS) or behind the keystore (Android), and never leave this phone in a backup. */
 const SECURE = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 const tokenKey = (computerId: string) => `yume.key.${computerId}`;

@@ -23,12 +23,12 @@ import {
   type Thread,
   type ThreadEvent,
 } from "@yume/protocol";
-import { familyOf } from "@yume/desktop/src/lib/sidebar.ts";
+import { familyOf, finishedSince, toggleId } from "@yume/desktop/src/lib/sidebar.ts";
 import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from "../lib/client.ts";
 import { batcher } from "../lib/batch.ts";
 import { mergeAddresses, savedComputers, type Computer, type PairedComputer } from "../lib/pairing.ts";
 import { hex } from "../lib/proof.ts";
-import { forgetToken, readJson, readToken, writeJson, writeToken } from "../lib/storage.ts";
+import { forgetJson, forgetToken, readJson, readToken, writeJson, writeToken } from "../lib/storage.ts";
 import { SKIES, type Theme } from "../ui/palette.ts";
 
 export interface Picture {
@@ -66,7 +66,12 @@ export interface NotifyChoices {
   finished: boolean;
 }
 
-export interface AppState {
+interface ThreadMarks {
+  pinnedThreads: string[];
+  unread: string[];
+}
+
+export interface AppState extends ThreadMarks {
   /** False until what was saved is read. */
   ready: boolean;
   computers: Computer[];
@@ -104,6 +109,8 @@ const EMPTY = {
   projectPicked: false,
   projects: [],
   threads: [],
+  pinnedThreads: [],
+  unread: [],
   bakus: [],
   comparisons: [],
   providers: [],
@@ -154,7 +161,9 @@ export const useApp = <T,>(selector: (s: AppState) => T): T => useSyncExternalSt
 let client: DaemonClient | null = null;
 let selection = 0;
 /** Threads on screen: their messages come live. */
-const open = new Map<string, { readers: number; request: number }>();
+const open = new Map<string, { readers: number; request: number; refreshing?: boolean }>();
+/** Only the conversation in front, not the terminal or changes that also subscribe. */
+let reading: { id: string } | null = null;
 const eventListeners = new Set<(e: DaemonEvent) => void>();
 
 export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
@@ -194,8 +203,10 @@ export async function boot() {
 
   // "inactive" is a glance at the notifications or a call: the connection stays.
   Phone.addEventListener("change", (now) => {
-    if (now === "active") client?.resume();
-    else if (now === "background") {
+    if (now === "active") {
+      client?.resume();
+      clearSeenReply();
+    } else if (now === "background") {
       if (savingDrafts !== undefined) saveDrafts();
       client?.pause();
     }
@@ -211,6 +222,7 @@ function leaveComputer() {
   client?.close();
   client = null;
   open.clear();
+  reading = null;
   messageEvents.drop(() => true);
 }
 
@@ -222,12 +234,13 @@ export async function switchComputer(id: string) {
   const picked = selection;
   set({ ...EMPTY, computerId: id, connection: { state: "connecting" } });
   writeJson("computer", id);
-  const token = await readToken(id);
+  const [token, marks] = await Promise.all([readToken(id), readJson<ThreadMarks | null>(marksKey(id), null)]);
   // The user may even have switched away and back while the keychain answered.
   if (picked !== selection) return;
   // A backup restored on another phone has the list, not the keys.
   if (!token) return set({ connection: { state: "refused" } });
 
+  set({ pinnedThreads: savedIds(marks?.pinnedThreads), unread: savedIds(marks?.unread) });
   const next = new DaemonClient(targetOf(computer, token), { nonce });
   client = next;
   next.onStatus = (connection) => {
@@ -265,10 +278,13 @@ export async function forgetComputer(id: string) {
   }
   await forgetToken(id);
   saveComputers(state.computers.filter((c) => c.id !== id));
-  if (id !== state.computerId) return;
-  leaveComputer();
-  set({ ...EMPTY, computerId: null });
-  if (state.computers[0]) await switchComputer(state.computers[0].id);
+  const forgotten = forgetJson(marksKey(id));
+  if (id === state.computerId) {
+    leaveComputer();
+    set({ ...EMPTY, computerId: null });
+    if (state.computers[0]) await switchComputer(state.computers[0].id);
+  }
+  await forgotten;
 }
 
 function saveComputers(computers: Computer[]) {
@@ -304,6 +320,7 @@ async function loadThreads(from: DaemonClient) {
     const threads = await from.call("threads.list", { includeArchived: true });
     if (current()) set((s) => ({
       threads, suggestions: {}, loaded: true,
+      ...updatedMarks(threads, true),
       ...(!s.loaded && !s.projectPicked ? { next: { ...s.next, projectId: defaultProject(s.projects, threads) } } : {}),
     }));
   } catch (error) {
@@ -405,6 +422,7 @@ const messageEvents = batcher<MessageEvent>((events) =>
 /** A project deletion covers all its threads, with no separate event for each one. */
 function forgetThreads(ids: Set<string>) {
   if (!ids.size) return;
+  if (reading && ids.has(reading.id)) reading = null;
   for (const threadId of ids) {
     if (open.delete(threadId)) void call("threads.unsubscribe", { threadId }).catch(() => {});
   }
@@ -416,6 +434,7 @@ function forgetThreads(ids: Set<string>) {
   };
   set((s) => ({
     threads: s.threads.filter((t) => !ids.has(t.id)),
+    ...saveMarks(s.pinnedThreads.filter((id) => !ids.has(id)), s.unread.filter((id) => !ids.has(id))),
     approvals: s.approvals.filter((a) => !ids.has(a.threadId)),
     drafts: omit(s.drafts),
     suggestions: omit(s.suggestions),
@@ -489,6 +508,61 @@ function refreshProviders() {
 
 /* Threads */
 
+/** Only the stable computer id and thread ids live here, independent of pairing keys and addresses. */
+const marksKey = (computerId: string) => `threadMarks.${computerId}`;
+const savedIds = (ids: unknown) => Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === "string" && Boolean(id.trim())))] : [];
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+function saveMarks(pinnedThreads: string[], unread: string[]): Partial<ThreadMarks> {
+  if (!state.computerId || (sameIds(pinnedThreads, state.pinnedThreads) && sameIds(unread, state.unread))) return {};
+  const marks = { pinnedThreads, unread };
+  writeJson(marksKey(state.computerId), marks);
+  return marks;
+}
+
+/** A first list restores saved marks. Later ones can also reveal turns finished during a disconnect. */
+function updatedMarks(changed: Thread[], complete = false) {
+  const outcomes = state.loaded ? changed.filter((t) => t.status === "idle" || t.status === "error") : [];
+  const finished = outcomes.length ? finishedSince(state.threads, outcomes) : [];
+  if (!finished.length && !state.pinnedThreads.length && !state.unread.length) return {};
+  const byId = new Map(changed.map((t) => [t.id, t]));
+  const keep = (id: string, reply: boolean) => {
+    const thread = byId.get(id);
+    if (!thread) return !complete;
+    return thread.archivedAt === null && !thread.bakuId && !(reply && thread.parentThreadId);
+  };
+  const unread = new Set(state.unread.filter((id) => keep(id, true)));
+  const visible = visibleThread();
+  for (const id of finished) if (visible !== id && keep(id, true)) unread.add(id);
+  return saveMarks(state.pinnedThreads.filter((id) => keep(id, false)), [...unread]);
+}
+
+export function togglePin(threadId: string) {
+  const thread = state.threads.find((t) => t.id === threadId);
+  if (!thread || thread.bakuId || thread.archivedAt !== null) return;
+  set(saveMarks(toggleId(state.pinnedThreads, threadId), state.unread));
+}
+
+/** A reconnect leaves the previous messages visible while fetching the ones that arrived offline. */
+function visibleThread() {
+  if (!reading || state.connection.state !== "open" || Phone.currentState === "background" || open.get(reading.id)?.refreshing) return;
+  return reading.id;
+}
+
+function clearSeenReply() {
+  const threadId = visibleThread();
+  if (threadId && state.unread.includes(threadId)) set(saveMarks(state.pinnedThreads, state.unread.filter((id) => id !== threadId)));
+}
+
+export function readThread(threadId: string) {
+  const screen = { id: threadId };
+  reading = screen;
+  clearSeenReply();
+  return () => {
+    if (reading === screen) reading = null;
+  };
+}
+
 /** Idle alone cannot tell a completed answer from one interrupted by the user. */
 export async function readOutcome(thread: Thread) {
   try {
@@ -504,6 +578,7 @@ export function retryThread(threadId: string) {
   const subscription = open.get(threadId);
   if (!from || !subscription) return;
   const request = ++subscription.request;
+  subscription.refreshing = true;
   const active = () => client === from && open.get(threadId) === subscription && subscription.request === request;
   set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
   void loadThread(threadId, from, active).catch((error: unknown) => {
@@ -521,7 +596,9 @@ async function loadThread(threadId: string, from: DaemonClient, active: () => bo
       if (!active()) return;
       // At once, before the next event: what waited to be drawn is already in there.
       messageEvents.drop((e) => messageThread(e) === threadId);
+      open.get(threadId)!.refreshing = false;
       set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
+      if (reading?.id === threadId) clearSeenReply();
     }),
     from.call("threads.queue", { threadId }).then((queue) => active() && set((s) => ({ queues: { ...s.queues, [threadId]: queue } }))),
     from.call("threads.failure", { threadId }).then(({ error }) => active() && set((s) => ({ errors: { ...s.errors, [threadId]: error ?? undefined } })), () => {}),
@@ -646,6 +723,7 @@ export async function choose(threadId: string | null, patch: Partial<Pick<NewThr
 function keep(thread: Thread) {
   set((s) => ({
     threads: latestFirst(upsert(s.threads, thread)),
+    ...updatedMarks([thread]),
     ...dropPreviousSuggestion(s, thread),
   }));
 }

@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fileIn } from "@yume/desktop/src/lib/paths.ts";
 import { t } from "../../../src/i18n/index.ts";
 import { streamingReply, threadRows, type ThreadRow } from "../../../src/lib/thread-rows.ts";
-import { errorText, openThread, reopenThread, retryThread, sendDraft, useApp } from "../../../src/state/store.ts";
+import { errorText, openThread, readThread, reopenThread, retryThread, sendDraft, useApp } from "../../../src/state/store.ts";
 import { ApprovalCard } from "../../../src/ui/Approval.tsx";
 import { Composer } from "../../../src/ui/Composer.tsx";
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
@@ -52,6 +52,10 @@ export default function ThreadScreen() {
   const rows = useMemo(() => (messages ? threadRows(messages) : NOTHING), [messages]);
   const asked = useMemo(() => approvals.filter((a) => a.threadId === id), [approvals, id]);
   const focused = useIsFocused();
+  const visible = focused && connected && Boolean(thread && messages && !loadError);
+  useEffect(() => {
+    if (visible) return readThread(id);
+  }, [visible, id, computerId]);
   const requestId = asked[0]?.requestId;
   useEffect(() => {
     if (focused && requestId && Platform.OS === "ios") Keyboard.dismiss();

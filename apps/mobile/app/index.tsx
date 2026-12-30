@@ -8,11 +8,11 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepea
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useIsFocused, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Thread } from "@yume/protocol";
+import { isAtWork } from "@yume/desktop/src/lib/sidebar.ts";
 import { t } from "../src/i18n/index.ts";
 import { ageOf, listSections, sectionsOf, type ThreadFilter, type ThreadLine } from "../src/lib/format.ts";
 import { useMessageSearch } from "../src/lib/message-search.ts";
-import { archiveThread, errorText, reopenThread, retryThreads, setGroupByProject, useApp } from "../src/state/store.ts";
+import { archiveThread, errorText, reopenThread, retryThreads, setGroupByProject, togglePin, useApp } from "../src/state/store.ts";
 import { askArchive } from "../src/ui/archive.ts";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
@@ -80,6 +80,8 @@ function Threads() {
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
   const threads = useApp((s) => s.threads);
+  const pins = useApp((s) => s.pinnedThreads);
+  const replies = useApp((s) => s.unread);
   const comparisons = useApp((s) => s.comparisons);
   const bakusEnabled = useApp((s) => s.settings?.bakus);
   const bakus = useApp((s) => s.bakus);
@@ -102,14 +104,15 @@ function Threads() {
   const names = useMemo(() => new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name])), [projects]);
   const botNames = useMemo(() => new Map(bakus.map((b) => [b.id, b.name])), [bakus]);
   const asking = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
+  const unread = useMemo(() => new Set(replies), [replies]);
   const waiting = useMemo(() => {
     if (!approvals.length || filtered) return [];
     const ids = new Set(visible.map((thread) => thread.id));
     return approvals.filter((request) => ids.has(request.threadId));
   }, [visible, approvals, filtered]);
   const found = useMemo(() => sectionsOf(visible, query, now, {
-    groupByProject, filter, asking, projects: names, bakus: botNames, comparisons, hits: search.hits,
-  }), [visible, query, now, groupByProject, filter, asking, names, botNames, comparisons, search.hits]);
+    groupByProject, filter, asking, pins, unread, projects: names, bakus: botNames, comparisons, hits: search.hits,
+  }), [visible, query, now, groupByProject, filter, asking, pins, unread, names, botNames, comparisons, search.hits]);
   const sections = useMemo(() => listSections(found, closed, filtered), [found, closed, filtered]);
   const toggle = (key: string) => {
     tap();
@@ -124,7 +127,9 @@ function Threads() {
     setQuery("");
     setFilter("all");
   };
-  const noMatches = searching ? t.mobile.noResult : filter === "working" ? t.mobile.noWorking : t.mobile.noAttention;
+  const noMatches = searching ? t.mobile.noResult : {
+    all: t.mobile.noThreads, working: t.mobile.noWorking, attention: t.mobile.noAttention, unread: t.mobile.noUnread,
+  }[filter];
 
   return (
     <View style={{ flex: 1, backgroundColor: c.skyZenith }}>
@@ -221,17 +226,20 @@ function Threads() {
 function ThreadFilters({ filter, onChange, groupByProject }: { filter: ThreadFilter; onChange: (choice: ThreadFilter) => void; groupByProject: boolean }) {
   const c = useColors();
   const { width, fontScale } = useWindowDimensions();
-  const showLabel = width >= 380 * Math.min(1.2, fontScale);
+  const room = width / Math.max(1, Math.min(1.2, fontScale));
+  const compact = room < 380;
+  const showLabel = room >= 440;
   return (
-    <View style={{ paddingHorizontal: width < 360 ? 8 : 12, paddingTop: 10, paddingBottom: 4, flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <View style={{ paddingHorizontal: width < 350 ? 6 : 12, paddingTop: 10, paddingBottom: 4, flexDirection: "row", alignItems: "center", gap: width < 350 ? 4 : 8 }}>
       <View style={{ flex: 1 }}>
         <Segmented<ThreadFilter>
           label={t.sidebar.threadFilter}
           value={filter}
           options={[
-            { id: "all", label: t.mobile.allThreads },
+            { id: "all", label: t.mobile.allThreads, accessibilityLabel: t.sidebar.allThreads },
             { id: "working", label: t.compare.states.working },
-            { id: "attention", label: t.sidebar.attention },
+            { id: "attention", label: compact ? t.mobile.shortAttention : t.sidebar.attention, accessibilityLabel: t.sidebar.attention },
+            { id: "unread", label: compact ? t.mobile.unread : t.sidebar.unread, accessibilityLabel: t.sidebar.unread },
           ]}
           onChange={onChange}
         />
@@ -259,13 +267,14 @@ function SectionHeading({ section, names, onToggle }: { section: ListSection; na
   const c = useColors();
   const { key, expanded, count, projectId } = section;
   const title = projectId ? names.get(projectId) ?? t.project.defaultName :
-    key === "messages" ? t.palette.messages : key === "bakus" ? t.baku.title :
+    key === "pinned" ? t.sidebar.pinned : key === "messages" ? t.palette.messages : key === "bakus" ? t.baku.title :
     key === "archive" ? t.mobile.archive : key === "today" ? t.mobile.today : t.mobile.earlier;
   const foldable = projectId !== undefined || key === "archive";
   const toggle = foldable && onToggle;
   const contents = (
     <>
       {foldable && <Icon name={projectId ? "folder" : "archive"} size={16} color={c.inkMute} />}
+      {key === "pinned" && <Icon name="pin" size={16} color={c.inkMute} />}
       <Text size="xs" font="medium" tone={foldable ? "inkSoft" : "inkMute"} numberOfLines={1} style={{ flexShrink: 1 }}>{title}</Text>
       {foldable && <Text size="2xs" tone="inkMute">{count}</Text>}
       {toggle && <Icon name={expanded ? "down" : "right"} size={16} color={c.inkMute} />}
@@ -311,25 +320,47 @@ function Asking({ threadId, count }: { threadId: string; count: number }) {
 }
 
 /** What the thread is up to, in one dot. */
-function StateDot({ thread, asking }: { thread: Thread; asking: boolean }) {
-  const c = useColors();
-  const busy = thread.status === "running" || thread.status === "compacting";
+function StateDot({ color, busy }: { color: string; busy: boolean }) {
   const still = useReducedMotion();
   const pulse = useSharedValue(1);
   useEffect(() => {
     pulse.value = busy && !still ? withRepeat(withTiming(0.35, { duration: 700 }), -1, true) : 1;
   }, [busy, still, pulse]);
   const motion = useAnimatedStyle(() => ({ opacity: pulse.value }));
-  const [color, label] = asking ? [c.glow, t.sidebar.needsApproval] : busy ? [c.sky, t.common.running] : thread.status === "error" ? [c.ember, t.common.error] : [null, undefined];
   // A new view for each color: Android forgets the rounded corners of one that was transparent.
-  return <Animated.View key={color} accessible={Boolean(label)} accessibilityLabel={label} style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: color ?? "transparent" }, motion]} />;
+  return <Animated.View key={color} style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }, motion]} />;
 }
 
-function ThreadRow({ line: { thread, nested, hit }, project, asking, now }: { line: ThreadLine; project: string | null; asking: boolean; now: number }) {
+function SwipeAction({ icon, label, onPress }: { icon: "archive" | "pin"; label: string; onPress: () => void }) {
+  const c = useColors();
+  const color = icon === "pin" ? WHITE : c.inkSoft;
+  return (
+    <Pressable accessible={false} onPress={onPress}
+      style={{ minWidth: 96, minHeight: 48, paddingHorizontal: 8, alignItems: "center", justifyContent: "center", gap: 2, backgroundColor: icon === "pin" ? c.sky : c.cloudLine }}>
+      <Icon name={icon} color={color} />
+      <Text size="2xs" color={color} maxFontSizeMultiplier={1.2}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function ThreadRow({ line: { thread, nested, hit, pinned, unread }, project, asking, now }: { line: ThreadLine; project: string | null; asking: boolean; now: number }) {
   const c = useColors();
   const router = useRouter();
   const baku = useApp((s) => thread.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   const archived = thread.archivedAt !== null;
+  const busy = isAtWork(thread);
+  const color = asking ? c.glow : busy ? c.sky : thread.status === "error" ? c.ember : unread ? c.leafInk : "transparent";
+  const canPin = !archived && !thread.bakuId;
+  const pinLabel = pinned ? t.sidebar.unpin : t.sidebar.pin;
+  const archiveLabel = archived ? t.sidebar.reopen : t.sidebar.archive;
+  const menu = () => {
+    tap();
+    router.push({ pathname: "/thread/[id]/menu", params: { id: thread.id } });
+  };
+  const pin = () => {
+    tap();
+    togglePin(thread.id);
+  };
   const failed = (e: unknown) => Alert.alert(t.common.error, errorText(e));
   const toggle = () => {
     tap();
@@ -337,6 +368,10 @@ function ThreadRow({ line: { thread, nested, hit }, project, asking, now }: { li
     else askArchive(thread, () => void archiveThread(thread).catch(failed));
   };
   const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project, thread.worktree?.branch].filter(Boolean).join(" · ");
+  const status = [
+    pinned && t.sidebar.pinned, unread && t.sidebar.unread, busy && !asking && t.common.running,
+    hit && (asking || thread.status === "error") && what,
+  ].filter(Boolean).join(", ");
   return (
     <Swipeable
       enabled={!thread.bakuId}
@@ -344,36 +379,39 @@ function ThreadRow({ line: { thread, nested, hit }, project, asking, now }: { li
       rightThreshold={48}
       overshootRight={false}
       renderRightActions={(_progress, _drag, row) => (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Pressable
-            accessible={false}
-            onPress={() => {
-              row.close();
-              toggle();
-            }}
-            style={{ width: 96, alignItems: "center", justifyContent: "center", gap: 2, backgroundColor: c.cloudLine }}
-          >
-            <Icon name="archive" color={c.inkSoft} />
-            <Text size="2xs" tone="inkSoft">
-              {archived ? t.sidebar.reopen : t.sidebar.archive}
-            </Text>
-          </Pressable>
+        <View style={{ flexDirection: "row" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {canPin && <SwipeAction icon="pin" label={pinLabel} onPress={() => {
+            row.close();
+            pin();
+          }} />}
+          <SwipeAction icon="archive" label={archiveLabel} onPress={() => {
+            row.close();
+            toggle();
+          }} />
         </View>
       )}
     >
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.push({ pathname: "/thread/[id]", params: { id: thread.id } })}
-        onLongPress={() => {
-          tap();
-          router.push({ pathname: "/thread/[id]/menu", params: { id: thread.id } });
+        accessibilityValue={status ? { text: status } : undefined}
+        accessibilityActions={[
+          { name: "menu", label: t.sidebar.threadActions },
+          ...(canPin ? [{ name: "pin", label: pinLabel }] : []),
+          ...(!thread.bakuId ? [{ name: "archive", label: archiveLabel }] : []),
+        ]}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (actionName === "menu") menu();
+          else if (actionName === "pin" && canPin) pin();
+          else if (actionName === "archive" && !thread.bakuId) toggle();
         }}
+        onPress={() => router.push({ pathname: "/thread/[id]", params: { id: thread.id } })}
+        onLongPress={menu}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: what || hit ? 60 : 48, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 8, backgroundColor: pressed ? c.cloudLine : c.cloud })}
       >
         {thread.bakuId ? <BakuFace look={baku?.look} busy={asking || thread.status === "running"} /> : <AgentMark id={thread.providerId} />}
-        <StateDot thread={thread} asking={asking} />
+        <StateDot color={color} busy={busy} />
         <View style={{ flex: 1 }}>
-          <Text size={nested ? "sm" : "base"} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
+          <Text size={nested ? "sm" : "base"} font={unread ? "bold" : undefined} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
             {baku?.name ?? thread.title}
           </Text>
           {(hit || what) ? (
@@ -382,9 +420,10 @@ function ThreadRow({ line: { thread, nested, hit }, project, asking, now }: { li
             </Text>
           ) : null}
         </View>
-        <Text size="xs" tone="inkMute">
-          {ageOf(thread.updatedAt, now, t)}
-        </Text>
+        <View style={{ alignItems: "flex-end", gap: 2 }}>
+          {pinned && <Icon name="pin" size={16} color={c.skyInk} />}
+          <Text size="xs" tone="inkMute">{ageOf(thread.updatedAt, now, t)}</Text>
+        </View>
       </Pressable>
     </Swipeable>
   );

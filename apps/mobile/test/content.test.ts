@@ -133,6 +133,48 @@ describe("the list of threads", () => {
     }
   });
 
+  it("puts a whole family at its newest pin once, without disturbing other sections", () => {
+    const list = [
+      thread("child", { parentThreadId: "parent", status: "running" }),
+      thread("ordinary", { projectId: "q" }), thread("parent"), thread("second"), thread("first"),
+      thread("bot", { bakuId: "b" }), thread("gone", { archivedAt: NOW }),
+    ];
+    const pins = ["missing", "first", "child", "second", "parent", "gone"];
+    for (const groupByProject of [false, true]) {
+      const sections = sectionsOf(list, "", NOW, { groupByProject, pins });
+      expect(sections.map((s) => [s.key, s.lines.map((l) => l.thread.id)])).toEqual([
+        ["pinned", ["first", "parent", "child", "second"]], ["bakus", ["bot"]],
+        [groupByProject ? "project:q" : "today", ["ordinary"]], ["archive", ["gone"]],
+      ]);
+      expect(sections[0]!.lines[2]).toMatchObject({ nested: true, pinned: true });
+      const active = sectionsOf(list, "parent", NOW, { groupByProject, pins: ["child"], filter: "working" });
+      expect(active.map((s) => s.key)).toEqual(["pinned"]);
+      expect(active[0]!.lines.map(({ thread, pinned }) => [thread.id, pinned])).toEqual([["parent", false], ["child", true]]);
+    }
+  });
+
+  it("keeps every contender beside a new reply in the chosen order even with several pins", () => {
+    const list = [
+      thread("two"), thread("other"), thread("child", { parentThreadId: "one", status: "running" }),
+      thread("one"), thread("archived", { archivedAt: NOW }), thread("read"),
+    ];
+    const comparisons = [{
+      id: "c", title: "Compare", projectId: "p", threadIds: ["one", "two"], baseRef: "main", baseCommit: "abc", keptThreadId: null, createdAt: NOW,
+    }];
+    const unread = new Set(["two", "other", "archived"]);
+    for (const pins of [[], ["two", "one"], ["child"]]) {
+      const options = { pins, comparisons, unread, groupByProject: true, filter: "unread" as const };
+      const sections = sectionsOf(list, "", NOW, options);
+      expect(sections.map((s) => s.key)).toEqual(pins.length ? ["pinned", "project:p"] : ["project:p"]);
+      expect(sections.flatMap((s) => s.lines.map((l) => [l.thread.id, l.unread]))).toEqual([
+        ["one", false], ["child", false], ["two", true], ["other", true],
+      ]);
+      const comparison = sectionsOf(list, "one", NOW, options);
+      expect(comparison.flatMap((s) => s.lines.map((l) => l.thread.id))).toEqual(["one", "child", "two"]);
+      expect(sectionsOf(list, "", NOW, { ...options, unread: new Set() })).toEqual([]);
+    }
+  });
+
   it("keeps a comparison in the chosen order when a contender or a sub-agent matches", () => {
     const list = [
       thread("two", { status: "running" }), thread("unrelated"), thread("one"),
