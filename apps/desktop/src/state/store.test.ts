@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { DaemonEvent, DaemonInfo, GitStatus, PendingApproval, Thread } from "@yume/protocol";
 
 type Answer = (params: Record<string, unknown>) => unknown;
@@ -71,6 +71,8 @@ async function startFresh(saved: Record<string, unknown> = {}) {
   vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
   vi.resetModules();
   const store = await import("./store.ts");
+  // A debounced write must not run against the next test's localStorage.
+  onTestFinished(store.flushDrafts);
   // The app stays on the startup screen until the daemon accepts the connection.
   const booted = store.boot();
   const connect = async () => {
@@ -907,6 +909,36 @@ describe("Drafts", () => {
     daemon.answers["threads.send"] = () => ({ status: "queued" });
     await store.sendDraft("thr_1");
     expect(store.readJson("yume.drafts", null)).toEqual({});
+  });
+
+  it("keeps edits and deletions in other threads from a second tab", async () => {
+    const { store, connect } = await startFresh({ "yume.drafts": { thr_1: "Earlier", thr_2: "Sent elsewhere" } });
+    await connect();
+    store.setComposerDraft("thr_3", { text: "My tab" });
+    store.writeJson("yume.drafts", { thr_1: "Updated elsewhere", thr_4: "Other tab" });
+    store.flushDrafts();
+    expect(store.readJson("yume.drafts", null)).toEqual({ thr_1: "Updated elsewhere", thr_3: "My tab", thr_4: "Other tab" });
+    daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });
+    store.flushDrafts();
+    expect(store.readJson("yume.drafts", null)).toEqual({ thr_3: "My tab", thr_4: "Other tab" });
+  });
+
+  it("removes drafts and releases the previews of a forgotten project, including comparisons", async () => {
+    daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", status: "idle", archivedAt: null }];
+    daemon.answers["compare.list"] = () => [{ id: "cmp_1", projectId: "prj_1", threadIds: ["thr_1"] }];
+    const { store, connect } = await startFresh({ "yume.drafts": { thr_1: "One", cmp_1: "Together", other: "Keep me" } });
+    await connect();
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    try {
+      store.setComposerDraft("cmp_1", { files: [{ name: "shot.png", mime: "image/png", dataBase64: "", size: 0, previewUrl: "blob:old" }] });
+      daemon.emit!({ type: "project.deleted", projectId: "prj_1" });
+      store.flushDrafts();
+      expect(revoke).toHaveBeenCalledWith("blob:old");
+      expect(store.readJson("yume.drafts", null)).toEqual({ other: "Keep me" });
+      expect(store.getState().drafts.cmp_1).toBeUndefined();
+    } finally {
+      revoke.mockRestore();
+    }
   });
 
   it("find their text again at the next start, without their files, until their thread is deleted", async () => {

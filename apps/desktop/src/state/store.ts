@@ -1117,11 +1117,13 @@ export async function removeProject(projectId: string) {
 function forgetProject(projectId: string) {
   const gone = new Set(state.threads.filter((t) => t.projectId === projectId).map((t) => t.id));
   const goneProjects = new Set([projectId]);
-  let draftsChanged = false;
   for (const id of gone) {
     releaseThread(id);
     unanswered.delete(id);
-    if (state.drafts[id]) draftsChanged = true;
+  }
+  const removedDrafts = new Set([...gone, ...state.comparisons.filter((c) => c.projectId === projectId).map((c) => c.id)]);
+  for (const key of removedDrafts) {
+    state.drafts[key]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   }
   set((s) => {
     const projects = s.projects.filter((p) => p.id !== projectId);
@@ -1143,11 +1145,11 @@ function forgetProject(projectId: string) {
       diffFile: omitKeys(s.diffFile, gone),
       sending: omitKeys(s.sending, gone),
       sendErrors: omitKeys(s.sendErrors, gone),
-      drafts: omitKeys(s.drafts, gone),
+      drafts: omitKeys(s.drafts, removedDrafts),
       projectGit: omitKeys(s.projectGit, goneProjects),
     };
   });
-  if (draftsChanged) saveDrafts();
+  if (removedDrafts.size) saveDrafts(removedDrafts);
 }
 
 export async function setSelection(sel: Selection) {
@@ -1255,9 +1257,11 @@ export type DraftSender = (message: ComposerDraft, delivery: "auto" | "steer", o
 export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
 
 let savingDrafts: ReturnType<typeof setTimeout> | undefined;
+const editedDrafts = new Set<string>();
 
 /** What is typed outlives the app, once the typing pauses. Files are too heavy for that. */
-function saveDrafts() {
+function saveDrafts(keys: Iterable<string>) {
+  for (const key of keys) editedDrafts.add(key);
   clearTimeout(savingDrafts);
   savingDrafts = setTimeout(flushDrafts, 300);
 }
@@ -1267,7 +1271,11 @@ export function flushDrafts() {
   if (savingDrafts === undefined) return;
   clearTimeout(savingDrafts);
   savingDrafts = undefined;
-  const texts = Object.entries(state.drafts).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
+  // Other windows may have saved or sent their own drafts since this window opened.
+  const saved = readDrafts();
+  for (const key of editedDrafts) saved[key] = state.drafts[key];
+  editedDrafts.clear();
+  const texts = Object.entries(saved).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
   writeJson("yume.drafts", Object.fromEntries(texts));
 }
 
@@ -1277,7 +1285,7 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
     const empty = !next.text && !next.files.length && !next.design;
     return { drafts: { ...s.drafts, [key]: empty ? undefined : next } };
   });
-  saveDrafts();
+  saveDrafts([key]);
 }
 
 /** Files that come back from the daemon, ready to be sent again. */
