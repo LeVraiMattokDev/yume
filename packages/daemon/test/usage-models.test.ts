@@ -1,3 +1,4 @@
+import { codexConfiguredModel } from "../src/providers/codex.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -143,4 +144,10 @@ describe("subscription limits, as each CLI reports them", () => {
     expect(quota?.groups[1]?.windows[0]).toEqual({ kind: "week", usedFraction: 0, resetsAt: null });
     expect(agyQuota("not json")).toBeNull();
   });
+});
+
+it("reads only the root Codex model outside profiles", () => {
+  expect(codexConfiguredModel('model = "gpt-test" # selected\r\n[projects.foo]\nmodel = "other"')).toBe("gpt-test");
+  expect(codexConfiguredModel('[profiles.dev]\nmodel = "other"')).toBeUndefined();
+  expect(codexConfiguredModel('profile = "dev"\nmodel = "other"')).toBeUndefined();
 });

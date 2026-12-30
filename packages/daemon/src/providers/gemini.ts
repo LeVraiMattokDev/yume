@@ -57,7 +57,10 @@ export class GeminiProvider extends CliProvider {
     try {
       const settings = JSON.parse(readFileSync(join(homedir(), ".gemini", "settings.json"), "utf8")) as { model?: { name?: string } | string };
       const configured = typeof settings.model === "string" ? settings.model : settings.model?.name;
-      if (configured && !models.some((m) => m.id === configured)) models.splice(1, 0, { id: configured, label: prettyModelId(configured), hint: "settings.json" });
+      if (typeof configured === "string" && configured) {
+        models[0] = { ...models[0]!, resolved: configured, hint: prettyModelId(configured) };
+        models.push({ id: configured, label: prettyModelId(configured), hint: "settings.json" });
+      }
     } catch {
       // no user settings
     }

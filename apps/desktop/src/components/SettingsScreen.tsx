@@ -20,6 +20,7 @@ import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
 import { canBeFixed, CheckProviders, providerSetup } from "./NoAgent.tsx";
 import { PhonePairing } from "./PhonePairing.tsx";
 import { Popover } from "./Popover.tsx";
+import { DaemonStatus } from "./DaemonStatus.tsx";
 import { Skills } from "./Skills.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { SavedPrompts } from "./SavedPrompts.tsx";
@@ -334,6 +335,7 @@ function Agents() {
 
 /** What a new thread starts with. */
 function NewThreads() {
+  const phone = usePhone();
   const t = useT();
   const providers = useApp((s) => s.providers);
   const settings = useApp((s) => s.settings);
@@ -342,19 +344,21 @@ function NewThreads() {
   const choices = providers.filter((p) => p.enabled !== false && p.availability.state === "ready");
   return (
     <Section title={t.settings.newThreads}>
-      <Row label={t.settings.agent} hint={settings.defaultProviderId ? undefined : t.settings.autoAgentHint}>
+      {!phone && <Row label={t.settings.agent} hint={settings.defaultProviderId ? undefined : t.settings.autoAgentHint}>
         <Choice
           label={t.settings.agent}
           value={settings.defaultProviderId ?? ""}
           options={[{ id: "", label: t.settings.auto, hint: t.settings.autoAgentHint }, ...choices.map((p) => ({ id: p.id, label: p.label, icon: <AgentMark id={p.id} /> }))]}
           onChange={(id) => save({ defaultProviderId: id || null })}
         />
-      </Row>
+      </Row>}
       {choices.length > 0 && (
         <Row label={t.models.picker}>
           <ModelPicker providers={choices}
-            value={{ providerId: settings.defaultProviderId ?? choices[0]!.id, model: settings.defaultModelId ?? null }}
-            onChange={({ providerId, model }) => save({ defaultProviderId: providerId, defaultModelId: model })} />
+            value={(phone && settings.mobileModel) || { providerId: settings.defaultProviderId ?? choices[0]!.id, model: settings.defaultModelId ?? null }}
+            onChange={({ providerId, model }) => save(phone
+              ? { mobileModel: model ? { providerId, model } : null }
+              : { defaultProviderId: providerId, defaultModelId: model })} />
         </Row>
       )}
       <Row label={t.effort.label} hint={t.settings.defaultEffortHint}>
@@ -493,13 +497,12 @@ function Shortcuts() {
 
 function Connection() {
   const t = useT();
-  const here = useHere();
   const connection = useApp((s) => s.connection);
   const daemon = connection.state === "open" ? connection.daemon : null;
   return (
     <Section title={t.settings.connection}>
       <Row
-        label={daemon ? (here ? t.settings.thisComputer : daemon.hostname) : t.sidebar.offline}
+        label={<DaemonStatus />}
         hint={daemon ? t.settings.service(daemon.version) : undefined}
       >
         <SoftButton

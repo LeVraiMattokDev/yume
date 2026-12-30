@@ -69,7 +69,7 @@ function Models({ defaults, choice, onPick }: { defaults: boolean; choice: Choic
     .filter((p) => p.models.length || (!defaults && !query));
   const { provider: current, model: selected } = modelOf(providers, choice);
   const line = (provider: ProviderInfo, id: string, label: string, hint?: string): ReactNode => (
-    <Row left={<AgentMark id={provider.id} />} key={`${provider.id}:${id}`} title={label} hint={hint} selected={provider.id === current?.id && id === (selected?.id ?? choice.model ?? "")} onPress={() => onPick({ providerId: provider.id, model: id || null })} />
+    <Row left={<AgentMark id={provider.id} />} key={`${provider.id}:${id}`} title={label} hint={hint} selected={provider.id === current?.id && id === (selected?.id ?? choice.model ?? "")} onPress={() => onPick({ providerId: provider.id, model: provider.models.find((m) => m.id === id)?.resolved || id || null })} />
   );
   const pinned = (favorites ?? []).flatMap((f) => {
     const provider = shown.find((p) => p.id === f.providerId);
@@ -85,7 +85,7 @@ function Models({ defaults, choice, onPick }: { defaults: boolean; choice: Choic
         <Card title={t.models.picker}>{shown.map((p) => line(p, query.trim(), p.label, "+ " + query.trim()))}</Card>}
       {results.map((p) => (
         <Card key={p.id} title={p.label}>
-          {p.models.length ? p.models.map((m) => line(p, m.id, m.id ? m.label : m.resolved || t.welcome.configured, m.id || m.hint)) : line(p, "", t.welcome.configured)}
+          {p.models.length ? p.models.map((m) => line(p, m.id, m.id ? m.label : m.resolved || t.welcome.configured, m.resolved || m.id || m.hint)) : line(p, "", t.welcome.configured)}
         </Card>
       ))}
     </View>

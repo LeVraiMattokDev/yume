@@ -273,16 +273,16 @@ async function panelChecks(page, locale, name, trigger) {
   await page.keyboard.press("Enter");
   await page.waitForTimeout(250);
   let f = await focusState(page);
-  check(f.open === 1 && f.inDialog && f.tag === "div", `${tag}: Enter does not move the focus to the card (${JSON.stringify(f)})`);
+  check(f.open === 2 && f.inDialog && f.tag === "div", `${tag}: Enter does not move the focus to the card (${JSON.stringify(f)})`);
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press("Tab");
     f = await focusState(page);
-    check(f.inDialog && f.open === 1, `${tag}: Tab leaves the open card (${f.tag} ${f.text})`);
+    check(f.inDialog && f.open === 2, `${tag}: Tab leaves the open card (${f.tag} ${f.text})`);
   }
   await page.keyboard.press("Escape");
-  await closed(page);
+  await page.locator("#settings-connection button[aria-expanded=false]").waitFor();
   f = await focusState(page);
-  check(f.open === 0 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
+  check(f.open === 1 && f.trigger, `${tag}: Escape does not close and give the focus back (${JSON.stringify(f)})`);
 }
 
 async function usageChecks(page, locale) {
@@ -586,7 +586,13 @@ for (const locale of locales) {
   await pickerChecks(page, locale, "mode", mode);
   // The project picker sits above the composer, outside it.
   await pickerChecks(page, locale, "project", page.locator(`main button[aria-haspopup="dialog"]:not(${COMPOSER} *)`).first(), { choose: false });
-  await panelChecks(page, locale, "connection", page.locator('aside footer button[aria-haspopup="dialog"]').first());
+  const footer = page.locator("aside footer button");
+  check(await footer.count() === 2, `${locale}: expected only Usage and Settings in the footer`);
+  await footer.last().click();
+  await page.locator("#settings-tab-connection").click();
+  await panelChecks(page, locale, "connection", page.locator('#settings-connection button[aria-haspopup="dialog"]'));
+  await page.keyboard.press("Escape");
+  await closed(page);
 
   // A turn running, a new message typed: Queue, Steer and Stop.
   await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().click();

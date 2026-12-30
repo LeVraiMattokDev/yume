@@ -173,12 +173,12 @@ export function ModelPicker({
     <ModelRow
       key={`${provider.id}:${model.id}`}
       providerId={term || onFavorites ? provider.id : undefined}
-      model={model.id ? model : { ...model, label: model.resolved || t.welcome.configured }}
-      hint={[term || onFavorites ? provider.label : "", model.id || model.hint].filter(Boolean).join(" · ") || hint}
+      model={model.id ? model : { ...model, label: model.resolved ? model.hint || model.resolved : t.welcome.configured }}
+      hint={[term || onFavorites ? provider.label : "", model.resolved || model.id || model.hint].filter(Boolean).join(" · ") || hint}
       checked={model === current}
       pinned={isFavorite(saved, provider, model)}
       onPick={() => {
-        onChange({ providerId: provider.id, model: model.id || null });
+        onChange({ providerId: provider.id, model: model.resolved || model.id || null });
         setOpen(false);
       }}
       onPin={() => {

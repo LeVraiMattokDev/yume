@@ -731,12 +731,15 @@ function pickDefault(providers: ProviderInfo[], settings: Settings | null): Sele
   const usable = ["ready", "checking"].flatMap((state) => providers.filter((x) => x.availability.state === state));
   const enabled = usable.filter((x) => x.enabled !== false);
   const p =
+    enabled.find((x) => isPhone() && x.id === settings?.mobileModel?.providerId) ??
     enabled.find((x) => x.id === settings?.defaultProviderId) ??
     enabled.find((x) => x.id !== "mock") ??
     enabled[0] ??
     usable.find((x) => x.id !== "mock") ??
     usable[0];
-  return { providerId: p?.id ?? "claude-code", model: p && p.id === settings?.defaultProviderId && settings.defaultModelId ? settings.defaultModelId : p?.defaultModel ?? null };
+  if (isPhone() && settings?.mobileModel && p?.id === settings.mobileModel.providerId) return { ...settings.mobileModel };
+  const preferred = settings && p?.id === settings.defaultProviderId ? settings.defaultModelId : null;
+  return { providerId: p?.id ?? "claude-code", model: preferred ?? p?.defaultModel ?? null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1588,9 +1591,9 @@ export async function updateSettings(patch: RpcParams<"settings.update">) {
   set({ settings });
   if (patch.defaultMode !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, mode: settings.defaultMode } }));
   if (patch.defaultEffort !== undefined && !draftTouched) set((s) => ({ draft: { ...s.draft, effort: settings.defaultEffort } }));
-  if (patch.defaultModelId !== undefined || patch.defaultProviderId !== undefined || patch.enabledProviders !== undefined) {
+  if (patch.mobileModel !== undefined || patch.defaultModelId !== undefined || patch.defaultProviderId !== undefined || patch.enabledProviders !== undefined) {
     await refreshProviders();
-    if (patch.defaultModelId !== undefined || !draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled !== false)) {
+    if (patch.mobileModel !== undefined || patch.defaultModelId !== undefined || !draftTouched || !state.providers.some((p) => p.id === state.draft.providerId && p.enabled !== false)) {
       set((s) => ({ draft: { ...s.draft, ...pickDefault(s.providers, settings) } }));
     }
   }

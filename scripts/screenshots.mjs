@@ -393,6 +393,8 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   const page = await open();
   await page.keyboard.press("Control+n");
   await page.getByText("What are we building?").waitFor();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Connection" }).click();
   await page.getByRole("button", { name: "This computer" }).click();
   await page.getByText("yume-local").waitFor();
   await shot(page, "23-daemon-status");
