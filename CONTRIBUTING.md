@@ -87,7 +87,7 @@ If a tool wrote a meaningful part of a change, please credit it with an `Assiste
 Assisted-by: Claude Code:claude-sonnet-5-6
 ```
 
-The format is `Assisted-by: TOOL[:MODEL]`. Small things like autocomplete or rephrasing don't need it, and you don't need to share your transcripts.
+The format is `Assisted-by: TOOL[:MODEL]`. Include the exact model ID when the tool reports it for the work being credited. If only the tool is known, use `Assisted-by: Codex` for Codex. Do not infer a model from a picker, alias or current thread default. Preserve these credits when squashing commits. Small things like autocomplete or rephrasing don't need it, and you don't need to share your transcripts.
 
 ## Contributors page
 

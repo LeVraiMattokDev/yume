@@ -12,7 +12,8 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 - **One list of threads** for every agent. Switch agent mid thread and the conversation follows.
 - **You stay in control.** Approve actions, steer or queue messages, rewind to any message.
 - **Safe parallel work.** Give a thread its own Git worktree, or compare up to four agents on the same task.
-- **Everything at hand.** Files, changes, terminal and browser sit next to the conversation.
+- **Desktop workspace.** Choose the project and workspace below the message box. Usage and Settings sit below the threads. Open Changes with Ctrl+Shift+G, then choose Expand review to see files and code side by side on wide screens. Compare has the same control. Restore layout brings the conversation or thread list back.
+- **Optional moon phase.** The calendar is off by default. Enable Moon phase widget in Settings > General on each device. The painted Yume logo stays.
 - **More than text.** Agents can make pages, designs, documents and small interfaces, with a live preview.
 - **On your phone.** Follow threads and answer requests from Android, iPhone or a browser. In the native app, open existing comparisons, type `/` for saved prompts and tap a thread title to see token usage and estimated API cost. [Set it up](docs/PHONE.md).
 - **Bakus (beta).** Small bots with their own web browser, for the dull hours of the web. [Meet them](docs/FEATURES.md#bakus-beta).

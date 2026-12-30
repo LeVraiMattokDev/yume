@@ -140,6 +140,12 @@ Both requests use a separate temporary folder and session, no Yume tools or atta
 
 `TurnRunner.compact` holds the thread like a turn, with the status `compacting` and no message being written. Messages sent meanwhile are queued and go out right after; **Send now** or a cancel stops the compaction, and the session stays as it was. Once done, a `system` message with a `compaction` part marks the place in the thread. With `Settings.autoCompact`, it starts by itself after a completed turn when the context passes 80% of `compactAt` (else of the window) and nothing is queued; if that fails or frees too little, it waits for the user to ask. A compaction the agent decides on during a turn shows as a `compaction` part of its reply. MCP clients see a compacting thread as `idle`: it takes messages.
 
+## Desktop workspace
+
+The desktop grid in `App.tsx` scopes the paper navigation and conversation styles in `clairiere.css`. PhoneShell keeps the compact layout. Both shells read the local `yume.showMoonPhase` preference. Only an explicit true mounts MoonPhaseButton and its timer. The home screen keeps active Baku conversations above the composer and leaves idle Bakus in the sidebar. The project and workspace controls move above the composer for comparison setup.
+
+The review buttons change the grid without remounting its children. Compare gives the sidebar space to the contenders and keeps horizontal navigation for additional agents. Changes temporarily uses the conversation space. At 760 CSS pixels of review width the file list sits beside the diff. Below that it keeps the vertical splitter. Restoring the layout preserves the saved panel width, file selection and commit draft. Leaving the Git tab resets expansion.
+
 ## Worktrees and Git (`src/git.ts`)
 
 - Creation: `git worktree add -b yume/<title>-<id6> <data>/worktrees/<project>/<branch> HEAD`. The thread stores `worktree { path, branch, baseRef }` and its `cwd` points inside the worktree. When a path gets longer than Windows allows, `core.longpaths` is turned on in the repository and git tries again: set for Yume alone, the git an agent runs there would take these files for deleted.
