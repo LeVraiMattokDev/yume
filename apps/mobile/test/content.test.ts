@@ -13,7 +13,7 @@ import { fr } from "../src/i18n/fr.ts";
 import { batcher } from "../src/lib/batch.ts";
 import { ageOf, bytesOf, listSections, matchesQuery, sectionsOf } from "../src/lib/format.ts";
 import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
-import { EMPTY_INPUT, paletteColor, runsOf, TerminalInput } from "../src/lib/terminal.ts";
+import { EMPTY_INPUT, paletteColor, runsOf, terminalChoices, TerminalEvents, TerminalInput } from "../src/lib/terminal.ts";
 import { streamingReply, textOf, threadRows } from "../src/lib/thread-rows.ts";
 
 const t = { ...desktop, mobile: en };
@@ -306,6 +306,58 @@ describe("code", () => {
   });
 });
 
+describe("events for the selected shell", () => {
+  const data = (terminalId: string, text: string, threadId = "thread") => ({ type: "terminal.data" as const, threadId, terminalId, data: text });
+  const exit = (terminalId: string, threadId = "thread") => ({ type: "terminal.exit" as const, threadId, terminalId, exitCode: 0 });
+
+  it("only shows live alternatives, including a deliberate fallback after a daemon downgrade", () => {
+    const first = { slot: 1, terminalId: "one", shell: "sh" };
+    const last = { slot: 4, terminalId: "four", shell: "sh" };
+    expect(terminalChoices(null, 1, false)).toEqual([]);
+    expect(terminalChoices([last], 4, false)).toEqual([]);
+    expect(terminalChoices([first, last], 4, false)).toEqual([first, last]);
+    expect(terminalChoices([first], 4, true)).toEqual([first]);
+    expect(terminalChoices([], 4, true)).toEqual([]);
+    expect(terminalChoices(null, 4, true)).toEqual([{ slot: 1, terminalId: null, shell: "" }]);
+  });
+
+  it("only writes the selected shell's live data and ignores stale exits", () => {
+    const write = vi.fn();
+    const closed = vi.fn();
+    const events = new TerminalEvents("thread", write, closed);
+    events.receive(data("mine", "in backlog"));
+    events.receive(exit("other"));
+    expect(events.attach("mine")).toBe(true);
+    events.receive(data("mine", "wrong thread", "elsewhere"));
+    events.receive(data("other", "sibling"));
+    events.receive(exit("other"));
+    events.receive(exit("mine", "elsewhere"));
+    events.receive(data("mine", "live"));
+    expect(events.terminalId).toBe("mine");
+    expect(closed).not.toHaveBeenCalled();
+    events.receive(exit("mine"));
+    events.receive(data("mine", "late"));
+    events.receive(exit("mine"));
+    expect(write.mock.calls).toEqual([["live"]]);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(events.terminalId).toBeNull();
+  });
+
+  it("never enables input if the chosen shell exits before opening or the screen leaves", () => {
+    const closed = vi.fn();
+    const events = new TerminalEvents("thread", vi.fn(), closed);
+    events.receive(exit("chosen"));
+    expect(events.attach("chosen")).toBe(false);
+    expect(events.terminalId).toBeNull();
+    expect(closed).toHaveBeenCalledOnce();
+    const stale = new TerminalEvents("thread", vi.fn(), closed);
+    stale.detach();
+    expect(stale.attach("chosen")).toBe(false);
+    expect(stale.terminalId).toBeNull();
+    expect(closed).toHaveBeenCalledOnce();
+  });
+});
+
 describe("the terminal keyboard", () => {
   function keyboard() {
     let state = EMPTY_INPUT;
@@ -357,6 +409,70 @@ describe("the terminal keyboard", () => {
     await Promise.all([sent, rejected]);
     expect(failed).not.toHaveBeenCalled();
     expect(read()).toEqual({ typed: "git status", ready: true, pending: false });
+  });
+
+  it("isolates each slot's draft, ignores keys while switching and does not send anything on reconnect", async () => {
+    const { keys, read } = keyboard();
+    const first = vi.fn().mockResolvedValue({});
+    const other = vi.fn().mockResolvedValue({});
+    keys.connect(first, "one");
+    keys.select(3);
+    expect(read()).toEqual(EMPTY_INPUT);
+    keys.type("pwd");
+    await keys.press("enter");
+    await keys.press("ctrlC");
+    keys.connect(other, "three");
+    keys.select(1);
+    expect(read()).toEqual({ typed: "git status", pending: false, ready: false });
+    keys.connect(first, "one");
+    keys.connect(null);
+    keys.select(1);
+    keys.connect(first, "one");
+    expect(read().typed).toBe("git status");
+    expect(first).not.toHaveBeenCalled();
+    expect(other).not.toHaveBeenCalled();
+    keys.select(3);
+    keys.connect(other, "three");
+    await keys.press("enter");
+    expect(other.mock.calls).toEqual([["pwd\r"]]);
+    keys.select(1);
+    expect(read().typed).toBe("git status");
+    keys.select(3);
+    expect(read().typed).toBe("");
+  });
+
+  it("keeps a late acknowledgement from changing a new send through the same writer", async () => {
+    const { keys, read, failed } = keyboard();
+    const slow = Promise.withResolvers<void>();
+    const latest = Promise.withResolvers<void>();
+    const write = vi.fn().mockReturnValueOnce(slow.promise).mockReturnValueOnce(latest.promise);
+    keys.connect(write, "one");
+    const sent = keys.press("enter");
+    keys.select(4);
+    keys.type("git status");
+    keys.connect(write, "four");
+    const second = keys.press("tab");
+    slow.resolve();
+    await sent;
+    expect(read()).toEqual({ typed: "git status", pending: true, ready: true });
+    latest.reject(new Error("Offline"));
+    await second;
+    expect(read()).toEqual({ typed: "git status", pending: false, ready: true });
+    expect(failed).toHaveBeenCalledOnce();
+  });
+
+  it("asks before offering an old draft to a different shell that reused its number", () => {
+    const { keys, read } = keyboard();
+    keys.connect(async () => {}, "old");
+    expect(keys.needsConfirmation(1, "old")).toBe(false);
+    expect(keys.needsConfirmation(1, "new")).toBe(true);
+    keys.select(2);
+    expect(keys.needsConfirmation(1, "new")).toBe(true);
+    expect(keys.needsConfirmation(2, "other")).toBe(false);
+    keys.select(1);
+    expect(read().typed).toBe("git status");
+    keys.type("");
+    expect(keys.needsConfirmation(1, "new")).toBe(false);
   });
 });
 

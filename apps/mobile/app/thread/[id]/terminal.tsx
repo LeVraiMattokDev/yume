@@ -1,14 +1,18 @@
 import { GlassPanel } from "../../../src/ui/Glass.tsx";
 import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
-import { memo, useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, Text as NativeText, TextInput, View, type LayoutChangeEvent } from "react-native";
+import { expectedSession, listTerminals, openParams, terminalTarget, type TerminalTarget } from "@yume/desktop/src/lib/terminal-sessions.ts";
+import { withTerminal } from "@yume/desktop/src/lib/terminal-tabs.ts";
+import type { TerminalSummary } from "@yume/protocol";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, FlatList, Pressable, Text as NativeText, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../../../src/i18n/index.ts";
-import { EMPTY_INPUT, KEYS, runsOf, TerminalInput, type Run } from "../../../src/lib/terminal.ts";
+import type { ConnectionStatus } from "../../../src/lib/client.ts";
+import { EMPTY_INPUT, KEYS, runsOf, terminalChoices, TerminalEvents, TerminalInput, type Run } from "../../../src/lib/terminal.ts";
 import { Terminal } from "../../../src/lib/xterm.ts";
-import { call, errorText, onDaemonEvent, openThread, useApp } from "../../../src/state/store.ts";
+import { call, errorText, getState, onDaemonEvent, openThread, useApp } from "../../../src/state/store.ts";
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
 import { Icon, type IconName } from "../../../src/ui/Icon.tsx";
 import { ErrorNote, FONT, Header, IconButton, tap, Text } from "../../../src/ui/kit.tsx";
@@ -28,6 +32,14 @@ interface Line {
   runs: Run[];
 }
 
+interface Attachment {
+  key: number;
+  connection: ConnectionStatus;
+  target: TerminalTarget;
+  legacy: boolean;
+  missing: boolean;
+}
+
 /** The shell of the thread, the same one as on the computer. Lines are typed in a field, where the keyboard of the phone is at ease. */
 export default function ThreadTerminal() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,7 +50,8 @@ export default function ThreadTerminal() {
 function Shell({ id }: { id: string }) {
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
-  const connected = useApp((s) => s.connection.state === "open");
+  const connection = useApp((s) => s.connection);
+  const connected = connection.state === "open";
   const cwd = useApp((s) => s.threads.find((x) => x.id === id)?.cwd);
   const [char, setChar] = useState(0);
   const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
@@ -48,9 +61,14 @@ function Shell({ id }: { id: string }) {
   const [input] = useState(() => new TerminalInput(setInput, (e) => setError(errorText(e))));
   const [exited, setExited] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const [generation, setGeneration] = useState(0);
+  const [sessions, setSessions] = useState<TerminalSummary[] | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [listing, setListing] = useState(false);
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const active = useRef<Attachment | null>(null);
+  const last = useRef<TerminalTarget | null>(null);
   const term = useRef<TerminalOutput | null>(null);
-  const terminalId = useRef<string | null>(null);
+  const shell = useRef<TerminalEvents | null>(null);
 
   const cols = char && room ? Math.max(20, Math.floor((room.width - 2 * PADDING) / char)) : 0;
   const rows = room ? Math.max(4, Math.floor((room.height - 2 * PADDING) / LINE)) : 0;
@@ -59,17 +77,75 @@ function Shell({ id }: { id: string }) {
   const { night, nightInk: ink, glow: cursor } = c;
 
   // Its output is only sent to those who follow the thread.
-  useEffect(() => openThread(id), [id]);
+  useEffect(() => {
+    const unsubscribe = openThread(id);
+    return () => {
+      active.current = null;
+      unsubscribe();
+    };
+  }, [id]);
+
+  // Invalidate callbacks immediately, before the next render switches the screen and keyboard.
+  const attach = useCallback((target: TerminalTarget, legacy: boolean, missing = false) => {
+    if (connection !== getState().connection || connection.state !== "open") return;
+    const next = { key: (active.current?.key ?? 0) + 1, connection, target, legacy, missing };
+    active.current = next;
+    last.current = target;
+    shell.current?.detach();
+    input.select(target.slot);
+    setExited(missing);
+    setRestarting(false);
+    setError(null);
+    if (!missing) setLines([]);
+    setAttachment(next);
+  }, [connection, input]);
+
+  // Refresh only the list. Never resize or reopen the active shell just to discover its siblings.
+  useEffect(() => {
+    if (connection.state !== "open") return;
+    let disposed = false;
+    let listed = false;
+    const before = active.current;
+    const current = () => !disposed && connection === getState().connection;
+    const exited = new Set<string>();
+    const off = onDaemonEvent((e) => {
+      if (!current() || e.type !== "terminal.exit" || e.threadId !== id) return;
+      if (!listed) exited.add(e.terminalId);
+      setSessions((items) => items?.filter((item) => item.terminalId !== e.terminalId) ?? null);
+    });
+    setListing(true);
+    setRestarting(false);
+    setError(null);
+    void listTerminals(() => call("terminal.list", { threadId: id }, 5000), exited, t.mobile.terminalChanged).then((items) => {
+      if (!current() || before !== active.current) return;
+      setSessions(items);
+      const target = terminalTarget(items, last.current);
+      if (!target && last.current) attach(last.current, items === null, true);
+      else if (target && (active.current?.connection !== connection || !shell.current?.terminalId)) attach(target, items === null);
+    }, (e) => {
+      if (current()) setError(errorText(e));
+    }).finally(() => {
+      listed = true;
+      if (current()) setListing(false);
+    });
+    return () => {
+      disposed = true;
+      off();
+    };
+  }, [connection, refresh, attach, id]);
 
   const measured = cols > 0;
   useEffect(() => {
-    if (!connected || !measured) return;
+    if (!attachment || attachment.missing || attachment.connection !== connection || !measured) return;
+    const target = last.current!;
     let requested = size.current;
     const screen = new Terminal({ ...requested, scrollback: SCROLLBACK, allowProposedApi: true });
     let live = true;
+    const current = () => live && active.current === attachment && connection === getState().connection;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       timer = undefined;
+      if (!current()) return;
       const all: Line[] = [];
       for (let row = screen.buffer.active.length - 1; row >= 0; row--) all.push({ key: row, runs: runsOf(screen, row, { night, ink, cursor }) });
       // The empty lines under the last one written.
@@ -81,44 +157,56 @@ function Shell({ id }: { id: string }) {
     };
     const output = new TerminalOutput(screen, () => {
       const { cols, rows } = size.current;
-      if (!cols) return;
+      if (!current() || !cols) return;
       screen.resize(cols, rows);
       schedule();
-      if (!terminalId.current || (cols === requested.cols && rows === requested.rows)) return;
+      if (!events.terminalId || (cols === requested.cols && rows === requested.rows)) return;
       requested = size.current;
-      void call("terminal.resize", { terminalId: terminalId.current, cols, rows }).catch(() => {});
+      void call("terminal.resize", { terminalId: events.terminalId, cols, rows }).catch(() => {});
     });
     term.current = output;
     const parsed = screen.onWriteParsed(() => {
       if (output.ready) schedule();
     });
-    const off = onDaemonEvent((e) => {
-      if (e.type === "terminal.data" && e.terminalId === terminalId.current) output.write(e.data);
-      else if (e.type === "terminal.exit" && e.terminalId === terminalId.current) {
-        terminalId.current = null;
-        input.connect(null);
-        setExited(true);
-      }
+    const events = new TerminalEvents(id, (data) => output.write(data), () => {
+      input.connect(null);
+      setExited(true);
     });
+    shell.current = events;
+    const off = onDaemonEvent((e) => { if (current()) events.receive(e); });
     setError(null);
     setLines([]);
     setExited(false);
     setRestarting(false);
     const start = async () => {
-      if (!live) return;
-      const session = await call("terminal.open", { threadId: id, ...requested });
-      if (!live) return;
-      terminalId.current = session.terminalId;
+      if (!current()) return;
+      const session = await call("terminal.open", openParams(id, target, attachment.legacy, requested));
+      if (!current()) return;
+      if (!expectedSession(session, id, target)) {
+        if (attachment.legacy) setExited(true);
+        throw new Error(t.mobile.terminalChanged);
+      }
+      last.current = { slot: target.slot, terminalId: session.terminalId };
+      if (!events.attach(session.terminalId)) return;
+      setSessions((items) => items && withTerminal(items, session).sort((a, b) => a.slot - b.slot));
       if (session.windowsBuild) screen.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
       await output.restore(session);
-      if (!live || terminalId.current !== session.terminalId) return;
-      input.connect((data) => call("terminal.input", { terminalId: session.terminalId, data }));
+      if (!current() || events.terminalId !== session.terminalId) return;
+      input.connect((data) => {
+        if (!current() || events.terminalId !== session.terminalId) return Promise.reject(new Error(t.mobile.terminalChanged));
+        return call("terminal.input", { terminalId: session.terminalId, data });
+      }, session.terminalId);
     };
-    queueMicrotask(() => void start().catch((e: unknown) => live && setError(errorText(e))));
+    queueMicrotask(() => void start().catch((e: unknown) => {
+      if (!current()) return;
+      events.detach();
+      setError(e instanceof Error && "code" in e && e.code === "conflict" ? t.mobile.terminalChanged : errorText(e));
+    }));
     return () => {
       // The shell goes on in the daemon: it is there again next time.
       live = false;
-      terminalId.current = null;
+      events.detach();
+      shell.current = null;
       input.connect(null);
       off();
       parsed.dispose();
@@ -127,7 +215,7 @@ function Shell({ id }: { id: string }) {
       screen.dispose();
       term.current = null;
     };
-  }, [connected, measured, id, generation, night, ink, cursor, input]);
+  }, [connection, attachment, measured, id, night, ink, cursor, input]);
 
   // The keyboard came, or the phone was turned.
   useEffect(() => {
@@ -136,42 +224,91 @@ function Shell({ id }: { id: string }) {
     return () => clearTimeout(timer);
   }, [cols, rows]);
 
-  const enter = () => {
-    if (!connected || restarting) return;
-    if (exited) return setGeneration((g) => g + 1);
-    if (ready) setError(null);
-    void input.press("enter");
-  };
-  /** Tab completes what is typed: it goes to the shell first, and goes on there. */
-  const key = (name: Exclude<keyof typeof KEYS, "enter">) => {
+  const slot = attachment?.target.slot ?? 1;
+  const choices = terminalChoices(sessions, slot, exited);
+  const current = () => attachment === active.current && connected && getState().connection === connection;
+  const disabled = !connected || !ready || restarting || attachment?.connection !== connection;
+  const changing = listing || restarting || pending || !connected || attachment?.connection !== connection || (!ready && !exited && !error);
+  const replaced = exited && (sessions?.some((item) => item.slot === slot) || (attachment?.legacy && slot !== 1));
+  const canRestart = !changing && !replaced && Boolean(ready || exited);
+  const select = (item: TerminalTarget) => {
+    const choose = () => {
+      if (current() && !changing) attach(item, sessions === null);
+    };
+    if (!current() || changing) return;
     tap();
-    setError(null);
-    void input.press(name);
+    if (!input.needsConfirmation(item.slot, item.terminalId)) return choose();
+    Alert.alert(t.terminal.tab(item.slot), t.mobile.terminalDraft, [
+      { text: t.common.cancel, style: "cancel" },
+      { text: t.approvals.open, onPress: choose },
+    ]);
   };
-  const restart = async () => {
-    const old = terminalId.current;
-    const screen = term.current;
+  const reload = () => {
+    if (current() && !listing && !restarting) setRefresh((n) => n + 1);
+  };
+  const restart = async (old: string | null) => {
+    if (!attachment || !current() || !canRestart || old !== (shell.current?.terminalId ?? null)) return;
     if (old) {
+      shell.current?.detach();
       input.connect(null);
       setRestarting(true);
       try {
         await call("terminal.close", { terminalId: old });
       } catch (e) {
-        if (term.current === screen) {
+        if (current()) {
           setRestarting(false);
           setError(errorText(e));
         }
         return;
       }
     }
-    if (term.current === screen) setGeneration((g) => g + 1);
+    if (current()) attach({ slot, terminalId: null }, attachment.legacy);
   };
-  const disabled = !connected || !ready;
+  const actions = () => {
+    if (!current()) return;
+    const old = shell.current?.terminalId ?? null;
+    Alert.alert(t.terminal.tab(slot), old ? t.mobile.restartNote : undefined, [
+      ...(sessions ? [{ text: t.mobile.refreshTerminals, onPress: reload }] : []),
+      ...(canRestart ? [{ text: t.terminal.restartShell, style: "destructive" as const, onPress: () => void restart(old) }] : []),
+      { text: t.common.cancel, style: "cancel" },
+    ]);
+  };
+  const key = (name: keyof typeof KEYS) => {
+    if (!current()) return;
+    if (exited && name === "enter") return void restart(null);
+    if (disabled) return;
+    if (name !== "enter") tap();
+    setError(null);
+    void input.press(name);
+  };
+  const enter = () => key("enter");
 
   return (
     <View style={{ flex: 1, backgroundColor: c.nightDeep }}>
-      <Header night title={t.thread.terminal} hint={cwd} right={<IconButton icon="refresh" color={c.nightMute} label={t.terminal.restartShell} onPress={restart} disabled={!connected || restarting || (!ready && !exited && !error)} />} />
+      <Header night title={choices.length || slot !== 1 ? t.terminal.tab(slot) : t.thread.terminal} hint={cwd}
+        right={connected && (listing || restarting || (!ready && !error && !exited)) ? <ActivityIndicator color={c.nightMute} style={{ width: 44, height: 44 }} accessibilityLabel={t.common.loading} /> :
+          <IconButton icon={sessions ? "more" : "refresh"} color={c.nightMute} label={sessions ? t.mobile.terminalActions : t.terminal.restartShell}
+            onPress={actions} disabled={changing || (!sessions && !canRestart)} />} />
       <ConnectionBar />
+      {choices.length > 0 && (
+        <View accessibilityRole="tablist" accessibilityLabel={t.thread.terminal} style={{ flexDirection: "row", gap: 4, paddingHorizontal: 8, paddingVertical: 4 }}>
+          {choices.map((item) => {
+            const selected = !exited && item.slot === slot;
+            const name = item.shell.split(/[\\/]/).pop();
+            return (
+              <Pressable key={item.terminalId ?? "legacy"} accessibilityRole="tab" accessibilityLabel={[t.terminal.tab(item.slot), name].filter(Boolean).join(", ")}
+                accessibilityState={{ selected, disabled: changing }} disabled={changing}
+                onPress={() => { if (!selected) select(item); }}
+                style={({ pressed }) => ({ flex: 1, minHeight: 44, paddingHorizontal: 6, alignItems: "center", justifyContent: "center",
+                  borderRadius: RADIUS.chip, backgroundColor: selected || pressed ? c.sky : c.night })}>
+                <Text font="monoMedium" size="2xs" maxFontSizeMultiplier={1.2} numberOfLines={1} color={selected ? WHITE : c.nightInk}>
+                  {name ? `${item.slot} · ${name}` : t.terminal.tab(item.slot)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
       {/* Ten characters wide: how many fit on a line is known from it. */}
       <NativeText allowFontScaling={false} onLayout={(e) => setChar(e.nativeEvent.layout.width / 10)} style={{ position: "absolute", opacity: 0, fontFamily: FONT.mono, fontSize: FONT_SIZE }}>
         MMMMMMMMMM
@@ -189,9 +326,10 @@ function Shell({ id }: { id: string }) {
         </View>
         {error && (
           <View style={{ padding: 10 }}>
-            <ErrorNote text={error} onRetry={() => setGeneration((g) => g + 1)} />
+            <ErrorNote text={error} onRetry={connected && !listing ? reload : undefined} />
           </View>
         )}
+        {exited && <Text size="xs" color={c.nightMute} style={{ paddingHorizontal: 12, paddingVertical: 4 }}>{replaced ? t.mobile.terminalChanged : t.terminal.exited}</Text>}
         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 4, paddingHorizontal: 8, paddingTop: 8 }}>
           {(["escape", "tab", "ctrlC", "ctrlD"] as const).map((name) => (
             <Key key={name} label={t.mobile.keys[name]} disabled={disabled || (pending && name === "tab")} onPress={() => key(name)} />
@@ -204,11 +342,13 @@ function Shell({ id }: { id: string }) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8, paddingBottom: Math.max(bottom, 10) }}>
           <GlassPanel night radius={RADIUS.control} fallback={night} style={{ flex: 1 }}>
             <TextInput
+              key={attachment?.key}
               value={typed}
-              onChangeText={(text) => input.type(text)}
+              editable={attachment !== null}
+              onChangeText={(text) => { if (active.current === attachment) input.type(text); }}
               onSubmitEditing={enter}
               submitBehavior="submit"
-              placeholder={exited ? t.terminal.restartShell : t.mobile.command}
+              placeholder={exited && !replaced ? t.terminal.restartShell : t.mobile.command}
               placeholderTextColor={c.nightMute}
               selectionColor={c.glow}
               autoCapitalize="none"
@@ -222,7 +362,8 @@ function Shell({ id }: { id: string }) {
               style={{ minHeight: 46, color: ink, paddingHorizontal: 14, fontFamily: FONT.mono, fontSize: 14 }}
             />
           </GlassPanel>
-          <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color={WHITE} disabled={!connected || restarting || pending || (!ready && !exited)} onPress={enter} style={{ backgroundColor: c.sky }} />
+          <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color={WHITE}
+            disabled={exited ? !canRestart : disabled || pending} onPress={enter} style={{ backgroundColor: c.sky }} />
         </View>
       </KeyboardAvoidingView>
     </View>

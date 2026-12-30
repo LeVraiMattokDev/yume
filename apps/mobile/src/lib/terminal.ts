@@ -1,4 +1,52 @@
 import type { IBufferCell, Terminal } from "@xterm/headless";
+import type { DaemonEvent, TerminalSummary } from "@yume/protocol";
+
+/** Skip the tab bar for a single shell. A downgrade needs an explicit choice to return to slot one. */
+export function terminalChoices(live: TerminalSummary[] | null, slot: number, exited: boolean) {
+  if (!live) return exited && slot !== 1 ? [{ slot: 1, terminalId: null, shell: "" }] : [];
+  return live.length > 1 || exited ? live : [];
+}
+
+/** Output before the open reply is in the backlog. An exit before that reply still counts. */
+export class TerminalEvents {
+  private opening: Set<string> | null = new Set();
+  private id: string | null = null;
+
+  constructor(
+    private readonly threadId: string,
+    private readonly write: (text: string) => void,
+    private readonly exit: () => void,
+  ) {}
+
+  get terminalId() {
+    return this.id;
+  }
+
+  attach(id: string) {
+    if (!this.opening) return false;
+    const exited = this.opening.has(id);
+    this.opening = null;
+    if (exited) this.exit();
+    else this.id = id;
+    return !exited;
+  }
+
+  detach() {
+    this.opening = null;
+    this.id = null;
+  }
+
+  receive(event: DaemonEvent) {
+    if ((event.type !== "terminal.data" && event.type !== "terminal.exit") || event.threadId !== this.threadId) return;
+    if (event.type === "terminal.exit") this.opening?.add(event.terminalId);
+    if (event.terminalId !== this.id) return;
+    if (event.type === "terminal.data") this.write(event.data);
+    else {
+      this.detach();
+      this.exit();
+    }
+  }
+}
 
 /** A run of characters that look the same. */
 export interface Run {
@@ -68,6 +116,10 @@ export const EMPTY_INPUT = { typed: "", ready: false, pending: false };
 export class TerminalInput {
   private state = EMPTY_INPUT;
   private write: ((data: string) => Promise<unknown>) | null = null;
+  private generation = 0;
+  private slot = 1;
+  private readonly drafts = new Map<number, string>();
+  private readonly shells = new Map<number, string>();
 
   constructor(
     private readonly update: (next: typeof EMPTY_INPUT) => void,
@@ -79,9 +131,26 @@ export class TerminalInput {
     this.update(this.state);
   }
 
-  connect(write: ((data: string) => Promise<unknown>) | null) {
+  connect(write: ((data: string) => Promise<unknown>) | null, terminalId?: string) {
+    this.generation++;
+    if (write && terminalId) this.shells.set(this.slot, terminalId);
     this.write = write;
     this.patch({ ready: !!write, pending: false });
+  }
+
+  /** Unsent lines never follow a tab switch. Nothing is written to storage or sent on reconnect. */
+  select(slot: number) {
+    this.generation++;
+    this.write = null;
+    this.drafts.set(this.slot, this.state.typed);
+    this.slot = slot;
+    this.patch({ typed: this.drafts.get(slot) ?? "", ready: false, pending: false });
+  }
+
+  /** A replacement can have the same number without being the shell the line was typed for. */
+  needsConfirmation(slot: number, terminalId: string | null) {
+    const text = this.slot === slot ? this.state.typed : this.drafts.get(slot);
+    return Boolean(text && this.shells.get(slot) !== terminalId);
   }
 
   type(typed: string) {
@@ -90,6 +159,7 @@ export class TerminalInput {
 
   async press(key: keyof typeof KEYS) {
     const write = this.write;
+    const generation = this.generation;
     const { typed, pending } = this.state;
     const line = key === "enter" || key === "tab";
     // Control keys, especially Ctrl+C, still work during a slow send.
@@ -97,11 +167,11 @@ export class TerminalInput {
     if (line) this.patch({ pending: true });
     try {
       await write((line ? typed : "") + KEYS[key]);
-      if (this.write === write && line && this.state.typed === typed) this.patch({ typed: "" });
+      if (this.generation === generation && line && this.state.typed === typed) this.patch({ typed: "" });
     } catch (error) {
-      if (this.write === write) this.failed(error);
+      if (this.generation === generation) this.failed(error);
     } finally {
-      if (this.write === write && line) this.patch({ pending: false });
+      if (this.generation === generation && line) this.patch({ pending: false });
     }
   }
 }

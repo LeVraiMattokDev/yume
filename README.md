@@ -16,7 +16,7 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 - **Go to a file.** Use Ctrl+P (Cmd+P on Mac) in a thread. Type part of a name or a path, optionally followed by a line number such as `Composer.tsx:120`.
 - **Git history.** Open History in Changes to search the latest 100 commits by author, subject or hash. Inspect files, patches and images without changing your checkout.
 - **Review with an agent.** Click a line number in Files or Changes, or select code and click Add comment. Yume appends the location and your comment to the current message. You can add more notes and edit them before sending.
-- **Terminal tabs.** Keep up to four shells per thread. Hide the panel and return to the same shell and its output. The phone shares the first terminal.
+- **Terminal tabs.** Keep up to four shells per thread. Hide the panel and return to the same shell and its output. On a paired phone, select any active terminal to pick up where you left off.
 - **Desktop workspace.** Choose the project and workspace below the message box. Usage and Settings sit below the threads. Open Changes with Ctrl+Shift+G, then choose Expand review to see files and code side by side on wide screens. Press Escape to return to the conversation. Compare has the same Expand review and Restore layout controls. Press Ctrl+B to fold the sidebar into a strip of shortcuts. Ctrl+K switches threads at any width.
 - **Optional moon phase.** The calendar is off by default. Enable Moon phase widget in Settings > General on each device. The painted Yume logo stays.
 - **More than text.** Agents can make pages, designs, documents and small interfaces, with a live preview.
