@@ -1,3 +1,4 @@
+import { matchPrompts, promptQuery } from "@yume/desktop/src/lib/composer-input.ts";
 import { SpringButton } from "./SpringButton.tsx";
 import { Glass, GlassPanel } from "./Glass.tsx";
 import { AgentMark } from "./AgentMark.tsx";
@@ -83,6 +84,9 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   });
   const [ignored, ignore] = useState<string | undefined>(undefined);
   const offer = !busy && !disabled && connected && !draft.sending && !draft.text && !draft.pictures.length && suggestion?.messageId !== ignored ? suggestion : undefined;
+  const prompts = useApp((s) => s.settings?.prompts);
+  const query = disabled || draft.sending || draft.text.startsWith("//") ? null : promptQuery(draft.text, draft.text.length);
+  const matches = prompts && query !== null ? matchPrompts(prompts, query) : [];
   const written = draft.text.trim() !== "" || draft.pictures.length > 0;
   const tooLong = draft.text.length > MAX_MESSAGE;
   const canSend = written && connected && !disabled && !draft.sending && !tooLong;
@@ -142,6 +146,18 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           ))}
         </ScrollView>
       )}
+      {matches.length > 0 && (
+        <ScrollView horizontal keyboardShouldPersistTaps="handled" accessibilityLabel={t.prompts.title}
+          style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
+          {matches.map((prompt) => (
+            <Pressable key={prompt.id} accessibilityRole="button" accessibilityHint={prompt.text}
+              onPress={() => setDraft(draftKey, { text: prompt.text })}
+              style={{ minHeight: 44, maxWidth: 240, justifyContent: "center", backgroundColor: c.cloudLine, borderRadius: RADIUS.control, paddingHorizontal: 12 }}>
+              <Text size="sm" font="medium" tone="skyInk" numberOfLines={1}>/{prompt.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
       {offer && (
         <Pressable accessibilityRole="button" accessibilityLabel={t.composer.insertSuggestion + " " + offer.text}
           style={{ paddingHorizontal: 12, paddingVertical: 10 }}
@@ -158,7 +174,8 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           if (text && suggestion) ignore(suggestion.messageId);
           setDraft(draftKey, { text });
         }}
-        placeholder={placeholder}
+        placeholder={prompts?.length ? placeholder + " · / " + t.prompts.title : placeholder}
+        accessibilityHint={prompts?.length ? t.prompts.hint : undefined}
         placeholderTextColor={c.inkMute}
         selectionColor={c.skyInk}
         multiline

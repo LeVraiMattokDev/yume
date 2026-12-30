@@ -12,11 +12,11 @@ import type { MessageHit, Thread } from "@yume/protocol";
 import { t } from "../src/i18n/index.ts";
 import { ageOf, sectionsOf, type ThreadLine, type ThreadSection } from "../src/lib/format.ts";
 import { useMessageSearch } from "../src/lib/message-search.ts";
-import { archiveThread, errorText, reopenThread, useApp } from "../src/state/store.ts";
+import { archiveThread, errorText, reopenThread, retryThreads, useApp } from "../src/state/store.ts";
 import { askArchive } from "../src/ui/archive.ts";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
-import { Empty, FONT, IconButton, tap, Text } from "../src/ui/kit.tsx";
+import { Empty, ErrorNote, FONT, IconButton, tap, Text } from "../src/ui/kit.tsx";
 import { alpha, PALETTES, RADIUS, WHITE } from "../src/ui/palette.ts";
 import { Moon, SkyBackground } from "../src/ui/Sky.tsx";
 import { useColors } from "../src/ui/theme.tsx";
@@ -79,9 +79,12 @@ function Threads() {
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
   const threads = useApp((s) => s.threads);
+  const comparisons = useApp((s) => s.comparisons);
   const bakusEnabled = useApp((s) => s.settings?.bakus);
   const projects = useApp((s) => s.projects);
   const approvals = useApp((s) => s.approvals);
+  const listError = useApp((s) => s.listError);
+  const connected = useApp((s) => s.connection.state === "open");
   const loaded = useApp((s) => s.loaded);
   const computer = useApp((s) => s.computers.find((x) => x.id === s.computerId));
   const [query, setQuery] = useState("");
@@ -123,6 +126,13 @@ function Threads() {
               </Text>
             </View>
           </Pressable>
+          {comparisons.length > 0 && (
+            <Pressable accessibilityRole="button" onPress={() => router.push("/compare")}
+              style={{ minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 8, gap: 5 }}>
+              <Icon name="compare" color={WHITE} />
+              <Text size="sm" font="medium" color={WHITE}>{t.compare.name}</Text>
+            </Pressable>
+          )}
           <IconButton icon="settings" label={t.settings.title} color={WHITE} onPress={() => router.push("/settings")} />
         </View>
         <GlassPanel radius={RADIUS.control} night tint={alpha(c.skyZenith, 0.32)} fallback={alpha(WHITE, 0.18)} style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: RADIUS.control, paddingLeft: 12 }}>
@@ -145,6 +155,7 @@ function Threads() {
 
       <View style={{ flex: 1, borderTopLeftRadius: RADIUS.panel, borderTopRightRadius: RADIUS.panel, backgroundColor: c.cloud, overflow: "hidden" }}>
         <ConnectionBar />
+        {connected && listError && <ErrorNote text={listError} onRetry={retryThreads} />}
         <SectionList<ListLine, ListSection>
           sections={sections}
           keyExtractor={(line) => line.thread.id}
@@ -154,13 +165,13 @@ function Threads() {
           contentContainerStyle={{ paddingTop: 8, paddingBottom: bottom + 120, flexGrow: 1 }}
           ListHeaderComponent={approvals.length > 0 && !query ? <Asking /> : undefined}
           ListEmptyComponent={
-            loaded ? (
+            listError && connected ? undefined : loaded || query ? (
               query ? (
                 <Empty icon="search" title={search.pending ? t.palette.searching : t.mobile.noResult} />
               ) : (
                 <Empty icon="sparkle" title={t.mobile.noThreads} hint={t.mobile.noThreadsHint} />
               )
-            ) : undefined
+            ) : connected ? <Empty icon="refresh" title={t.common.loading} /> : undefined
           }
           renderSectionHeader={({ section }) =>
             section.key === "messages" ? (

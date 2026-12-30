@@ -51,7 +51,7 @@ export default function ThreadTerminal() {
   const { night, nightInk: ink, glow: cursor } = c;
 
   // Its output is only sent to those who follow the thread.
-  useEffect(() => openThread(id, () => {}), [id]);
+  useEffect(() => openThread(id), [id]);
 
   const measured = cols > 0;
   useEffect(() => {

@@ -14,7 +14,7 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 - **Safe parallel work.** Give a thread its own Git worktree, or compare up to four agents on the same task.
 - **Everything at hand.** Files, changes, terminal and browser sit next to the conversation.
 - **More than text.** Agents can make pages, designs, documents and small interfaces, with a live preview.
-- **On your phone.** Follow threads and answer requests from Android, iPhone or a browser. [Set it up](docs/PHONE.md).
+- **On your phone.** Follow threads and answer requests from Android, iPhone or a browser. In the native app, open existing comparisons, type `/` for saved prompts and tap a thread title to see token usage and estimated API cost. [Set it up](docs/PHONE.md).
 - **Bakus (beta).** Small bots with their own web browser, for the dull hours of the web. [Meet them](docs/FEATURES.md#bakus-beta).
 - **Open to assistants.** Another assistant can drive Yume over MCP. [Connect one](docs/MCP.md).
 

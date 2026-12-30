@@ -1,7 +1,7 @@
 import { SpringButton } from "./SpringButton.tsx";
 import { Glass, GlassPanel, useGlass } from "./Glass.tsx";
 import { useRef, type ReactNode } from "react";
-import { ActivityIndicator, Alert, Pressable, Text as NativeText, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Text as NativeText, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type ViewProps, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -181,10 +181,10 @@ export function useGoBack() {
 }
 
 /** Nothing to show: why, and what to do about it. */
-export function Empty({ icon, title, hint, children }: { icon: IconName; title: string; hint?: string; children?: ReactNode }) {
+export function Empty({ icon, title, hint, children, style, onLayout }: Pick<ViewProps, "style" | "onLayout"> & { icon: IconName; title: string; hint?: string; children?: ReactNode }) {
   const c = useColors();
   return (
-    <View style={{ alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 32, paddingVertical: 48 }}>
+    <View onLayout={onLayout} style={[{ alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 32, paddingVertical: 48 }, style]}>
       <View style={{ width: 64, height: 64, borderRadius: RADIUS.full, backgroundColor: c.cloudLine, alignItems: "center", justifyContent: "center", marginBottom: 8 }}>
         <Icon name={icon} size={28} color={c.skyInk} />
       </View>

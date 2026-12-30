@@ -46,7 +46,7 @@ export default function Changes() {
   }, [id, hasWorktree]);
 
   // The thread tells when its files change, to those who follow it.
-  useEffect(() => openThread(id, () => {}), [id]);
+  useEffect(() => openThread(id), [id]);
   useEffect(() => {
     if (!connected) return;
     void load();

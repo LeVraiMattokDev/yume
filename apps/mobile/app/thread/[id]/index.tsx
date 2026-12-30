@@ -1,13 +1,13 @@
 import { BakuFace } from "../../../src/ui/BakuFace.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, View } from "react-native";
+import { FlatList, Keyboard, Platform, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fileIn } from "@yume/desktop/src/lib/paths.ts";
 import { t } from "../../../src/i18n/index.ts";
 import { streamingReply, threadRows, type ThreadRow } from "../../../src/lib/thread-rows.ts";
-import { errorText, openThread, reopenThread, sendDraft, useApp } from "../../../src/state/store.ts";
+import { errorText, openThread, reopenThread, retryThread, sendDraft, useApp } from "../../../src/state/store.ts";
 import { ApprovalCard } from "../../../src/ui/Approval.tsx";
 import { Composer } from "../../../src/ui/Composer.tsx";
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
@@ -35,20 +35,27 @@ export default function ThreadScreen() {
   const queue = useApp((s) => s.queues[id]);
   const failure = useApp((s) => s.errors[id]);
   const approvals = useApp((s) => s.approvals);
+  const connected = useApp((s) => s.connection.state === "open");
   const loaded = useApp((s) => s.loaded);
   const computerId = useApp((s) => s.computerId);
-  const [error, setError] = useState<string | null>(null);
-  const [tries, setTries] = useState(0);
+  const loadError = useApp((s) => s.loadErrors[id]);
+  const [actionError, setError] = useState<string | null>(null);
+  const error = loadError ?? actionError;
   const [far, setFar] = useState(false);
   const list = useRef<FlatList<ThreadRow>>(null);
 
   useEffect(() => {
     setError(null);
-    return openThread(id, (e) => setError(errorText(e)));
-  }, [id, tries, computerId]);
+    return openThread(id);
+  }, [id, computerId]);
 
   const rows = useMemo(() => (messages ? threadRows(messages) : NOTHING), [messages]);
   const asked = useMemo(() => approvals.filter((a) => a.threadId === id), [approvals, id]);
+  const focused = useIsFocused();
+  const requestId = asked[0]?.requestId;
+  useEffect(() => {
+    if (focused && requestId && Platform.OS === "ios") Keyboard.dismiss();
+  }, [focused, requestId]);
   const cwd = thread?.cwd ?? "";
   const running = thread?.status === "running";
 
@@ -96,7 +103,7 @@ export default function ThreadScreen() {
         onTitle={() => router.push({ pathname: "/thread/[id]/menu", params: { id } })}
         right={
           <>
-            <IconButton icon="folder" label={t.tools.files} onPress={() => router.push({ pathname: "/thread/[id]/files", params: { id } })} />
+            {Platform.OS !== "ios" && <IconButton icon="folder" label={t.tools.files} onPress={() => router.push({ pathname: "/thread/[id]/files", params: { id } })} />}
             <IconButton icon="diff" label={t.tools.changes} onPress={() => router.push({ pathname: "/thread/[id]/changes", params: { id } })} />
             <IconButton icon="more" label={t.thread.more} onPress={() => router.push({ pathname: "/thread/[id]/menu", params: { id } })} />
           </>
@@ -111,7 +118,10 @@ export default function ThreadScreen() {
             data={rows}
             keyExtractor={(row) => row.key}
             renderItem={renderItem}
-            keyboardDismissMode="interactive"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            ListEmptyComponent={connected && !running && !failure && !error && !asked.length && !thread.archivedAt ? (
+              <Empty icon="sparkle" title={messages ? t.mobile.placeholder : t.common.loading} hint={messages ? agent : undefined} />
+            ) : undefined}
             keyboardShouldPersistTaps="handled"
             // Reading further up, nothing moves when the agent goes on writing.
             maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
@@ -135,7 +145,7 @@ export default function ThreadScreen() {
                     </View>
                   )}
                   {failure && !running && <ErrorNote text={failure} />}
-                  {error && <ErrorNote text={`${t.thread.loadFailed} ${error}`} onRetry={() => setTries((n) => n + 1)} />}
+                  {error && <ErrorNote text={`${t.thread.loadFailed} ${error}`} onRetry={() => { setError(null); retryThread(id); }} />}
                 </View>
               ) : undefined
             }

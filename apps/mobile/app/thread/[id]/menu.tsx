@@ -1,3 +1,5 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ThreadUsageCard } from "../../../src/ui/ThreadUsageCard.tsx";
 import { useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -9,6 +11,7 @@ import { ask, Button, Card, ErrorNote, Field, Row, useOnce } from "../../../src/
 /** All that can be done with a thread, besides writing to it. */
 export default function ThreadMenu() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { bottom } = useSafeAreaInsets();
   const router = useRouter();
   const thread = useApp((s) => s.threads.find((x) => x.id === id));
   const [title, setTitle] = useState<string | null>(null);
@@ -40,7 +43,7 @@ export default function ThreadMenu() {
   const remove = () => ask(t.sidebar.deleteTitle, thread.worktree ? t.sidebar.deleteNote : undefined, t.common.delete, () => run(erase, () => router.dismissTo("/")), true);
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: 28, gap: 16 }}>
+    <ScrollView automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: 28, paddingBottom: bottom + 16, gap: 16 }}>
       {title === null ? (
         <Card>
           <Row icon="pencil" title={t.common.rename} hint={thread.title} onPress={() => setTitle(thread.title)} />
@@ -67,6 +70,7 @@ export default function ThreadMenu() {
           <Row icon="trash" title={t.common.delete} danger onPress={remove} />
         </Card>
       )}
+      <ThreadUsageCard key={id} thread={thread} />
     </ScrollView>
   );
 }
