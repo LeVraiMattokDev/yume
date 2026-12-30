@@ -387,6 +387,16 @@ async function sidebarChecks(page, locale) {
   await group.click();
   await project.waitFor({ state: "hidden" });
   check(JSON.stringify(await titles(page)) === JSON.stringify(before), `${tag}: project view changed the recent order`);
+
+  const worktree = list.getByRole("button", { name: /^xterm\.js terminal panel/ }).first();
+  const branch = (await worktree.getAttribute("title")).split("\n").at(-1);
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog").getByRole("combobox");
+  await search.fill(branch);
+  const match = page.getByRole("option").filter({ hasText: branch }).first();
+  check((await match.textContent()).includes("xterm.js terminal panel"), `${tag}: cannot find a thread by its worktree branch`);
+  await search.press("Escape");
+  await search.waitFor({ state: "hidden" });
 }
 
 /** What is wider than the boxes that scroll the conversations up and down. */

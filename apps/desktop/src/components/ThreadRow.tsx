@@ -123,7 +123,7 @@ export const ThreadRow = memo(function ThreadRow({
           }
         }}
         aria-current={active ? "page" : undefined}
-        title={project ? `${thread.title}\n${project.name}` : thread.title}
+        title={[thread.title, project?.name, thread.worktree?.branch].filter(Boolean).join("\n")}
         className="yume-item flex h-full min-w-0 flex-1 items-center gap-2 rounded-chip pr-1 pl-2 text-left text-sm"
       >
         <AgentMark id={thread.providerId} size={15} />

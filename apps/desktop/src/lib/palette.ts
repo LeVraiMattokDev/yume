@@ -39,8 +39,8 @@ export function fuzzyScore(query: string, text: string): number | null {
 export interface PaletteItem {
   id: string;
   label: string;
-  /** Extra words that also match (project name of a thread, synonyms of an action). */
-  keywords?: string;
+  /** Match each project or branch independently, without crossing from one name into the next. */
+  keywords?: string | string[];
   /** Kept on top on ties and when the query is empty. */
   boost?: number;
 }
@@ -51,8 +51,13 @@ export function rankItems<T extends PaletteItem>(items: T[], query: string, limi
   const scored: { item: T; score: number; index: number }[] = [];
   items.forEach((item, index) => {
     const main = fuzzyScore(query, item.label);
-    const extra = item.keywords ? fuzzyScore(query, item.keywords) : null;
-    const best = Math.max(main ?? -Infinity, extra === null ? -Infinity : extra - 200);
+    let best = main ?? -Infinity;
+    if (item.keywords) {
+      for (const word of typeof item.keywords === "string" ? [item.keywords] : item.keywords) {
+        const score = fuzzyScore(query, word);
+        if (score !== null) best = Math.max(best, score - 200);
+      }
+    }
     if (best > -Infinity) scored.push({ item, score: best + (item.boost ?? 0), index });
   });
   scored.sort((a, b) => b.score - a.score || a.index - b.index);

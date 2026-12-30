@@ -8,7 +8,7 @@ import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
-import { moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
+import { fuzzyScore, moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { touchOnly, usePhone } from "../lib/phone.ts";
 import { usePresence } from "../lib/presence.ts";
 import { isComposing } from "../lib/shortcuts.ts";
@@ -215,16 +215,21 @@ function Panel({ closing }: { closing: boolean }) {
       const key = comparison?.id ?? x.id;
       if (listed.has(key)) return [];
       listed.add(key);
-      const state = rowState(comparison ? comparison.threadIds.flatMap((id) => threadById.get(id) ?? []) : [x], asking, fresh);
+      const members = comparison ? comparison.threadIds.flatMap((id) => threadById.get(id) ?? []) : [x];
+      const state = rowState(members, asking, fresh);
+      const archived = members.every((m) => m.archivedAt);
+      const project = nameOf.get(x.projectId);
+      const branches = members.flatMap((m) => m.worktree?.branch ?? []);
+      const match = query.trim() ? branches.find((b) => fuzzyScore(query, b) !== null) : undefined;
       const Icon = comparison ? IconCompare : x.worktree ? IconBranch : IconMessage;
       return [
         {
           id: `t:${key}`,
           label: comparison?.title ?? x.title,
-          keywords: nameOf.get(x.projectId),
-          hint: nameOf.get(x.projectId),
-          dim: Boolean(x.archivedAt),
-          boost: x.archivedAt ? -60 : 0,
+          keywords: project ? [project, ...branches] : branches,
+          hint: match ?? project,
+          dim: archived,
+          boost: archived ? -60 : 0,
           icon: state ? (
             <span className="flex size-4 items-center justify-center text-sky-ink">
               <RowMark state={state} />
@@ -406,7 +411,7 @@ function Panel({ closing }: { closing: boolean }) {
                   <>
                     <span className="shrink-0 text-ink-mute">{item.icon}</span>
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
+                    {item.hint && <span title={item.hint} className="max-w-[40%] shrink-0 truncate text-xs text-ink-mute">{item.hint}</span>}
                     {item.keys && <kbd className="shrink-0 font-sans text-xs text-ink-mute pointer-coarse:hidden">{item.keys}</kbd>}
                   </>
                 )}

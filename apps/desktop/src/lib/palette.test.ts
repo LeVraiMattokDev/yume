@@ -31,6 +31,13 @@ describe("rankItems", () => {
     expect(rankItems(items, "  ").map((x) => x.id)).toEqual(["a", "b", "c", "d"]);
   });
 
+  it("finds any contender's branch without joining unrelated names", () => {
+    const list = [{ id: "c", label: "Compare", keywords: ["Moon", "review/side", "test/fix"] }];
+    expect(rankItems(list, "TEST/fix")).toEqual(list);
+    expect(rankItems(list, "side/test")).toEqual([]);
+    expect(rankItems(list, "moon")).toEqual(list);
+  });
+
   it("puts the best match first and drops the rest", () => {
     expect(rankItems(items, "set").map((x) => x.id)).toEqual(["b"]);
     expect(rankItems(items, "us")[0]!.id).toBe("d");
