@@ -465,6 +465,14 @@ async function workspaceChecks(page, locale) {
   await page.keyboard.press("Control+Shift+G");
   await page.setViewportSize({ width: 1440, height: 900 });
   check((await page.evaluate(() => window.resizeLoops)) === 0, `${locale} workspace: resize loop`);
+  if (locale === locales[0]) {
+    // Reload before the typing debounce expires.
+    await field.fill("Remember the last keystrokes");
+    await page.reload();
+    await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+    check((await field.inputValue()) === "Remember the last keystrokes", "workspace: lost a draft on immediate reload");
+    await field.fill("");
+  }
 }
 
 async function commitChecks(page) {

@@ -885,6 +885,30 @@ describe("First send of a new thread", () => {
 });
 
 describe("Drafts", () => {
+  it("can start with null preferences and recovers only valid draft text", async () => {
+    const { store, connect } = await startFresh({ "yume.panels": null, "yume.drafts": { thr_1: null, thr_2: 42, thr_3: "Keep me" } });
+    await connect();
+    expect(store.getState().panels).toEqual({ tools: false, terminal: false });
+    expect(store.getState().drafts).toEqual({ thr_3: { text: "Keep me", files: [] } });
+  });
+
+  it.each([{ drafts: null }, { drafts: "wrong" }, { drafts: ["wrong"] }])("ignores an invalid draft list (%j)", async ({ drafts }) => {
+    const { store, connect } = await startFresh({ "yume.drafts": drafts });
+    await connect();
+    expect(store.getState().drafts).toEqual({});
+  });
+
+  it("saves the last characters on hide and removes a confirmed draft before another reload", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.setComposerDraft("thr_1", { text: "Last characters" });
+    store.flushDrafts();
+    expect(store.readJson("yume.drafts", null)).toEqual({ thr_1: "Last characters" });
+    daemon.answers["threads.send"] = () => ({ status: "queued" });
+    await store.sendDraft("thr_1");
+    expect(store.readJson("yume.drafts", null)).toEqual({});
+  });
+
   it("find their text again at the next start, without their files, until their thread is deleted", async () => {
     const { store, connect } = await startFresh({ "yume.drafts": { thr_1: "Half a thought" } });
     await connect();

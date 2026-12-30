@@ -289,7 +289,7 @@ function readTheme(): Theme {
 export function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    return raw ? ((JSON.parse(raw) as T | null) ?? fallback) : fallback;
   } catch {
     return fallback;
   }
@@ -301,8 +301,9 @@ function readIds(key: string): string[] {
 }
 
 function readDrafts(): AppState["drafts"] {
-  const texts = readJson<Record<string, string>>("yume.drafts", {});
-  return Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { text, files: [] }]));
+  const texts = readJson<unknown>("yume.drafts", null);
+  if (!texts || typeof texts !== "object" || Array.isArray(texts)) return {};
+  return Object.fromEntries(Object.entries(texts).flatMap(([key, text]) => typeof text === "string" && text ? [[key, { text, files: [] }]] : []));
 }
 
 function readPeriod(): UsagePeriod {
@@ -313,14 +314,14 @@ function readPeriod(): UsagePeriod {
 /** Panels as saved; before 0.2.3 the Git panel had its own flag, it now opens the tools panel. */
 function readPanels(): AppState["panels"] {
   const saved = readJson<{ tools?: unknown; git?: unknown; terminal?: unknown }>("yume.panels", {});
-  return { tools: Boolean(saved.tools ?? saved.git), terminal: Boolean(saved.terminal) };
+  return { tools: (saved.tools ?? saved.git) === true, terminal: saved.terminal === true };
 }
 
 function readTool(): Tool {
   const saved = readJson<unknown>("yume.tool", null);
   if (TOOLS.includes(saved as Tool)) return saved as Tool;
   // Someone who had the Git panel open finds it again.
-  return readJson<{ git?: unknown }>("yume.panels", {}).git ? "git" : "files";
+  return readJson<{ git?: unknown }>("yume.panels", {}).git === true ? "git" : "files";
 }
 
 export function writeJson(key: string, value: unknown) {
@@ -1258,10 +1259,16 @@ let savingDrafts: ReturnType<typeof setTimeout> | undefined;
 /** What is typed outlives the app, once the typing pauses. Files are too heavy for that. */
 function saveDrafts() {
   clearTimeout(savingDrafts);
-  savingDrafts = setTimeout(() => {
-    const texts = Object.entries(state.drafts).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
-    writeJson("yume.drafts", Object.fromEntries(texts));
-  }, 300);
+  savingDrafts = setTimeout(flushDrafts, 300);
+}
+
+/** Before the page goes away, write only if this window actually edited a draft. */
+export function flushDrafts() {
+  if (savingDrafts === undefined) return;
+  clearTimeout(savingDrafts);
+  savingDrafts = undefined;
+  const texts = Object.entries(state.drafts).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
+  writeJson("yume.drafts", Object.fromEntries(texts));
 }
 
 export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
@@ -1304,6 +1311,7 @@ function clearDraft(key: string, sent: ComposerDraft) {
 function confirmDraft(key: string, sent: ComposerDraft) {
   sent.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   clearDraft(key, sent);
+  flushDrafts();
 }
 
 /** Drafts whose answer was lost with the connection, by thread, and what it held before. */

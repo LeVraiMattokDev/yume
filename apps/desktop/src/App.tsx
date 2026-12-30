@@ -29,7 +29,7 @@ import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
 import { stopComparison } from "./state/compare.ts";
-import { attempt, boot, checkConnection, getState, interrupt, isHere, openDen, openScreen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, wakeConnection, type Tool } from "./state/store.ts";
+import { attempt, boot, checkConnection, flushDrafts, getState, interrupt, isHere, openDen, openScreen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, wakeConnection, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -166,15 +166,18 @@ export function App() {
     return () => clearTimeout(id);
   }, [bootState, phone]);
 
-  // Pause continuous ambient animations when the tab or window is hidden.
+  // Save the last keystrokes and pause ambient animations when the tab or window is hidden.
   useEffect(() => {
     const sync = () => {
       document.documentElement.toggleAttribute("data-hidden", document.visibilityState === "hidden");
+      if (document.visibilityState === "hidden") flushDrafts();
     };
     sync();
     document.addEventListener("visibilitychange", sync);
+    window.addEventListener("pagehide", flushDrafts);
     return () => {
       document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("pagehide", flushDrafts);
       document.documentElement.removeAttribute("data-hidden");
     };
   }, []);
