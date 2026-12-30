@@ -666,6 +666,12 @@ export const fr: Messages = {
     runHint: "Un bouton du terminal la tape",
   },
   git: {
+    history: "Historique",
+    historySearch: "Commit, auteur ou hash",
+    historyFailed: "Impossible de lire l’historique",
+    noCommits: "Aucun commit pour l’instant",
+    copyHash: "Copier le hash du commit",
+    latestCommits: "100 derniers commits",
     detached: "HEAD détachée",
     notRepo: "Pas un dépôt git",
     notRepoHint: "Initialisez Git dans ce dossier pour suivre les modifications et les diffs.",

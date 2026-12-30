@@ -667,6 +667,12 @@ export const es: Messages = {
     runHint: "Un botón del terminal lo escribe",
   },
   git: {
+    history: "Historial",
+    historySearch: "Commit, autor o hash",
+    historyFailed: "No se pudo leer el historial",
+    noCommits: "Aún no hay commits",
+    copyHash: "Copiar hash del commit",
+    latestCommits: "Últimos 100 commits",
     detached: "HEAD separado",
     notRepo: "No es un repo git",
     notRepoHint: "Inicializa Git en esta carpeta para seguir los cambios y diffs.",

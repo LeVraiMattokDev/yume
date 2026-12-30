@@ -652,6 +652,35 @@ async function terminalChecks(page) {
   await page.locator('button[title="echo hello"]:disabled').waitFor();
 }
 
+async function historyChecks(page) {
+  const live = page.locator(".git-review [aria-selected=true]");
+  const previous = await live.getAttribute("data-radio");
+  await page.locator("[data-open-history]").click();
+  const history = page.locator("[data-git-history]");
+  const search = history.locator("input");
+  const commits = history.locator("[data-commit]");
+  await commits.first().waitFor();
+  check((await commits.count()) <= 100, "history: log exceeded its bound");
+  const hash = await commits.first().getAttribute("data-commit");
+  await search.fill("missing-commit-375194025");
+  check(!(await commits.count()), "history: ignored the search");
+  await search.fill(hash);
+  check((await commits.count()) === 1, "history: did not find the full commit hash");
+  await search.press("Enter");
+  await history.locator(".git-review .yume-diff").waitFor();
+  check(!(await history.locator("[data-radio^='false:'], input[type=checkbox]").count()), "history: commit has editable files");
+  await history.getByRole("option").first().focus();
+  await page.keyboard.press("Escape");
+  await search.waitFor();
+  check((await search.inputValue()) === hash, "history: returning lost the search");
+  check(await commits.first().evaluate((el) => el === document.activeElement), "history: returning lost the selected commit");
+  await page.keyboard.press("Escape");
+  check((await search.inputValue()) === "", "history: Escape did not clear the search");
+  await page.keyboard.press("Escape");
+  await history.waitFor({ state: "hidden" });
+  check((await live.getAttribute("data-radio")) === previous, "history: the old diff replaced the working file");
+}
+
 async function commitChecks(page) {
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
   await page.keyboard.press("Control+Shift+G");
@@ -688,6 +717,7 @@ async function commitChecks(page) {
   await form.waitFor({ state: "detached" });
   await page.waitForTimeout(1000);
   check((await pending.count()) === files - 1, `commit: ${await pending.count()} files left out of ${files}, instead of all but one`);
+  await historyChecks(page);
 }
 
 // Expanded Git hides the conversation, including its inline approval and background stack.

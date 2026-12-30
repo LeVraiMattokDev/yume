@@ -667,6 +667,12 @@ export const de: Messages = {
     runHint: "Ein Knopf im Terminal tippt ihn ein",
   },
   git: {
+    history: "Verlauf",
+    historySearch: "Commit, Autor oder Hash",
+    historyFailed: "Verlauf konnte nicht geladen werden",
+    noCommits: "Noch keine Commits",
+    copyHash: "Commit-Hash kopieren",
+    latestCommits: "Letzte 100 Commits",
     detached: "losgelöster HEAD",
     notRepo: "Kein Git-Repo",
     notRepoHint: "Initialisiere Git in diesem Ordner, um Änderungen und Diffs zu verfolgen.",

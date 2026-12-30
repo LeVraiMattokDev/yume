@@ -620,6 +620,12 @@ export const en = {
     runHint: "A button in the terminal types it",
   },
   git: {
+    history: "History",
+    historySearch: "Commit, author or hash",
+    historyFailed: "Could not read history",
+    noCommits: "No commits yet",
+    copyHash: "Copy commit hash",
+    latestCommits: "Latest 100 commits",
     detached: "detached HEAD",
     notRepo: "Not a git repo",
     notRepoHint: "Initialize Git in this folder to track changes and diffs.",

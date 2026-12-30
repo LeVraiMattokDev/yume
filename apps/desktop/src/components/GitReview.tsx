@@ -6,7 +6,7 @@ import { totalsOf } from "../lib/compare.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { stepHunk } from "../lib/diff.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
-import { call, showDiff, showFile, useApp, useHere } from "../state/store.ts";
+import { call, showDiff, showFile, showNotice, useApp, useHere } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
 import { DiffView } from "./DiffView.tsx";
@@ -36,17 +36,20 @@ interface WorkingTree {
   onError: (message: string) => void;
 }
 
-/** File list, keyboard navigation and previews for the Changes tool. */
-export function GitReview({ threadId, committedFiles, working }: {
+type ReviewProps = {
   threadId: string;
   committedFiles: GitFileChange[];
-  working: WorkingTree;
-}) {
+} & ({ working: WorkingTree; commit?: never } | { commit: string; working?: never });
+
+/** Historical changes share the previews, but have no working tree or editing actions. */
+export function GitReview({ threadId, committedFiles, working, commit }: ReviewProps) {
   const t = useT();
-  const shown = useApp((s) => s.diffFile[threadId]);
+  const live = useApp((s) => s.diffFile[threadId]);
+  const [picked, setPicked] = useState<string>();
+  const shown = working ? live : { path: picked, committed: true };
   const here = useHere();
-  const { status, busy, onDiscard, picking, onError } = working;
-  const files = status.files;
+  const { status, busy, onDiscard, picking, onError = showNotice } = working ?? {};
+  const files = status?.files ?? [];
   const column = useRef<HTMLDivElement>(null);
   const diff = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.gitSplit", 0.38);
@@ -57,10 +60,10 @@ export function GitReview({ threadId, committedFiles, working }: {
   // Once committed, the file on screen stays there.
   const same = rows.filter((r) => r.file.path === shown?.path);
   const current = same.find((r) => r.committed === shown!.committed) ?? same[0] ?? rows[0];
-  const show = (row: Row) => showDiff(threadId, row.file.path, row.committed);
+  const show = (row: Row) => working ? showDiff(threadId, row.file.path, row.committed) : setPicked(row.file.path);
   /** Path of a file in the thread's folder and, for the one on screen, the line of the change in front. */
   const placeOf = (row: Row) => ({ path: row.file.path.slice(status?.prefix?.length ?? 0), line: row === current ? lineOnScreen(diff.current) : undefined });
-  const onDisk = (row: Row) => row.file.status !== "deleted" && !status?.missing;
+  const onDisk = (row: Row) => working && row.file.status !== "deleted" && !status?.missing;
   const showInFiles = (row: Row) => {
     const { path, line } = placeOf(row);
     showFile(threadId, path, line);
@@ -159,7 +162,7 @@ export function GitReview({ threadId, committedFiles, working }: {
             </IconButton>
           )}
         </div>
-        <SelectedDiff threadId={threadId} row={current} at={status.at} scroller={diff} />
+        <SelectedDiff threadId={threadId} row={current} at={status?.at ?? 0} commit={commit} scroller={diff} />
       </div>
     </div>
   );
@@ -225,7 +228,7 @@ function FileRow({ row: { id, file }, selected, onSelect, onMenu, picked, onPick
   );
 }
 
-function SelectedDiff({ threadId, row, at, scroller }: { threadId: string; row: Row; at: number; scroller: RefObject<HTMLDivElement | null> }) {
+function SelectedDiff({ threadId, row, at, commit, scroller }: { threadId: string; row: Row; at: number; commit?: string; scroller: RefObject<HTMLDivElement | null> }) {
   const t = useT();
   const { id, committed } = row;
   const { path, oldPath } = row.file;
@@ -235,16 +238,20 @@ function SelectedDiff({ threadId, row, at, scroller }: { threadId: string; row: 
     // One read at a time, or the polls and the files gone through would pile up on a slow repository.
     if (reading.current || (read?.id === id && read.at === at)) return;
     reading.current = true;
-    void readDiff({ threadId, path, oldPath, committed }).then((result) => {
+    void readDiff({ threadId, path, oldPath, committed }, commit).then((result) => {
       reading.current = false;
       setRead({ id, at, result });
     });
-  }, [threadId, id, path, oldPath, committed, at, read]);
+  }, [threadId, id, path, oldPath, committed, commit, at, read]);
   // A late answer never shows under another file. The word waits: most diffs come before it is read.
   if (read?.id !== id) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
   const { result } = read;
   if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={() => setRead(undefined)} />;
-  if (result.binary) return <BinaryDiff key={id} diff={result.diff} read={() => call("git.diff", { threadId, path, oldPath, committed, images: true })} className="px-4 text-sm" />;
+  if (result.binary) return (
+    <BinaryDiff key={id} diff={result.diff} className="px-4 text-sm" read={() => commit
+      ? call("git.commitDiff", { threadId, path, oldPath, commit, images: true })
+      : call("git.diff", { threadId, path, oldPath, committed, images: true })} />
+  );
   return <DiffView key={id} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3" />;
 }
 
@@ -263,8 +270,12 @@ function lineOnScreen(box: HTMLElement | null): number | undefined {
   return row && Number(row.cells[0]!.textContent);
 }
 
-async function readDiff(file: { threadId: string; path: string; oldPath?: string; committed: boolean }): Promise<GitDiff | { error: string }> {
+async function readDiff(file: { threadId: string; path: string; oldPath?: string; committed: boolean }, commit?: string): Promise<GitDiff | { error: string }> {
   try {
+    if (commit) {
+      const { threadId, path, oldPath } = file;
+      return await call("git.commitDiff", { threadId, path, oldPath, commit });
+    }
     return await call("git.diff", file);
   } catch (error) {
     return { error: errorText(error) };

@@ -7,8 +7,9 @@ import { pickFiles, toggleFile } from "../lib/commit-pick.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { askToSolve, call, isConflict, refreshGit, reopenThread, useApp } from "../state/store.ts";
+import { GitHistory } from "./GitHistory.tsx";
 import { ActionButton, GitReview, IconButton, ReadError } from "./GitReview.tsx";
-import { IconBranch, IconCheck, IconRefresh } from "./icons.tsx";
+import { IconBranch, IconCheck, IconClock, IconRefresh } from "./icons.tsx";
 
 const POLL_MS = 4000;
 /** A confirm button armed by a click ignores clicks this soon after, so a double click never confirms. */
@@ -34,6 +35,10 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage, forgetMessage] = useDraft(`commit:${thread.id}`, () => "");
   const [committing, setCommitting] = useState(false);
+  const [history, setHistory] = useState(false);
+  const selectedFile = useApp((s) => s.diffFile[thread.id]);
+  // A file opened from the conversation always leads to the current changes.
+  useEffect(() => setHistory(false), [selectedFile]);
   /** Changed files the next commit leaves alone. */
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   // Undefined until it is read, null when it cannot be.
@@ -42,6 +47,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
   // Poll only while Changes is on screen. Git events still refresh the tools badge in the store.
   useEffect(() => {
+    if (history) return;
     const refresh = () => {
       if (document.visibilityState === "visible") void refreshGit(thread.id);
     };
@@ -52,7 +58,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [thread.id]);
+  }, [thread.id, history]);
 
   const files = status?.files ?? [];
   const picked = pickFiles(files, leftOut);
@@ -64,7 +70,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   // The daemon refuses to change anything for it, and without its worktree the files shown are those of the project.
   const archived = thread.archivedAt !== null;
   useEffect(() => {
-    if (!worktree) return;
+    if (!worktree || history) return;
     let cancelled = false;
     call("git.branch", { threadId: thread.id })
       .then((b) => !cancelled && setBranch({ ahead: b.ahead, base: b.base, files: b.files ?? [] }))
@@ -72,10 +78,10 @@ export function GitPanel({ thread }: { thread: Thread }) {
     return () => {
       cancelled = true;
     };
-  }, [thread.id, worktree, at]);
+  }, [thread.id, worktree, at, history]);
 
   // Once a question or the commit form closes, what had the focus is gone: the next Escape would stop the agent.
-  const asking = committing || pending !== null;
+  const asking = committing || pending !== null || history;
   const asked = useRef(asking);
   useEffect(() => {
     if (asked.current && !asking && document.activeElement === document.body) panel.current!.focus();
@@ -141,9 +147,11 @@ export function GitPanel({ thread }: { thread: Thread }) {
       },
     });
 
+  if (history) return <GitHistory threadId={thread.id} onClose={() => setHistory(false)} />;
+
   return (
-    <div ref={panel} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none" aria-label={t.tools.changes}>
-      <header className="flex min-w-0 items-center gap-2 border-b border-cloud-line px-4 py-2.5">
+    <div ref={panel} tabIndex={-1} className="@container/git flex h-full min-h-0 flex-col outline-none" aria-label={t.tools.changes}>
+      <header className="flex min-w-0 items-center gap-1 border-b border-cloud-line px-3 py-2.5">
         {status?.isRepo ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink-soft">
             <IconBranch width={14} height={14} className="shrink-0 text-ink-mute" />
@@ -154,7 +162,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
               </span>
             )}
             {worktree && (
-              <span className="shrink-0 rounded-full bg-sky/10 px-2 py-0.5 text-2xs text-sky-ink" title={t.git.aheadOf(ahead, base)}>
+              <span className="max-w-[42%] shrink-0 truncate rounded-full bg-sky/10 px-2 py-0.5 text-2xs text-sky-ink" title={t.git.aheadOf(ahead, base)}>
                 {base}
                 {ahead > 0 && ` +${ahead}`}
               </span>
@@ -167,6 +175,17 @@ export function GitPanel({ thread }: { thread: Thread }) {
           <span className="shrink-0 font-mono text-xs tabular-nums">
             <span className="text-leaf-ink">+{totals.additions}</span> <span className="text-ember-ink">−{totals.deletions}</span>
           </span>
+        )}
+        {(status?.isRepo || (archived && worktree)) && (
+          <button
+            type="button" title={t.git.history} aria-label={t.git.history} data-open-history
+            disabled={busy || pending !== null}
+            className="yume-item flex h-7 shrink-0 items-center gap-1 rounded-chip px-1.5 text-xs text-ink-soft hover:bg-cloud-line disabled:opacity-40"
+            onClick={() => setHistory(true)}
+          >
+            <IconClock width={16} height={16} />
+            <span className="hidden @min-[29rem]/git:inline">{t.git.history}</span>
+          </button>
         )}
         <IconButton label={t.common.refresh} onClick={() => void refreshGit(thread.id)}>
           <IconRefresh width={16} height={16} />
