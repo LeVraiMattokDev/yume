@@ -22,6 +22,7 @@ export type ShortcutId =
   | "newline"
   | "queue"
   | "stash"
+  | "quickOpen"
   | "files"
   | "browser"
   | "changes"
@@ -58,6 +59,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "newline", group: "composer", keys: ["Shift+Enter"] },
   { id: "queue", group: "composer", keys: ["Mod+Enter"] },
   { id: "stash", group: "composer", keys: ["Mod+S"] },
+  { id: "quickOpen", group: "tools", keys: ["Mod+P"] },
   { id: "files", group: "tools", keys: ["Mod+Shift+E"] },
   { id: "browser", group: "tools", keys: ["Mod+Shift+B"] },
   { id: "changes", group: "tools", keys: ["Mod+Shift+G"] },

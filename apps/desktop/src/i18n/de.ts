@@ -604,6 +604,7 @@ export const de: Messages = {
       tools: "Werkzeuge",
     },
     items: {
+      quickOpen: "Zu Datei wechseln",
       stash: "Entwurf ablegen oder holen",
       newThread: "Neuer Thread",
       search: "Suchen",
@@ -1241,6 +1242,9 @@ export const de: Messages = {
       active > 0 ? `${total} ${total === 1 ? "Baku" : "Bakus"} · ${active} aktiv` : `${total} ${total === 1 ? "Baku" : "Bakus"}`,
   },
   palette: {
+    filePlaceholder: "Datei suchen oder Pfad:Zeile eingeben",
+    filesUnavailable: "Suche in diesem Ordner fehlgeschlagen",
+    folderFiles: "Dateien in diesem Arbeitsbereich",
     label: "Befehlspalette",
     placeholder: "Threads, Nachrichten, Projekte, Aktionen suchen",
     noResults: "Keine Treffer",

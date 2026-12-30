@@ -604,6 +604,7 @@ export const es: Messages = {
       tools: "Herramientas",
     },
     items: {
+      quickOpen: "Ir al archivo",
       stash: "Guardar o recuperar un borrador",
       newThread: "Nuevo hilo",
       search: "Buscar",
@@ -1245,6 +1246,9 @@ export const es: Messages = {
         : `${total} ${total === 1 ? "Baku" : "Bakus"}`,
   },
   palette: {
+    filePlaceholder: "Busca un archivo o escribe ruta:línea",
+    filesUnavailable: "No se pudo buscar en esta carpeta",
+    folderFiles: "Archivos de este espacio de trabajo",
     label: "Paleta de comandos",
     placeholder: "Buscar hilos, mensajes, proyectos, acciones",
     noResults: "Sin resultados",

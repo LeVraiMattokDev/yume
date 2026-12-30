@@ -540,6 +540,51 @@ async function workspaceChecks(page, locale) {
   }
 }
 
+async function quickOpenChecks(page, locale) {
+  const tag = `${locale} Quick Open`;
+  const field = page.locator("main [data-composer]");
+  const before = await field.inputValue();
+  await field.fill("Keep my draft while I look at the implementation");
+  await field.press("Control+p");
+  const dialog = page.getByRole("dialog");
+  const search = dialog.getByRole("combobox");
+  await search.waitFor();
+  const placeholder = await search.getAttribute("placeholder");
+  const option = dialog.getByRole("option");
+  await option.first().waitFor();
+  check(await search.evaluate((e) => e === document.activeElement), `${tag}: search did not take focus`);
+  await search.fill("missing-file-783628592");
+  await page.waitForTimeout(200);
+  check(await option.count() === 0, `${tag}: kept old matches`);
+  await search.fill("cmpsrtsx:120");
+  const desktop = option.filter({ hasText: "apps/desktop/src/components/" }).filter({ hasText: "Composer.tsx:120" });
+  await desktop.waitFor();
+  check((await option.filter({ hasText: "Composer.tsx:120" }).count()) >= 2, `${tag}: paths with the same filename merged`);
+  await search.fill("desktop/src/components/Composer.tsx:120:8");
+  await desktop.waitFor();
+  await search.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  const row = page.locator("aside [role=treeitem][aria-selected=true]");
+  await row.waitFor();
+  check(await row.getAttribute("title") === "apps/desktop/src/components/Composer.tsx", `${tag}: opened the wrong file`);
+  const line = page.locator("aside [data-file-line]");
+  await line.waitFor();
+  check(await line.getAttribute("data-file-line") === "120", `${tag}: missed the requested line`);
+  check(await field.evaluate((e) => e === document.activeElement) && (await field.inputValue()).startsWith("Keep my draft"), `${tag}: focus or draft lost`);
+  const open = page.locator("aside [data-quick-open]");
+  await open.click();
+  await search.fill("README");
+  await search.press("Control+k");
+  check(!(await search.inputValue()) && await search.getAttribute("placeholder") !== placeholder, `${tag}: did not switch to commands`);
+  await search.press("Control+p");
+  check(await search.getAttribute("placeholder") === placeholder, `${tag}: did not switch back to files`);
+  await search.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  check(await open.evaluate((e) => e === document.activeElement), `${tag}: did not return focus to the file tool`);
+  await page.keyboard.press("Control+Shift+e");
+  await field.fill(before);
+}
+
 async function reviewChecks(page, locale) {
   const tag = `${locale} review`;
   const field = page.locator("main [data-composer]");
@@ -1052,6 +1097,7 @@ for (const locale of locales) {
   await conversationChecks(page, locale);
   await workspaceChecks(page, locale);
   await attachmentChecks(page, locale);
+  await quickOpenChecks(page, locale);
   await reviewChecks(page, locale);
   await sidebarChecks(page, locale);
   await stashChecks(page, locale);

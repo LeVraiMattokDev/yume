@@ -603,6 +603,7 @@ export const fr: Messages = {
       tools: "Outils",
     },
     items: {
+      quickOpen: "Accéder à un fichier",
       stash: "Mettre de côté ou reprendre un brouillon",
       newThread: "Nouveau fil",
       search: "Rechercher",
@@ -1245,6 +1246,9 @@ export const fr: Messages = {
         : `${total} ${total === 1 ? "Baku" : "Bakus"}`,
   },
   palette: {
+    filePlaceholder: "Rechercher un fichier ou saisir chemin:ligne",
+    filesUnavailable: "Impossible de rechercher dans ce dossier",
+    folderFiles: "Fichiers de cet espace de travail",
     label: "Palette de commandes",
     placeholder: "Rechercher fils, messages, projets, actions",
     noResults: "Aucun résultat",

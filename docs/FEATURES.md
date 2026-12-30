@@ -19,6 +19,7 @@ Everything Yume does, in detail. The [README](../README.md) has the short versio
 - **Interfaces in the chat.** When a slider, a table to sort or a chart says it better than text, the agent draws a small interface right in its reply, in the colors of Yume. What you choose there can go back to it as your next message.
 - **Artifacts.** Ask for a page, a drawing, a document or a script: the agent makes it beside the conversation, with a live preview, its code and every version. You can go back to an older version, and an error in the page is one click away from being fixed. Artifacts run in a sandbox, away from your files and the web: they only load fonts from Google Fonts and libraries from cdnjs.
 - **Designs.** The **Design** button (or `/design`) asks for a web page, an app screen, a dashboard or a poster. The agent first reads a design guide and studies finished examples, then looks at its own work on a desktop and a phone screen and corrects it. The looking needs Chrome, Edge or Chromium on the daemon's machine.
+- **Go to file.** Press `Ctrl+P` in a desktop thread or click the magnifier in Files. The initial list includes known changes and files at the root. Search by an abbreviation or by a path such as `lib/comp`. Add `:120` or `#L120` to highlight a line. Use `Ctrl+K` for commands and message search, then `Ctrl+P` to switch back.
 - **Tools panel.** A resizable column next to the thread: **Files** (the project tree with its changes marked, and a colored preview of code, text and images, confined to the project folder by the daemon; the files a reply links to open there, and its images show in the reply; the folder opens in your file manager or your editor), **Browser** (your dev server or any web page, with back, forward, reload and "Open in browser"; sites that refuse to be framed get a clear message instead of a blank page), **Changes** and **Artifacts**, with the terminal one click away.
 - **Built-in terminal.** Use **+** for up to four terminals in a thread. Choose a number to switch shells. Hiding the panel keeps them running, with their separate scrollback. Stop an extra terminal from its own tab and confirm to end it. The phone and older clients open terminal 1. Click an address it prints: your dev server opens in **Browser**, next to the thread.
 - **MCP client.** Add, enable and test stdio or HTTP servers and browse their tools. Enabled servers are passed to agents on each turn, without touching their global config.
@@ -66,7 +67,7 @@ In Japanese tales, the baku eats bad dreams. In Yume, a Baku takes the dull hour
 
 ## Keyboard shortcuts
 
-`Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `F7` and `Shift+F7` next and previous change, `Ctrl+Shift+P` artifacts, `Ctrl+Shift+A` archive the thread, `Ctrl+Shift+D` the Bakus, `Ctrl+,` settings, `Esc` closes the open panel.
+`Ctrl+N` new thread, `Ctrl+K` search, `Ctrl+F` find in the thread, ``Ctrl+` `` terminal, `Ctrl+P` go to file, `Ctrl+Shift+E` files, `Ctrl+Shift+B` browser, `Ctrl+Shift+G` Git changes, `F7` and `Shift+F7` next and previous change, `Ctrl+Shift+P` artifacts, `Ctrl+Shift+A` archive the thread, `Ctrl+Shift+D` the Bakus, `Ctrl+,` settings, `Esc` closes the open panel.
 
 ## Screenshots
 

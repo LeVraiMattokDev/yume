@@ -5,14 +5,16 @@ import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { changesIn, type Folder, flatten, inert, treeStep } from "../lib/file-tree.ts";
 import { basename } from "../lib/format.ts";
+import { kbd } from "../lib/kbd.ts";
 import { revealLabel } from "../lib/open-in.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { attempt, call, onDaemonEvent, openTool, set, showDiff, useApp, useHere } from "../state/store.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
+import { openFilePalette } from "./CommandPalette.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { FileStatus } from "./FileStatus.tsx";
-import { IconChevron, IconClose, IconCopy, IconDiff, IconExplorer, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+import { IconChevron, IconClose, IconCopy, IconDiff, IconExplorer, IconExternal, IconFile, IconFolder, IconRefresh, IconSearch } from "./icons.tsx";
 import { ReviewButton, reviewSelection, useReview } from "./ReviewNote.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
@@ -159,6 +161,16 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-soft" title={thread.cwd}>
           {basename(thread.cwd)}
         </span>
+        <button
+          type="button"
+          data-quick-open=""
+          onClick={openFilePalette}
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+          aria-label={t.shortcuts.items.quickOpen}
+          title={`${t.shortcuts.items.quickOpen} (${kbd("Mod+P")})`}
+        >
+          <IconSearch width={16} height={16} />
+        </button>
         {here && (
           <button
             type="button"
@@ -471,6 +483,7 @@ export function Code({ text, html, truncated = null, place }: { text: string; ht
         {place?.line && (
           <span
             ref={lit}
+            data-file-line={Math.min(place.line, lines.length)}
             aria-hidden
             className="pointer-events-none absolute inset-x-0 h-[1.65em] bg-glow/15"
             style={{ top: `calc(0.75rem + ${(Math.min(place.line, lines.length) - 1) * 1.65}em)` }}

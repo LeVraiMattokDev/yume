@@ -13,6 +13,7 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 - **You stay in control.** Approve actions, steer or queue messages, rewind to any message. On a short screen the queue opens from its count above the message box.
 - **Keep a draft for later.** Press Ctrl+S (Cmd+S on Mac) while writing to put a draft aside. Press it again in an empty box to bring the latest one back, or use the note button to swap drafts.
 - **Safe parallel work.** Give a thread its own Git worktree, or compare up to four agents on the same task.
+- **Go to a file.** Use Ctrl+P (Cmd+P on Mac) in a thread. Type part of a name or a path, optionally followed by a line number such as `Composer.tsx:120`.
 - **Git history.** Open History in Changes to search the latest 100 commits by author, subject or hash. Inspect files, patches and images without changing your checkout.
 - **Review with an agent.** Click a line number in Files or Changes, or select code and click Add comment. Yume appends the location and your comment to the current message. You can add more notes and edit them before sending.
 - **Terminal tabs.** Keep up to four shells per thread. Hide the panel and return to the same shell and its output. The phone shares the first terminal.

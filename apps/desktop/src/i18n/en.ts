@@ -556,6 +556,7 @@ export const en = {
       tools: "Tools",
     },
     items: {
+      quickOpen: "Go to file",
       stash: "Stash or recall a draft",
       newThread: "New thread",
       search: "Search",
@@ -1195,6 +1196,9 @@ export const en = {
     settingHint: "Bots with their own browser",
   },
   palette: {
+    filePlaceholder: "Search files or type path:line",
+    filesUnavailable: "Could not search this folder",
+    folderFiles: "Files in this workspace",
     label: "Command palette",
     placeholder: "Search threads, messages, projects, actions",
     noResults: "No results",
