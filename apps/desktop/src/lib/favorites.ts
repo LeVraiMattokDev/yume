@@ -1,6 +1,7 @@
-import { findModel, type FavoriteModel, type ModelOption, type ProviderInfo } from "@yume/protocol";
+import type { FavoriteModel, ModelOption, ProviderInfo } from "@yume/protocol";
+import { pickerModel } from "./models.ts";
 
-const matches = (f: FavoriteModel, provider: ProviderInfo, model: ModelOption) => f.providerId === provider.id && findModel(provider.models, f.model) === model;
+const matches = (f: FavoriteModel, provider: ProviderInfo, model: ModelOption) => f.providerId === provider.id && pickerModel(provider.models, f.model) === model;
 
 export const isFavorite = (favorites: FavoriteModel[], provider: ProviderInfo, model: ModelOption) => favorites.some((f) => matches(f, provider, model));
 
@@ -9,7 +10,7 @@ export function favoriteEntries(favorites: FavoriteModel[], providers: ProviderI
   const entries: { provider: ProviderInfo; model: ModelOption }[] = [];
   for (const f of favorites) {
     const provider = providers.find((p) => p.id === f.providerId && p.availability.state === "ready");
-    const model = provider && findModel(provider.models, f.model);
+    const model = provider && pickerModel(provider.models, f.model);
     if (model && !entries.some((e) => e.model === model)) entries.push({ provider, model });
   }
   return entries;
