@@ -11,7 +11,7 @@ import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, selectChannel, updateChannel, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
+import { call, openConnect, openDen, openMcp, openScreen, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconCheck, IconChevron, IconContributor, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
@@ -495,6 +495,55 @@ function Shortcuts() {
   );
 }
 
+function Gateway() {
+  const threadId = useApp((s) => s.activeThreadId);
+  const here = useHere();
+  if (!here || isServedApp() || !threadId) return null;
+  return <TaskGateway key={threadId} threadId={threadId} />;
+}
+
+function TaskGateway({ threadId }: { threadId: string }) {
+  const t = useT();
+  const [access, setAccess] = useState<{ origin: string; code: string | null } | null>(null);
+  const [busy, lock] = useState(false);
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    void call("gateway.task", { threadId, action: "status" }).then(setAccess, () => {});
+  }, [threadId]);
+  useEffect(() => {
+    if (!access?.code) return;
+    const timer = setTimeout(() => setAccess({ ...access, code: null }), Number(access.code.split(".")[1]) - Date.now());
+    return () => clearTimeout(timer);
+  }, [access]);
+  if (!access) return null;
+  async function manage(action: "pair" | "revoke") {
+    lock(true);
+    fail(false);
+    try {
+      setAccess(await call("gateway.task", { threadId, action }));
+    } catch {
+      fail(true);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <div className="border-t border-cloud-line py-2">
+      <Row label="OpenAI · gateway_chat" hint={access.origin}>
+        <SoftButton disabled={busy} onClick={() => manage(access.code ? "revoke" : "pair")}>
+          {access.code ? t.settings.revokeGrant : t.settings.pairGrant}
+        </SoftButton>
+      </Row>
+      {access.code && <>
+        <p className="text-xs text-ink-mute">{t.settings.grantHelp}</p>
+        <button type="button" className="my-2 w-full rounded-chip bg-cloud-line p-2 text-left font-mono text-xs break-all"
+          onClick={() => void copyText(access.code!)}>{access.code}</button>
+      </>}
+      {error && <p role="alert" className="text-sm text-ember">{t.settings.grantError}</p>}
+    </div>
+  );
+}
+
 function Connection() {
   const t = useT();
   const connection = useApp((s) => s.connection);
@@ -520,6 +569,7 @@ function Connection() {
           {t.settings.open}
         </SoftButton>
       </Row>
+      <Gateway />
       <Phone />
     </Section>
   );

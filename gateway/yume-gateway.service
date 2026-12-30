@@ -1,0 +1,27 @@
+[Unit]
+Description=Yume task gateway
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=yume-gateway
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/yume-gateway
+LoadCredential=master:/etc/yume-gateway/master
+LoadCredential=admin:/etc/yume-gateway/admin
+ExecStart=/usr/bin/node /opt/yume-gateway/main.mjs
+Restart=on-failure
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
