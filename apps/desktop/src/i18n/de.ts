@@ -132,6 +132,13 @@ export const de: Messages = {
   },
   composer: {
     insertSuggestion: "Vorschlag einfügen",
+    stash: "Entwurf zurücklegen",
+    stashed: (n) => n === 1 ? "1 zurückgelegter Entwurf" : `${n} zurückgelegte Entwürfe`,
+    stashSwap: "Bei der Auswahl wird der aktuelle Entwurf zurückgelegt.",
+    stashFull: (n) => `Du kannst bis zu ${n} Entwürfe zurücklegen. Hol zuerst einen zurück.`,
+    stashPending: "Warte, bis der letzte Versand bestätigt ist.",
+    stashFiles: "Dateien bleiben hier, bis du den Tab neu lädst oder schließt.",
+    reattach: "Nur der Entwurf wurde wiederhergestellt. Hänge die Dateien erneut an.",
     askAnything: "Frag etwas. @ für Dateien, / für Befehle",
     askAnythingBakus: "Frag etwas. @ für Dateien oder einen Baku, / für Befehle",
     readError: (name) => `${name} ist nicht lesbar`,
@@ -596,6 +603,7 @@ export const de: Messages = {
       tools: "Werkzeuge",
     },
     items: {
+      stash: "Entwurf ablegen oder holen",
       newThread: "Neuer Thread",
       search: "Suchen",
       focusComposer: "Zum Eingabefeld",

@@ -540,6 +540,37 @@ async function workspaceChecks(page, locale) {
 }
 
 /** A short phone with pending approvals. The thread list, Find and the message box stay usable. */
+/** Switching drafts never submits a message or overwrites what was being typed. */
+async function stashChecks(page, locale, touch = false) {
+  const tag = `${locale} ${touch ? "phone" : "desktop"} drafts`;
+  const field = page.locator("main [data-composer]");
+  const before = await field.inputValue();
+  const stash = page.locator("main [data-stash]");
+  const pick = async (item) => touch ? item.tap() : item.click();
+  const first = "Verify the file name";
+  const other = "Keep the previous selection";
+  await field.fill(first);
+  if (touch) await stash.tap();
+  else await field.press("Control+s");
+  check((await field.inputValue()) === "", `${tag}: stashing did not clear the field`);
+  await field.fill(other);
+  await pick(stash);
+  const option = (text) => page.getByRole("dialog").getByRole("option").filter({ hasText: text });
+  await pick(option(first));
+  check((await field.inputValue()) === first, `${tag}: could not recover the selected draft`);
+  await field.fill("");
+  if (touch) {
+    await pick(stash);
+    await pick(option(other));
+  } else {
+    await field.press("Control+s");
+  }
+  check((await field.inputValue()) === other, `${tag}: replacing a draft lost the previous one`);
+  await stash.waitFor({ state: "visible" });
+  check(!(await stash.getAttribute("aria-haspopup")), `${tag}: recalled drafts stayed in the list`);
+  await field.fill(before);
+}
+
 async function phoneChecks(locale) {
   const { page, context } = await open(locale, undefined, { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
   const requests = page.locator(".thread-rail [role=region] button[aria-expanded]");
@@ -552,6 +583,7 @@ async function phoneChecks(locale) {
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().tap();
   const field = page.locator("main [data-composer]");
   await field.waitFor();
+  await stashChecks(page, locale, true);
   await page.keyboard.press("Control+f");
   const search = page.locator("main [role=search] input");
   await search.fill("no matches here");
@@ -827,6 +859,7 @@ for (const locale of locales) {
   await conversationChecks(page, locale);
   await workspaceChecks(page, locale);
   await sidebarChecks(page, locale);
+  await stashChecks(page, locale);
   await phoneChecks(locale);
   if (locale === locales[0]) await commitChecks(page);
   await context.close();

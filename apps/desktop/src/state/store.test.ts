@@ -1117,6 +1117,153 @@ describe("Drafts", () => {
   });
 });
 
+describe("Stashed drafts", () => {
+  const file = { name: "shot.png", mime: "image/png", dataBase64: "QQ==", size: 1, previewUrl: "blob:shot" };
+  const draft = { text: "  Keep these spaces\n👋   \n", design: "poster" as const, files: [file] };
+  const storage = new Map<string, string>();
+
+  beforeEach(() => {
+    storage.clear();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+  });
+
+  async function ready() {
+    daemon.open = null;
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().stash).not.toBeNull());
+    return store;
+  }
+
+  it("moves the exact draft between threads and releases its preview only when discarded", async () => {
+    const store = await ready();
+    const key = store.NEW_DRAFT;
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    onTestFinished(() => revoke.mockRestore());
+    daemon.answers["threads.send"] = vi.fn();
+    expect(store.stashDraft(key)).toBe("idle");
+    store.setComposerDraft(key, draft);
+    store.flushDrafts();
+    expect(store.stashDraft(key)).toBe("moved");
+    expect(store.getState().drafts[key]).toBeUndefined();
+    expect(store.readJson("yume.drafts", null)).toEqual({});
+    await store.selectThread("thr_1");
+    expect(store.stashDraft(key)).toBe("idle");
+    expect(store.stashDraft("thr_1")).toBe("moved");
+    expect(store.getState().drafts.thr_1).toEqual(draft);
+    expect(store.getState().drafts.thr_1?.files[0]).toBe(file);
+    expect(store.readJson("yume.drafts", null)).toEqual({ thr_1: draft.text });
+    expect(daemon.answers["threads.send"]).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+    daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(file.previewUrl);
+  });
+
+  it("keeps all ten when full and swaps a selection for the current draft", async () => {
+    const store = await ready();
+    const key = store.NEW_DRAFT;
+    for (let n = 0; n < 10; n++) {
+      store.setComposerDraft(key, { text: String(n) });
+      store.stashDraft(key);
+    }
+    const items = store.getState().stash!.items;
+    store.setComposerDraft(key, { design: "page" });
+    expect(store.stashDraft(key)).toBe("full");
+    expect(store.getState().stash!.items).toBe(items);
+    expect(store.getState().drafts[key]?.design).toBe("page");
+    expect(store.stashDraft(key, items[3])).toBe("moved");
+    expect(store.getState().drafts[key]?.text).toBe("6");
+    expect(store.stashDraft(key, items[3])).toBe("idle");
+    expect(store.getState().stash!.items.map(({ draft }) => draft.text)).toEqual(["", "9", "8", "7", "5", "4", "3", "2", "1", "0"]);
+    store.setComposerDraft(key, { text: "" });
+    expect(store.stashDraft(key)).toBe("moved");
+    expect(store.getState().drafts[key]?.design).toBe("page");
+  });
+
+  it("does not move the message waiting for a send to finish or replace it with a stashed one", async () => {
+    const store = await ready();
+    const key = store.NEW_DRAFT;
+    store.setComposerDraft(key, draft);
+    store.stashDraft(key);
+    const item = store.getState().stash!.items[0]!;
+    store.setComposerDraft(key, { text: "Sending this" });
+    let accept!: () => void;
+    const sent = store.sendDraft(key, "auto", () => new Promise<void>((resolve) => (accept = resolve)));
+    expect(store.stashDraft(key)).toBe("pending");
+    expect(store.stashDraft(key, item)).toBe("pending");
+    expect(store.getState().drafts[key]?.text).toBe("Sending this");
+    accept();
+    await sent;
+    expect(store.getState().drafts[key]).toBeUndefined();
+    expect(store.getState().stash!.items).toEqual([item]);
+  });
+
+  it("keeps separate stacks even for two computers at the same address", async () => {
+    const store = await ready();
+    const key = store.NEW_DRAFT;
+    const here = store.getState().target!;
+    const change = async (target: typeof here) => {
+      const switching = store.connectTo(target);
+      daemon.open!();
+      await switching;
+      await vi.waitFor(() => expect(store.getState().stash).not.toBeNull());
+    };
+    store.setComposerDraft(key, draft);
+    store.stashDraft(key);
+    const item = store.getState().stash!.items[0]!;
+    await change({ ...here, token: "other-token" });
+    expect(store.getState().stash!.items).toEqual([]);
+    expect(store.stashDraft(key, item)).toBe("idle");
+    store.setComposerDraft(key, { text: "Elsewhere" });
+    store.stashDraft(key);
+    await change({ ...here, url: "wss://another.example/ws" });
+    expect(store.getState().stash!.items).toEqual([]);
+    await change(here);
+    expect(store.getState().stash!.items[0]).toBe(item);
+    expect(store.stashDraft(key)).toBe("moved");
+    expect(store.getState().drafts[key]).toEqual(draft);
+    expect(JSON.stringify([...storage])).not.toContain("other-token");
+  });
+
+  it("recovers only text and design after a reload and explicitly reports lost attachments", async () => {
+    const store = await ready();
+    const key = store.NEW_DRAFT;
+    store.setComposerDraft(key, draft);
+    store.stashDraft(key);
+    store.setComposerDraft(key, { files: [{ ...file }] });
+    store.stashDraft(key);
+    expect(store.getState().stash!.items).toHaveLength(2);
+    expect(JSON.stringify([...storage])).not.toMatch(/shot\.png|blob:|QQ==|127\.0\.0\.1/);
+    const next = await ready();
+    expect(next.getState().stash!.items).toHaveLength(1);
+    expect(next.stashDraft(key)).toBe("reattach");
+    expect(next.getState().drafts[key]).toEqual({ ...draft, files: [] });
+    expect(storage.size).toBe(0);
+  });
+
+  it("ignores invalid entries and never accepts file previews from storage", async () => {
+    const store = await ready();
+    storage.set(store.getState().stash!.key, JSON.stringify([null, { text: 10 }, { text: "", design: "wrong" }, { text: "Keep", design: "wrong", files: [file] }]));
+    const next = await ready();
+    expect(next.getState().stash!.items.map((item) => item.draft)).toEqual([{ text: "Keep", files: [] }]);
+  });
+
+  it("still works in memory when the browser blocks storage", async () => {
+    vi.stubGlobal("sessionStorage", undefined);
+    const store = await ready();
+    const key = store.NEW_DRAFT;
+    store.setComposerDraft(key, draft);
+    expect(store.stashDraft(key)).toBe("moved");
+    expect(store.stashDraft(key)).toBe("moved");
+    expect(store.getState().drafts[key]).toEqual(draft);
+  });
+});
+
 describe("A send whose acknowledgement was lost", () => {
   const file = { name: "shot.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
   const attachment = { kind: "attachment", name: file.name, mime: file.mime, size: file.size, path: "/shot.png" };
@@ -1146,6 +1293,8 @@ describe("A send whose acknowledgement was lost", () => {
 
   it("recognizes an attachment-only message and leaves later files alone", async () => {
     const { store, reconnect } = await lost({ text: "", files: [file] });
+    await vi.waitFor(() => expect(store.getState().stash).not.toBeNull());
+    expect(store.stashDraft("thr_1")).toBe("pending");
     const later = { ...file, name: "later.png" };
     store.setComposerDraft("thr_1", { files: [file, later] });
     await reconnect([message([attachment])]);

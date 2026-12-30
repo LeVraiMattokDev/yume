@@ -132,6 +132,13 @@ export const fr: Messages = {
   },
   composer: {
     insertSuggestion: "Insérer la suggestion",
+    stash: "Mettre de côté",
+    stashed: (n) => n === 1 ? "1 brouillon de côté" : `${n} brouillons de côté`,
+    stashSwap: "Choisir un brouillon met le brouillon actuel de côté.",
+    stashFull: (n) => `Vous pouvez mettre ${n} brouillons de côté. Reprenez-en un d'abord.`,
+    stashPending: "Attendez la confirmation de l'envoi précédent.",
+    stashFiles: "Les fichiers restent ici jusqu'au rechargement ou à la fermeture de l'onglet.",
+    reattach: "Seul le brouillon a été restauré. Joignez à nouveau les fichiers.",
     askAnything: "Demandez ce que vous voulez. @ fichiers, / commandes",
     askAnythingBakus: "Demandez ce que vous voulez. @ fichiers ou Baku, / commandes",
     readError: (name) => `Lecture impossible\u00a0: ${name}`,
@@ -595,6 +602,7 @@ export const fr: Messages = {
       tools: "Outils",
     },
     items: {
+      stash: "Mettre de côté ou reprendre un brouillon",
       newThread: "Nouveau fil",
       search: "Rechercher",
       focusComposer: "Aller à la zone de saisie",

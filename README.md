@@ -11,6 +11,7 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 - **Thread titles and suggested replies.** A small model from your agent names new threads and suggests a follow-up. Press Tab or tap to edit it before sending. Turn suggestions off in Settings. Extra requests can count toward your provider quota.
 - **One list of threads** for every agent. Group it by project or filter for active work, requests, errors and new replies. Start a thread right from a project heading. Switch agent mid thread and the conversation follows.
 - **You stay in control.** Approve actions, steer or queue messages, rewind to any message.
+- **Keep a draft for later.** Press Ctrl+S (Cmd+S on Mac) while writing to put a draft aside. Press it again in an empty box to bring the latest one back, or use the note button to swap drafts.
 - **Safe parallel work.** Give a thread its own Git worktree, or compare up to four agents on the same task.
 - **Desktop workspace.** Choose the project and workspace below the message box. Usage and Settings sit below the threads. Open Changes with Ctrl+Shift+G, then choose Expand review to see files and code side by side on wide screens. Press Escape to return to the conversation. Compare has the same Expand review and Restore layout controls. In narrow windows, Ctrl+K switches threads even when the list is hidden.
 - **Optional moon phase.** The calendar is off by default. Enable Moon phase widget in Settings > General on each device. The painted Yume logo stays.

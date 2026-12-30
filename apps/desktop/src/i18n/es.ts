@@ -132,6 +132,13 @@ export const es: Messages = {
   },
   composer: {
     insertSuggestion: "Insertar sugerencia",
+    stash: "Apartar borrador",
+    stashed: (n) => n === 1 ? "1 borrador apartado" : `${n} borradores apartados`,
+    stashSwap: "Al elegir un borrador, se apartará el actual.",
+    stashFull: (n) => `Puedes apartar hasta ${n} borradores. Recupera uno primero.`,
+    stashPending: "Espera a que se confirme el envío anterior.",
+    stashFiles: "Los archivos se conservan hasta que recargues o cierres esta pestaña.",
+    reattach: "Solo se ha recuperado el borrador. Vuelve a adjuntar los archivos.",
     askAnything: "Pregunta lo que quieras. @ archivos, / comandos",
     askAnythingBakus: "Pregunta lo que quieras. @ archivos o Baku, / comandos",
     readError: (name) => `No se pudo leer ${name}`,
@@ -596,6 +603,7 @@ export const es: Messages = {
       tools: "Herramientas",
     },
     items: {
+      stash: "Guardar o recuperar un borrador",
       newThread: "Nuevo hilo",
       search: "Buscar",
       focusComposer: "Ir al cuadro de texto",

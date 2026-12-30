@@ -18,10 +18,11 @@ import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
 import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
 import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
-import { kbd } from "../lib/kbd.ts";
+import { hasMod, kbd } from "../lib/kbd.ts";
 import { touchOnly, usePhone } from "../lib/phone.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
+import { STASH_LIMIT, type StashedDraft } from "../lib/prompt-stash.ts";
 import { isComposing } from "../lib/shortcuts.ts";
 import { answerCard } from "../lib/use-approval.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
@@ -40,6 +41,8 @@ import {
   setEffort,
   setMode,
   setSelection,
+  showNotice,
+  stashDraft,
   startNewThread,
   useApp,
   type DraftSender,
@@ -56,6 +59,7 @@ import { ImageButton } from "./ImageView.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NoAgent, noAgentReady } from "./NoAgent.tsx";
+import { PromptStash } from "./PromptStash.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 
 const MAX_FILES = 10;
@@ -172,10 +176,14 @@ export const Composer = memo(function Composer({
   const text = useApp((s) => s.drafts[key]?.text ?? "");
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
   const design = useApp((s) => s.drafts[key]?.design);
+  const stash = useApp((s) => s.stash);
+  const writing = Boolean(text || files.length || design);
+  const showStash = stash && (writing || stash.items.length > 0);
   // Undefined on a daemon that does not keep them.
   const prompts = useApp((s) => s.settings?.prompts);
   const prefer = hero ? "down" : "up";
   const [dragging, setDragging] = useState(false);
+  const [reading, setReading] = useState(0);
   const [localError, setError] = useState<string | null>(null);
   const sendError = useApp((s) => s.sendErrors[key]);
   const error = localError ?? sendError;
@@ -513,7 +521,9 @@ export const Composer = memo(function Composer({
     const fitting = incoming.filter((f) => f.size <= MAX_BYTES);
     const room = Math.max(0, MAX_FILES - files.length);
     const taken = fitting.slice(0, room);
+    setReading((n) => n + 1);
     const read = await Promise.all(taken.map((f) => readFile(f).catch(() => null)));
+    setReading((n) => n - 1);
     const unread = taken.filter((_, i) => !read[i]);
     const names = (list: File[]) => list.map((f) => f.name).join(", ");
     const problems = [
@@ -581,6 +591,26 @@ export const Composer = memo(function Composer({
 
   const getHistory = () => promptsOf(threadId ? getState().messages[threadId] : undefined);
 
+  function moveDraft(item?: StashedDraft) {
+    if (sending || reading) return;
+    const result = stashDraft(key, item);
+    if (result === "idle") return;
+    if (result === "full") return showNotice(t.composer.stashFull(STASH_LIMIT));
+    if (result === "pending") return showNotice(t.composer.stashPending);
+    if (files.length) showNotice(t.composer.stashFiles);
+    setError(result === "reattach" ? t.composer.reattach : null);
+    setHistoryAt(null);
+    if (suggestion) ignore(suggestion.messageId);
+    const restored = getState().drafts[key]?.text ?? "";
+    const end = restored.length;
+    const mention = mentionQuery(restored, end);
+    const prompt = promptQuery(restored, end);
+    setDismissed(mention ? `@${mention.start}` : prompt !== null ? `/${prompt}` : null);
+    if (restored !== text) nextCaret.current = end;
+    else ref.current?.setSelectionRange(end, end);
+    focusField();
+  }
+
   function recall(dir: "up" | "down", history: string[]) {
     const at = stepHistory(history, historyAt, dir);
     setHistoryAt(at);
@@ -591,6 +621,11 @@ export const Composer = memo(function Composer({
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (isComposing(e.nativeEvent)) return;
+    if (hasMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (!e.repeat) moveDraft();
+      return;
+    }
     if (offer && !menu && e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       insertSuggestion();
@@ -766,6 +801,10 @@ export const Composer = memo(function Composer({
           {!phone && <kbd className="rounded border border-cloud-line px-1 text-xs">Tab</kbd>}
         </button>
       )}
+      {showStash && (
+        <PromptStash key={key} items={stash.items} writing={writing} disabled={sending || reading > 0}
+          prefer={prefer} onOpen={() => setDismissed(menuKey)} onPick={moveDraft} />
+      )}
       <textarea
         ref={ref}
         value={text}
@@ -787,7 +826,10 @@ export const Composer = memo(function Composer({
         aria-autocomplete="list"
         aria-controls={menu && items.length ? listId : undefined}
         aria-activedescendant={menu && items.length ? optionId(activeIndex) : undefined}
-        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:truncate placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft phone:max-h-[min(260px,35dvh)]"
+        className={cx(
+          "block max-h-[260px] w-full resize-none bg-transparent pt-3.5 pb-2 pl-4 text-base leading-relaxed text-ink outline-none placeholder:truncate placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft phone:max-h-[min(260px,35dvh)]",
+          showStash ? "pr-16" : "pr-4",
+        )}
       />
       {error && (
         <p role="alert" className="yume-unfold px-4 pb-2 text-xs text-ember-ink">

@@ -136,6 +136,13 @@ export const en = {
   },
   composer: {
     insertSuggestion: "Insert suggestion",
+    stash: "Stash draft",
+    stashed: (n: number) => n === 1 ? "1 stashed draft" : `${n} stashed drafts`,
+    stashSwap: "Choosing a draft stashes the current one.",
+    stashFull: (n: number) => `You can stash up to ${n} drafts. Restore one first.`,
+    stashPending: "Wait for the previous send to be confirmed.",
+    stashFiles: "Files stay here until you reload or close this tab.",
+    reattach: "Only the draft was restored. Attach the files again.",
     askAnything: "Ask anything. @ for files, / for commands",
     askAnythingBakus: "Ask anything. @ for files or a Baku, / for commands",
     readError: (name: string) => `Could not read ${name}`,
@@ -548,6 +555,7 @@ export const en = {
       tools: "Tools",
     },
     items: {
+      stash: "Stash or recall a draft",
       newThread: "New thread",
       search: "Search",
       focusComposer: "Focus message box",

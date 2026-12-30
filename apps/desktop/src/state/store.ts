@@ -3,6 +3,7 @@ import { getT } from "../i18n/index.ts";
 import { PERIODS } from "../lib/usage.ts";
 import { recordPrompt, stopAsking } from "../lib/github-star.ts";
 import { preferences } from "../lib/preferences.ts";
+import { openStash, saveStash, STASH_LIMIT, type PromptStash, type StashedDraft } from "../lib/prompt-stash.ts";
 import { APP_VERSION, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
 import { isLoopback } from "../lib/browser-url.ts";
@@ -176,6 +177,8 @@ export interface AppState {
   whatsNew: Release[];
   /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). The texts are remembered on this computer. */
   drafts: Record<string, ComposerDraft | undefined>;
+  /** Unsent drafts put aside on this computer, newest first. */
+  stash: PromptStash | null;
   /** Drafts on their way to the agent, with what their send is doing now (same keys). */
   sending: Record<string, SendPhase | undefined>;
   /** Why the last send of a draft failed, until the next one (same keys). */
@@ -271,6 +274,7 @@ const initial: AppState = {
   settingsPane: null,
   whatsNew: [],
   drafts: readDrafts(),
+  stash: null,
   sending: {},
   sendErrors: {},
   starInvite: false,
@@ -652,6 +656,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           usageReportError: null,
         }
       : {}),
+    stash: null,
     target,
     boot: switching || state.boot !== "ready" ? "resolving" : "ready",
     connectError: null,
@@ -659,6 +664,9 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
     connection,
     ...(connection.state === "open" ? { daemon: connection.daemon } : {}),
   });
+  void openStash(target).then((stash) => {
+    if (client === next) set({ stash });
+  }, () => {});
 }
 
 /** Started again, and not heard of since: a service that cannot run is not started over and over. */
@@ -848,6 +856,7 @@ function onEvent(e: DaemonEvent) {
       const gone = new Set([e.threadId]);
       releaseThread(e.threadId);
       unanswered.delete(e.threadId);
+      state.drafts[e.threadId]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
       setComposerDraft(e.threadId, { text: "", files: [], design: undefined });
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
@@ -1330,6 +1339,29 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
     return { drafts: { ...s.drafts, [key]: empty ? undefined : next } };
   });
   saveDrafts([key]);
+}
+
+/** A choice with a draft already on screen swaps them, keeping both even at the limit. */
+export function stashDraft(key: string, selected?: StashedDraft) {
+  const { stash, drafts, sending } = state;
+  if (!stash || key !== draftKeyOf(state)) return "idle";
+  if (sending[key] || unanswered.has(key)) return "pending";
+  const current = drafts[key];
+  const restore = selected ?? (current ? undefined : stash.items[0]);
+  if (restore ? !stash.items.includes(restore) : !current) return "idle";
+  if (!restore && stash.items.length >= STASH_LIMIT) return "full";
+  const items = stash.items.filter((item) => item !== restore);
+  if (current) items.unshift({ draft: current });
+  // Transfer ownership of the files. Only sending or removing them releases their preview URLs.
+  saveStash(stash.key, items);
+  set((s) => ({
+    stash: { key: stash.key, items },
+    drafts: { ...s.drafts, [key]: restore?.draft },
+    sendErrors: { ...s.sendErrors, [key]: undefined },
+  }));
+  saveDrafts([key]);
+  flushDrafts();
+  return restore?.missingFiles ? "reattach" : "moved";
 }
 
 /** Files that come back from the daemon, ready to be sent again. */
