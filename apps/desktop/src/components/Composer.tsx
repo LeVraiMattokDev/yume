@@ -259,8 +259,8 @@ export const Composer = memo(function Composer({
     const el = ref.current;
     if (!el) return;
     const prev = prevTextRef.current;
-    prevTextRef.current = text;
-    if (!force && el.style.height && text.length >= prev.length && text.startsWith(prev)) {
+    prevTextRef.current = el.value;
+    if (!force && el.style.height && el.value.length >= prev.length && el.value.startsWith(prev)) {
       // Growing in place: avoid resetting height to "auto" unless the content actually overflows.
       const sh = el.scrollHeight;
       if (sh <= el.clientHeight) return;
@@ -289,13 +289,19 @@ export const Composer = memo(function Composer({
     const el = ref.current;
     if (!el) return;
     let width = el.clientWidth;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
-      fitHeight(true);
+      // Changing the observed height here would cause a ResizeObserver loop.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitHeight(true));
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [noAgent]);
 
   // Another thread: its own draft, no stale error or history step, and the caret comes along

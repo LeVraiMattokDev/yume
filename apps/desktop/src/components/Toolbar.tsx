@@ -51,30 +51,35 @@ export function Toolbar({ steps, children }: { steps: readonly string[]; childre
   });
   useEffect(() => {
     const el = bar.current!;
-    // Its width follows the window; its height tells when something inside grew and wrapped.
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       fit(el, order.current);
       lastRef.current = takeSnapshot(el, order.current);
-    });
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    document.fonts.addEventListener("loadingdone", measure);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", measure);
+    };
   }, []);
 
   return (
-    <div ref={bar} className="group/bar flex flex-wrap items-center gap-1 px-3 pb-3">
+    <div ref={bar} className="group/bar flex items-center gap-1 px-3 pb-3">
       {children}
     </div>
   );
 }
 
 function fit(bar: HTMLElement, steps: readonly string[]) {
-  bar.style.flexWrap = "";
+  // Only wrap while measuring. A resize must not change the height observed by the browser.
+  bar.style.flexWrap = "wrap";
   for (let taken = 0; taken <= steps.length; taken++) {
     bar.dataset.tight = steps.slice(0, taken).join(" ");
-    if (!wraps(bar)) return;
+    if (!wraps(bar)) break;
   }
   // Nothing left to drop: names are cut short instead.
-  bar.style.flexWrap = "nowrap";
+  bar.style.flexWrap = "";
 }
 
 function wraps(bar: HTMLElement): boolean {

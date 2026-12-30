@@ -407,6 +407,14 @@ async function workspaceChecks(page, locale) {
   const resize = page.locator(".clairiere > :first-child > [role=separator]");
   const tools = page.locator(".clairiere > :last-child > [role=separator]");
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  const field = page.locator("main [data-composer]");
+  await field.fill("Check the terminal and review the changes. ".repeat(6));
+  await page.evaluate(() => {
+    window.resizeLoops = 0;
+    window.addEventListener("error", (e) => {
+      if (e.message.startsWith("ResizeObserver loop")) window.resizeLoops++;
+    });
+  });
   await resize.focus();
   for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Control+Shift+G");
@@ -419,9 +427,10 @@ async function workspaceChecks(page, locale) {
     await page.waitForTimeout(200);
     const tag = `${locale} workspace at ${width} px`;
     const sheet = await page.locator(".conversation-sheet").boundingBox();
-    const box = await page.locator("main [data-composer]").boundingBox();
+    const box = await field.boundingBox();
     const search = await find.boundingBox();
     check(box?.width >= 256, `${tag}: only ${box?.width} px for a message`);
+    check(await field.evaluate((e) => e.clientHeight === Math.min(260, e.scrollHeight)), `${tag}: draft text clipped`);
     check(search && sheet && search.x >= sheet.x && search.x + search.width <= sheet.x + sheet.width, `${tag}: find bar clipped`);
     check((await rail.isVisible()) === (width >= 856), `${tag}: unexpected thread list visibility`);
     if (width === 900) {
@@ -451,8 +460,11 @@ async function workspaceChecks(page, locale) {
   check((await tools.getAttribute("aria-valuenow")) === "440", `${locale} workspace: double click did not restore the tools`);
   await find.locator("input").focus();
   await page.keyboard.press("Escape");
+  await field.fill("");
+  check((await field.boundingBox())?.height < 60, `${locale} workspace: message box did not shrink`);
   await page.keyboard.press("Control+Shift+G");
   await page.setViewportSize({ width: 1440, height: 900 });
+  check((await page.evaluate(() => window.resizeLoops)) === 0, `${locale} workspace: resize loop`);
 }
 
 async function commitChecks(page) {
