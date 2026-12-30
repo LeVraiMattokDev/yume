@@ -63,7 +63,6 @@ export default function ThreadMenu() {
         <Row icon="folder" title={t.tools.files} onPress={() => go("files")} />
         <Row icon="terminal" title={t.thread.terminal} onPress={() => go("terminal")} />
       </Card>
-      <ThreadUsageCard key={id} thread={thread} />
       {/* A Baku keeps its conversation as long as it lives. */}
       {!thread.bakuId && (
         <Card>
@@ -71,6 +70,7 @@ export default function ThreadMenu() {
           <Row icon="trash" title={t.common.delete} danger onPress={remove} />
         </Card>
       )}
+      <ThreadUsageCard key={id} thread={thread} />
     </ScrollView>
   );
 }

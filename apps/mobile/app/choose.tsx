@@ -95,7 +95,7 @@ function Projects() {
   const current = useApp((s) => s.next.projectId);
   const pick = (projectId: string | null) => {
     tap();
-    set((s) => ({ next: { ...s.next, projectId } }));
+    set((s) => ({ projectPicked: true, next: { ...s.next, projectId } }));
     router.back();
   };
   return (

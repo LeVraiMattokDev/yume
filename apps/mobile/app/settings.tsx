@@ -102,7 +102,7 @@ function AgentSettings() {
     </View>
   );
   return (
-    <Card title={[t.settings.agent, computer.name].join(" / ")}>
+    <Card title={[t.settings.agent, computer.name].join(" · ")}>
       {toggle("replySuggestions", t.settings.replySuggestions, t.settings.replySuggestionsHint)}
       {toggle("shareContext", t.settings.shareContext, t.settings.shareContextHint)}
       {error && <ErrorNote text={error} />}

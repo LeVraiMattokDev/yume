@@ -4,7 +4,12 @@ Two ways in: the mobile app, or the browser of the phone over Tailscale. Both op
 
 ## The mobile app
 
-A native app for Android and iPhone (`apps/mobile`): threads, search in titles and messages, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts, comparisons, usage and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
+A native app for Android and iPhone (`apps/mobile`): threads, search in titles and messages, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
+
+- Open **Compare** on the thread list to follow existing comparisons and open each agent's thread. Start comparisons and keep results on the computer.
+- Tap a thread title for its token counts and estimated cost at API prices. The full usage dashboard is on the computer.
+- Type `/` to insert a saved prompt into a draft. In **Settings**, the agent switches for reply suggestions and context sharing apply to the paired computer and its other clients.
+- While disconnected, you can search loaded thread titles and edit drafts. Message search, sending and approvals require a connection.
 
 The phone reaches the computer in one of these ways, and moves between those it knows by itself:
 

@@ -85,7 +85,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   const [ignored, ignore] = useState<string | undefined>(undefined);
   const offer = !busy && !disabled && connected && !draft.sending && !draft.text && !draft.pictures.length && suggestion?.messageId !== ignored ? suggestion : undefined;
   const prompts = useApp((s) => s.settings?.prompts);
-  const query = promptQuery(draft.text, draft.text.length);
+  const query = disabled || draft.sending || draft.text.startsWith("//") ? null : promptQuery(draft.text, draft.text.length);
   const matches = prompts && query !== null ? matchPrompts(prompts, query) : [];
   const written = draft.text.trim() !== "" || draft.pictures.length > 0;
   const tooLong = draft.text.length > MAX_MESSAGE;
@@ -174,7 +174,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           if (text && suggestion) ignore(suggestion.messageId);
           setDraft(draftKey, { text });
         }}
-        placeholder={prompts?.length ? placeholder + "  / " + t.prompts.title : placeholder}
+        placeholder={prompts?.length ? placeholder + " · / " + t.prompts.title : placeholder}
         accessibilityHint={prompts?.length ? t.prompts.hint : undefined}
         placeholderTextColor={c.inkMute}
         selectionColor={c.skyInk}

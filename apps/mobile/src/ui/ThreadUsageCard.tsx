@@ -1,3 +1,4 @@
+import { formatUsd } from "@yume/desktop/src/lib/format.ts";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { Thread, ThreadUsage } from "@yume/protocol";
@@ -33,7 +34,7 @@ export function ThreadUsageCard({ thread }: { thread: Thread }) {
         <Text size="sm" tone="skyInk">{t.thread.totalTokens(number(input), number(usage.outputTokens))}</Text>
         {usage.costUsd !== null && (
           <Text size="xs" tone="inkMute">
-            {t.thread.totalCost(usage.costUsd.toLocaleString(locale, { style: "currency", currency: "USD", maximumFractionDigits: 4 }))}
+            {t.thread.totalCost(formatUsd(usage.costUsd, locale))}
           </Text>
         )}
       </View>

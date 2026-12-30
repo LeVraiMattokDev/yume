@@ -165,13 +165,13 @@ function Threads() {
           contentContainerStyle={{ paddingTop: 8, paddingBottom: bottom + 120, flexGrow: 1 }}
           ListHeaderComponent={approvals.length > 0 && !query ? <Asking /> : undefined}
           ListEmptyComponent={
-            listError || !connected ? undefined : loaded ? (
+            listError && connected ? undefined : loaded || query ? (
               query ? (
                 <Empty icon="search" title={search.pending ? t.palette.searching : t.mobile.noResult} />
               ) : (
                 <Empty icon="sparkle" title={t.mobile.noThreads} hint={t.mobile.noThreadsHint} />
               )
-            ) : <Empty icon="refresh" title={t.common.loading} />
+            ) : connected ? <Empty icon="refresh" title={t.common.loading} /> : undefined
           }
           renderSectionHeader={({ section }) =>
             section.key === "messages" ? (

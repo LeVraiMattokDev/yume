@@ -40,7 +40,7 @@ class FakeClient {
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient }));
 
-const { addComputer, archiveThread, boot, getState, NEW_DRAFT, retryThreads, sendDraft, set, setDraft, startThread } = await import("../src/state/store.ts");
+const { addComputer, archiveThread, boot, getState, NEW_DRAFT, openThread, readOutcome, retryThread, retryThreads, sendDraft, set, setDraft, startThread } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
@@ -61,6 +61,70 @@ beforeEach(() => {
 });
 
 describe("the lists of a computer", () => {
+  it("selects the latest project only after the first successful list", async () => {
+    answers["projects.list"] = [{ id: "wrong" }, { id: "p" }];
+    answers["threads.list"] = async () => { throw new Error("Timeout"); };
+    await pair();
+    expect(getState().next.projectId).toBeNull();
+    answers["threads.list"] = [thread("latest")];
+    retryThreads();
+    await settled();
+    expect(getState().next.projectId).toBe("p");
+  });
+
+  it("keeps an explicit no-project choice across a retry", async () => {
+    answers["projects.list"] = [{ id: "p" }];
+    answers["threads.list"] = async () => { throw new Error("Timeout"); };
+    await pair();
+    set({ projectPicked: true });
+    answers["threads.list"] = [thread("latest")];
+    retryThreads();
+    await settled();
+    expect(getState().next.projectId).toBeNull();
+  });
+
+  it("shows a failed message reload after reconnect and retries with two screens open", async () => {
+    await pair();
+    const close = openThread("a");
+    const closeChanges = openThread("a");
+    await settled();
+    answers["threads.messages"] = async () => { throw new Error("Timeout"); };
+    computer.connect();
+    await settled();
+    expect(getState().loadErrors.a).toBe("Timeout");
+    answers["threads.messages"] = [{ id: "new" }];
+    retryThread("a");
+    await settled();
+    expect(getState().loadErrors.a).toBeUndefined();
+    expect(getState().messages.a?.[0]?.id).toBe("new");
+    closeChanges();
+    close();
+  });
+
+  it("recognizes interrupted contenders without a live subscription and stays neutral if unavailable", async () => {
+    await pair();
+    const idle = { ...thread("a"), status: "idle" as const };
+    answers["threads.messages"] = [{ role: "assistant", parts: [{ kind: "text", text: "_Interrupted._" }] }];
+    expect(await readOutcome(idle)).toBe("stopped");
+    expect(getState().messages.a).toBeUndefined();
+    expect(calls.some((c) => c.method === "threads.subscribe")).toBe(false);
+    answers["threads.messages"] = [];
+    expect(await readOutcome(idle)).toBeNull();
+    answers["threads.messages"] = async () => { throw new Error("Timeout"); };
+    expect(await readOutcome(idle)).toBeNull();
+  });
+
+  it("keeps comparisons through a failed refresh and removes only the deleted project", async () => {
+    answers["compare.list"] = [{ id: "a", projectId: "p" }, { id: "b", projectId: "q" }];
+    await pair();
+    answers["compare.list"] = async () => { throw new Error("Timeout"); };
+    computer.connect();
+    await settled();
+    expect(getState().comparisons.map((c) => c.id)).toEqual(["a", "b"]);
+    computer.onEvent({ type: "project.deleted", projectId: "p" });
+    expect(getState().comparisons.map((c) => c.id)).toEqual(["b"]);
+  });
+
   it("retries a failed thread list without reconnecting or losing a draft", async () => {
     answers["threads.list"] = async () => { throw new Error("Timeout"); };
     await pair();

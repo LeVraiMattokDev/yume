@@ -1,3 +1,4 @@
+import { contenderState } from "@yume/desktop/src/lib/compare.ts";
 import { useSyncExternalStore } from "react";
 import { AppState as Phone } from "react-native";
 import { getRandomBytes } from "expo-crypto";
@@ -72,6 +73,7 @@ export interface AppState {
   /** The lists below are those of the computer; false until they came once. */
   loaded: boolean;
   listError: string | null;
+  projectPicked: boolean;
   projects: Project[];
   /** Latest activity first. */
   threads: Thread[];
@@ -83,6 +85,7 @@ export interface AppState {
   suggestions: Record<string, { messageId: string; text: string } | undefined>;
   messages: Record<string, Message[] | undefined>;
   queues: Record<string, QueuedMessage[] | undefined>;
+  loadErrors: Record<string, string | undefined>;
   errors: Record<string, string | undefined>;
   drafts: Record<string, Draft | undefined>;
   next: NewThread;
@@ -95,6 +98,7 @@ export interface AppState {
 const EMPTY = {
   loaded: false,
   listError: null,
+  projectPicked: false,
   projects: [],
   threads: [],
   bakus: [],
@@ -105,6 +109,7 @@ const EMPTY = {
   suggestions: {},
   messages: {},
   queues: {},
+  loadErrors: {},
   errors: {},
   next: { projectId: null, providerId: null, model: null, effort: null, mode: "approval-required", worktree: false },
 } satisfies Partial<AppState>;
@@ -259,7 +264,10 @@ async function loadThreads(from: DaemonClient) {
   set({ listError: null });
   try {
     const threads = await from.call("threads.list", { includeArchived: true });
-    if (client === from) set({ threads, suggestions: {}, loaded: true });
+    if (client === from) set((s) => ({
+      threads, suggestions: {}, loaded: true,
+      ...(!s.loaded && !s.projectPicked ? { next: { ...s.next, projectId: defaultProject(s.projects, threads) } } : {}),
+    }));
   } catch (error) {
     if (client === from && !isOffline(error)) set({ listError: errorText(error) });
   }
@@ -276,9 +284,9 @@ async function load(from: DaemonClient, url: string) {
     if (client === from) set(patch);
   };
   // First of all, before the first event about them.
-  for (const threadId of open.keys()) void loadThread(threadId).catch(() => {});
+  for (const threadId of open.keys()) retryThread(threadId);
   void refreshAddresses(from, url);
-  void from.call("compare.list", {}).then((comparisons) => put({ comparisons }), () => put({ comparisons: [] }));
+  void from.call("compare.list", {}).then((comparisons) => put({ comparisons }), () => {});
   // Older daemons may not support Bakus. Keep the rest of the connection usable.
   void from.call("bakus.list", {}).then(({ bakus }) => put({ bakus }), () => {});
   const lists = Promise.all([
@@ -303,10 +311,15 @@ async function refreshAddresses(from: DaemonClient, url: string) {
 }
 
 /** Those of the settings, on the project of the latest thread. */
-function firstChoices({ projects, threads, settings, next }: AppState): NewThread {
+function defaultProject(projects: Project[], threads: Thread[]) {
   const latest = threads.find((t) => !t.archivedAt && !t.bakuId)?.projectId;
   const project = projects.find((p) => p.id === latest && !p.scratch) ?? projects.find((p) => !p.scratch);
-  return { ...next, projectId: project?.id ?? null, effort: settings?.defaultEffort ?? null, mode: settings?.defaultMode ?? next.mode };
+  return project?.id ?? null;
+}
+
+function firstChoices({ projects, threads, settings, next, loaded, projectPicked }: AppState): NewThread {
+  const projectId = loaded && !projectPicked ? defaultProject(projects, threads) : next.projectId;
+  return { ...next, projectId, effort: settings?.defaultEffort ?? null, mode: settings?.defaultMode ?? next.mode };
 }
 
 /** The next thread keeps its agent as long as it can run, else takes the one of the settings. */
@@ -351,6 +364,7 @@ function onEvent(e: DaemonEvent) {
       return set((s) => ({ projects: upsert(s.projects, e.project) }));
     case "project.deleted":
       return set((s) => ({
+        comparisons: s.comparisons.filter((item) => item.projectId !== e.projectId),
         projects: s.projects.filter((p) => p.id !== e.projectId),
         threads: s.threads.filter((t) => t.projectId !== e.projectId),
         next: s.next.projectId === e.projectId ? { ...s.next, projectId: null, worktree: false } : s.next,
@@ -396,26 +410,49 @@ function refreshProviders() {
 
 /* Threads */
 
-async function loadThread(threadId: string) {
+/** Idle alone cannot tell a completed answer from one interrupted by the user. */
+export async function readOutcome(thread: Thread) {
+  try {
+    const messages = await call("threads.messages", { threadId: thread.id });
+    return messages.length ? contenderState(thread, messages) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function retryThread(threadId: string) {
+  const from = client;
+  if (!from || !open.has(threadId)) return;
+  set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
+  void loadThread(threadId, from).catch((error: unknown) => {
+    if (client !== from || !open.has(threadId) || isOffline(error)) return;
+    set((s) => ({ loadErrors: { ...s.loadErrors, [threadId]: errorText(error) } }));
+  });
+}
+
+async function loadThread(threadId: string, from: DaemonClient) {
+  const active = () => client === from && open.has(threadId);
   // Before the messages are read: nothing said in between is lost.
-  await call("threads.subscribe", { threadId });
+  await from.call("threads.subscribe", { threadId });
+  if (!active()) return;
   await Promise.all([
-    call("threads.messages", { threadId }).then((messages) => {
+    from.call("threads.messages", { threadId }).then((messages) => {
+      if (!active()) return;
       // At once, before the next event: what waited to be drawn is already in there.
       messageEvents.drop((e) => (e.type === "message.created" ? e.message.threadId : e.threadId) === threadId);
       set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
     }),
-    call("threads.queue", { threadId }).then((queue) => set((s) => ({ queues: { ...s.queues, [threadId]: queue } }))),
-    call("threads.failure", { threadId }).then(({ error }) => set((s) => ({ errors: { ...s.errors, [threadId]: error ?? undefined } })), () => {}),
+    from.call("threads.queue", { threadId }).then((queue) => active() && set((s) => ({ queues: { ...s.queues, [threadId]: queue } }))),
+    from.call("threads.failure", { threadId }).then(({ error }) => active() && set((s) => ({ errors: { ...s.errors, [threadId]: error ?? undefined } })), () => {}),
   ]);
 }
 
 /** While a screen shows the thread. Two of them (the thread and its changes) share the subscription. */
-export function openThread(threadId: string, onError: (error: unknown) => void): () => void {
+export function openThread(threadId: string): () => void {
   const from = client;
   open.set(threadId, (open.get(threadId) ?? 0) + 1);
   // Offline: `load` does it once connected.
-  if (open.get(threadId) === 1) loadThread(threadId).catch((e: unknown) => isOffline(e) || onError(e));
+  if (open.get(threadId) === 1) retryThread(threadId);
   return () => {
     if (client !== from) return;
     const left = (open.get(threadId) ?? 1) - 1;
@@ -423,7 +460,7 @@ export function openThread(threadId: string, onError: (error: unknown) => void):
     open.delete(threadId);
     call("threads.unsubscribe", { threadId }).catch(() => {});
     // Read again next time: it goes on without telling this phone.
-    set((s) => ({ messages: { ...s.messages, [threadId]: undefined } }));
+    set((s) => ({ messages: { ...s.messages, [threadId]: undefined }, loadErrors: { ...s.loadErrors, [threadId]: undefined } }));
   };
 }
 
