@@ -734,6 +734,26 @@ export const isOldDaemon = (s: AppState) => s.daemon !== null && compareVersions
 
 const APPROVALS_MS = 3000;
 let approvalsTimer: ReturnType<typeof setInterval> | undefined;
+let approvalRead: { changed: Set<string>; answered: Set<string> } | null = null;
+
+function approvalState(approvals: PendingApproval[]) {
+  const laterApprovals = state.laterApprovals.filter((id) => approvals.some((a) => a.requestId === id));
+  return { approvals: approvals.sort((a, b) => a.createdAt - b.createdAt), laterApprovals };
+}
+
+/** Changes while reconnecting replace only their own thread in the list, even when it became empty. */
+async function loadApprovals(c: DaemonClient) {
+  const { connection } = state;
+  const read = { changed: new Set<string>(), answered: new Set<string>() };
+  approvalRead = read;
+  const list = await c.call("approvals.list", {}).catch(() => null);
+  if (approvalRead !== read) return;
+  approvalRead = null;
+  if (!list || state.connection !== connection) return;
+  const latest = state.approvals.filter((a) => read.changed.has(a.threadId));
+  const waiting = list.filter((a) => !read.changed.has(a.threadId) && !read.answered.has(a.requestId));
+  set(approvalState([...waiting, ...latest]));
+}
 
 /** Asks an old daemon for the requests that wait, as long as an agent may have one. */
 async function readApprovals(c: DaemonClient) {
@@ -755,12 +775,10 @@ async function readApprovals(c: DaemonClient) {
 async function loadAll(first: boolean) {
   const c = rpc();
   // The same client can reopen on a new socket before its previous reads settle.
-  const { connection, approvals: previousApprovals, settings: previousSettings } = state;
+  const { connection, settings: previousSettings } = state;
   const current = () => state.connection === connection;
   // Apart from the rest, to be in place before the first change the daemon announces.
-  void c.call("approvals.list", {}).then((approvals) => {
-    if (current() && state.approvals === previousApprovals) set({ approvals });
-  }, () => {});
+  void loadApprovals(c);
   clearInterval(approvalsTimer);
   if (isOldDaemon(state)) approvalsTimer = setInterval(() => void readApprovals(c), APPROVALS_MS);
   subscriptions.clear();
@@ -863,10 +881,12 @@ function onEvent(e: DaemonEvent) {
     case "thread.deleted": {
       const gone = new Set([e.threadId]);
       releaseThread(e.threadId);
+      approvalRead?.changed.add(e.threadId);
       unanswered.delete(e.threadId);
       discardDraft(e.threadId);
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
+        ...approvalState(s.approvals.filter((a) => a.threadId !== e.threadId)),
         activeThreadId: s.activeThreadId === e.threadId ? null : s.activeThreadId,
         suggestions: omitKeys(s.suggestions, gone),
         messages: omitKeys(s.messages, gone),
@@ -896,12 +916,8 @@ function onEvent(e: DaemonEvent) {
       set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue.length ? e.queue : undefined } }));
       return;
     case "thread.approvals":
-      set((s) => ({
-        approvals: s.approvals
-          .filter((a) => a.threadId !== e.threadId)
-          .concat(e.approvals)
-          .sort((a, b) => a.createdAt - b.createdAt),
-      }));
+      approvalRead?.changed.add(e.threadId);
+      set(approvalState(state.approvals.filter((a) => a.threadId !== e.threadId).concat(e.approvals)));
       return;
     case "turn.started":
       set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, turnErrors: { ...s.turnErrors, [e.threadId]: undefined } }));
@@ -1177,6 +1193,7 @@ function forgetProject(projectId: string) {
   const goneProjects = new Set([projectId]);
   for (const id of gone) {
     releaseThread(id);
+    approvalRead?.changed.add(id);
     unanswered.delete(id);
   }
   const removedDrafts = new Set([...gone, ...state.comparisons.filter((c) => c.projectId === projectId).map((c) => c.id)]);
@@ -1189,6 +1206,7 @@ function forgetProject(projectId: string) {
     return {
       projects,
       threads: s.threads.filter((t) => !gone.has(t.id)),
+      ...approvalState(s.approvals.filter((a) => !gone.has(a.threadId))),
       activeThreadId: s.activeThreadId && gone.has(s.activeThreadId) ? null : s.activeThreadId,
       comparisons: s.comparisons.filter((c) => c.projectId !== projectId),
       activeComparisonId: s.comparisons.some((c) => c.id === s.activeComparisonId && c.projectId === projectId) ? null : s.activeComparisonId,
@@ -1573,7 +1591,8 @@ export async function interrupt() {
 export async function respondApproval(threadId: string, requestId: string, decision: "allow" | "deny", remember = false) {
   await call("approvals.respond", { threadId, requestId, decision, ...(remember ? { remember } : {}) });
   // An older daemon does not announce it.
-  set((s) => ({ approvals: s.approvals.filter((a) => a.requestId !== requestId) }));
+  approvalRead?.answered.add(requestId);
+  set(approvalState(state.approvals.filter((a) => a.requestId !== requestId)));
 }
 
 /** Puts a request aside: its card leaves, the thread keeps waiting. */

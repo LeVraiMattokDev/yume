@@ -322,6 +322,46 @@ describe("Requests waiting for an answer", () => {
     expect(store.getState().approvals.map((a) => a.requestId)).toEqual(["r2"]);
   });
 
+  it("merges live requests into a slow reconnect list without losing other threads or restoring expired requests", async () => {
+    daemon.approvals = [ask("b", "answered-elsewhere", 1)];
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (list: PendingApproval[]) => void;
+    daemon.answers["approvals.list"] = () => new Promise<PendingApproval[]>((resolve) => (finish = resolve));
+    daemon.open!();
+    daemon.emit!({ type: "thread.approvals", threadId: "a", approvals: [ask("a", "new", 5)] });
+    daemon.emit!({ type: "thread.approvals", threadId: "c", approvals: [] });
+    finish([ask("a", "old", 2), ask("c", "expired", 3), ask("d", "waiting", 4)]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.getState().approvals.map((a) => a.requestId)).toEqual(["waiting", "new"]);
+  });
+
+  it("keeps a local answer while loading the other requests in the same thread", async () => {
+    daemon.approvals = [ask("a", "first", 1)];
+    const { store, connect } = await startFresh();
+    await connect();
+    let finish!: (list: PendingApproval[]) => void;
+    daemon.answers["approvals.list"] = () => new Promise<PendingApproval[]>((resolve) => (finish = resolve));
+    daemon.open!();
+    await store.respondApproval("a", "first", "deny");
+    finish([ask("a", "first", 1), ask("a", "second", 2)]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.getState().approvals.map((a) => a.requestId)).toEqual(["second"]);
+  });
+
+  it("drops pending and postponed requests with deleted threads and projects", async () => {
+    daemon.answers["threads.list"] = () => [{ id: "a", projectId: "prj_1" }, { id: "b", projectId: "prj_1" }];
+    daemon.approvals = [ask("a", "first", 1), ask("b", "second", 2)];
+    const { store, connect } = await startFresh();
+    await connect();
+    store.postponeApproval("first");
+    store.postponeApproval("second");
+    daemon.emit!({ type: "thread.deleted", threadId: "a", projectId: "prj_1" });
+    expect(store.getState()).toMatchObject({ approvals: [ask("b", "second", 2)], laterApprovals: ["second"] });
+    daemon.emit!({ type: "project.deleted", projectId: "prj_1" });
+    expect(store.getState()).toMatchObject({ approvals: [], laterApprovals: [] });
+  });
+
   it("asks again and again a daemon too old to announce them", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
