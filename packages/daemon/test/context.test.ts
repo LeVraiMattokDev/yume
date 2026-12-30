@@ -351,6 +351,34 @@ describe("compaction", () => {
     expect(store.listMessages(threadId).some((m) => m.role === "system")).toBe(false);
   });
 
+  it("does not let a previous reply's background compaction send a stopped turn's queue", async () => {
+    auto = true;
+    used = 90_000;
+    await say("one");
+    turns.submit(threadId, "two");
+    turns.submit(threadId, "waiting", [], "queue");
+    turns.interrupt(threadId);
+    await turns.waitForIdle(threadId);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await turns.waitForIdle(threadId);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(runs).toEqual(["one"]);
+    expect(turns.queue(threadId)).toMatchObject([{ text: "waiting" }]);
+  });
+
+  it("leaves queued work for restart when shutdown cancels compaction", async () => {
+    await say("hello");
+    onCompact = endless;
+    const done = turns.compact(threadId);
+    await vi.waitFor(() => expect(runs).toEqual(["hello", "compact"]));
+    turns.submit(threadId, "waiting", [], "queue");
+    turns.interruptAll();
+    expect(await done).toBe("cancelled");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(runs).toEqual(["hello", "compact"]);
+    expect(store.listQueued()).toMatchObject([{ text: "waiting" }]);
+  });
+
   it("runs by itself from 80% of the limit, only when the setting is on", async () => {
     used = 80_000;
     await say("one");

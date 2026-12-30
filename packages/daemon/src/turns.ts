@@ -150,8 +150,9 @@ export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
   /** Saved as they change (`queued_messages`). After a restart they wait for the next turn, or for "Send now". */
   private readonly queues = new Map<string, QueueEntry[]>();
-  /** Threads whose next queued message is about to be sent (between two turns). */
-  private readonly draining = new Set<string>();
+  /** Deferred work belongs to the reply that scheduled it, until a newer turn starts. */
+  private readonly followUps = new Map<string, { kind: "queue" | "compact"; timer: NodeJS.Immediate }>();
+  private stopping = false;
   /** Thread operations that must finish before another turn can start. */
   private readonly paused = new Map<string, "close" | "rewind">();
   /** Threads where a background compaction did not help: only the user asks again. */
@@ -204,7 +205,7 @@ export class TurnRunner {
   /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
   isBusy(threadId: string) {
     const turn = this.running.get(threadId);
-    return Boolean(turn?.assembler) || this.draining.has(threadId) || Boolean(turn && this.queues.get(threadId)?.length);
+    return Boolean(turn?.assembler) || this.followUps.get(threadId)?.kind === "queue" || Boolean(turn && this.queues.get(threadId)?.length);
   }
 
   interrupt(threadId: string): boolean {
@@ -221,8 +222,12 @@ export class TurnRunner {
 
   /** The daemon stops, maybe before the agents do: what they wrote so far is saved first. */
   interruptAll() {
-    for (const turn of this.running.values()) {
-      if (turn.assembler) this.store.saveMessage(turn.assembler.message);
+    this.stopping = true;
+    for (const { timer } of this.followUps.values()) clearImmediate(timer);
+    this.followUps.clear();
+    for (const [threadId, turn] of this.running) {
+      const { assembler } = turn;
+      if (assembler) attempt(threadId, () => this.store.saveMessage(assembler.message));
       turn.ctrl.abort();
     }
   }
@@ -244,7 +249,7 @@ export class TurnRunner {
    * to start counts as busy. Both keep new turns out while changing the files and session.
    */
   async pauseFor<T>(threadId: string, action: "close" | "rewind", work: () => Promise<T>): Promise<T> {
-    if (action === "rewind" && (this.running.has(threadId) || this.draining.has(threadId))) {
+    if (action === "rewind" && (this.running.has(threadId) || this.followUps.get(threadId)?.kind === "queue")) {
       throw new RpcError("conflict", "Stop the turn before rewinding");
     }
     this.paused.set(threadId, action);
@@ -357,6 +362,7 @@ export class TurnRunner {
    * During a compaction, "now" waits too: the thread looks idle to whoever sends.
    */
   submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", extras: MessageExtras = {}): SendResult {
+    this.assertAccepting();
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
@@ -442,7 +448,7 @@ export class TurnRunner {
     this.assertTakesTurns(thread);
     const entry = queue[index]!;
     const turn = this.running.get(threadId);
-    if (!turn && !this.draining.has(threadId)) {
+    if (!turn && this.followUps.get(threadId)?.kind !== "queue") {
       this.sendQueued(threadId, entry);
       return true;
     }
@@ -460,7 +466,12 @@ export class TurnRunner {
     return true;
   }
 
+  private assertAccepting() {
+    if (this.stopping) throw new RpcError("conflict", "The daemon is stopping");
+  }
+
   private assertTakesTurns({ id, archivedAt }: Thread) {
+    this.assertAccepting();
     if (this.paused.get(id) === "rewind") throw new RpcError("conflict", "This thread is being rewound");
     if (archivedAt || this.paused.has(id)) throw new RpcError("conflict", "This thread is archived");
   }
@@ -475,12 +486,14 @@ export class TurnRunner {
     this.publishQueue(threadId);
   }
 
-  /** Sends the next queued message if the thread is idle. One that cannot go out stays in the queue. */
-  private drain(threadId: string) {
-    this.draining.delete(threadId);
-    if (this.running.has(threadId) || this.paused.has(threadId)) return;
-    const next = this.queues.get(threadId)?.[0];
-    if (next) this.sendQueued(threadId, next);
+  /** Only this turn's outcome may decide whether the queue goes on. */
+  private begin(threadId: string, turn: ActiveTurn) {
+    const pending = this.followUps.get(threadId);
+    if (pending) {
+      clearImmediate(pending.timer);
+      this.followUps.delete(threadId);
+    }
+    this.running.set(threadId, turn);
   }
 
   /** Its files stay where they are: they are those of the message in the thread now. */
@@ -489,15 +502,20 @@ export class TurnRunner {
     this.leaveQueue(threadId, entry.id);
   }
 
-  private drainSoon(threadId: string) {
-    this.draining.add(threadId);
-    setImmediate(() => {
+  private schedule(threadId: string, kind: "queue" | "compact") {
+    if (this.stopping) return;
+    const timer = setImmediate(() => {
+      this.followUps.delete(threadId);
+      if (this.running.has(threadId) || this.paused.has(threadId)) return;
       try {
-        this.drain(threadId);
+        if (kind === "compact") return this.compactIfFull(threadId);
+        const next = this.queues.get(threadId)?.[0];
+        if (next) this.sendQueued(threadId, next);
       } catch (err) {
-        console.error("[turns] send from queue", err);
+        console.error(`[turns] ${kind} for ${threadId}`, err);
       }
     });
+    this.followUps.set(threadId, { kind, timer });
   }
 
   private publishQueue(threadId: string) {
@@ -603,6 +621,10 @@ export class TurnRunner {
     if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
     this.assertTakesTurns(thread);
 
+    // A failed configuration read must leave a queued message and its thread untouched.
+    const confined = thread.bakuId !== null;
+    const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
+    const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const stored = kept ?? this.saveAttachments(threadId, attachments);
     const userParts: MessagePart[] = [
@@ -647,7 +669,7 @@ export class TurnRunner {
     let drainAfter = false;
     let completed = false;
     // What can fail was done before: without its agent, nothing would ever free the thread.
-    this.running.set(threadId, turn);
+    this.begin(threadId, turn);
     this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
 
     let usage: TurnUsage | undefined;
@@ -731,8 +753,6 @@ export class TurnRunner {
       return wanted;
     };
 
-    const confined = thread.bakuId !== null;
-    const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     const hasTools = yumeMcp !== null && !confined && adapter.descriptor.capabilities.mcp;
     const prompt = [
       ...(origin ? [introduce(origin)] : []),
@@ -740,7 +760,6 @@ export class TurnRunner {
       ...(design ? [askForDesign(design, hasTools)] : []),
       ...(answerTo ? ["(Sent with the interface you drew.)"] : []),
     ].join("\n\n");
-    const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const startedAt = Date.now();
     const emit = (e: ProviderEvent) => attempt(threadId, () => onEvent(e));
     const work = async () => {
@@ -813,9 +832,9 @@ export class TurnRunner {
         // First, in case the rest fails (full disk, folder still held by a program the agent left).
         this.running.delete(threadId);
         finishTurn();
-        if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
+        if (drainAfter && this.queues.get(threadId)?.length) this.schedule(threadId, "queue");
         else if (completed) {
-          setImmediate(() => this.compactIfFull(threadId));
+          this.schedule(threadId, "compact");
           if (interactive && this.opts.replySuggestions?.()) {
             const answer = assembler.message.parts.map((part) => part.kind === "text" ? part.text : "").join("").trim();
             void writeLine(this.providers, thread.providerId, text, answer).then((line) => {
@@ -885,7 +904,7 @@ export class TurnRunner {
     };
     const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     const compacting = this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt });
-    this.running.set(threadId, turn);
+    this.begin(threadId, turn);
     this.publishThread(compacting);
 
     let result: CompactionEvent | undefined;
@@ -934,7 +953,7 @@ export class TurnRunner {
     } finally {
       this.running.delete(threadId);
       finishTurn();
-      if (this.queues.get(threadId)?.length) this.drainSoon(threadId);
+      if (this.queues.get(threadId)?.length) this.schedule(threadId, "queue");
       this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
       rmSync(scratchDir, { recursive: true, force: true });
     }
@@ -942,7 +961,7 @@ export class TurnRunner {
 
   /** Between two turns: compacts a nearly full context now, so the agent never has to stop for it mid-turn. */
   private compactIfFull(threadId: string) {
-    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId) || this.running.has(threadId) || this.paused.has(threadId)) return;
+    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId)) return;
     const thread = this.store.getThread(threadId);
     if (!thread || thread.archivedAt || !this.isNearlyFull(thread)) return;
     if (!this.providers.get(thread.providerId)?.descriptor.capabilities.compact) return;

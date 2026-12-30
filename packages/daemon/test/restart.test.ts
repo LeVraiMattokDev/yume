@@ -154,9 +154,9 @@ describe("messages that wait when the daemon stops", () => {
     turns.promote(threadId, turns.queue(threadId)[2]!.id);
     expect(texts(turns, threadId)).toEqual(["b", "c", "a"]);
     expect(store.listQueued().filter((m) => m.threadId === threadId).map((m) => m.text)).toEqual(["b", "c", "a"]);
-    await stop(turns, threadId);
     await vi.waitFor(() => expect(texts(turns, threadId)).toEqual(["c", "a"]));
     await stop(turns, threadId);
+    expect(texts(runner(start()), threadId)).toEqual(["c", "a"]);
   });
 
   const waiting = (store: Store, threadId: string, text: string) => store.addQueued({ id: `que_${threadId}${text}`, threadId, turnId: `turn_${threadId}${text}`, position: 1, text, files: [], extras: {}, createdAt: 0 });
