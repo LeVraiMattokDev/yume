@@ -1518,6 +1518,20 @@ describe("Bakus", () => {
   const own = { id: "thr_1", projectId: "prj_1", status: "idle", archivedAt: null } as Thread;
   const room = { id: "thr_b", projectId: "prj_0", status: "idle", archivedAt: null, bakuId: "baku_1" } as Thread;
 
+  it("does not bring Baku mentions back when the beta was disabled during a list read", async () => {
+    daemon.answers["settings.get"] = () => ({ bakus: true });
+    const { store, connect } = await startFresh();
+    await connect();
+    const { getBakus, loadBakus } = await import("./bakus.ts");
+    let finish!: (result: unknown) => void;
+    daemon.answers["bakus.list"] = () => new Promise((resolve) => (finish = resolve));
+    const pending = loadBakus();
+    daemon.emit!({ type: "settings.updated", settings: { ...store.getState().settings!, bakus: false } });
+    finish({ bakus: [{ id: "baku_1", name: "Momo" }], states: [], browser: "Old" });
+    await pending;
+    expect(getBakus()).toMatchObject({ bakus: null, browser: null, loadError: null });
+  });
+
   it("never opens the room of a Baku on its own at startup", async () => {
     daemon.answers["threads.list"] = () => [{ ...room, projectId: "prj_1" }, own];
     const { store, connect } = await startFresh();

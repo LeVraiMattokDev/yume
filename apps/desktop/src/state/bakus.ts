@@ -87,9 +87,9 @@ let latestList = 0;
 
 /** Reads the list; again when the user asks: it failed, or a browser was installed since. */
 export async function loadBakus() {
-  const { connection } = getState();
+  const { connection, settings } = getState();
   const request = ++latestList;
-  const current = () => getState().connection === connection && request === latestList;
+  const current = () => getState().connection === connection && getState().settings?.bakus === settings?.bakus && request === latestList;
   try {
     const { bakus, states, browser } = await call("bakus.list", {});
     if (!current()) return;
