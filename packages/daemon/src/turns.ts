@@ -894,6 +894,7 @@ export class TurnRunner {
     try {
       if (thread.worktree) await worktreeTop(this.store.getProject(thread.projectId)!.path, thread.worktree);
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
+      if (ctrl.signal.aborted) return "cancelled";
       await adapter.runTurn({
         threadId,
         turnId,

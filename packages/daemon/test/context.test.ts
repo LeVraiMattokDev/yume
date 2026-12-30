@@ -339,6 +339,18 @@ describe("compaction", () => {
     expect(store.listMessages(threadId).some((m) => m.role === "system")).toBe(false);
   });
 
+  it("does not start a compaction cancelled while the agent's settings load", async () => {
+    await say("hello");
+    const done = turns.compact(threadId);
+    turns.submit(threadId, "now", [], "steer");
+    const outcome = await done;
+    await vi.waitFor(() => expect(runs).toContain("now"));
+    await turns.waitForIdle(threadId);
+    expect(outcome).toBe("cancelled");
+    expect(runs).toEqual(["hello", "now"]);
+    expect(store.listMessages(threadId).some((m) => m.role === "system")).toBe(false);
+  });
+
   it("runs by itself from 80% of the limit, only when the setting is on", async () => {
     used = 80_000;
     await say("one");
