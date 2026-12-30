@@ -486,11 +486,10 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await shot(page, "39-design");
   await page.keyboard.press("Escape");
 
-  await thread(page, "Lantern night poster");
+  await thread(page, "Perseids poster");
   await page.keyboard.press("Control+Shift+P");
   await page.getByRole("button", { name: "Reload" }).waitFor();
   await fold(page);
-  // Its fonts come from the network.
   await shot(page, "40-artifact", { settle: 4000 });
   await page.context().close();
 }
