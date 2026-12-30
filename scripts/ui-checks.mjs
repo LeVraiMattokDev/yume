@@ -716,10 +716,12 @@ async function reviewChecks(page, locale) {
   const field = page.locator("main [data-composer]");
   const original = await field.inputValue();
   await field.fill("Keep these words.");
-  await page.keyboard.press("Control+Shift+g");
+  await page.locator("main [data-git-branch]").click();
   const review = page.locator(".git-review");
   const lines = review.locator("[data-review-code]");
   await lines.first().waitFor();
+  await page.locator("main [data-git-branch]").click();
+  check(await review.isVisible(), `${tag}: clicking the branch closed Changes`);
   const divider = review.getByRole("separator");
   const share = async () => Number(await divider.getAttribute("aria-valuenow"));
   const initial = await share();

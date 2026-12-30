@@ -8,7 +8,7 @@ import { usePhone } from "../lib/phone.ts";
 import { compactModel } from "../lib/models.ts";
 import { displayPath } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isComposing, isTypingTarget } from "../lib/shortcuts.ts";
-import { getState, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
+import { getState, openTool, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
 import { ComparisonChip } from "./ComparisonChip.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
 import { Conversation, conversationMenu, revealConversation } from "./Conversation.tsx";
@@ -29,6 +29,10 @@ export function ThreadView({ thread }: { thread: Thread }) {
   const panels = useApp((s) => s.panels);
   const phone = usePhone();
   const changes = useApp((s) => s.git[thread.id]?.files.length ?? 0);
+  const branch = useApp((s) => {
+    const status = s.git[thread.id];
+    return status?.isRepo ? status.branch ?? t.git.detached : thread.worktree?.branch;
+  });
   const parent = useApp((s) => (thread.parentThreadId ? s.threads.find((t) => t.id === thread.parentThreadId) : undefined));
   const project = useApp((s) => s.projects.find((p) => p.id === thread.projectId));
   // The folder says which project it is, unless they go by different names.
@@ -81,15 +85,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
                 {thread.status === "compacting" ? t.thread.compactingStatus : t.thread.workingStatus}
               </span>
             )}
-            {thread.worktree && (
-              <span
-                className="flex min-w-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink"
-                title={`${thread.worktree.branch}\n${t.thread.worktreeFrom(thread.worktree.baseRef)}`}
-              >
-                <IconBranch width={12} height={12} className="shrink-0" />
-                <span className="truncate">{thread.worktree.branch}</span>
-              </span>
-            )}
+            {branch && (!phone || thread.worktree) && <Branch name={branch} base={thread.worktree?.baseRef} phone={phone} />}
             {archived && (
               <>
                 <span className="flex shrink-0 items-center gap-1 rounded-full bg-cloud-line px-2 py-px text-ink-soft">
@@ -147,6 +143,23 @@ export function ThreadView({ thread }: { thread: Thread }) {
 
       {panels.terminal && !phone && <TerminalArea thread={thread} section={section} autoFocus={terminalAsked.current} />}
     </section>
+  );
+}
+
+/** The browser on a phone shows the branch but has no Git panel. */
+function Branch({ name, base, phone }: { name: string; base?: string; phone: boolean }) {
+  const t = useT();
+  const description = base ? `${name}\n${t.thread.worktreeFrom(base)}` : name;
+  const style = "flex min-w-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink";
+  const contents = <><IconBranch width={12} height={12} className="shrink-0" /><span className="truncate">{name}</span></>;
+  if (phone) return <span className={style} title={description}>{contents}</span>;
+  return (
+    <Tooltip label={<span className="whitespace-pre-line wrap-anywhere">{t.tools.changes}{"\n"}{description}</span>} keys="Mod+Shift+G" side="bottom">
+      <button type="button" data-git-branch aria-label={`${t.tools.changes}, ${description}`}
+        onClick={() => openTool("git", false)} className={cx(style, "yume-item hover:bg-sky/20")}>
+        {contents}
+      </button>
+    </Tooltip>
   );
 }
 
