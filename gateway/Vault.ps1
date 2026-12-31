@@ -16,6 +16,39 @@ if (-not $SelfTest) {
     if (-not $AgentAccount) { throw 'Indiquez le compte Windows des agents avec -AgentAccount.' }
     $agentSid = [Security.Principal.NTAccount]::new($AgentAccount).Translate([Security.Principal.SecurityIdentifier])
     if ($identity.User.Equals($agentSid)) { throw 'Le coffre et les agents doivent avoir des comptes distincts.' }
+    $programs = [Environment]::GetFolderPath('ProgramFiles') + '\'
+    if (-not $PSScriptRoot.StartsWith($programs, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Installez le coffre dans Program Files, hors de portée des agents.'
+    }
+}
+
+# Every program of a desktop can log its keystrokes, whatever account runs the window. "runas" from the
+# session of the agents would hand them the key, so the session itself must belong to the vault account.
+Add-Type -Namespace YumeVault -Name Session -MemberDefinition @'
+[DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int info, out IntPtr buffer, out int bytes);
+[DllImport("wtsapi32.dll")]
+public static extern void WTSFreeMemory(IntPtr memory);
+'@
+function Get-SessionText([int]$Info) {
+    $buffer = [IntPtr]::Zero
+    $bytes = 0
+    if (-not [YumeVault.Session]::WTSQuerySessionInformationW([IntPtr]::Zero, -1, $Info, [ref]$buffer, [ref]$bytes)) {
+        throw 'Session Windows illisible.'
+    }
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringUni($buffer) }
+    finally { [YumeVault.Session]::WTSFreeMemory($buffer) }
+}
+function Test-OwnSession([Security.Principal.SecurityIdentifier]$Account) {
+    # WTSUserName, then WTSDomainName. Both are empty in the session of the services.
+    $user = Get-SessionText 5
+    if (-not $user) { return $false }
+    $owner = [Security.Principal.NTAccount]::new((Get-SessionText 7), $user)
+    return $Account.Equals($owner.Translate([Security.Principal.SecurityIdentifier]))
+}
+$ownSession = Test-OwnSession $identity.User
+if (-not $SelfTest -and -not $ownSession) {
+    throw 'Ouvrez une session Windows avec le compte du coffre. Ne passez pas par runas.'
 }
 $scope = [Security.Cryptography.DataProtectionScope]::CurrentUser
 $vault = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'YumeVault'
@@ -23,6 +56,14 @@ if ($SelfTest) {
     $vault = Join-Path ([IO.Path]::GetTempPath()) ('YumeVault-test-' + [Guid]::NewGuid().ToString('N'))
 }
 [void][IO.Directory]::CreateDirectory($vault)
+# This account and the system only, whatever the parent folder allows. The files inherit it.
+$acl = New-Object Security.AccessControl.DirectorySecurity
+$acl.SetAccessRuleProtection($true, $false)
+$system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+foreach ($sid in $identity.User, $system) {
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+}
+[IO.Directory]::SetAccessControl($vault, $acl)
 $keyFile = Join-Path $vault 'master.dpapi'
 if (-not [IO.File]::Exists($keyFile)) {
     $key = New-Object byte[] 32
@@ -164,7 +205,14 @@ try {
         if ($list.Items.Count -ne 1 -or $secret.Text) { throw 'Échec de création.' }
         & $onRevoke
         if ($list.Items.Count -ne 0) { throw 'Échec de révocation.' }
-        'DPAPI, proxy, autorisation et révocation OK'
+        foreach ($name in '', 'master.dpapi', 'grants.sqlite') {
+            $item = Join-Path $vault $name
+            $rules = (Get-Acl -LiteralPath $item).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            $others = @($rules | Where-Object { $_.IdentityReference -ne $identity.User -and $_.IdentityReference -ne $system })
+            if (@($rules).Count -eq 0 -or $others.Count -ne 0) { throw "Droits trop larges : $name" }
+        }
+        if (Test-OwnSession $system) { throw 'Session attribuée au mauvais compte.' }
+        "DPAPI, droits, proxy, autorisation et révocation OK. Session du compte : $ownSession"
     } else {
         [void]$form.ShowDialog()
     }
