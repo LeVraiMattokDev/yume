@@ -120,6 +120,8 @@ interface ActiveTurn {
   approvals: Map<string, PendingApproval>;
   /** Turn ended by Yume to move on to a "steer" message. */
   steered: boolean;
+  /** Queue entries already paused before a compaction. Only a new turn or Send now resumes them. */
+  held?: Set<string>;
   done: Promise<void>;
 }
 
@@ -161,7 +163,7 @@ export class TurnRunner {
   /** Saved as they change (`queued_messages`). After a restart they wait for the next turn, or for "Send now". */
   private readonly queues = new Map<string, QueueEntry[]>();
   /** Deferred work belongs to the reply that scheduled it, until a newer turn starts. */
-  private readonly followUps = new Map<string, { kind: "queue" | "compact"; timer: NodeJS.Immediate }>();
+  private readonly followUps = new Map<string, { kind: "queue" | "compact"; timer: NodeJS.Immediate; held?: Set<string> }>();
   private stopping = false;
   /** Thread operations that must finish before another turn can start. */
   private readonly paused = new Map<string, "close" | "rewind">();
@@ -219,13 +221,19 @@ export class TurnRunner {
 
   /** Between turns the next send still owns the thread, unless its message was taken back. */
   private isDraining(threadId: string) {
-    return this.followUps.get(threadId)?.kind === "queue" && this.queues.has(threadId);
+    const pending = this.followUps.get(threadId);
+    return pending?.kind === "queue" && !!this.nextQueued(threadId, pending.held);
+  }
+
+  private nextQueued(threadId: string, held?: Set<string>) {
+    const queue = this.queues.get(threadId);
+    return held?.size ? queue?.find((m) => !held.has(m.id)) : queue?.[0];
   }
 
   /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
   isBusy(threadId: string) {
     const turn = this.running.get(threadId);
-    return Boolean(turn?.assembler) || this.isDraining(threadId) || Boolean(turn && this.queues.get(threadId)?.length);
+    return turn ? Boolean(turn.assembler || this.nextQueued(threadId, turn.held)) : this.isDraining(threadId);
   }
 
   interrupt(threadId: string): boolean {
@@ -237,6 +245,7 @@ export class TurnRunner {
       return false;
     }
     // Stop can arrive while the agent is still finishing an earlier Steer.
+    if (!turn.assembler && turn.steered) turn.held = new Set(this.queues.get(threadId)?.map((m) => m.id));
     turn.steered = false;
     turn.ctrl.abort();
     return true;
@@ -395,7 +404,9 @@ export class TurnRunner {
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const queue = this.queues.get(threadId) ?? [];
     // Sent after Stop, it only waits for the agent to have stopped.
-    const next = delivery === "steer" || (delivery === "auto" && turn?.ctrl.signal.aborted && !turn.steered);
+    const steer = delivery === "steer" || (delivery === "auto" && turn?.ctrl.signal.aborted && !turn.steered);
+    // The first request during compaction goes ahead of a paused queue, just as on an idle thread.
+    const next = steer || (!!turn?.held?.size && !this.nextQueued(threadId, turn.held));
     const message = {
       id: newId("que"),
       threadId,
@@ -415,7 +426,7 @@ export class TurnRunner {
     else queue.push(entry);
     this.queues.set(threadId, queue);
     this.publishQueue(threadId);
-    if (next && turn) {
+    if (steer && turn) {
       turn.steered = true;
       turn.ctrl.abort();
     }
@@ -472,6 +483,7 @@ export class TurnRunner {
     entry.position = position;
     queue.splice(index, 1);
     queue.unshift(entry);
+    (turn ?? this.followUps.get(threadId))?.held?.delete(queueId);
     this.publishQueue(threadId);
     if (turn) {
       turn.steered = true;
@@ -523,20 +535,20 @@ export class TurnRunner {
     this.leaveQueue(threadId, entry.id);
   }
 
-  private schedule(threadId: string, kind: "queue" | "compact") {
+  private schedule(threadId: string, kind: "queue" | "compact", held?: Set<string>) {
     if (this.stopping) return;
     const timer = setImmediate(() => {
       this.followUps.delete(threadId);
       if (this.running.has(threadId) || this.paused.has(threadId)) return;
       try {
         if (kind === "compact") return this.compactIfFull(threadId);
-        const next = this.queues.get(threadId)?.[0];
+        const next = this.nextQueued(threadId, held);
         if (next) this.sendQueued(threadId, next);
       } catch (err) {
         console.error(`[turns] ${kind} for ${threadId}`, err);
       }
     });
-    this.followUps.set(threadId, { kind, timer });
+    this.followUps.set(threadId, { kind, timer, held });
   }
 
   private publishQueue(threadId: string) {
@@ -921,11 +933,14 @@ export class TurnRunner {
 
     const turnId = newId("turn");
     const ctrl = new AbortController();
+    const pending = this.followUps.get(threadId);
     let finishTurn!: () => void;
     const turn: ActiveTurn = {
       turnId,
       ctrl,
       assembler: null,
+      // A scheduled delivery still belongs to the preceding reply. Otherwise current drafts are paused.
+      held: pending?.kind === "queue" ? pending.held : new Set(this.queues.get(threadId)?.map((m) => m.id)),
       pending: new Map(),
       approvals: new Map(),
       steered: false,
@@ -984,7 +999,7 @@ export class TurnRunner {
       if (this.running.get(threadId) === turn) {
         this.running.delete(threadId);
         finishTurn();
-        if (this.queues.get(threadId)?.length) this.schedule(threadId, "queue");
+        if (this.nextQueued(threadId, turn.held)) this.schedule(threadId, "queue", turn.held);
         this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
       }
     }

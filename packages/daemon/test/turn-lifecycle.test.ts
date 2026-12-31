@@ -93,4 +93,123 @@ describe("delivery across turns", () => {
     expect(turns.isBusy(threadId)).toBe(false);
     expect(store.listMessages(threadId)).toHaveLength(2);
   });
+
+  async function pauseQueue() {
+    const { turns, store } = daemon;
+    store.updateThread(threadId, { providerSessionId: "session" });
+    turns.send(threadId, "First");
+    turns.submit(threadId, "Waiting", [], "queue");
+    turns.interrupt(threadId);
+    await turns.waitForIdle(threadId);
+    return turns.queue(threadId)[0]!.id;
+  }
+
+  it.each(["cancelled", "failed", "nothing", "done"])("does not revive a stopped queue when compaction ends with %s", async (end) => {
+    const { turns, store } = daemon;
+    const queueId = await pauseQueue();
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockImplementation(async (ctx) => {
+      if (!ctx.compact) return;
+      if (end === "cancelled") turns.interrupt(threadId);
+      if (end === "failed") throw new Error("Cannot compact");
+      if (end === "done") ctx.emit({ type: "compaction", status: "done", afterTokens: 10 });
+    });
+    const done = turns.compact(threadId);
+    const busy = turns.isBusy(threadId);
+    if (end === "failed") await expect(done).rejects.toThrow("Cannot compact");
+    else expect(await done).toBe(end);
+    await afterDrain();
+    expect(store.listQueued()).toMatchObject([{ id: queueId }]);
+    expect(turns.queue(threadId)).toMatchObject([{ id: queueId }]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(busy).toBe(false);
+  });
+
+  it.each(["before", "after"])("keeps the stopped queue paused when the new message is taken back %s compaction ends", async (when) => {
+    const { turns } = daemon;
+    const queueId = await pauseQueue();
+    vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const done = turns.compact(threadId);
+    const sent = turns.submit(threadId, "Changed my mind", [], "auto");
+    if (sent.status !== "queued") throw new Error("Expected a queued message");
+    expect(turns.isBusy(threadId)).toBe(true);
+    if (when === "after") await done;
+    expect(turns.dequeue(threadId, sent.queueId)).toBe(true);
+    await done;
+    await afterDrain();
+    expect(turns.queue(threadId)).toMatchObject([{ id: queueId }]);
+  });
+
+  it.each(["succeeds", "fails"])("runs a new request before a paused queue and waits to see if it %s", async (end) => {
+    const { turns } = daemon;
+    const queueId = await pauseQueue();
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockImplementation(async (ctx) => {
+      if (!ctx.compact && end === "fails") throw new Error("Turn failed");
+    });
+    const done = turns.compact(threadId);
+    const sent = turns.submit(threadId, "New", [], "auto");
+    await done;
+    await afterDrain();
+    await turns.waitForIdle(threadId);
+    await afterDrain();
+    await turns.waitForIdle(threadId);
+    const prompts = run.mock.calls.map(([ctx]) => ctx.compact ? "Compact" : ctx.prompt);
+    expect(prompts).toEqual(end === "fails" ? ["Compact", "New"] : ["Compact", "New", "Waiting"]);
+    expect(sent).toMatchObject({ status: "queued", position: 1 });
+    expect(turns.queue(threadId)).toMatchObject(end === "fails" ? [{ id: queueId }] : []);
+  });
+
+  it("honors Send now on a stopped message during compaction", async () => {
+    const { turns } = daemon;
+    const queueId = await pauseQueue();
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const done = turns.compact(threadId);
+    expect(turns.promote(threadId, queueId)).toBe(true);
+    expect(await done).toBe("cancelled");
+    await afterDrain();
+    await turns.waitForIdle(threadId);
+    expect(run.mock.calls.map(([ctx]) => ctx.prompt)).toEqual(["Waiting"]);
+    expect(turns.queue(threadId)).toEqual([]);
+  });
+
+  it("keeps a promoted message queued if Stop arrives before compaction lets go", async () => {
+    const { turns } = daemon;
+    const queueId = await pauseQueue();
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const done = turns.compact(threadId);
+    expect(turns.promote(threadId, queueId)).toBe(true);
+    expect(turns.interrupt(threadId)).toBe(true);
+    expect(await done).toBe("cancelled");
+    await afterDrain();
+    expect(run).not.toHaveBeenCalled();
+    expect(turns.queue(threadId)).toMatchObject([{ id: queueId }]);
+  });
+
+  it("honors Send now after compaction and before the next turn begins", async () => {
+    const { turns } = daemon;
+    const queueId = await pauseQueue();
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const done = turns.compact(threadId);
+    turns.submit(threadId, "New", [], "auto");
+    await done;
+    expect(turns.promote(threadId, queueId)).toBe(true);
+    await afterDrain();
+    await turns.waitForIdle(threadId);
+    await afterDrain();
+    await turns.waitForIdle(threadId);
+    expect(run.mock.calls.map(([ctx]) => ctx.compact ? "Compact" : ctx.prompt)).toEqual(["Compact", "Waiting", "New"]);
+    expect(turns.queue(threadId)).toEqual([]);
+  });
+
+  it("resumes a scheduled delivery if compaction starts between two turns", async () => {
+    const { turns, store } = daemon;
+    store.updateThread(threadId, { providerSessionId: "session" });
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    turns.send(threadId, "First");
+    turns.submit(threadId, "Next", [], "queue");
+    await turns.waitForIdle(threadId);
+    expect(await turns.compact(threadId)).toBe("nothing");
+    await afterDrain();
+    await turns.waitForIdle(threadId);
+    expect(run.mock.calls.map(([ctx]) => ctx.compact ? "Compact" : ctx.prompt)).toEqual(["First", "Compact", "Next"]);
+  });
 });
