@@ -245,6 +245,8 @@ function Shell({ id }: { id: string }) {
   const needsRefresh = attachment?.legacy && attachment.missing && slot === 1;
   const replaced = exited && (sessions?.some((item) => item.slot === slot) || (attachment?.legacy && slot !== 1));
   const canRestart = !changing && !replaced && !needsRefresh && Boolean(ready || exited);
+  const detached = !changing && error && !ready && !exited && attachment
+    ? discoverTerminal(sessions, attachment.target)?.terminalId : null;
   const select = (item: TerminalTarget) => {
     const choose = (confirmed = false) => {
       if (current() && !changing) attach(item, sessions === null, false, confirmed);
@@ -276,11 +278,28 @@ function Shell({ id }: { id: string }) {
     }
     if (current()) attach({ slot, terminalId: null }, attachment.legacy, false, confirmed);
   };
+  // A replaced folder may prevent opening the old shell. Closing it is always an explicit choice.
+  const stopDetached = async (terminalId: string) => {
+    if (!current() || !detached || terminalId !== detached || shell.current?.terminalId) return;
+    setRestarting(true);
+    try {
+      await call("terminal.close", { terminalId });
+      if (!current()) return;
+      setSessions((items) => items?.filter((item) => item.terminalId !== terminalId) ?? null);
+      attach({ slot, terminalId: null }, false, true);
+    } catch (e) {
+      if (current()) {
+        setRestarting(false);
+        setError(errorText(e));
+      }
+    }
+  };
   const actions = () => {
     if (!current()) return;
     const old = shell.current?.terminalId ?? null;
-    Alert.alert(t.terminal.tab(slot), old ? t.mobile.restartNote : undefined, [
+    Alert.alert(t.terminal.tab(slot), detached ? t.terminal.stopNote : old ? t.mobile.restartNote : undefined, [
       ...(sessions ? [{ text: t.mobile.refreshTerminals, onPress: reload }] : []),
+      ...(detached ? [{ text: t.terminal.stop(slot), style: "destructive" as const, onPress: () => void stopDetached(detached) }] : []),
       ...(canRestart ? [{ text: t.terminal.restartShell, style: "destructive" as const, onPress: () => void restart(old) }] : []),
       { text: t.common.cancel, style: "cancel" },
     ]);

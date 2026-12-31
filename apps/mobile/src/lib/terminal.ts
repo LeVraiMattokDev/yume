@@ -10,7 +10,7 @@ export function discoverTerminal(live: TerminalSummary[] | null, previous: Termi
 /** Skip the tab bar for a single shell. A downgrade needs an explicit choice to return to slot one. */
 export function terminalChoices(live: TerminalSummary[] | null, slot: number, exited: boolean) {
   if (!live) return exited && slot !== 1 ? [{ slot: 1, terminalId: null, shell: "" }] : [];
-  return live.length > 1 || exited ? live : [];
+  return live.some((item) => item.slot !== slot) || exited ? live : [];
 }
 
 /** Output before the open reply is in the backlog. An exit before that reply still counts. */

@@ -93,6 +93,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
   const slot = target?.slot;
   const online = connection.state === "open" && connection === attached;
   const retry = !!error && !info;
+  // A moved folder can prevent reattachment. Only offer to stop the exact shell the list identified.
+  const detached = retry && tabs && target ? resumeTerminal(tabs.live, target)?.terminalId : null;
 
   // Discover the live shells first. The daemon may have restarted while this window was away.
   useEffect(() => {
@@ -322,7 +324,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     active.closing = true;
     setPending("stopping");
     try {
-      if (active.id) await call("terminal.close", { terminalId: active.id });
+      const terminalId = active.id ?? (!restart && detached);
+      if (terminalId) await call("terminal.close", { terminalId });
     } catch (err) {
       if (active.isCurrent()) {
         active.closing = false;
@@ -391,8 +394,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
             <span className="hidden @min-[24rem]/terminal:inline">{t.terminal.run}</span>
           </button>
         )}
-        {tabs?.multiple && slot && slot > 1 && (
-          <StopTerminal key={info?.terminalId ?? slot} slot={slot} running={!!info} disabled={!online || busy} onStop={() => void stop(false)} />
+        {tabs?.multiple && slot && (slot > 1 || detached) && (
+          <StopTerminal key={info?.terminalId ?? detached ?? slot} slot={slot} running={!!info || !!detached} disabled={!online || busy} onStop={() => void stop(false)} />
         )}
         <button
           type="button"

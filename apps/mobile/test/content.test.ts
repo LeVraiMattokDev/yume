@@ -330,6 +330,8 @@ describe("events for the selected shell", () => {
     expect(terminalChoices([last], 4, false)).toEqual([]);
     expect(terminalChoices([first, last], 4, false)).toEqual([first, last]);
     expect(terminalChoices([first], 4, true)).toEqual([first]);
+    // The failed tab still needs a way to reach the last live shell.
+    expect(terminalChoices([first], 4, false)).toEqual([first]);
     expect(terminalChoices([], 4, true)).toEqual([]);
     expect(terminalChoices(null, 4, true)).toEqual([{ slot: 1, terminalId: null, shell: "" }]);
   });

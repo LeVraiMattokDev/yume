@@ -1471,6 +1471,45 @@ async function terminalChecks(page) {
   await sent(1);
   check(await add.isEnabled(), "terminal: no free slot after stopping extra shells");
   await page.keyboard.press("Control+Shift+E");
+  // A directory can be replaced while its shell still exists. Do not lose the way to stop it.
+  await page.evaluate(async () => {
+    const { getState, set } = await import("/src/state/store.ts");
+    const send = WebSocket.prototype.send;
+    window.closedSessions = [];
+    window.undoTerminalFault = () => { WebSocket.prototype.send = send; };
+    WebSocket.prototype.send = function (data) {
+      const { method, id, params } = typeof data === "string" ? JSON.parse(data) : {};
+      if (method === "terminal.close") window.closedSessions.push(params.terminalId);
+      if (method !== "terminal.open") return send.call(this, data);
+      window.failedSession = params.expectedTerminalId;
+      const error = { code: "conflict", message: "Terminal folder changed" };
+      queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", {
+        data: JSON.stringify({ t: "res", id, ok: false, error }),
+      })));
+    };
+    set({ connection: { ...getState().connection } });
+  });
+  const refresh = page.locator("[data-terminal-refresh]:enabled");
+  await refresh.waitFor();
+  check(await stop.isVisible(), "terminal: cannot stop a shell with a replaced folder");
+  if (await stop.isVisible()) {
+    await stop.click();
+    await confirm.waitFor();
+    await page.keyboard.press("Escape");
+    await confirm.waitFor({ state: "hidden" });
+    check(await page.evaluate(() => !window.closedSessions.length), "terminal: cancelled stop still killed the detached shell");
+    await stop.click();
+    await confirm.click();
+    await input.waitFor({ state: "detached" });
+    check(await page.evaluate(() => window.failedSession && window.closedSessions.length === 1 && window.closedSessions[0] === window.failedSession),
+      "terminal: stop targeted another shell");
+    await page.evaluate(() => window.undoTerminalFault());
+    await page.keyboard.press("Control+Backquote");
+  } else {
+    await page.evaluate(() => window.undoTerminalFault());
+    await refresh.click();
+  }
+  await ready(1);
   await input.focus();
   await page.keyboard.type("exit\r");
   await page.locator('button[title="echo hello"]:disabled').waitFor();
