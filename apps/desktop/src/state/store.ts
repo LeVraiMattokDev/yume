@@ -52,7 +52,7 @@ import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, TransportError, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
-import { computerIdFor, migrateComputerStorage, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend } from "./draft-storage.ts";
+import { computerIdFor, migrateComputerStorage, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend, type Recipient, type SendRoute } from "./draft-storage.ts";
 
 export interface Selection {
   providerId: string;
@@ -1388,7 +1388,11 @@ export function resend(message: Message) {
 }
 
 export type SendPhase = "worktree" | "starting" | "sending" | "recovering";
-export type DraftSender = (message: ComposerDraft, delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
+export interface DraftSubmission extends ComposerDraft {
+  /** Register every destination before the first send can leave the window. */
+  route?: (threadIds: string[]) => SendRoute | undefined;
+}
+export type DraftSender = (message: DraftSubmission, delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 
 /** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
 export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
@@ -1557,11 +1561,48 @@ export function returnToDraft(key: string, { text, files, design }: ComposerDraf
 }
 
 /** A comparison can fail on just one contender after the user has left this computer. */
-export function comparisonDrafts() {
+function restoreMissed(owner: ComputerDrafts, missed: string[], message: ComposerDraft, reason: string, notify: boolean) {
+  // The sent draft owns its preview URLs. The recovered files keep their bytes.
+  const files = message.files.map(({ previewUrl: _, ...file }) => file);
+  const text = message.text.trim();
+  for (const id of missed) {
+    const { drafts, sending } = owner.away ?? state;
+    const earlier = drafts[id];
+    if (earlier && (sending[id] || owner.unanswered.has(id))) {
+      // The earlier send must remain at the start for its own receipt, even on reload.
+      setComposerDraft(id, {
+        text: [earlier.text, text].filter(Boolean).join("\n\n"),
+        files: [...earlier.files, ...files],
+        design: earlier.design ?? message.design,
+      }, owner);
+    } else returnToDraft(id, { text, files, design: message.design }, owner);
+  }
+  if (notify) showNotice(getT().compare.missed(missed.length, reason));
+}
+
+export function draftRecipients(message: DraftSubmission, threadIds: string[]) {
   const owner = computerDrafts;
+  const source = rpc();
+  const { connection } = state;
+  const route = message.route?.(threadIds);
   return {
-    send: sendMessage.bind(null, rpc()),
-    returnToDraft: (key: string, draft: ComposerDraft) => returnToDraft(key, draft, owner),
+    async send(id: string, outgoing: ComposerDraft, delivery: "auto" | "steer") {
+      const target = route?.recipients.find((r) => r.threadId === id);
+      try {
+        const sent = await sendMessage(source, id, outgoing, delivery, target?.requestId);
+        if (target) target.result = sent;
+        return sent;
+      } catch (error) {
+        if (target && !(error instanceof TransportError) && state.connection === connection) target.result = null;
+        throw error;
+      }
+    },
+    missed(ids: string[], error: unknown) {
+      // A lost reply is not a refusal. Keep one shared draft until every result is known.
+      if (route?.recipients.some((r) => r.result === undefined)) throw new TransportError(getT().composer.checkSend);
+      if (ids.length === threadIds.length) throw error;
+      restoreMissed(owner, ids, message, error instanceof Error ? error.message : String(error), state.connection === connection);
+    },
   };
 }
 
@@ -1585,10 +1626,19 @@ function confirmDraft(key: string, sent: ComposerDraft, owner: ComputerDrafts) {
 
 /** A manual retry can join the check started by reconnection. Neither sends a message. */
 const checkingSends = new WeakMap<PendingSend, { connection: ConnectionStatus; result: Promise<boolean> }>();
-const retryIds = new WeakMap<ComposerDraft, string>();
+const retryIds = new WeakMap<ComposerDraft, Recipient[]>();
+function requestIdFor(draft: ComposerDraft, threadId: string) {
+  return retryIds.get(draft)?.find((r) => r.threadId === threadId)?.requestId ?? newNonce().slice(0, 32);
+}
 
 function sendError(owner: ComputerDrafts, key: string, error?: string) {
   updateDrafts(owner, { sendErrors: { ...(owner.away ?? state).sendErrors, [key]: error } });
+}
+
+async function readReceipt(source: DaemonClient, { threadId, requestId }: Recipient) {
+  const receipt = await source.call("threads.receipt", { threadId, requestId }, 120_000);
+  if (receipt !== null && receipt?.status !== "started" && receipt?.status !== "queued") throw new Error(getT().connection.daemonError);
+  return receipt;
 }
 
 /** Only an explicit null permits a retry. The contents of the conversation prove nothing about this request. */
@@ -1603,19 +1653,23 @@ async function checkSend(key: string, pending: PendingSend): Promise<boolean> {
   const checking = checkingSends.get(pending);
   if (checking?.connection === connection) return checking.result;
   const current = () => client === source && state.connection === connection && owner.unanswered.get(key) === pending;
-  const result = source.call("threads.receipt", { threadId: key, requestId: pending.requestId }, 120_000).then((receipt) => {
+  const recipients = pending.route ? pending.route.recipients : [{ threadId: key, requestId: pending.requestId }];
+  const result = Promise.all(recipients.map((r) => r.result === undefined ? readReceipt(source, r) : r.result)).then((receipts) => {
     if (!current()) return false;
-    if (receipt !== null && receipt?.status !== "started" && receipt?.status !== "queued") throw new Error(getT().connection.daemonError);
     owner.unanswered.delete(key);
-    if (receipt) {
+    const missed = recipients.filter((_, i) => !receipts[i]).map((r) => r.threadId);
+    const absent = missed.length === recipients.length;
+    if (!absent) {
+      if (missed.length) restoreMissed(owner, missed, pending.draft, pending.missingFiles ? getT().composer.reattach : getT().composer.notReceived, true);
       confirmDraft(key, pending.draft, owner);
       sendError(owner, key);
     } else {
       const current = state.drafts[key];
-      if (current && sameSubmission(current, pending)) retryIds.set(current, pending.requestId);
+      if (current && sameSubmission(current, pending)) retryIds.set(current, recipients);
+      if (pending.route) sendError(owner, key, pending.missingFiles ? getT().composer.reattach : getT().composer.notReceived);
     }
     saveSubmission(owner, key);
-    return !receipt;
+    return absent;
   }).catch(() => {
     if (current()) sendError(owner, key, getT().composer.checkSend);
     return false;
@@ -1652,13 +1706,25 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
     sendError(owner, key);
     if (via) {
       setPhase("sending");
-      await via(message, delivery, setPhase);
+      const route = (threadIds: string[]) => {
+        if (client !== source || connection !== state.connection) throw new Error(getT().connection.disconnected);
+        if (connection.state !== "open" || !connection.daemon.sendReceipts) return;
+        const recipients = threadIds.map((threadId) => ({ threadId, requestId: requestIdFor(draft, threadId) }));
+        retryIds.delete(draft);
+        pending = { draft, route: { recipients } };
+        owner.unanswered.set(key, pending);
+        saveSubmission(owner, key);
+        return pending.route;
+      };
+      await via({ ...message, route }, delivery, setPhase);
+      if (pending) owner.unanswered.delete(key);
     } else {
       threadId ??= await createThread(message.text, setPhase);
       if (!source || client !== source) throw new Error(getT().connection.disconnected);
       setPhase("sending");
       if (state.connection.state === "open" && state.connection.daemon.sendReceipts) {
-        const requestId = retryIds.get(draft) ?? newNonce().slice(0, 32);
+        const requestId = requestIdFor(draft, threadId);
+        retryIds.delete(draft);
         pending = { requestId, draft, first: threadId !== key };
         owner.unanswered.set(threadId, pending);
         if (pending.first) {

@@ -135,6 +135,7 @@ export const fr: Messages = {
   composer: {
     checkSend: "Envoi incertain. Vérifiez le fil et la file d’attente avant de renvoyer le message.",
     receiptUnavailable: "Reconnectez-vous à un service compatible pour vérifier l’envoi précédent.",
+    notReceived: "Le service n’a pas reçu ce message.",
     readingFiles: "Lecture des fichiers…",
     insertSuggestion: "Insérer la suggestion",
     stash: "Mettre de côté",

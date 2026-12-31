@@ -1,7 +1,7 @@
 import { titleFrom } from "@yume/protocol";
 import { getT } from "../i18n/index.ts";
 import { startingLineup, type Contender } from "../lib/compare.ts";
-import { call, comparisonDrafts, deleteThreads, getState, readJson, reopenThread, selectComparison, set, showNotice, writeJson, type ComposerDraft, type DraftSender } from "./store.ts";
+import { call, draftRecipients, deleteThreads, getState, readJson, reopenThread, selectComparison, set, writeJson, type DraftSubmission, type DraftSender } from "./store.ts";
 
 /** Agents of the last comparison, offered again for the next one. */
 const LINEUP_KEY = "yume.lineup";
@@ -45,25 +45,21 @@ export const sendToLineup: DraftSender = async ({ text, files, design }, _delive
 };
 
 /** The same follow-up to every contender still open. One that did not get it keeps it as a draft in its own thread. */
-export async function sendToAll(threadIds: string[], message: ComposerDraft, delivery: "auto" | "steer") {
-  const { connection } = getState();
-  const { send, returnToDraft } = comparisonDrafts();
+export async function sendToAll(threadIds: string[], message: DraftSubmission, delivery: "auto" | "steer") {
+  const ids = [...new Set(threadIds)];
+  if (!ids.length) throw new Error(getT().composer.notReceived);
+  const recipients = draftRecipients(message, ids);
   const missed: string[] = [];
   let reason: unknown;
   await Promise.all(
-    threadIds.map((id) =>
-      send(id, message, delivery).catch((err: unknown) => {
+    ids.map((id) =>
+      recipients.send(id, message, delivery).catch((err: unknown) => {
         missed.push(id);
         reason = err;
       }),
     ),
   );
-  if (!missed.length) return;
-  if (missed.length === threadIds.length) throw reason;
-  // The previews go away with the message that was sent.
-  const files = message.files.map(({ previewUrl: _, ...file }) => file);
-  for (const id of missed) returnToDraft(id, { ...message, files });
-  if (getState().connection === connection) showNotice(getT().compare.missed(missed.length, reason instanceof Error ? reason.message : String(reason)));
+  if (missed.length) recipients.missed(missed, reason);
 }
 
 /** Stops every contender still at work. */

@@ -135,6 +135,7 @@ export const de: Messages = {
   composer: {
     checkSend: "Zustellung unklar. Prüfe vor dem erneuten Senden den Thread und die Warteschlange.",
     receiptUnavailable: "Verbinde dich mit einem kompatiblen Dienst, um die letzte Nachricht zu prüfen.",
+    notReceived: "Der Dienst hat diese Nachricht nicht erhalten.",
     readingFiles: "Dateien werden gelesen…",
     insertSuggestion: "Vorschlag einfügen",
     stash: "Entwurf zurücklegen",

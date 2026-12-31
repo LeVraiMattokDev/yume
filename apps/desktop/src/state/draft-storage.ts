@@ -1,4 +1,4 @@
-import { DESIGN_KINDS, proofOf } from "@yume/protocol";
+import { DESIGN_KINDS, MAX_CONTENDERS, proofOf, type SendResult } from "@yume/protocol";
 import type { ConnectionTarget } from "../lib/daemon-client.ts";
 import type { ComposerDraft } from "./store.ts";
 
@@ -32,13 +32,38 @@ export function migrateComputerStorage(computerId: string | null) {
   }
 }
 
-/** The bytes stay with the open window. A reload can only recover the text. */
-export interface PendingSend {
+export interface Recipient {
+  threadId: string;
   requestId: string;
+  /** While this window stays open, check only the replies that were lost. */
+  result?: SendResult | null;
+}
+
+export interface SendRoute {
+  recipients: Recipient[];
+}
+
+/** The bytes stay with the open window. A reload can only recover the text. */
+export type PendingSend = ({ requestId: string; route?: never } | { requestId?: never; route: SendRoute }) & {
   draft: ComposerDraft;
   /** A brand new thread has a blank composer for the next message while this one leaves. */
   first?: boolean;
   missingFiles?: boolean;
+};
+
+const requestIdOf = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+
+function readRoute(value: unknown): SendRoute | undefined {
+  if (!value || typeof value !== "object" || !("recipients" in value)) return;
+  const { recipients } = value;
+  if (!Array.isArray(recipients) || !recipients.length || recipients.length > MAX_CONTENDERS) return;
+  const targets: Recipient[] = [];
+  for (const item of recipients) {
+    if (!item || typeof item.threadId !== "string" || !item.threadId || !requestIdOf(item.requestId)) return;
+    if (targets.some((r) => r.threadId === item.threadId || r.requestId === item.requestId)) return;
+    targets.push({ threadId: item.threadId, requestId: item.requestId });
+  }
+  return { recipients: targets };
 }
 
 /** Never compare files by name and size alone or reuse a request ID after a file was lost. */
@@ -63,19 +88,23 @@ export function storedDraft(current: ComposerDraft | undefined, sent?: PendingSe
   const input = current?.text ?? "";
   const text = sent?.first ? [sent.draft.text, input].filter(Boolean).join("\n\n") : input;
   if (!sent || !text) return text || undefined;
-  const { draft, requestId } = sent;
+  const { draft, requestId, route } = sent;
   const original = text.startsWith(draft.text) ? draft.text : draft.text.trimEnd();
   if (!original || (text !== original && !text.startsWith(original + "\n\n"))) return text;
-  return { text, requestId, length: original.length, design: draft.design, hadFiles: sent.missingFiles || draft.files.length > 0 };
+  const proof = route ? { route: { recipients: route.recipients.map(({ threadId, requestId }) => ({ threadId, requestId })) } } : { requestId };
+  return { text, ...proof, length: original.length, design: draft.design, hadFiles: sent.missingFiles || draft.files.length > 0 };
 }
 
 export function readStoredDraft(value: unknown): { draft: ComposerDraft; pending?: PendingSend } | undefined {
   if (typeof value === "string" && value) return { draft: { text: value, files: [] } };
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const { text, requestId, length, design, hadFiles } = value as Record<string, unknown>;
-  if (typeof text !== "string" || !text || typeof requestId !== "string" || !/^[a-f0-9]{32}$/.test(requestId)) return;
+  const { text, requestId, length, design, hadFiles, route } = value as Record<string, unknown>;
+  if (typeof text !== "string" || !text) return;
+  const targets = readRoute(route);
+  const proof = targets ? { route: targets } : requestIdOf(requestId) ? { requestId } : null;
+  if (!proof) return route ? { draft: { text, files: [] } } : undefined;
   if (typeof length !== "number" || !Number.isInteger(length) || length < 1 || length > text.length ||
     (length !== text.length && !text.startsWith("\n\n", length))) return { draft: { text, files: [] } };
   const draft: ComposerDraft = { text, files: [], design: DESIGN_KINDS.find((kind) => kind === design) };
-  return { draft, pending: { requestId, draft: { ...draft, text: text.slice(0, length) }, missingFiles: hadFiles !== false } };
+  return { draft, pending: { ...proof, draft: { ...draft, text: text.slice(0, length) }, missingFiles: hadFiles !== false } };
 }
