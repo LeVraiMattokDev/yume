@@ -321,6 +321,7 @@ export const rpcParamSchemas = {
   /** Opens a public address for paired phones (Cloudflare quick tunnel). It takes minutes: `tunnel.updated` tells the rest. */
   "tunnel.start": z.object({}),
   "tunnel.stop": z.object({}),
+  "gateway.task": z.object({ threadId: id, action: z.enum(["status", "pair", "revoke"]) }),
   "skills.manage": z.discriminatedUnion("action", [
     z.object({ action: z.literal("list") }),
     z.object({ action: z.literal("install"), target: z.enum(["agents", "claude", "gemini"]), text: z.string().max(65536) }),
@@ -542,6 +543,7 @@ export interface RpcResults {
   "tunnel.status": TunnelStatus;
   "tunnel.start": TunnelStatus;
   "tunnel.stop": TunnelStatus;
+  "gateway.task": { origin: string; code: string | null } | null;
   "skills.manage": { target: "agents" | "claude" | "gemini"; name: string }[];
   "settings.get": Settings;
   "settings.update": Settings;

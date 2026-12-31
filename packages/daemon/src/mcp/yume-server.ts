@@ -21,6 +21,7 @@ import type { Store } from "../store.ts";
 import { isFreer, messageText, type ThreadService } from "../threads.ts";
 import type { AttachmentInput, EventBus, TurnRunner } from "../turns.ts";
 import { isBelow, registerArtifactTools } from "./artifact-tools.ts";
+import { grantsFor, GRANT_HEADER, validProof } from "../gateway.ts";
 import { DESIGN_INSTRUCTIONS, registerDesignTools } from "./design-tools.ts";
 import { CLAUDE_FREE_TOOLS } from "./free-tools.ts";
 
@@ -183,7 +184,7 @@ const decodeCursor = (cursor: string | undefined) => {
  * approvals; settles threads. Agents started by Yume also use it for interactive approvals
  * (Claude Code `--permission-prompt-tool`) and to create sub-threads.
  */
-export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | null, frameUrl: string): McpServer {
+export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | null, frameUrl: string, proof?: unknown): McpServer {
   const { store, providers, turns, threads, bus } = deps;
   const caller = callerThreadId ? store.getThread(callerThreadId) : undefined;
   const longestWait = (caller && providers.get(caller.providerId)?.toolSeconds) ?? Infinity;
@@ -671,6 +672,16 @@ export function createYumeMcpServer(deps: YumeMcpDeps, callerThreadId: string | 
   // Only the replies of a thread are drawn by the app.
   if (callerThreadId) {
     registerChatUiGuide(server);
+    if (process.env.YUME_LOCAL_PROXY === "1" && caller && !caller.bakuId && validProof(callerThreadId, proof)) {
+      server.registerTool("gateway_chat", {
+        description: "Send text to OpenAI GPT-4.1 mini using this thread's temporary paid grant. Only on explicit user request.",
+        inputSchema: z.object({ prompt: z.string().trim().min(1).max(8192) }),
+      }, async ({ prompt }) => {
+        requireThread(callerThreadId);
+        const reply = await grantsFor(store).request(callerThreadId, "chat", prompt);
+        return { content: [{ type: "text" as const, text: reply }] };
+      });
+    }
     registerArtifactTools(server, deps, callerThreadId);
     registerDesignTools(server, { ...deps, frameUrl }, callerThreadId);
   }
@@ -733,7 +744,7 @@ export async function handleYumeMcpRequest(deps: YumeMcpDeps, req: IncomingMessa
     registerChatUiGuide(server);
     // The others ask through Yume's own channels.
     if (caller.providerId === "claude-code") registerApprovalTool(server, deps.turns, caller.id);
-  } else server = createYumeMcpServer(deps, caller?.id ?? null, frameUrl(req.socket));
+  } else server = createYumeMcpServer(deps, caller?.id ?? null, frameUrl(req.socket), req.headers[GRANT_HEADER]);
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: false });
   // Each request has its own server: an agent that gives up on a call says so to another one.
   transport.onmessage = (message) => {

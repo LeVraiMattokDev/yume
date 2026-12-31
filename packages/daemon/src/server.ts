@@ -1,3 +1,4 @@
+import { grantsFor } from "./gateway.ts";
 import { manageSkills } from "./skills.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -433,6 +434,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "tunnel.stop": (_p, s) => {
       requireOwner(s);
       return tunnel.stop();
+    },
+    "gateway.task": (p, s) => {
+      requireOwner(s);
+      requireOwnThread(p.threadId);
+      return grantsFor(store).manage(p.threadId, p.action);
     },
     "skills.manage": (p, s) => {
       requireOwner(s);

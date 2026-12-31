@@ -14,6 +14,7 @@ import { Looker } from "./design/look.ts";
 import { findEditor } from "./git.ts";
 import { homedir } from "node:os";
 import { McpManager } from "./mcp/manager.ts";
+import { GRANT_HEADER, taskProof } from "./gateway.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "./mcp/yume-server.ts";
 import { PriceFeed } from "./price-feed.ts";
 import { augmentPathLocal, augmentPathRegistryAsync } from "./providers/process.ts";
@@ -71,7 +72,11 @@ async function main() {
           url: mcpUrl,
           token: config.token,
           approvalTool: `mcp__yume__${APPROVAL_TOOL}`,
-          headers: { Authorization: `Bearer ${config.token}`, [THREAD_HEADER]: threadId },
+          headers: {
+            Authorization: `Bearer ${config.token}`,
+            [THREAD_HEADER]: threadId,
+            ...(process.env.YUME_LOCAL_PROXY === "1" ? { [GRANT_HEADER]: taskProof(threadId) } : {}),
+          },
         }),
   });
   const terminals = new TerminalManager(bus);
