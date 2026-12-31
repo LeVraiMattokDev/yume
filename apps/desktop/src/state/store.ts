@@ -53,6 +53,7 @@ import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, TransportError, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
+import { ActionReceipts, readReceipt, type SendAction } from "./send-receipts.ts";
 import { DraftCache } from "./draft-cache.ts";
 import {
   computerIdFor, isErrand, migrateComputerStorage, prependDraft, readStoredDraft, remainingText, sameSubmission, storedDraft,
@@ -1363,15 +1364,27 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   return thread.id;
 }
 
+function sendAction(source: DaemonClient, threadId: string, action: SendAction, deliver: (requestId?: string) => Promise<RpcResult<"threads.send">>) {
+  const { connection } = state;
+  return computerDrafts.actions.send({ source, threadId, action, deliver, connection, connected: () => client === source && state.connection === connection });
+}
+
 /**
  * Sends a message. If a turn is already running, "auto" queues it (sent after the turn)
  * and "steer" stops the turn and restarts right away with this message.
  * `answerTo`: the interface it was sent with.
  */
-export async function send(threadId: string, message: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
+export async function send(
+  threadId: string,
+  message: ComposerDraft & { answerTo?: string },
+  delivery: "auto" | "steer" = "auto",
+  action: SendAction = { key: message.answerTo ? `answer:${message.answerTo}` : "message" },
+) {
   const source = rpc();
-  const sent = await sendMessage(source, threadId, message, delivery);
+  const { connection } = state;
+  const sent = await sendAction(source, threadId, action, (requestId) => sendMessage(source, threadId, message, delivery, requestId));
   requireClient(source);
+  if (state.connection !== connection) throw new Error(getT().connection.disconnected);
   return sent;
 }
 
@@ -1392,35 +1405,43 @@ async function sendMessage(source: DaemonClient, threadId: string, { text, files
 export const isConflict = (error: string) => error.startsWith("Merge conflict in ");
 
 /** The agent brings the base branch into its worktree and solves the conflict: the next merge goes through. */
-export const askToSolve = (threadId: string, conflict: string, base: string) => send(threadId, { text: getT().git.conflictRequest(conflict, base), files: [] });
+export const askToSolve = (threadId: string, conflict: string, base: string) =>
+  send(threadId, { text: getT().git.conflictRequest(conflict, base), files: [] }, "auto", { key: "merge-conflict" });
 
 const retrying = new Map<string, { connection: ConnectionStatus; result: Promise<void> }>();
 
 /** Retry the same message once, with its files. A competing turn must not leave a duplicate in the queue. */
 export function resend(message: Message) {
   const { connection } = state;
-  const pending = retrying.get(message.id);
+  const key = JSON.stringify([message.threadId, message.id]);
+  const pending = retrying.get(key);
   if (pending?.connection === connection) return pending.result;
+  const source = rpc();
   const text = message.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
   const design = message.parts.find((p) => p.kind === "design")?.of;
   const answerTo = message.parts.find((p) => p.kind === "answer")?.to;
-  const result = call("threads.send", { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "now" }, 120_000)
+  const action = { key: `retry:${message.id}`, intent: message.id };
+  const result = sendAction(source, message.threadId, action, (requestId) => source.call(
+    "threads.send",
+    { threadId: message.threadId, text, design, answerTo, filesOf: message.id, delivery: "now", ...(requestId && { requestId }) },
+    120_000,
+  ))
     .then((sent) => {
       if (state.connection !== connection) return;
       promptAccepted();
       if (sent.status === "started") set({ sentTo: { threadId: message.threadId } });
     })
     .finally(() => {
-      if (retrying.get(message.id)?.result === result) retrying.delete(message.id);
+      if (retrying.get(key)?.result === result) retrying.delete(key);
     });
-  retrying.set(message.id, { connection, result });
+  retrying.set(key, { connection, result });
   return result;
 }
 
 export type SendPhase = "worktree" | "starting" | "sending" | "recovering";
 export interface DraftSubmission extends ComposerDraft {
   /** Register every destination before the first send can leave the window. */
-  route?: (threadIds: string[], errand?: Errand) => SendRoute | undefined;
+  route: (threadIds: string[], errand?: Errand) => SendRoute | undefined;
 }
 export type DraftSender = (message: DraftSubmission, delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 
@@ -1429,6 +1450,8 @@ export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeCompariso
 
 type DraftState = Pick<AppState, "drafts" | "fileReads" | "sending" | "sendErrors">;
 interface ComputerDrafts {
+  /** Form actions and retries have no saved composer. Their proofs stay in this window. */
+  actions: ActionReceipts;
   cache: DraftCache;
   recoveries: Map<string, DraftRecovery>;
   /** While this computer is selected its drafts live in the app state. */
@@ -1439,7 +1462,7 @@ interface ComputerDrafts {
 
 const draftsByComputer = new Map<string, ComputerDrafts>();
 function newDrafts(storageKey: string | null): ComputerDrafts {
-  return { cache: new DraftCache(storageKey), unanswered: new Map(), recoveries: new Map() };
+  return { cache: new DraftCache(storageKey), actions: new ActionReceipts(), unanswered: new Map(), recoveries: new Map() };
 }
 let computerDrafts = newDrafts(null);
 
@@ -1621,7 +1644,7 @@ export function draftRecipients(message: DraftSubmission, threadIds: string[], e
   const owner = computerDrafts;
   const source = rpc();
   const { connection } = state;
-  const route = message.route?.(threadIds, errand);
+  const route = message.route(threadIds, errand);
   return {
     async send(id: string, outgoing: ComposerDraft, delivery: "auto" | "steer") {
       const target = route?.recipients.find((r) => r.threadId === id);
@@ -1671,12 +1694,6 @@ function requestIdFor(draft: ComposerDraft, threadId: string) {
 
 function sendError(owner: ComputerDrafts, key: string, error?: string) {
   updateDrafts(owner, { sendErrors: { ...(owner.away ?? state).sendErrors, [key]: error } });
-}
-
-async function readReceipt(source: DaemonClient, { threadId, requestId }: Recipient) {
-  const receipt = await source.call("threads.receipt", { threadId, requestId }, 120_000);
-  if (receipt !== null && receipt?.status !== "started" && receipt?.status !== "queued") throw new Error(getT().connection.daemonError);
-  return receipt;
 }
 
 /** Only an explicit null permits a retry. The contents of the conversation prove nothing about this request. */

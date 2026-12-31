@@ -2529,6 +2529,168 @@ describe("A message sent from a thread", () => {
     expect(store.readJson("yume.githubStar", null)).toMatchObject({ count: 1 });
   });
 
+  it("verifies the exact retry after reconnect instead of sending its files twice", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const send = vi.fn((_params: Record<string, unknown>) => {
+      daemon.lose!(500);
+      throw new Error("Offline");
+    });
+    daemon.answers["threads.send"] = send;
+    await expect(store.resend(message)).rejects.toThrow(/uncertain/);
+    const requestId = send.mock.calls[0]![0].requestId;
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    expect(send.mock.calls[0]![0]).toMatchObject({
+      filesOf: message.id, text: "Try again", design: "poster", answerTo: "msg_0", delivery: "now",
+    });
+    const check = vi.fn(() => ({ status: "started", turnId: "turn_2", messageId: "msg_2" }));
+    daemon.answers["threads.receipt"] = check;
+    daemon.open!();
+    await Promise.all([store.resend(message), store.resend({ ...message })]);
+    expect(check).toHaveBeenCalledExactlyOnceWith({ threadId: message.threadId, requestId });
+    expect(send).toHaveBeenCalledOnce();
+    expect(store.readJson("yume.githubStar", null)).toMatchObject({ count: 1 });
+    expect(store.getState().sentTo).toEqual({ threadId: message.threadId });
+  });
+
+  it("keeps a retry on its original computer when the same message ID exists elsewhere", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const sent = { status: "started", turnId: "turn_2", messageId: "msg_2" };
+    const send = vi.fn((_params: Record<string, unknown>) => sent).mockImplementationOnce(() => {
+      daemon.lose!(500);
+      throw new Error("Offline");
+    });
+    const check = vi.fn(() => sent);
+    daemon.answers["threads.send"] = send;
+    daemon.answers["threads.receipt"] = check;
+    await expect(store.resend(message)).rejects.toThrow();
+    await switchComputer(store, { ...home, token: "other" });
+    await store.resend(message);
+    expect(check).not.toHaveBeenCalled();
+    expect(send.mock.calls[1]![0].requestId).not.toBe(send.mock.calls[0]![0].requestId);
+    await switchComputer(store, home);
+    await store.resend(message);
+    expect(check).toHaveBeenCalledExactlyOnceWith({ threadId: message.threadId, requestId: send.mock.calls[0]![0].requestId });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks a retry still in flight on the previous connection and counts the turn once", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const accepted = { status: "started", turnId: "turn_2", messageId: "msg_2" };
+    let finish!: () => void;
+    const send = vi.fn<() => unknown>(() => accepted)
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(accepted))));
+    daemon.answers["threads.send"] = send;
+    daemon.answers["threads.receipt"] = () => accepted;
+    const old = store.resend(message);
+    daemon.open!();
+    await store.resend(message);
+    finish();
+    await old;
+    expect(send).toHaveBeenCalledOnce();
+    expect(store.readJson("yume.githubStar", null)).toMatchObject({ count: 1 });
+  });
+
+  it("reuses the retry proof only for confirmed absence and generates a new one after a refusal", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    const send = vi.fn((_params: Record<string, unknown>) => ({ status: "started" }))
+      .mockImplementationOnce(() => { throw new TransportError("Timed out"); })
+      .mockImplementationOnce(() => { throw new Error("Busy"); });
+    daemon.answers["threads.send"] = send;
+    daemon.answers["threads.receipt"] = () => null;
+    await expect(store.resend(message)).rejects.toThrow(/did not receive/);
+    expect(send).toHaveBeenCalledOnce();
+    await expect(store.resend(message)).rejects.toThrow("Busy");
+    await store.resend(message);
+    const [first, second, third] = send.mock.calls.map(([params]) => params.requestId);
+    expect(first).toMatch(/^[a-f0-9]{32}$/);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it("keeps a private follow-up intact while its original receipt is checked", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    let current = true;
+    const action = { key: "follow-up", intent: Symbol(), current: () => current };
+    const send = vi.fn((_params: Record<string, unknown>) => { throw new TransportError("Timed out"); });
+    daemon.answers["threads.send"] = send;
+    daemon.answers["threads.receipt"] = () => { throw new Error("Offline"); };
+    const deliver = () => store.send("thr_1", { text: "Follow-up", files: [] }, "steer", action);
+    await expect(deliver()).rejects.toThrow(/uncertain/);
+    let finish!: () => void;
+    daemon.answers["threads.receipt"] = () => new Promise((resolve) => (finish = () => resolve(null)));
+    const retry = deliver();
+    current = false;
+    finish();
+    await expect(retry).rejects.toThrow(/changed/);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ delivery: "steer", requestId: expect.any(String) }));
+  });
+
+  it("tracks interactive answers, artifact fixes and merge conflicts separately without saving their contents", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect, data } = await startFresh();
+    await connect();
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    const send = vi.fn((_params: Record<string, unknown>) => { throw new TransportError("Timed out"); });
+    const check = vi.fn(() => ({ status: "queued", queueId: "q", turnId: "turn", position: 1 }));
+    daemon.answers["threads.send"] = send;
+    daemon.answers["threads.receipt"] = check;
+    const input = { text: "Private answer", files: [] };
+    await store.send("thr_1", { ...input, answerTo: "block" });
+    await store.send("thr_1", input, "auto", { key: "artifact:1:id" });
+    await store.askToSolve("thr_1", "Merge conflict in private.txt", "main");
+    expect(new Set(send.mock.calls.map(([params]) => params.requestId)).size).toBe(3);
+    for (const [{ threadId, requestId }] of send.mock.calls) expect(check).toHaveBeenCalledWith({ threadId, requestId });
+    expect(JSON.stringify([...data])).not.toContain("Private answer");
+    expect(JSON.stringify([...data])).not.toContain("private.txt");
+  });
+
+  it("does not suppress another control or silently accept a changed interactive answer", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    const accepted = { status: "started", turnId: "turn", messageId: "msg" };
+    const send = vi.fn((_params: Record<string, unknown>) => accepted)
+      .mockImplementationOnce(() => { throw new TransportError("Timed out"); });
+    const check = vi.fn(() => accepted).mockImplementationOnce(() => { throw new Error("Offline"); });
+    daemon.answers["threads.send"] = send;
+    daemon.answers["threads.receipt"] = check;
+    const answer = (text: string, answerTo: string) => store.send("thr_1", { text, files: [], answerTo });
+    await expect(answer("First", "widget")).rejects.toThrow(/uncertain/);
+    await answer("Second", "other");
+    await store.askToSolve("thr_1", "Merge conflict in file", "main");
+    expect(check).toHaveBeenCalledOnce();
+    await expect(answer("Changed", "widget")).rejects.toThrow(/earlier message was delivered/);
+    expect(send).toHaveBeenCalledTimes(3);
+    await answer("Changed", "widget");
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(new Set(send.mock.calls.map(([params]) => params.requestId)).size).toBe(4);
+  });
+
+  it("does not collapse retries for two different threads with matching message IDs", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const send = vi.fn((_params: Record<string, unknown>) => ({ status: "started" }));
+    daemon.answers["threads.send"] = send;
+    await Promise.all([store.resend(message), store.resend({ ...message, threadId: "another" })]);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]![0].requestId).not.toBe(send.mock.calls[1]![0].requestId);
+  });
+
   it("refuses a retry behind a competing turn and allows it again once idle", async () => {
     const { store, connect } = await startFresh();
     await connect();

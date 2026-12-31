@@ -179,7 +179,7 @@ function Viewer({
   ];
 
   const askToFix = async (message: string) => {
-    await send(threadId, { text: t.artifacts.fixRequest(artifact.title, version, message), files: [] });
+    await send(threadId, { text: t.artifacts.fixRequest(artifact.title, version, message), files: [] }, "auto", { key: `artifact:${version}:${id}` });
     leave();
   };
 

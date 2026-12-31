@@ -9,8 +9,8 @@ import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { agentColor } from "../lib/usage.ts";
-import { keepContender, sendToAll } from "../state/compare.ts";
-import { askToSolve, call, getState, isConflict, loadThread, promptAccepted, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { keepContender } from "../state/compare.ts";
+import { askToSolve, call, getState, isConflict, loadThread, promptAccepted, reopenThread, resend, selectThread, send, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
@@ -406,7 +406,7 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
 /** A message to this contender alone. `onLeave`: the user went elsewhere without writing anything. */
 function FollowUp({ label, threadId, running, onClose, onLeave }: { label: string; threadId: string; running: boolean; onClose: () => void; onLeave: () => void }) {
   const t = useT();
-  const [text, setText, forget] = useDraft(`followUp:${threadId}`, () => "");
+  const [text, setText, forget, revision] = useDraft(`followUp:${threadId}`, () => "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -417,7 +417,7 @@ function FollowUp({ label, threadId, running, onClose, onLeave }: { label: strin
     setBusy(true);
     setError(null);
     try {
-      await sendToAll([threadId], { text: text.trim(), files: [] }, running ? "steer" : "auto");
+      await send(threadId, { text: text.trim(), files: [] }, running ? "steer" : "auto", { key: "follow-up", ...revision });
       if (getState().connection === connection) promptAccepted();
       if (forget() && getState().computerId === computerId) onClose();
     } catch (err) {
