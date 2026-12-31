@@ -695,7 +695,11 @@ export const Composer = memo(function Composer({
   if (noAgent) return <NoAgent providers={providers} />;
 
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
-  const status = reading ? t.composer.readingFiles : phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
+  const status = reading ? t.composer.readingFiles
+    : phase === "recovering" ? t.common.loading
+    : phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree)
+    : phase === "starting" ? t.composer.starting
+    : null;
   const sendLabel = recipient ? t.baku.perch.send(recipient.baku.name) : t.composer.send;
   const listId = `composer-menu-${hero ? "home" : "thread"}`;
   const optionId = (i: number) => `${listId}-${i}`;

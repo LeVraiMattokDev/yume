@@ -10,6 +10,7 @@ import { Popover } from "./Popover.tsx";
 export function QueueStrip({ threadId, body }: { threadId: string; body?: RefObject<HTMLDivElement | null> }) {
   const t = useT();
   const queue = useApp((s) => s.queues[threadId]);
+  const busy = useApp((s) => Boolean(s.sending[threadId]));
   const [error, setError] = useState<string | null>(null);
   const [compact, setCompact] = useState(false);
   const [open, setOpen] = useState(false);
@@ -84,12 +85,13 @@ export function QueueStrip({ threadId, body }: { threadId: string; body?: RefObj
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={act(async () => {
                 await editQueued(threadId, q);
                 setOpen(false);
                 window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
               })}
-              className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink phone:size-9"
+              className="grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors enabled:hover:bg-cloud-line enabled:hover:text-ink disabled:opacity-50 phone:size-9"
               aria-label={t.queue.edit(q.text.slice(0, 40))}
               title={t.message.edit}
             >

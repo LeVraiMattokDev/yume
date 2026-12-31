@@ -184,7 +184,7 @@ export interface AppState {
   fileReads: Record<string, { pending?: DraftFiles; error?: string } | undefined>;
   /** Unsent drafts put aside on this computer, newest first. */
   stash: PromptStash | null;
-  /** Drafts on their way to the agent, with what their send is doing now (same keys). */
+  /** Drafts busy sending or taking back a message (same keys). */
   sending: Record<string, SendPhase | undefined>;
   /** Why the last send of a draft failed, until the next one (same keys). */
   sendErrors: Record<string, string | undefined>;
@@ -1350,7 +1350,7 @@ export function resend(message: Message) {
   return result;
 }
 
-export type SendPhase = "worktree" | "starting" | "sending";
+export type SendPhase = "worktree" | "starting" | "sending" | "recovering";
 export type DraftSender = (message: ComposerDraft, delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 
 /** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
@@ -1449,7 +1449,7 @@ const outgoing = (files: ReturnedFile[] = []): OutgoingAttachment[] =>
 export function returnToDraft(key: string, { text, files, design }: ComposerDraft) {
   const draft = state.drafts[key];
   setComposerDraft(key, {
-    text: [text, draft?.text.trim()].filter(Boolean).join("\n\n"),
+    text: [text, draft?.text].filter(Boolean).join("\n\n"),
     files: [...files, ...(draft?.files ?? [])],
     design: draft?.design ?? design,
   });
@@ -1570,10 +1570,23 @@ export async function removeQueued(threadId: string, queueId: string) {
   await call("threads.dequeue", { threadId, queueId });
 }
 
+/** A send must never race a message being put back before the draft it will clear. */
+async function recoverDraft<T>(key: string, recover: () => Promise<T>) {
+  if (state.sending[key] || unanswered.has(key)) throw new Error(getT().composer.stashPending);
+  set((s) => ({ sending: { ...s.sending, [key]: "recovering" } }));
+  try {
+    return await recover();
+  } finally {
+    set((s) => ({ sending: { ...s.sending, [key]: undefined } }));
+  }
+}
+
 /** Takes a queued message back to the composer, unless it just went out. */
 export async function editQueued(threadId: string, { id, text, design }: QueuedMessage) {
-  const { ok, attachments } = await call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
-  if (ok) returnToDraft(threadId, { text, files: outgoing(attachments), design });
+  return recoverDraft(threadId, async () => {
+    const { ok, attachments } = await call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
+    if (ok) returnToDraft(threadId, { text, files: outgoing(attachments), design });
+  });
 }
 
 /** Sends a queued message right away (the running turn is steered). */
@@ -1617,10 +1630,12 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 
 /** Rewinds to one of the user's messages; its text goes back to the composer. */
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
-  const result = await call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
-  set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
-  returnToDraft(threadId, { text: result.text, files: outgoing(result.attachments), design: result.design });
-  return result;
+  return recoverDraft(threadId, async () => {
+    const result = await call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
+    set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
+    returnToDraft(threadId, { text: result.text, files: outgoing(result.attachments), design: result.design });
+    return result;
+  });
 }
 
 export async function renameThread(threadId: string, title: string) {

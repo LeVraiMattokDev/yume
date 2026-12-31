@@ -1577,12 +1577,75 @@ describe("A send whose acknowledgement was lost", () => {
 });
 
 describe("A queued message taken back", () => {
+  const queued = { id: "que_1", threadId: "thr_1", turnId: "turn_2", text: "Then the tests", attachments: [], createdAt: 0 };
+
+  it.each(["threads.dequeue", "threads.rewind"])("does not send a draft while %s is putting a message back", async (method) => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const original = { name: "original.txt", mime: "text/plain", dataBase64: "QQ==", size: 1 };
+    const recovered = { ...original, name: "recovered.txt" };
+    const text = "  And the docs\n";
+    store.setComposerDraft("thr_1", { text, files: [original], design: "page" });
+    let recover!: () => void;
+    daemon.answers[method] = () => new Promise((resolve) => {
+      recover = () => resolve({ ok: true, text: queued.text, attachments: [recovered] });
+    });
+    let accept: (() => void) | undefined;
+    const send = vi.fn(() => new Promise((resolve) => {
+      accept = () => resolve({ status: "started" });
+    }));
+    daemon.answers["threads.send"] = send;
+    const editing = method === "threads.dequeue" ? store.editQueued("thr_1", queued) : store.rewindThread("thr_1", "msg_1", false);
+    const sent = store.sendDraft("thr_1");
+    recover();
+    await editing;
+    accept?.();
+    await sent;
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().drafts.thr_1).toEqual({ text: queued.text + "\n\n" + text, files: [recovered, original], design: "page" });
+    expect(store.getState().sending.thr_1).toBeUndefined();
+  });
+
+  it("leaves the queued message in place if a send is already running", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let accept!: () => void;
+    daemon.answers["threads.send"] = () => new Promise((resolve) => (accept = () => resolve({ status: "started" })));
+    const dequeue = vi.fn(() => ({ ok: true }));
+    daemon.answers["threads.dequeue"] = dequeue;
+    store.setComposerDraft("thr_1", { text: "And the docs" });
+    const sent = store.sendDraft("thr_1");
+    await expect(store.editQueued("thr_1", queued)).rejects.toThrow();
+    await expect(store.rewindThread("thr_1", "msg_1", false)).rejects.toThrow();
+    expect(dequeue).not.toHaveBeenCalled();
+    accept();
+    await sent;
+    await store.editQueued("thr_1", queued);
+    expect(store.getState().drafts.thr_1?.text).toBe(queued.text);
+  });
+
+  it("keeps other drafts available and releases the composer after a failed recovery", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let fail!: (error: Error) => void;
+    daemon.answers["threads.dequeue"] = () => new Promise((_, reject) => (fail = reject));
+    store.setComposerDraft("thr_1", { text: "Keep" });
+    store.setComposerDraft("thr_2", { text: "Independent" });
+    const editing = store.editQueued("thr_1", queued);
+    await store.sendDraft("thr_2");
+    expect(store.getState().drafts.thr_2).toBeUndefined();
+    fail(new Error("Cannot recover"));
+    await expect(editing).rejects.toThrow("Cannot recover");
+    expect(store.getState().drafts.thr_1?.text).toBe("Keep");
+    await store.sendDraft("thr_1");
+    expect(store.getState().drafts.thr_1).toBeUndefined();
+  });
+
   it("goes before what is typed, with its files, unless it just went out", async () => {
     const image = { name: "a.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
     daemon.answers["threads.dequeue"] = () => ({ ok: true, attachments: [image] });
     const { store, connect } = await startFresh();
     await connect();
-    const queued = { id: "que_1", threadId: "thr_1", turnId: "turn_2", text: "Then the tests", attachments: [], createdAt: 0 };
     store.setComposerDraft("thr_1", { text: "And the docs" });
     await store.editQueued("thr_1", queued);
     expect(store.getState().drafts.thr_1).toMatchObject({ text: "Then the tests\n\nAnd the docs", files: [{ ...image, previewUrl: "data:image/png;base64,QQ==" }] });
