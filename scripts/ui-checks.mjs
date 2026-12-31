@@ -1233,6 +1233,62 @@ async function lostReplyChecks(page) {
   }
 }
 
+/** Editing must not consume a late clipboard result intended for an older selection. */
+async function clipboardChecks(page) {
+  await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  const field = page.locator("main [data-composer]");
+  await field.waitFor();
+  const before = await field.inputValue();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: (text) => new Promise((resolve) => {
+        window.copiedText = text;
+        window.finishClipboard = resolve;
+      }),
+      readText: () => new Promise((resolve) => { window.finishClipboard = resolve; }),
+    } });
+  });
+  const action = async (item) => {
+    await field.fill("Select this");
+    await field.evaluate((el) => {
+      el.setSelectionRange(0, 6);
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await page.getByRole("menuitem").nth(item).click();
+    await page.waitForFunction(() => window.finishClipboard);
+  };
+  const finish = async () => {
+    await page.evaluate(() => { window.finishClipboard("Late"); delete window.finishClipboard; });
+    await page.waitForTimeout(100);
+  };
+  await action(0);
+  await field.fill("A new draft");
+  await finish();
+  check(await page.evaluate(() => window.copiedText === "Select"), "clipboard: copied the wrong selection");
+  check((await field.inputValue()) === "A new draft", "clipboard: late Cut deleted newer text");
+  await action(2);
+  await field.fill("Typed while waiting");
+  await finish();
+  check((await field.inputValue()) === "Typed while waiting", "clipboard: late Paste replaced newer text");
+  await action(2);
+  await field.evaluate((el) => el.setSelectionRange(11, 11));
+  await finish();
+  check((await field.inputValue()) === "Select this", "clipboard: Paste went to a stale selection");
+  await action(0);
+  const branch = page.locator("main [data-git-branch]");
+  await branch.focus();
+  await finish();
+  check((await field.inputValue()) === "Select this" && await branch.evaluate((el) => el === document.activeElement), "clipboard: Cut took focus back after a move");
+  await action(2);
+  await finish();
+  check((await field.inputValue()) === "Late this", "clipboard: an ordinary Paste no longer works");
+  await action(0);
+  await finish();
+  check((await field.inputValue()) === " this", "clipboard: an ordinary Cut no longer works");
+  await page.evaluate(() => { delete navigator.clipboard; });
+  await field.fill(before);
+}
+
 async function terminalChecks(page) {
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
   await page.evaluate(async () => {
@@ -1639,6 +1695,7 @@ for (const locale of locales) {
 
 {
   const { context, page } = await open(locales[0]);
+  await clipboardChecks(page);
   await terminalChecks(page);
   await context.close();
   const interrupted = await open(locales[0]);

@@ -112,43 +112,49 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
   }
   if (!field && !selected) return [];
   const writable = field ? !(isField(field) && (field.readOnly || field.disabled)) : false;
+  const active = document.activeElement;
+  const original = isField(field) ? field.value : field?.textContent;
+  const key = draftKeyOf(getState());
+  const targetComputer = getState().target;
 
-  // Puts the focus and the selection back where they were before acting on them.
+  const sameRange = () => {
+    if (!range?.commonAncestorContainer.isConnected || !selection?.rangeCount || selection.toString() !== selected) return false;
+    const now = selection.getRangeAt(0);
+    return now.startContainer === range.startContainer && now.startOffset === range.startOffset
+      && now.endContainer === range.endContainer && now.endOffset === range.endOffset;
+  };
+  // The WebView clipboard is asynchronous. Never replace newer typing or an unrelated selection.
   const restore = () => {
-    if (!field) {
-      if (range && selection) {
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      return;
-    }
+    if (document.activeElement !== active || contextMenuOpen()) return false;
+    if (draftKeyOf(getState()) !== key || getState().target !== targetComputer) return false;
+    if (!field) return sameRange();
+    if (!field.isConnected) return false;
+    if (isField(field)) {
+      if (field.value !== original || field.disabled || (writable && field.readOnly)) return false;
+      if ((field.selectionStart ?? 0) !== start || (field.selectionEnd ?? 0) !== end) return false;
+    } else if (field.textContent !== original || !field.isContentEditable || !sameRange()) return false;
     field.focus();
-    if (isField(field)) field.setSelectionRange(start, end);
-    else if (range && selection) {
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
+    if (isField(field) && field.selectionStart !== null) field.setSelectionRange(start, end);
+    return document.activeElement === field;
   };
 
   const copy = () => {
-    restore();
-    void copyText(selected).catch(() => document.execCommand("copy"));
+    void copyText(selected).catch(() => { if (restore()) document.execCommand("copy"); });
   };
   const cut = () => {
-    restore();
     void cutSelection(selected, { copy: copyText, restore, exec: (command) => document.execCommand(command) });
   };
   const paste = () => {
     void readClipboardText()
       .then((text) => {
-        restore();
+        if (!restore()) return;
         // The composer takes a long text as a file: it is asked first, as with Ctrl+V.
         const clipboardData = new DataTransfer();
         clipboardData.setData("text/plain", text);
         const taken = !field!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
         if (!taken) pasteText(text, (command, value) => document.execCommand(command, false, value));
       })
-      .catch(() => restore());
+      .catch(() => {});
   };
   // Words of the conversation go under what is already typed, and the answer to them comes below.
   const quotable = !field && target instanceof Element && target.closest("[data-message]") && document.querySelector("[data-composer]");
