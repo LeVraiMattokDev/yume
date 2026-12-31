@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveCommand } from "../src/providers/process.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -204,5 +205,123 @@ describe("Git actions on the reviewed files", () => {
     writeFileSync(join(cwd, "item"), "hidden\n");
     await expect(client.call("git.discardAll", { threadId })).rejects.toThrow(/would be lost/i);
     expect(readFileSync(join(cwd, "item"), "utf8")).toBe("hidden\n");
+  });
+
+  it("reviews and merges the exact branch tips, even when both branches have namesake tags", async () => {
+    run(repo, "tag", "main", first);
+    const { id: threadId, cwd, worktree } = await create("worktree");
+    expect(worktree?.baseRef).toBe("main");
+    writeFileSync(join(cwd, "a.txt"), "reviewed\n");
+    const head = commit(cwd, "Thread");
+    writeFileSync(join(repo, "outside.txt"), "project only\n");
+    const baseHead = commit(repo, "Other work");
+    run(repo, "tag", worktree!.branch, baseHead);
+    const expected = { head, baseHead };
+    const branch = await client.call("git.branch", { threadId });
+    expect(branch).toMatchObject({ ...expected, ahead: 1, base: "main", branch: worktree!.branch });
+    expect(branch.files?.map((f) => f.path)).toEqual(["a.txt"]);
+    const patch = await client.call("git.diff", { threadId, committed: true, path: "a.txt" });
+    expect(patch.beforeCommit).toBe(first);
+    expect(patch.diff).toContain("+reviewed");
+    expect(await client.call("git.merge", { threadId, expected })).toEqual({ base: "main", commits: 1 });
+    expect(run(repo, "rev-parse", "HEAD^1")).toBe(baseHead);
+    expect(run(repo, "rev-parse", "HEAD^2")).toBe(head);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("reviewed\n");
+    expect(readFileSync(join(repo, "outside.txt"), "utf8")).toBe("project only\n");
+  });
+
+  it("rejects a merge and pull request if the worktree switches branches, even with no expected tips", async () => {
+    const { id: threadId, cwd } = await create("worktree");
+    writeFileSync(join(cwd, "a.txt"), "reviewed\n");
+    commit(cwd, "Thread");
+    run(cwd, "switch", "-qc", "experiment");
+    writeFileSync(join(cwd, "b.txt"), "not reviewed\n");
+    commit(cwd, "Other branch");
+    await expect(client.call("git.branch", { threadId })).rejects.toThrow(/experiment/);
+    await expect(client.call("git.diff", { threadId, committed: true, path: "a.txt" })).rejects.toThrow(/experiment/);
+    await expect(client.call("git.merge", { threadId })).rejects.toThrow(/experiment/);
+    await expect(client.call("git.pullRequest", { threadId })).rejects.toThrow(/experiment/);
+    expect(run(repo, "rev-parse", "HEAD")).toBe(first);
+    expect(readFileSync(join(cwd, "b.txt"), "utf8")).toBe("not reviewed\n");
+  });
+
+  it.each(["thread", "project"])("refuses a confirmed merge after a new %s commit", async (side) => {
+    const { id: threadId, cwd } = await create("worktree");
+    writeFileSync(join(cwd, "a.txt"), "reviewed\n");
+    const head = commit(cwd, "One commit");
+    const expected = { head, baseHead: first };
+    const target = side === "thread" ? cwd : repo;
+    writeFileSync(join(target, "new.txt"), "not reviewed\n");
+    const second = commit(target, "New commit");
+    await expect(client.call("git.merge", { threadId, expected })).rejects.toThrow(/review/i);
+    if (side === "thread") {
+      await expect(client.call("git.pullRequest", { threadId, expectedHead: head })).rejects.toThrow(/review/i);
+    }
+    expect(run(repo, "rev-parse", "HEAD")).toBe(side === "thread" ? first : second);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("start\n");
+  });
+
+  it("can preview a detached starting point but will not merge into it", async () => {
+    run(repo, "switch", "--detach", "-q");
+    const { id: threadId, cwd } = await create("worktree");
+    writeFileSync(join(cwd, "a.txt"), "reviewed\n");
+    const head = commit(cwd, "Thread");
+    expect(await client.call("git.branch", { threadId })).toMatchObject({ head, baseHead: first, ahead: 1 });
+    await expect(client.call("git.merge", { threadId })).rejects.toThrow(/not a branch/);
+    expect(run(repo, "rev-parse", "HEAD")).toBe(first);
+  });
+
+  it("does not overwrite an ignored file in the project when merging", async () => {
+    const { id: threadId, cwd } = await create("worktree");
+    for (const dir of [repo, cwd]) mkdirSync(join(dir, "private"));
+    writeFileSync(join(repo, "private", "mine"), "personal\n");
+    writeFileSync(join(cwd, "private", "mine"), "from the branch\n");
+    run(cwd, "add", "-f", "private/mine");
+    commit(cwd, "Track a private file");
+    await expect(client.call("git.merge", { threadId })).rejects.toThrow();
+    expect(readFileSync(join(repo, "private", "mine"), "utf8")).toBe("personal\n");
+    expect(run(repo, "rev-parse", "HEAD")).toBe(first);
+  });
+
+  it("does not abort a project merge whose staged result matches HEAD", async () => {
+    const { id: threadId, cwd } = await create("worktree");
+    writeFileSync(join(cwd, "a.txt"), "reviewed\n");
+    commit(cwd, "Thread");
+    run(repo, "switch", "-qc", "experiment");
+    run(repo, "commit", "--allow-empty", "-qm", "Other work");
+    run(repo, "switch", "-q", "main");
+    run(repo, "merge", "--no-ff", "--no-commit", "experiment");
+    const merging = run(repo, "rev-parse", "MERGE_HEAD");
+    expect(run(repo, "status", "--porcelain")).toBe("");
+    await expect(client.call("git.merge", { threadId })).rejects.toThrow(/in progress/i);
+    expect(run(repo, "rev-parse", "MERGE_HEAD")).toBe(merging);
+    expect(run(repo, "rev-parse", "HEAD")).toBe(first);
+  });
+
+  it.skipIf(process.platform === "win32")("pushes the reviewed object to a local bare remote and tracks the branch with a namesake tag", async () => {
+    const { id: threadId, cwd, worktree } = await create("worktree");
+    const remote = join(daemon.dir, "bare.git");
+    run(daemon.dir, "init", "--bare", "-q", remote);
+    run(repo, "remote", "add", "origin", remote);
+    writeFileSync(join(cwd, "a.txt"), "reviewed\n");
+    const expectedHead = commit(cwd, "Push me");
+    run(repo, "tag", worktree!.branch, first);
+
+    const bin = join(daemon.dir, "bin");
+    mkdirSync(bin);
+    const stub = join(bin, "gh");
+    const url = "https://example.test/local-preview";
+    writeFileSync(stub, "#!/bin/sh\necho " + url + "\n", { mode: 0o755 });
+    vi.stubEnv("PATH", bin + ":" + process.env.PATH);
+    vi.stubEnv("GIT_ALLOW_PROTOCOL", "file");
+    try {
+      expect(resolveCommand("gh")).toBe(stub);
+      expect(await client.call("git.pullRequest", { threadId, expectedHead })).toEqual({ url, created: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(run(remote, "rev-parse", "refs/heads/" + worktree!.branch)).toBe(expectedHead);
+    expect(run(remote, "tag", "--list")).toBe("");
+    expect(run(cwd, "rev-parse", "--symbolic-full-name", "@{upstream}")).toBe("refs/remotes/origin/" + worktree!.branch);
   });
 });

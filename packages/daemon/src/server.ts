@@ -27,7 +27,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type GitHistory } from "./git.ts";
+import { GitError, committedDiff, gitBranch, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type GitHistory } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -335,22 +335,20 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         return { ok: true } as const;
       }),
     "git.commit": (p) => gitChange(p.threadId, async (thread) => gitCommit(await writableFolder(thread, p.expectedRevision), p.message, p.paths)),
-    "git.branch": async (p) => {
-      // Read only: no git.changed (the panel reads it again on each status).
-      const { worktree, project } = worktreeOf(requireThread(p.threadId));
-      const ahead = await branchAhead(project.path, worktree);
-      return { ahead, base: worktree.baseRef, branch: worktree.branch, files: ahead ? await committedFiles(project.path, worktree) : [] };
-    },
+    "git.branch": (p) => gitAction(p.threadId, (thread) => {
+      const { worktree, project } = worktreeOf(thread);
+      return gitBranch(project.path, worktree);
+    }, false),
     "git.merge": (p) =>
       gitChange(p.threadId, (thread) => {
         const { worktree, project } = worktreeOf(thread);
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
-        return gitMerge(project.path, worktree);
+        return gitMerge(project.path, worktree, p.expected);
       }),
     "github.yumeStar": async ({ action }) => config.mode === "local" && !config.enableMock && yumeStar(action),
     "git.pullRequest": (p) => gitChange(p.threadId, async (thread) => {
       const { worktree } = worktreeOf(thread);
-      return gitPullRequest({ ...worktree, path: await writableFolder(thread) });
+      return gitPullRequest({ ...worktree, path: await writableFolder(thread) }, p.expectedHead);
     }),
     "files.open": (p) => {
       if (config.mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");

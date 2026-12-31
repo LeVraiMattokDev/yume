@@ -285,8 +285,7 @@ export async function startPoint(repo: string): Promise<StartPoint> {
   const head = await git(repo, ["rev-parse", "--verify", "HEAD"], { allowFail: true });
   if (head.code !== 0) throw new GitError("The repository has no commits yet: create one before isolating a thread.");
   const commit = head.stdout.trim();
-  const branch = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
-  return { ref: branch && branch !== "HEAD" ? branch : commit.slice(0, 12), commit };
+  return { ref: (await currentBranch(repo)) ?? commit.slice(0, 12), commit };
 }
 
 /**
@@ -745,7 +744,7 @@ async function imagesOf(top: string, path: string, diff: string, type: string, f
 /** Diff of a file between two commits of the repository. */
 export async function gitDiffBetween(repo: string, path: string, from: string, to: string, { oldPath = path, images = false }: { oldPath?: string; images?: boolean } = {}): Promise<GitDiff> {
   const top = await topLevel(repo);
-  const r = await git(top, [LITERAL, ...DIFF, "-M", "--no-color", from, to, "--", oldPath, path], { maxStdoutBytes: MAX_DIFF_BYTES });
+  const r = await git(top, [...DIFF, "-M", "--no-color", from, to, "--", exactFile(oldPath), exactFile(path)], { maxStdoutBytes: MAX_DIFF_BYTES });
   return asGitDiff(top, path, r, images && "commit");
 }
 
@@ -997,6 +996,15 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
   }
 }
 
+/** Git can overwrite an ignored file or a whole directory in the way of a tracked path. */
+async function checkObstructions(top: string, restoring: string[], approved: Set<string>) {
+  for (let i = 0; i < restoring.length; i += 32) {
+    const occupied = await Promise.all(restoring.slice(i, i + 32).map((path) => takenBy(top, path, undefined, approved)));
+    const taken = occupied.find(Boolean);
+    if (taken) throw new GitError(`${taken} would be lost while writing a tracked file. Move it away and try again. Nothing was changed.`);
+  }
+}
+
 /** Drops every uncommitted change of a worktree (tracked edits and new files; ignored files stay). */
 export async function gitDiscardAll(worktreePath: string): Promise<void> {
   const top = await topLevel(worktreePath);
@@ -1013,11 +1021,7 @@ export async function gitDiscardAll(worktreePath: string): Promise<void> {
     const restoring = removed.stdout.split("\0").filter(Boolean);
     // A staged removal can have a local copy hidden behind the same name.
     for (const path of restoring) approved.delete(path);
-    for (let i = 0; i < restoring.length; i += 32) {
-      const occupied = await Promise.all(restoring.slice(i, i + 32).map((path) => takenBy(top, path, undefined, approved)));
-      const taken = occupied.find(Boolean);
-      if (taken) throw new GitError(`${taken} would be lost while restoring a tracked file. Move it away and try again. Nothing was changed.`);
-    }
+    await checkObstructions(top, restoring, approved);
   }
   const base = await realpath(worktreePath);
   for (const path of others.filter(isDeviceName)) {
@@ -1187,26 +1191,74 @@ async function commitSelected(cwd: string, top: string, text: string, kept: Set<
   return true;
 }
 
-/** Commits of the worktree branch not yet in its base branch. */
-export async function branchAhead(repo: string, worktree: ThreadWorktree): Promise<number> {
-  const r = await git(repo, ["rev-list", "--count", `${worktree.baseRef}..${worktree.branch}`], { allowFail: true });
-  return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
+/** A namesake tag can make an abbreviated branch name read as "heads/main". */
+async function currentBranch(repo: string): Promise<string | null> {
+  const ref = (await git(repo, ["symbolic-ref", "--quiet", "HEAD"], { allowFail: true })).stdout.trim();
+  return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
 }
 
-/** Where a worktree left its base branch: what the base got since is not the thread's work. */
-const forkPoint = async (repo: string, { baseRef, branch }: ThreadWorktree) => (await git(repo, ["merge-base", baseRef, branch])).stdout.trim();
-
-/** Files changed by the commits of a worktree that its base branch does not have. */
-export const committedFiles = async (repo: string, worktree: ThreadWorktree) => changesSince(repo, await forkPoint(repo, worktree), worktree.branch);
-
-/** What those commits did to one of them. */
-export const committedDiff = async (repo: string, worktree: ThreadWorktree, path: string, options?: { oldPath?: string; images?: boolean }) =>
-  gitDiffBetween(repo, path, await forkPoint(repo, worktree), worktree.branch, options);
+export async function checkThreadBranch(cwd: string, branch: string) {
+  const current = await currentBranch(cwd);
+  if (current !== branch) throw new GitError(`The worktree is on ${current ?? "a detached HEAD"}. Switch it back to ${branch} first.`);
+}
 
 /** Commit a branch is on, null when there is no such branch. */
 async function branchHead(repo: string, name: string): Promise<string | null> {
   if (!existsSync(repo)) return null;
-  return (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], { allowFail: true })).stdout.trim() || null;
+  return (await git(repo, ["show-ref", "--verify", "--hash", `refs/heads/${name}`], { allowFail: true })).stdout.trim() || null;
+}
+
+interface BranchTips {
+  head: string;
+  baseHead: string;
+}
+
+/** Resolve once. The count, file list, patch and action must not read different revisions of a moving ref. */
+async function branchTips(repo: string, { branch, baseRef }: ThreadWorktree): Promise<BranchTips> {
+  const [head, base] = await Promise.all([branchHead(repo, branch), branchHead(repo, baseRef)]);
+  if (!head) throw new GitError(`The thread branch ${branch} is no longer available.`);
+  if (base) return { head, baseHead: base };
+  // A thread started on a detached HEAD stores the abbreviated commit instead.
+  if (/^[0-9a-f]{12,64}$/.test(baseRef)) {
+    const ids = (await git(repo, ["rev-parse", "--disambiguate=" + baseRef])).stdout.trim().split("\n");
+    if (ids.length === 1 && ids[0]?.startsWith(baseRef)) return { head, baseHead: ids[0] };
+  }
+  throw new GitError(`The base of this thread (${baseRef}) is no longer available.`);
+}
+
+async function reviewedTips(repo: string, worktree: ThreadWorktree) {
+  const own = await ownWorktree(repo, worktree);
+  if (own) await checkThreadBranch(own, worktree.branch);
+  return branchTips(repo, worktree);
+}
+
+const countAhead = async (repo: string, { baseHead, head }: BranchTips) =>
+  Number((await git(repo, ["rev-list", "--count", `${baseHead}..${head}`])).stdout.trim());
+
+/** Commits of the worktree branch not yet in its base branch. */
+export async function branchAhead(repo: string, worktree: ThreadWorktree): Promise<number> {
+  return countAhead(repo, await branchTips(repo, worktree));
+}
+
+/** Where a worktree left its base branch. What the base got since is not the thread's work. */
+const forkPoint = async (repo: string, { baseHead, head }: BranchTips) => (await git(repo, ["merge-base", baseHead, head])).stdout.trim();
+
+export async function gitBranch(repo: string, worktree: ThreadWorktree) {
+  const tips = await reviewedTips(repo, worktree);
+  const ahead = await countAhead(repo, tips);
+  const files = ahead ? await changesSince(repo, await forkPoint(repo, tips), tips.head) : [];
+  return { ...tips, ahead, base: worktree.baseRef, branch: worktree.branch, files };
+}
+
+/** Files changed by the commits of a worktree that its base branch does not have. */
+export const committedFiles = async (repo: string, worktree: ThreadWorktree) => (await gitBranch(repo, worktree)).files;
+
+/** What those commits did to one of them. */
+export async function committedDiff(repo: string, worktree: ThreadWorktree, path: string, options?: { oldPath?: string; images?: boolean }) {
+  const tips = await reviewedTips(repo, worktree);
+  const beforeCommit = await forkPoint(repo, tips);
+  const patch = await gitDiffBetween(repo, path, beforeCommit, tips.head, options);
+  return { ...patch, beforeCommit };
 }
 
 export const isBranch = async (repo: string, name: string): Promise<boolean> => (await branchHead(repo, name)) !== null;
@@ -1214,8 +1266,15 @@ export const isBranch = async (repo: string, name: string): Promise<boolean> => 
 /** A merge into `base` happens in the project folder: refused when it is on another branch or has uncommitted changes. */
 export async function checkMergeTarget(repo: string, base: string): Promise<void> {
   if (!(await isBranch(repo, base))) throw new GitError(`The thread started from ${base}, which is not a branch: merge it by hand.`);
-  const current = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true })).stdout.trim();
+  const current = await currentBranch(repo);
   if (current !== base) throw new GitError(`Your project folder is on ${current || "a detached HEAD"}. Switch it to ${base} first.`);
+  // Even a clean index can belong to a merge that is still in progress.
+  // Only a merge started here can safely be aborted here.
+  const gitDir = (await git(repo, ["rev-parse", "--absolute-git-dir"])).stdout.replace(/\r?\n$/, "");
+  const pending = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"];
+  if (pending.some((name) => existsSync(join(gitDir, name)))) {
+    throw new GitError("A Git operation is already in progress in the project folder. Finish it first.");
+  }
   const dirty = (await git(repo, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
   if (dirty) throw new GitError(`Your project folder has uncommitted changes. Commit or stash them first.`);
 }
@@ -1239,18 +1298,41 @@ async function mayHideWork(worktree: ThreadWorktree): Promise<boolean> {
  * any more (something else took its place, or its `.git` is gone): nobody knows then what it had left to commit.
  * A worktree that was removed is no obstacle. On a conflict the merge is aborted: the project folder is left as it was.
  */
-export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<{ base: string; commits: number }> {
+export async function gitMerge(repo: string, worktree: ThreadWorktree, expected?: BranchTips): Promise<{ base: string; commits: number }> {
   const base = worktree.baseRef;
   await checkMergeTarget(repo, base);
   const own = await ownWorktree(repo, worktree);
   if (!own && (await mayHideWork(worktree))) throw new GitError(`Something else took the place of this thread's worktree, or it lost its .git (${worktree.path}). Move it away, then merge again: nothing was changed.`);
-  if (own && (await gitStatus(own)).files.length) throw new GitError("Commit or discard this thread's changes first.");
-  const commits = await branchAhead(repo, worktree);
+  if (own) {
+    await checkThreadBranch(own, worktree.branch);
+    if ((await gitStatus(own)).files.length) throw new GitError("Commit or discard this thread's changes first.");
+  }
+  const tips = await branchTips(repo, worktree);
+  if (expected && (expected.head !== tips.head || expected.baseHead !== tips.baseHead)) {
+    throw new GitError("One of the branches has changed. Review the commits again before merging.");
+  }
+  const commits = await countAhead(repo, tips);
   if (!commits) throw new GitError(`Nothing to merge: this thread has no commits that ${base} does not have.`);
   const top = await topLevel(repo);
-  const touched = (await git(top, [...DIFF, "--name-only", "--no-renames", "-z", `HEAD...${worktree.branch}`])).stdout.split("\0").filter(Boolean);
-  const absent = new Set(touched.filter((path) => !lstatSync(join(top, path), { throwIfNoEntry: false })));
-  const r = await git(repo, ["merge", "--no-ff", "--no-edit", worktree.branch], { allowFail: true, timeoutMs: 120_000 });
+  const [changes, index] = await Promise.all([
+    git(top, [...DIFF, "--name-status", "--no-renames", "-z", `${tips.baseHead}...${tips.head}`]),
+    git(top, ["ls-files", "-z"]),
+  ]);
+  const tracked = new Set(index.stdout.split("\0"));
+  const fields = changes.stdout.split("\0");
+  const present: string[] = [];
+  const added: string[] = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const path = fields[i + 1]!;
+    if (tracked.has(path)) present.push(path);
+    else if (fields[i] !== "D") added.push(path);
+  }
+  await checkObstructions(top, added, tracked);
+  if ((await currentBranch(repo)) !== base || (await branchHead(repo, base)) !== tips.baseHead) {
+    throw new GitError("The base branch has changed. Review the commits again before merging.");
+  }
+  const message = `Merge branch '${worktree.branch}' into ${base}`;
+  const r = await git(repo, ["merge", "--no-ff", "--no-edit", "--no-overwrite-ignore", "-m", message, tips.head], { allowFail: true, timeoutMs: 120_000 });
   if (r.code !== 0) {
     const conflicts = (await git(repo, [...DIFF, "--name-only", "--diff-filter=U", "-z"], { allowFail: true })).stdout.split("\0").filter(Boolean);
     const aborted = (await git(repo, ["merge", "--abort"], { allowFail: true, timeoutMs: 120_000 })).code === 0;
@@ -1260,8 +1342,11 @@ export async function gitMerge(repo: string, worktree: ThreadWorktree): Promise<
     }
     if (!aborted) {
       // Git stopped at a file it cannot replace: it has no merge to abort, and what it wrote before would block the next one.
-      for (const path of absent) await rm(join(top, path), { force: true }).catch(() => {});
-      const input = touched.filter((path) => !absent.has(path)).join("\0");
+      for (const path of added) {
+        const file = join(top, path);
+        if (safeDiscardParent(top, dirname(file))) await rm(file, { force: true }).catch(() => {});
+      }
+      const input = present.join("\0");
       await git(top, ["checkout-index", "--force", "-z", "--stdin"], { allowFail: true, input, timeoutMs: 60_000 });
     }
     const inUse = process.platform === "win32" && /unable to unlink old '(.+)'/.exec(r.stderr)?.[1];
@@ -1330,16 +1415,22 @@ function runTool(command: string, args: string[], cwd: string, timeoutMs = 60_00
  * Pushes a thread's branch, then opens a pull request: with the GitHub CLI when it is installed
  * and signed in (`gh pr create --fill`), else returns the remote's compare page for the browser.
  */
-export async function gitPullRequest(worktree: ThreadWorktree): Promise<{ url: string; created: boolean }> {
+export async function gitPullRequest(worktree: ThreadWorktree, expectedHead?: string): Promise<{ url: string; created: boolean }> {
   const cwd = worktree.path;
   const base = worktree.baseRef;
   if (!(await isBranch(cwd, base))) throw new GitError(`The thread started from ${base}, which is not a branch.`);
-  if (!(await branchAhead(cwd, worktree))) throw new GitError("Commit your changes first: this branch has nothing new yet.");
+  await checkThreadBranch(cwd, worktree.branch);
+  const tips = await branchTips(cwd, worktree);
+  if (expectedHead && expectedHead !== tips.head) throw new GitError("The branch has changed. Review the commits again before pushing.");
+  if (!(await countAhead(cwd, tips))) throw new GitError("Commit your changes first: this branch has nothing new yet.");
   const remotes = (await git(cwd, ["remote"])).stdout.split("\n").map((r) => r.trim()).filter(Boolean);
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
   if (!remote) throw new GitError("This repository has no remote to push to.");
-  const pushed = await git(cwd, ["push", "--set-upstream", remote, `${worktree.branch}:${worktree.branch}`], { allowFail: true, timeoutMs: 120_000 });
+  // The remote gets the exact commit shown to the user even if another tool moves the local branch during push.
+  const pushed = await git(cwd, ["push", "--", remote, `${tips.head}:refs/heads/${worktree.branch}`], { allowFail: true, timeoutMs: 120_000 });
   if (pushed.code !== 0) throw new GitError(`Push failed: ${pushed.stderr.trim().split("\n").pop() || "unknown error"}`);
+  // A push by object ID cannot set the upstream itself.
+  await git(cwd, ["branch", `--set-upstream-to=refs/remotes/${remote}/${worktree.branch}`, worktree.branch], { allowFail: true });
   const gh = await runTool("gh", ["pr", "create", "--fill", "--base", base, "--head", worktree.branch], cwd, 60_000);
   const found = gh && /https?:\/\/\S+/.exec(`${gh.stdout}\n${gh.stderr}`);
   if (gh && gh.code === 0 && found) return { url: found[0], created: true };
