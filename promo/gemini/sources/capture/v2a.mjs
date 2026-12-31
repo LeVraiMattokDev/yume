@@ -1,0 +1,15 @@
+import { launch, open, Take } from "./lib2.mjs";
+const K = +(process.argv[2] ?? 9), b = await launch(), v = await open(b, { width: 1000, height: 625, dpr: 2 }), { page } = v;
+await page.keyboard.press("Control+n"); await page.getByText("What are we building?").waitFor();
+await page.getByRole("button", { name: /^Project: / }).click(); await page.getByRole("option", { name: "portfolio", exact: true }).click();
+await page.getByRole("radio", { name: "Local" }).click(); await page.mouse.move(820, 520); await page.waitForTimeout(900);
+const T = new Take("a", v, K, 4.5); T.at = { x: 820, y: 520 }; await T.start();
+await T.clickAt(6.02, page.locator("main button[aria-haspopup=dialog]").filter({ hasText: "Claude Code" }).first(), .75); T.mark("open");
+const row = (n) => page.getByRole("option", { name: n }).first(); await row(/Codex/).waitFor();
+await T.upTo(6.55); await T.move(row(/Codex/), .4); await T.upTo(7.3); await T.move(row(/Gemini CLI/), .34); await T.upTo(7.95); await T.move(row(/Claude Code/), .42);
+await T.clickAt(9.07, row(/Opus/), .55); T.mark("picked");
+await T.clickAt(10.08, page.getByRole("radio", { name: "Compare" }), .6); T.mark("compare");
+await T.clickAt(11.10, page.getByRole("button", { name: "Add an agent" }), .6); T.mark("third");
+await T.wait(.12); await page.getByRole("textbox", { name: "Message" }).focus(); await T.type("Add a dark mode toggle", 27); T.mark("typed");
+await T.move(page.locator("main button[aria-label='Send'], main button[title^='Send']").first(), .42); T.mark("send"); T.events.push({ type: "click", t: T.t() + .06, x: T.at.x, y: T.at.y });
+await T.upTo(14); await T.stop(); await page.screenshot({ path: "v2/e_a.jpg", type: "jpeg" }); await b.close();

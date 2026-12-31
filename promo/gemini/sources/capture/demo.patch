@@ -1,0 +1,572 @@
+diff --git a/packages/daemon/scripts/demo-mcp-server.ts b/packages/daemon/scripts/demo-mcp-server.ts
+index 1864a11..872e872 100644
+--- a/packages/daemon/scripts/demo-mcp-server.ts
++++ b/packages/daemon/scripts/demo-mcp-server.ts
+@@ -1,30 +1,30 @@
+ /**
+- * Small demo stdio MCP server ("notes"): used for screenshots and for trying out the MCP screen.
++ * Small demo stdio MCP server ("docs"): used for screenshots and for trying out the MCP screen.
+  *   node scripts/demo-mcp-server.ts
+  */
+ import { McpServer } from "@modelcontextprotocol/server";
+ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+ import { z } from "zod";
+ 
+-const notes = new Map<string, string>([["ideas", "Dusk mode, terminal panel, worktrees"]]);
+-const server = new McpServer({ name: "notes", version: "1.0.0" });
++const pages = new Map<string, string>([["ideas", "Dusk mode, terminal panel, worktrees"]]);
++const server = new McpServer({ name: "docs", version: "1.0.0" });
+ 
+-server.registerTool("list_notes", { description: "Lists the notes.", inputSchema: z.object({}) }, async () => ({
+-  content: [{ type: "text", text: [...notes.keys()].join("\n") || "(empty)" }],
++server.registerTool("search", { description: "Finds pages by keyword.", inputSchema: z.object({}) }, async () => ({
++  content: [{ type: "text", text: [...pages.keys()].join("\n") || "(empty)" }],
+ }));
+ 
+ server.registerTool(
+-  "read_note",
+-  { description: "Reads a note by its title.", inputSchema: z.object({ title: z.string() }) },
+-  async ({ title }) => ({ content: [{ type: "text", text: notes.get(title) ?? "Note not found." }], isError: !notes.has(title) }),
++  "read_page",
++  { description: "Reads a page by its title.", inputSchema: z.object({ title: z.string() }) },
++  async ({ title }) => ({ content: [{ type: "text", text: pages.get(title) ?? "Page not found." }], isError: !pages.has(title) }),
+ );
+ 
+ server.registerTool(
+-  "write_note",
+-  { description: "Creates or replaces a note.", inputSchema: z.object({ title: z.string(), text: z.string() }) },
++  "save_page",
++  { description: "Creates or replaces a page.", inputSchema: z.object({ title: z.string(), text: z.string() }) },
+   async ({ title, text }) => {
+-    notes.set(title, text);
+-    return { content: [{ type: "text", text: `Note "${title}" saved.` }] };
++    pages.set(title, text);
++    return { content: [{ type: "text", text: `Page "${title}" saved.` }] };
+   },
+ );
+ 
+diff --git a/packages/daemon/scripts/seed-promo.ts b/packages/daemon/scripts/seed-promo.ts
+new file mode 100644
+index 0000000..9d1dba4
+--- /dev/null
++++ b/packages/daemon/scripts/seed-promo.ts
+@@ -0,0 +1,159 @@
++/**
++ * Fills a running daemon with demo data ("Dream" provider, no quota). The daemon must run with `--mock`.
++ *   YUME_DATA_DIR=/path pnpm --filter @yume/daemon seed:demo
++ * Creates: a thread isolated in a worktree (with changes), a comparison, root threads,
++ * a pending approval, sub-agents (done, failed, working), archived threads, an interface in the chat,
++ * a designed artifact, MCP servers and Bakus.
++ */
++import { existsSync, readFileSync } from "node:fs";
++import { homedir } from "node:os";
++import { join, resolve } from "node:path";
++import Database from "better-sqlite3";
++import WebSocket from "ws";
++import { type Baku, type BakuCoat, type BakuMark, type DesignKind, PROTOCOL_VERSION, type ServerFrame, type Thread } from "@yume/protocol";
++
++const dataDir = process.env.YUME_DATA_DIR ?? join(homedir(), ".yume");
++const { url, token } = JSON.parse(readFileSync(join(dataDir, "daemon.json"), "utf8")) as { url: string; token: string };
++const projectRoot = resolve(process.env.YUME_DEMO_PROJECT ?? join(homedir(), "projects", "yume"));
++const secondProject = resolve(process.env.YUME_DEMO_PROJECT_2 ?? join(homedir(), "projects", "portfolio"));
++
++const ws = new WebSocket(url);
++let seq = 0;
++const pending = new Map<number, (f: Extract<ServerFrame, { t: "res" }>) => void>();
++const doneTurns = new Set<string>();
++
++await new Promise<void>((ok, ko) => {
++  ws.on("open", () => ws.send(JSON.stringify({ t: "auth", token, client: "seed", protocol: PROTOCOL_VERSION })));
++  ws.on("error", ko);
++  ws.on("message", (raw) => {
++    const f = JSON.parse(String(raw)) as ServerFrame;
++    if (f.t === "hello") ok();
++    if (f.t === "res") pending.get(f.id)?.(f);
++    if (f.t === "evt" && (f.event.type === "turn.completed" || f.event.type === "turn.failed")) doneTurns.add(f.event.turnId);
++  });
++});
++
++function call<T>(method: string, params: unknown = {}): Promise<T> {
++  const id = ++seq;
++  return new Promise((ok, ko) => {
++    pending.set(id, (f) => (f.ok ? ok(f.result as T) : ko(new Error(f.error?.message))));
++    ws.send(JSON.stringify({ t: "req", id, method, params }));
++  });
++}
++
++async function turn(threadId: string, text: string, { wait = true, design }: { wait?: boolean; design?: DesignKind } = {}) {
++  await call("threads.subscribe", { threadId });
++  const { turnId } = await call<{ turnId: string }>("threads.send", { threadId, text, design });
++  while (wait && !doneTurns.has(turnId)) await new Promise((r) => setTimeout(r, 100));
++}
++
++// New installs default to Ask: demo turns run in Auto-edit unless a thread asks otherwise.
++const thread = (p: Record<string, unknown>) => call<Thread>("threads.create", { mode: "auto-accept-edits", ...p });
++
++const yume = await call<{ id: string }>("projects.create", { name: "yume", path: projectRoot });
++await call("projects.create", { name: "portfolio", path: secondProject });
++const idle = (providerId: string, title: string) => thread({ projectId: yume.id, providerId, title });
++await idle("gemini", "Translate the settings page");
++await idle("claude-code", "Split the store into slices");
++const iso = await thread({ projectId: yume.id, providerId: "mock", model: "moon", workspace: "worktree", title: "xterm.js terminal panel" });
++await turn(iso.id, "Set up the thread's xterm.js terminal panel");
++await idle("codex", "Cache the price feed");
++const root = await thread({ projectId: yume.id, providerId: "mock", model: "moon", title: "Night mode for the app" });
++await turn(root.id, "Add a night mode to the design system");
++await idle("claude-code", "Fix the flaky queue test");
++await idle("gemini", "Shrink the sky paintings");
++await idle("codex", "Sign the Windows installer");
++const reconnect = await thread({ projectId: yume.id, providerId: "mock", model: "cloud", title: "Reconnect after sleep" });
++await turn(reconnect.id, "Reconnect the WebSocket after the machine sleeps");
++await call("settings.update", { bakus: false });
++
++// MCP servers: a local stdio server, Yume itself over HTTP, and a disabled server.
++const inProject = join(projectRoot, "packages/daemon/scripts/demo-mcp-server.ts");
++const demoServer = existsSync(inProject) ? inProject : resolve(import.meta.dirname, "demo-mcp-server.ts");
++const notes = await call<{ id: string }>("mcp.add", { name: "docs", transport: { type: "stdio", command: "node", args: [demoServer] }, enabled: true });
++const httpUrl = url.replace(/^ws/, "http").replace(/\/ws$/, "/mcp");
++const loop = await call<{ id: string }>("mcp.add", {
++  name: "yume",
++  transport: { type: "http", url: httpUrl, headers: { Authorization: `Bearer ${token}` } },
++  enabled: true,
++});
++await call("mcp.add", { name: "github", transport: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }, enabled: false });
++await call("mcp.connect", { serverId: notes.id });
++await call("mcp.connect", { serverId: loop.id });
++
++// Illustrative subscription limits and local usage for the Usage screen: the demo HOME has no
++// CLI logins, so real limits cannot be read there. Never used outside the demo data folder.
++{
++  const db = new Database(join(dataDir, "yume.sqlite"));
++  const now = Date.now();
++  const h = 3_600_000;
++  const quota = (groups: unknown, plan: string | null) => JSON.stringify({ groups, plan, checkedAt: now });
++  const put = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
++  put.run(
++    "quota.claude-code",
++    quota([{ name: null, windows: [{ kind: "5h", usedFraction: 0.36, resetsAt: now + 2.2 * h }, { kind: "week", usedFraction: 0.18, resetsAt: now + 4 * 24 * h }] }], null),
++  );
++  put.run(
++    "quota.codex",
++    quota([{ name: null, windows: [{ kind: "5h", usedFraction: 0.12, resetsAt: now + 3.5 * h }, { kind: "week", usedFraction: 0.88, resetsAt: now + 2 * 24 * h }] }], "plus"),
++  );
++  put.run(
++    "quota.antigravity",
++    quota(
++      [
++        { name: "Gemini Models", windows: [{ kind: "5h", usedFraction: 0.05, resetsAt: now + 4 * h }, { kind: "week", usedFraction: 0.1, resetsAt: now + 6 * 24 * h }] },
++        { name: "Claude and GPT models", windows: [{ kind: "5h", usedFraction: 0, resetsAt: null }, { kind: "week", usedFraction: 0, resetsAt: null }] },
++      ],
++      null,
++    ),
++  );
++  // Three months of uneven work: quiet weekends, days off, a busier last month. Yesterday and
++  // today are always worked, or the last 24 hours would be empty on some dates. A turn of Claude Code
++  // carries the cost it reports, the others are priced by the daemon.
++  const log = db.prepare(
++    "INSERT INTO usage_log (provider_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turn_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
++  );
++  // The same figures at every run.
++  let state = 7;
++  const random = () => (state = (state * 48_271) % 2_147_483_647) / 2_147_483_647;
++  // provider, model, turns on a full day, first day (days ago), then per turn: input, output, cache read, cache write, reported cost.
++  const models: [string, string, number, number, number, number, number, number, number | null][] = [
++    ["claude-code", "claude-opus-5-6", 9, 34, 2_100, 6_800, 410_000, 24_000, 0.35],
++    ["claude-code", "claude-opus-5-5", 7, 92, 2_400, 6_100, 380_000, 26_000, 0.34],
++    ["claude-code", "claude-haiku-5-5", 5, 92, 900, 420, 48_000, 3_000, 0.001],
++    ["codex", "gpt-6.3-astra", 4, 60, 22_000, 4_900, 161_000, 9_000, null],
++    ["codex", "gpt-6.2-sol", 6, 88, 18_000, 4_100, 120_000, 8_000, null],
++    ["gemini", "gemini-4-neon", 3, 71, 41_000, 3_600, 62_000, 0, null],
++    ["cursor", "claude-sonnet-5-5", 2, 45, 9_000, 3_100, 88_000, 6_000, null],
++    ["antigravity", "gemini-4-hydrogen", 3, 52, 24_017, 2_525, 49_303, 0, null],
++    ["antigravity", "gemini-pro-orchestrator", 1, 20, 8_200, 1_640, 0, 0, null],
++  ];
++  const midnight = new Date(now).setHours(0, 0, 0, 0);
++  let turn = 0;
++  db.transaction(() => {
++    for (let day = 92; day >= 0; day--) {
++      const weekday = new Date(midnight - day * 24 * h).getDay();
++      const off = (random() < 0.08 && day > 1) || (day > 40 && day < 46);
++      const pace = off ? 0 : (weekday === 0 || weekday === 6 ? 0.2 : 1) * (0.35 + random() * 0.9) * (day < 30 ? 1.4 : 1);
++      for (const [provider, model, turns, since, input, output, read, write, cost] of models) {
++        if (day > since) continue;
++        for (let i = Math.round(turns * pace * random() * 1.6); i > 0; i--) {
++          const at = midnight - day * 24 * h + (8 + random() * 13) * h;
++          const size = 0.3 + random() * 1.9;
++          if (at > now) continue;
++          log.run(
++            provider,
++            model,
++            ...[input, output, read, write].map((n) => Math.round(n * size)),
++            cost && cost * size,
++            `demo-turn-${turn++}`,
++            Math.round(at),
++          );
++        }
++      }
++    }
++  })();
++  db.close();
++}
++
++ws.close();
+diff --git a/packages/daemon/src/providers/mock-work.ts b/packages/daemon/src/providers/mock-work.ts
+index 243b570..c3f6ac2 100644
+--- a/packages/daemon/src/providers/mock-work.ts
++++ b/packages/daemon/src/providers/mock-work.ts
+@@ -91,6 +91,7 @@ export function demoWork(ctx: TurnContext): DemoWork | null {
+   const write = (path: string, after: string) => ({ path, before: read(path), after });
+   const append = (path: string, text: string) => write(path, read(path) + text);
+ 
++  if (/dark mode toggle/i.test(ctx.prompt)) return darkMode(ctx, write, read);
+   if (ctx.sessionId) {
+     const line = ctx.prompt.trim().split("\n")[0]!.slice(0, 100);
+     return {
+@@ -150,3 +151,68 @@ export function applyEdit(cwd: string, edit: DemoWork["edits"][number]) {
+   mkdirSync(dirname(file), { recursive: true });
+   writeFileSync(file, edit.after);
+ }
++
++// ---- Promo capture: the task of the storyboard, done on real files in each worktree ----
++const NAV = '<nav><a href="#">Work</a><a href="#">Writing</a></nav>';
++const DARK_VARS = `  --page: #0f1626;
++  --card: #18223a;
++  --text: #eef2fb;
++  --soft: #9fb0d0;
++  --mark: #f0a184;
++`;
++const TOGGLE_CSS = `
++body, .card { transition: background-color .5s, color .5s; }
++.toggle { padding: 6px 13px; border: 0; border-radius: 99px; font: 600 13px Onest, sans-serif; color: var(--page); background: var(--text); cursor: pointer; }
++`;
++const THEME_JS = `const root = document.documentElement;
++const button = document.querySelector(".toggle");
++const night = matchMedia("(prefers-color-scheme: dark)");
++
++/** The saved choice wins, then the system. */
++let theme = localStorage.theme ?? (night.matches ? "dark" : "light");
++
++function paint() {
++  root.dataset.theme = theme;
++  button.textContent = theme === "dark" ? "Light" : "Dark";
++  button.setAttribute("aria-pressed", String(theme === "dark"));
++}
++
++button.addEventListener("click", () => {
++  theme = theme === "dark" ? "light" : "dark";
++  localStorage.theme = theme;
++  paint();
++});
++
++paint();
++`;
++
++function darkMode(ctx: TurnContext, write: (path: string, after: string) => DemoWork["edits"][number], read: (path: string) => string): DemoWork {
++  const html = read("index.html");
++  const css = read("style.css");
++  if (ctx.model === "cloud") {
++    return {
++      edits: [write("style.css", `${css}\n@media (prefers-color-scheme: dark) {\n  :root {\n  ${DARK_VARS.trimEnd().replaceAll("\n", "\n  ")}\n  }\n}\n`)],
++      reply: "Done in `style.css`, one media query.\n\nIt follows the **system setting**, so there is no button. Tell me if you want one.",
++      usage: { inputTokens: 5_140, outputTokens: 310, costUsd: 0.01 },
++    };
++  }
++  if (ctx.model === "star") {
++    return {
++      edits: [
++        write("index.html", html.replace(NAV, NAV.replace("</nav>", '<label class="toggle"><input type="checkbox" id="dark" hidden>Dark</label></nav>'))),
++        write("style.css", `${css}\n:root:has(#dark:checked) {\n${DARK_VARS}}\n${TOGGLE_CSS}`),
++      ],
++      reply: "A toggle with **no JavaScript**: a checkbox and `:has()`.\n\n- `index.html` gets the switch, in the nav\n- `style.css` swaps five colors\n\nThe choice is **lost on reload**. Saving it needs a small script.",
++      usage: { inputTokens: 9_800, outputTokens: 940, costUsd: 0.06 },
++    };
++  }
++  return {
++    edits: [
++      write("index.html", html.replace(NAV, NAV.replace("</nav>", '<button class="toggle">Dark</button></nav>')).replace("</body>", '  <script src="theme.js"></script>\n</body>')),
++      write("style.css", `${css}\n[data-theme="dark"] {\n${DARK_VARS}}\n${TOGGLE_CSS}`),
++      write("theme.js", THEME_JS),
++    ],
++    reply: "The nav has a **Dark** button now.\n\n1. `theme.js` saves the choice\n2. The first visit follows the system\n3. `style.css` keeps its five colors, with a dark set\n\nCards and text both pass contrast in the dark.",
++    usage: { inputTokens: 16_200, outputTokens: 1_720, costUsd: 0.11 },
++  };
++}
+diff --git a/packages/daemon/src/providers/mock.ts b/packages/daemon/src/providers/mock.ts
+index ff34dfd..125666f 100644
+--- a/packages/daemon/src/providers/mock.ts
++++ b/packages/daemon/src/providers/mock.ts
+@@ -1,3 +1,4 @@
++import { existsSync, readFileSync } from "node:fs";
+ import type { ProviderAvailability } from "@yume/protocol";
+ import { playArtifact, wantsArtifact } from "./mock-artifacts.ts";
+ import { playDesign, wantsDesign } from "./mock-design.ts";
+@@ -7,6 +8,9 @@ import { applyEdit, demoWork, type DemoWork } from "./mock-work.ts";
+ import { unifiedDiff } from "./tools.ts";
+ import { withContext, type ProviderAdapter, type TurnContext } from "./types.ts";
+ 
++/** Promo capture: the demo agent runs in slow motion while frames are taken. */
++const slow = () => { const f = process.env.YUME_SLOW_FILE; return f && existsSync(f) ? Number(readFileSync(f, "utf8")) || 1 : 1; };
++
+ const FIXED = [
+   { id: "system_prompt", tokens: 3_800 },
+   { id: "system_tools", tokens: 17_200 },
+@@ -22,7 +26,7 @@ const FIXED = [
+ export class MockProvider implements ProviderAdapter {
+   readonly descriptor = {
+     id: "mock",
+-    label: "Dream (demo)",
++    label: "Dream",
+     command: null,
+     models: [
+       { id: "moon", label: "Moon", hint: "Careful", efforts: ["low", "medium", "high"] },
+@@ -49,7 +53,7 @@ export class MockProvider implements ProviderAdapter {
+     const wait = (ms: number) =>
+       new Promise<void>((resolve, reject) => {
+         if (ctx.signal.aborted) return reject(new DOMException("aborted", "AbortError"));
+-        const t = setTimeout(resolve, ms);
++        const t = setTimeout(resolve, ms * slow());
+         ctx.signal.addEventListener(
+           "abort",
+           () => {
+@@ -88,19 +92,20 @@ export class MockProvider implements ProviderAdapter {
+       const drawn = demoInterface(ctx.prompt);
+       if (drawn) return await say(drawn);
+       if (ctx.confined && ctx.yumeMcp) return await playBaku(ctx, ctx.yumeMcp);
++      const promo = promoStep(ctx.prompt);
+       await wait(250);
+       if (ctx.yumeMcp && wantsDesign(ctx)) return await playDesign(ctx, ctx.yumeMcp, wait);
+       if (ctx.yumeMcp && wantsArtifact(ctx)) return await playArtifact(ctx, ctx.yumeMcp, wait);
+-      ctx.emit({ type: "reasoning.delta", text: "First, let me look at how the daemon broadcasts events." });
++      ctx.emit({ type: "reasoning.delta", text: promo ? promo.think : "First, let me look at how the daemon broadcasts events." });
+       await wait(200);
+ 
+-      const file = "packages/daemon/src/server.ts";
++      const file = promo?.file ?? "packages/daemon/src/server.ts";
+       ctx.emit({ type: "tool.start", toolId: `${ctx.turnId}-read`, name: "Read", title: `Read · ${file}`, category: "read", input: { file_path: file } });
+       await wait(320);
+       ctx.emit({ type: "tool.end", toolId: `${ctx.turnId}-read`, output: "(file read, 214 lines)" });
+       hold(held + 14_600);
+ 
+-      const cmd = "pnpm --filter @yume/daemon test";
++      const cmd = promo?.cmd ?? "pnpm --filter @yume/daemon test";
+       ctx.emit({ type: "tool.start", toolId: `${ctx.turnId}-cmd`, name: "Bash", title: `Run · ${cmd}`, category: "command", input: { command: cmd } });
+       await wait(520);
+       ctx.emit({
+@@ -113,7 +118,7 @@ export class MockProvider implements ProviderAdapter {
+ 
+       const work = demoWork(ctx);
+       let allowed = true;
+-      for (const [i, change] of (work?.edits ?? [SIMULATED]).entries()) {
++      for (const [i, change] of (work?.edits ?? [promo?.edit ?? SIMULATED]).entries()) {
+         const target = change.path;
+         const diff = unifiedDiff(target, change.before, change.after);
+         allowed =
+@@ -127,7 +132,7 @@ export class MockProvider implements ProviderAdapter {
+         if (!allowed) break;
+       }
+ 
+-      await say(work && allowed ? work.reply : reply(ctx.prompt, allowed));
++      await say(work && allowed ? work.reply : (allowed && promo?.reply) || reply(ctx.prompt, allowed));
+       hold(held + 31_800);
+       ctx.emit({ type: "usage", usage: { inputTokens: 812, outputTokens: 164, ...work?.usage, durationMs: 2400 } });
+     } catch (err) {
+@@ -164,3 +169,49 @@ function* chunkify(text: string) {
+   const tokens = text.match(/\s*\S+|\s+/g) ?? [text];
+   for (let i = 0; i < tokens.length; i += 2) yield tokens.slice(i, i + 2).join("");
+ }
++
++/** Promo capture: what the demo agent reads, runs and answers for each prompt of the storyboard. */
++function promoStep(prompt: string): { think: string; file: string; cmd: string; reply?: string; edit?: DemoWork["edits"][number] } | null {
++  if (/^Add a night mode/i.test(prompt))
++    return {
++      think: "The colors live in one file.",
++      file: "packages/ui/src/tokens.css",
++      cmd: "pnpm --filter @yume/ui typecheck",
++      reply: "Night mode touches three things, so I split the work:\n\n1. **Dusk contrast**: text on the darker skies\n2. **Icon strokes**: thin lines vanish on navy\n3. **Night tokens**: the colors themselves, in `tokens.css`\n\nI start a sub-agent for each and merge what they find.",
++    };
++  if (/night color tokens/i.test(prompt))
++    return {
++      think: "The night colors sit next to the day ones.",
++      file: "packages/ui/src/tokens.css",
++      cmd: "pnpm --filter @yume/ui typecheck",
++      edit: { path: "packages/ui/src/tokens.css", before: "  --color-night: #10285c;\n", after: "  --color-night: #10285c;\n  --color-night-line: #24417f;\n" },
++    };
++  if (/dark mode toggle/i.test(prompt)) return { think: "Let me see how the page is built.", file: "index.html", cmd: "git log --oneline -3" };
++  if (/after the machine sleeps/i.test(prompt))
++    return {
++      think: "Timers stop while the machine sleeps.",
++      file: "apps/desktop/src/lib/client.ts",
++      cmd: "pnpm --filter @yume/desktop test client",
++      reply: [
++        "The socket now comes back by itself after sleep.",
++        "",
++        "1. **Wake up**: a timer that fires late means the machine slept",
++        "2. **Reconnect** at once, instead of waiting for the next retry",
++        "3. **Catch up**: ask for the events since the last `seq`",
++        "",
++        "```ts",
++        "if (Date.now() - lastTick > 5_000) reconnect({ since: lastSeq });",
++        "```",
++        "",
++        "Tests pass. I have not tried it on a laptop lid yet.",
++      ].join("\n"),
++    };
++  if (/file edit/i.test(prompt))
++    return {
++      think: "Edits go through the turn runner.",
++      file: "packages/daemon/src/turns.ts",
++      cmd: "pnpm --filter @yume/daemon test",
++      reply: "`git.changed` now goes out after every edit, so the Changes panel refreshes on its own.\n\n- One event per edit, with the thread's id\n- Nothing is sent when the edit is denied\n\nThe daemon tests pass.",
++    };
++  return null;
++}
+diff --git a/scripts/promo-demo.mjs b/scripts/promo-demo.mjs
+new file mode 100644
+index 0000000..cb27bfe
+--- /dev/null
++++ b/scripts/promo-demo.mjs
+@@ -0,0 +1,144 @@
++#!/usr/bin/env node
++/**
++ * Runs a script against a demo Yume of its own (daemon, Vite, demo data), then stops everything:
++ *   node scripts/with-demo.mjs scripts/ui-checks.mjs [args]
++ * The demo has its own home folder and ports, and stand-ins for the agents: it never reads your
++ * threads nor starts a real agent. Env: YUME_DEMO_HOME keeps the home folder there (it must not exist yet).
++ */
++import { execFileSync, spawn } from "node:child_process";
++import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
++import { rm } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join, resolve } from "node:path";
++
++const windows = process.platform === "win32";
++const repo = resolve(import.meta.dirname, "..");
++const daemonDir = join(repo, "packages/daemon");
++const desktopDir = join(repo, "apps/desktop");
++const [script, ...args] = process.argv.slice(2);
++if (!script) throw new Error("Usage: node scripts/with-demo.mjs <script> [args]");
++
++const kept = process.env.YUME_DEMO_HOME ? resolve(process.env.YUME_DEMO_HOME) : null;
++if (kept && existsSync(kept)) throw new Error(`${kept} already exists`);
++const home = kept ?? mkdtempSync(join(tmpdir(), "yume-demo-"));
++const project = join(home, "projects/yume");
++const portfolio = join(home, "projects/portfolio");
++const uiPort = 1441;
++const url = `http://localhost:${uiPort}`;
++
++for (const dir of ["bin", "tmp", "Pictures/2026", "AppData/Local", "AppData/Roaming", "projects/portfolio"]) mkdirSync(join(home, dir), { recursive: true });
++writeFileSync(join(home, ".bashrc"), "PS1='\\[\\e[38;5;111m\\]\\W\\[\\e[0m\\] $ '\nexport GIT_PAGER=cat\n");
++
++/** Answers `--version` and nothing else. */
++function agent(name, version) {
++  const file = join(home, "bin", windows ? `${name}.cmd` : name);
++  const body = windows ? `@echo off\r\nif "%~1"=="--version" echo ${version}& exit /b 0\r\nexit /b 1\r\n` : `#!/bin/sh\n[ "$1" = --version ] && echo "${version}" && exit 0\nexit 1\n`;
++  writeFileSync(file, body, { mode: 0o755 });
++  return file;
++}
++
++const missing = join(home, "bin/none");
++const env = {
++  ...process.env,
++  HOME: home,
++  USERPROFILE: home,
++  APPDATA: join(home, "AppData/Roaming"),
++  LOCALAPPDATA: join(home, "AppData/Local"),
++  TEMP: join(home, "tmp"),
++  TMP: join(home, "tmp"),
++  TMPDIR: join(home, "tmp"),
++  YUME_DATA_DIR: join(home, ".yume"),
++  YUME_PORT: "7441",
++  YUME_SLOW_FILE: join(home, "slow"),
++  YUME_HOSTNAME: "yume-local",
++  YUME_ALLOWED_ORIGINS: url,
++  YUME_UI_URL: url,
++  YUME_NO_PRICE_FEED: "1",
++  YUME_DEMO_SITE_PORT: "5173",
++  YUME_DEMO_PROJECT: project,
++  YUME_DEMO_PROJECT_2: portfolio,
++  YUME_CLAUDE_BIN: agent("claude", "2.1.356 (Claude Code)"),
++  YUME_CODEX_BIN: agent("codex", "codex-cli 0.179.0"),
++  YUME_GEMINI_BIN: agent("gemini", "0.74.1"),
++  YUME_CURSOR_BIN: missing,
++  YUME_AGY_BIN: missing,
++  YUME_VIBE_ACP_BIN: missing,
++};
++delete env.YUME_TOKEN;
++delete env.TAURI_DEV_HOST;
++
++const git = (cwd, ...rest) => execFileSync("git", rest, { cwd, env, stdio: ["ignore", "ignore", "inherit"] });
++const identity = (cwd) => {
++  git(cwd, "config", "user.name", "demo");
++  git(cwd, "config", "user.email", "demo@example.com");
++};
++git(repo, "clone", "--quiet", "--no-hardlinks", repo, project);
++git(project, "switch", "--quiet", "-C", "main");
++git(project, "remote", "remove", "origin");
++identity(project);
++git(portfolio, "init", "--quiet", "-b", "main");
++identity(portfolio);
++cpSync(process.env.PROMO_SITE, portfolio, { recursive: true });
++writeFileSync(join(portfolio, "README.md"), "# Portfolio\n");
++git(portfolio, "add", ".");
++git(portfolio, "commit", "--quiet", "-m", "docs: first page");
++// The demo MCP server runs from the cloned project, which has no dependencies installed.
++const modules = join(home, "node_modules");
++symlinkSync(join(daemonDir, "node_modules"), modules, "junction");
++
++const children = [];
++function start(cwd, ...rest) {
++  const child = spawn(process.execPath, rest, { cwd, env, detached: !windows, stdio: ["ignore", "inherit", "inherit"] });
++  children.push(child);
++  return child;
++}
++const run = (cwd, ...rest) =>
++  new Promise((done) => {
++    const child = start(cwd, ...rest);
++    child.once("exit", (code) => done(code ?? 1));
++  });
++
++function stop() {
++  for (const child of children) {
++    if (!child.pid || child.exitCode !== null) continue;
++    try {
++      if (windows) execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
++      else process.kill(-child.pid, "SIGTERM");
++    } catch {
++      // Already stopped.
++    }
++  }
++}
++
++async function until(what, ready) {
++  for (const end = Date.now() + 60_000; Date.now() < end; ) {
++    if (await ready()) return;
++    const failed = children.find((child) => child.exitCode !== null || child.signalCode !== null);
++    if (failed) throw new Error(`${failed.spawnargs.slice(1).join(" ")} exited (${failed.signalCode ?? failed.exitCode}) while waiting for ${what}`);
++    await new Promise((r) => setTimeout(r, 200));
++  }
++  throw new Error(`${what} did not start`);
++}
++
++for (const signal of ["SIGINT", "SIGTERM"]) {
++  process.once(signal, () => {
++    stop();
++    process.exit(1);
++  });
++}
++
++let code = 1;
++try {
++  start(daemonDir, "--import", "tsx", "src/main.ts", "--mock");
++  start(desktopDir, "node_modules/vite/bin/vite.js", "--port", String(uiPort));
++  await until("The daemon", () => existsSync(join(home, ".yume/daemon.json")));
++  await until("Vite", () => fetch(url).then((r) => r.ok, () => false));
++  code = await run(daemonDir, "--import", "tsx", "scripts/seed-promo.ts");
++  if (code === 0) code = await run(repo, resolve(script), ...args);
++} finally {
++  stop();
++  unlinkSync(modules);
++  // Windows lets go of the files of a stopped process a little later. `rmSync` does not try again there.
++  if (!kept) await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
++}
++process.exit(code);

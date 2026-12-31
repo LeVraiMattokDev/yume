@@ -1,0 +1,12 @@
+import { launch, open, thread, Take, daemon, setSlow } from "./lib2.mjs"; import { writeFileSync } from "node:fs";
+const K = +(process.argv[2] ?? 9), b = await launch(), v = await open(b, { width: 1200, height: 750, dpr: 2 }), { page } = v, d = await daemon();
+for (const t of await d.call("threads.list")) if (t.title === "Dark mode toggle") await d.call("threads.delete", { threadId: t.id }).catch((e) => console.log(e.message));
+setSlow(K * .8);
+const p = (await d.call("projects.list")).find((x) => x.name === "portfolio");
+const c = await d.call("compare.start", { projectId: p.id, title: "Dark mode toggle", text: "Add a dark mode toggle", mode: "auto-accept-edits", contenders: ["moon", "star", "cloud"].map((model) => ({ providerId: "mock", model, effort: null })) });
+writeFileSync("compare.json", JSON.stringify(c));
+await page.locator("nav, aside").getByRole("button", { name: /^Dark mode toggle/ }).first().click(); await page.keyboard.press("Control+b"); await page.mouse.move(560, 480); await page.waitForTimeout(500);
+const T = new Take("b", v, K, 12.7); T.at = { x: 560, y: 480 }; await T.start();
+for (let i = 0; i < 60; i++) { if ((await page.getByText("Done", { exact: true }).count()) >= 3) break; await T.wait(.1); } T.mark("done");
+await T.upTo(16.2); await T.move(page.getByRole("button", { name: "Keep this one" }).first(), .65); T.mark("keep");
+await T.upTo(18.2); await T.stop(); setSlow(1); await page.screenshot({ path: "v2/e_b.jpg", type: "jpeg" }); d.close(); await b.close();
