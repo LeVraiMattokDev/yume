@@ -75,6 +75,7 @@ export class DaemonClient {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private leaving = false;
+  private holds = 0;
   status: ConnectionStatus = { state: "connecting" };
   onStatus: (status: ConnectionStatus) => void = () => {};
   onEvent: (event: DaemonEvent) => void = () => {};
@@ -100,9 +101,18 @@ export class DaemonClient {
     this.leave();
   }
 
+  /** Keep a background connection across the gap between two related requests. Release in finally. */
+  holdOpen() {
+    this.holds++;
+    return () => {
+      this.holds--;
+      this.leave();
+    };
+  }
+
   /** Not before what was asked is answered: the message sent just before the phone is locked would come back as lost. */
   private leave() {
-    if (this.closed || !this.leaving || this.pending.size || this.status.state === "paused") return;
+    if (this.closed || !this.leaving || this.holds || this.pending.size || this.status.state === "paused") return;
     this.drop();
     this.set({ state: "paused" });
   }
@@ -224,7 +234,7 @@ export class DaemonClient {
         clearTimeout(call.timer);
         if (frame.ok) call.resolve(frame.result);
         else call.reject(new DaemonError(frame.error?.code ?? "internal", frame.error?.message ?? "Error"));
-        // After what the answer leads to: a new thread gets its first message.
+        // Let the caller handle the answer before disconnecting.
         queueMicrotask(() => this.leave());
       }
     };

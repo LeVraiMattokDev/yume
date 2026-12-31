@@ -2,6 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloseCodes, proofOf as webProofOf, type ClientFrame, type DaemonInfo, type RequestFrame, type ServerFrame } from "@yume/protocol";
 import { DaemonClient, giveKeyBack, type ConnectionStatus } from "../src/lib/client.ts";
 import { proofOf } from "../src/lib/proof.ts";
+import { addComputer, boot, getState, NEW_DRAFT, set, setDraft, startThread } from "../src/state/store.ts";
+
+const phone = vi.hoisted(() => ({ addEventListener: vi.fn() }));
+vi.mock("react-native", () => ({ AppState: phone }));
+vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
+vi.mock("../src/lib/storage.ts", () => ({
+  readJson: async (_key: string, fallback: unknown) => fallback,
+  readToken: async () => KEY,
+  writeJson: vi.fn(),
+  writeToken: vi.fn(),
+}));
 
 const KEY = "k".repeat(43);
 const HOME = "https://pc.tail1.ts.net";
@@ -239,6 +250,74 @@ describe("the connection of a phone", () => {
     sockets[0]!.end(1006);
     await tick();
     expect(client.status).toMatchObject({ state: "open", url: HOME });
+  });
+});
+
+describe("locking the phone while starting a thread", () => {
+  beforeEach(async () => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    answers[HOME] = "daemon";
+    await boot();
+    await addComputer({ computer: { id: "pc", name: "Desktop", deviceId: "dev_1", addresses: [{ kind: null, url: HOME }] }, token: KEY });
+    await tick();
+    const socket = sockets[0]!;
+    // Let all the startup requests finish before testing the lifetime of the send.
+    for (const frame of socket.sent) {
+      if (frame.t !== "req" || frame.method === "threads.list") continue;
+      const result = frame.method === "remote.addresses" ? null : frame.method === "bakus.list" ? { bakus: [] } : [];
+      socket.say({ t: "res", id: frame.id, ok: true, result });
+    }
+    await tick();
+    set({ next: { ...getState().next, providerId: "mock" } });
+    setDraft(NEW_DRAFT, { text: "Hello" });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const lock = () => phone.addEventListener.mock.calls.at(-1)![1]("background");
+  const last = () => sockets[0]!.sent.at(-1) as RequestFrame;
+
+  it("sends the first message before pausing and waits for confirmation", async () => {
+    const socket = sockets[0]!;
+    const started = startThread();
+    expect(last().method).toBe("threads.create");
+    lock();
+    socket.say({ t: "res", id: last().id, ok: true, result: { id: "t" } });
+    expect(await started).toBe("t");
+    await tick();
+    expect(last()).toMatchObject({ method: "threads.send", params: { threadId: "t", text: "Hello" } });
+    expect(socket.closed).toBe(false);
+    socket.say({ t: "res", id: last().id, ok: true, result: {} });
+    await tick();
+    expect(getState().drafts.t).toMatchObject({ text: "", sending: false });
+    expect(getState().connection.state).toBe("paused");
+    expect(socket.closed).toBe(true);
+    await tick(60_000);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("still pauses and restores the message if creation times out", async () => {
+    const started = startThread();
+    lock();
+    await tick(120_000);
+    expect(await started).toBeNull();
+    expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "Hello", sending: false });
+    expect(getState().connection.state).toBe("paused");
+    expect(sockets[0]!.closed).toBe(true);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("releases the connection if the first send fails after creation", async () => {
+    const socket = sockets[0]!;
+    const started = startThread();
+    lock();
+    socket.say({ t: "res", id: last().id, ok: true, result: { id: "made" } });
+    expect(await started).toBe("made");
+    expect(last().method).toBe("threads.send");
+    socket.end(1006);
+    await tick();
+    expect(getState().drafts.made).toMatchObject({ text: "Hello", sending: false, error: "Connection closed" });
+    expect(getState().connection.state).toBe("paused");
+    expect(sockets).toHaveLength(1);
   });
 });
 

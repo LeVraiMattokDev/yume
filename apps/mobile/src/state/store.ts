@@ -705,6 +705,7 @@ export async function startThread(): Promise<string | null> {
   const draft = takeDraft(NEW_DRAFT);
   if (!draft) return null;
   const worktree = next.worktree && next.projectId !== null;
+  const release = client?.holdOpen();
   try {
     const thread = await call(
       "threads.create",
@@ -727,6 +728,9 @@ export async function startThread(): Promise<string | null> {
   } catch (error) {
     restoreDraft(NEW_DRAFT, draft, error);
     return null;
+  } finally {
+    // Once sent, the pending request itself keeps the connection open.
+    release?.();
   }
 }
 

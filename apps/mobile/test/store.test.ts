@@ -43,6 +43,7 @@ class FakeClient {
   setUrls() {}
   close() {}
   pause() {}
+  holdOpen() { return () => {}; }
   resume() {}
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient, giveKeyBack: vi.fn() }));
