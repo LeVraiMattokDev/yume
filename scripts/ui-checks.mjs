@@ -32,9 +32,11 @@
  * 13. Lose real send, dequeue and rewind responses, then recover without a second submission.
  * 14. Read a reply and keep typing on a phone when its Markdown formatter is slow or unavailable.
  * 15. Change revisions before confirming a Git action and verify the exact requests without writing.
+ * 16. Complete quoted file mentions without accepting stale results or submitting while waiting.
  */
 import { chromium } from "playwright-core";
 import { gitConfirmationChecks } from "./ui-git.mjs";
+import { mentionChecks } from "./ui-mentions.mjs";
 import { interruptionChecks } from "./ui-recovery.mjs";
 
 const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
@@ -1626,6 +1628,12 @@ async function commitChecks(page) {
 {
   const { context, page } = await open("en");
   await gitConfirmationChecks(page, check);
+  await context.close();
+}
+
+{
+  const { context, page } = await open("en");
+  await mentionChecks(page, check);
   await context.close();
 }
 
