@@ -24,6 +24,8 @@ jobs:
       - name: Check DPAPI, native controls and private proxy pipe with a fake key
         shell: powershell
         run: ./gateway/Vault.ps1 -SelfTest
+      - name: Check the proxy against a simulated provider
+        run: node --test scripts/gateway.test.mjs
 
   check:
     name: Typecheck, test, build

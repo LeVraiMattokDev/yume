@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, generateKeyPairSync, randomBytes, sign, timingSafeEqual, type KeyObject } from "node:crypto";
 
 export const GRANT_HEADER = "x-yume-task-proof";
 
@@ -37,8 +37,23 @@ function localPost(url: string, options: { headers: Record<string, string>; body
   });
 }
 
+/** The private key never leaves this process. Its public key is the ID of the grant in the vault. */
+interface Grant { id: string; key: KeyObject; expires: number }
+
+const denied = () => new Error("Local proxy unavailable, expired or over budget");
+
+/**
+ * Signs one request, good once and for a minute. Another program may hold the port while the vault is
+ * closed: it must not receive anything that lets it spend the grant later.
+ */
+function authorize({ id, key }: Grant, action: string, body: string) {
+  const stamp = [id, Date.now(), randomBytes(16).toString("base64url")].join(".");
+  const signature = sign(null, Buffer.from(["yume-vault-1", action, stamp, body].join("\n")), key);
+  return `Yume ${stamp}.${signature.toString("base64url")}`;
+}
+
 export class TaskGrants {
-  private readonly tasks = new Map<string, { token: string; expires: number }>();
+  private readonly tasks = new Map<string, Grant>();
 
   private readonly send: typeof localPost;
   constructor(send = localPost) {
@@ -54,37 +69,41 @@ export class TaskGrants {
       grant = undefined;
     }
     if (action === "revoke" && grant) {
-      await this.request(task, "revoke");
-      if (this.tasks.get(task) === grant) this.tasks.delete(task);
+      // Without its key nobody can use the grant any more, even when the vault is closed and cannot be told.
+      this.tasks.delete(task);
+      if (!(await this.post(grant, task, "revoke")).revoked) throw denied();
       grant = undefined;
     }
     if (action === "pair" && !grant) {
-      grant = { token: randomBytes(32).toString("base64url"), expires: Date.now() + 900000 };
+      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      grant = { id: publicKey.export({ format: "jwk" }).x!, key: privateKey, expires: Date.now() + 900000 };
       this.tasks.set(task, grant);
       const current = grant;
       setTimeout(() => {
         if (this.tasks.get(task) === current) this.tasks.delete(task);
       }, 900000).unref();
     }
-    const code = grant ? [task, grant.expires, createHash("sha256").update(grant.token).digest("base64url")].join(".") : null;
+    const code = grant ? [task, grant.expires, grant.id].join(".") : null;
     return { origin, code };
   }
 
-  async request(task: string, action: "chat" | "revoke", prompt?: string) {
+  async request(task: string, action: "chat", prompt: string) {
     const grant = this.tasks.get(task);
-    const origin = LOCAL_PROXY;
-    const denied = () => new Error("Local proxy unavailable, expired or over budget");
     if (!grant || process.env.YUME_LOCAL_PROXY !== "1" || grant.expires <= Date.now()) throw denied();
+    const { text } = await this.post(grant, task, action, prompt);
+    if (typeof text !== "string" || this.tasks.get(task) !== grant) throw denied();
+    return text;
+  }
+
+  private async post(grant: Grant, task: string, action: "chat" | "revoke", prompt?: string) {
     try {
-      const response = await this.send(origin + "/" + action, {
+      const body = JSON.stringify({ task, prompt });
+      const response = await this.send(LOCAL_PROXY + "/" + action, {
         signal: AbortSignal.timeout(50000),
-        headers: { authorization: "Bearer " + grant.token, "content-type": "application/json" },
-        body: JSON.stringify({ task, prompt }),
+        headers: { authorization: authorize(grant, action, body), "content-type": "application/json" },
+        body,
       });
-      if (!response.ok) throw denied();
-      const result = await response.json() as { text?: string; revoked?: boolean };
-      if (action === "revoke" && result.revoked) return "";
-      if (action === "chat" && typeof result.text === "string" && !result.text.includes(grant.token)) return result.text;
+      if (response.ok) return await response.json() as { text?: string; revoked?: boolean };
     } catch {
       // Never surface upstream details, headers or bodies.
     }

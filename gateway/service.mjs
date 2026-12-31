@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createPublicKey, randomBytes, verify } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 
@@ -10,19 +10,24 @@ const CENT = 100000;
 const MAX_INPUT = 1047576;
 const MAX_OUTPUT = 1024;
 const reserve = MAX_INPUT * 4 + MAX_OUTPUT * 16;
-const hash = (value) => createHash("sha256").update(value).digest();
-const encode = (value) => Buffer.from(value).toString("base64url");
+// A signed request is good once, within this delay. Both processes share the clock of the PC.
+const FRESH = 60000;
 const valid = (condition) => { if (!condition) throw new Error("Rejected"); };
+
+// The ID of a grant is the Ed25519 public key of the task: the code to copy holds no secret, and
+// whoever listens on the port in place of the vault receives nothing it could spend.
+const publicKey = (id) => createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: id }, format: "jwk" });
 
 function seal(master, aad, key) {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", master, iv);
+  const cipher = createCipheriv("aes-256-gcm", master, iv, { authTagLength: 16 });
   cipher.setAAD(Buffer.from(aad));
   return Buffer.concat([iv, cipher.update(key), cipher.final(), cipher.getAuthTag()]);
 }
 
 function open(master, aad, blob) {
-  const decipher = createDecipheriv("aes-256-gcm", master, blob.slice(0, 12));
+  valid(blob.length > 28);
+  const decipher = createDecipheriv("aes-256-gcm", master, blob.slice(0, 12), { authTagLength: 16 });
   decipher.setAAD(Buffer.from(aad));
   decipher.setAuthTag(blob.slice(-16));
   return Buffer.concat([decipher.update(blob.slice(12, -16)), decipher.final()]).toString();
@@ -35,8 +40,12 @@ export function gateway({ path, master, send = fetch, now = Date.now }) {
     CREATE TABLE IF NOT EXISTS grants (
       id TEXT PRIMARY KEY, task TEXT NOT NULL, expires INTEGER NOT NULL,
       budget INTEGER NOT NULL, remaining INTEGER NOT NULL, secret BLOB
-    ) STRICT;`);
-  const prune = () => db.prepare("DELETE FROM grants WHERE expires <= ?").run(now());
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS seen (request TEXT PRIMARY KEY, at INTEGER NOT NULL) STRICT;`);
+  const prune = () => {
+    db.prepare("DELETE FROM grants WHERE expires <= ?").run(now());
+    db.prepare("DELETE FROM seen WHERE at <= ?").run(now() - FRESH);
+  };
   prune();
   const timer = setInterval(prune, 30000).unref();
   const revoke = (id) => db.prepare("UPDATE grants SET secret=NULL WHERE id=?").run(id);
@@ -47,6 +56,7 @@ export function gateway({ path, master, send = fetch, now = Date.now }) {
       const { code, cents, key } = data;
       valid(typeof code === "string" && /^thr_[\w-]{1,120}\.\d{13}\.[\w-]{43}$/.test(code));
       const [task, time, id] = code.split(".");
+      publicKey(id);
       const expires = Number(time);
       valid(expires > now() && expires <= now() + 900000);
       valid(Number.isSafeInteger(cents) && cents >= 43 && cents <= 10000);
@@ -62,11 +72,17 @@ export function gateway({ path, master, send = fetch, now = Date.now }) {
     return db.prepare("SELECT id, task, expires, budget, remaining FROM grants WHERE secret IS NOT NULL").all();
   }
 
-  async function use(action, token, data) {
-    valid(/^[\w-]{43}$/.test(token));
-    const id = encode(hash(token));
+  async function use(action, authorization, body) {
+    const [, stamp, id, time, signature] =
+      /^Yume (([\w-]{43})\.(\d{13})\.[\w-]{22})\.([\w-]{86})$/.exec(authorization) ?? [];
+    valid(stamp && Math.abs(now() - Number(time)) < FRESH);
     const grant = db.prepare("SELECT * FROM grants WHERE id=? AND expires>? AND secret IS NOT NULL").get(id, now());
-    valid(grant && data.task === grant.task);
+    valid(grant && verify(null, Buffer.concat([Buffer.from(["yume-vault-1", action.slice(1), stamp, ""].join("\n")), body]),
+      publicKey(id), Buffer.from(signature, "base64url")));
+    const data = JSON.parse(body.toString());
+    valid(data.task === grant.task);
+    // On disk, so that a restart of the vault does not let an old request through. Fails when already there.
+    db.prepare("INSERT INTO seen VALUES (?,?)").run(stamp, Number(time));
     if (action === "/revoke") {
       revoke(id);
       return { revoked: true };
@@ -93,7 +109,7 @@ export function gateway({ path, master, send = fetch, now = Date.now }) {
     valid(db.prepare("UPDATE grants SET remaining=remaining+? WHERE id=? AND secret IS NOT NULL AND expires>?")
       .run(refund, id, now()).changes === 1);
     const text = result.choices[0].message.content;
-    valid(typeof text === "string" && !text.includes(key) && !text.includes(token));
+    valid(typeof text === "string" && !text.includes(key));
     return { text };
   }
 
@@ -106,8 +122,8 @@ export function gateway({ path, master, send = fetch, now = Date.now }) {
         req.headers.host === "127.0.0.1:" + req.socket.localPort);
       valid(req.method === "POST" && ["/chat", "/revoke"].includes(req.url) &&
         req.headers["content-type"] === "application/json");
-      const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
-      valid(token);
+      const { authorization } = req.headers;
+      valid(authorization);
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
@@ -115,8 +131,7 @@ export function gateway({ path, master, send = fetch, now = Date.now }) {
         valid(size <= 65536);
         chunks.push(chunk);
       }
-      const data = JSON.parse(Buffer.concat(chunks).toString());
-      res.end(JSON.stringify(await use(req.url, token, data)));
+      res.end(JSON.stringify(await use(req.url, authorization, Buffer.concat(chunks))));
     } catch {
       res.writeHead(403).end('{"error":"denied"}');
     }

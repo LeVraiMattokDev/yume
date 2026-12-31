@@ -536,6 +536,8 @@ function TaskGateway({ threadId }: { threadId: string }) {
       setAccess(await call("gateway.task", { threadId, action }));
     } catch {
       fail(true);
+      // The daemon forgets a revoked code even when the vault did not answer.
+      await call("gateway.task", { threadId, action: "status" }).then(setAccess, () => {});
     } finally {
       lock(false);
     }
