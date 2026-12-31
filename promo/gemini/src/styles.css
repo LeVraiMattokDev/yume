@@ -1,0 +1,42 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --sky-zenith: #1d4a9f;
+  --sky: #2b62c4;
+  --sky-soft: #3f75d1;
+  --cloud: #f7f9fd;
+  --cloud-warm: #fbfcfe;
+  --ink: #0d1f47;
+  --ink-soft: #3d4f78;
+  --sunlight: #f5c25a;
+  --leaf: #3f9a6b;
+  --font-display: "Fraunces Variable", "Fraunces", Georgia, serif;
+  --font-sans: "Onest Variable", "Onest", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+}
+
+body {
+  background: var(--sky-zenith);
+  color: var(--cloud-warm);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-variation-settings: "SOFT" 100, "WONK" 0;
+  font-optical-sizing: auto;
+}
+
+.font-sans {
+  font-family: var(--font-sans);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
