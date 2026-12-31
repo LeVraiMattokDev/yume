@@ -980,6 +980,8 @@ async function reviewChecks(page, locale) {
   check(await review.isVisible(), `${tag}: clicking the branch closed Changes`);
   const divider = review.getByRole("separator");
   const share = async () => Number(await divider.getAttribute("aria-valuenow"));
+  // Committed files can arrive after the working tree and change the automatic height.
+  await review.locator('[role=listbox][aria-busy=false]').waitFor();
   const initial = await share();
   check(initial >= 15 && initial < 38, `${tag}: a short list took the full default height`);
   await divider.click({ position: { x: 15, y: 1 } });

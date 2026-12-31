@@ -34,6 +34,7 @@ const rowsOf = (files: GitFileChange[], committed: boolean): Row[] => files.map(
 
 interface WorkingTree {
   status: GitStatus;
+  loadingBranch: boolean;
   head?: string;
   baseHead?: string;
   busy: boolean;
@@ -61,7 +62,6 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
   const contents = useRef<HTMLDivElement>(null);
   const [share, setShare] = useState(0.38);
   const split = useSplit("yume.gitSplit", share);
-  const hasRows = Boolean(files.length || committedFiles.length);
   // When the list is short, give unused space to the diff until the user sets a custom split.
   useLayoutEffect(() => {
     const pane = column.current;
@@ -75,7 +75,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
     observer.observe(pane);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [hasRows]);
+  }, [files.length, committedFiles.length]);
 
   const pendingRows = rowsOf(files, false);
   const committedRows = rowsOf(committedFiles, true);
@@ -137,6 +137,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
       <div
         role="listbox"
         aria-label={t.git.changedFiles}
+        aria-busy={working?.loadingBranch}
         onKeyDown={(e) => onRadioKey(e, rows.map((r) => r.id), current.id, (id) => show(rows.find((r) => r.id === id)!))}
         className="yume-scroll shrink-0 overflow-y-auto border-b border-cloud-line"
         style={{ height: `${split.value * 100}%` }}

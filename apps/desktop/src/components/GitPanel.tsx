@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
 import type { GitFileChange, RpcResult, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -16,6 +16,31 @@ const POLL_MS = 4000;
 const ARM_GUARD_MS = 400;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Keep the first usable branch result even if the next status poll is already due. */
+function useBranch(thread: Thread, connection: ConnectionStatus, enabled: boolean, at?: number) {
+  const { id, worktree, cwd } = thread;
+  const source = useMemo(() => enabled && worktree && connection.state === "open" ? { threadId: id } : null,
+    [enabled, id, cwd, worktree?.branch, worktree?.baseRef, connection]);
+  const [read, setRead] = useState<{
+    source: NonNullable<typeof source>;
+    at?: number;
+    branch: RpcResult<"git.branch"> | null;
+    error?: string;
+  }>();
+  const pending = useRef<typeof source>(null);
+  useEffect(() => {
+    if (!source || pending.current === source || (read?.source === source && read.at === at)) return;
+    pending.current = source;
+    const done = (branch: RpcResult<"git.branch"> | null, error?: string) => {
+      if (pending.current !== source) return;
+      pending.current = null;
+      setRead({ source, at, branch, error });
+    };
+    void call("git.branch", source).then((branch) => done(branch), (err) => done(null, errorText(err)));
+  }, [source, at, read]);
+  return read?.source === source ? read : undefined;
+}
 
 interface Review {
   connection: ConnectionStatus;
@@ -43,9 +68,6 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [commitReview, setCommitReview] = useState<Review | null>(null);
   const history = useApp((s) => s.gitHistoryThreadId === thread.id);
-  // Undefined until it is read, null when it cannot be.
-  const [reported, setReported] = useState<RpcResult<"git.branch"> | null>();
-  const [branchError, setBranchError] = useState<string>();
   const panel = useRef<HTMLDivElement>(null);
 
   // Poll only while Changes is on screen. Git events still refresh the tools badge in the store.
@@ -75,26 +97,11 @@ export function GitPanel({ thread }: { thread: Thread }) {
   // The daemon refuses to change anything for it, and without its worktree the files shown are those of the project.
   const archived = thread.archivedAt !== null;
   const switched = !archived && worktree && status?.isRepo && status.branch !== worktree.branch;
-  const branch = switched ? null : reported;
+  const report = useBranch(thread, connection, !history && !switched, at);
+  const branch = switched ? null : report?.branch;
+  const branchError = report?.error;
+  const loadingBranch = Boolean(worktree && branch === undefined && connection.state === "open");
   const empty = !files.length && !branch?.files?.length;
-  useEffect(() => {
-    if (!worktree || history || switched || connection.state !== "open") return;
-    let cancelled = false;
-    call("git.branch", { threadId: thread.id })
-      .then((b) => {
-        if (cancelled) return;
-        setReported(b);
-        setBranchError(undefined);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setReported(null);
-        setBranchError(errorText(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [thread.id, worktree, at, history, switched, connection]);
 
   // Keep the poll timestamp out of confirmations. Older daemons only return
   // file metadata, so compare everything they can tell us about the selection.
@@ -374,7 +381,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           threadId={thread.id}
           committedFiles={branch?.files ?? []}
           working={{
-            status, busy,
+            status, busy, loadingBranch,
             head: branch?.head, baseHead: branch?.baseHead,
             onDiscard: writable ? askDiscard : undefined,
             onError: (text) => setNotice({ text, error: true }),

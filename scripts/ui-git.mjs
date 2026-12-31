@@ -11,7 +11,7 @@ export async function gitConfirmationChecks(page, check) {
     const branch = { branch: worktree.branch, base: worktree.baseRef, ahead: 1, head: "1".repeat(40), baseHead: "2".repeat(40), files: [] };
     const send = WebSocket.prototype.send;
     const writes = [];
-    window.review = { status, branch, writes, refresh: () => refreshGit(threadId) };
+    window.review = { status, branch, writes, refresh: () => refreshGit(threadId), delayed: [] };
     WebSocket.prototype.send = function (data) {
       const { id, method, params } = typeof data === "string" ? JSON.parse(data) : {};
       const respond = (reply) => queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", {
@@ -23,13 +23,35 @@ export async function gitConfirmationChecks(page, check) {
       }
       if (params?.threadId === threadId) {
         if (method === "git.status") return respond({ ok: true, result: { ...status, at: ++status.at } });
-        if (method === "git.branch") return respond({ ok: true, result: branch });
+        if (method === "git.branch") {
+          const reply = () => respond({ ok: true, result: branch });
+          if (window.review.delayed) return window.review.delayed.push(reply);
+          return reply();
+        }
       }
       return send.call(this, data);
     };
     await refreshGit(threadId);
   });
   await page.keyboard.press("Control+Shift+g");
+  // A slow branch read must still complete if another status poll comes in first.
+  const list = page.locator(".git-review [role=listbox]");
+  await list.waitFor();
+  await page.waitForFunction(() => window.review.delayed.length);
+  check(await list.getAttribute("aria-busy") === "true", "Git: file list appeared complete before the branch arrived");
+  await page.evaluate(async () => {
+    await window.review.refresh();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  check(await page.evaluate(() => window.review.delayed.length === 1), "Git: a poll started a second branch read during the first");
+  await page.evaluate(() => window.review.delayed.shift()());
+  await page.waitForFunction(() => window.review.delayed.length);
+  check(await list.getAttribute("aria-busy") === "false", "Git: polling hid the first branch result");
+  await page.evaluate(() => {
+    const pending = window.review.delayed;
+    window.review.delayed = null;
+    for (const reply of pending) reply();
+  });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const discard = button("Discard changes to this file");
   const merge = page.getByRole("button", { name: /^Merge into / });
