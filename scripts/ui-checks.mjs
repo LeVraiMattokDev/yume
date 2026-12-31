@@ -29,6 +29,7 @@
  * 10. Switch between four terminal tabs and verify that output stays with the right shell.
  * 11. Switch between commands, messages and files, then add a review comment to the current draft.
  * 12. Keep drafts, attachments and turn shortcuts across resizes, navigation and rejected sends.
+ * 13. Lose real send, dequeue and rewind responses, then recover without a second submission.
  */
 import { chromium } from "playwright-core";
 
@@ -1066,6 +1067,107 @@ async function phoneChecks(locale) {
   await context.close();
 }
 
+/** Cut an authenticated connection after the daemon has accepted a change, before the requester receives its answer. */
+async function lostReplyChecks(page) {
+  const threadId = await page.evaluate(async () => {
+    const store = await import("/src/state/store.ts");
+    const { call, getState } = store;
+    const { daemon, providers } = getState();
+    if (!daemon?.sendReceipts || !daemon.draftPreview || !providers.some((p) => p.id === "mock")) throw new Error("Missing demo service");
+    const thread = await call("threads.create", { providerId: "mock", mode: "approval-required", model: "cloud", title: "Test a missing reply" });
+    await store.selectThread(thread.id);
+    store.setComposerDraft(thread.id, { files: [{ name: "first.txt", mime: "text/plain", size: 1, dataBase64: "WA==" }] });
+    const send = WebSocket.prototype.send;
+    const test = window.fault = { store, send, sent: 0, cut: "threads.send", lost: [], release: null };
+    WebSocket.prototype.send = function (data) {
+      const { id, method } = typeof data === "string" ? JSON.parse(data) : {};
+      if (method === "threads.send") test.sent++;
+      if (method === test.cut || method === "threads.receipt") {
+        const receive = this.onmessage;
+        this.onmessage = (event) => {
+          const frame = JSON.parse(event.data);
+          if (frame.t !== "res" || frame.id !== id || !frame.ok) return receive.call(this, event);
+          this.onmessage = receive;
+          if (method === "threads.receipt") {
+            test.release = () => receive.call(this, event);
+            return;
+          }
+          test.lost.push(method);
+          test.before = getState().connection;
+          test.cut = null;
+          this.close();
+        };
+      }
+      return send.call(this, data);
+    };
+    return thread.id;
+  });
+  const field = page.locator("main [data-composer]");
+  const ready = async (count) => page.waitForFunction((count) => {
+    const { store, before, lost } = window.fault;
+    const { connection, activeThreadId, sending } = store.getState();
+    return lost.length === count && connection.state === "open" && connection !== before && !sending[activeThreadId];
+  }, count);
+  try {
+    await field.fill("Check the draft");
+    await field.press("Enter");
+    await ready(1);
+    await page.waitForFunction(() => window.fault.release !== null);
+    check(await field.inputValue() === "Check the draft", "delivery: lost the text before any receipt");
+    await field.press("Enter");
+    const sends = await page.evaluate(() => {
+      window.fault.release();
+      return window.fault.sent;
+    });
+    check(sends === 1, "delivery: retried instead of waiting for confirmation");
+    await page.waitForFunction(() => document.querySelector("main [data-composer]")?.value === "");
+    const queued = await page.evaluate(async (threadId) => {
+      const { store } = window.fault;
+      store.setComposerDraft(threadId, { text: "Second", files: [{ name: "check.txt", mime: "text/plain", size: 2, dataBase64: "b2s=" }] });
+      await store.sendDraft(threadId);
+      return (await store.call("threads.queue", { threadId }))[0];
+    }, threadId);
+    if (!queued) throw new Error("Missing queued test message");
+    await field.fill("Follow-up");
+    const retrieve = async (method, messageId) => page.evaluate(async ({ method, threadId, messageId, queued }) => {
+      window.fault.cut = method;
+      const { store } = window.fault;
+      try {
+        if (method === "threads.dequeue") await store.editQueued(threadId, queued);
+        else await store.rewindThread(threadId, messageId, false);
+        return false;
+      } catch {
+        return Boolean(store.getState().sendErrors[threadId]);
+      }
+    }, { threadId, method, messageId, queued });
+    check(await retrieve("threads.dequeue"), "delivery: a lost dequeue reply had no warning");
+    await ready(2);
+    const inspect = () => page.evaluate((id) => {
+      const s = window.fault.store.getState();
+      return { draft: s.drafts[id]?.text, files: s.drafts[id]?.files.map((f) => f.dataBase64), queue: s.queues[id]?.length ?? 0 };
+    }, threadId);
+    const afterEdit = await inspect();
+    check(afterEdit.draft === "Second\n\nFollow-up" && afterEdit.files?.join() === "b2s=" && !afterEdit.queue, "delivery: lost the queued message, its file or the follow-up");
+    const first = await page.evaluate(async (threadId) => {
+      const { store } = window.fault;
+      await store.call("threads.interrupt", { threadId });
+      return (await store.call("threads.messages", { threadId })).filter((m) => m.role === "user");
+    }, threadId);
+    check(first.length === 1, "delivery: repeated the first turn");
+    await page.waitForFunction((id) => window.fault.store.getState().threads.find((t) => t.id === id)?.status === "idle", threadId);
+    check(await retrieve("threads.rewind", first[0].id), "delivery: a lost rewind reply had no warning");
+    await ready(3);
+    const afterRewind = await inspect();
+    check(afterRewind.draft === "Check the draft\n\nSecond\n\nFollow-up" && afterRewind.files?.join() === "WA==,b2s=", "delivery: lost the rewound message or duplicated an attachment");
+  } finally {
+    await page.evaluate(async (threadId) => {
+      const { store, send } = window.fault;
+      WebSocket.prototype.send = send;
+      if (store.getState().connection.state === "open") await store.call("threads.delete", { threadId });
+    }, threadId);
+  }
+}
+
 async function terminalChecks(page) {
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
   await page.evaluate(async () => {
@@ -1474,6 +1576,9 @@ for (const locale of locales) {
   const { context, page } = await open(locales[0]);
   await terminalChecks(page);
   await context.close();
+  const interrupted = await open(locales[0]);
+  await lostReplyChecks(interrupted.page);
+  await interrupted.context.close();
 }
 
 // An offered reply is never a send action, including at phone width.
