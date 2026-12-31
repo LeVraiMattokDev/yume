@@ -12,6 +12,7 @@ import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
 import { fuzzyScore, moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { isPhone, touchOnly, usePhone } from "../lib/phone.ts";
 import { usePresence } from "../lib/presence.ts";
+import { activeFileAfterEdit } from "../lib/quick-open.ts";
 import { isComposing } from "../lib/shortcuts.ts";
 import { rowState, type RowState } from "../lib/sidebar.ts";
 import { THEMES } from "../lib/themes.ts";
@@ -421,8 +422,9 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
             ref={input}
             value={query}
             onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(undefined);
+              const next = e.target.value;
+              setQuery(next);
+              setActive(files ? activeFileAfterEdit(active, query, next) : undefined);
             }}
             onKeyDown={(e) => {
               if (isComposing(e.nativeEvent)) return;

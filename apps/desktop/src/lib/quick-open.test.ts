@@ -1,8 +1,43 @@
 import { describe, expect, it } from "vitest";
 import type { GitFileChange } from "@yume/protocol";
-import { fileQuery, startingFiles } from "./quick-open.ts";
+import { activeFileAfterEdit, fileQuery, startingFiles } from "./quick-open.ts";
 
 describe("Quick Open", () => {
+  it.each([":2", "#L2", "#l2", ":2:5", "#L2:5"])("keeps the second matching file while typing and erasing %s", (suffix) => {
+    const second = "f:other%2Ffoo.ts";
+    let active: string | undefined = second;
+    let before = "foo.ts";
+    const steps = Array.from(suffix, (_, i) => "foo.ts" + suffix.slice(0, i + 1));
+    for (const after of [...steps, ...steps.slice(0, -1).reverse(), "foo.ts"]) {
+      active = activeFileAfterEdit(active, before, after);
+      expect(active, after).toBe(second);
+      expect(fileQuery(after).query, after).toBe("foo.ts");
+      before = after;
+    }
+    expect(fileQuery("foo.ts" + suffix)).toEqual({ query: "foo.ts", line: 2 });
+  });
+
+  it("keeps the same search while the location is incomplete, including on Windows", () => {
+    for (const suffix of [":", "#", "#L", "#l"]) {
+      expect(fileQuery("foo.ts" + suffix)).toEqual({ query: "foo.ts" });
+      expect(fileQuery("C:\\repo\\foo.ts" + suffix)).toEqual({ query: "C:/repo/foo.ts" });
+    }
+    expect(fileQuery("C:\\repo\\foo.ts:2:")).toEqual({ query: "C:/repo/foo.ts", line: 2 });
+    expect(fileQuery("C:")).toEqual({ query: "C:" });
+    expect(fileQuery("C:\\")).toEqual({ query: "C:/" });
+    for (const query of [":", "#", "#L", "docs/#guide.md", "notes:today", "foo.ts#Lupdates"]) {
+      expect(fileQuery(query)).toEqual({ query });
+    }
+  });
+
+  it("resets the selection for a new filename but keeps it when pasting or changing a location", () => {
+    const second = "f:other%2Ffoo.ts";
+    expect(activeFileAfterEdit(second, "foo.ts", "foo.ts:2")).toBe(second);
+    expect(activeFileAfterEdit(second, "foo.ts:2", "./foo.ts#L20")).toBe(second);
+    expect(activeFileAfterEdit(second, "foo.ts:2", "bar.ts:2")).toBeUndefined();
+    expect(activeFileAfterEdit(second, "foo.ts:2", "")).toBeUndefined();
+  });
+
   it("accepts copied paths and line numbers without treating a drive or directory as a line", () => {
     expect(fileQuery(" ./app\\src\\shell.tsx:120:8 ")).toEqual({ query: "app/src/shell.tsx", line: 120 });
     expect(fileQuery("docs/Some notes.md#L7")).toEqual({ query: "docs/Some notes.md", line: 7 });
