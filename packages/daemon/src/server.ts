@@ -258,7 +258,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       const search = ++s.searches;
       return searchMessages(store, p.query, p.limit, () => s.searches !== search || s.ws.readyState !== s.ws.OPEN);
     },
-    "threads.rewind": (p) => threads.rewind(p.threadId, p.messageId, p.restoreFiles),
+    "threads.rewind": (p) => threads.rewind(p.threadId, p.messageId, p.restoreFiles, p.includeAttachments),
+    "threads.draft": (p) => threads.draft(p),
     "threads.checkpoints": (p) => threads.checkpoints(requireThread(p.threadId).id),
     "threads.subscribe": (p, s) => {
       s.subscriptions.add(p.threadId);

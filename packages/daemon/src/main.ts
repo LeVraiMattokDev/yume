@@ -106,6 +106,7 @@ async function main() {
     web: config.webDir !== null,
     editor: findEditor(),
     devices: true,
+    draftPreview: true,
   };
   void regPath.then((changed) => {
     if (info.editor === null) info.editor = findEditor();

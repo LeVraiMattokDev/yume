@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
+import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcParams, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isBranch, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
@@ -320,13 +320,36 @@ export class ThreadService {
     if (thread?.worktree && !thread.archivedAt && !existsSync(thread.worktree.path)) await this.reopen(threadId, "missing");
   }
 
+  /** Read the complete draft before the client asks to dequeue or rewind. */
+  draft(input: RpcParams<"threads.draft">): RpcResult<"threads.draft"> {
+    const { store, turns } = this.deps;
+    const { threadId } = input;
+    if (!store.getThread(threadId)) throw new RpcError("not_found", "Thread not found");
+    if (input.source === "message") {
+      const message = this.userMessage(threadId, input.messageId);
+      return { ...draftFields(message), attachments: attachmentsOf(message, "fail") };
+    }
+
+    const queued = turns.queue(threadId).find((m) => m.id === input.queueId);
+    if (!queued) throw new RpcError("not_found", "Queued message not found in this thread");
+    let attachments;
+    try {
+      attachments = turns.queuedFiles(threadId, input.queueId);
+    } catch {
+      throw new RpcError("conflict", "Could not read a queued attachment");
+    }
+    // Older clients taking a message out of the queue only get the files still on disk.
+    if (attachments.length !== queued.attachments.length) throw new RpcError("conflict", "A queued attachment is missing");
+    return { text: queued.text, design: queued.design, attachments };
+  }
+
   /**
    * Rewind: removes a user message and everything after it, and gives its text and files back for the
    * composer. `restoreFiles` (worktree threads) also puts the files back as they were before that
    * turn. Every agent session of the thread is dropped: they remember the removed turns. The next
    * agent starts a new session and gets the remaining conversation (context handoff).
    */
-  async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<RpcResult<"threads.rewind">> {
+  async rewind(threadId: string, messageId: string, restoreFiles: boolean, includeAttachments = true): Promise<RpcResult<"threads.rewind">> {
     const { store, turns, bus } = this.deps;
     return this.alone(threadId, (thread) => turns.pauseFor(threadId, "rewind", async () => {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
@@ -335,8 +358,8 @@ export class ThreadService {
       const from = messages.findIndex((m) => m.id === messageId);
       const target = messages[from];
       if (!target || target.role !== "user") throw new RpcError("bad_request", "Rewind starts at one of your messages");
-      // Read the draft before changing either the files or the conversation.
-      const attachments = attachmentsOf(target);
+      // Clients that already have a copy of the draft can skip a second read.
+      const files = includeAttachments ? { attachments: attachmentsOf(target) } : {};
       const removed = messages.slice(from);
       const turnIds = [...new Set(removed.map((m) => m.turnId).filter((t): t is string => Boolean(t)))];
 
@@ -363,16 +386,19 @@ export class ThreadService {
         // The rewind is committed. A leftover checkpoint can still be removed on archive.
         await dropCheckpoints(repo, turnIds.map((t) => checkpointRef(threadId, t))).catch((err: unknown) => console.error(`[threads] could not drop checkpoints for ${threadId}`, err));
       }
-      const design = target.parts.find((p) => p.kind === "design")?.of;
-      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), design, attachments, restored };
+      return { ...draftFields(target), ...files, restored };
     }));
+  }
+
+  private userMessage(threadId: string, messageId: string) {
+    const message = this.deps.store.getMessage(threadId, messageId);
+    if (message?.role !== "user") throw new RpcError("not_found", "User message not found in this thread");
+    return message;
   }
 
   /** Files sent with a user's message. A retry may arrive after a rewind removed it. */
   filesOf(threadId: string, messageId: string) {
-    const message = this.deps.store.getMessage(threadId, messageId);
-    if (message?.role !== "user") throw new RpcError("not_found", "User message not found in this thread");
-    return attachmentsOf(message);
+    return attachmentsOf(this.userMessage(threadId, messageId));
   }
 
   /** Turns whose files a rewind can restore. */
@@ -406,14 +432,20 @@ export class ThreadService {
   }
 }
 
-/** Files sent with a message, as the composer holds them. One that is no longer on disk is left out. */
-function attachmentsOf(m: Message) {
+function draftFields(message: Message) {
+  const text = message.parts.flatMap((part) => part.kind === "text" ? [part.text] : []).join("\n");
+  const design = message.parts.find((part) => part.kind === "design")?.of;
+  return { text, design };
+}
+
+/** Older clients can still take back a message whose files are no longer all on disk. */
+function attachmentsOf(m: Message, missing: "skip" | "fail" = "skip") {
   return m.parts.flatMap((p) => {
     if (p.kind !== "attachment") return [];
     try {
       return [{ name: p.name, mime: p.mime, size: p.size, dataBase64: readFileSync(p.path, "base64") }];
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      if (missing === "skip" && (err as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw new RpcError("conflict", `Could not read attachment: ${p.name}`);
     }
   });

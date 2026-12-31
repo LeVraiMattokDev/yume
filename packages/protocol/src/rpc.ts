@@ -159,7 +159,12 @@ export const rpcParamSchemas = {
   /** Finds text in the messages of every thread, latest first. A new search ends the client's previous one. */
   "threads.search": z.object({ query: z.string().trim().min(1).max(SEARCH_MAX), limit: z.number().int().min(1).max(50).default(20) }),
   /** Removes a user message and everything after it; `restoreFiles` puts the worktree back as it was before that turn. */
-  "threads.rewind": z.object({ threadId: id, messageId: id, restoreFiles: z.boolean() }),
+  "threads.rewind": z.object({ threadId: id, messageId: id, restoreFiles: z.boolean(), includeAttachments: z.boolean().optional() }),
+  /** Read the text and files while the original still exists. Neither variant changes the thread. */
+  "threads.draft": z.discriminatedUnion("source", [
+    z.object({ threadId: id, source: z.literal("queue"), queueId: id }),
+    z.object({ threadId: id, source: z.literal("message"), messageId: id }),
+  ]),
   /** Turns of the thread whose files can be restored (worktree threads). */
   "threads.checkpoints": z.object({ threadId: id }),
   "threads.subscribe": z.object({ threadId: id }),
@@ -466,6 +471,7 @@ export interface RpcResults {
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */
   "threads.rewind": { text: string; design?: DesignKind; attachments?: ReturnedFile[]; restored: boolean };
+  "threads.draft": { text: string; design?: DesignKind; attachments: ReturnedFile[] };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
