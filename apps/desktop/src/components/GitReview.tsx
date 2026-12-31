@@ -33,6 +33,8 @@ const rowsOf = (files: GitFileChange[], committed: boolean): Row[] => files.map(
 
 interface WorkingTree {
   status: GitStatus;
+  head?: string;
+  baseHead?: string;
   busy: boolean;
   onDiscard?: (file: GitFileChange) => void;
   picking?: { leftOut: ReadonlySet<string>; toggle: (path: string) => void };
