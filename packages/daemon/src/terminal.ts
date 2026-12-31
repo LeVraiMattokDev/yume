@@ -123,6 +123,7 @@ export function defaultShell(): { file: string; args: string[] } {
 export class TerminalManager {
   private readonly terminals = new Map<string, Live>();
   private pty: PtyModule | null | undefined;
+  private stopped = false;
 
   constructor(
     private readonly bus: EventBus,
@@ -161,6 +162,7 @@ export class TerminalManager {
     if (!Number.isInteger(slot) || slot < 1 || slot > MAX_TERMINAL_SLOTS) throw new RangeError("Invalid terminal slot");
     // Nothing may yield between checking for an existing shell and recording a new one.
     const pty = await this.loadPty();
+    if (this.stopped) throw new RpcError("conflict", "The terminal service is shutting down");
     let current: Live | undefined;
     for (const live of this.terminals.values()) {
       if (live.session.threadId === threadId && live.session.slot === slot) {
@@ -328,7 +330,9 @@ export class TerminalManager {
     for (const [id, t] of this.terminals) if (t.session.threadId === threadId) this.close(id);
   }
 
+  /** Final shutdown. An open may still be waiting on the thread lock or loading node-pty. */
   closeAll() {
+    this.stopped = true;
     for (const id of [...this.terminals.keys()]) this.close(id);
   }
 }
