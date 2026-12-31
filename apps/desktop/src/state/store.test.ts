@@ -14,6 +14,7 @@ const daemon = vi.hoisted(() => ({
   sought: 0,
   desktop: false,
   draftPreview: false,
+  sendReceipts: false,
   emit: null as null | ((e: DaemonEvent) => void),
   approvals: [] as PendingApproval[],
   usageAnswer: null as null | (() => Promise<unknown>),
@@ -46,7 +47,7 @@ vi.mock("../lib/daemon-client.ts", async (importOriginal) => ({
     // Like the real client: the status turns "open", then the open listeners run.
     connect() {
       daemon.open = () => {
-        this.status = { state: "open", daemon: { version: "0.0.0", mode: "local", hostname: "test", draftPreview: daemon.draftPreview } };
+        this.status = { state: "open", daemon: { version: "0.0.0", mode: "local", hostname: "test", draftPreview: daemon.draftPreview, sendReceipts: daemon.sendReceipts } };
         for (const fn of [...this.statusFns]) fn(this.status);
         for (const fn of this.openFns) fn();
       };
@@ -145,6 +146,7 @@ beforeEach(() => {
   daemon.sought = 0;
   daemon.desktop = false;
   daemon.draftPreview = false;
+  daemon.sendReceipts = false;
   daemon.approvals = [];
   daemon.usageAnswer = null;
   daemon.answers = {};
@@ -1220,6 +1222,8 @@ describe("First send of a new thread", () => {
   });
 
   it("is not left to send again when only its answer was lost with the connection", async () => {
+    daemon.sendReceipts = true;
+    daemon.answers["threads.receipt"] = vi.fn().mockReturnValueOnce({ status: "started", turnId: "turn_1", messageId: "msg_2" }).mockReturnValueOnce(null);
     daemon.answers["threads.list"] = () => [other];
     const { store, connect } = await startFresh();
     await connect();
@@ -1774,13 +1778,17 @@ describe("A send whose acknowledgement was lost", () => {
   const queued = { id: "que_1", threadId: "thr_1", turnId: "turn_1", text: "Check", attachments: [], createdAt: 0 };
   const message = (parts: unknown[]) => ({ id: "msg_1", threadId: "thr_1", turnId: "turn_1", role: "user", parts });
 
-  async function lost(draft: import("./store.ts").ComposerDraft, before: unknown[] = []) {
+  async function lost(draft: import("./store.ts").ComposerDraft, before: unknown[] = [], receipts = true) {
+    daemon.sendReceipts = receipts;
+    daemon.answers["threads.receipt"] = () => null;
     daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", status: "idle" }];
     daemon.answers["threads.queue"] = () => before;
     const { store, connect } = await startFresh();
     await connect();
     await vi.waitFor(() => expect(store.getState().messages.thr_1).toBeDefined());
-    daemon.answers["threads.send"] = () => {
+    let requestId: unknown;
+    daemon.answers["threads.send"] = (params) => {
+      requestId = params.requestId;
       daemon.lose!(500);
       throw new Error("Connection closed");
     };
@@ -1792,11 +1800,133 @@ describe("A send whose acknowledgement was lost", () => {
       daemon.open!();
       await vi.waitFor(() => expect(store.getState().messages.thr_1).toBe(messages));
     };
-    return { store, reconnect };
+    return { store, reconnect, requestId };
   }
+
+  it.each([true, false])("preserves repeated text when the initial history was incomplete (receipts %s)", async (capable) => {
+    daemon.sendReceipts = capable;
+    daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", status: "idle" }];
+    daemon.answers["threads.messages"] = () => new Promise(() => {});
+    const { store, connect } = await startFresh();
+    await connect();
+    daemon.answers["threads.send"] = () => {
+      daemon.lose!(500);
+      throw new Error("Connection closed");
+    };
+    store.setComposerDraft("thr_1", { text: "continue" });
+    await store.sendDraft("thr_1");
+    const previous = [message([{ kind: "text", text: "continue" }])];
+    daemon.answers["threads.messages"] = () => previous;
+    daemon.answers["threads.receipt"] = () => null;
+    daemon.open!();
+    await vi.waitFor(() => expect(store.getState().messages.thr_1).toBe(previous));
+    expect(store.getState().drafts.thr_1?.text).toBe("continue");
+    store.flushDrafts();
+    expect(store.readJson(homeDrafts, {})).toEqual({ thr_1: "continue" });
+  });
+
+  it.each([true, false])("never guesses from identical file metadata (receipts %s)", async (capable) => {
+    const { store, reconnect } = await lost({ text: "", files: [file] }, [], capable);
+    await reconnect([message([attachment])]);
+    expect(store.getState().drafts.thr_1?.files).toEqual([file]);
+    expect(store.getState().sendErrors.thr_1).toBeTruthy();
+  });
+
+  it("shares a slow receipt check with a manual retry and protects a follow-up", async () => {
+    const { store, reconnect, requestId } = await lost({ text: "Check", files: [] });
+    let finish!: (answer: unknown) => void;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    const check = vi.fn(() => pending);
+    daemon.answers["threads.receipt"] = check;
+    const send = vi.fn();
+    daemon.answers["threads.send"] = send;
+    await reconnect([]);
+    const retry = store.sendDraft("thr_1", "steer");
+    expect(check).toHaveBeenCalledWith({ threadId: "thr_1", requestId });
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    store.setComposerDraft("thr_1", { text: "Check\n\nAlso the tests" });
+    finish({ status: "queued", turnId: "turn_gone", queueId: "que_gone", position: 1 });
+    await retry;
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().drafts.thr_1?.text).toBe("Also the tests");
+    expect(store.getState().sendErrors.thr_1).toBeUndefined();
+  });
+
+  it.each([false, true])("only reuses the same id after confirmed absence with an unchanged payload (edited %s)", async (edit) => {
+    const { store, reconnect, requestId } = await lost({ text: "Check", files: [file] });
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    const send = vi.fn(() => ({ status: "started" }));
+    daemon.answers["threads.send"] = send;
+    await reconnect([]);
+    expect(send).not.toHaveBeenCalled();
+    if (edit) store.setComposerDraft("thr_1", { files: [{ ...file, dataBase64: "Qg==" }] });
+    await store.sendDraft("thr_1", "steer");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ requestId: edit ? expect.not.stringMatching(String(requestId)) : requestId }));
+    expect(store.getState().drafts.thr_1).toBeUndefined();
+  });
+
+  it("does not deliver changes typed while the receipt is checked", async () => {
+    const { store, reconnect } = await lost({ text: "Check", files: [] });
+    let finish!: () => void;
+    daemon.answers["threads.receipt"] = () => new Promise((resolve) => { finish = () => resolve(null); });
+    const send = vi.fn();
+    daemon.answers["threads.send"] = send;
+    await reconnect([]);
+    const retry = store.sendDraft("thr_1");
+    store.setComposerDraft("thr_1", { text: "A private revision" });
+    finish();
+    await retry;
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().drafts.thr_1?.text).toBe("A private revision");
+  });
+
+  it("checks a lost response while the socket remains open", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    const check = vi.fn(() => ({ status: "started", turnId: "turn_1", messageId: "msg_2" }));
+    daemon.answers["threads.receipt"] = check;
+    daemon.answers["threads.send"] = () => { throw new TransportError("Timed out"); };
+    store.setComposerDraft("thr_1", { text: "Go" });
+    await store.sendDraft("thr_1");
+    await vi.waitFor(() => expect(store.getState().drafts.thr_1).toBeUndefined());
+    expect(check).toHaveBeenCalledOnce();
+    expect(store.getState().sendErrors.thr_1).toBeUndefined();
+  });
+
+  it("restores only the follow-up on restart during a new thread's first send", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const created = { id: "thr_first", projectId: "prj_1", status: "idle" };
+    daemon.answers["threads.create"] = () => created;
+    let finish!: () => void;
+    daemon.answers["threads.send"] = () => new Promise((resolve) => { finish = () => resolve({ status: "started" }); });
+    store.setComposerDraft(store.NEW_DRAFT, { text: "First", files: [file] });
+    const first = store.sendDraft(store.NEW_DRAFT);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    store.setComposerDraft(created.id, { text: "Another thought" });
+    store.flushDrafts();
+    const saved = store.readJson(homeDrafts, {});
+    expect(saved).toEqual({ thr_first: expect.objectContaining({ text: "First\n\nAnother thought", requestId: expect.stringMatching(/^[0-9a-f]{32}$/) }) });
+    expect(JSON.stringify(saved)).not.toContain(file.dataBase64);
+    expect(JSON.stringify(saved)).not.toContain(file.name);
+    finish();
+    await first;
+    daemon.answers["threads.list"] = () => [created];
+    daemon.answers["threads.receipt"] = () => ({ status: "started", messageId: "msg_2", turnId: "turn_1" });
+    const reloaded = await startFresh({ [homeDrafts]: saved });
+    await reloaded.connect();
+    await vi.waitFor(() => expect(reloaded.store.getState().drafts.thr_first?.text).toBe("Another thought"));
+    expect(reloaded.store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+  });
 
   it("recognizes an attachment-only message and leaves later files alone", async () => {
     const { store, reconnect } = await lost({ text: "", files: [file] });
+    daemon.answers["threads.receipt"] = () => ({ status: "started", turnId: "turn_1", messageId: "msg_2" });
     await vi.waitFor(() => expect(store.getState().stash).not.toBeNull());
     expect(store.stashDraft("thr_1")).toBe("pending");
     const later = { ...file, name: "later.png" };
@@ -1822,6 +1952,7 @@ describe("A send whose acknowledgement was lost", () => {
 
   it("keeps a revised draft when a queued send is confirmed on reconnect", async () => {
     const { store, reconnect } = await lost({ text: "Check", files: [] });
+    daemon.answers["threads.receipt"] = () => ({ status: "queued", turnId: "turn_1", queueId: "que_1", position: 1 });
     store.setComposerDraft("thr_1", { text: "Check another file", design: "page" });
     await reconnect([], [queued]);
     expect(store.getState().sendErrors.thr_1).toBeUndefined();

@@ -133,6 +133,8 @@ export const es: Messages = {
     manage: "Gestionar proyectos",
   },
   composer: {
+    checkSend: "Envío sin confirmar. Revisa el hilo y la cola antes de volver a enviar.",
+    receiptUnavailable: "Vuelve a conectarte a un servicio compatible para comprobar el envío anterior.",
     readingFiles: "Leyendo archivos…",
     insertSuggestion: "Insertar sugerencia",
     stash: "Apartar borrador",

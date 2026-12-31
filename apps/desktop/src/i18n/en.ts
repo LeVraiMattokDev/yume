@@ -137,6 +137,8 @@ export const en = {
     manage: "Manage projects",
   },
   composer: {
+    checkSend: "Delivery is uncertain. Check the conversation and queue before sending again.",
+    receiptUnavailable: "Reconnect to a compatible service to verify the previous send.",
     readingFiles: "Reading files…",
     insertSuggestion: "Insert suggestion",
     stash: "Stash draft",

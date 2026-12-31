@@ -133,6 +133,8 @@ export const fr: Messages = {
     manage: "Gérer les projets",
   },
   composer: {
+    checkSend: "Envoi incertain. Vérifiez le fil et la file d’attente avant de renvoyer le message.",
+    receiptUnavailable: "Reconnectez-vous à un service compatible pour vérifier l’envoi précédent.",
     readingFiles: "Lecture des fichiers…",
     insertSuggestion: "Insérer la suggestion",
     stash: "Mettre de côté",

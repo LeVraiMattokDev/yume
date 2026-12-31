@@ -133,6 +133,8 @@ export const de: Messages = {
     manage: "Projekte verwalten",
   },
   composer: {
+    checkSend: "Zustellung unklar. Prüfe vor dem erneuten Senden den Thread und die Warteschlange.",
+    receiptUnavailable: "Verbinde dich mit einem kompatiblen Dienst, um die letzte Nachricht zu prüfen.",
     readingFiles: "Dateien werden gelesen…",
     insertSuggestion: "Vorschlag einfügen",
     stash: "Entwurf zurücklegen",
