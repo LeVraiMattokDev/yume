@@ -1,5 +1,6 @@
 import { ChildProcess, spawn } from "node:child_process";
 import { PassThrough } from "node:stream";
+import { text as readText } from "node:stream/consumers";
 import { describe, expect, it, vi } from "vitest";
 import { rpcParamSchemas } from "@yume/protocol";
 import { Backlog, TerminalManager } from "../src/terminal.ts";
@@ -63,7 +64,9 @@ describe("pipe terminal", () => {
     const { child, write, close } = await pipe();
     write("first\nsecond\r");
     write("\nthird\r");
-    expect(child.stdin.read().toString()).toBe("first\nsecond\nthird\n");
+    // Each line is a separate write. A single read can return just the first one.
+    child.stdin.end();
+    expect(await readText(child.stdin)).toBe("first\nsecond\nthird\n");
     close();
   });
 
