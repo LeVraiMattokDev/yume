@@ -35,7 +35,7 @@ import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
-import { findFiles } from "./find-files.ts";
+import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
 import { searchMessages } from "./search.ts";
@@ -737,6 +737,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   }
 
   bus.on("event", (event) => {
+    if (event.type === "git.changed") invalidateFileIndex(() => store.getThread(event.threadId)?.cwd);
     const threadId = threadScope(event);
     let payload: string | null = null;
     for (const s of sessions) {

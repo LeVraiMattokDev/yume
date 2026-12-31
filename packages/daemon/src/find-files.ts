@@ -1,6 +1,7 @@
-import { readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fuzzyMatcher, type FileEntry } from "@yume/protocol";
+import { locate } from "./files.ts";
 import { git, isGitRepo } from "./git.ts";
 
 const MAX_FOUND = 40;
@@ -18,6 +19,11 @@ function clearLast(entry?: typeof last) {
   if (!last || (entry && last !== entry)) return;
   clearTimeout(last.timer);
   last = undefined;
+}
+
+/** Look up the changed folder only while an index is cached. Several threads may share it. */
+export function invalidateFileIndex(folder: () => string | undefined) {
+  if (last && last.root === folder()) clearLast();
 }
 
 /** Files and folders of `root` named like "comp", or like "lib/comp" with the end of their folder: the closest first. */
@@ -41,7 +47,7 @@ export async function findFiles(root: string, query: string, mode?: "open"): Pro
     clearLast(current);
     throw err;
   }
-  if (mode === "open") return quickOpen(entries, typed);
+  if (mode === "open") return quickOpen(root, entries, typed);
   return entries
     .map((entry) => ({ entry, rank: rankOf(entry, typed) }))
     .filter(({ rank }) => rank >= 0)
@@ -51,7 +57,7 @@ export async function findFiles(root: string, query: string, mode?: "open"): Pro
 }
 
 /** Quick Open searches filenames, or paths when the query includes a directory. */
-function quickOpen(entries: FileEntry[], typed: string): FileEntry[] {
+async function quickOpen(root: string, entries: FileEntry[], typed: string): Promise<FileEntry[]> {
   const query = typed.trim();
   if (!query) return [];
   const path = query.includes("/");
@@ -63,7 +69,22 @@ function quickOpen(entries: FileEntry[], typed: string): FileEntry[] {
     if (score !== null) ranked.push({ entry, score });
   }
   ranked.sort((a, b) => b.score - a.score || a.entry.path.length - b.entry.path.length || a.entry.path.localeCompare(b.entry.path));
-  return ranked.slice(0, MAX_FOUND).map(({ entry }) => entry);
+  // Git's index includes missing files and submodules. A cached name can also have
+  // become a folder. Check the short list with the same path rules as Files.
+  const found: FileEntry[] = [];
+  for (let i = 0; i < ranked.length && found.length < MAX_FOUND; i += MAX_FOUND) {
+    const batch = ranked.slice(i, i + MAX_FOUND);
+    const present = await Promise.all(batch.map(async ({ entry }) => {
+      try {
+        const location = await locate(root, entry.path);
+        if (location.path === entry.path && (await lstat(location.real)).isFile()) return entry;
+      } catch {
+        // An unavailable file should not displace a valid match further down the list.
+      }
+    }));
+    for (const entry of present) if (entry && found.length < MAX_FOUND) found.push(entry);
+  }
+  return found;
 }
 
 /** 0: the whole name, with or without its extension; 1: the start of the name; 2: further in it; -1: not in it. */
@@ -90,7 +111,7 @@ async function everyEntry(root: string): Promise<FileEntry[]> {
 
 /** The files git follows or would add, not those it ignores. */
 async function gitFiles(root: string): Promise<string[]> {
-  const { stdout } = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxStdoutBytes: MAX_BYTES });
+  const { stdout } = await git(root, ["ls-files", "-t", "-z", "--cached", "--others", "--exclude-standard"], { maxStdoutBytes: MAX_BYTES });
   // After the last "\0": nothing, or a path cut short. A file in conflict comes once per version.
   const limit = MAX_NAMES * 2;
   const seen = new Set<string>();
@@ -98,7 +119,8 @@ async function gitFiles(root: string): Promise<string[]> {
   while (seen.size < limit) {
     const end = stdout.indexOf("\0", start);
     if (end === -1) break;
-    seen.add(stdout.slice(start, end));
+    // Sparse checkouts can track many thousands of files outside the working tree.
+    if (stdout[start] !== "S") seen.add(stdout.slice(start + 2, end));
     start = end + 1;
   }
   return [...seen];
