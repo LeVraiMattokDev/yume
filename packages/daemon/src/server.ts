@@ -148,7 +148,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     return { worktree: thread.worktree, project: requireProject(thread.projectId) };
   };
   /** Where git writes for a thread: its worktree, checked to be still its own. Never `cwd` then, which goes back to the project once the worktree is removed. */
-  const writableFolder = async (thread: Thread) => (thread.worktree ? worktreeTop(requireProject(thread.projectId).path, thread.worktree) : thread.cwd);
+  const writableFolder = async (thread: Thread, expectedRevision?: string) => {
+    const cwd = thread.worktree ? await worktreeTop(requireProject(thread.projectId).path, thread.worktree) : thread.cwd;
+    if (expectedRevision && (await gitStatus(cwd, { review: true })).revision !== expectedRevision) {
+      throw new RpcError("conflict", "These changes have moved since you last saw them. Review them again.");
+    }
+    return cwd;
+  };
   /** Git actions: their refusals reach the user as plain messages, then the Changes panel refreshes. */
   const gitAction = async <T,>(threadId: string, run: (thread: Thread) => Promise<T>, changes = true): Promise<T> => {
     const thread = requireThread(threadId);
@@ -161,12 +167,20 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (changes) bus.publish({ type: "git.changed", threadId });
     }
   };
-  /** A git action that changes something, which an archived thread no longer does. */
+  // Two clients must not both approve the same revision and then write over one another.
+  const changing = new Set<string>();
   const gitChange = <T,>(threadId: string, run: (thread: Thread) => Promise<T>) =>
-    gitAction(threadId, async (thread) => {
+    gitAction(threadId, (thread) => turns.gate.run(thread.projectId, async () => {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
-      return run(thread);
-    });
+      const project = requireProject(thread.projectId).path;
+      if (changing.has(project)) throw new RpcError("conflict", "Another Git action is in progress in this project. Try again when it finishes.");
+      changing.add(project);
+      try {
+        return await run(thread);
+      } finally {
+        changing.delete(project);
+      }
+    }));
   /** History reads also work on archived threads and never trigger a status refresh. */
   const readHistory = <T,>(threadId: string, read: (history: GitHistory) => Promise<T>) =>
     gitAction(threadId, async (thread) => read(await gitHistory(requireProject(thread.projectId).path, thread)), false);
@@ -298,7 +312,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision, p.remember) }),
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
-    "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
+    "git.status": (p) => gitStatus(requireThread(p.threadId).cwd, { review: true }),
     "git.log": (p) => readHistory(p.threadId, gitLog),
     "git.commitFiles": (p) => readHistory(p.threadId, (history) => gitCommitFiles(history, p.commit)),
     "git.commitDiff": (p) => readHistory(p.threadId, (history) => gitCommitDiff(history, p.commit, p.path, p)),
@@ -309,7 +323,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return committedDiff(project.path, worktree, p.path, { oldPath: p.oldPath, images: p.images });
     },
     "git.discard": (p) => gitChange(p.threadId, async (thread) => {
-      await gitDiscard(await writableFolder(thread), p.path);
+      await gitDiscard(await writableFolder(thread, p.expectedRevision), p.path);
       return { ok: true } as const;
     }),
     "git.discardAll": (p) =>
@@ -317,10 +331,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         // Only a worktree is the thread's own: the project folder may hold the user's work.
         if (!thread.worktree) throw new RpcError("bad_request", "Only a worktree thread can drop all its changes.");
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
-        await gitDiscardAll(await writableFolder(thread));
+        await gitDiscardAll(await writableFolder(thread, p.expectedRevision));
         return { ok: true } as const;
       }),
-    "git.commit": (p) => gitChange(p.threadId, async (thread) => gitCommit(await writableFolder(thread), p.message, p.paths)),
+    "git.commit": (p) => gitChange(p.threadId, async (thread) => gitCommit(await writableFolder(thread, p.expectedRevision), p.message, p.paths)),
     "git.branch": async (p) => {
       // Read only: no git.changed (the panel reads it again on each status).
       const { worktree, project } = worktreeOf(requireThread(p.threadId));
@@ -331,7 +345,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       gitChange(p.threadId, (thread) => {
         const { worktree, project } = worktreeOf(thread);
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
-        return turns.gate.run(project.id, () => gitMerge(project.path, worktree));
+        return gitMerge(project.path, worktree);
       }),
     "github.yumeStar": async ({ action }) => config.mode === "local" && !config.enableMock && yumeStar(action),
     "git.pullRequest": (p) => gitChange(p.threadId, async (thread) => {

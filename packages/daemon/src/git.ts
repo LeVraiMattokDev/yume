@@ -8,6 +8,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitLogEntry, GitStatus, Thread, ThreadWorktree } from "@yume/protocol";
 import { fileId } from "./file-id.ts";
 import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
+import { workingRevision } from "./git-revision.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
 export class GitError extends Error {}
@@ -591,7 +592,7 @@ async function workingChanges(cwd: string) {
 }
 
 /** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
-export async function gitStatus(cwd: string): Promise<GitStatus> {
+export async function gitStatus(cwd: string, { review = false } = {}): Promise<GitStatus> {
   const prefix = await repoPrefix(cwd);
   if (prefix === null) return { isRepo: false, missing: !existsSync(cwd), refusal: await refusal(cwd), branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
   const { status, result, initial } = await workingChanges(cwd);
@@ -602,6 +603,7 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
       f.deletions = 0;
     }
   }
+  if (review) result.revision = await workingRevision(cwd, prefix, status.stdout, result.files);
   return { ...result, prefix, at: Date.now() };
 }
 
@@ -890,15 +892,21 @@ const LITERAL = "--literal-pathspecs";
 async function topLevel(cwd: string): Promise<string> {
   const top = existsSync(cwd) ? await git(cwd, ["rev-parse", "--show-toplevel"], { allowFail: true }) : null;
   if (top?.code !== 0) throw new GitError((await refusal(cwd)) ?? "This folder is not a git repository.");
-  return (await realpath(top.stdout.trim())).replace(/[\\/]+$/, "");
+  return realpath(top.stdout.replace(/\r?\n$/, ""));
+}
+
+/** A slash is the Git separator even on Windows. A backslash can be a literal filename character on Unix. */
+function relativeName(path: string): string {
+  const clean = sep === "\\" ? path.replace(/\\/g, "/") : path;
+  if (!clean || clean.includes("\0") || /^(?:[/\\]|[a-zA-Z]:)/.test(clean) || clean.split(/[/\\]/).includes("..")) {
+    throw new GitError("Invalid path");
+  }
+  return clean;
 }
 
 /** Validates a repo-relative path and checks that it stays inside the thread's folder. */
 async function ownPath(cwd: string, top: string, path: string): Promise<string> {
-  const clean = path.replace(/\\/g, "/");
-  if (!clean || clean.includes("\0") || clean.startsWith("/") || /^[a-zA-Z]:/.test(clean) || clean.split("/").includes("..")) {
-    throw new GitError("Invalid path");
-  }
+  const clean = relativeName(path);
   const base = await realpath(cwd);
   // The parent folder is resolved through links: a link out of the folder is refused.
   const parent = await realpath(dirname(join(top, clean))).catch(() => resolve(top, dirname(clean)));
@@ -1356,8 +1364,7 @@ export const findEditor = (): EditorId | null => EDITORS.find((name) => Boolean(
 /** Opens a file of the thread in an editor, at `line` when the editor can. */
 export async function openInEditor(cwd: string, path: string, line?: number): Promise<void> {
   const base = await realpath(cwd);
-  const clean = path.replace(/\\/g, "/");
-  if (!clean || clean.includes("\0") || clean.startsWith("/") || /^[a-zA-Z]:/.test(clean) || clean.split("/").includes("..")) throw new GitError("Invalid path");
+  const clean = relativeName(path);
   const target = await realpath(join(base, clean)).catch(() => null);
   if (!target) throw new GitError("File not found");
   if (!inside(base, target)) throw new GitError("This file is outside the thread's folder.");
