@@ -558,6 +558,7 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
     git(cwd, [...DIFF, "--cached", "--numstat", "-z"], { allowFail: true }),
   ]);
   const result = parseStatusV2(status.stdout);
+  const initial = status.stdout.includes("# branch.oid (initial)\0");
   result.files = result.files.filter((f) => f.path.startsWith(prefix));
   const counts = new Map<string, { a: number; d: number }>();
   for (const out of [unstaged.stdout, staged.stdout]) {
@@ -568,7 +569,9 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
   }
   for (const f of result.files) {
     const c = counts.get(f.path);
-    if (c) {
+    if (initial && f.status === "added" && !f.staged) {
+      f.additions = countLines(join(cwd, f.path.slice(prefix.length)));
+    } else if (c) {
       f.additions = c.a;
       f.deletions = c.d;
     } else if (f.status === "untracked") {
@@ -605,7 +608,7 @@ export function parseStatusV2(out: string): Omit<GitStatus, "at"> {
       const code = xy[1] !== "." ? xy[1]! : xy[0]!;
       const change: GitFileChange = {
         path,
-        status: copied && code !== "D" ? "added" : renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
+        status: (copied || xy[0] === "A") && code !== "D" ? "added" : renamed && code === "M" ? "renamed" : (STATUS_CODES[code] ?? "modified"),
         staged: xy[0] !== "." && xy[1] === ".",
         additions: 0,
         deletions: 0,
@@ -667,8 +670,8 @@ export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEA
     git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true }),
     git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true }),
   ]);
-  if (listed.code !== 0 && existsSync(join(top, rel))) {
-    // Untracked file: diff against an empty file (code 1 = differences found).
+  if ((listed.code !== 0 || head.code !== 0) && existsSync(join(top, rel))) {
+    // A new file, even one edited after staging on an unborn branch: compare the working copy with an empty file.
     const result = await git(top, [...DIFF, "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true, maxStdoutBytes: MAX_DIFF_BYTES });
     if (result.code > 1 || (result.code === 1 && !result.stdout)) throw new GitError(result.stderr.trim() || `Could not diff ${path}`);
     return asGitDiff(top, path, result, images && "disk");

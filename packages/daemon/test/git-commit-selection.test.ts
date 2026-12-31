@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { gitCommit, gitStatus } from "../src/git.ts";
+import { gitCommit, gitDiff, gitStatus } from "../src/git.ts";
 
 describe("selected Git changes", () => {
   let repo: string;
@@ -20,6 +20,22 @@ describe("selected Git changes", () => {
     write("other", "original");
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("previews the working copy of a newly staged file before the first commit", async () => {
+    run("add", "other");
+    write("other", "new first line\nnew second line");
+    const staged = run("show", ":other");
+    const patch = await gitDiff(repo, "other");
+    expect(patch.diff).toContain("+new first line\n+new second line");
+    expect(patch.diff).not.toContain("original");
+    expect((await gitStatus(repo)).files).toEqual([
+      { path: "other", staged: false, status: "added", additions: 2, deletions: 0 },
+    ]);
+    expect(run("show", ":other")).toBe(staged);
+    expect(await gitCommit(repo, "First", ["other"])).toMatchObject({ files: 1 });
+    expect(run("show", "HEAD:other")).toBe("new first line\nnew second line");
+    expect((await gitStatus(repo)).files).toEqual([]);
+  });
 
   it.each(["staged", "unstaged"])("rejects a partial folder replacement before changing the index (%s)", async (how) => {
     mkdirSync(join(repo, "item"));
