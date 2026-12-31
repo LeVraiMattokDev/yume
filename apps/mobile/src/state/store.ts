@@ -189,6 +189,8 @@ export async function boot() {
   Phone.addEventListener("change", (now) => {
     if (now === "active") {
       client?.resume();
+      // Another request may have kept the socket open while a send timed out.
+      checkDrafts();
       clearSeenReply();
     } else if (now === "background") {
       if (savingDrafts !== undefined) saveDrafts();
@@ -347,9 +349,7 @@ function load(from: DaemonClient, url: string) {
   };
   // First of all, before the first event about them.
   for (const threadId of open.keys()) retryThread(threadId);
-  for (const [threadId, draft] of Object.entries(state.drafts)) {
-    if (draft?.receipt && !draft.pending) void checkReceipt(threadId, draft.receipt);
-  }
+  checkDrafts();
   void refreshAddresses(from, url);
   void from.call("compare.list", {}).then((comparisons) => put({ comparisons }), () => {});
   // Older daemons may not support Bakus. Keep the rest of the connection usable.
@@ -733,6 +733,13 @@ function restoreDraft(key: string, { computerId, draft }: DraftSend, error: unkn
 
 const checking = new WeakMap<Receipt, { connection: ConnectionStatus; result: Promise<boolean> }>();
 
+function checkDrafts() {
+  if (state.connection.state !== "open" || !state.connection.daemon.sendReceipts) return;
+  for (const [threadId, draft] of Object.entries(state.drafts)) {
+    if (draft?.receipt && !draft.pending) void checkReceipt(threadId, draft.receipt);
+  }
+}
+
 /** True only when the daemon confirmed absence. Checking a receipt never sends a message. */
 async function checkReceipt(threadId: string, receipt: Receipt): Promise<boolean> {
   const { connection } = state;
@@ -781,6 +788,7 @@ export async function sendDraft(threadId: string, delivery: SendDelivery) {
   const { computerId, connection } = state;
   const before = state.drafts[threadId];
   if (!computerId || !before || before.sending) return;
+  if (before.receipt && (connection.state !== "open" || !connection.daemon.sendReceipts)) return;
   const release = before.receipt && client?.holdOpen();
   try {
     if (before.receipt) {

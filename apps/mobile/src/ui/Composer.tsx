@@ -73,7 +73,9 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   const draft = useApp((s) => s.drafts[draftKey]) ?? NO_DRAFT;
   const providers = useApp((s) => s.providers);
   const next = useApp((s) => s.next);
-  const connected = useApp((s) => s.connection.state === "open");
+  const connection = useApp((s) => s.connection);
+  const connected = connection.state === "open";
+  const needsUpdate = connected && draft.receipt && !connection.daemon.sendReceipts;
   const [error, setError] = useState<string | null>(null);
 
   const running = thread?.status === "running";
@@ -90,8 +92,8 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   const matches = prompts && query !== null ? matchPrompts(prompts, query) : [];
   const written = draft.text.trim() !== "" || draft.pictures.length > 0;
   const tooLong = draft.text.length > MAX_MESSAGE;
-  const canSend = written && connected && !disabled && !draft.sending && !tooLong;
-  const problem = error ?? draft.error ?? (tooLong && t.composer.tooLong);
+  const canSend = written && connected && !needsUpdate && !disabled && !draft.sending && !tooLong;
+  const problem = needsUpdate ? t.mobile.errors.old : error ?? draft.error ?? (tooLong && t.composer.tooLong);
   const choice = choiceOf(thread, next);
   const effort = effortLabel(providers, choice, t);
   const current = () => getState().computerId === computerId;

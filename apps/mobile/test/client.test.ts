@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloseCodes, proofOf as webProofOf, type ClientFrame, type DaemonInfo, type RequestFrame, type ServerFrame } from "@yume/protocol";
 import { DaemonClient, giveKeyBack, type ConnectionStatus } from "../src/lib/client.ts";
 import { proofOf } from "../src/lib/proof.ts";
-import { addComputer, boot, getState, NEW_DRAFT, set, setDraft, startThread } from "../src/state/store.ts";
+import { addComputer, boot, call, getState, NEW_DRAFT, set, setDraft, startThread } from "../src/state/store.ts";
 
-const phone = vi.hoisted(() => ({ addEventListener: vi.fn() }));
+const phone = vi.hoisted(() => ({ currentState: "active", addEventListener: vi.fn() }));
 vi.mock("react-native", () => ({ AppState: phone }));
 vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
 vi.mock("../src/lib/storage.ts", () => ({
@@ -255,6 +255,7 @@ describe("the connection of a phone", () => {
 
 describe("locking the phone while starting a thread", () => {
   beforeEach(async () => {
+    phone.currentState = "active";
     vi.stubGlobal("WebSocket", FakeSocket);
     answers[HOME] = "daemon";
     await boot();
@@ -273,7 +274,11 @@ describe("locking the phone while starting a thread", () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  const lock = () => phone.addEventListener.mock.calls.at(-1)![1]("background");
+  const change = (state: "active" | "background") => {
+    phone.currentState = state;
+    phone.addEventListener.mock.calls.at(-1)![1](state);
+  };
+  const lock = () => change("background");
   const last = () => sockets[0]!.sent.at(-1) as RequestFrame;
 
   it("sends the first message before pausing and waits for confirmation", async () => {
@@ -332,7 +337,7 @@ describe("locking the phone while starting a thread", () => {
     await tick();
     expect(getState().connection.state).toBe("paused");
     expect(sockets).toHaveLength(1);
-    phone.addEventListener.mock.calls.at(-1)![1]("active");
+    change("active");
     await tick();
     const resumed = sockets[1]!;
     const check = resumed.sent.find((f): f is RequestFrame => f.t === "req" && f.method === "threads.receipt");
@@ -343,6 +348,32 @@ describe("locking the phone while starting a thread", () => {
     expect(getState().drafts.made).toMatchObject({ text: "Next", sending: false });
     expect(getState().drafts.made?.error).toBeUndefined();
     expect(resumed.sent.some((f) => f.t === "req" && f.method === "threads.send")).toBe(false);
+  });
+
+  it("checks a send that timed out while another request kept the sleeping phone connected", async () => {
+    const socket = sockets[0]!;
+    const other = call("threads.messages", { threadId: "other" }, 150_000);
+    const otherId = last().id;
+    const started = startThread();
+    socket.say({ t: "res", id: last().id, ok: true, result: { id: "made" } });
+    expect(await started).toBe("made");
+    const requestId = (last().params as { requestId: string }).requestId;
+    lock();
+    await tick(120_000);
+    expect(socket.closed).toBe(false);
+    expect(getState().drafts.made).toMatchObject({ text: "Hello", error: "Timed out: threads.send" });
+    expect(socket.sent.some((f) => f.t === "req" && f.method === "threads.receipt")).toBe(false);
+    change("active");
+    await tick();
+    const check = socket.sent.find((f): f is RequestFrame => f.t === "req" && f.method === "threads.receipt");
+    expect(check?.params).toEqual({ threadId: "made", requestId });
+    socket.say({ t: "res", id: check!.id, ok: true, result: { status: "started", turnId: "turn", messageId: "msg" } });
+    socket.say({ t: "res", id: otherId, ok: true, result: [] });
+    await other;
+    await tick();
+    expect(getState().drafts.made?.text).toBe("");
+    expect(getState().drafts.made?.error).toBeUndefined();
+    expect(sockets).toHaveLength(1);
   });
 });
 

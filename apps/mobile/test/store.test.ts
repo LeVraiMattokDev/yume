@@ -978,6 +978,52 @@ describe("send receipts", () => {
     expect(savedTexts()).toEqual({});
   });
 
+  it("drops a pending receipt and a delayed retry when their thread is deleted", async () => {
+    await pair();
+    const receipt = Promise.withResolvers<null>();
+    answers["threads.receipt"] = receipt.promise;
+    setDraft("t", { text: "Old" });
+    await sendDraft("t", "auto");
+    const retry = sendDraft("t", "auto");
+    computer.onEvent({ type: "thread.deleted", threadId: "t", projectId: "p" });
+    expect(savedTexts()).toEqual({});
+    setDraft("t", { text: "New" });
+    receipt.resolve(null);
+    await retry;
+    expect(sends()).toHaveLength(1);
+    expect(getState().drafts.t).toEqual({ text: "New", pictures: [] });
+  });
+
+  it("does not bypass an outstanding receipt if the computer switches to an older daemon", async () => {
+    await pair();
+    setDraft("t", { text: "Sent once" });
+    await sendDraft("t", "auto");
+    await settled();
+    sendReceipts = false;
+    calls = [];
+    await boot();
+    await settled();
+    await sendDraft("t", "auto");
+    expect(sends()).toHaveLength(0);
+    expect(checks()).toHaveLength(0);
+    expect(getState().drafts.t?.text).toBe("Sent once");
+    sendReceipts = true;
+    answers["threads.receipt"] = started;
+    computer.connect();
+    await settled();
+    expect(getState().drafts.t?.text).toBe("");
+  });
+
+  it("stores no stale request when the service rejects the message explicitly", async () => {
+    await pair();
+    answers["threads.send"] = async () => { throw new DaemonError("bad_request", "Too large"); };
+    setDraft("t", { text: "Rejected" });
+    await sendDraft("t", "auto");
+    expect(getState().drafts.t).toMatchObject({ text: "Rejected", error: "Too large", sending: false });
+    expect(savedTexts()).toEqual({ t: "Rejected" });
+    expect(checks()).toEqual([]);
+  });
+
   it("leaves older daemons alone even if history happens to contain the same text", async () => {
     sendReceipts = false;
     await pair();
