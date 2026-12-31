@@ -10,7 +10,7 @@ import { useDraft } from "../lib/use-draft.ts";
 import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { agentColor } from "../lib/usage.ts";
 import { keepContender, sendToAll } from "../state/compare.ts";
-import { askToSolve, call, isConflict, loadThread, promptAccepted, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { askToSolve, call, getState, isConflict, loadThread, promptAccepted, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
@@ -413,15 +413,16 @@ function FollowUp({ label, threadId, running, onClose, onLeave }: { label: strin
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !text.trim()) return;
+    const { connection, computerId } = getState();
     setBusy(true);
     setError(null);
     try {
       await sendToAll([threadId], { text: text.trim(), files: [] }, running ? "steer" : "auto");
-      promptAccepted();
-      forget();
-      onClose();
+      if (getState().connection === connection) promptAccepted();
+      if (forget() && getState().computerId === computerId) onClose();
     } catch (err) {
-      setError(errorText(err));
+      if (getState().computerId === computerId) setError(errorText(err));
+    } finally {
       setBusy(false);
     }
   };

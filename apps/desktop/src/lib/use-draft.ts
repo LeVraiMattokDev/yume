@@ -22,6 +22,11 @@ export function useDraft<T>(key: string, start: () => T) {
   const draft = useSyncExternalStore(subscribe, read, read);
   const value = useMemo(() => draft ? draft.value as T : start(), [id, draft]);
   const change = (next: T) => publish(id, { value: next });
-  const forget = () => publish(id);
+  // An asynchronous submit owns the revision it read, even if a replacement has the same text.
+  const forget = () => {
+    if (read() !== draft) return false;
+    publish(id);
+    return true;
+  };
   return [value, change, forget] as const;
 }
