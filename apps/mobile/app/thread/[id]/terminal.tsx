@@ -1,6 +1,6 @@
 import { GlassPanel } from "../../../src/ui/Glass.tsx";
 import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
-import { expectedSession, listTerminals, openParams, terminalTarget, type TerminalTarget } from "@yume/desktop/src/lib/terminal-sessions.ts";
+import { expectedSession, listTerminals, openParams, type TerminalTarget } from "@yume/desktop/src/lib/terminal-sessions.ts";
 import { withTerminal } from "@yume/desktop/src/lib/terminal-tabs.ts";
 import type { TerminalSummary } from "@yume/protocol";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../../../src/i18n/index.ts";
 import type { ConnectionStatus } from "../../../src/lib/client.ts";
-import { EMPTY_INPUT, KEYS, runsOf, terminalChoices, TerminalEvents, TerminalInput, type Run } from "../../../src/lib/terminal.ts";
+import { discoverTerminal, EMPTY_INPUT, KEYS, runsOf, terminalChoices, TerminalEvents, TerminalInput, type Run } from "../../../src/lib/terminal.ts";
 import { Terminal } from "../../../src/lib/xterm.ts";
 import { call, errorText, getState, onDaemonEvent, openThread, useApp } from "../../../src/state/store.ts";
 import { ConnectionBar } from "../../../src/ui/Connection.tsx";
@@ -127,7 +127,7 @@ function Shell({ id }: { id: string }) {
     void listTerminals(() => call("terminal.list", { threadId: id }, 5000), exited, t.mobile.terminalChanged).then((items) => {
       if (!current() || before !== active.current) return;
       setSessions(items);
-      const target = terminalTarget(items, last.current);
+      const target = discoverTerminal(items, last.current);
       if (!target && last.current) attach(last.current, items === null, true);
       else if (target && (active.current?.connection !== connection || !shell.current?.terminalId)) attach(target, items === null);
     }, (e) => {
@@ -241,8 +241,10 @@ function Shell({ id }: { id: string }) {
   const current = () => attachment === active.current && connected && getState().connection === connection;
   const disabled = !connected || !ready || restarting || attachment?.connection !== connection;
   const changing = listing || restarting || pending || !connected || attachment?.connection !== connection || (!ready && !exited && !error);
+  // Old daemons cannot prove which shell would answer terminal.open. Wait for a tap, never Enter.
+  const needsRefresh = attachment?.legacy && attachment.missing && slot === 1;
   const replaced = exited && (sessions?.some((item) => item.slot === slot) || (attachment?.legacy && slot !== 1));
-  const canRestart = !changing && !replaced && Boolean(ready || exited);
+  const canRestart = !changing && !replaced && !needsRefresh && Boolean(ready || exited);
   const select = (item: TerminalTarget) => {
     const choose = (confirmed = false) => {
       if (current() && !changing) attach(item, sessions === null, false, confirmed);
@@ -292,13 +294,14 @@ function Shell({ id }: { id: string }) {
     void input.press(name);
   };
   const enter = () => key("enter");
+  const reconnect = () => select({ slot: 1, terminalId: null });
 
   return (
     <View style={{ flex: 1, backgroundColor: c.nightDeep }}>
       <Header night title={choices.length || slot !== 1 ? t.terminal.tab(slot) : t.thread.terminal} hint={cwd}
         right={connected && (listing || restarting || (!ready && !error && !exited)) ? <ActivityIndicator color={c.nightMute} style={{ width: 44, height: 44 }} accessibilityLabel={t.common.loading} /> :
-          <IconButton icon={sessions ? "more" : "refresh"} color={c.nightMute} label={sessions ? t.mobile.terminalActions : t.terminal.restartShell}
-            onPress={actions} disabled={changing || (!sessions && !canRestart)} />} />
+          <IconButton icon={sessions ? "more" : "refresh"} color={c.nightMute} label={sessions ? t.mobile.terminalActions : needsRefresh ? t.common.refresh : t.terminal.restartShell}
+            onPress={needsRefresh ? reconnect : actions} disabled={changing || (!sessions && !canRestart && !needsRefresh)} />} />
       <ConnectionBar />
       {choices.length > 0 && (
         <View accessibilityRole="tablist" accessibilityLabel={t.thread.terminal} style={{ flexDirection: "row", gap: 4, paddingHorizontal: 8, paddingVertical: 4 }}>
@@ -339,7 +342,7 @@ function Shell({ id }: { id: string }) {
             <ErrorNote text={error} onRetry={connected && !listing ? reload : undefined} />
           </View>
         )}
-        {exited && <Text size="xs" color={c.nightMute} style={{ paddingHorizontal: 12, paddingVertical: 4 }}>{replaced ? t.mobile.terminalChanged : t.terminal.exited}</Text>}
+        {exited && <Text size="xs" color={c.nightMute} style={{ paddingHorizontal: 12, paddingVertical: 4 }}>{needsRefresh ? t.mobile.refreshTerminals : replaced ? t.mobile.terminalChanged : t.terminal.exited}</Text>}
         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 4, paddingHorizontal: 8, paddingTop: 8 }}>
           {(["escape", "tab", "ctrlC", "ctrlD"] as const).map((name) => (
             <Key key={name} label={t.mobile.keys[name]} disabled={disabled || (pending && name === "tab")} onPress={() => key(name)} />
@@ -358,7 +361,7 @@ function Shell({ id }: { id: string }) {
               onChangeText={(text) => { if (active.current === attachment) input.type(text); }}
               onSubmitEditing={enter}
               submitBehavior="submit"
-              placeholder={exited && !replaced ? t.terminal.restartShell : t.mobile.command}
+              placeholder={exited && !replaced && !needsRefresh ? t.terminal.restartShell : t.mobile.command}
               placeholderTextColor={c.nightMute}
               selectionColor={c.glow}
               autoCapitalize="none"
@@ -372,8 +375,8 @@ function Shell({ id }: { id: string }) {
               style={{ minHeight: 46, color: ink, paddingHorizontal: 14, fontFamily: FONT.mono, fontSize: 14 }}
             />
           </GlassPanel>
-          <IconButton icon={exited ? "refresh" : "send"} label={exited ? t.terminal.restartShell : t.composer.send} color={WHITE}
-            disabled={exited ? !canRestart : disabled || pending} onPress={enter} style={{ backgroundColor: c.sky }} />
+          <IconButton icon={exited ? "refresh" : "send"} label={needsRefresh ? t.common.refresh : exited ? t.terminal.restartShell : t.composer.send} color={WHITE}
+            disabled={needsRefresh ? changing : exited ? !canRestart : disabled || pending} onPress={needsRefresh ? reconnect : enter} style={{ backgroundColor: c.sky }} />
         </View>
       </KeyboardAvoidingView>
     </View>

@@ -1,5 +1,11 @@
 import type { IBufferCell, Terminal } from "@xterm/headless";
+import { terminalTarget, type TerminalTarget } from "@yume/desktop/src/lib/terminal-sessions.ts";
+import { resumeTerminal } from "@yume/desktop/src/lib/terminal-tabs.ts";
 import type { DaemonEvent, TerminalSummary } from "@yume/protocol";
+
+export function discoverTerminal(live: TerminalSummary[] | null, previous: TerminalTarget | null) {
+  return previous ? resumeTerminal(live, previous) : terminalTarget(live, null);
+}
 
 /** Skip the tab bar for a single shell. A downgrade needs an explicit choice to return to slot one. */
 export function terminalChoices(live: TerminalSummary[] | null, slot: number, exited: boolean) {

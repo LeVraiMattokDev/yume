@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message, Thread } from "@yume/protocol";
 import { en as desktop } from "@yume/desktop/src/i18n/en.ts";
 import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
+import { listTerminals } from "@yume/desktop/src/lib/terminal-sessions.ts";
 import { de } from "../src/i18n/de.ts";
 import { en, type MobileMessages } from "../src/i18n/en.ts";
 import { es } from "../src/i18n/es.ts";
@@ -13,7 +14,7 @@ import { fr } from "../src/i18n/fr.ts";
 import { batcher } from "../src/lib/batch.ts";
 import { ageOf, bytesOf, listSections, matchesQuery, sectionsOf } from "../src/lib/format.ts";
 import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
-import { EMPTY_INPUT, paletteColor, runsOf, terminalChoices, TerminalEvents, TerminalInput } from "../src/lib/terminal.ts";
+import { discoverTerminal, EMPTY_INPUT, paletteColor, runsOf, terminalChoices, TerminalEvents, TerminalInput } from "../src/lib/terminal.ts";
 import { streamingReply, textOf, threadRows } from "../src/lib/thread-rows.ts";
 
 const t = { ...desktop, mobile: en };
@@ -309,6 +310,18 @@ describe("code", () => {
 describe("events for the selected shell", () => {
   const data = (terminalId: string, text: string, threadId = "thread") => ({ type: "terminal.data" as const, threadId, terminalId, data: text });
   const exit = (terminalId: string, threadId = "thread") => ({ type: "terminal.exit" as const, threadId, terminalId, exitCode: 0 });
+
+  it("requires a deliberate refresh on reconnect when the daemon cannot list its shells", async () => {
+    const old = await listTerminals(async () => { throw new Error("Unknown method: terminal.list"); }, new Set());
+    const shell = { slot: 1, terminalId: "before", shell: "sh" };
+    const first = { slot: 1, terminalId: null };
+    expect(discoverTerminal(old, null)).toEqual(first);
+    expect(discoverTerminal(old, shell)).toBeNull();
+    expect(discoverTerminal(old, first)).toBeNull();
+    expect(discoverTerminal(old, { ...shell, slot: 3 })).toBeNull();
+    expect(discoverTerminal([shell], shell)).toEqual(shell);
+    expect(discoverTerminal([{ ...shell, terminalId: "changed" }], shell)).toBeNull();
+  });
 
   it("only shows live alternatives, including a deliberate fallback after a daemon downgrade", () => {
     const first = { slot: 1, terminalId: "one", shell: "sh" };
