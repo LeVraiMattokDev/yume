@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcParams, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
+import { readAttachment } from "./attachments.ts";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isBranch, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
@@ -329,20 +330,12 @@ export class ThreadService {
     if (!store.getThread(threadId)) throw new RpcError("not_found", "Thread not found");
     if (input.source === "message") {
       const message = this.userMessage(threadId, input.messageId);
-      return { ...draftFields(message), attachments: attachmentsOf(message, "fail") };
+      return { ...draftFields(message), attachments: attachmentsOf(message) };
     }
 
     const queued = turns.queue(threadId).find((m) => m.id === input.queueId);
     if (!queued) throw new RpcError("not_found", "Queued message not found in this thread");
-    let attachments;
-    try {
-      attachments = turns.queuedFiles(threadId, input.queueId);
-    } catch {
-      throw new RpcError("conflict", "Could not read a queued attachment");
-    }
-    // Older clients taking a message out of the queue only get the files still on disk.
-    if (attachments.length !== queued.attachments.length) throw new RpcError("conflict", "A queued attachment is missing");
-    return { text: queued.text, design: queued.design, attachments };
+    return { text: queued.text, design: queued.design, attachments: turns.queuedFiles(threadId, input.queueId) };
   }
 
   /**
@@ -440,17 +433,8 @@ function draftFields(message: Message) {
   return { text, design };
 }
 
-/** Older clients can still take back a message whose files are no longer all on disk. */
-function attachmentsOf(m: Message, missing: "skip" | "fail" = "skip") {
-  return m.parts.flatMap((p) => {
-    if (p.kind !== "attachment") return [];
-    try {
-      return [{ name: p.name, mime: p.mime, size: p.size, dataBase64: readFileSync(p.path, "base64") }];
-    } catch (err) {
-      if (missing === "skip" && (err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw new RpcError("conflict", `Could not read attachment: ${p.name}`);
-    }
-  });
+function attachmentsOf(m: Message) {
+  return m.parts.filter((p) => p.kind === "attachment").map(readAttachment);
 }
 
 /** Text rendering of a message (text + summarized tools), for MCP clients. */

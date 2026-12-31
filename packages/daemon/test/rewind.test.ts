@@ -324,10 +324,14 @@ describe("rewind", () => {
     await turns.waitForIdle(threadId);
     const sent = userMessage("write a.txt one");
     const gone = sent.parts.find((p) => p.kind === "attachment" && p.name === "gone.txt");
-    if (gone?.kind === "attachment") rmSync(gone.path);
+    if (gone?.kind !== "attachment") throw new Error("Missing file path");
+    rmSync(gone.path);
+    await expect(threads.rewind(threadId, sent.id, false)).rejects.toThrow(/gone\.txt/);
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    writeFileSync(gone.path, "x");
     expect(await threads.rewind(threadId, sent.id, false)).toEqual({
       text: "write a.txt one",
-      attachments: [{ name: "été.png", mime: "image/png", size: 3, dataBase64: "aW1n" }],
+      attachments: [{ name: "été.png", mime: "image/png", size: 3, dataBase64: "aW1n" }, { name: "gone.txt", mime: "text/plain", size: 1, dataBase64: "eA==" }],
       restored: false,
     });
   });

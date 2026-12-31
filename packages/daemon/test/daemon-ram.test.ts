@@ -229,7 +229,7 @@ describe("TurnRunner RAM reductions and leak fixes", () => {
     await turns.waitForIdle(ctx.thread.id);
   });
 
-  it("skips missing queued attachment files safely in queuedFiles", async () => {
+  it("refuses to recover an incomplete draft but still allows discarding it", async () => {
     let releaseFirst!: () => void;
     const firstDone = new Promise<void>((resolve) => (releaseFirst = resolve));
     run = () => firstDone;
@@ -247,7 +247,8 @@ describe("TurnRunner RAM reductions and leak fixes", () => {
     expect(files).toHaveLength(1);
     unlinkSync(files[0]!);
 
-    expect(turns.queuedFiles(ctx.thread.id, queued.queueId)).toEqual([]);
+    expect(() => turns.queuedFiles(ctx.thread.id, queued.queueId)).toThrow(/gone\.txt/);
+    expect(turns.queue(ctx.thread.id)).toHaveLength(1);
     expect(turns.dequeue(ctx.thread.id, queued.queueId)).toBe(true);
 
     releaseFirst();

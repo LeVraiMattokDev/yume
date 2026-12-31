@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { writeLine } from "./writing.ts";
@@ -27,7 +27,7 @@ import type {
   TurnUsage,
 } from "@yume/protocol";
 import { waitDurations } from "./reply-time.ts";
-import { attachmentPath } from "./attachments.ts";
+import { attachmentPath, checkAttachment, readAttachment } from "./attachments.ts";
 import { estimateCost } from "./pricing.ts";
 import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
@@ -418,16 +418,7 @@ export class TurnRunner {
   /** The files of a message that waits, as they were sent. */
   queuedFiles(threadId: string, queueId: string): ReturnedFile[] {
     const entry = this.queues.get(threadId)?.find((m) => m.id === queueId);
-    if (!entry) return [];
-    return entry.stored.flatMap((file) => {
-      try {
-        const data = readFileSync(file.path);
-        return [{ name: file.name, mime: file.mime, size: file.size, dataBase64: data.toString("base64") }];
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw err;
-      }
-    });
+    return entry?.stored.map(readAttachment) ?? [];
   }
 
   dequeue(threadId: string, queueId: string): boolean {
@@ -462,6 +453,8 @@ export class TurnRunner {
       this.sendQueued(threadId, entry);
       return true;
     }
+    // Do not interrupt a working agent to send a message that cannot start.
+    entry.stored.forEach(checkAttachment);
     const position = before(queue);
     // Saved first: when that fails, nothing has moved.
     this.store.moveQueued(queueId, position);
@@ -514,6 +507,7 @@ export class TurnRunner {
 
   /** Its files stay where they are: they are those of the message in the thread now. */
   private sendQueued(threadId: string, entry: QueueEntry) {
+    entry.stored.forEach(checkAttachment);
     this.send(threadId, entry.text, [], { ...entry, queueId: entry.id });
     this.leaveQueue(threadId, entry.id);
   }
