@@ -6,6 +6,7 @@ import type { Thread } from "@yume/protocol";
 import { checkpointRef } from "../src/checkpoints.ts";
 import { folderId } from "../src/git.ts";
 import { TerminalManager } from "../src/terminal.ts";
+import { ThreadService } from "../src/threads.ts";
 import { Trash } from "../src/trash.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
@@ -55,6 +56,32 @@ describe("deleting a thread", () => {
   const newThread = (workspace: "root" | "worktree") => client.call("threads.create", { projectId, providerId: "mock", model: "cloud", mode: "full-access", title: "Lanterns", workspace });
   const attachmentsOf = (thread: Thread) => join(daemon.dir, "attachments", thread.id);
   const note = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("note").toString("base64") };
+
+  it("does not undo an archive if a send sees the worktree disappear before the archive is saved", async () => {
+    const { id: threadId, worktree } = await newThread("worktree");
+    let resume!: () => void;
+    const pause = vi.spyOn(ThreadService.prototype, "forgetCheckpoints").mockImplementationOnce(() => new Promise<void>((done) => (resume = done)));
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const settling = client.call("threads.settle", { threadId, removeWorktree: true });
+    await vi.waitFor(() => expect(pause).toHaveBeenCalled(), { timeout: 10_000 });
+    expect(existsSync(worktree!.path)).toBe(false);
+    expect(daemon.store.getThread(threadId)?.archivedAt).toBeNull();
+    const sending = client.call("threads.send", { threadId, text: "Late" }).catch((e: Error) => e.message);
+    // Let the server receive the send before the archive completes.
+    await client.call("daemon.info", {});
+    resume();
+    const archived = await settling;
+    const result = await sending;
+    await daemon.turns.waitForIdle(threadId);
+    expect(result).toMatch(/archived/);
+    expect(daemon.store.getThread(threadId)).toMatchObject({ archivedAt: archived.archivedAt, cwd: repo });
+    expect(daemon.store.listMessages(threadId)).toEqual([]);
+    expect(run).not.toHaveBeenCalled();
+    expect(existsSync(worktree!.path)).toBe(false);
+    const reopened = await client.call("threads.update", { threadId, archived: false });
+    expect(reopened).toMatchObject({ archivedAt: null, cwd: worktree!.path });
+    expect(existsSync(worktree!.path)).toBe(true);
+  });
 
   it.each(["deleted", "archived"])("refuses new messages while a slow agent stops for a thread being %s", async (action) => {
     const thread = await newThread("root");

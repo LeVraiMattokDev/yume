@@ -283,9 +283,14 @@ export class ThreadService {
   }
 
   /** Reopens a settled thread, in its worktree: one removed meanwhile comes back from its branch, so the thread never moves to the project folder. */
-  async reopen(threadId: string): Promise<Thread> {
+  async reopen(threadId: string, reason: "explicit" | "missing" = "explicit"): Promise<Thread> {
     const { store, bus } = this.deps;
     return this.alone(threadId, async (thread) => {
+      // Another operation may have restored the folder or finished archiving the thread while we waited.
+      if (reason === "missing") {
+        if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
+        if (!thread.worktree || existsSync(thread.worktree.path)) return thread;
+      }
       const project = store.getProject(thread.projectId)!;
       const check = () => refuseNestedWork(project.path, thread.worktree!);
       let worktree =
@@ -305,7 +310,7 @@ export class ThreadService {
   /** Before a message: a worktree deleted by hand comes back too, or the thread could not go on. */
   async bringBack(threadId: string): Promise<void> {
     const thread = this.deps.store.getThread(threadId);
-    if (thread?.worktree && !thread.archivedAt && !existsSync(thread.worktree.path)) await this.reopen(threadId);
+    if (thread?.worktree && !thread.archivedAt && !existsSync(thread.worktree.path)) await this.reopen(threadId, "missing");
   }
 
   /**
