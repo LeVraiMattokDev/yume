@@ -837,6 +837,7 @@ export const es: Messages = {
     slow: "Sigue cargando. Algunos sitios no permiten abrirse dentro de otras apps.",
   },
   terminal: {
+    fit: "Ajustar el terminal al panel",
     tab: (n) => `Terminal ${n}`,
     add: "Nuevo terminal",
     limit: (n) => `Hasta ${n} terminales por hilo`,

@@ -836,6 +836,7 @@ export const fr: Messages = {
     slow: "Chargement en cours. Certains sites refusent de s'ouvrir dans d'autres apps.",
   },
   terminal: {
+    fit: "Adapter le terminal au panneau",
     tab: (n) => `Terminal ${n}`,
     add: "Nouveau terminal",
     limit: (n) => `Jusqu'à ${n} terminaux par fil`,

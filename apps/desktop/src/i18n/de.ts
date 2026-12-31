@@ -837,6 +837,7 @@ export const de: Messages = {
     slow: "Lädt noch. Manche Seiten verweigern die Anzeige in anderen Apps.",
   },
   terminal: {
+    fit: "Terminal an Bereich anpassen",
     tab: (n) => `Terminal ${n}`,
     add: "Neues Terminal",
     limit: (n) => `Bis zu ${n} Terminals pro Thread`,

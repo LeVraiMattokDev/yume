@@ -1388,6 +1388,32 @@ async function terminalChecks(page) {
   await tab(2).click();
   await ready(2);
   await sent(2);
+  // A second viewer controls the grid until this one explicitly fits it back to its own panel.
+  const dimensions = () => page.locator(".xterm-screen").boundingBox();
+  const originalSize = await dimensions();
+  const remoteSize = (cols, rows) => page.evaluate(async ({ cols, rows }) => {
+    const { call, getState } = await import("/src/state/store.ts");
+    const list = await call("terminal.list", { threadId: getState().activeThreadId });
+    const { terminalId } = list.find((shell) => shell.slot === 2);
+    await call("terminal.resize", { terminalId, cols, rows });
+  }, { cols, rows });
+  const fit = page.locator("[data-terminal-fit]");
+  await remoteSize(30, 8);
+  await fit.waitFor();
+  await page.waitForTimeout(200);
+  check((await dimensions()).width < originalSize.width, "terminal: took control back from the phone");
+  await remoteSize(180, 32);
+  await page.waitForTimeout(200);
+  check(await page.locator(".yume-term > div").evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+    el.scrollTop = el.scrollHeight;
+    return el.scrollLeft > 0 && el.scrollTop > 0;
+  }), "terminal: remote output clipped without scrolling");
+  await fit.click();
+  await fit.waitFor({ state: "hidden" });
+  await page.waitForTimeout(200);
+  const ownSize = await dimensions();
+  check(ownSize.width === originalSize.width && ownSize.height === originalSize.height, "terminal: fitting did not restore the local grid");
   const prompt = page.locator("main [data-composer]");
   const originalDraft = await prompt.inputValue();
   await prompt.fill("What happened?");

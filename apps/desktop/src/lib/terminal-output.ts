@@ -17,7 +17,11 @@ export class TerminalOutput {
   private parsing = false;
   private stopped = false;
 
-  constructor(private readonly screen: Screen, private readonly fit: () => void) {}
+  constructor(
+    private readonly screen: Screen,
+    private readonly fit: () => void,
+    private readonly follow?: (size: TerminalSize) => void,
+  ) {}
 
   get ready() {
     return !this.stopped && this.restored;
@@ -56,7 +60,10 @@ export class TerminalOutput {
         this.screen.write(text);
         continue;
       }
-      if (this.screen.cols !== size.cols || this.screen.rows !== size.rows) this.screen.resize(size.cols, size.rows);
+      if (this.screen.cols !== size.cols || this.screen.rows !== size.rows) {
+        this.screen.resize(size.cols, size.rows);
+        this.follow?.(size);
+      }
       if (!text) continue;
       // Resizing before the parser catches up changes the meaning of cursor moves and erases.
       this.parsing = true;

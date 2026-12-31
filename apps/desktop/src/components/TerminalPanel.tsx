@@ -3,7 +3,7 @@ import { cx } from "@yume/ui";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { TerminalSummary, Thread } from "@yume/protocol";
+import type { TerminalSize, TerminalSummary, Thread } from "@yume/protocol";
 import { getT, useT } from "../i18n/index.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import type { ConnectionStatus } from "../lib/daemon-client.ts";
@@ -17,7 +17,7 @@ import { expectedSession, listTerminals, openParams, type TerminalTarget } from 
 import { afterTerminalStop, rememberTerminal, resumeTerminal, selectTerminal, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
 import { menuPoint, openContextMenu, quoteEntries } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
-import { IconClipboard, IconClose, IconCopy, IconPlay, IconRefresh, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
+import { IconClipboard, IconClose, IconCopy, IconFit, IconPlay, IconRefresh, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
 import { StopTerminal, TerminalTabs, terminalAction } from "./TerminalTabs.tsx";
 
 /** Gouache palette on the night sky: no neon, settled colors. */
@@ -59,6 +59,7 @@ interface Tabs {
 
 interface Screen {
   term: Terminal;
+  fit: () => void;
   id: string | null;
   closing: boolean;
   isCurrent: () => boolean;
@@ -77,6 +78,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
   const theme = useApp((s) => s.theme);
   const run = useApp((s) => s.projects.find((p) => p.id === thread.projectId)?.setup?.run);
   const screen = useRef<Screen | null>(null);
+  const [following, setFollowing] = useState<TerminalSize | null>(null);
   const [info, setInfo] = useState<{ terminalId: string; backend: string; shell: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<"opening" | "stopping" | null>("opening");
@@ -143,6 +145,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     if (!target) return togglePanel("terminal", false);
     resume.current = target;
     setPending("opening");
+    setFollowing(null);
     setError(null);
     setInfo(null);
     /** A page of this machine opens beside the thread, the others in the system browser. */
@@ -165,6 +168,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     });
     const active: Screen = {
       term, id: null, closing: false,
+      fit: () => output.resize(),
       isCurrent: () => {
         const state = getState();
         return screen.current === active && state.connection === attached && state.activeThreadId === thread.id && state.panels.terminal;
@@ -202,7 +206,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     let exited = false;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const dimensions = () => ({ cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) });
-    let requested = dimensions();
+    let local = dimensions();
+    let requested = local;
     const output = new TerminalOutput(term, () => {
       try {
         fit.fit();
@@ -210,13 +215,18 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         return;
       }
       const size = dimensions();
+      local = size;
+      setFollowing(null);
       clearTimeout(resizeTimer);
+      if (requested.cols === size.cols && requested.rows === size.rows) return;
       resizeTimer = setTimeout(() => {
         if (!active.isCurrent() || active.closing || !active.id) return;
-        if (requested.cols === size.cols && requested.rows === size.rows) return;
         requested = size;
         void call("terminal.resize", { terminalId: active.id, ...size }).catch(() => {});
       }, 120);
+    }, (size) => {
+      requested = size;
+      setFollowing(size.cols === local.cols && size.rows === local.rows ? null : size);
     });
 
     const exit = () => {
@@ -283,7 +293,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     });
 
     const observer = new ResizeObserver(() => output.resize());
-    observer.observe(el);
+    // A scrollbar from a wider remote session must not take control of the shared grid.
+    observer.observe(el, { box: "border-box" });
     // A render discarded before the first paint should not start a shell.
     queueMicrotask(() => void start());
     return () => {
@@ -371,7 +382,13 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         <span className="min-w-0 flex-1 truncate font-mono" title={thread.cwd}>
           <span className={tabs?.multiple ? "@max-[26rem]/terminal:hidden" : undefined}>{displayPath(thread.cwd, homeDir)}</span>
         </span>
-        {info && (
+        {info && following ? (
+          <button type="button" className={cx(terminalAction, "text-glow")} data-terminal-fit
+            disabled={!online || busy} aria-label={t.terminal.fit} title={`${following.cols} × ${following.rows} · ${t.terminal.fit}`}
+            onClick={() => { screen.current?.fit(); screen.current?.term.focus(); }}>
+            <IconFit width={15} height={15} />
+          </button>
+        ) : info && (
           <span className="hidden max-w-28 truncate rounded-full bg-white/8 px-1.5 py-px text-2xs @min-[28rem]/terminal:inline" title={info.backend === "pty" ? "node-pty" : t.terminal.noPty}>
             {info.shell}
             {info.backend === "pipe" && ` · ${t.terminal.basic}`}
@@ -451,7 +468,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         }}
       >
         {/* Without padding of its own, which xterm would count as room for text. */}
-        <div ref={host} className="h-full" />
+        <div ref={host} className="yume-scroll-sky h-full overflow-auto" />
       </div>
     </section>
   );

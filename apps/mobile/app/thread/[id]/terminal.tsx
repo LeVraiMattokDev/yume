@@ -2,9 +2,9 @@ import { GlassPanel } from "../../../src/ui/Glass.tsx";
 import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
 import { expectedSession, listTerminals, openParams, type TerminalTarget } from "@yume/desktop/src/lib/terminal-sessions.ts";
 import { withTerminal } from "@yume/desktop/src/lib/terminal-tabs.ts";
-import type { TerminalSummary } from "@yume/protocol";
+import type { TerminalSize, TerminalSummary } from "@yume/protocol";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Pressable, Text as NativeText, TextInput, View, type LayoutChangeEvent } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, Text as NativeText, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -64,6 +64,7 @@ function Shell({ id }: { id: string }) {
   const [char, setChar] = useState(0);
   const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  const [following, setFollowing] = useState<TerminalSize | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [{ typed, ready, pending }, setInput] = useState(EMPTY_INPUT);
   const [input] = useState(() => new TerminalInput(setInput, (e) => setError(errorText(e))));
@@ -101,6 +102,7 @@ function Shell({ id }: { id: string }) {
     last.current = target;
     shell.current?.detach();
     input.select(target.slot);
+    setFollowing(null);
     setExited(missing);
     setRestarting(false);
     setError(null);
@@ -167,10 +169,16 @@ function Shell({ id }: { id: string }) {
       const { cols, rows } = size.current;
       if (!current() || !cols) return;
       screen.resize(cols, rows);
+      setFollowing(null);
       schedule();
       if (!events.terminalId || (cols === requested.cols && rows === requested.rows)) return;
       requested = size.current;
       void call("terminal.resize", { terminalId: events.terminalId, cols, rows }).catch(() => {});
+    }, (grid) => {
+      if (!current()) return;
+      requested = grid;
+      setFollowing(grid.cols === size.current.cols && grid.rows === size.current.rows ? null : grid);
+      schedule();
     });
     term.current = output;
     const parsed = screen.onWriteParsed(() => {
@@ -319,8 +327,12 @@ function Shell({ id }: { id: string }) {
     <View style={{ flex: 1, backgroundColor: c.nightDeep }}>
       <Header night title={choices.length || slot !== 1 ? t.terminal.tab(slot) : t.thread.terminal} hint={cwd}
         right={connected && (listing || restarting || (!ready && !error && !exited)) ? <ActivityIndicator color={c.nightMute} style={{ width: 44, height: 44 }} accessibilityLabel={t.common.loading} /> :
-          <IconButton icon={sessions ? "more" : "refresh"} color={c.nightMute} label={sessions ? t.mobile.terminalActions : needsRefresh ? t.common.refresh : t.terminal.restartShell}
-            onPress={needsRefresh ? reconnect : actions} disabled={changing || (!sessions && !canRestart && !needsRefresh)} />} />
+          <View style={{ flexDirection: "row" }}>
+            {following && ready && <IconButton icon="fit" color={c.glow} label={t.terminal.fit}
+              onPress={() => { if (current()) term.current?.resize(); }} disabled={changing} />}
+            <IconButton icon={sessions ? "more" : "refresh"} color={c.nightMute} label={sessions ? t.mobile.terminalActions : needsRefresh ? t.common.refresh : t.terminal.restartShell}
+              onPress={needsRefresh ? reconnect : actions} disabled={changing || (!sessions && !canRestart && !needsRefresh)} />
+          </View>} />
       <ConnectionBar />
       {choices.length > 0 && (
         <View accessibilityRole="tablist" accessibilityLabel={t.thread.terminal} style={{ flexDirection: "row", gap: 4, paddingHorizontal: 8, paddingVertical: 4 }}>
@@ -347,14 +359,17 @@ function Shell({ id }: { id: string }) {
       </NativeText>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <View style={{ flex: 1, backgroundColor: night }} onLayout={(e: LayoutChangeEvent) => setRoom({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
-          <FlatList
-            inverted
-            data={lines}
-            keyExtractor={(l) => String(l.key)}
-            initialNumToRender={40}
-            contentContainerStyle={{ padding: PADDING, flexGrow: 1, justifyContent: "flex-end" }}
-            renderItem={({ item }) => <TerminalLine runs={item.runs} ink={ink} />}
-          />
+          <ScrollView horizontal scrollEnabled={!!following && following.cols > cols} contentContainerStyle={{ flexGrow: 1 }}>
+            <FlatList
+              inverted
+              data={lines}
+              style={{ width: following && following.cols > cols ? Math.ceil(char * following.cols) + 2 * PADDING : room?.width }}
+              keyExtractor={(l) => String(l.key)}
+              initialNumToRender={40}
+              contentContainerStyle={{ padding: PADDING, flexGrow: 1, justifyContent: "flex-end" }}
+              renderItem={({ item }) => <TerminalLine runs={item.runs} ink={ink} />}
+            />
+          </ScrollView>
         </View>
         {error && (
           <View style={{ padding: 10 }}>

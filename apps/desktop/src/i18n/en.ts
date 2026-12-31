@@ -792,6 +792,7 @@ export const en = {
     slow: "Still loading. Some sites refuse to open inside other apps.",
   },
   terminal: {
+    fit: "Fit terminal to this panel",
     tab: (n: number) => `Terminal ${n}`,
     add: "New terminal",
     limit: (n: number) => `Up to ${n} terminals per thread`,
