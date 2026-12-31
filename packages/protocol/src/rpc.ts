@@ -43,6 +43,8 @@ const id = z.string().min(1).max(128);
 const sendId = z.string().regex(/^[0-9a-f]{32}$/);
 /** Only full Git object ids. The daemon checks the commit against this thread's history. */
 const commitId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i);
+/** Clients that received a git.status revision can bind a change to the files they reviewed. */
+const expectedRevision = z.string().regex(/^[0-9a-f]{64}$/).optional();
 /** The reader's IANA time zone: days and hours are cut in it. */
 const timeZone = z.string().min(1).max(64);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
@@ -235,18 +237,21 @@ export const rpcParamSchemas = {
     images: z.boolean().optional(),
   }),
   /** Puts one file back as in HEAD (edits undone, new file deleted). Only inside the thread's folder. */
-  "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096), expectedRevision }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
-  "git.discardAll": z.object({ threadId: id }),
+  "git.discardAll": z.object({ threadId: id, expectedRevision }),
   /** Commits `paths` (all changed files of the thread's folder when omitted). A file taken out with `git rm --cached` is committed as removed, and stays untracked. */
-  "git.commit": z.object({ threadId: id, message: z.string().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).max(5000).optional() }),
+  "git.commit": z.object({
+    threadId: id, message: z.string().min(1).max(10_000), expectedRevision,
+    paths: z.array(z.string().min(1).max(4096)).max(5000).optional(),
+  }),
   /** Worktree thread: commits ahead of its base branch, and the files they change. */
   "git.branch": z.object({ threadId: id }),
   /** Worktree thread: merges its branch into the base branch, in the project folder. */
-  "git.merge": z.object({ threadId: id }),
+  "git.merge": z.object({ threadId: id, expected: z.object({ head: commitId, baseHead: commitId }).optional() }),
   "github.yumeStar": z.object({ action: z.enum(["check", "star"]) }),
   /** Worktree thread: pushes its branch and opens a pull request (gh CLI, else the compare page). */
-  "git.pullRequest": z.object({ threadId: id }),
+  "git.pullRequest": z.object({ threadId: id, expectedHead: commitId.optional() }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
   "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096), line: z.number().int().positive().optional() }),
   /** Shows the thread's folder in the file manager of the system (daemon on this computer only). */
@@ -504,8 +509,8 @@ export interface RpcResults {
   "git.discard": { ok: true };
   "git.discardAll": { ok: true };
   "git.commit": { commit: string; files: number };
-  /** `files`: absent from an older daemon. */
-  "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[] };
+  /** Older daemons may omit the reviewed tips or the file list. */
+  "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[]; head?: string; baseHead?: string };
   "git.merge": { base: string; commits: number };
   "github.yumeStar": boolean;
   "git.pullRequest": { url: string; created: boolean };

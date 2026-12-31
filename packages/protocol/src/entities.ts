@@ -680,6 +680,8 @@ export interface GitFileChange {
 
 export interface GitStatus {
   isRepo: boolean;
+  /** Opaque identity of the checked out branch, index and changed paths for this review. */
+  revision?: string;
   /** The thread's folder is gone. */
   missing?: boolean;
   /** Why git will not open the repository, when there is one (it belongs to another user, for instance). */
@@ -698,6 +700,8 @@ export interface GitStatus {
 
 export interface GitDiff {
   path: string;
+  /** Full commit used for the old side, when available. For worktree commits this is the merge base. */
+  beforeCommit?: string;
   /** Unified diff (empty if binary). */
   diff: string;
   binary: boolean;
