@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
@@ -126,5 +126,83 @@ describe("Git actions on the reviewed files", () => {
     } finally {
       other.ws.close();
     }
+  });
+
+  it("uses the ignore rules in effect before Undo all, including untracked rules in a subfolder", async () => {
+    const { id: threadId, cwd } = await create("worktree");
+    writeFileSync(join(cwd, ".gitignore"), "private/\nkeys.local\n");
+    writeFileSync(join(cwd, "keys.local"), "local data\n");
+    mkdirSync(join(cwd, "features"));
+    writeFileSync(join(cwd, "features", ".gitignore"), "saved\n");
+    writeFileSync(join(cwd, "features", "saved"), "keep\n");
+    writeFileSync(join(cwd, "features", "scratch"), "drop\n");
+    await client.call("git.discardAll", { threadId });
+    expect(readFileSync(join(cwd, ".gitignore"), "utf8")).toBe("private/\n");
+    expect(readFileSync(join(cwd, "keys.local"), "utf8")).toBe("local data\n");
+    expect(readFileSync(join(cwd, "features", "saved"), "utf8")).toBe("keep\n");
+    expect(existsSync(join(cwd, "features", ".gitignore"))).toBe(false);
+    expect(existsSync(join(cwd, "features", "scratch"))).toBe(false);
+  });
+
+  it("refuses Undo all before restoring a tracked name over an ignored folder", async () => {
+    const { id: threadId, cwd } = await create("worktree");
+    rmSync(join(cwd, "a.txt"));
+    mkdirSync(join(cwd, "a.txt"));
+    writeFileSync(join(cwd, ".gitignore"), "a.txt/\n");
+    writeFileSync(join(cwd, "a.txt", "keep.txt"), "mine\n");
+    writeFileSync(join(cwd, "new.txt"), "also mine\n");
+    await expect(client.call("git.discardAll", { threadId })).rejects.toThrow(/would be lost/i);
+    expect(readFileSync(join(cwd, "a.txt", "keep.txt"), "utf8")).toBe("mine\n");
+    expect(readFileSync(join(cwd, "new.txt"), "utf8")).toBe("also mine\n");
+    expect(readFileSync(join(cwd, ".gitignore"), "utf8")).toBe("a.txt/\n");
+  });
+
+  it("refuses Undo all when a previously removed file has an ignored replacement", async () => {
+    const { id: threadId, cwd } = await create("worktree");
+    run(cwd, "rm", "-q", "--cached", "a.txt");
+    writeFileSync(join(cwd, ".gitignore"), "a.txt\n");
+    writeFileSync(join(cwd, "a.txt"), "keep this\n");
+    await expect(client.call("git.discardAll", { threadId })).rejects.toThrow(/would be lost/i);
+    expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("keep this\n");
+    expect(run(cwd, "diff", "--cached", "--name-only")).toBe("a.txt");
+  });
+
+  it("never undoes unchecked descendants when the selected name was a folder in HEAD", async () => {
+    const { id: threadId } = await create("root");
+    mkdirSync(join(repo, "item"));
+    writeFileSync(join(repo, "item", "a"), "one\n");
+    writeFileSync(join(repo, "item", "b"), "two\n");
+    commit(repo, "Folder");
+    rmSync(join(repo, "item"), { recursive: true });
+    writeFileSync(join(repo, "item"), "replacement\n");
+    run(repo, "add", "-A");
+    const staged = run(repo, "diff", "--cached");
+    await expect(client.call("git.discard", { threadId, path: "item" })).rejects.toThrow(/folder|together/i);
+    expect(readFileSync(join(repo, "item"), "utf8")).toBe("replacement\n");
+    expect(run(repo, "diff", "--cached")).toBe(staged);
+  });
+
+  it("can undo a staged file-to-folder replacement when every child was visible", async () => {
+    const { id: threadId, cwd } = await create("worktree");
+    run(cwd, "rm", "-q", "a.txt");
+    mkdirSync(join(cwd, "a.txt"));
+    writeFileSync(join(cwd, "a.txt", "first"), "staged\n");
+    run(cwd, "add", "a.txt/first");
+    writeFileSync(join(cwd, "a.txt", "second"), "visible\n");
+    await client.call("git.discardAll", { threadId });
+    expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("start\n");
+    expect(run(cwd, "status", "--porcelain")).toBe("");
+  });
+
+  it("refuses a reset through an ignored file where a parent folder was", async () => {
+    mkdirSync(join(repo, "item"));
+    writeFileSync(join(repo, "item", "child"), "tracked\n");
+    commit(repo, "Folder");
+    const { id: threadId, cwd } = await create("worktree");
+    rmSync(join(cwd, "item"), { recursive: true });
+    writeFileSync(join(cwd, ".gitignore"), "item\n");
+    writeFileSync(join(cwd, "item"), "hidden\n");
+    await expect(client.call("git.discardAll", { threadId })).rejects.toThrow(/would be lost/i);
+    expect(readFileSync(join(cwd, "item"), "utf8")).toBe("hidden\n");
   });
 });

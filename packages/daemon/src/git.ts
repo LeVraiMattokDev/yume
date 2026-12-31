@@ -929,9 +929,9 @@ async function ownChanges(cwd: string, top: string, env?: { GIT_INDEX_FILE: stri
 /**
  * What a checkout of `path` would erase: the file or the link that has its name or that of one of its folders, or
  * the first file of the folder that has its name. `leaving`, the new name of a file that moved, does not count, whatever
- * its case: it goes first.
+ * its case: it goes first. For Undo all, only other paths approved for removal can go too.
  */
-async function takenBy(top: string, path: string, leaving?: string): Promise<string | null> {
+async function takenBy(top: string, path: string, leaving?: string, approved?: Set<string>): Promise<string | null> {
   const inode = async (file: string) => {
     const stat = await lstat(join(top, file), { bigint: true }).catch((err: NodeJS.ErrnoException) => {
       if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
@@ -940,13 +940,14 @@ async function takenBy(top: string, path: string, leaving?: string): Promise<str
     return stat && { folder: stat.isDirectory(), id: `${stat.dev} ${stat.ino}` };
   };
   const first = leaving ? await inode(leaving) : null;
-  const leaves = (file: string, id?: string) => first?.folder === false && id === first.id && file.toLowerCase() === leaving!.toLowerCase();
+  const leaves = (file: string, id?: string) => approved?.has(file) ||
+    (first?.folder === false && id === first.id && file.toLowerCase() === leaving!.toLowerCase());
   const names = path.split("/");
   for (let i = 1; i <= names.length; i++) {
     const file = names.slice(0, i).join("/");
     const found = await inode(file);
-    if (!found || leaves(file, found.id)) return null;
-    if (!found.folder) return file;
+    if (!found) return null;
+    if (!found.folder) return leaves(file, found.id) ? null : file;
   }
   const folders = [path];
   for (const folder of folders) {
@@ -973,7 +974,11 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
   const hasHead = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).code === 0;
   const inHead = new Set<string>();
   for (const p of paths) {
-    if (!hasHead || (await git(top, ["cat-file", "-e", `HEAD:${p}`], { allowFail: true })).code !== 0) continue;
+    const type = hasHead ? (await git(top, ["cat-file", "-t", `HEAD:${p}`], { allowFail: true })).stdout.trim() : "";
+    if (type === "tree" || (!type && (await lstat(join(top, p)).catch(() => null))?.isDirectory())) {
+      throw new GitError(`${p} is a folder on one side of this change. Undo the replacement together in Git.`);
+    }
+    if (!type) continue;
     inHead.add(p);
     // Whatever has the name of a file that was removed came after it.
     const taken = p !== rel ? await takenBy(top, p, rel) : change.status === "deleted" && (await takenBy(top, p));
@@ -995,15 +1000,35 @@ export async function gitDiscard(cwd: string, path: string): Promise<void> {
 /** Drops every uncommitted change of a worktree (tracked edits and new files; ignored files stay). */
 export async function gitDiscardAll(worktreePath: string): Promise<void> {
   const top = await topLevel(worktreePath);
-  const others = (await git(worktreePath, ["ls-files", "--full-name", "--others", "--exclude-standard", "-z"])).stdout.split("\0");
+  const [untracked, removed] = await Promise.all([
+    git(top, ["ls-files", "--others", "--exclude-standard", "-z"]),
+    git(top, [...DIFF, "--name-only", "--no-renames", "--diff-filter=D", "-z", "HEAD", "--"]),
+  ]);
+  const others = untracked.stdout.split("\0").filter(Boolean);
+  if (removed.stdout) {
+    // A hard reset can erase even ignored data that stands in the way of a
+    // tracked file. Check every obstruction before removing the first file.
+    const added = await git(top, [...DIFF, "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", "--"]);
+    const approved = new Set([...others, ...added.stdout.split("\0")]);
+    const restoring = removed.stdout.split("\0").filter(Boolean);
+    // A staged removal can have a local copy hidden behind the same name.
+    for (const path of restoring) approved.delete(path);
+    for (let i = 0; i < restoring.length; i += 32) {
+      const occupied = await Promise.all(restoring.slice(i, i + 32).map((path) => takenBy(top, path, undefined, approved)));
+      const taken = occupied.find(Boolean);
+      if (taken) throw new GitError(`${taken} would be lost while restoring a tracked file. Move it away and try again. Nothing was changed.`);
+    }
+  }
   const base = await realpath(worktreePath);
   for (const path of others.filter(isDeviceName)) {
     const file = join(top, path);
     if (!inside(base, file)) continue;
     if (safeDiscardParent(top, dirname(file))) rmSync(file, { force: true });
   }
-  await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"], { timeoutMs: 120_000 });
+  // Use exactly the ignore rules that hid private files in Changes. A reset
+  // can remove a local .gitignore or replace it with an older one.
   await git(worktreePath, ["clean", "-d", "--force", "--quiet"]);
+  await git(worktreePath, ["reset", "--hard", "--quiet", "HEAD"], { timeoutMs: 120_000 });
 }
 
 /** The Windows device-name workaround must never walk through a junction or an unverified parent. */
