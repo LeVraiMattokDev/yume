@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cx } from "@yume/ui";
-import type { GitFileChange, Thread } from "@yume/protocol";
+import type { GitFileChange, RpcResult, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
 import { pickFiles, toggleFile } from "../lib/commit-pick.ts";
@@ -39,7 +39,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   /** Changed files the next commit leaves alone. */
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   // Undefined until it is read, null when it cannot be.
-  const [branch, setBranch] = useState<{ ahead: number; base: string; files: GitFileChange[] } | null>();
+  const [branch, setBranch] = useState<RpcResult<"git.branch"> | null>();
   const panel = useRef<HTMLDivElement>(null);
 
   // Poll only while Changes is on screen. Git events still refresh the tools badge in the store.
@@ -59,7 +59,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
   const files = status?.files ?? [];
   const picked = pickFiles(files, leftOut);
-  const empty = !files.length && !branch?.files.length;
+  const empty = !files.length && !branch?.files?.length;
   const at = status?.at;
 
   // Worktree threads: commits not yet in the base branch, and their files.
@@ -70,7 +70,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
     if (!worktree || history) return;
     let cancelled = false;
     call("git.branch", { threadId: thread.id })
-      .then((b) => !cancelled && setBranch({ ahead: b.ahead, base: b.base, files: b.files ?? [] }))
+      .then((b) => !cancelled && setBranch(b))
       .catch(() => !cancelled && setBranch(null));
     return () => {
       cancelled = true;
@@ -329,6 +329,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           committedFiles={branch?.files ?? []}
           working={{
             status, busy,
+            head: branch?.head, baseHead: branch?.baseHead,
             onDiscard: archived ? undefined : askDiscard,
             onError: (text) => setNotice({ text, error: true }),
             picking: committing && !archived ? { leftOut, toggle: (path) => setLeftOut(toggleFile(leftOut, path)) } : undefined,
