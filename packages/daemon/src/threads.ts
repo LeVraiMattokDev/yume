@@ -87,8 +87,10 @@ export class ThreadService {
       if (thread.cwd !== requested.cwd || thread.archivedAt !== requested.archivedAt) {
         throw new RpcError("conflict", "Thread changed while opening the terminal. Try again.");
       }
+      // After a worktree is archived its cwd can point at the project folder instead.
+      if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
       try {
-        return await this.deps.terminals.open(thread.id, thread.cwd, cols, rows, slot, expectedTerminalId);
+        return await this.deps.terminals.open(thread.id, thread.worktree?.path ?? thread.cwd, cols, rows, slot, expectedTerminalId);
       } catch (err) {
         if (err instanceof RpcError) throw err;
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));

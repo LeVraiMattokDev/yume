@@ -102,6 +102,21 @@ it("opens only one shell when desktop and phone ask for a new terminal together"
 });
 
 describe("terminal slots", () => {
+  it("never reattaches to or resizes a shell started in another folder", async () => {
+    const terminals = new TerminalManager(new EventBus(), { disablePty: true });
+    pipeChild();
+    const { terminalId } = await terminals.open("thread", process.cwd(), 80, 24, 3);
+    try {
+      for (const expected of [undefined, terminalId]) {
+        await expect(terminals.open("thread", import.meta.dirname, 40, 16, 3, expected)).rejects.toMatchObject({ code: "conflict" });
+      }
+      const original = await terminals.open("thread", process.cwd(), 80, 24, 3, terminalId);
+      expect(original.sizes?.every((s) => s.cols === 80)).toBe(true);
+    } finally {
+      terminals.closeAll();
+    }
+  });
+
   it("only lets the first client claim a slot both saw empty", async () => {
     vi.stubEnv("YUME_SHELL", process.execPath);
     const terminals = new TerminalManager(new EventBus(), { disablePty: true });

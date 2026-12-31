@@ -172,6 +172,7 @@ export class TerminalManager {
       throw new RpcError("conflict", "Terminal changed. Refresh the terminal list and try again.");
     }
     if (current) {
+      if (current.session.cwd !== cwd) throw new RpcError("conflict", "Terminal folder changed. Close this terminal and open a new one.");
       this.resize(current.session.terminalId, cols, rows);
       return { ...current.session, ...current.backlog.read() };
     }

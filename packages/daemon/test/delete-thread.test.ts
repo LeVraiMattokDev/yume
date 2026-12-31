@@ -56,6 +56,26 @@ describe("deleting a thread", () => {
   const attachmentsOf = (thread: Thread) => join(daemon.dir, "attachments", thread.id);
   const note = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("note").toString("base64") };
 
+  it("never opens a worktree terminal in the project folder while the thread is archived", async () => {
+    const { id: threadId, worktree } = await newThread("worktree");
+    const archived = await client.call("threads.settle", { threadId, removeWorktree: true });
+    expect(archived.cwd).toBe(repo);
+    expect(existsSync(worktree!.path)).toBe(false);
+    const open = (slot?: number) => client.call("terminal.open", { threadId, slot, cols: 80, rows: 24 });
+    vi.stubEnv("YUME_SHELL", process.execPath);
+    vi.stubEnv("NODE_REPL_HISTORY", "");
+    try {
+      await expect(open()).rejects.toThrow("archived");
+      await expect(open(4)).rejects.toThrow("archived");
+      expect(await client.call("terminal.list", { threadId })).toEqual([]);
+      await client.call("threads.update", { threadId, archived: false });
+      expect(await open()).toMatchObject({ slot: 1, cwd: worktree!.path });
+      expect(await open(4)).toMatchObject({ slot: 4, cwd: worktree!.path });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(["deleted", "archived"])("does not start a shell while its thread is being %s", async (action) => {
     const { id: threadId } = await newThread("root");
     let resume!: () => void;
