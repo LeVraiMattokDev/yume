@@ -350,6 +350,23 @@ describe("Changes status", () => {
 });
 
 describe("Message opened from the search", () => {
+  it.each(["another match", "a fresh selection", "a different connection"])("ignores a late jump after %s in the same thread", async (action) => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let release!: (messages: Message[]) => void;
+    daemon.answers["threads.messages"] = () => new Promise<Message[]>((done) => { release = done; });
+    const first = store.openMessage({ threadId: "thr_1", messageId: "msg_1", match: "old" });
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    daemon.answers["threads.messages"] = () => [];
+    const next = { threadId: "thr_1", messageId: "msg_2", match: "latest" };
+    if (action === "another match") await store.openMessage(next);
+    if (action === "a fresh selection") await store.selectThread("thr_1");
+    if (action === "a different connection") store.set({ connection: { ...store.getState().connection } });
+    release([]);
+    await first;
+    expect(store.getState().jump).toEqual(action === "another match" ? next : null);
+  });
+
   it("jumps to the message, unless another thread was opened meanwhile", async () => {
     const { store, connect } = await startFresh();
     await connect();

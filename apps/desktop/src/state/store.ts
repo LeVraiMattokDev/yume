@@ -1187,8 +1187,13 @@ export async function loadThread(threadId: string) {
 
 /** Opens a thread at one of its messages. */
 export async function openMessage({ threadId, messageId, match }: MessageJump) {
-  await selectThread(threadId);
-  if (state.activeThreadId === threadId) set({ jump: { threadId, messageId, match } });
+  const connection = state.connection;
+  const loading = selectThread(threadId);
+  // Selecting another result in this thread starts a new read, even when the thread ID stays the same.
+  const read = threadLru.get(threadId);
+  await loading;
+  if (state.connection !== connection || state.activeThreadId !== threadId || threadLru.get(threadId) !== read) return;
+  set({ jump: { threadId, messageId, match } });
 }
 
 export function endJump() {
