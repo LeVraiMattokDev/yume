@@ -160,7 +160,11 @@ export const rpcParamSchemas = {
   /** Finds text in the messages of every thread, latest first. A new search ends the client's previous one. */
   "threads.search": z.object({ query: z.string().trim().min(1).max(SEARCH_MAX), limit: z.number().int().min(1).max(50).default(20) }),
   /** Removes a user message and everything after it; `restoreFiles` puts the worktree back as it was before that turn. */
-  "threads.rewind": z.object({ threadId: id, messageId: id, restoreFiles: z.boolean(), includeAttachments: z.boolean().optional() }),
+  "threads.rewind": z.object({
+    threadId: id, messageId: id, restoreFiles: z.boolean(), includeAttachments: z.boolean().optional(),
+    /** The last message the user could see when they confirmed, before fetching the draft. */
+    expectedLastMessageId: id.optional(),
+  }),
   /** Read the text and files while the original still exists. Neither variant changes the thread. */
   "threads.draft": z.discriminatedUnion("source", [
     z.object({ threadId: id, source: z.literal("queue"), queueId: id }),

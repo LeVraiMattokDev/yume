@@ -12,6 +12,7 @@ import { Store } from "../src/store.ts";
 import { TerminalManager } from "../src/terminal.ts";
 import { ThreadService } from "../src/threads.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
+import { startDaemon } from "./fixtures/daemon.ts";
 
 const { checkpointRef, hasCheckpoint } = checkpoints;
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -35,6 +36,36 @@ function editor() {
   };
   return { adapter, prompts };
 }
+
+it("does not erase a turn from another client while a rewind preview is in transit", async () => {
+  const daemon = await startDaemon();
+  const first = await daemon.connect();
+  const other = await daemon.connect();
+  try {
+    vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const { id: threadId } = await first.call("threads.create", { providerId: "mock", mode: "full-access" });
+    await first.call("threads.send", { threadId, text: "First turn" });
+    await daemon.turns.waitForIdle(threadId);
+    const seen = await first.call("threads.messages", { threadId });
+    const messageId = seen[0]!.id;
+    const rewind = (expectedLastMessageId: string) => first.call("threads.rewind", {
+      threadId, messageId, expectedLastMessageId, restoreFiles: false, includeAttachments: false,
+    });
+    const pending = first.call("threads.draft", { threadId, source: "message", messageId });
+    await other.call("threads.send", { threadId, text: "From another computer" });
+    await daemon.turns.waitForIdle(threadId);
+    const current = await other.call("threads.messages", { threadId });
+    expect(current.length).toBeGreaterThan(seen.length);
+    expect((await pending).text).toBe("First turn");
+    await expect(rewind(seen.at(-1)!.id)).rejects.toThrow("conversation changed");
+    expect(await first.call("threads.messages", { threadId })).toEqual(current);
+    await expect(rewind(current.at(-1)!.id)).resolves.toMatchObject({ text: "First turn" });
+  } finally {
+    first.ws.close();
+    other.ws.close();
+    await daemon.stop();
+  }
+});
 
 describe("rewind", () => {
   let dir: string;
@@ -238,6 +269,25 @@ describe("rewind", () => {
     await send("delete README.md");
     await threads.rewind(threadId, userMessage("delete README.md").id, true);
     expect(read("README.md")).toBe("0riginal\n");
+  });
+
+  it.each([true, false])("preserves a completed turn that arrived after confirmation (restore files: %s)", async (files) => {
+    await send("write a.txt one");
+    const id = userMessage("write a.txt one").id;
+    const seen = store.lastMessage(threadId)!.id;
+    const preview = threads.draft({ source: "message", threadId, messageId: id });
+    expect(preview.text).toBe("write a.txt one");
+    await send("write b.txt two");
+    const was = store.listMessages(threadId);
+    const checkpoints = threads.checkpoints(threadId);
+    await expect(threads.rewind(threadId, id, files, false, seen)).rejects.toMatchObject({ code: "conflict" });
+    expect(store.listMessages(threadId)).toEqual(was);
+    expect(threads.checkpoints(threadId)).toEqual(checkpoints);
+    expect(read("a.txt")).toBe("one");
+    expect(read("b.txt")).toBe("two");
+
+    await expect(threads.rewind(threadId, id, files, false, was.at(-1)!.id)).resolves.toMatchObject({ text: preview.text, restored: files });
+    expect(store.listMessages(threadId)).toEqual([]);
   });
 
   it("puts the files back as they were before the turn, and forgets the later turns", async () => {

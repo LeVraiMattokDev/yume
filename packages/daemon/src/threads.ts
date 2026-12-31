@@ -352,12 +352,15 @@ export class ThreadService {
    * turn. Every agent session of the thread is dropped: they remember the removed turns. The next
    * agent starts a new session and gets the remaining conversation (context handoff).
    */
-  async rewind(threadId: string, messageId: string, restoreFiles: boolean, includeAttachments = true): Promise<RpcResult<"threads.rewind">> {
+  async rewind(threadId: string, messageId: string, restoreFiles: boolean, includeAttachments = true, expectedLastMessageId?: string): Promise<RpcResult<"threads.rewind">> {
     const { store, turns, bus } = this.deps;
     return this.alone(threadId, (thread) => turns.pauseFor(threadId, "rewind", async () => {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
       const repo = store.getProject(thread.projectId)!.path;
       const messages = store.listMessages(threadId);
+      if (expectedLastMessageId !== undefined && messages.at(-1)?.id !== expectedLastMessageId) {
+        throw new RpcError("conflict", "The conversation changed. Review the latest messages before rewinding.");
+      }
       const from = messages.findIndex((m) => m.id === messageId);
       const target = messages[from];
       if (!target || target.role !== "user") throw new RpcError("bad_request", "Rewind starts at one of your messages");
