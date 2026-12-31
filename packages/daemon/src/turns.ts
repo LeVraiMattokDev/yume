@@ -389,16 +389,11 @@ export class TurnRunner {
       createdAt: Date.now(),
     };
     const result: SendResult = { status: "queued", queueId: message.id, turnId: message.turnId, position: next ? 1 : queue.length + 1 };
-    const stored = this.saveAttachments(threadId, attachments);
-    try {
-      this.store.together(() => {
-        this.store.addQueued({ ...message, files: stored, extras });
-        if (receipt) this.store.saveReceipt({ threadId, ...receipt, result });
-      });
-    } catch (err) {
-      dropFiles(stored);
-      throw err;
-    }
+    const stored = this.saveWithAttachments(threadId, attachments, (files) => {
+      this.store.addQueued({ ...message, files, extras });
+      if (receipt) this.store.saveReceipt({ threadId, ...receipt, result });
+      return files;
+    });
     const entry: QueueEntry = { ...message, ...extras, attachments: stored.map(describeFile), stored };
     if (next) queue.unshift(entry);
     else queue.push(entry);
@@ -636,31 +631,38 @@ export class TurnRunner {
     const confined = thread.bakuId !== null;
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
-    const stored = kept ?? this.saveAttachments(threadId, attachments);
-    const userParts: MessagePart[] = [
-      ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
-      ...(design ? [{ kind: "design" as const, of: design }] : []),
-      ...(answerTo ? [{ kind: "answer" as const, to: answerTo }] : []),
-      ...(text.trim() ? [{ kind: "text" as const, text }] : []),
-      ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
-    ];
     const isFirst = thread.title === "New thread" && !this.store.lastMessage(threadId) && !this.store.getSetting(titleKey(threadId));
     const interactive = !thread.bakuId && !origin;
-    // A daemon stopped here leaves the message in the queue, or a reply that the next start marks as cut: never neither.
-    const { userMessage, started, assistant } = this.store.together(() => {
-      if (queueId) this.store.removeQueued(queueId);
-      const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
-      const started = this.store.updateThread(threadId, {
-        status: "running",
-        ...(isFirst ? { title: titleFrom(text) ?? titleFrom(stored[0]?.name ?? "") ?? "New thread" } : {}),
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
+    let saved;
+    try {
+      // A stopped daemon leaves either the queued message or the start of its turn.
+      saved = this.saveWithAttachments(threadId, kept ?? attachments, (stored) => {
+        const userParts: MessagePart[] = [
+          ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
+          ...(design ? [{ kind: "design" as const, of: design }] : []),
+          ...(answerTo ? [{ kind: "answer" as const, to: answerTo }] : []),
+          ...(text.trim() ? [{ kind: "text" as const, text }] : []),
+          ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
+        ];
+        if (queueId) this.store.removeQueued(queueId);
+        const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
+        const started = this.store.updateThread(threadId, {
+          status: "running",
+          ...(isFirst ? { title: titleFrom(text) ?? titleFrom(stored[0]?.name ?? "") ?? "New thread" } : {}),
+        });
+        const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
+        if (receipt) this.store.saveReceipt({ threadId, ...receipt, result: { status: "started", turnId, messageId: assistant.id } });
+        this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+        assistant.providerId = thread.providerId;
+        return { userMessage, started, assistant, stored };
       });
-      const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
-      if (receipt) this.store.saveReceipt({ threadId, ...receipt, result: { status: "started", turnId, messageId: assistant.id } });
-      this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
-      assistant.providerId = thread.providerId;
-      return { userMessage, started, assistant };
-    });
+    } catch (err) {
+      // The agent never started, so its scratch folder is still empty.
+      attempt(threadId, () => rmdirSync(scratchDir));
+      throw err;
+    }
+    const { userMessage, started, assistant, stored } = saved;
     this.bus.publish({ type: "message.created", message: userMessage });
     this.publishThread(started);
     this.bus.publish({ type: "message.created", message: assistant });
@@ -1171,20 +1173,34 @@ export class TurnRunner {
   /** The files of a message found in the queue. The first Nightly that kept the queue wrote their content in the database. */
   private storedFiles({ id, threadId }: { id: string; threadId: string }, files: (StoredAttachment | AttachmentInput)[]): StoredAttachment[] {
     if (files.every((f) => "path" in f)) return files;
-    const stored = files.flatMap((f) => ("path" in f ? f : this.saveAttachments(threadId, [f])));
-    this.store.setQueuedFiles(id, stored);
-    return stored;
+    return this.saveWithAttachments(threadId, files, (stored) => {
+      this.store.setQueuedFiles(id, stored);
+      return stored;
+    });
   }
 
-  private saveAttachments(threadId: string, inputs: AttachmentInput[]): StoredAttachment[] {
-    if (!inputs.length) return [];
-    return inputs.map((a) => {
-      const data = Buffer.from(a.dataBase64, "base64");
-      const path = attachmentPath(this.opts.dataDir, threadId, a.name);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, data);
-      return { name: a.name, mime: a.mime || "application/octet-stream", size: data.length, path, isImage: a.mime.startsWith("image/") };
-    });
+  /** Copy new files before the transaction. Existing queue files survive a failed promotion or migration. */
+  private saveWithAttachments<T>(threadId: string, inputs: (StoredAttachment | AttachmentInput)[], save: (files: StoredAttachment[]) => T): T {
+    const created: StoredAttachment[] = [];
+    try {
+      const files = inputs.map((a) => {
+        if (!("dataBase64" in a)) return a;
+        const data = Buffer.from(a.dataBase64, "base64");
+        const path = attachmentPath(this.opts.dataDir, threadId, a.name);
+        const file = { name: a.name, mime: a.mime || "application/octet-stream", size: data.length, path, isImage: a.mime.startsWith("image/") };
+        const folder = dirname(path);
+        mkdirSync(dirname(folder), { recursive: true });
+        mkdirSync(folder);
+        // The folder is ours. A failed write may already have left a partial file in it.
+        created.push(file);
+        writeFileSync(path, data);
+        return file;
+      });
+      return this.store.together(() => save(files));
+    } catch (err) {
+      dropFiles(created);
+      throw err;
+    }
   }
 
   private publishThread(thread: Thread) {
@@ -1361,7 +1377,7 @@ function attempt(threadId: string, work: () => void) {
   }
 }
 
-/** Files of messages that leave the queue without being sent, each with the folder made for it. */
+/** Remove each unused attachment and its own folder, leaving any other files alone. */
 function dropFiles(stored: StoredAttachment[]) {
   for (const { path } of stored) {
     try {
