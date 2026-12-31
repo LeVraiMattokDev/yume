@@ -176,7 +176,7 @@ function Shell({ id }: { id: string }) {
     const parsed = screen.onWriteParsed(() => {
       if (output.ready) schedule();
     });
-    const events = new TerminalEvents(id, (data) => output.write(data), () => {
+    const events = new TerminalEvents(id, (data, size) => output.write(data, size), () => {
       input.connect(null);
       setExited(true);
     });

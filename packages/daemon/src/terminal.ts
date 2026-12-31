@@ -79,6 +79,11 @@ export class Backlog {
     }
   }
 
+  get size() {
+    const { cols, rows } = this.parts.at(-1)!;
+    return { cols, rows };
+  }
+
   /** Whether the size changed. */
   resize(cols: number, rows: number): boolean {
     const last = this.parts.at(-1)!;
@@ -201,7 +206,7 @@ export class TerminalManager {
     const onData = (data: string) => {
       if (!this.terminals.has(terminalId)) return;
       live.backlog.add(data);
-      this.bus.publish({ type: "terminal.data", threadId, terminalId, data });
+      this.bus.publish({ type: "terminal.data", threadId, terminalId, data, size: live.backlog.size });
     };
     const onExit = (exitCode: number | null) => {
       if (!this.terminals.delete(terminalId)) return;
@@ -327,7 +332,10 @@ export class TerminalManager {
 
   resize(terminalId: string, cols: number, rows: number) {
     const t = this.terminals.get(terminalId);
-    if (t?.backlog.resize(cols, rows)) t.backend.resize(cols, rows);
+    if (!t?.backlog.resize(cols, rows)) return;
+    // The last viewer to open or resize drives the shell. Others follow, even before the next write.
+    t.backend.resize(cols, rows);
+    this.bus.publish({ type: "terminal.data", threadId: t.session.threadId, terminalId, data: "", size: t.backlog.size });
   }
 
   close(terminalId: string) {

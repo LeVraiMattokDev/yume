@@ -2,7 +2,7 @@ import type { Artifact } from "./artifacts.ts";
 import type { Baku, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
 import type { Comparison } from "./compare.ts";
 import type { Device, TunnelStatus } from "./devices.ts";
-import type { Id, Message, MessagePart, PendingApproval, Project, QueuedMessage, Settings, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
+import type { Id, Message, MessagePart, PendingApproval, Project, QueuedMessage, Settings, TerminalSize, Thread, TurnUsage, McpServerInfo } from "./entities.ts";
 
 /**
  * Normalized events broadcast by the daemon.
@@ -25,7 +25,7 @@ export type ThreadEvent =
   /** Raw unstructured output from the agent CLI (stderr, non-JSON lines). */
   | { type: "terminal.output"; threadId: Id; turnId: Id; data: string }
   /** Integrated terminal stream (the thread's shell). */
-  | { type: "terminal.data"; threadId: Id; terminalId: Id; data: string }
+  | { type: "terminal.data"; threadId: Id; terminalId: Id; data: string; size?: TerminalSize }
   | { type: "terminal.exit"; threadId: Id; terminalId: Id; exitCode: number | null }
   /** Files in the working directory probably changed: the UI reloads git status. */
   | { type: "git.changed"; threadId: Id }

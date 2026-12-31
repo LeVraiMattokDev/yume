@@ -209,10 +209,10 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
       } catch {
         return;
       }
+      const size = dimensions();
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         if (!active.isCurrent() || active.closing || !active.id) return;
-        const size = dimensions();
         if (requested.cols === size.cols && requested.rows === size.rows) return;
         requested = size;
         void call("terminal.resize", { terminalId: active.id, ...size }).catch(() => {});
@@ -258,7 +258,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     // Data received before the terminal.open reply is already in the returned history.
     const off = onDaemonEvent((e) => {
       if ((e.type !== "terminal.data" && e.type !== "terminal.exit") || e.threadId !== thread.id || !active.isCurrent()) return;
-      if (e.type === "terminal.data" && e.terminalId === active.id) output.write(e.data);
+      if (e.type === "terminal.data" && e.terminalId === active.id) output.write(e.data, e.size);
       else if (e.type === "terminal.exit" && e.terminalId === active.id) exit();
       else if (e.type === "terminal.exit" && !active.id && !exited) earlyExits.add(e.terminalId);
     });

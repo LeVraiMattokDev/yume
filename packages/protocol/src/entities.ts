@@ -711,6 +711,11 @@ export interface GitDiff {
 /* Terminal                                                            */
 /* ------------------------------------------------------------------ */
 
+export interface TerminalSize {
+  cols: number;
+  rows: number;
+}
+
 export interface TerminalSession {
   terminalId: Id;
   threadId: Id;
@@ -725,7 +730,7 @@ export interface TerminalSession {
   /** Output already emitted, to redraw the terminal after a UI reload. */
   backlog: string;
   /** Sizes the backlog was printed for, in order, each with its number of characters. Absent from an older daemon. */
-  sizes?: { cols: number; rows: number; length: number }[];
+  sizes?: (TerminalSize & { length: number })[];
 }
 
 /** A live shell, without its scrollback. */

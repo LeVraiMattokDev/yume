@@ -35,6 +35,11 @@ it("discovers and shares live terminals over RPC, isolates their streams and clo
     await desktop.call("terminal.resize", { terminalId: two.terminalId, cols: 100, rows: 30 });
     await desktop.call("terminal.input", { terminalId: two.terminalId, data: marker });
     await until("second terminal echo", () => output(two.terminalId).includes(marker), 8000);
+    const streaming = desktop.events.filter((e) => e.type === "terminal.data" && e.terminalId === two.terminalId);
+    expect(streaming.at(-1)).toMatchObject({ size: { cols: 100, rows: 30 } });
+    await phone.call("terminal.resize", { terminalId: two.terminalId, cols: 30, rows: 10 });
+    await until("remote size", () => desktop.events.some((e) => e.type === "terminal.data" && e.terminalId === two.terminalId &&
+      e.size?.cols === 30 && e.size.rows === 10), 2000);
     expect(output(one.terminalId)).not.toContain(marker);
     const attached = await desktop.call("terminal.open", { ...params, slot: 2, cols: 100, rows: 30 });
     expect(attached.terminalId).toBe(two.terminalId);

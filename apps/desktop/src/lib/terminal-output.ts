@@ -1,4 +1,4 @@
-import type { TerminalSession } from "@yume/protocol";
+import type { TerminalSession, TerminalSize } from "@yume/protocol";
 
 /** The part of xterm shared by the desktop and headless phone terminals. */
 interface Screen {
@@ -8,26 +8,64 @@ interface Screen {
   write(text: string, done?: () => void): void;
 }
 
-/** Replay output at the sizes the shell saw, then fit the current viewport and resume live output. */
+type Frame = { text: string; size?: TerminalSize };
+
+/** Parse both history and live output at the dimensions used by the shared shell. */
 export class TerminalOutput {
-  private waiting: string[] | null = [];
+  private readonly waiting: (Frame | "fit")[] = [];
+  private restored = false;
+  private parsing = false;
   private stopped = false;
 
   constructor(private readonly screen: Screen, private readonly fit: () => void) {}
 
   get ready() {
-    return !this.stopped && !this.waiting;
+    return !this.stopped && this.restored;
   }
 
-  write(text: string) {
+  write(text: string, size?: TerminalSize) {
     if (this.stopped) return;
-    if (this.waiting) this.waiting.push(text);
-    else this.screen.write(text);
+    const last = this.waiting.at(-1);
+    // Merge bursts at one size while the previous write is still being parsed.
+    if (size && last && last !== "fit" && last.size?.cols === size.cols && last.size.rows === size.rows) {
+      last.text += text;
+    } else {
+      this.waiting.push({ text, size });
+    }
+    this.drain();
   }
 
   resize() {
     // The keyboard or panel may change size even before terminal.open answers.
-    if (this.ready) this.fit();
+    if (!this.ready || this.waiting.at(-1) === "fit") return;
+    this.waiting.push("fit");
+    this.drain();
+  }
+
+  private drain() {
+    if (!this.ready || this.parsing) return;
+    while (this.waiting.length) {
+      const frame = this.waiting.shift()!;
+      if (frame === "fit") {
+        this.fit();
+        continue;
+      }
+      const { text, size } = frame;
+      if (!size) {
+        // A legacy daemon never supplies live dimensions.
+        this.screen.write(text);
+        continue;
+      }
+      if (this.screen.cols !== size.cols || this.screen.rows !== size.rows) this.screen.resize(size.cols, size.rows);
+      if (!text) continue;
+      // Resizing before the parser catches up changes the meaning of cursor moves and erases.
+      this.parsing = true;
+      this.screen.write(text, () => {
+        this.parsing = false;
+        this.drain();
+      });
+      return;
+    }
   }
 
   async restore({ backlog, sizes }: Pick<TerminalSession, "backlog" | "sizes">) {
@@ -43,14 +81,13 @@ export class TerminalOutput {
       await new Promise<void>((done) => screen.write(part, done));
     }
     if (this.stopped) return;
-    const waiting = this.waiting;
-    this.waiting = null;
+    this.restored = true;
     this.fit();
-    for (const part of waiting ?? []) screen.write(part);
+    this.drain();
   }
 
   dispose() {
     this.stopped = true;
-    this.waiting = null;
+    this.waiting.length = 0;
   }
 }

@@ -1,7 +1,7 @@
 import type { IBufferCell, Terminal } from "@xterm/headless";
 import { terminalTarget, type TerminalTarget } from "@yume/desktop/src/lib/terminal-sessions.ts";
 import { resumeTerminal } from "@yume/desktop/src/lib/terminal-tabs.ts";
-import type { DaemonEvent, TerminalSummary } from "@yume/protocol";
+import type { DaemonEvent, TerminalSize, TerminalSummary } from "@yume/protocol";
 
 export function discoverTerminal(live: TerminalSummary[] | null, previous: TerminalTarget | null) {
   return previous ? resumeTerminal(live, previous) : terminalTarget(live, null);
@@ -20,7 +20,7 @@ export class TerminalEvents {
 
   constructor(
     private readonly threadId: string,
-    private readonly write: (text: string) => void,
+    private readonly write: (text: string, size?: TerminalSize) => void,
     private readonly exit: () => void,
   ) {}
 
@@ -46,7 +46,7 @@ export class TerminalEvents {
     if ((event.type !== "terminal.data" && event.type !== "terminal.exit") || event.threadId !== this.threadId) return;
     if (event.type === "terminal.exit") this.opening?.add(event.terminalId);
     if (event.terminalId !== this.id) return;
-    if (event.type === "terminal.data") this.write(event.data);
+    if (event.type === "terminal.data") this.write(event.data, event.size);
     else {
       this.detach();
       this.exit();

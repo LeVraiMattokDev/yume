@@ -353,7 +353,7 @@ describe("events for the selected shell", () => {
     events.receive(exit("mine"));
     events.receive(data("mine", "late"));
     events.receive(exit("mine"));
-    expect(write.mock.calls).toEqual([["live"]]);
+    expect(write.mock.calls).toEqual([["live", undefined]]);
     expect(closed).toHaveBeenCalledOnce();
     expect(events.terminalId).toBeNull();
   });
@@ -513,6 +513,43 @@ describe("the terminal keyboard", () => {
 });
 
 describe("the terminal", () => {
+  it("draws the same result live and after reconnect when another viewer resizes before an ANSI erase", async () => {
+    const make = () => new Terminal({ cols: 90, rows: 8, allowProposedApi: true });
+    const text = (screen: Terminal) => Array.from({ length: screen.buffer.active.length }, (_, i) =>
+      screen.buffer.active.getLine(i)!.translateToString(true)).filter(Boolean);
+    const live = make();
+    const replay = make();
+    const output = new TerminalOutput(live, () => live.resize(90, 8));
+    const saved = new TerminalOutput(replay, () => replay.resize(90, 8));
+    const phone = { cols: 30, rows: 6 };
+    const desktop = { cols: 90, rows: 8 };
+    const first = "x".repeat(40);
+    const second = "\r\x1b[2Kdone\r\n";
+    const last = "after";
+    try {
+      const events = new TerminalEvents("thread", (data, size) => output.write(data, size), () => {});
+      events.attach("shell");
+      await output.restore({ backlog: "" });
+      const write = (data: string, size: typeof desktop) =>
+        events.receive({ type: "terminal.data", threadId: "thread", terminalId: "shell", data, size });
+      write(first, phone);
+      write(second, phone);
+      write(last, desktop);
+      await saved.restore({ backlog: first + second + last, sizes: [
+        { ...phone, length: first.length + second.length }, { ...desktop, length: last.length },
+      ] });
+      await vi.waitFor(() => expect(text(live)).toContain("after"));
+      expect(text(replay)).toContain("x".repeat(30));
+      expect(text(live)).toEqual(text(replay));
+      expect(live.cols).toBe(90);
+    } finally {
+      output.dispose();
+      saved.dispose();
+      live.dispose();
+      replay.dispose();
+    }
+  });
+
   it("replays cursor movements at the original width before fitting the phone", async () => {
     const screen = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });
     const output = new TerminalOutput(screen, () => screen.resize(32, 6));
