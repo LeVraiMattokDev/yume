@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Baku, Comparison, DaemonEvent, DaemonInfo, GitStatus, Message, PendingApproval, Thread } from "@yume/protocol";
-import { draftStorageKey } from "./draft-storage.ts";
+import { computerIdFor, draftStorageKey } from "./draft-storage.ts";
 
 type Answer = (params: Record<string, unknown>) => unknown;
 const home = { url: "ws://127.0.0.1:7421/ws", token: "t" };
 const homeDrafts = await draftStorageKey(home);
+const homeId = await computerIdFor(home);
 
 /** The fake daemon opens when the test says so, like a slow first connection; `answers` replaces its replies per method. */
 const daemon = vi.hoisted(() => ({
@@ -932,6 +933,75 @@ describe("Threads that finish out of sight", () => {
   const thread = (id: string, status: Thread["status"] = "idle") => ({ id, projectId: "prj_1", title: id, status, archivedAt: null, updatedAt: 1 }) as Thread;
   const finish = (id: string) => daemon.emit!({ type: "thread.updated", thread: thread(id) });
 
+  it("keeps pins and unread replies on their own computer across filtering, switches and a restart", async () => {
+    const other = { ...home, token: "other-token" };
+    const onA = () => [thread("open"), thread("shared"), thread("only-a")];
+    const onB = () => [thread("open"), thread("shared", "running"), thread("only-b", "running")];
+    daemon.answers["threads.list"] = onA;
+    const legacy = ["shared", "only-a"];
+    const { store, connect, data } = await startFresh({ "yume.pinned": legacy, "yume.unread": legacy });
+    await connect();
+    expect(store.getState()).toMatchObject({ pinnedThreads: legacy, unread: legacy });
+    daemon.answers["threads.list"] = onB;
+    await switchComputer(store, other);
+    expect(store.getState()).toMatchObject({ pinnedThreads: [], unread: [] });
+    store.togglePin("only-b");
+    finish("shared");
+    finish("only-b");
+    await store.selectThread("shared");
+    expect(store.getState()).toMatchObject({ pinnedThreads: ["only-b"], unread: ["only-b"] });
+    daemon.answers["threads.list"] = onA;
+    await switchComputer(store, home);
+    expect(store.getState()).toMatchObject({ pinnedThreads: legacy, unread: legacy });
+    store.togglePin("shared", false);
+    await store.selectThread("only-a");
+    expect(data.has("yume.pinned")).toBe(false);
+    expect(data.has("yume.unread")).toBe(false);
+    expect([...data.keys()].join()).not.toContain(other.token);
+    daemon.open = null;
+    const next = await startFresh(Object.fromEntries([...data].map(([key, value]) => [key, JSON.parse(value)])));
+    await next.connect();
+    expect(next.store.getState()).toMatchObject({ pinnedThreads: ["only-a"], unread: ["shared"] });
+    daemon.answers["threads.list"] = onB;
+    await switchComputer(next.store, other);
+    expect(next.store.getState()).toMatchObject({ pinnedThreads: ["only-b"], unread: ["only-b"] });
+  });
+
+  it("keeps old pins and unread replies with an offline startup address", async () => {
+    const { store } = await startFresh({ "yume.pinned": ["same", 42], "yume.unread": ["same", null] });
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    daemon.lose!(1000);
+    await vi.waitFor(() => expect(store.getState().boot).toBe("no-daemon"));
+    await switchComputer(store, { ...home, url: "wss://another.example/ws" });
+    expect(store.getState()).toMatchObject({ pinnedThreads: [], unread: [] });
+    await switchComputer(store, home);
+    expect(store.getState()).toMatchObject({ pinnedThreads: ["same"], unread: ["same"] });
+  });
+
+  it("preserves newer pins while migrating unread replies independently", async () => {
+    const { store, connect } = await startFresh({
+      "yume.pinned": ["old"], "yume.unread": ["old"],
+      [`yume.pinned.${homeId}`]: ["new"],
+    });
+    await connect();
+    expect(store.getState()).toMatchObject({ pinnedThreads: ["new"], unread: ["old"] });
+    expect(store.readJson("yume.pinned.unassigned", [])).toEqual(["old"]);
+  });
+
+  it("keeps this window's pins and unread replies separate when storage is full", async () => {
+    daemon.answers["threads.list"] = () => [thread("open"), thread("same", "running")];
+    const { store, connect } = await startFresh();
+    await connect();
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("Full"); });
+    onTestFinished(() => full.mockRestore());
+    store.togglePin("same");
+    finish("same");
+    await switchComputer(store, { ...home, token: "other" });
+    expect(store.getState()).toMatchObject({ pinnedThreads: [], unread: [] });
+    await switchComputer(store, home);
+    expect(store.getState()).toMatchObject({ pinnedThreads: ["same"], unread: ["same"] });
+  });
+
   async function started(comparisons: unknown[] = []) {
     daemon.answers["threads.list"] = () => [thread("open", "running"), thread("a", "running"), thread("b", "running")];
     daemon.answers["compare.list"] = () => comparisons;
@@ -949,7 +1019,7 @@ describe("Threads that finish out of sight", () => {
     expect(unread()).toEqual(["a", "b"]);
     await store.selectThread("a");
     expect(unread()).toEqual(["b"]);
-    expect(store.readJson("yume.unread", null)).toEqual(["b"]);
+    expect(store.readJson(`yume.unread.${homeId}`, null)).toEqual(["b"]);
   });
 
   it("are marked too when the connection was lost meanwhile", async () => {

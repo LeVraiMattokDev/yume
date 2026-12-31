@@ -52,7 +52,7 @@ import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, TransportError, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
-import { draftStorageKey, migrateDrafts, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend } from "./draft-storage.ts";
+import { computerIdFor, migrateComputerStorage, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend } from "./draft-storage.ts";
 
 export interface Selection {
   providerId: string;
@@ -98,6 +98,8 @@ export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
   connection: ConnectionStatus;
   target: ConnectionTarget | null;
+  /** Stable across reconnects to the same address and credentials, set only after authentication. */
+  computerId: string | null;
   /** Why the last connection attempt failed (token rejected, unreachable), shown on the connect screen. */
   connectError: string | null;
   /** "Connect to another computer" dialog, over the app. */
@@ -229,6 +231,7 @@ const initial: AppState = {
   boot: "resolving",
   connection: { state: "idle" },
   target: null,
+  computerId: null,
   connectError: null,
   connectOpen: false,
   phoneList: true,
@@ -264,8 +267,8 @@ const initial: AppState = {
   mcpServers: [],
   mcpTools: {},
   search: "",
-  pinnedThreads: readIds("yume.pinned"),
-  unread: readIds("yume.unread"),
+  pinnedThreads: [],
+  unread: [],
   showArchived: false,
   justArchived: null,
   projectPicker: null,
@@ -310,8 +313,12 @@ export function readJson<T>(key: string, fallback: T): T {
 }
 
 function readIds(key: string): string[] {
-  const saved = readJson<unknown>(key, []);
-  return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : [];
+  try {
+    const saved: unknown = JSON.parse(preferences.getItem(key) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 function draftEntries(key: string | null) {
@@ -455,7 +462,7 @@ export async function boot() {
   const target = await resolveConnection();
   if (attempt !== connectionAttempt) return;
   if (!target) {
-    migrateDrafts(null);
+    migrateComputerStorage(null);
     set({ boot: "no-daemon" });
     return;
   }
@@ -487,15 +494,15 @@ export function connectTo(target: ConnectionTarget, remember = false): Promise<s
 
 function tryConnection(target: ConnectionTarget, remember: boolean, startup = false): Promise<string | null> {
   const next = new DaemonClient(target);
-  // Resolve the storage key during the handshake. No draft is exposed until the computer answers.
-  const draftKey = draftStorageKey(target).catch(() => null);
-  if (startup) void draftKey.then(migrateDrafts);
+  // Resolve the identity during the handshake. Nothing is exposed until the computer answers.
+  const identity = computerIdFor(target).catch(() => null);
+  if (startup) void identity.then(migrateComputerStorage);
   // The first connection is the app's right away (calls made meanwhile fail softly); a switch
   // keeps the current one until the new one is accepted.
   if (!client) client = next;
   return new Promise((resolve) => {
     let done = false;
-    const settle = (error: string | null, storageKey: string | null = null) => {
+    const settle = (error: string | null, computerId: string | null = null) => {
       if (done) return;
       done = true;
       cancelConnection = undefined;
@@ -504,11 +511,11 @@ function tryConnection(target: ConnectionTarget, remember: boolean, startup = fa
       if (error) {
         next.close();
         if (client === next) client = null;
-      } else adopt(next, target, remember, storageKey);
+      } else adopt(next, target, remember, computerId);
       resolve(error);
     };
     const off = next.onStatus((status) => {
-      if (status.state === "open") void draftKey.then((key) => settle(null, key));
+      if (status.state === "open") void identity.then((id) => settle(null, id));
       else if (status.state === "closed") settle(status.reason);
     });
     const timer = setTimeout(() => settle(getT().connection.unreachable), CONNECT_TIMEOUT);
@@ -603,7 +610,7 @@ function evictInactiveThreads() {
 }
 
 /** Makes an accepted client the app's connection; data of another computer is dropped. */
-function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean, storageKey: string | null) {
+function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean, computerId: string | null) {
   if (remember) saveConnection(target);
   const switching = state.target !== null && (state.target.url !== target.url || state.target.token !== target.token);
   const previous = client;
@@ -682,7 +689,10 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean, 
           usageReportError: null,
         }
       : {}),
-    ...switchDrafts(storageKey),
+    ...switchDrafts(computerId && `yume.drafts.${computerId}`),
+    computerId,
+    pinnedThreads: computerId ? readIds(`yume.pinned.${computerId}`) : [],
+    unread: computerId ? readIds(`yume.unread.${computerId}`) : [],
     stash: null,
     target,
     boot: switching || state.boot !== "ready" ? "resolving" : "ready",
@@ -1044,7 +1054,7 @@ export function dismissNotice() {
 
 function setUnread(threadIds: string[]) {
   const unread = prunePins(threadIds, state.threads.map((t) => t.id));
-  writeJson("yume.unread", unread);
+  if (state.computerId) preferences.setItem(`yume.unread.${state.computerId}`, JSON.stringify(unread));
   set({ unread });
 }
 
@@ -1185,7 +1195,7 @@ export function closeProjectPicker() {
 /** Pins a thread on top of the sidebar, or unpins it; remembered on this computer. */
 export function togglePin(threadId: string, on?: boolean) {
   const pinnedThreads = prunePins(toggleId(state.pinnedThreads, threadId, on), state.threads.map((t) => t.id).concat(threadId));
-  writeJson("yume.pinned", pinnedThreads);
+  if (state.computerId) preferences.setItem(`yume.pinned.${state.computerId}`, JSON.stringify(pinnedThreads));
   set({ pinnedThreads });
 }
 
