@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { MAX_MESSAGE, type Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -16,20 +16,22 @@ export const useReview = () => useContext(ReviewContext);
 
 /** Keep the note and its location intact even if a refresh replaces the diff below it. */
 export function ReviewNotes({ thread, children }: { thread: Thread; children: ReactNode }) {
-  const [note, setNote] = useState<{ threadId: string; target: ReviewTarget }>();
-  const open = useCallback((target: ReviewTarget) => setNote({ threadId: thread.id, target }), [thread.id]);
+  const computerId = useApp((s) => s.computerId);
+  const owner = useMemo(() => ({ threadId: thread.id, computerId }), [thread.id, computerId]);
+  const [note, setNote] = useState<{ owner: typeof owner; target: ReviewTarget }>();
+  const open = useCallback((target: ReviewTarget) => setNote({ owner, target }), [owner]);
   return (
     <ReviewContext.Provider value={thread.archivedAt ? null : open}>
       {children}
-      {!thread.archivedAt && note?.threadId === thread.id && createPortal(
-        <NoteEditor threadId={thread.id} target={note.target} onClose={() => setNote(undefined)} />,
+      {!thread.archivedAt && note?.owner === owner && createPortal(
+        <NoteEditor {...owner} target={note.target} onClose={() => setNote(undefined)} />,
         document.body,
       )}
     </ReviewContext.Provider>
   );
 }
 
-function NoteEditor({ threadId, target, onClose }: { threadId: string; target: ReviewTarget; onClose: () => void }) {
+function NoteEditor({ threadId, computerId, target, onClose }: { threadId: string; computerId: string | null; target: ReviewTarget; onClose: () => void }) {
   const t = useT();
   const [note, setNote] = useState("");
   const draft = useApp((s) => s.drafts[threadId]?.text ?? "");
@@ -39,7 +41,7 @@ function NoteEditor({ threadId, target, onClose }: { threadId: string; target: R
   const tooLong = text.length > MAX_MESSAGE;
   const add = () => {
     const state = getState();
-    if (state.activeThreadId !== threadId || state.sending[threadId] || tooLong) return;
+    if (state.computerId !== computerId || state.activeThreadId !== threadId || state.sending[threadId] || tooLong) return;
     // Keep the user's existing text, files and design. A review is never a send action.
     flushSync(() => {
       setComposerDraft(threadId, { text });

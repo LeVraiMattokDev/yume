@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { cx } from "@yume/ui";
 import type { GitDiff, GitFileChange, GitStatus } from "@yume/protocol";
-import { useT } from "../i18n/index.ts";
+import { getT, useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { stepHunk, type DiffLine } from "../lib/diff.ts";
 import { followSelection } from "../lib/follow-selection.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { diffLines, type ReviewPlace } from "../lib/review.ts";
+import { reviewPatch, type PatchSource } from "../lib/review-patch.ts";
 import { call, showDiff, showFile, showNotice, useApp, useHere } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
@@ -82,6 +83,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
   // Once committed, the file on screen stays there.
   const same = rows.filter((r) => r.file.path === shown?.path);
   const current = same.find((r) => r.committed === shown!.committed) ?? same[0] ?? rows[0];
+  const preview = useSelectedDiff(threadId, current, commit, working);
   const show = (row: Row) => working ? showDiff(threadId, row.file.path, row.committed) : setPicked(row.file.path);
   /** Path of a file in the thread's folder and, for the one on screen, the line of the change in front. */
   const placeOf = (row: Row) => ({ path: row.file.path.slice(status?.prefix?.length ?? 0), line: row === current ? lineOnScreen(diff.current) : undefined });
@@ -190,7 +192,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
             </IconButton>
           )}
         </div>
-        <SelectedDiff threadId={threadId} row={current} at={status?.at ?? 0} commit={commit} scroller={diff} />
+        <SelectedDiff threadId={threadId} target={target} preview={preview} scroller={diff} />
       </div>
     </div>
   );
@@ -257,42 +259,51 @@ function FileRow({ row: { id, file }, selected, onSelect, onMenu, picked, onPick
   );
 }
 
-function SelectedDiff({ threadId, row, at, commit, scroller }: {
+type PatchResult = GitDiff | { error: string };
+
+function useSelectedDiff(threadId: string, row?: Row, commit?: string, working?: WorkingTree) {
+  const computerId = useApp((s) => s.computerId);
+  const connection = useApp((s) => s.connection);
+  const patch = row && reviewPatch(threadId, row.file, row.committed, commit, working);
+  // Returning to a file after leaving it starts another request, even with identical paths.
+  const source = useMemo(() => patch?.source, [computerId, connection, patch?.key]);
+  const poll = patch?.poll;
+  const [read, setRead] = useState<{ source: PatchSource; poll: number; result: PatchResult }>();
+  const reading = useRef(false);
+  useEffect(() => {
+    // Keep at most one read in flight. Its completion wakes the latest selection.
+    if (!source || poll === undefined || reading.current || (read?.source === source && read.poll === poll)) return;
+    reading.current = true;
+    void readDiff(source).then((result) => {
+      reading.current = false;
+      setRead({ source, poll, result });
+    });
+  }, [source, poll, read]);
+  return { result: read && read.source === source ? read.result : undefined, retry: () => setRead(undefined) };
+}
+
+function SelectedDiff({ threadId, target, preview, scroller }: {
   threadId: string;
-  row: Row;
-  at: number;
-  commit?: string;
+  target: ReviewPlace;
+  preview: ReturnType<typeof useSelectedDiff>;
   scroller: RefObject<HTMLDivElement | null>;
 }) {
   const t = useT();
   const open = useReview();
-  const { id, committed } = row;
-  const { path, oldPath } = row.file;
+  const { path, oldPath, committed, commit } = target;
   const onReview = useCallback((rows: DiffLine[]) => {
     open?.({ path, oldPath, commit, committed, lines: diffLines(rows) });
   }, [open, path, oldPath, commit, committed]);
-  const [read, setRead] = useState<{ id: string; at: number; result: GitDiff | { error: string } }>();
-  const reading = useRef(false);
-  useEffect(() => {
-    // One read at a time, or the polls and the files gone through would pile up on a slow repository.
-    if (reading.current || (read?.id === id && read.at === at)) return;
-    reading.current = true;
-    void readDiff({ threadId, path, oldPath, committed }, commit).then((result) => {
-      reading.current = false;
-      setRead({ id, at, result });
-    });
-  }, [threadId, id, path, oldPath, committed, commit, at, read]);
-  // A late answer never shows under another file. The word waits: most diffs come before it is read.
-  if (read?.id !== id) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
-  const { result } = read;
-  if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={() => setRead(undefined)} />;
+  const { result } = preview;
+  if (!result) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
+  if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={preview.retry} />;
   if (result.binary) return (
-    <BinaryDiff key={id} diff={result.diff} className="px-4 text-sm" read={() => commit
+    <BinaryDiff diff={result.diff} className="px-4 text-sm" read={() => commit
       ? call("git.commitDiff", { threadId, path, oldPath, commit, images: true })
       : call("git.diff", { threadId, path, oldPath, committed, images: true })} />
   );
   return (
-    <DiffView key={id} ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3"
+    <DiffView ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3"
       onReview={open ? onReview : undefined}
     />
   );
@@ -313,13 +324,12 @@ function lineOnScreen(box: HTMLElement | null): number | undefined {
   return row && Number(row.cells[0]!.textContent);
 }
 
-async function readDiff(file: { threadId: string; path: string; oldPath?: string; committed: boolean }, commit?: string): Promise<GitDiff | { error: string }> {
+async function readDiff({ threadId, path, oldPath, committed, commit }: PatchSource): Promise<PatchResult> {
   try {
-    if (commit) {
-      const { threadId, path, oldPath } = file;
-      return await call("git.commitDiff", { threadId, path, oldPath, commit });
-    }
-    return await call("git.diff", file);
+    const diff = commit
+      ? await call("git.commitDiff", { threadId, path, oldPath, commit })
+      : await call("git.diff", { threadId, path, oldPath, committed });
+    return diff.path === path ? diff : { error: getT().connection.daemonError };
   } catch (error) {
     return { error: errorText(error) };
   }
