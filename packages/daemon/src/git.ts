@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { lstat, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { copyFile, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -22,7 +22,7 @@ interface GitResult {
 /** Settings of a received folder may name commands to run: none of these is needed to read it. */
 const SAFE = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
 /** Settings of the user that would change what git answers. `worktree remove` looks for new files as `status` does. */
-const PLAIN = ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "status.showUntrackedFiles=all"];
+const PLAIN = ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "status.showUntrackedFiles=all", "-c", "diff.autoRefreshIndex=false"];
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv"];
 /** Reading history and previewing committed images must not fetch objects from a partial clone. */
 const LOCAL_OBJECTS = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
@@ -64,7 +64,7 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
       const command = args.find((a) => !a.startsWith("-"))!;
       child.removeAllListeners("close");
       const answer = () => end(STOPPED, `git ${command} did not answer in ${Math.round(limit / 1000)} s, it was stopped.`);
-      stop(child, command, cwd).then(answer, answer);
+      stop(child, command, cwd, opts.env?.GIT_INDEX_FILE).then(answer, answer);
     }, limit);
     child.stdout?.on("data", (d: Buffer) => {
       if (d.length > remaining) stdoutTruncated = true;
@@ -81,13 +81,14 @@ export function git(cwd: string, args: string[], opts: { allowFail?: boolean; ti
 }
 
 /** Stops a git that takes too long, with the lock it would leave: every git after it would fail, those of the user too. */
-async function stop(child: ChildProcess, command: string, cwd: string) {
+async function stop(child: ChildProcess, command: string, cwd: string, index?: string) {
   const gone = child.exitCode === null && new Promise((done) => child.once("exit", done));
   // Its children too (ssh, a signing tool waiting for a passphrase): they would hold its output open.
   killTree(child.pid, "SIGKILL");
   if (!gone) return;
   await Promise.race([gone, wait(GONE_MS)]);
   if (!LOCKING.has(command)) return;
+  if (index) return rm(resolve(cwd, index + ".lock"), { force: true });
   const { stdout } = await git(cwd, ["rev-parse", "--git-path", "index.lock"]);
   await rm(resolve(cwd, stdout.trim()), { force: true });
 }
@@ -555,34 +556,50 @@ function selectable(files: GitFileChange[]) {
   return files.filter((f) => f.status !== "untracked" || !removed.has(f.path));
 }
 
+/** Count the change that would be committed. When the disk is back at HEAD, the index
+ * can hold the only edited copy, including a new file since removed on disk. */
+async function workingChanges(cwd: string) {
+  const [status, net, staged] = await Promise.all([
+    git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
+    git(cwd, [...DIFF, "-M", "--numstat", "-z", "HEAD", "--"], { allowFail: true }),
+    git(cwd, [...DIFF, "-M", "--cached", "--numstat", "-z"]),
+  ]);
+  const result = parseStatusV2(status.stdout);
+  const initial = status.stdout.includes("# branch.oid (initial)\0");
+  if (!initial && net.code !== 0) throw new GitError(net.stderr.trim() || "Could not read the changes against HEAD.");
+  const counts = (out: string) => new Map(parseNumstatZ(out).map(([path, additions, deletions]) => [path, { additions, deletions }]));
+  const working = counts(net.stdout);
+  const cached = counts(staged.stdout);
+  const indexOnly = new Set<string>();
+  for (const f of result.files) {
+    if (f.status === "untracked" || f.status === "conflicted") continue;
+    let change = working.get(f.path);
+    const saved = cached.get(f.path);
+    // With index refresh off, numstat can still list a binary whose bytes match HEAD.
+    if (!initial && saved && !f.staged && change?.additions === 0 && change.deletions === 0) {
+      const disk = await git(cwd, [...DIFF, "-p", "HEAD", "--", exactFile(f.path)], { maxStdoutBytes: 1 });
+      if (!disk.stdout) change = undefined;
+    }
+    if (!change && saved && (!initial || f.status === "deleted")) {
+      indexOnly.add(f.path);
+      f.staged = true;
+      if (f.status === "deleted") f.status = f.oldPath ? "renamed" : "added";
+    }
+    Object.assign(f, change ?? saved);
+  }
+  return { status, result, initial, indexOnly };
+}
+
 /** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
   const prefix = await repoPrefix(cwd);
   if (prefix === null) return { isRepo: false, missing: !existsSync(cwd), refusal: await refusal(cwd), branch: null, upstream: null, ahead: 0, behind: 0, files: [], at: Date.now() };
-  const [status, unstaged, staged] = await Promise.all([
-    git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
-    git(cwd, [...DIFF, "--numstat", "-z"], { allowFail: true }),
-    git(cwd, [...DIFF, "--cached", "--numstat", "-z"], { allowFail: true }),
-  ]);
-  const result = parseStatusV2(status.stdout);
-  const initial = status.stdout.includes("# branch.oid (initial)\0");
+  const { status, result, initial } = await workingChanges(cwd);
   result.files = selectable(result.files.filter((f) => f.path.startsWith(prefix)));
-  const counts = new Map<string, { a: number; d: number }>();
-  for (const out of [unstaged.stdout, staged.stdout]) {
-    for (const [path, a, d] of parseNumstatZ(out)) {
-      const c = counts.get(path) ?? { a: 0, d: 0 };
-      counts.set(path, { a: c.a + a, d: c.d + d });
-    }
-  }
   for (const f of result.files) {
-    const c = counts.get(f.path);
-    if (initial && f.status === "added" && !f.staged) {
+    if (f.status === "untracked" || (initial && f.status === "added" && !f.staged)) {
       f.additions = countLines(join(cwd, f.path.slice(prefix.length)));
-    } else if (c) {
-      f.additions = c.a;
-      f.deletions = c.d;
-    } else if (f.status === "untracked") {
-      f.additions = countLines(join(cwd, f.path.slice(prefix.length)));
+      f.deletions = 0;
     }
   }
   return { ...result, prefix, at: Date.now() };
@@ -691,7 +708,13 @@ export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEA
     return asGitDiff(top, path, result, images && "disk");
   }
   const args = head.code === 0 ? [...DIFF, "-M", "--no-color", base, "--", exactFile(before), exactFile(rel)] : [...DIFF, "--no-color", "--cached", "--", exactFile(rel)];
-  const patch = await asGitDiff(top, path, await git(top, args, { maxStdoutBytes: MAX_DIFF_BYTES }), images && "disk");
+  let result = await git(top, args, { maxStdoutBytes: MAX_DIFF_BYTES });
+  let fromIndex = head.code !== 0;
+  if (since === "HEAD" && !fromIndex && !result.stdout) {
+    result = await git(top, [...DIFF, "-M", "--cached", "--no-color", base, "--", exactFile(before), exactFile(rel)], { maxStdoutBytes: MAX_DIFF_BYTES });
+    fromIndex = true;
+  }
+  const patch = await asGitDiff(top, path, result, images && (fromIndex ? "commit" : "disk"));
   return base ? { ...patch, beforeCommit: base } : patch;
 }
 
@@ -889,8 +912,8 @@ export function inside(base: string, target: string): boolean {
 }
 
 /** Changed files of the folder, as `git status` lists them, limited to the thread's folder. */
-async function ownChanges(cwd: string, top: string): Promise<GitFileChange[]> {
-  const status = parseStatusV2((await git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])).stdout);
+async function ownChanges(cwd: string, top: string, env?: { GIT_INDEX_FILE: string }): Promise<GitFileChange[]> {
+  const status = parseStatusV2((await git(cwd, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], { env })).stdout);
   const base = await realpath(cwd);
   return status.files.filter((f) => inside(base, join(top, f.path)));
 }
@@ -995,12 +1018,35 @@ export async function withTempIndex<T>(fn: (env: { GIT_INDEX_FILE: string }) => 
   }
 }
 
+/** Use Git's per-worktree lock as a private index. Publish it only if the commit succeeded. */
+async function withCommitIndex<T>(top: string, work: (env: { GIT_INDEX_FILE: string }) => Promise<T>): Promise<T> {
+  const index = resolve(top, (await git(top, ["rev-parse", "--git-path", "index"])).stdout.trim());
+  const lock = index + ".lock";
+  const env = { GIT_INDEX_FILE: lock };
+  const file = await open(lock, "wx").catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "EEXIST") throw new GitError(readable(`Unable to create '${lock}': File exists`));
+    throw err;
+  });
+  try {
+    await file.close();
+    if (existsSync(index)) await copyFile(index, lock);
+    else await git(top, ["read-tree", "--empty"], { env });
+    const result = await work(env);
+    await rename(lock, index);
+    return result;
+  } catch (err) {
+    await rm(lock, { force: true });
+    throw err;
+  }
+}
+
 /** Fills a throwaway index with HEAD, and these paths, named as in the index, as they are staged: gone when they are not. */
-async function stageOnly(top: string, paths: string[], env: { GIT_INDEX_FILE: string }) {
-  const staged = (await git(top, ["ls-files", "--stage", "-z"])).stdout.split("\0").filter(Boolean);
+async function stageOnly(top: string, paths: string[], source: { GIT_INDEX_FILE: string }, env: { GIT_INDEX_FILE: string }) {
+  const staged = (await git(top, ["ls-files", "--stage", "-z"], { env: source })).stdout.split("\0").filter(Boolean);
   const own = new Set(paths);
   const entries = staged.filter((entry) => own.has(entry.slice(entry.indexOf("\t") + 1)));
-  await git(top, ["read-tree", "HEAD"], { env });
+  const head = await git(top, ["rev-parse", "--verify", "--quiet", "HEAD"], { allowFail: true });
+  await git(top, ["read-tree", head.code === 1 ? "--empty" : "HEAD"], { env });
   // Removed first: the new name of a file may only differ from the old one by its case.
   await git(top, ["update-index", "--force-remove", "-z", "--stdin"], { env, input: paths.join("\0") });
   await git(top, ["update-index", "-z", "--index-info"], { env, input: entries.join("\0") });
@@ -1039,53 +1085,60 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
   const text = message.trim();
   if (!text) throw new GitError("Write a commit message first.");
   const top = await topLevel(cwd);
-  const changes = await ownChanges(cwd, top);
+  const base = await realpath(cwd);
+  const { result, indexOnly } = await workingChanges(cwd);
+  const changes = result.files.filter((f) => inside(base, join(top, f.path)));
   const wanted = paths ? new Set(await Promise.all(paths.map((p) => ownPath(cwd, top, p)))) : null;
   const picked = (everything ? changes : selectable(changes)).filter((f) => !wanted || wanted.has(f.path));
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
   const kept = new Set(picked.flatMap((f) => (f.status === "deleted" ? [] : [f.path])));
+  const stagedOnly = new Set([...kept].filter((path) => indexOnly.has(path)));
+  if (everything && stagedOnly.size) throw new GitError("Commit or unstage the edits that exist only in the index before saving this worktree.");
   // A file that came from outside the thread's folder is a new one here: its removal over there stays staged.
-  const base = await realpath(cwd);
   const left = picked.flatMap((f) => (f.oldPath && inside(base, join(top, f.oldPath)) ? [f.oldPath] : []));
   // These only count as gone: another file, or a folder, may have taken the name since, which nobody picked.
   const gone = [...new Set([...picked.map((f) => f.path), ...left])].filter((path) => !kept.has(path));
   if (wanted) checkReplacements(changes, kept, gone);
+  const made = await withCommitIndex(top, (env) => commitSelected(cwd, top, text, kept, gone, stagedOnly, everything, env));
+  return { commit: await shortHead(top), files: made ? picked.length : 0 };
+}
+
+async function commitSelected(cwd: string, top: string, text: string, kept: Set<string>, gone: string[], stagedOnly: Set<string>, everything: boolean, env: { GIT_INDEX_FILE: string }) {
   const specs = [...kept, ...gone];
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
   // What an agent moved or removed with git itself is staged already: `add` refuses a path it finds neither on disk nor in the index.
-  const index = new Set((await git(top, ["ls-files", "-z"])).stdout.split("\0"));
+  const index = new Set((await git(top, ["ls-files", "-z"], { env })).stdout.split("\0"));
   const onDisk = async (path: string) => (await lstat(join(top, path)).catch(() => null)) !== null;
   const existing = await Promise.all(specs.map(onDisk));
-  const unstaged = specs.filter((path, i) => i < kept.size && (index.has(path) || existing[i]));
+  const unstaged = specs.filter((path, i) => i < kept.size && !stagedOnly.has(path) && (index.has(path) || existing[i]));
   const retaken = existing.slice(kept.size).includes(true);
   const removed = gone.filter((path) => index.has(path));
   // Not `add`, which would take what is in a folder of that name.
-  if (removed.length) await git(top, [LITERAL, "rm", "--cached", "--force", "--quiet", ...listed], { input: removed.join("\0"), timeoutMs: 120_000 });
+  if (removed.length) await git(top, [LITERAL, "rm", "--cached", "--force", "--quiet", ...listed], { env, input: removed.join("\0"), timeoutMs: 120_000 });
   // Reads every file.
-  if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { input: unstaged.join("\0"), timeoutMs: 120_000 });
+  if (unstaged.length) await git(top, [LITERAL, "add", "--all", ...listed], { env, input: unstaged.join("\0"), timeoutMs: 120_000 });
   // Without paths when nothing else is staged: git refuses them to end a merge, or for a rename that only changes the case.
   // A repository in the folder is listed as "clone/", and staged as "clone".
   const own = new Set(specs.map((path) => path.replace(/\/$/, "")));
-  const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"])).stdout.split("\0").filter(Boolean);
+  const staged = (await git(top, [...DIFF, "--cached", "--no-renames", "--name-only", "-z"], { env })).stdout.split("\0").filter(Boolean);
   const partial = staged.some((path) => !own.has(path));
   const merging = async () => (await git(top, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { allowFail: true })).code === 0;
   // A file taken out of git, but still as in HEAD, is back in the index: its content is saved already.
-  if (everything && !staged.length && !(await merging()) && !(await ownChanges(cwd, top)).length) return { commit: await shortHead(top), files: 0 };
-  // A new file staged then deleted leaves nothing to commit, and git refuses its path.
+  if (everything && !staged.length && !(await merging()) && !(await ownChanges(cwd, top, env)).length) return false;
   const ownStaged = staged.filter((path) => own.has(path)).join("\0");
   if (partial && !ownStaged) throw new GitError("Nothing to commit.");
   // A program that signs may ask for a passphrase in a window: time to type it.
   const commitWith = (args: string[], opts: { input?: string; env?: Record<string, string> }) =>
-    git(top, [LITERAL, "commit", "--quiet", "--no-verify", "-m", text, ...args], { allowFail: true, timeoutMs: 120_000, ...opts });
+    git(top, [LITERAL, "commit", "--quiet", "-m", text, ...args], { env, allowFail: true, timeoutMs: 120_000, ...opts });
   let r: GitResult;
   if (!partial) r = await commitWith([], {});
-  else if (retaken && !(await merging())) {
+  else if ((retaken || stagedOnly.size) && !(await merging())) {
     // Given paths, git takes what is on disk under each of them, whatever took the name of one that is gone included.
-    r = await withTempIndex(async (env) => {
-      await stageOnly(top, [...own], env);
-      return commitWith([], { env });
+    r = await withTempIndex(async (only) => {
+      await stageOnly(top, [...own], env, only);
+      return commitWith([], { env: only });
     });
   } else r = await commitWith(listed, { input: ownStaged });
   if (r.code !== 0) {
@@ -1093,7 +1146,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
     if (/user\.email|user\.name|identity/i.test(err)) throw new GitError("Git does not know who you are: set user.name and user.email first.");
     throw new GitError(err || "Commit failed");
   }
-  return { commit: await shortHead(top), files: picked.length };
+  return true;
 }
 
 /** Commits of the worktree branch not yet in its base branch. */

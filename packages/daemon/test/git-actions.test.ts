@@ -557,15 +557,17 @@ describe("git actions", () => {
     expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("D\ta.txt");
   });
 
-  it("commits some files along with a new one staged then deleted", async () => {
+  it("keeps the staged copy of a new file deleted on disk, including in a partial commit", async () => {
     for (const path of ["a.txt", "gone.txt", "gone-too.txt"]) writeFileSync(join(repo, path), "staged\n");
     run(repo, "add", ".");
     for (const path of ["gone.txt", "gone-too.txt"]) rmSync(join(repo, path));
     writeFileSync(join(repo, "b.txt"), "changed\n");
-    await gitCommit(repo, "only b", ["b.txt", "gone.txt"]);
-    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("M\tb.txt");
-    await expect(gitCommit(repo, "nothing", ["gone-too.txt"])).rejects.toThrow(/Nothing to commit/);
-    expect((await gitStatus(repo)).files.map((f) => f.path)).toEqual(["a.txt"]);
+    expect((await gitDiff(repo, "gone.txt")).diff).toContain("+staged");
+    await gitCommit(repo, "b and the staged file", ["b.txt", "gone.txt"]);
+    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("M\tb.txt\nA\tgone.txt");
+    expect(run(repo, "show", ":gone-too.txt")).toBe("staged");
+    expect(existsSync(join(repo, "gone.txt"))).toBe(false);
+    expect((await gitStatus(repo)).files.map((f) => [f.path, f.status])).toEqual([["a.txt", "modified"], ["gone-too.txt", "added"], ["gone.txt", "deleted"]]);
   });
 
   it("commits a rename that only changes the case, and the end of a merge", async () => {

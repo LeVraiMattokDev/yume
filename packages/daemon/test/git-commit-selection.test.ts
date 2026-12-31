@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +20,110 @@ describe("selected Git changes", () => {
     write("other", "original");
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("uses the staged bytes for an image and refuses to discard either copy when saving a worktree", async () => {
+    const file = join(repo, "image.png");
+    const original = Buffer.from([0, 1, 2]);
+    const staged = Buffer.from([0, 3, 4]);
+    writeFileSync(file, original);
+    run("add", "-A");
+    run("commit", "-qm", "Initial");
+    writeFileSync(file, staged);
+    run("add", "image.png");
+    writeFileSync(file, original);
+    const before = state();
+    expect((await gitDiff(repo, "image.png", { images: true })).images).toEqual({
+      before: `data:image/png;base64,${original.toString("base64")}`,
+      after: `data:image/png;base64,${staged.toString("base64")}`,
+    });
+    await expect(gitCommit(repo, "Save everything", undefined, { everything: true })).rejects.toThrow(/only in the index/);
+    expect(state()).toEqual(before);
+    expect(readFileSync(file)).toEqual(original);
+  });
+
+  it("can pick a staged file deleted from disk for the very first commit", async () => {
+    write("new", "staged");
+    run("add", "-A");
+    rmSync(join(repo, "new"));
+    expect((await gitDiff(repo, "new")).diff).toContain("+staged");
+    expect(await gitCommit(repo, "Initial", ["new"])).toMatchObject({ files: 1 });
+    expect(run("show", "HEAD:new")).toBe("staged");
+    expect(existsSync(join(repo, "new"))).toBe(false);
+    expect(run("diff", "--cached", "--name-only")).toBe("other");
+  });
+
+  it.each(["alone", "partial"])("shows and commits a staged edit when the disk has returned to HEAD (%s)", async (kind) => {
+    write("edit", "initial");
+    run("add", "-A");
+    run("commit", "-qm", "Initial");
+    write("edit", "staged");
+    run("add", "edit");
+    write("edit", "initial");
+    if (kind === "partial") {
+      write("other", "unrelated");
+      run("add", "other");
+    }
+    const before = state();
+    expect((await gitStatus(repo)).files).toContainEqual({ path: "edit", staged: true, status: "modified", additions: 1, deletions: 1 });
+    const patch = await gitDiff(repo, "edit");
+    expect(patch.diff).toContain("-initial\n+staged");
+    expect(patch.beforeCommit).toBe(before.head);
+    expect(state()).toEqual(before);
+    expect(await gitCommit(repo, "Use the staged version", ["edit"])).toMatchObject({ files: 1 });
+    expect(run("show", "HEAD:edit")).toBe("staged");
+    expect(readFileSync(join(repo, "edit"), "utf8")).toBe("initial\n");
+    expect(run("diff", "--cached", "--name-only")).toBe(kind === "partial" ? "other" : "");
+    expect((await gitDiff(repo, "edit")).diff).toContain("-staged\n+initial");
+  });
+
+  it("counts net edits only when the file changed on both sides of the index", async () => {
+    run("add", "-A");
+    run("commit", "-qm", "Initial");
+    write("other", "staged");
+    run("add", "other");
+    write("other", "working copy");
+    expect((await gitStatus(repo)).files).toMatchObject([{ path: "other", staged: false, additions: 1, deletions: 1 }]);
+    expect((await gitDiff(repo, "other")).diff).toContain("-original\n+working copy");
+    await gitCommit(repo, "Working copy");
+    expect(run("show", "HEAD:other")).toBe("working copy");
+  });
+
+  it.each(["hook", "signature"])("keeps the original index byte for byte when the %s rejects a partial commit", async (failure) => {
+    write("edit", "initial");
+    write("gone", "removed");
+    run("add", "-A");
+    run("commit", "-qm", "Initial");
+    write("other", "unrelated");
+    write("edit", "staged");
+    run("add", "edit", "other");
+    write("edit", "working copy");
+    rmSync(join(repo, "gone"));
+    if (failure === "hook") {
+      run("config", "core.hooksPath", ".git/hooks");
+      writeFileSync(join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho 'Commit rejected by test hook' >&2\nexit 1\n", { mode: 0o755 });
+    } else {
+      run("config", "commit.gpgsign", "true");
+      run("config", "gpg.format", "openpgp");
+      run("config", "gpg.openpgp.program", "no-such-program");
+    }
+    const before = state();
+    await expect(gitCommit(repo, "Partial", ["edit", "gone"])).rejects.toThrow(failure === "hook" ? /test hook/ : /failed/);
+    expect(state()).toEqual(before);
+    expect(run("show", ":other")).toBe("unrelated");
+    expect(run("show", ":edit")).toBe("staged");
+    expect(readFileSync(join(repo, "edit"), "utf8")).toBe("working copy\n");
+    expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
+  });
+
+  it("leaves an unborn repo without an index when its first commit is rejected", async () => {
+    run("config", "core.hooksPath", ".git/hooks");
+    writeFileSync(join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho 'Initial commit rejected' >&2\nexit 1\n", { mode: 0o755 });
+    await expect(gitCommit(repo, "First")).rejects.toThrow(/Initial commit rejected/);
+    expect(existsSync(join(repo, ".git", "index"))).toBe(false);
+    expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
+    expect(() => run("rev-parse", "--verify", "HEAD")).toThrow();
+    expect(readFileSync(join(repo, "other"), "utf8")).toBe("original\n");
+  });
 
   it("previews only the removed version of a file kept on disk with git rm --cached", async () => {
     const file = join(repo, "image.png");
