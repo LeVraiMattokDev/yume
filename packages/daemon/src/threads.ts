@@ -98,12 +98,19 @@ export class ThreadService {
     });
   }
 
+  private parentForCreation(id?: string | null): Thread | null {
+    if (!id) return null;
+    const parent = this.deps.store.getThread(id);
+    if (!parent) throw new RpcError("not_found", "Parent thread not found");
+    if (parent.archivedAt) throw new RpcError("conflict", "Parent thread is archived");
+    return parent;
+  }
+
   async create(input: CreateThreadInput): Promise<Thread> {
     const { store, turns } = this.deps;
+    const parent = this.parentForCreation(input.parentThreadId);
     const project = input.projectId ? store.getProject(input.projectId) : this.scratchProject();
     if (!project) throw new RpcError("not_found", "Project not found");
-    const parent = input.parentThreadId ? store.getThread(input.parentThreadId) : null;
-    if (input.parentThreadId && !parent) throw new RpcError("not_found", "Parent thread not found");
     // The thread's project and its parent's (a sub-agent can live in another one): refused while either
     // is being removed, and such a removal waits for this creation to end.
     const projectIds = parent ? [project.id, parent.projectId] : [project.id];
@@ -136,9 +143,9 @@ export class ThreadService {
     if (worktree && needsSetup(project)) worktree.bare = true;
     let thread: Thread;
     try {
-      // While the worktree was being made, a removal began or the parent thread was deleted.
+      // While the worktree was being made, a project removal may have begun or the parent closed.
       turns.gate.assertOpen(...projectIds);
-      if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
+      if (worktree) this.parentForCreation(input.parentThreadId);
       thread = store.createThread({
         id,
         projectId: project.id,
