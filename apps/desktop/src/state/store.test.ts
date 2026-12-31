@@ -759,6 +759,50 @@ describe("Usage limits", () => {
 describe("Loading", () => {
   const thread = { id: "thr_1", projectId: "prj_1", title: "Latest", status: "idle", archivedAt: null, updatedAt: 1 };
 
+  it.each(["projects.list", "threads.list", "compare.list", "providers.list", "mcp.list", "approvals.list", "settings.get"])(
+    "subscribes again and refreshes the open thread when %s fails on reconnect",
+    async (method) => {
+      daemon.answers["threads.list"] = () => [thread];
+      const { store, connect } = await startFresh();
+      await connect();
+      await vi.waitFor(() => expect(store.getState().messages[thread.id]).toEqual([]));
+      const subscribe = vi.fn(() => ({ ok: true }));
+      const messages = [{ id: "new", role: "user", parts: [{ kind: "text", text: "While away" }] }];
+      const queue = [{ id: "queued", text: "Next", attachments: [] }];
+      daemon.answers[method] = () => { throw new Error("Temporarily unavailable"); };
+      daemon.answers["threads.subscribe"] = subscribe;
+      daemon.answers["threads.messages"] = () => messages;
+      daemon.answers["threads.queue"] = () => queue;
+      daemon.lose!(500);
+      daemon.open!();
+      await vi.waitFor(() => expect(store.getState().messages[thread.id]).toBe(messages), { interval: 5 });
+      expect(subscribe).toHaveBeenCalledExactlyOnceWith({ threadId: thread.id });
+      expect(store.getState().activeThreadId).toBe(thread.id);
+      expect(store.getState().queues[thread.id]).toBe(queue);
+    },
+  );
+
+  it("recovers both contenders even when the comparison list is unavailable", async () => {
+    const other = { ...thread, id: "thr_2" };
+    const threadIds = [thread.id, other.id];
+    daemon.answers["threads.list"] = () => [thread, other];
+    daemon.answers["compare.list"] = () => [{ id: "cmp", projectId: thread.projectId, threadIds }];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().messages[other.id]).toEqual([]));
+    daemon.answers["compare.list"] = () => { throw new Error("No comparisons"); };
+    const subscribe = vi.fn(() => ({ ok: true }));
+    daemon.answers["threads.subscribe"] = subscribe;
+    daemon.answers["threads.messages"] = ({ threadId }) => [{ id: threadId }];
+    daemon.open!();
+    await vi.waitFor(() => expect(store.getState().messages[other.id]?.[0]?.id).toBe(other.id));
+    expect(store.getState().activeComparisonId).toBe("cmp");
+    for (const threadId of threadIds) {
+      expect(subscribe).toHaveBeenCalledWith({ threadId });
+      expect(store.getState().messages[threadId]?.[0]?.id).toBe(threadId);
+    }
+  });
+
   it("discards the previous computer's lists and settings after switching", async () => {
     let finish!: () => void;
     const wait = new Promise<void>((resolve) => (finish = resolve));

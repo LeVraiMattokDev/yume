@@ -821,7 +821,8 @@ async function loadAll(first: boolean) {
     picking = state.providers.some((p) => p.availability.state === "checking");
     set((s) => ({ draft: loadedDraft(s) }));
   });
-  await Promise.all([
+  // Keep the last known rows for a failed list. The open thread still needs its subscription back.
+  await Promise.allSettled([
     settings,
     c.call("projects.list", {}).then((projects) => current() && set({ projects })),
     c.call("threads.list", { includeArchived: true }).then((threads) => {
@@ -830,7 +831,7 @@ async function loadAll(first: boolean) {
       set({ threads, suggestions: {} });
     }),
     // An older daemon has no comparisons.
-    c.call("compare.list", {}).then((comparisons) => current() && set({ comparisons }), () => {}),
+    c.call("compare.list", {}).then((comparisons) => current() && set({ comparisons })),
   ]);
   if (current()) await openAfterLoad(first);
 }
