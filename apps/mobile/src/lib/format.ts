@@ -1,4 +1,5 @@
 import { groupThreads } from "@yume/desktop/src/lib/compare.ts";
+import { searchTerms, searchText } from "@yume/desktop/src/lib/palette.ts";
 import { treeOf, withActivity, type ActivityFilter } from "@yume/desktop/src/lib/sidebar.ts";
 import type { Comparison, MessageHit, Thread } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
@@ -25,12 +26,15 @@ export function bytesOf(n: number, t: Messages): string {
   return n < 1024 * 1024 ? `${Math.round(n / 1024)} ${units.kb}` : `${(n / 1024 / 1024).toFixed(1)} ${units.mb}`;
 }
 
-/** Whether every word is somewhere in the text, whatever the accents and the case. */
+/** Match words across labels, or a quoted phrase within one label. */
 export function matchesQuery(query: string) {
-  const bare = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const words = bare(query).split(/\s+/);
-  return (text: string) => {
-    const inside = bare(text);
+  const { exact, term } = searchTerms(query);
+  const needle = searchText(term);
+  const words = needle.split(" ");
+  return (...fields: (string | undefined)[]) => {
+    if (!needle) return !term;
+    if (exact) return fields.some((text) => text && searchText(text).includes(needle));
+    const inside = searchText(fields.join(" "));
     return words.every((word) => inside.includes(word));
   };
 }
@@ -79,7 +83,7 @@ export function sectionsOf(threads: Thread[], query: string, now: number, option
     for (const line of family) {
       const { thread } = line;
       const bot = thread.bakuId ? bakus?.get(thread.bakuId) : undefined;
-      if (matches([thread.title, projects?.get(thread.projectId), thread.worktree?.branch, bot, comparison].join(" "))) result = "direct";
+      if (matches(thread.title, projects?.get(thread.projectId), thread.worktree?.branch, bot, comparison)) result = "direct";
       else if (excerpts.has(thread.id)) {
         line.hit = excerpts.get(thread.id);
         result ??= "message";

@@ -1272,6 +1272,7 @@ export const es: Messages = {
         : `${total} ${total === 1 ? "Baku" : "Bakus"}`,
   },
   palette: {
+    messagesUnavailable: "No se pudieron buscar mensajes",
     filePlaceholder: "Busca un archivo o escribe ruta:línea",
     filesUnavailable: "No se pudo buscar en esta carpeta",
     folderFiles: "Archivos de este espacio de trabajo",

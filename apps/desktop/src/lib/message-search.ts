@@ -1,42 +1,51 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MessageHit } from "@yume/protocol";
-import { call, useApp } from "../state/store.ts";
-import type { ConnectionStatus } from "./daemon-client.ts";
+import { searchTerms, searchText } from "./palette.ts";
 
 /** One letter is in every message: only the titles are searched then. */
 export const MIN_SEARCH = 2;
 const DEBOUNCE_MS = 150;
-/** A search this long says so; the usual one is over before that. */
 const SLOW_MS = 500;
 const NO_HITS: MessageHit[] = [];
 
-/** Searches messages once typing pauses, and keeps results tied to their query. */
-export function useMessageSearch(query: string) {
-  const connection = useApp((s) => s.connection);
-  const wanted = query.trim();
-  const enabled = connection.state === "open" && wanted.length >= MIN_SEARCH;
-  const [search, setSearch] = useState<{ query: string; connection: ConnectionStatus; hits?: MessageHit[]; slow?: boolean }>({ query: wanted, connection });
-  const current = search.query === wanted && search.connection === connection ? search : { query: wanted, connection };
-  if (current !== search) setSearch(current);
+type Search = (method: "threads.search", params: { query: string }, timeoutMs: number) => Promise<MessageHit[]>;
 
+/** Both apps discard old results on every connection change, even if they stay on the same thread list. */
+export function useMessageSearch(query: string, connection: { state: string }, call: Search) {
+  const { term } = searchTerms(query);
+  const [attempt, setAttempt] = useState(0);
+  const request = useMemo(() => ({ connection, term, attempt }), [connection, term, attempt]);
+  const enabled = connection.state === "open" && searchText(term).length >= MIN_SEARCH;
+  const [result, setResult] = useState<{ request: typeof request; hits?: MessageHit[]; failed?: boolean }>();
+  const current = result?.request === request ? result : undefined;
   useEffect(() => {
     if (!enabled) return;
-    let stale = false;
-    const search = async () => {
-      // An older daemon cannot search: the palette keeps to the titles.
-      const found = await call("threads.search", { query: wanted }, 60_000).catch(() => []);
-      if (stale) return;
-      clearTimeout(slowTimer);
-      setSearch({ query: wanted, connection, hits: found });
-    };
-    const timer = setTimeout(() => void search(), DEBOUNCE_MS);
-    const slowTimer = setTimeout(() => setSearch({ query: wanted, connection, slow: true }), SLOW_MS);
+    let active = true;
+    const slow = setTimeout(() => {
+      if (active) setResult({ request });
+    }, SLOW_MS);
+    const timer = setTimeout(async () => {
+      try {
+        const hits = await call("threads.search", { query: request.term }, 60_000);
+        if (active) setResult({ request, hits });
+      } catch {
+        if (active) setResult({ request, hits: NO_HITS, failed: true });
+      } finally {
+        clearTimeout(slow);
+      }
+    }, DEBOUNCE_MS);
     return () => {
-      stale = true;
+      active = false;
       clearTimeout(timer);
-      clearTimeout(slowTimer);
+      clearTimeout(slow);
     };
-  }, [wanted, connection, enabled]);
+  }, [enabled, request, call]);
 
-  return { hits: current.hits ?? NO_HITS, pending: enabled && !current.hits, slow: current.slow };
+  return {
+    hits: current?.hits ?? NO_HITS,
+    pending: enabled && !current?.hits,
+    slow: Boolean(current && !current.hits),
+    failed: current?.failed,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }

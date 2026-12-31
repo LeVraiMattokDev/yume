@@ -1268,6 +1268,7 @@ export const de: Messages = {
       active > 0 ? `${total} ${total === 1 ? "Baku" : "Bakus"} · ${active} aktiv` : `${total} ${total === 1 ? "Baku" : "Bakus"}`,
   },
   palette: {
+    messagesUnavailable: "Nachrichtensuche nicht verfügbar",
     filePlaceholder: "Datei suchen oder Pfad:Zeile eingeben",
     filesUnavailable: "Suche in diesem Ordner fehlgeschlagen",
     folderFiles: "Dateien in diesem Arbeitsbereich",

@@ -1,6 +1,27 @@
-import { fuzzyMatcher } from "@yume/protocol";
+import { fold, fuzzyMatcher } from "@yume/protocol";
 
-export const fuzzyScore = (query: string, text: string) => fuzzyMatcher(query)(text);
+/** Only paired quotes around the whole query change how thread names are matched. */
+export function searchTerms(query: string) {
+  const raw = query.trim();
+  const quoted = /^(?:"(.+)"|“(.+)”|„(.+)“|«(.+)»)$/s.exec(raw);
+  const phrase = quoted?.slice(1).find(Boolean)?.trim();
+  return { term: phrase || raw, exact: Boolean(phrase) };
+}
+
+/** Match phrases just like threads.search, including apostrophes copied from prose. */
+export const searchText = (text: string) => fold(text).replace(/’/g, "'").replace(/\s+/g, " ").trim();
+
+export function paletteMatcher(query: string) {
+  const { exact, term } = searchTerms(query);
+  const needle = searchText(term);
+  if (term && !needle) return () => null;
+  if (!exact) return fuzzyMatcher(term);
+  return (label: string) => {
+    const text = searchText(label);
+    const at = text.indexOf(needle);
+    return at < 0 ? null : (at === 0 ? 1000 : 800) - text.length;
+  };
+}
 
 export interface PaletteItem {
   id: string;
@@ -14,7 +35,7 @@ export interface PaletteItem {
 /** Items that match the query, best first; an empty query keeps the given order. */
 export function rankItems<T extends PaletteItem>(items: T[], query: string, limit = 50): T[] {
   if (!query.trim()) return items.slice(0, limit);
-  const match = fuzzyMatcher(query);
+  const match = paletteMatcher(query);
   const scored: { item: T; score: number; index: number }[] = [];
   items.forEach((item, index) => {
     const main = match(item.label);

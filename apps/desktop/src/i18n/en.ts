@@ -1222,6 +1222,7 @@ export const en = {
     settingHint: "Bots with their own browser",
   },
   palette: {
+    messagesUnavailable: "Could not search messages",
     filePlaceholder: "Search files or type path:line",
     filesUnavailable: "Could not search this folder",
     folderFiles: "Files in this workspace",

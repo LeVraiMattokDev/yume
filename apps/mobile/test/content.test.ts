@@ -93,6 +93,23 @@ describe("the list of threads", () => {
     expect(sectionsOf([thread("a", { title: "Été" }), thread("b", { title: "Hiver", archivedAt: 1 })], "ete", NOW).map((s) => s.key)).toEqual(["earlier"]);
   });
 
+  it("finds a quoted phrase within a title, project or branch", () => {
+    const rows = [
+      thread("a", { title: "Réparer la connexion" }),
+      thread("b", { title: "La connexion à réparer" }),
+      thread("c", { title: "Réparer" }),
+      thread("d", { title: "Other", worktree: { branch: "fix/sidebar", baseRef: "main", path: "/work/d" } }),
+    ];
+    const projects = new Map([["p", "la connexion"]]);
+    const ids = (q: string) => sectionsOf(rows, q, NOW, { projects }).flatMap((s) => s.lines.map((l) => l.thread.id));
+    for (const q of ['"reparer la connexion"', "« Réparer la connexion »", "“réparer la connexion”", "„reparer la connexion“"]) {
+      expect(ids(q)).toEqual(["a"]);
+    }
+    expect(ids('"FIX/side"')).toEqual(["d"]);
+    expect(ids("connexion reparer").sort()).toEqual(["a", "b", "c"]);
+    expect(ids("\u0301\u0300")).toEqual([]);
+  });
+
   it("groups by the root project in order of recent activity, even for cross-project sub-agents", () => {
     const list = [
       thread("child", { projectId: "q", parentThreadId: "parent" }),

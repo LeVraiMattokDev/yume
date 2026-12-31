@@ -9,10 +9,11 @@ import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useIsFocused, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isAtWork } from "@yume/desktop/src/lib/sidebar.ts";
+import { useMessageSearch } from "@yume/desktop/src/lib/message-search.ts";
+import { SEARCH_MAX } from "@yume/protocol";
 import { t } from "../src/i18n/index.ts";
 import { ageOf, listSections, sectionsOf, type ThreadFilter, type ThreadLine } from "../src/lib/format.ts";
-import { useMessageSearch } from "../src/lib/message-search.ts";
-import { archiveThread, errorText, reopenThread, retryThreads, setGroupByProject, togglePin, useApp } from "../src/state/store.ts";
+import { archiveThread, call, errorText, reopenThread, retryThreads, setGroupByProject, togglePin, useApp } from "../src/state/store.ts";
 import { askArchive } from "../src/ui/archive.ts";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
@@ -88,7 +89,8 @@ function Threads() {
   const projects = useApp((s) => s.projects);
   const approvals = useApp((s) => s.approvals);
   const listError = useApp((s) => s.listError);
-  const connected = useApp((s) => s.connection.state === "open");
+  const connection = useApp((s) => s.connection);
+  const connected = connection.state === "open";
   const loaded = useApp((s) => s.loaded);
   const computer = useApp((s) => s.computers.find((x) => x.id === s.computerId));
   const groupByProject = useApp((s) => s.groupByProject);
@@ -98,7 +100,7 @@ function Threads() {
   const searching = Boolean(query.trim());
   const filtered = searching || filter !== "all";
   const now = useNow();
-  const search = useMessageSearch(connected ? query : "");
+  const search = useMessageSearch(query, connection, call);
 
   const visible = useMemo(() => bakusEnabled ? threads : threads.filter((thread) => !thread.bakuId), [bakusEnabled, threads]);
   const names = useMemo(() => new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name])), [projects]);
@@ -161,6 +163,7 @@ function Threads() {
           <TextInput
             value={query}
             onChangeText={setQuery}
+            maxLength={SEARCH_MAX}
             placeholder={t.mobile.threadSearch}
             placeholderTextColor={alpha(WHITE, 0.85)}
             selectionColor={WHITE}
@@ -178,6 +181,7 @@ function Threads() {
       <View style={{ flex: 1, borderTopLeftRadius: RADIUS.panel, borderTopRightRadius: RADIUS.panel, backgroundColor: c.cloud, overflow: "hidden" }}>
         <ConnectionBar />
         {connected && listError && <ErrorNote text={listError} onRetry={retryThreads} />}
+        {search.failed && <ErrorNote text={t.palette.messagesUnavailable} onRetry={search.retry} />}
         {(visible.length > 0 || filtered) && <ThreadFilters filter={filter} onChange={setFilter} groupByProject={groupByProject} />}
         <SectionList<ThreadLine, ListSection>
           sections={sections}
@@ -188,7 +192,7 @@ function Threads() {
           contentContainerStyle={{ paddingBottom: bottom + 120, flexGrow: 1 }}
           ListHeaderComponent={waiting[0] && <Asking threadId={waiting[0].threadId} count={waiting.length} />}
           ListEmptyComponent={
-            listError && connected ? undefined : loaded || searching ? (
+            (listError && connected) || search.failed ? undefined : loaded || searching ? (
               filtered ? (
                 <Empty icon="search" title={search.pending ? t.palette.searching : noMatches}>
                   {!search.pending && <Button label={t.mobile.clearFilters} onPress={clear} />}

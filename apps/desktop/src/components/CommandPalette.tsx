@@ -9,7 +9,7 @@ import { canCompact } from "../lib/context.ts";
 import { useFileSearch } from "../lib/file-search.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
 import { MIN_SEARCH, useMessageSearch } from "../lib/message-search.ts";
-import { fuzzyScore, moveActive, rankItems, type PaletteItem } from "../lib/palette.ts";
+import { moveActive, paletteMatcher, rankItems, type PaletteItem } from "../lib/palette.ts";
 import { isPhone, touchOnly, usePhone } from "../lib/phone.ts";
 import { usePresence } from "../lib/presence.ts";
 import { activeFileAfterEdit } from "../lib/quick-open.ts";
@@ -22,6 +22,7 @@ import { openArtifacts, showArtifact, useArtifacts } from "../state/artifacts.ts
 import { makeBaku, openBaku, useBakus } from "../state/bakus.ts";
 import {
   NO_PROJECT,
+  call,
   getState,
   isNoProject,
   isOldDaemon,
@@ -182,7 +183,8 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
     input.current?.focus();
   }, [mode, closing]);
 
-  const { hits, pending, slow } = useMessageSearch(files || actionsOnly ? "" : query);
+  const connection = useApp((s) => s.connection);
+  const { hits, pending, slow, failed, retry } = useMessageSearch(files || actionsOnly ? "" : query, connection, call);
   const search = useFileSearch(files ? folder : null, files ? query : "");
   const items = useMemo<Item[]>(() => {
     if (files) {
@@ -276,6 +278,7 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
     const listed = new Set<string>();
     const asking = new Set(approvals.map((a) => a.threadId));
     const fresh = new Set(unread);
+    const matchBranch = query.trim() ? paletteMatcher(query) : undefined;
     const threadItems = threads.filter((x) => !x.bakuId).flatMap((x): ThreadItem[] => {
       const comparison = comparisonOf.get(x.id);
       const key = comparison?.id ?? x.id;
@@ -286,7 +289,7 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
       const archived = members.every((m) => m.archivedAt);
       const project = nameOf.get(x.projectId);
       const branches = members.flatMap((m) => m.worktree?.branch ?? []);
-      const match = query.trim() ? branches.find((b) => fuzzyScore(query, b) !== null) : undefined;
+      const match = matchBranch ? branches.find((b) => matchBranch(b) !== null) : undefined;
       const Icon = comparison ? IconCompare : x.worktree ? IconBranch : IconMessage;
       return [
         {
@@ -402,21 +405,20 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
         // The focus stays in the field, whatever is clicked: Escape and the arrows keep working.
         onMouseDown={(e) => e.target !== input.current && e.preventDefault()}
         className="yume-pop flex max-h-[min(480px,100%)] w-full max-w-[560px] flex-col self-start overflow-hidden rounded-bubble bg-cloud-warm text-ink shadow-[var(--shadow-ink-lg)] ring-1 ring-cloud-shade phone:max-h-full"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && e.target !== input.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+          } else if (e.key === "Tab") {
+            e.preventDefault();
+            const controls = [...e.currentTarget.querySelectorAll<HTMLElement>("input, button")];
+            const next = controls.indexOf(document.activeElement as HTMLElement) + (e.shiftKey ? -1 : 1);
+            controls[(next + controls.length) % controls.length]?.focus();
+          }
+        }}
       >
-        <div className="flex items-center gap-2.5 border-b border-cloud-line px-4"
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && e.target !== input.current) {
-              e.preventDefault();
-              e.stopPropagation();
-              close();
-            } else if (e.key === "Tab") {
-              e.preventDefault();
-              const controls = [...e.currentTarget.querySelectorAll<HTMLElement>("input, button")];
-              const next = controls.indexOf(document.activeElement as HTMLElement) + (e.shiftKey ? -1 : 1);
-              controls[(next + controls.length) % controls.length]?.focus();
-            }
-          }}
-        >
+        <div className="flex items-center gap-2.5 border-b border-cloud-line px-4">
           {files ? <IconFile width={18} height={18} className="shrink-0 text-sky-ink" /> : <IconSearch width={18} height={18} className="shrink-0 text-ink-mute" />}
           <input
             ref={input}
@@ -484,7 +486,7 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
         </div>
         <ul ref={list} id={listId} role="listbox" aria-label={label} className="yume-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
           {/* The messages found come a moment after the titles: "No results" waits for them. */}
-          {items.length === 0 && !pending && (
+          {items.length === 0 && !pending && !failed && (
             <li role="status" className="yume-enter px-3 py-6 text-center text-sm text-ink-mute [animation-delay:300ms] [animation-fill-mode:backwards]">
               {files && search.pending ? t.common.loading : files && search.failed ? t.palette.filesUnavailable : t.palette.noResults}
             </li>
@@ -529,6 +531,15 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
             </li>
           )}
         </ul>
+        {failed && (
+          <div role="status" className="flex items-center justify-between gap-2 border-t border-cloud-line px-4 py-2 text-xs text-ink-soft">
+            {t.palette.messagesUnavailable}
+            <button type="button" className="yume-item shrink-0 rounded-chip px-2 py-1.5 font-medium text-sky-ink hover:bg-cloud-line"
+              onClick={() => { retry(); input.current?.focus(); }} data-retry-search>
+              {t.common.retry}
+            </button>
+          </div>
+        )}
         <div className="flex items-center gap-4 border-t border-cloud-line px-4 py-2 text-xs text-ink-mute pointer-coarse:hidden" aria-hidden>
           <span>
             <kbd className="font-sans">{kbd("Up")}</kbd> <kbd className="font-sans">{kbd("Down")}</kbd> {t.palette.move}

@@ -759,8 +759,15 @@ async function paletteChecks(page, locale) {
     const send = WebSocket.prototype.send;
     window.searchRequests = [];
     WebSocket.prototype.send = function (data) {
-      const { method } = JSON.parse(data);
+      const { id, method, params } = JSON.parse(data);
       if (method === "threads.search" || method === "files.find") window.searchRequests.push(method);
+      if (method === "threads.search" && window.dropMessageSearch) {
+        window.dropMessageSearch = false;
+        window.lastPhrase = params.query;
+        const reply = { t: "res", id, ok: false, error: { code: "internal", message: "Temporary search failure" } };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(reply) })));
+        return;
+      }
       return send.call(this, data);
     };
     window.restoreSearch = () => { WebSocket.prototype.send = send; };
@@ -778,6 +785,27 @@ async function paletteChecks(page, locale) {
   const field = page.locator("main [data-composer]");
   const original = await field.inputValue();
   await field.fill("Keep this draft");
+  await page.evaluate(() => { window.searchRequests = []; window.dropMessageSearch = true; });
+  await field.press("Control+k");
+  await box.fill("« terminal panel »");
+  const retry = page.locator("[data-retry-search]");
+  await retry.waitFor();
+  check(await page.evaluate(() => window.lastPhrase === "terminal panel"), "Search: the message query included the quotes");
+  const result = page.getByRole("dialog").getByRole("option").filter({ hasText: "xterm.js terminal panel" });
+  check(await result.count() === 1, "Search: lost local titles after a failed message search");
+  await box.press("Shift+Tab");
+  check(await retry.evaluate((e) => e === document.activeElement), "Search: cannot reach Retry from the keyboard");
+  await retry.press("Enter");
+  await retry.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => window.searchRequests.filter((m) => m === "threads.search").length >= 2);
+  check(await box.inputValue() === "« terminal panel »" && await box.evaluate((e) => document.activeElement === e),
+    "Search: Retry lost the query or keyboard focus");
+  await box.fill('"xterm panel"');
+  check(!await result.count(), "Search: a quoted title skipped intervening words");
+  await box.fill("xterm panel");
+  check(await result.count() > 0, "Search: cannot return to fuzzy title search");
+  await box.press("Escape");
+  await box.waitFor({ state: "hidden" });
   await field.press("Control+k");
   const filter = page.locator("[data-palette-actions]");
   await box.press("Tab");

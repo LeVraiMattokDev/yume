@@ -1,6 +1,31 @@
 import { describe, expect, it } from "vitest";
 import { fuzzyMatcher } from "@yume/protocol";
-import { fuzzyScore, moveActive, rankItems } from "./palette.ts";
+import { moveActive, paletteMatcher, rankItems, searchTerms } from "./palette.ts";
+
+const fuzzyScore = (query: string, text: string) => paletteMatcher(query)(text);
+
+describe("phrase search", () => {
+  it("uses straight or local quotation marks without sending them to message search", () => {
+    const rows = [
+      { id: "gap", label: "Un café noir au lait" },
+      { id: "all", label: "Un café  au lait" },
+      { id: "branch", label: "Other", keywords: ["cafe", "au lait"] },
+    ];
+    for (const q of ['"cafe au lait"', "« cafe au lait »", "“cafe au lait”", "„cafe au lait“"]) {
+      expect(searchTerms(q)).toEqual({ term: "cafe au lait", exact: true });
+      expect(rankItems(rows, q).map((item) => item.id)).toEqual(["all"]);
+    }
+    expect(rankItems(rows, "cafe au lait")).toHaveLength(2);
+    expect(rankItems(rows, "\u0301\u0300")).toEqual([]);
+    expect(fuzzyScore('"l’agent"', "L'agent de test")).not.toBeNull();
+  });
+
+  it("preserves incomplete, empty and internal quotes", () => {
+    for (const term of ['"', '"top', '""', '"  "', 'print("ok")', "«x”"]) {
+      expect(searchTerms(term)).toEqual({ term, exact: false });
+    }
+  });
+});
 
 describe("fuzzyScore", () => {
   it("reuses a search across labels and scores characters after an emoji as consecutive", () => {
