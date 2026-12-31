@@ -688,6 +688,7 @@ export const en = {
     inCommits: "Committed",
     commitFirst: "Commit or undo the changes first",
     discard: "Discard",
+    discardDraft: "Discard commit draft",
     discardFile: "Discard changes to this file",
     discardConfirm: (name: string) => `Discard all changes to ${name}? This cannot be undone.`,
     showInFiles: "Show in Files",

@@ -732,6 +732,7 @@ export const fr: Messages = {
     inCommits: "Commités",
     commitFirst: "Commitez ou abandonnez d'abord les modifications",
     discard: "Abandonner",
+    discardDraft: "Abandonner le brouillon de commit",
     discardFile: "Abandonner les modifications de ce fichier",
     discardConfirm: (name: string) => `Abandonner toutes les modifications de ${name}\u00a0? C'est définitif.`,
     showInFiles: "Voir dans Fichiers",

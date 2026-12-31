@@ -733,6 +733,7 @@ export const de: Messages = {
     inCommits: "Committet",
     commitFirst: "Änderungen zuerst committen oder verwerfen",
     discard: "Verwerfen",
+    discardDraft: "Commit-Entwurf verwerfen",
     discardFile: "Änderungen dieser Datei verwerfen",
     discardConfirm: (name: string) => `Alle Änderungen an ${name} verwerfen? Das lässt sich nicht rückgängig machen.`,
     showInFiles: "In Dateien zeigen",

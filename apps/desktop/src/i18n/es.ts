@@ -733,6 +733,7 @@ export const es: Messages = {
     inCommits: "Con commit",
     commitFirst: "Haz commit o descarta los cambios primero",
     discard: "Descartar",
+    discardDraft: "Descartar borrador de commit",
     discardFile: "Descartar los cambios de este archivo",
     discardConfirm: (name: string) => `¿Descartar todos los cambios de ${name}? No se puede deshacer.`,
     showInFiles: "Ver en Archivos",
