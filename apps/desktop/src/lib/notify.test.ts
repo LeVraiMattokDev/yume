@@ -1,11 +1,76 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Message, QueuedMessage, Thread } from "@yume/protocol";
 import { en } from "../i18n/en.ts";
-import { attentionFor } from "./notify.ts";
+import { attentionFor, notifyAttention } from "./notify.ts";
+
+const app = vi.hoisted(() => ({ computerId: "a" }));
+vi.mock("../state/store.ts", () => ({ getState: () => app }));
 
 const thread = (status: Thread["status"], extra: Partial<Thread> = {}) => ({ id: "t1", title: "Fix login", status, updatedAt: 1, archivedAt: null, ...extra }) as Thread;
 
 const known = (...threads: Thread[]) => ({ threads, queues: {}, messages: {}, turnErrors: {} });
+
+describe("Notification navigation", () => {
+  const notices: FakeNotification[] = [];
+  class FakeNotification {
+    static permission = "granted";
+    static requestPermission = vi.fn<() => Promise<string>>();
+    onclick!: () => void;
+    close = vi.fn();
+    constructor(readonly title: string, readonly options: NotificationOptions) { notices.push(this); }
+  }
+  const event = (key: string) => ({ threadId: "same", title: "Work", body: "Ready", key });
+  beforeEach(() => {
+    notices.length = 0;
+    app.computerId = "a";
+    FakeNotification.permission = "granted";
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.stubGlobal("document", { hasFocus: () => false });
+    vi.stubGlobal("window", { focus: vi.fn() });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+  });
+
+  it("does not navigate to a matching thread on another computer", () => {
+    const open = vi.fn();
+    notifyAttention(event("done:same:1"), open);
+    app.computerId = "b";
+    notices[0]!.onclick();
+    expect(open).not.toHaveBeenCalled();
+    expect(window.focus).not.toHaveBeenCalled();
+    expect(notices[0]!.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps identical event ids and replacement tags separate and recognizes a returning computer", () => {
+    const open = vi.fn();
+    const ask = event("approval:same");
+    notifyAttention(ask, open);
+    app.computerId = "b";
+    notifyAttention(ask, open);
+    expect(notices).toHaveLength(2);
+    expect(notices[0]!.options.tag).not.toBe(notices[1]!.options.tag);
+    app.computerId = "a";
+    notifyAttention(ask, open);
+    expect(notices).toHaveLength(2);
+    notices[0]!.onclick();
+    expect(open).toHaveBeenCalledExactlyOnceWith("same");
+  });
+
+  it("does not show an old notification after the permission prompt outlives its computer", async () => {
+    FakeNotification.permission = "default";
+    let allow!: () => void;
+    FakeNotification.requestPermission.mockImplementationOnce(() => new Promise((resolve) => (allow = () => resolve("granted"))));
+    const ask = event("said:same:1");
+    notifyAttention(ask, vi.fn());
+    app.computerId = "b";
+    allow();
+    await Promise.resolve();
+    expect(notices).toHaveLength(0);
+    app.computerId = "a";
+    FakeNotification.permission = "granted";
+    notifyAttention(ask, vi.fn());
+    expect(notices).toHaveLength(1);
+  });
+});
 
 describe("attentionFor", () => {
   it("fires when a running thread stops", () => {

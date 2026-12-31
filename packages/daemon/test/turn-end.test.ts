@@ -25,6 +25,7 @@ describe("a turn that ends badly", () => {
     turns.send(threadId, text);
     await turns.waitForIdle(threadId);
   };
+  const afterDrain = () => new Promise<void>((resolve) => setImmediate(resolve));
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "yume-turn-end-"));
@@ -168,5 +169,119 @@ describe("a turn that ends badly", () => {
     turns.submit(threadId, "two", [], "auto");
     turns.submit(threadId, "three", [], "auto");
     await vi.waitFor(() => expect(prompts).toEqual(["one", "two", "later", "three"]));
+  });
+
+  it.each(["auto", "queue", "steer"] as const)("keeps the normal priority between turns for %s", async (delivery) => {
+    const prompts: string[] = [];
+    run = async (ctx) => { prompts.push(ctx.prompt); };
+    turns.submit(threadId, "first");
+    const earlier = turns.submit(threadId, "earlier", [], "queue");
+    await turns.waitForIdle(threadId);
+    const later = turns.submit(threadId, "later", [], delivery);
+    const priority = delivery === "steer";
+    const order = priority ? [later, earlier] : [earlier, later];
+    const saved = store.listQueued().map((entry) => entry.turnId);
+    await vi.waitFor(() => expect(prompts).toHaveLength(3));
+    await turns.waitForIdle(threadId);
+    expect(prompts).toEqual(priority ? ["first", "later", "earlier"] : ["first", "earlier", "later"]);
+    expect(later).toMatchObject({ status: "queued", position: priority ? 1 : 2 });
+    expect(saved).toEqual(order.map((entry) => entry.turnId));
+    expect(turns.queue(threadId)).toEqual([]);
+  });
+
+  it("refuses immediate delivery between turns until the last queued message is removed", async () => {
+    run = async () => {};
+    turns.submit(threadId, "first");
+    turns.submit(threadId, "waiting", [], "queue");
+    await turns.waitForIdle(threadId);
+    try {
+      expect(() => turns.submit(threadId, "late", [], "now")).toThrow("already running");
+      turns.dequeue(threadId, turns.queue(threadId)[0]!.id);
+      expect(turns.isBusy(threadId)).toBe(false);
+      expect(turns.submit(threadId, "fresh", [], "now").status).toBe("started");
+    } finally {
+      await turns.waitForIdle(threadId);
+      await afterDrain();
+    }
+  });
+
+  it.each(["interrupted", "failed"])("does not drain an earlier reply's queue after a newer turn ends (%s)", async (end) => {
+    const prompts: string[] = [];
+    run = async (ctx) => {
+      prompts.push(ctx.prompt);
+      if (ctx.prompt === "newer") throw new Error("failed");
+    };
+    turns.submit(threadId, "first");
+    turns.submit(threadId, "waiting", [], "queue");
+    await turns.waitForIdle(threadId);
+    // An internal caller starts a turn directly before the first reply's scheduled send runs.
+    turns.send(threadId, "newer");
+    if (end === "interrupted") turns.interrupt(threadId);
+    await turns.waitForIdle(threadId);
+    await afterDrain();
+    expect(prompts).not.toContain("waiting");
+    expect(turns.queue(threadId)).toMatchObject([{ text: "waiting" }]);
+    expect(turns.isBusy(threadId)).toBe(false);
+    await say("resume");
+    await afterDrain();
+    expect(prompts.slice(-2)).toEqual(["resume", "waiting"]);
+    expect(turns.queue(threadId)).toEqual([]);
+  });
+
+  it.each(["steer", "queue"] as const)("keeps a pending %s on disk if the daemon stops before the next turn", async (delivery) => {
+    run = async () => {};
+    turns.submit(threadId, "first");
+    turns.submit(threadId, "waiting", [], delivery);
+    if (delivery === "queue") await turns.waitForIdle(threadId);
+    turns.interruptAll();
+    expect(() => turns.submit(threadId, "late", [], "auto")).toThrow("daemon is stopping");
+    await turns.waitForIdle(threadId);
+    await afterDrain();
+    expect(() => turns.promote(threadId, turns.queue(threadId)[0]!.id)).toThrow("daemon is stopping");
+    expect(store.listQueued()).toMatchObject([{ text: "waiting" }]);
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    expect(turns.isBusy(threadId)).toBe(false);
+  });
+
+  it("can retry a queued turn exactly once after its agent configuration could not be read", async () => {
+    const prompts: string[] = [];
+    run = async (ctx) => { prompts.push(ctx.prompt); };
+    turns.submit(threadId, "first");
+    turns.submit(threadId, "waiting", [], "queue");
+    turns.interrupt(threadId);
+    await turns.waitForIdle(threadId);
+    const [queued] = turns.queue(threadId);
+    const promote = () => turns.promote(threadId, queued!.id);
+    vi.spyOn(store, "listMcpServers").mockImplementationOnce(() => { throw new Error("Read failed"); });
+    expect(promote).toThrow("Read failed");
+    expect(turns.isRunning(threadId)).toBe(false);
+    expect(store.getThread(threadId)?.status).toBe("idle");
+    expect(store.listQueued()).toMatchObject([{ turnId: queued!.turnId }]);
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    expect(promote()).toBe(true);
+    expect(promote()).toBe(false);
+    await turns.waitForIdle(threadId);
+    expect(prompts).toEqual(["waiting"]);
+    expect(store.listMessages(threadId).filter((m) => m.turnId === queued!.turnId)).toHaveLength(2);
+    expect(store.listQueued()).toEqual([]);
+  });
+
+  it("still aborts the agent when the last write at shutdown fails", async () => {
+    let active!: TurnContext;
+    run = async (ctx) => {
+      active = ctx;
+      await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));
+    };
+    turns.submit(threadId, "first");
+    await vi.waitFor(() => expect(active).toBeDefined());
+    full(true);
+    try {
+      expect(() => turns.interruptAll()).not.toThrow();
+      expect(active.signal.aborted).toBe(true);
+    } finally {
+      full(false);
+      turns.interrupt(threadId);
+      await turns.waitForIdle(threadId);
+    }
   });
 });

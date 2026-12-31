@@ -1,7 +1,7 @@
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { StoredAttachment } from "../providers/types.ts";
 import type { AttachmentInput, MessageExtras } from "../turns.ts";
-import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, DevicePlatform, ExecutionMode, McpTransportConfig, MessagePart, ProjectSetup, PushLocale, RoutineTrigger, ThreadWorktree } from "@yume/protocol";
+import type { AgentSession, ArtifactKind, ArtifactTemplate, BakuLook, BakuTrust, DevicePlatform, ExecutionMode, McpTransportConfig, MessagePart, ProjectSetup, PushLocale, RoutineTrigger, SendResult, ThreadWorktree } from "@yume/protocol";
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
@@ -54,6 +54,18 @@ export const messages = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [index("messages_thread_idx").on(t.threadId, t.createdAt)],
+);
+
+/** Keep the acknowledgement, never a second copy of the message or its attachments. */
+export const sendReceipts = sqliteTable(
+  "send_receipts",
+  {
+    threadId: text("thread_id").notNull().references(() => threads.id, { onDelete: "cascade" }),
+    requestId: text("request_id").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    result: text("result", { mode: "json" }).$type<SendResult>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.threadId, t.requestId] })],
 );
 
 /** Messages waiting for the end of a turn. */

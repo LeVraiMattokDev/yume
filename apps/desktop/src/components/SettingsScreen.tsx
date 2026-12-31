@@ -7,11 +7,12 @@ import { isTauri, saveConnection } from "../lib/connection.ts";
 import { isServedApp } from "../lib/served-app.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { pickFolder } from "../lib/folder-picker.ts";
+import { kbd } from "../lib/kbd.ts";
 import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, selectChannel, updateChannel, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { openConnect, openDen, openMcp, openScreen, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
+import { openConnect, openDen, openMcp, openScreen, setEnterQueues, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconCheck, IconChevron, IconContributor, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
@@ -58,7 +59,7 @@ export function SettingsScreen() {
     { id: "general", label: t.settings.general, Icon: IconSettings, content: <General /> },
     { id: "agents", label: t.settings.agents, Icon: IconAgents, content: <Agents /> },
   ];
-  if (keepsPrompts) panes.push({ id: "prompts", label: isServedApp() ? t.prompts.title : "Skills & " + t.prompts.title, Icon: IconNote, content: <>{!isServedApp() && <Skills />}<SavedPrompts onDirty={setDirty} /></> });
+  if (keepsPrompts) panes.push({ id: "prompts", label: isServedApp() ? t.prompts.title : t.prompts.withSkills, Icon: IconNote, content: <>{!isServedApp() && <Skills />}<SavedPrompts onDirty={setDirty} /></> });
   if (!phone) panes.push({ id: "shortcuts", label: t.shortcuts.title, Icon: IconKeyboard, content: <Shortcuts /> });
   panes.push(
     { id: "connection", label: t.settings.connection, Icon: IconPlug, content: <Connection /> },
@@ -121,12 +122,12 @@ function PaneList({ panes, current, onChange }: { panes: Pane[]; current: Settin
           data-radio={id}
           onClick={() => onChange(id)}
           className={cx(
-            "yume-item flex h-9 w-full items-center gap-2.5 rounded-item px-2.5 text-left text-sm font-medium",
+            "yume-item flex min-h-9 w-full items-center gap-2.5 rounded-item px-2.5 py-2 text-left text-sm font-medium",
             id === current ? "bg-cloud-line text-ink" : "text-ink-soft hover:bg-cloud-line/60 hover:text-ink",
           )}
         >
           <Icon width={17} height={17} className="shrink-0" />
-          <span className="min-w-0 truncate">{label}</span>
+          <span className="min-w-0 text-balance wrap-anywhere">{label}</span>
         </button>
       ))}
     </div>
@@ -483,13 +484,25 @@ function ChatsFolder() {
 
 function Shortcuts() {
   const t = useT();
+  const enterQueues = useApp((s) => s.enterQueues);
+  const primary = enterQueues ? t.composer.queueHint : t.composer.steerHint;
+  const alternate = enterQueues ? t.composer.steer : t.composer.queue;
   return (
     <>
-      {isTauri() && (
-        <Section title={t.shortcuts.title}>
-          <AppShotSetting />
-        </Section>
-      )}
+      <Section title={t.shortcuts.title}>
+        <Row label={t.shortcuts.duringReply} hint={`${primary}. ${kbd("Mod+Enter")} · ${alternate}`}>
+          <Segmented
+            label={t.shortcuts.duringReply}
+            value={enterQueues ? "queue" : "steer"}
+            options={[
+              { id: "steer", label: t.composer.steer, title: t.composer.steerHint },
+              { id: "queue", label: t.composer.queue, title: t.composer.queueHint },
+            ]}
+            onChange={(choice) => setEnterQueues(choice === "queue")}
+          />
+        </Row>
+        {isTauri() && <AppShotSetting />}
+      </Section>
       <ShortcutList />
     </>
   );

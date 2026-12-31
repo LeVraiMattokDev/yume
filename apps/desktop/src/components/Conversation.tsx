@@ -1,7 +1,9 @@
 import { replyAgent } from "../lib/reply-time.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Message, Thread } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
+import { useBack } from "../lib/back.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { closestMatch, findRanges, NEAR_PX, stepMatch } from "../lib/find.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
@@ -14,13 +16,14 @@ import { useFollow } from "../lib/follow.ts";
 import { EDITORS, revealLabel } from "../lib/open-in.ts";
 import { PiecesContext, usePieces, type Pieces } from "../lib/pieces.ts";
 import { exportFileName, threadToMarkdown } from "../lib/thread-markdown.ts";
-import { attempt, call, getState, isHere, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { attempt, call, getState, isHere, loadThread, reopenThread, resend, set, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import type { MenuEntry } from "./ContextMenu.tsx";
-import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCode, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive } from "./icons.tsx";
+import { FindField } from "./FindField.tsx";
+import { IconAlert, IconArchive, IconArrowDown, IconClipboard, IconCode, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
@@ -28,8 +31,16 @@ import { QueueStrip } from "./QueueStrip.tsx";
 const EMPTY: Message[] = [];
 
 const FIND_EVENT = "yume:find";
+/** Expanded review hides the sheet. Reveal it before a shortcut tries to focus a field. */
+export function revealConversation() {
+  if (getState().reviewThreadId) flushSync(() => set({ reviewThreadId: null }));
+}
+
 /** Opens the find bar of the conversation on screen, or focuses it when it is already open. */
-export const findInConversation = () => window.dispatchEvent(new CustomEvent(FIND_EVENT));
+export function findInConversation() {
+  revealConversation();
+  window.dispatchEvent(new CustomEvent(FIND_EVENT));
+}
 
 /** Entries of a menu about a conversation: find in it, take it elsewhere. */
 export function conversationMenu(thread: Thread, agent: string, t: Messages): MenuEntry[] {
@@ -86,9 +97,15 @@ export function Conversation({
   const selection = useMemo(() => ({ providerId: thread.providerId, model: thread.model }), [thread.providerId, thread.model]);
   const label = modelLabel(providers, selection, t);
   const running = thread.status === "running";
+  const enterQueues = useApp((s) => s.enterQueues);
+  const recipient = agentName ?? label.provider;
+  const busyHint = enterQueues && !touchOnly()
+    ? t.thread.queueFor(recipient, kbd("Mod+Enter"))
+    : t.thread.steer(recipient, touchOnly() ? undefined : kbd("Mod+Enter"));
   const compacting = thread.status === "compacting";
   const archived = thread.archivedAt !== null;
 
+  const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const { box, stick, atBottom, settle, release } = useFollow();
   const pieces = usePieces(box.ref);
@@ -135,12 +152,13 @@ export function Conversation({
     setFindOpen(false);
     if (!touchOnly()) window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
   };
+  useBack(findOpen, closeFind);
 
   // Mod+F finds in the conversation (not from the terminal nor a dialog).
   useEffect(() => {
     const open = () => setFindOpen(true);
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !hasMod(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      if (e.defaultPrevented || isComposing(e) || !hasMod(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
       const s = getState();
       if (s.screen || s.mcpOpen || document.querySelector('[role="dialog"]')) return;
       if (e.target instanceof HTMLElement && e.target.closest(".xterm")) return;
@@ -161,23 +179,13 @@ export function Conversation({
   }, [messages]);
 
   return (
-    <>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={body} className="flex min-h-0 flex-1 flex-col [container:messages/size]">
+      <div className="@container/transcript relative flex min-h-0 flex-1 flex-col">
         {findOpen && <FindBar root={content} messages={messages} pieces={pieces} onClose={closeFind} onJump={release} />}
         <div {...box} className="yume-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
-          <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] phone:px-4 phone:pt-5">
-            {loadError && !loaded ? (
-              <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
-                <IconAlert className="shrink-0 text-ember-ink" />
-                <p className="min-w-0 flex-1 text-ink-soft">
-                  {t.thread.loadFailed} <span className="text-ink-mute">{loadError}</span>
-                </p>
-                <button type="button" onClick={() => void selectThread(thread.id)} className="shrink-0 rounded-chip px-3 py-1.5 font-medium text-ink hover:bg-cloud-line">
-                  {t.common.retry}
-                </button>
-              </div>
-            ) : !loaded ? (
-              <Skeleton label={t.common.loading} />
+          <div ref={content} className="mx-auto max-w-[760px] space-y-6 px-7 pt-8 text-md pb-[max(2.5rem,var(--approval-cards,0px))] @max-md/sheet:px-4 @max-md/sheet:pt-5 phone:px-4 phone:pt-5">
+            {!loaded ? (
+              !loadError && <Skeleton label={t.common.loading} />
             ) : empty && !messages.length && !running ? (
               empty
             ) : (
@@ -185,7 +193,19 @@ export function Conversation({
                 <MessageList messages={messages} thread={thread} providerLabel={agentName ?? label.provider} editable={!archived && !running && !compacting} />
               </PiecesContext>
             )}
-            {error && !running && <TurnError error={error} asked={archived ? undefined : lastUser} />}
+            {loadError ? (
+              <div role="alert" className="yume-enter flex items-center gap-3 rounded-control bg-ember/8 px-4 py-3 text-sm ring-1 ring-ember/25">
+                <IconAlert className="shrink-0 text-ember-ink" />
+                <p className="min-w-0 flex-1 text-ink-soft">
+                  {t.thread.loadFailed} <span className="text-ink-mute">{loadError}</span>
+                </p>
+                <button type="button" onClick={() => void loadThread(thread.id)} className="shrink-0 rounded-chip px-3 py-1.5 font-medium text-ink hover:bg-cloud-line">
+                  {t.common.retry}
+                </button>
+              </div>
+            ) : error && !running && (
+              <TurnError error={error} asked={archived ? undefined : lastUser} />
+            )}
           </div>
         </div>
         {!atBottom && loaded && messages.length > 0 && (
@@ -205,13 +225,13 @@ export function Conversation({
         <ApprovalCards place="thread" />
       </div>
 
-      <div onKeyDown={turnPage} className="mx-auto w-full max-w-[808px] px-6 pb-4 phone:px-2 phone:pb-2">
+      <div onKeyDown={turnPage} className="thread-footer relative mx-auto flex max-h-[calc(100%-56px)] w-full max-w-[808px] flex-col px-6 pb-4 @max-md/sheet:px-3 @max-md/sheet:pb-3 phone:px-2 phone:pb-2">
         {archived ? (
           <ArchivedBar threadId={thread.id} />
         ) : (
           <>
             {compacting && <CompactionStrip provider={label.provider} />}
-            <QueueStrip threadId={thread.id} />
+            <QueueStrip key={thread.id} threadId={thread.id} body={body} />
             <Perch />
             <Composer
               selection={selection}
@@ -219,12 +239,12 @@ export function Conversation({
               effort={thread.effort ?? null}
               thread={thread}
               running={running}
-              placeholder={running ? t.thread.steer(agentName ?? label.provider, touchOnly() ? undefined : kbd("Mod+Enter")) : placeholder}
+              placeholder={running ? busyHint : placeholder}
             />
           </>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -439,66 +459,12 @@ function FindBar({
     }
   };
 
-  const count = ranges.length;
   return (
-    <div
-      role="search"
-      className="yume-enter absolute top-3 right-4 z-10 flex items-center gap-1 rounded-bubble bg-cloud-warm py-1 pr-1 pl-3 shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade phone:inset-x-3"
-    >
-      <IconSearch width={15} height={15} className="shrink-0 text-ink-mute" />
-      <input
-        ref={input}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (isComposing(e.nativeEvent)) return;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            jump(e.shiftKey ? -1 : 1);
-          } else if (e.key === "Escape") {
-            // Closes the find bar only: the running agent keeps going.
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          }
-        }}
-        placeholder={t.thread.findPlaceholder}
-        aria-label={t.thread.find}
-        className="w-44 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none phone:min-w-0 phone:flex-1"
-      />
-      <span className="min-w-14 shrink-0 text-right text-xs text-ink-mute" aria-live="polite">
-        {words && (count ? t.thread.findCount(index + 1, count) : found.words === words ? t.thread.noMatches : "…")}
-      </span>
-      <button
-        type="button"
-        onClick={() => jump(-1)}
-        disabled={!count}
-        aria-label={t.thread.prevMatch}
-        title={`${t.thread.prevMatch} (${kbd("Shift+Enter")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
-      >
-        <IconChevron width={15} height={15} className="rotate-180" />
-      </button>
-      <button
-        type="button"
-        onClick={() => jump(1)}
-        disabled={!count}
-        aria-label={t.thread.nextMatch}
-        title={`${t.thread.nextMatch} (${kbd("Enter")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
-      >
-        <IconChevron width={15} height={15} />
-      </button>
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={t.common.close}
-        title={`${t.common.close} (${kbd("Esc")})`}
-        className="grid size-7 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink phone:size-9"
-      >
-        <IconClose width={15} height={15} />
-      </button>
-    </div>
+    <FindField
+      input={input} label={t.thread.find} query={query} onQuery={setQuery}
+      count={ranges.length} index={index} complete={found.words === words}
+      onStep={jump} onClose={onClose}
+    />
   );
 }
 

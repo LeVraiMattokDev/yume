@@ -7,7 +7,9 @@ import { ProviderRegistry } from "../src/providers/registry.ts";
 import type { TurnContext } from "../src/providers/types.ts";
 import { Store } from "../src/store.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
-import { cleanLine, smallModel } from "../src/writing.ts";
+import * as writing from "../src/writing.ts";
+
+const { cleanLine, smallModel } = writing;
 
 it("only selects an advertised lightweight model", () => {
   const list = (...ids: string[]) => ids.map((id) => ({ id, label: id }));
@@ -57,6 +59,7 @@ beforeEach(() => {
   turns = new TurnRunner(store, providers, bus, { dataDir: dir, replySuggestions: () => enabled });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   db.sqlite.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -110,5 +113,43 @@ it("keeps the fallback after generation fails", async () => {
   turns.send(id, "First line\nDetails");
   await vi.waitFor(() => expect(fail).toHaveBeenCalledTimes(2));
   expect(store.getThread(id)).toMatchObject({ title: "First line", status: "idle" });
+  expect(suggestions).toEqual([]);
+});
+
+it("uses the first attachment for a request with only spaces", async () => {
+  const write = vi.fn(async () => {});
+  generate = write;
+  turns.send(id, "  \n ", [{ name: "notes.txt", mime: "text/plain", dataBase64: "aGk=" }]);
+  await turns.waitForIdle(id);
+  expect(store.getThread(id)?.title).toBe("notes.txt");
+  expect(write).not.toHaveBeenCalled();
+});
+
+function pendingLine() {
+  let release!: (line: string) => void;
+  const pending = new Promise<string>((resolve) => { release = resolve; });
+  vi.spyOn(writing, "writeLine").mockReturnValue(pending);
+  return { release, pending };
+}
+
+it("ignores a late title after its request has been rewound", async () => {
+  const { release, pending } = pendingLine();
+  enabled = false;
+  const { turnId } = turns.send(id, "Fix login");
+  await turns.waitForIdle(id);
+  store.removeMessages(id, store.listMessages(id).map((m) => m.id), [turnId]);
+  release("Late title");
+  await pending;
+  expect(store.getThread(id)?.title).toBe("Fix login");
+});
+
+it("does not offer a reply after the conversation was archived", async () => {
+  const { release, pending } = pendingLine();
+  store.updateThread(id, { title: "Existing" });
+  turns.send(id, "Fix login");
+  await turns.waitForIdle(id);
+  store.updateThread(id, { archivedAt: Date.now() });
+  release("Test it");
+  await pending;
   expect(suggestions).toEqual([]);
 });

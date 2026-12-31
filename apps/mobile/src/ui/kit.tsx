@@ -131,7 +131,7 @@ export function Card({ title, note, children }: { title?: string; note?: string;
 }
 
 /** One choice among a few, on one line. */
-export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (value: T) => void }) {
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; accessibilityLabel?: string }[]; onChange: (value: T) => void }) {
   const c = useColors();
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", padding: 3, borderRadius: RADIUS.control, backgroundColor: c.cloudLine }}>
@@ -141,13 +141,15 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           <Pressable
             key={option.id}
             accessibilityRole="radio"
+            accessibilityLabel={option.accessibilityLabel ?? option.label}
             accessibilityState={{ checked }}
+            hitSlop={{ top: 2, bottom: 2 }}
             onPress={() => {
               if (checked) return;
               tap();
               onChange(option.id);
             }}
-            style={{ flexGrow: 1, flexShrink: 1, minHeight: 40, paddingHorizontal: 4, alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control - 3, backgroundColor: checked ? c.cloudWarm : "transparent" }}
+            style={{ flexGrow: 1, flexShrink: 1, minWidth: 44, minHeight: 40, paddingHorizontal: 4, alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control - 3, backgroundColor: checked ? c.cloudWarm : "transparent" }}
           >
             <Text size="xs" font="medium" tone={checked ? "ink" : "inkMute"} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {option.label}

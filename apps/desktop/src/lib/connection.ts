@@ -56,8 +56,11 @@ export function loadSavedConnection(): ConnectionTarget | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as Partial<ConnectionTarget>;
-    return v.url && v.token ? { url: v.url, token: v.token } : null;
+    const v = JSON.parse(raw) as Partial<ConnectionTarget> | null;
+    if (typeof v?.url !== "string" || typeof v.token !== "string" || !v.token.trim()) return null;
+    const url = new URL(v.url);
+    if (!["ws:", "wss:", "http:", "https:"].includes(url.protocol) || url.hash) return null;
+    return { url: v.url, token: v.token };
   } catch {
     return null;
   }

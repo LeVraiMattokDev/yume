@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { kbd } from "./kbd.ts";
-import { escapeStopsAgent, goesToComposer, groupedShortcuts, isComposing, isTypingTarget, pickThread, SHORTCUTS } from "./shortcuts.ts";
+import { enterDelivery, escapeStopsAgent, goesToComposer, groupedShortcuts, isComposing, isTypingTarget, pickThread, SHORTCUTS, terminalShortcut, turnKeys } from "./shortcuts.ts";
 
 const el = (tagName: string, inside: string[] = []) => ({ tagName, closest: (sel: string) => (inside.includes(sel) ? {} : null) });
 
@@ -9,13 +9,14 @@ describe("escapeStopsAgent", () => {
   it("stops from the page or the message box", () => {
     expect(escapeStopsAgent(body, body)).toBe(true);
     expect(escapeStopsAgent(null, body)).toBe(true);
-    expect(escapeStopsAgent(el("TEXTAREA"), body)).toBe(true);
+    expect(escapeStopsAgent(el("TEXTAREA", ["[data-composer]"]), body)).toBe(true);
   });
   it("leaves Escape to other fields, the terminal and dialogs", () => {
     expect(escapeStopsAgent(el("INPUT"), body)).toBe(false);
     expect(escapeStopsAgent(el("BUTTON"), body)).toBe(false);
     expect(escapeStopsAgent(el("TEXTAREA", [".xterm"]), body)).toBe(false);
-    expect(escapeStopsAgent(el("TEXTAREA", ['[role="dialog"]']), body)).toBe(false);
+    expect(escapeStopsAgent(el("TEXTAREA"), body)).toBe(false);
+    expect(escapeStopsAgent(el("TEXTAREA", ["[data-composer]", '[role="dialog"]']), body)).toBe(false);
   });
 });
 
@@ -74,13 +75,63 @@ describe("thread switching", () => {
   });
 });
 
+describe("delivery shortcuts", () => {
+  const enter = { ctrlKey: false, metaKey: false };
+  const ctrl = { ...enter, ctrlKey: true };
+  const cmd = { ...enter, metaKey: true };
+
+  it.each([true, false])("keeps all send shortcuts when idle (queue on Enter: %s)", (queue) => {
+    for (const keys of [enter, ctrl, cmd]) expect(enterDelivery(false, queue, keys)).toBe("auto");
+  });
+
+  it.each([true, false])("matches both button hints during a turn (queue on Enter: %s)", (queue) => {
+    const hints = turnKeys(queue);
+    for (const keys of [enter, ctrl, cmd]) {
+      const delivery = enterDelivery(true, queue, keys);
+      expect(delivery).toBe((keys === enter) === queue ? "auto" : "steer");
+      expect(hints[delivery === "auto" ? "queue" : "steer"]).toBe(keys === enter ? "Enter" : "Mod+Enter");
+    }
+  });
+});
+
+describe("terminal navigation", () => {
+  const key = (key: string, mods: Partial<KeyboardEvent> = {}, mac = false) => terminalShortcut({
+    key, code: key, ctrlKey: !mac, metaKey: mac, shiftKey: false, altKey: false, getModifierState: () => false, ...mods,
+  } as KeyboardEvent, mac);
+
+  it("uses the terminal selection shortcut on each platform", () => {
+    expect(key("a")).toBeUndefined();
+    expect(key("A", { shiftKey: true })).toBe("all");
+    expect(key("a", {}, true)).toBe("all");
+    expect(key("a", { ctrlKey: true, metaKey: false }, true)).toBeUndefined();
+  });
+
+  it.each([true, false])("navigates scrollback without intercepting shell navigation (mac: %s)", (mac) => {
+    expect(key("Home", { shiftKey: true }, mac)).toBe("start");
+    expect(key("End", { shiftKey: true }, mac)).toBe("end");
+    expect(key("Home", {}, mac)).toBeUndefined();
+    expect(key("End", { shiftKey: true, keyCode: 229 }, mac)).toBeUndefined();
+    expect(key("End", { shiftKey: true, isComposing: true }, mac)).toBeUndefined();
+  });
+
+  it("cycles tabs and passes through AltGr characters and unrelated keyboard layouts", () => {
+    const bracket = { code: "BracketRight", altKey: true };
+    expect(key("]", bracket)).toBe("next");
+    expect(key("[", { ...bracket, code: "BracketLeft" })).toBe("previous");
+    expect(key("}", { code: "BracketRight", shiftKey: true }, true)).toBe("next");
+    expect(key("]", { ...bracket, getModifierState: (mod) => mod === "AltGraph" })).toBeUndefined();
+    expect(key("]", { ...bracket, code: "Digit9" })).toBeUndefined();
+    expect(key("ü", bracket)).toBeUndefined();
+  });
+});
+
 describe("shortcut list", () => {
   it("has unique ids, every group used, labels that render", () => {
     const ids = SHORTCUTS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
     const keys = SHORTCUTS.flatMap((s) => s.keys);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(groupedShortcuts().map((g) => g.group)).toEqual(["general", "threads", "composer", "tools"]);
+    expect(groupedShortcuts().map((g) => g.group)).toEqual(["general", "threads", "composer", "tools", "terminal"]);
     expect(kbd("Mod+1…9", false)).toBe("Ctrl 1…9");
     expect(kbd("Mod+/", true)).toBe("⌘/");
   });

@@ -18,28 +18,37 @@ export function relativeTo(path: string, cwd: string | undefined): string {
   return path.split(root + "/").join("").split(root + "\\").join("");
 }
 
-/** The file of a folder that a link of a reply leads to, relative to it, with the line agents often add. Null for a web address or a place outside. */
+/** Map a path as printed by the tool to a file in the thread. Only Windows treats backslashes as separators. */
+export function pathIn(name: string, cwd: string): string | null {
+  const windows = /^[a-z]:[\\/]|^\\\\/i.test(cwd);
+  const local = (s: string) => windows ? s.replaceAll("\\", "/").replace(/^\/(?=[a-z]:\/)/i, "") : s;
+  let path = local(name);
+  const root = local(cwd).replace(/\/+$/, "") + "/";
+  if (/^[a-z]:[\\/]/i.test(path) || path.startsWith("/")) {
+    if (!(windows ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root))) return null;
+    path = path.slice(root.length);
+  } else if (/^[a-z][a-z\d+.-]*:/i.test(path)) return null;
+  if (path.endsWith("/") || path.startsWith("\\") || path.includes("\0") || path.split(/[\\/]/).includes("..")) return null;
+  return path.split("/").filter((part) => part && part !== ".").join("/") || null;
+}
+
+/** Decode the path after taking off the link's line or fragment, so a literal %23L7 stays in the filename. */
 export function fileIn(href: string, cwd: string): { path: string; line?: number } | null {
-  let path = href;
+  const hash = href.indexOf("#");
+  const at = hash < 0 ? /:(\d+)(?::\d+)?$/.exec(href) : /^#L?(\d+)(?:-L?\d+)?$/i.exec(href.slice(hash));
+  let name = href.slice(0, hash < 0 ? at?.index : hash);
+  if (/^file:\/\//i.test(name)) {
+    name = name.slice(7).replace(/^localhost(?=\/)/i, "");
+    if (!/^(?:\/|[a-z]:[\\/])/i.test(name)) return null;
+  }
   try {
-    path = decodeURIComponent(href);
+    name = decodeURIComponent(name);
   } catch {
     // A "%" in the name of a file.
   }
-  const at = /#L?(\d+).*$|:(\d+)(:\d+)*$/i.exec(path);
-  path = path
-    .slice(0, at?.index)
-    .replace(/^file:\/\//i, "")
-    .replaceAll("\\", "/")
-    .replace(/^\/(?=[a-z]:\/)/i, "");
-  const root = `${cwd.replaceAll("\\", "/").replace(/\/+$/, "")}/`;
-  const drive = /^[a-z]:\//i.test(path);
-  if (drive || path.startsWith("/")) {
-    if (!(drive ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root))) return null;
-    path = path.slice(root.length);
-  } else if (/^([a-z][a-z\d+-]*:|#)/i.test(path)) return null;
-  path = path.replace(/^(\.\/)+/, "");
-  return !path || path.endsWith("/") || path.split("/").includes("..") ? null : { path, line: at ? Number(at[1] ?? at[2]) : undefined };
+  const path = pathIn(name, cwd);
+  const line = Number(at?.[1]);
+  return path ? { path, line: Number.isSafeInteger(line) && line > 0 ? line : undefined } : null;
 }
 
 export function formatBytes(n: number): string {

@@ -13,7 +13,16 @@ export function backUp(sqlite: Database.Database, path: string, version: number)
   const target = backupPath(path, version);
   const partial = `${target}.tmp`;
   rmSync(partial, { force: true });
-  const [{ busy }] = sqlite.pragma("wal_checkpoint(TRUNCATE)") as [{ busy: number }];
+  // An open reader can hold its snapshot indefinitely. Take the live backup path
+  // immediately instead of blocking startup for the full write timeout.
+  const timeout = sqlite.pragma("busy_timeout", { simple: true });
+  let busy: number;
+  try {
+    sqlite.pragma("busy_timeout = 0");
+    busy = (sqlite.pragma("wal_checkpoint(TRUNCATE)") as [{ busy: number }])[0].busy;
+  } finally {
+    sqlite.pragma(`busy_timeout = ${timeout}`);
+  }
   try {
     // Another program reads the database: its file alone does not hold everything.
     if (busy) sqlite.prepare("VACUUM INTO ?").run(partial);

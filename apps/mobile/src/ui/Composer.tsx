@@ -69,10 +69,13 @@ function askSource(onCamera: () => void, onLibrary: () => void) {
 export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, onSend }: { draftKey: string; /** None yet for a new one. */ thread?: Thread; placeholder: string; autoFocus?: boolean; disabled?: boolean; onSend: (delivery: SendDelivery) => void }) {
   const c = useColors();
   const router = useRouter();
+  const computerId = useApp((s) => s.computerId);
   const draft = useApp((s) => s.drafts[draftKey]) ?? NO_DRAFT;
   const providers = useApp((s) => s.providers);
   const next = useApp((s) => s.next);
-  const connected = useApp((s) => s.connection.state === "open");
+  const connection = useApp((s) => s.connection);
+  const connected = connection.state === "open";
+  const needsUpdate = connected && draft.receipt && !connection.daemon.sendReceipts;
   const [error, setError] = useState<string | null>(null);
 
   const running = thread?.status === "running";
@@ -89,34 +92,44 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   const matches = prompts && query !== null ? matchPrompts(prompts, query) : [];
   const written = draft.text.trim() !== "" || draft.pictures.length > 0;
   const tooLong = draft.text.length > MAX_MESSAGE;
-  const canSend = written && connected && !disabled && !draft.sending && !tooLong;
-  const problem = error ?? draft.error ?? (tooLong && t.composer.tooLong);
+  const canSend = written && connected && !needsUpdate && !disabled && !draft.sending && !tooLong;
+  const sendError = typeof draft.error === "object" ? t.mobile.draftNotSaved : draft.error;
+  const problem = needsUpdate ? t.mobile.errors.old : error ?? sendError ?? (tooLong && t.composer.tooLong);
   const choice = choiceOf(thread, next);
   const effort = effortLabel(providers, choice, t);
+  const current = () => getState().computerId === computerId;
+  const edit = (patch: Parameters<typeof setDraft>[1]) => setDraft(draftKey, patch, computerId);
 
   const choose = (what: "model" | "effort" | "mode") => {
+    if (!current()) return;
     Keyboard.dismiss();
     router.push({ pathname: "/choose", params: { what, ...(thread ? { threadId: thread.id } : {}) } });
   };
 
   const send = (delivery: SendDelivery) => {
+    if (!current()) return;
     tap();
     setError(null);
     onSend(delivery);
   };
 
   const attach = async (pick: () => Promise<Picture[] | null>) => {
+    if (!current()) return;
     setError(null);
     try {
       const pictures = await pick();
-      if (!pictures) return ask(t.mobile.cameraOff, undefined, t.mobile.openSettings, openSystemSettings);
-      if (pictures.length) setDraft(draftKey, { pictures: [...(getState().drafts[draftKey] ?? NO_DRAFT).pictures, ...pictures].slice(0, MAX_PICTURES) });
+      if (!pictures) {
+        if (current()) ask(t.mobile.cameraOff, undefined, t.mobile.openSettings, openSystemSettings);
+        return;
+      }
+      if (pictures.length) edit((before) => ({ pictures: [...before.pictures, ...pictures].slice(0, MAX_PICTURES) }));
     } catch (e) {
       setError(errorText(e));
     }
   };
 
   const stop = () => {
+    if (!current()) return;
     tap();
     call("threads.interrupt", { threadId: thread!.id }).catch((e: unknown) => setError(errorText(e)));
   };
@@ -137,7 +150,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
                 accessibilityRole="button"
                 accessibilityLabel={t.composer.removeFile(picture.name)}
                 hitSlop={10}
-                onPress={() => setDraft(draftKey, { pictures: draft.pictures.filter((_, at) => at !== i) })}
+                onPress={() => edit({ pictures: draft.pictures.filter((_, at) => at !== i) })}
                 style={{ position: "absolute", top: -6, right: -6, width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: c.ink }}
               >
                 <Icon name="close" size={14} color={c.cloud} />
@@ -151,7 +164,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
           {matches.map((prompt) => (
             <Pressable key={prompt.id} accessibilityRole="button" accessibilityHint={prompt.text}
-              onPress={() => setDraft(draftKey, { text: prompt.text })}
+              onPress={() => edit({ text: prompt.text })}
               style={{ minHeight: 44, maxWidth: 240, justifyContent: "center", backgroundColor: c.cloudLine, borderRadius: RADIUS.control, paddingHorizontal: 12 }}>
               <Text size="sm" font="medium" tone="skyInk" numberOfLines={1}>/{prompt.name}</Text>
             </Pressable>
@@ -163,7 +176,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
           style={{ paddingHorizontal: 12, paddingVertical: 10 }}
           onPress={() => {
             ignore(offer.messageId);
-            setDraft(draftKey, { text: offer.text });
+            edit({ text: offer.text });
           }}>
           <Text numberOfLines={2} style={{ color: c.inkMute }}>{offer.text}</Text>
         </Pressable>
@@ -172,7 +185,7 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
         value={draft.text}
         onChangeText={(text) => {
           if (text && suggestion) ignore(suggestion.messageId);
-          setDraft(draftKey, { text });
+          edit({ text });
         }}
         placeholder={prompts?.length ? placeholder + " · / " + t.prompts.title : placeholder}
         accessibilityHint={prompts?.length ? t.prompts.hint : undefined}

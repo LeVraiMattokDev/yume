@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
 import { checkpointRef } from "../src/checkpoints.ts";
 import { folderId } from "../src/git.ts";
+import { TerminalManager } from "../src/terminal.ts";
+import { ThreadService } from "../src/threads.ts";
 import { Trash } from "../src/trash.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 import { HELD_MS, holdFolder } from "./fixtures/hold.ts";
@@ -54,6 +56,139 @@ describe("deleting a thread", () => {
   const newThread = (workspace: "root" | "worktree") => client.call("threads.create", { projectId, providerId: "mock", model: "cloud", mode: "full-access", title: "Lanterns", workspace });
   const attachmentsOf = (thread: Thread) => join(daemon.dir, "attachments", thread.id);
   const note = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("note").toString("base64") };
+
+  it.each(["rewound", "another thread", "assistant"])("does not resend without files when the source message is invalid (%s)", async (source) => {
+    const { id } = await newThread("root");
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    await client.call("threads.send", { threadId: id, text: "Read this", attachments: [note] });
+    await daemon.turns.waitForIdle(id);
+    const [asked, reply] = await client.call("threads.messages", { threadId: id });
+    if (source === "rewound") await client.call("threads.rewind", { threadId: id, messageId: asked!.id, restoreFiles: false });
+    const threadId = source === "another thread" ? (await newThread("root")).id : id;
+    const filesOf = source === "assistant" ? reply!.id : asked!.id;
+    const before = daemon.store.listMessages(threadId);
+    await expect(client.call("threads.send", { threadId, filesOf, text: "Read this", delivery: "auto" })).rejects.toThrow("User message not found");
+    expect(daemon.store.listMessages(threadId)).toEqual(before);
+    expect(daemon.turns.queue(threadId)).toEqual([]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not undo an archive if a send sees the worktree disappear before the archive is saved", async () => {
+    const { id: threadId, worktree } = await newThread("worktree");
+    let resume!: () => void;
+    const pause = vi.spyOn(ThreadService.prototype, "forgetCheckpoints").mockImplementationOnce(() => new Promise<void>((done) => (resume = done)));
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const settling = client.call("threads.settle", { threadId, removeWorktree: true });
+    await vi.waitFor(() => expect(pause).toHaveBeenCalled(), { timeout: 10_000 });
+    expect(existsSync(worktree!.path)).toBe(false);
+    expect(daemon.store.getThread(threadId)?.archivedAt).toBeNull();
+    const sending = client.call("threads.send", { threadId, text: "Late" }).catch((e: Error) => e.message);
+    // Let the server receive the send before the archive completes.
+    await client.call("daemon.info", {});
+    resume();
+    const archived = await settling;
+    const result = await sending;
+    await daemon.turns.waitForIdle(threadId);
+    expect(result).toMatch(/archived/);
+    expect(daemon.store.getThread(threadId)).toMatchObject({ archivedAt: archived.archivedAt, cwd: repo });
+    expect(daemon.store.listMessages(threadId)).toEqual([]);
+    expect(run).not.toHaveBeenCalled();
+    expect(existsSync(worktree!.path)).toBe(false);
+    const reopened = await client.call("threads.update", { threadId, archived: false });
+    expect(reopened).toMatchObject({ archivedAt: null, cwd: worktree!.path });
+    expect(existsSync(worktree!.path)).toBe(true);
+  });
+
+  it.each(["deleted", "archived"])("refuses new messages while a slow agent stops for a thread being %s", async (action) => {
+    const thread = await newThread("root");
+    const threadId = thread.id;
+    let release!: () => void;
+    let stopping = false;
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockImplementationOnce((ctx) => new Promise<void>((resolve) => {
+      release = resolve;
+      ctx.signal.addEventListener("abort", () => { stopping = true; });
+    }));
+    await client.call("threads.send", { threadId, text: "First" });
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    await client.call("threads.send", { threadId, text: "Already queued", delivery: "queue" });
+    const other = await daemon.connect();
+    const closing = action === "deleted" ? client.call("threads.delete", { threadId }) : client.call("threads.settle", { threadId });
+    try {
+      await vi.waitFor(() => expect(stopping).toBe(true));
+      const attempts = await Promise.allSettled((["auto", "queue", "steer"] as const).map((delivery) =>
+        other.call("threads.send", { threadId, delivery, text: delivery, attachments: [note] }),
+      ));
+      for (const result of attempts) expect(result).toMatchObject({ status: "rejected", reason: { message: "This thread is being closed" } });
+      expect(await other.call("threads.queue", { threadId })).toMatchObject([{ text: "Already queued" }]);
+      expect(existsSync(attachmentsOf(thread))).toBe(false);
+    } finally {
+      release();
+      other.ws.close();
+      await closing;
+    }
+    if (action === "archived") expect(await client.call("threads.queue", { threadId })).toMatchObject([{ text: "Already queued" }]);
+    else expect(daemon.store.getThread(threadId)).toBeUndefined();
+  });
+
+  it("refuses a terminal in another repository at the worktree path and accepts the restored worktree", async () => {
+    const { id: threadId, worktree } = await newThread("worktree");
+    const path = worktree!.path;
+    const previous = path + "-moved";
+    const open = (slot: number) => client.call("terminal.open", { threadId, slot, cols: 80, rows: 24 });
+    vi.stubEnv("YUME_SHELL", process.execPath);
+    vi.stubEnv("NODE_REPL_HISTORY", "");
+    try {
+      renameSync(path, previous);
+      makeRepo(path);
+      for (const slot of [1, 2]) await expect(open(slot)).rejects.toThrow("not the worktree");
+      expect(await client.call("terminal.list", { threadId })).toEqual([]);
+      expect(readFileSync(join(path, "a.txt"), "utf8")).toBe("a.txt\n");
+      rmSync(path, { recursive: true, force: true });
+      // A message brings the missing worktree back from its branch.
+      vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+      await client.call("threads.send", { threadId, text: "Resume" });
+      await daemon.turns.waitForIdle(threadId);
+      expect(await open(2)).toMatchObject({ slot: 2, cwd: path });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("never opens a worktree terminal in the project folder while the thread is archived", async () => {
+    const { id: threadId, worktree } = await newThread("worktree");
+    const archived = await client.call("threads.settle", { threadId, removeWorktree: true });
+    expect(archived.cwd).toBe(repo);
+    expect(existsSync(worktree!.path)).toBe(false);
+    const open = (slot?: number) => client.call("terminal.open", { threadId, slot, cols: 80, rows: 24 });
+    vi.stubEnv("YUME_SHELL", process.execPath);
+    vi.stubEnv("NODE_REPL_HISTORY", "");
+    try {
+      await expect(open()).rejects.toThrow("archived");
+      await expect(open(4)).rejects.toThrow("archived");
+      expect(await client.call("terminal.list", { threadId })).toEqual([]);
+      await client.call("threads.update", { threadId, archived: false });
+      expect(await open()).toMatchObject({ slot: 1, cwd: worktree!.path });
+      expect(await open(4)).toMatchObject({ slot: 4, cwd: worktree!.path });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(["deleted", "archived"])("does not start a shell while its thread is being %s", async (action) => {
+    const { id: threadId } = await newThread("root");
+    let resume!: () => void;
+    const halt = vi.spyOn(daemon.turns, "halt").mockImplementationOnce(() => new Promise<void>((done) => (resume = done)));
+    const open = vi.spyOn(TerminalManager.prototype, "open").mockRejectedValueOnce(new Error("Unexpected shell"));
+    const removing = action === "deleted" ? client.call("threads.delete", { threadId }) : client.call("threads.settle", { threadId, removeWorktree: false });
+    await vi.waitFor(() => expect(halt).toHaveBeenCalled());
+    const opening = client.call("terminal.open", { threadId, cols: 80, rows: 24 }).catch((e: Error) => e.message);
+    // Both requests have reached the server before closing resumes.
+    await client.call("daemon.info", {});
+    resume();
+    await removing;
+    expect(await opening).toMatch(action === "deleted" ? /Thread not found/ : /Thread changed/);
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it("erases its worktree, its branch, its checkpoints and its attachments", async () => {
     const thread = await newThread("worktree");

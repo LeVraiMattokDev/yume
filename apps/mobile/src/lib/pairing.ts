@@ -1,4 +1,4 @@
-import { normalizePairingCode, PAIR_PATH, PAIRING_CODE_LENGTH, type DevicePlatform, type PairedDevice, type RemoteAddress } from "@yume/protocol";
+import { normalizePairingCode, PAIR_PATH, PAIRING_CODE_LENGTH, remoteOrigin, type DevicePlatform, type PairedDevice, type RemoteAddress } from "@yume/protocol";
 
 /** A computer this phone is paired with. */
 export interface Computer {
@@ -14,6 +14,26 @@ export interface PairedComputer {
   computer: Computer;
   /** Key of this phone, for the keychain. */
   token: string;
+}
+
+/** A partial backup must not keep the phone from reaching the computers that are still usable. */
+export function savedComputers(saved: unknown, insecure = false): Computer[] {
+  if (!Array.isArray(saved)) return [];
+  const computers: Computer[] = [];
+  for (const entry of saved) {
+    if (!entry || typeof entry.id !== "string" || !entry.id || typeof entry.deviceId !== "string" || !entry.deviceId || !Array.isArray(entry.addresses)) continue;
+    const addresses: Computer["addresses"] = [];
+    for (const item of entry.addresses) {
+      const url = typeof item?.url === "string" && remoteOrigin(item.url, insecure);
+      if (!url || addresses.some((a) => a.url === url)) continue;
+      const kind = item.kind === "public" || item.kind === "tunnel" || item.kind === "tailnet" ? item.kind : null;
+      addresses.push({ kind, url });
+    }
+    if (!addresses.length || computers.some((c) => c.id === entry.id)) continue;
+    const name = typeof entry.name === "string" && entry.name ? entry.name : addresses[0]!.url;
+    computers.push({ id: entry.id, deviceId: entry.deviceId, name, addresses });
+  }
+  return computers;
 }
 
 /**

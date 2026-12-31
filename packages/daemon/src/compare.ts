@@ -3,6 +3,7 @@ import { RpcError } from "./errors.ts";
 import {
   changesSince,
   checkMergeTarget,
+  checkThreadBranch,
   discardWorktree,
   gitCommit,
   gitDiff,
@@ -109,7 +110,7 @@ export class CompareService {
           return { threadId: id, files, uncommitted: status.files.length };
         }
         if (!(await isBranch(project.path, worktree.branch))) return { threadId: id, files: null, uncommitted: 0 };
-        return { threadId: id, files: await changesSince(project.path, comparison.baseCommit, worktree.branch), uncommitted: 0 };
+        return { threadId: id, files: await changesSince(project.path, comparison.baseCommit, `refs/heads/${worktree.branch}`), uncommitted: 0 };
       }),
     );
   }
@@ -119,7 +120,7 @@ export class CompareService {
     const { worktree } = this.contender(comparison, threadId);
     return (await hasWorktree(worktree))
       ? gitDiff(worktree.path, path, { ...options, since: comparison.baseCommit })
-      : gitDiffBetween(project.path, path, comparison.baseCommit, worktree.branch, options);
+      : gitDiffBetween(project.path, path, comparison.baseCommit, `refs/heads/${worktree.branch}`, options);
   }
 
   /** Merges a contender into the base branch, its pending changes committed first unless it is archived. The others are left alone. */
@@ -133,7 +134,9 @@ export class CompareService {
       await checkMergeTarget(project.path, worktree.baseRef);
       if ((await gitStatus(worktree.path)).files.length) {
         if (archivedAt) throw new RpcError("conflict", "This thread is archived");
-        await gitCommit(await worktreeTop(project.path, worktree), message, undefined, { everything: true });
+        const cwd = await worktreeTop(project.path, worktree);
+        await checkThreadBranch(cwd, worktree.branch);
+        await gitCommit(cwd, message, undefined, { everything: true });
       }
       const merged = await gitMerge(project.path, worktree);
       this.save({ ...this.require(comparisonId).comparison, keptThreadId: threadId });

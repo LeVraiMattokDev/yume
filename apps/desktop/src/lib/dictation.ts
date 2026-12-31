@@ -1,4 +1,5 @@
 import { isTauri } from "./connection.ts";
+import { preferences } from "./preferences.ts";
 
 /**
  * Dictation: the microphone is recorded here, the speech is turned into text by whisper.cpp in the
@@ -18,11 +19,11 @@ export interface ModelInfo {
 export const dictationAvailable = () => isTauri() && typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
 export function savedModel(): DictationModel {
-  return localStorage.getItem(MODEL_KEY) === "small" ? "small" : "base";
+  return preferences.getItem(MODEL_KEY) === "small" ? "small" : "base";
 }
 
 export function saveModel(model: DictationModel) {
-  localStorage.setItem(MODEL_KEY, model);
+  preferences.setItem(MODEL_KEY, model);
 }
 
 async function core() {

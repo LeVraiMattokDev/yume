@@ -98,4 +98,12 @@ describe("startingLineup", () => {
     const saved = [first, { providerId: "gone", model: null, effort: null }, { providerId: "two", model: null, effort: null }];
     expect(startingLineup([provider("one", ["x"]), provider("two", ["y"])], first, saved)).toEqual([saved[0], saved[2]]);
   });
+
+  it("ignores corrupted entries and limits the restored lineup", () => {
+    const providers = [provider("one", ["x"]), provider("two", ["y"])];
+    const other = { providerId: "two", model: "y", effort: null };
+    expect(startingLineup(providers, first, {})).toEqual([first, other]);
+    expect(startingLineup(providers, first, [null, { ...first, model: 42 }, other, first])).toEqual([other, first]);
+    expect(startingLineup(providers, first, [first, other, first, other, first])).toEqual([first, other, first, other]);
+  });
 });

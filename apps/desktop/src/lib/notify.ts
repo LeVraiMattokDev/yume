@@ -1,6 +1,6 @@
 import type { DaemonEvent, Message } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
-import type { AppState } from "../state/store.ts";
+import { getState, type AppState } from "../state/store.ts";
 import { plainText } from "./baku.ts";
 import { askOf, toolTitle } from "./requests.ts";
 import { stoppedReply } from "./streaming.ts";
@@ -53,16 +53,26 @@ const seen = new Set<string>();
  * Permission is asked the first time one would show. A click brings the window and the thread back.
  */
 export function notifyAttention(a: Attention, open: (threadId: string) => void) {
-  if (typeof Notification === "undefined" || document.hasFocus() || seen.has(a.key)) return;
-  seen.add(a.key);
+  if (typeof Notification === "undefined" || document.hasFocus()) return;
+  const { computerId } = getState();
+  if (!computerId) return;
+  const key = `${computerId}:${a.key}`;
+  if (seen.has(key)) return;
+  seen.add(key);
   const show = () => {
+    // Permission may arrive after a switch. The original computer can notify us again.
+    if (getState().computerId !== computerId) {
+      seen.delete(key);
+      return;
+    }
     try {
       // It takes the place of the last one of the thread: in silence without `renotify`, which TypeScript does not know.
-      const n = new Notification(a.title || "Yume", { body: a.body, tag: a.threadId, renotify: true } as NotificationOptions);
+      const n = new Notification(a.title || "Yume", { body: a.body, tag: `${computerId}:${a.threadId}`, renotify: true } as NotificationOptions);
       n.onclick = () => {
+        n.close();
+        if (getState().computerId !== computerId) return;
         window.focus();
         open(a.threadId);
-        n.close();
       };
     } catch {
       // notifications unavailable in this webview

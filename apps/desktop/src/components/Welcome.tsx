@@ -6,6 +6,7 @@ import { useT } from "../i18n/index.ts";
 import { kbd } from "../lib/kbd.ts";
 import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
+import { preferences } from "../lib/preferences.ts";
 import { useBakus } from "../state/bakus.ts";
 import { sendToLineup, setLineup, startLineup } from "../state/compare.ts";
 import {
@@ -43,7 +44,7 @@ import { RenameInput, useRename } from "./SidebarRow.tsx";
  */
 export function Welcome() {
   const t = useT();
-  const [hidden, hide] = useState(() => localStorage.getItem("yume.hideHints") === "1");
+  const [hidden, hide] = useState(() => preferences.getItem("yume.hideHints") === "1");
   const draft = useApp((s) => s.draft);
   const noProject = useApp((s) => isNoProject(s));
   const projectId = useApp((s) => s.activeProjectId);
@@ -52,6 +53,7 @@ export function Welcome() {
   const picked = useApp((s) => s.lineup);
   const lineup = noProject || isRepo === false ? null : picked;
   const phone = usePhone();
+  const waiting = useApp((s) => s.connection.state === "open" && s.approvals.length > 0);
   const bakus = useBakus((d) => d.bakus);
 
   useEffect(() => {
@@ -88,11 +90,11 @@ export function Welcome() {
       openContextMenu(menuPoint(e), t.shortcuts.title, [{
         id: "hints", label: hidden ? t.welcome.showHints : t.welcome.hideHints, icon: <IconCheck />,
         onSelect: () => {
-          localStorage.setItem("yume.hideHints", hidden ? "0" : "1");
+          preferences.setItem("yume.hideHints", hidden ? "0" : "1");
           hide(!hidden);
         },
       }]);
-    }} className="clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6">
+    }} className={cx("clearing yume-scroll-sky flex h-full flex-col items-center overflow-y-auto px-6 phone:px-3", waiting && "phone:pb-14")}>
       {/* What comes and goes up there never moves the composer. */}
       <div className="flex w-full flex-[40] phone:flex-[47] flex-col items-center justify-end">
         <h1 className="text-center font-display text-3xl font-normal text-white">{t.welcome.prompt}</h1>

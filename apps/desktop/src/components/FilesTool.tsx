@@ -1,18 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cx } from "@yume/ui";
 import type { FileEntry, FilePreview, GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { changesIn, type Folder, flatten, inert, treeStep } from "../lib/file-tree.ts";
+import { followSelection } from "../lib/follow-selection.ts";
 import { basename } from "../lib/format.ts";
+import { kbd } from "../lib/kbd.ts";
 import { revealLabel } from "../lib/open-in.ts";
 import { formatBytes } from "../lib/paths.ts";
+import { reviewStep, sourceLines, type ReviewCursor } from "../lib/review.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { attempt, call, onDaemonEvent, openTool, set, showDiff, useApp, useHere } from "../state/store.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
+import { openFilePalette } from "./CommandPalette.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { FileStatus } from "./FileStatus.tsx";
-import { IconChevron, IconClose, IconCopy, IconDiff, IconExplorer, IconExternal, IconFile, IconFolder, IconRefresh } from "./icons.tsx";
+import { FindInCode } from "./FindInCode.tsx";
+import { IconChevron, IconClose, IconCopy, IconDiff, IconExplorer, IconExternal, IconFile, IconFolder, IconRefresh, IconSearch } from "./icons.tsx";
+import { ReviewButton, reviewSelection, useReview } from "./ReviewNote.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
 
 /**
@@ -24,6 +30,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
   const [folders, setFolders] = useState<Map<string, Folder>>(() => new Map());
   const [open, setOpen] = useState<Set<string>>(() => new Set([""]));
   const [selected, setSelected] = useState<Place | null>(null);
+  const [reached, setReached] = useState<string>();
   const connected = useApp((s) => s.connection.state === "open");
   const here = useHere();
   const reveal = revealLabel(useApp((s) => s.daemon?.platform), t);
@@ -32,30 +39,43 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
   const activeRef = useRef(active);
   activeRef.current = active;
   const dirtyRef = useRef(false);
+  const reads = useRef(new Map<string, symbol>());
+  const [version, setVersion] = useState(0);
   const column = useRef<HTMLDivElement>(null);
   const split = useSplit("yume.filesSplit", 0.4);
 
   const load = useCallback(
     async (path: string, quiet = false) => {
+      // Refresh, a file link and git.changed may all list the same folder.
+      const request = Symbol();
+      reads.current.set(path, request);
       if (!quiet) setFolders((m) => new Map(m).set(path, "loading"));
+      let folder: Folder;
       try {
         const listing = await call("files.list", { threadId: thread.id, path });
-        setFolders((m) => new Map(m).set(path, { entries: listing.entries, truncated: listing.truncated }));
+        folder = { entries: listing.entries, truncated: listing.truncated };
       } catch (err) {
-        setFolders((m) => new Map(m).set(path, { error: err instanceof Error ? err.message : String(err) }));
+        folder = { error: err instanceof Error ? err.message : String(err) };
       }
+      if (reads.current.get(path) !== request) return;
+      reads.current.delete(path);
+      setFolders((m) => new Map(m).set(path, folder));
     },
     [thread.id],
   );
 
-  // Every open folder again, quietly (after an agent changed files, or on demand).
+  // Every open folder and the preview, quietly after an edit, reconnect or manual refresh.
   const reloadOpen = useCallback(() => {
     for (const path of openRef.current) void load(path, true);
+    setVersion((v) => v + 1);
   }, [load]);
 
   // On open, and when a lost connection is back: nobody told what changed meanwhile.
   useEffect(() => {
-    if (!connected) return;
+    if (!connected) {
+      reads.current.clear();
+      return;
+    }
     if (activeRef.current) reloadOpen();
     else dirtyRef.current = true;
   }, [connected, reloadOpen]);
@@ -94,13 +114,11 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
   }, [thread.id, reloadOpen]);
 
   const toggle = (path: string) => {
+    if (!open.has(path) && !reads.current.has(path)) void load(path, folders.has(path));
     setOpen((s) => {
       const next = new Set(s);
       if (next.has(path)) next.delete(path);
-      else {
-        next.add(path);
-        if (!folders.has(path) || typeof folders.get(path) === "object") void load(path, folders.has(path));
-      }
+      else next.add(path);
       return next;
     });
   };
@@ -114,6 +132,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
     setOpen((s) => new Set([...s, ...parents]));
     for (const path of parents) void load(path, true);
     setSelected(asked);
+    setReached(asked.path);
     set({ fileToShow: null });
   }, [asked, load]);
 
@@ -130,8 +149,13 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
 
   // One stop for the Tab key, on the row last reached. The arrows go from row to row.
   const tree = useRef<HTMLDivElement>(null);
-  const [reached, setReached] = useState<string>();
   const entries = useMemo(() => rows.filter((row) => row.kind === "entry"), [rows]);
+  const selectedIndex = selected && entries.findIndex((row) => row.entry.path === selected.path);
+  useEffect(() => {
+    const view = tree.current;
+    const row = view?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]');
+    if (view && row) return followSelection(view, row);
+  }, [selected, selectedIndex]);
   const stop = [reached, selected?.path].find((path) => entries.some((row) => row.entry.path === path)) ?? entries[0]?.entry.path;
   const onKeyDown = (e: KeyboardEvent) => {
     const items = [...tree.current!.querySelectorAll<HTMLElement>("[role=treeitem]")];
@@ -158,6 +182,16 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-soft" title={thread.cwd}>
           {basename(thread.cwd)}
         </span>
+        <button
+          type="button"
+          data-quick-open=""
+          onClick={openFilePalette}
+          className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
+          aria-label={t.shortcuts.items.quickOpen}
+          title={`${t.shortcuts.items.quickOpen} (${kbd("Mod+P")})`}
+        >
+          <IconSearch width={16} height={16} />
+        </button>
         {here && (
           <button
             type="button"
@@ -171,6 +205,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         )}
         <button
           type="button"
+          data-refresh-files=""
           onClick={reloadOpen}
           className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink"
           aria-label={t.common.refresh}
@@ -180,7 +215,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         </button>
       </header>
 
-      <div ref={column} className="flex min-h-0 flex-1 flex-col">
+      <div ref={column} data-code-scope tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
       <div
         ref={tree}
         role="tree"
@@ -232,6 +267,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         <Preview
           key={JSON.stringify([thread.id, selected.path])}
           threadId={thread.id}
+          version={version}
           place={selected}
           onShowChange={changed.has(selected.path) ? () => showChange(selected.path) : undefined}
           onClose={() => setSelected(null)}
@@ -279,14 +315,9 @@ function TreeRow({
   const t = useT();
   const dir = entry.kind === "dir";
   const off = inert(entry);
-  const row = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (selected) row.current!.scrollIntoView({ block: "nearest" });
-  }, [selected]);
   const why = entry.kind === "outside" ? t.files.outside : entry.kind === "loop" ? t.files.loop : entry.kind === "special" ? t.files.special : null;
   return (
     <button
-      ref={row}
       type="button"
       role="treeitem"
       tabIndex={tabStop ? 0 : -1}
@@ -326,20 +357,13 @@ function TreeRow({
   );
 }
 
-function Preview({ threadId, place, onShowChange, onClose }: { threadId: string; place: Place; onShowChange?: () => void; onClose: () => void }) {
+function Preview({ threadId, place, version, onShowChange, onClose }: { threadId: string; place: Place; version: number; onShowChange?: () => void; onClose: () => void }) {
   const t = useT();
   const { path, line } = place;
   const here = useHere();
   const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
-  const [version, setVersion] = useState(0);
-
-  // The previewed file follows the agent's edits too.
-  useEffect(() => {
-    const off = onDaemonEvent((e) => {
-      if (e.type === "git.changed" && e.threadId === threadId) setVersion((v) => v + 1);
-    });
-    return off;
-  }, [threadId]);
+  const source = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -359,6 +383,7 @@ function Preview({ threadId, place, onShowChange, onClose }: { threadId: string;
     <section className="flex min-h-0 flex-1 flex-col" aria-label={path}>
       <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
         <FilePath path={path} className="text-xs" />
+        {text !== undefined && <ReviewButton target={() => ({ path, lines: selectedLines(source.current, text) })} />}
         {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
         {onShowChange && (
           <button
@@ -401,7 +426,8 @@ function Preview({ threadId, place, onShowChange, onClose }: { threadId: string;
           <IconClose width={15} height={15} />
         </button>
       </div>
-      <div className="min-h-0 flex-1 px-3 pb-3">
+      {text !== undefined && <FindInCode view={scroller} kind="file" />}
+      <div ref={source} className="min-h-0 flex-1 px-3 pb-3">
         {!preview ? (
           <p className="px-1 text-sm text-ink-mute">{t.common.loading}</p>
         ) : "error" in preview ? (
@@ -415,7 +441,7 @@ function Preview({ threadId, place, onShowChange, onClose }: { threadId: string;
             <img src={preview.dataUrl} alt={path} className="max-h-full max-w-full object-contain" />
           </div>
         ) : (
-          <Code text={preview.content ?? ""} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} />
+          <Code text={preview.content ?? ""} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} scroller={scroller} />
         )}
       </div>
     </section>
@@ -426,34 +452,95 @@ function Notice({ children }: { children: React.ReactNode }) {
   return <p className="rounded-control bg-cloud-warm px-4 py-3 text-sm text-ink-soft ring-1 ring-cloud-line">{children}</p>;
 }
 
+/** A text selection takes precedence over the line opened from search or reached with the keyboard. */
+function selectedLines(box: HTMLElement | null, text: string) {
+  const selected = reviewSelection(box);
+  if (selected) return selected;
+  const lit = box?.querySelector<HTMLElement>("[data-file-line]");
+  if (lit) return sourceLines(text, Number(lit.dataset.fileLine), Number(lit.dataset.anchor));
+}
+
 /** Code on a piece of night sky, with line numbers. It scrolls to the line of `place`, which stays lit. */
-export function Code({ text, html, truncated = null, place }: { text: string; html: string | null; truncated?: string | null; place?: Place }) {
-  const lines = useMemo(() => {
-    const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-    return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1);
+export function Code({ text, html, truncated = null, place, scroller }: {
+  text: string;
+  html: string | null;
+  truncated?: string | null;
+  place?: Place;
+  scroller?: React.RefObject<HTMLDivElement | null>;
+}) {
+  const t = useT();
+  const review = useReview();
+  const { count, numbers } = useMemo(() => {
+    const n = Math.max(1, text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
+    return { count: n, numbers: Array.from({ length: n }, (_, i) => i + 1).join("\n") };
   }, [text]);
-  const box = useRef<HTMLDivElement>(null);
+  const local = useRef<HTMLDivElement>(null);
+  const box = scroller ?? local;
   const lit = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (lit.current) box.current!.scrollTop = lit.current.offsetTop - box.current!.clientHeight / 3;
-  }, [place]);
+  const [selection, select] = useState<{ place: Place; cursor: ReviewCursor }>();
+  const initial = Math.max(1, Math.min(place?.line ?? 1, count)) - 1;
+  const chosen = selection && selection.place === place && Math.max(selection.cursor.anchor, selection.cursor.head) < count ? selection.cursor : null;
+  const cursor = chosen ?? { head: initial, anchor: initial };
+  const first = Math.min(cursor.anchor, cursor.head) + 1;
+  const last = Math.max(cursor.anchor, cursor.head) + 1;
+  const top = (index: number) => `calc(0.75rem + ${index * 1.65}em)`;
+  const move = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!place || e.altKey || e.ctrlKey || e.metaKey) return;
+    const next = reviewStep(e.key, cursor, count, e.shiftKey);
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    select({ place, cursor: next });
+  };
+  // One keyboard stop for the whole file, regardless of how many lines it contains.
+  const comment = (e: MouseEvent<HTMLButtonElement>) => {
+    if (!place || !review) return;
+    if (!e.detail) return review({ path: place.path, lines: sourceLines(text, first, last) });
+    const el = e.currentTarget;
+    const style = getComputedStyle(el);
+    const y = e.clientY - el.getBoundingClientRect().top - parseFloat(style.paddingTop);
+    const index = Math.floor(y / parseFloat(style.lineHeight));
+    if (index < 0 || index >= count) return;
+    select({ place, cursor: { anchor: index, head: index } });
+    review({ path: place.path, lines: sourceLines(text, index + 1) });
+  };
+  useLayoutEffect(() => {
+    if (box.current && lit.current) return followSelection(box.current, lit.current, chosen ? "nearest" : "line");
+  }, [place, chosen, count, box]);
+  const gutter = "sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right whitespace-pre text-night-mute/60 select-none";
   return (
     <div ref={box} className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">
       <div className="relative flex min-w-max font-mono text-[0.8125rem] leading-[1.65]">
-        <pre aria-hidden className="sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right text-night-mute/60 select-none">
-          {lines.join("\n")}
-        </pre>
+        {review && place ? (
+          <button
+            type="button" data-review-gutter title={t.git.lineKeys}
+            aria-label={`${t.git.comment}, ${first === last ? t.git.line(first) : t.git.lines(first, last)}`}
+            aria-description={t.git.lineKeys}
+            onKeyDown={move}
+            onClick={comment}
+            onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) select({ place, cursor }); }}
+            className={cx(gutter, "cursor-pointer hover:text-night-ink focus-visible:text-glow focus-visible:outline-offset-[-2px]")}
+          >
+            <span aria-hidden>{numbers}</span>
+          </button>
+        ) : <pre className={gutter} aria-hidden>{numbers}</pre>}
         {html !== null ? (
-          <pre className="yume-code py-3 pr-5 text-night-ink" dangerouslySetInnerHTML={{ __html: html }} />
+          <pre data-review-source className="yume-code py-3 pr-5 text-night-ink" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
-          <pre className="py-3 pr-5 text-night-ink">{text}</pre>
+          <pre data-review-source className="py-3 pr-5 text-night-ink">{text}</pre>
         )}
-        {place?.line && (
+        {first !== last && (
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 bg-glow/10"
+            style={{ top: top(first - 1), height: `${(last - first + 1) * 1.65}em` }} />
+        )}
+        {(chosen || place?.line) && (
           <span
             ref={lit}
+            data-file-line={cursor.head + 1}
+            data-anchor={cursor.anchor + 1}
             aria-hidden
             className="pointer-events-none absolute inset-x-0 h-[1.65em] bg-glow/15"
-            style={{ top: `calc(0.75rem + ${(Math.min(place.line, lines.length) - 1) * 1.65}em)` }}
+            style={{ top: top(cursor.head) }}
           />
         )}
       </div>

@@ -5,14 +5,16 @@ import { Terminal } from "@xterm/headless";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message, Thread } from "@yume/protocol";
 import { en as desktop } from "@yume/desktop/src/i18n/en.ts";
+import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
+import { listTerminals } from "@yume/desktop/src/lib/terminal-sessions.ts";
 import { de } from "../src/i18n/de.ts";
 import { en, type MobileMessages } from "../src/i18n/en.ts";
 import { es } from "../src/i18n/es.ts";
 import { fr } from "../src/i18n/fr.ts";
 import { batcher } from "../src/lib/batch.ts";
-import { ageOf, bytesOf, matches, sectionsOf } from "../src/lib/format.ts";
+import { ageOf, bytesOf, listSections, matchesQuery, sectionsOf } from "../src/lib/format.ts";
 import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
-import { paletteColor, runsOf } from "../src/lib/terminal.ts";
+import { discoverTerminal, EMPTY_INPUT, paletteColor, runsOf, terminalChoices, TerminalEvents, TerminalInput } from "../src/lib/terminal.ts";
 import { streamingReply, textOf, threadRows } from "../src/lib/thread-rows.ts";
 
 const t = { ...desktop, mobile: en };
@@ -56,6 +58,7 @@ describe("the list of threads", () => {
     const rows = [thread("dream", { bakuId: "b", title: "Night watch" }), thread("ordinary", { title: "Night" })];
     expect(sectionsOf(rows, "night", NOW).map((s) => s.key)).toEqual(["bakus", "earlier"]);
     expect(sectionsOf(rows, "other", NOW)).toEqual([]);
+    expect(sectionsOf(rows, "luna", NOW, { bakus: new Map([["b", "Luna"]]), groupByProject: true }).map((s) => s.key)).toEqual(["bakus"]);
   });
 
   it("shows a sub-agent whose thread is archived on its own", () => {
@@ -63,10 +66,198 @@ describe("the list of threads", () => {
     expect(today!.lines).toMatchObject([{ thread: { id: "child" }, nested: false }]);
   });
 
+  it("uses the most recent family activity but keeps siblings in creation order", () => {
+    const old = NOW - 48 * HOUR;
+    const list = [
+      thread("grandchild", { parentThreadId: "first" }),
+      thread("other", { updatedAt: NOW - HOUR }),
+      thread("second", { parentThreadId: "parent", createdAt: old + 2, updatedAt: old + 2 }),
+      thread("first", { parentThreadId: "parent", createdAt: old + 1, updatedAt: old + 1 }),
+      thread("parent", { createdAt: old, updatedAt: old }),
+    ];
+    const sections = sectionsOf(list, "", NOW);
+    expect(sections.map((s) => s.key)).toEqual(["today"]);
+    expect(sections[0]!.lines.map((l) => l.thread.id)).toEqual(["parent", "first", "grandchild", "second", "other"]);
+  });
+
+  it("walks long chains of sub-agents without growing the call stack", () => {
+    const list = Array.from({ length: 4000 }, (_, i) => thread(String(i), { parentThreadId: i ? String(i - 1) : null }));
+    const lines = sectionsOf(list, "", NOW)[0]!.lines;
+    expect(lines).toHaveLength(list.length);
+    expect(lines.at(-1)).toMatchObject({ thread: { id: "3999" }, nested: true });
+  });
+
   it("finds titles whatever the accents and the order of the words", () => {
-    expect(matches("Réparer la connexion", "connexion reparer")).toBe(true);
-    expect(matches("Réparer la connexion", "connexion mobile")).toBe(false);
+    expect(matchesQuery("connexion reparer")("Réparer la connexion")).toBe(true);
+    expect(matchesQuery("connexion mobile")("Réparer la connexion")).toBe(false);
     expect(sectionsOf([thread("a", { title: "Été" }), thread("b", { title: "Hiver", archivedAt: 1 })], "ete", NOW).map((s) => s.key)).toEqual(["earlier"]);
+  });
+
+  it("finds a quoted phrase within a title, project or branch", () => {
+    const rows = [
+      thread("a", { title: "Réparer la connexion" }),
+      thread("b", { title: "La connexion à réparer" }),
+      thread("c", { title: "Réparer" }),
+      thread("d", { title: "Other", worktree: { branch: "fix/sidebar", baseRef: "main", path: "/work/d" } }),
+    ];
+    const projects = new Map([["p", "la connexion"]]);
+    const ids = (q: string) => sectionsOf(rows, q, NOW, { projects }).flatMap((s) => s.lines.map((l) => l.thread.id));
+    for (const q of ['"reparer la connexion"', "« Réparer la connexion »", "“réparer la connexion”", "„reparer la connexion“"]) {
+      expect(ids(q)).toEqual(["a"]);
+    }
+    expect(ids('"FIX/side"')).toEqual(["d"]);
+    expect(ids("connexion reparer").sort()).toEqual(["a", "b", "c"]);
+    expect(ids("\u0301\u0300")).toEqual([]);
+  });
+
+  it("groups by the root project in order of recent activity, even for cross-project sub-agents", () => {
+    const list = [
+      thread("child", { projectId: "q", parentThreadId: "parent" }),
+      thread("other", { projectId: "q" }),
+      thread("parent"),
+      thread("chat", { projectId: "scratch" }),
+      thread("older", { updatedAt: NOW - 48 * HOUR }),
+      thread("gone", { archivedAt: NOW }),
+      thread("bot", { bakuId: "b" }),
+    ];
+    const sections = sectionsOf(list, "", NOW, { groupByProject: true });
+    expect(sections.map((s) => [s.key, s.lines.map((l) => l.thread.id)])).toEqual([
+      ["bakus", ["bot"]],
+      ["project:p", ["parent", "child", "older"]],
+      ["project:q", ["other"]],
+      ["project:scratch", ["chat"]],
+      ["archive", ["gone"]],
+    ]);
+    expect(sections[1]!.lines[1]!.nested).toBe(true);
+    expect(sections.flatMap((s) => s.lines)).toHaveLength(list.length);
+  });
+
+  it("keeps a family together under the activity of any member", () => {
+    const list = [
+      thread("parent"), thread("child", { parentThreadId: "parent", status: "running" }),
+      thread("compact", { status: "compacting" }), thread("asked", { status: "running" }),
+      thread("error", { status: "error", projectId: "q" }), thread("idle"),
+      thread("bot", { bakuId: "b", status: "running" }), thread("gone", { archivedAt: NOW, status: "error" }),
+    ];
+    const asking = new Set(["asked"]);
+    for (const groupByProject of [false, true]) {
+      const selected = (filter: "working" | "attention") =>
+        sectionsOf(list, "", NOW, { filter, asking, groupByProject }).flatMap((s) => s.lines.map((line) => line.thread.id));
+      expect(selected("working")).toEqual(["bot", "parent", "child", "compact", "asked"]);
+      expect(selected("attention")).toEqual(["asked", "error"]);
+      asking.add("child");
+      expect(selected("attention")).toEqual(["parent", "child", "asked", "error"]);
+      asking.delete("child");
+    }
+  });
+
+  it("puts a whole family at its newest pin once, without disturbing other sections", () => {
+    const list = [
+      thread("child", { parentThreadId: "parent", status: "running" }),
+      thread("ordinary", { projectId: "q" }), thread("parent"), thread("second"), thread("first"),
+      thread("bot", { bakuId: "b" }), thread("gone", { archivedAt: NOW }),
+    ];
+    const pins = ["missing", "first", "child", "second", "parent", "gone"];
+    for (const groupByProject of [false, true]) {
+      const sections = sectionsOf(list, "", NOW, { groupByProject, pins });
+      expect(sections.map((s) => [s.key, s.lines.map((l) => l.thread.id)])).toEqual([
+        ["pinned", ["first", "parent", "child", "second"]], ["bakus", ["bot"]],
+        [groupByProject ? "project:q" : "today", ["ordinary"]], ["archive", ["gone"]],
+      ]);
+      expect(sections[0]!.lines[2]).toMatchObject({ nested: true, pinned: true });
+      const active = sectionsOf(list, "parent", NOW, { groupByProject, pins: ["child"], filter: "working" });
+      expect(active.map((s) => s.key)).toEqual(["pinned"]);
+      expect(active[0]!.lines.map(({ thread, pinned }) => [thread.id, pinned])).toEqual([["parent", false], ["child", true]]);
+    }
+  });
+
+  it("keeps every contender beside a new reply in the chosen order even with several pins", () => {
+    const list = [
+      thread("two"), thread("other"), thread("child", { parentThreadId: "one", status: "running" }),
+      thread("one"), thread("archived", { archivedAt: NOW }), thread("read"),
+    ];
+    const comparisons = [{
+      id: "c", title: "Compare", projectId: "p", threadIds: ["one", "two"], baseRef: "main", baseCommit: "abc", keptThreadId: null, createdAt: NOW,
+    }];
+    const unread = new Set(["two", "other", "archived"]);
+    for (const pins of [[], ["two", "one"], ["child"]]) {
+      const options = { pins, comparisons, unread, groupByProject: true, filter: "unread" as const };
+      const sections = sectionsOf(list, "", NOW, options);
+      expect(sections.map((s) => s.key)).toEqual(pins.length ? ["pinned", "project:p"] : ["project:p"]);
+      expect(sections.flatMap((s) => s.lines.map((l) => [l.thread.id, l.unread]))).toEqual([
+        ["one", false], ["child", false], ["two", true], ["other", true],
+      ]);
+      const comparison = sectionsOf(list, "one", NOW, options);
+      expect(comparison.flatMap((s) => s.lines.map((l) => l.thread.id))).toEqual(["one", "child", "two"]);
+      expect(sectionsOf(list, "", NOW, { ...options, unread: new Set() })).toEqual([]);
+    }
+  });
+
+  it("keeps a comparison in the chosen order when a contender or a sub-agent matches", () => {
+    const list = [
+      thread("two", { status: "running" }), thread("unrelated"), thread("one"),
+      thread("child", { parentThreadId: "one", status: "error", projectId: "q" }),
+    ];
+    const comparison = {
+      id: "c", title: "Task", projectId: "p", threadIds: ["one", "two"], baseRef: "main", baseCommit: "abc", keptThreadId: null, createdAt: NOW,
+    };
+    for (const filter of ["attention", "working"] as const) {
+      const selected = sectionsOf(list, "task", NOW, { comparisons: [comparison], groupByProject: true, filter });
+      expect(selected.map((s) => s.key)).toEqual(["project:p"]);
+      expect(selected[0]!.lines.map(({ thread, nested }) => [thread.id, nested])).toEqual([["one", false], ["child", true], ["two", false]]);
+    }
+  });
+
+  it("keeps damaged parent links reachable only once", () => {
+    const list = [thread("a", { parentThreadId: "b" }), thread("b", { parentThreadId: "a" })];
+    expect(sectionsOf(list, "", NOW).flatMap((s) => s.lines.map((l) => l.thread.id))).toEqual(["a", "b"]);
+  });
+
+  it("searches across project names, worktree branches and titles while keeping family context", () => {
+    const projects = new Map([["p", "Café"], ["q", "Café"], ["scratch", "Chats"]]);
+    const list = [
+      thread("parent"),
+      thread("Fix", { parentThreadId: "parent", worktree: { branch: "feature/login", baseRef: "main", path: "/work" } }),
+      thread("other", { projectId: "q" }), thread("chat", { projectId: "scratch" }),
+    ];
+    const found = (query: string) => sectionsOf(list, query, NOW, { projects, groupByProject: true });
+    expect(found("cafe").map((s) => s.projectId)).toEqual(["p", "q"]);
+    expect(found("login CAFE fix")[0]?.lines.map((l) => l.thread.id)).toEqual(["parent", "Fix"]);
+    expect(found("chats")[0]?.projectId).toBe("scratch");
+    expect(found("nonexistent")).toEqual([]);
+  });
+
+  it("keeps one row per thread across filtered title and message results", () => {
+    const list = [
+      thread("report"), thread("parent", { projectId: "q" }),
+      thread("child", { projectId: "q", parentThreadId: "parent", status: "error" }),
+      thread("bot", { bakuId: "b" }), thread("gone", { archivedAt: NOW }),
+    ];
+    const hits = ["missing", "report", "child", "child", "bot", "gone"].map((threadId, i) => ({
+      threadId, messageId: String(i), before: "a ", match: "report", after: " arrived",
+    }));
+    const sections = sectionsOf(list, "report", NOW, { hits });
+    expect(sections.map((s) => [s.key, s.lines.map((l) => l.thread.id)])).toEqual([
+      ["bakus", ["bot"]], ["earlier", ["report"]], ["messages", ["parent", "child"]], ["archive", ["gone"]],
+    ]);
+    expect(sections[1]!.lines[0]!.hit).toBeUndefined();
+    expect(sections[2]!.lines[1]!.hit?.messageId).toBe("2");
+    const filtered = sectionsOf(list, "report", NOW, { hits, filter: "attention", groupByProject: true });
+    expect(filtered.map((s) => s.key)).toEqual(["project:q"]);
+    expect(filtered[0]!.lines.map((l) => l.thread.id)).toEqual(["parent", "child"]);
+    expect(filtered[0]!.lines[1]!.hit).toBe(hits[2]);
+    expect(sectionsOf(list, "report", NOW, { hits, filter: "working" })).toEqual([]);
+    expect(sectionsOf(list, "   ", NOW, { hits }).flatMap((s) => s.lines).some((l) => l.hit)).toBe(false);
+  });
+
+  it("temporarily reveals collapsed projects and the archive when filtering", () => {
+    const rows = [thread("one"), thread("two", { projectId: "q" }), thread("gone", { archivedAt: NOW })];
+    const found = sectionsOf(rows, "", NOW, { groupByProject: true });
+    const closed = new Set(["project:p", "archive"]);
+    const display = (filtered: boolean) => listSections(found, closed, filtered).map((s) => [s.count, s.data.length, s.expanded]);
+    expect(display(false)).toEqual([[1, 0, false], [1, 1, true], [1, 0, false]]);
+    expect(display(true)).toEqual([[1, 1, true], [1, 1, true], [1, 1, true]]);
+    expect(display(false)).toEqual([[1, 0, false], [1, 1, true], [1, 0, false]]);
   });
 
   it("says how long ago, and how large", () => {
@@ -133,7 +324,295 @@ describe("code", () => {
   });
 });
 
+describe("events for the selected shell", () => {
+  const data = (terminalId: string, text: string, threadId = "thread") => ({ type: "terminal.data" as const, threadId, terminalId, data: text });
+  const exit = (terminalId: string, threadId = "thread") => ({ type: "terminal.exit" as const, threadId, terminalId, exitCode: 0 });
+
+  it("requires a deliberate refresh on reconnect when the daemon cannot list its shells", async () => {
+    const old = await listTerminals(async () => { throw new Error("Unknown method: terminal.list"); }, new Set());
+    const shell = { slot: 1, terminalId: "before", shell: "sh" };
+    const first = { slot: 1, terminalId: null };
+    expect(discoverTerminal(old, null)).toEqual(first);
+    expect(discoverTerminal(old, shell)).toBeNull();
+    expect(discoverTerminal(old, first)).toBeNull();
+    expect(discoverTerminal(old, { ...shell, slot: 3 })).toBeNull();
+    expect(discoverTerminal([shell], shell)).toEqual(shell);
+    expect(discoverTerminal([{ ...shell, terminalId: "changed" }], shell)).toBeNull();
+  });
+
+  it("only shows live alternatives, including a deliberate fallback after a daemon downgrade", () => {
+    const first = { slot: 1, terminalId: "one", shell: "sh" };
+    const last = { slot: 4, terminalId: "four", shell: "sh" };
+    expect(terminalChoices(null, 1, false)).toEqual([]);
+    expect(terminalChoices([last], 4, false)).toEqual([]);
+    expect(terminalChoices([first, last], 4, false)).toEqual([first, last]);
+    expect(terminalChoices([first], 4, true)).toEqual([first]);
+    // The failed tab still needs a way to reach the last live shell.
+    expect(terminalChoices([first], 4, false)).toEqual([first]);
+    expect(terminalChoices([], 4, true)).toEqual([]);
+    expect(terminalChoices(null, 4, true)).toEqual([{ slot: 1, terminalId: null, shell: "" }]);
+  });
+
+  it("only writes the selected shell's live data and ignores stale exits", () => {
+    const write = vi.fn();
+    const closed = vi.fn();
+    const events = new TerminalEvents("thread", write, closed);
+    events.receive(data("mine", "in backlog"));
+    events.receive(exit("other"));
+    expect(events.attach("mine")).toBe(true);
+    events.receive(data("mine", "wrong thread", "elsewhere"));
+    events.receive(data("other", "sibling"));
+    events.receive(exit("other"));
+    events.receive(exit("mine", "elsewhere"));
+    events.receive(data("mine", "live"));
+    expect(events.terminalId).toBe("mine");
+    expect(closed).not.toHaveBeenCalled();
+    events.receive(exit("mine"));
+    events.receive(data("mine", "late"));
+    events.receive(exit("mine"));
+    expect(write.mock.calls).toEqual([["live", undefined]]);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(events.terminalId).toBeNull();
+  });
+
+  it("never enables input if the chosen shell exits before opening or the screen leaves", () => {
+    const closed = vi.fn();
+    const events = new TerminalEvents("thread", vi.fn(), closed);
+    events.receive(exit("chosen"));
+    expect(events.attach("chosen")).toBe(false);
+    expect(events.terminalId).toBeNull();
+    expect(closed).toHaveBeenCalledOnce();
+    const stale = new TerminalEvents("thread", vi.fn(), closed);
+    stale.detach();
+    expect(stale.attach("chosen")).toBe(false);
+    expect(stale.terminalId).toBeNull();
+    expect(closed).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the terminal keyboard", () => {
+  function keyboard() {
+    let state = EMPTY_INPUT;
+    const failed = vi.fn();
+    const keys = new TerminalInput((next) => (state = next), failed);
+    keys.type("git status");
+    return { keys, failed, read: () => state };
+  }
+
+  it.each(["enter", "tab"] as const)("keeps the line until the shell accepts %s", async (key) => {
+    const { keys, read, failed } = keyboard();
+    await keys.press(key);
+    expect(read()).toEqual({ typed: "git status", ready: false, pending: false });
+    const write = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({});
+    keys.connect(write);
+    await keys.press(key);
+    expect(read()).toEqual({ typed: "git status", ready: true, pending: false });
+    expect(failed).toHaveBeenCalledOnce();
+    await keys.press(key);
+    expect(write).toHaveBeenCalledWith(key === "enter" ? "git status\r" : "git status\t");
+    expect(read()).toEqual({ typed: "", ready: true, pending: false });
+  });
+
+  it("ignores a second submit but allows Ctrl+C and edits while the command travels", async () => {
+    const { keys, read } = keyboard();
+    let accept!: () => void;
+    const write = vi.fn().mockReturnValueOnce(new Promise<void>((done) => (accept = done))).mockResolvedValue({});
+    keys.connect(write);
+    const sending = keys.press("enter");
+    await keys.press("enter");
+    await keys.press("tab");
+    await keys.press("ctrlC");
+    expect(write.mock.calls).toEqual([["git status\r"], ["\x03"]]);
+    expect(read().pending).toBe(true);
+    keys.type("git status --short");
+    accept();
+    await sending;
+    expect(read()).toEqual({ typed: "git status --short", ready: true, pending: false });
+  });
+
+  it("ignores the result of a command from a disconnected shell", async () => {
+    const { keys, read, failed } = keyboard();
+    keys.connect(async () => {});
+    const sent = keys.press("enter");
+    keys.connect(null);
+    keys.connect(async () => { throw new Error("Old shell"); });
+    const rejected = keys.press("tab");
+    keys.connect(async () => {});
+    await Promise.all([sent, rejected]);
+    expect(failed).not.toHaveBeenCalled();
+    expect(read()).toEqual({ typed: "git status", ready: true, pending: false });
+  });
+
+  it("isolates each slot's draft, ignores keys while switching and does not send anything on reconnect", async () => {
+    const { keys, read } = keyboard();
+    const first = vi.fn().mockResolvedValue({});
+    const other = vi.fn().mockResolvedValue({});
+    keys.connect(first, "one");
+    keys.select(3);
+    expect(read()).toEqual(EMPTY_INPUT);
+    keys.type("pwd");
+    await keys.press("enter");
+    await keys.press("ctrlC");
+    keys.connect(other, "three");
+    keys.select(1);
+    expect(read()).toEqual({ typed: "git status", pending: false, ready: false });
+    keys.connect(first, "one");
+    keys.connect(null);
+    keys.select(1);
+    keys.connect(first, "one");
+    expect(read().typed).toBe("git status");
+    expect(first).not.toHaveBeenCalled();
+    expect(other).not.toHaveBeenCalled();
+    keys.select(3);
+    keys.connect(other, "three");
+    await keys.press("enter");
+    expect(other.mock.calls).toEqual([["pwd\r"]]);
+    keys.select(1);
+    expect(read().typed).toBe("git status");
+    keys.select(3);
+    expect(read().typed).toBe("");
+  });
+
+  it("keeps a late acknowledgement from changing a new send through the same writer", async () => {
+    const { keys, read, failed } = keyboard();
+    const slow = Promise.withResolvers<void>();
+    const latest = Promise.withResolvers<void>();
+    const write = vi.fn().mockReturnValueOnce(slow.promise).mockReturnValueOnce(latest.promise);
+    keys.connect(write, "one");
+    const sent = keys.press("enter");
+    keys.select(4);
+    keys.type("git status");
+    keys.connect(write, "four");
+    const second = keys.press("tab");
+    slow.resolve();
+    await sent;
+    expect(read()).toEqual({ typed: "git status", pending: true, ready: true });
+    latest.reject(new Error("Offline"));
+    await second;
+    expect(read()).toEqual({ typed: "git status", pending: false, ready: true });
+    expect(failed).toHaveBeenCalledOnce();
+  });
+
+  it("asks before offering an old draft to a different shell that reused its number", () => {
+    const { keys, read } = keyboard();
+    keys.connect(async () => {}, "old");
+    expect(keys.needsConfirmation(1, "old")).toBe(false);
+    expect(keys.needsConfirmation(1, "new")).toBe(true);
+    keys.select(2);
+    expect(keys.needsConfirmation(1, "new")).toBe(true);
+    expect(keys.needsConfirmation(2, "other")).toBe(false);
+    keys.select(1);
+    expect(read().typed).toBe("git status");
+    keys.type("");
+    expect(keys.needsConfirmation(1, "new")).toBe(false);
+  });
+
+  it.each(["exit", "disconnect"] as const)("blocks a replacement shell from taking an unsent command after %s", async (reason) => {
+    const { keys, read } = keyboard();
+    const replacement = vi.fn().mockResolvedValue({});
+    keys.connect(async () => {}, "old");
+    keys.connect(null);
+    if (reason === "disconnect") keys.select(1);
+    expect(keys.needsConfirmation(1, null)).toBe(true);
+    keys.select(1);
+    keys.connect(replacement, "new");
+    await keys.press("enter");
+    await keys.press("tab");
+    expect(replacement).not.toHaveBeenCalled();
+    expect(read()).toEqual({ typed: "git status", ready: false, pending: false });
+    expect(keys.needsConfirmation(1, "new")).toBe(true);
+    keys.connect(replacement, "new", true);
+    expect(read()).toEqual({ typed: "git status", ready: true, pending: false });
+    expect(replacement).not.toHaveBeenCalled();
+    await keys.press("enter");
+    expect(replacement.mock.calls).toEqual([["git status\r"]]);
+  });
+});
+
 describe("the terminal", () => {
+  it("keeps a prompt at its old width until a phone rotation reaches the shell", async () => {
+    const screen = new Terminal({ cols: 40, rows: 8, allowProposedApi: true });
+    const next = { cols: 20, rows: 6 };
+    let acknowledge!: () => void;
+    const resized = new Promise<void>((done) => { acknowledge = done; });
+    const fit = async () => {
+      await resized;
+      await output.confirmSize(next);
+    };
+    const output = new TerminalOutput(screen, fit);
+    try {
+      const start = output.restore({ backlog: "" });
+      output.write("left\x1b[30Gend\r\n", { cols: 40, rows: 8 });
+      expect(output.ready).toBe(false);
+      expect(screen.cols).toBe(40);
+      output.write("", next);
+      acknowledge();
+      await start;
+      expect(output.ready).toBe(true);
+      expect([screen.cols, screen.rows]).toEqual([20, 6]);
+      expect(screen.buffer.active.getLine(1)!.translateToString(true)).toBe(" ".repeat(9) + "end");
+    } finally {
+      output.dispose();
+      screen.dispose();
+    }
+  });
+
+  it("draws the same result live and after reconnect when another viewer resizes before an ANSI erase", async () => {
+    const make = () => new Terminal({ cols: 90, rows: 8, allowProposedApi: true });
+    const text = (screen: Terminal) => Array.from({ length: screen.buffer.active.length }, (_, i) =>
+      screen.buffer.active.getLine(i)!.translateToString(true)).filter(Boolean);
+    const live = make();
+    const replay = make();
+    const output = new TerminalOutput(live, () => live.resize(90, 8));
+    const saved = new TerminalOutput(replay, () => replay.resize(90, 8));
+    const phone = { cols: 30, rows: 6 };
+    const desktop = { cols: 90, rows: 8 };
+    const first = "x".repeat(40);
+    const second = "\r\x1b[2Kdone\r\n";
+    const last = "after";
+    try {
+      const events = new TerminalEvents("thread", (data, size) => output.write(data, size), () => {});
+      events.attach("shell");
+      await output.restore({ backlog: "" });
+      const write = (data: string, size: typeof desktop) =>
+        events.receive({ type: "terminal.data", threadId: "thread", terminalId: "shell", data, size });
+      write(first, phone);
+      write(second, phone);
+      write(last, desktop);
+      await saved.restore({ backlog: first + second + last, sizes: [
+        { ...phone, length: first.length + second.length }, { ...desktop, length: last.length },
+      ] });
+      await vi.waitFor(() => expect(text(live)).toContain("after"));
+      expect(text(replay)).toContain("x".repeat(30));
+      expect(text(live)).toEqual(text(replay));
+      expect(live.cols).toBe(90);
+    } finally {
+      output.dispose();
+      saved.dispose();
+      live.dispose();
+      replay.dispose();
+    }
+  });
+
+  it("replays cursor movements at the original width before fitting the phone", async () => {
+    const screen = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });
+    const output = new TerminalOutput(screen, () => screen.resize(32, 6));
+    const first = "left\x1b[30Gend\r\n";
+    const restoring = output.restore({
+      backlog: first + "next",
+      sizes: [{ cols: 40, rows: 4, length: first.length }, { cols: 20, rows: 4, length: 4 }],
+    });
+    output.write(" line");
+    await restoring;
+    await new Promise<void>((done) => screen.write("\r\n", done));
+    const text = Array.from({ length: screen.buffer.active.length }, (_, i) => screen.buffer.active.getLine(i)!.translateToString(true));
+    expect(text).toContain("left" + " ".repeat(25) + "end");
+    expect(text).toContain("next line");
+    expect([screen.cols, screen.rows]).toEqual([32, 6]);
+    output.dispose();
+    screen.dispose();
+  });
+
   const colors = { night: "#000001", ink: "#eeeeee", cursor: "#ffcc00" };
   const print = async (data: string) => {
     const term = new Terminal({ cols: 20, rows: 4, allowProposedApi: true });

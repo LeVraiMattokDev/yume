@@ -16,13 +16,13 @@ import { useApproval } from "../lib/use-approval.ts";
 import { textHeight } from "../lib/pieces.ts";
 import { groupParts, placeOf, purposeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
-import { call, getState, onDaemonEvent, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { call, getState, onDaemonEvent, rewindThread, threadCheckpoints, useApp } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
 import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconBrush, IconCheck, IconChevron, IconClock, IconCompact, IconFile, IconHand, IconMessage, IconPencil, IconShield } from "./icons.tsx";
 import { ImageButton } from "./ImageView.tsx";
-import { Markdown, ReplyText } from "./Markdown.tsx";
+import { RichText } from "./RichText.tsx";
 import { WhenNear } from "./WhenNear.tsx";
 import { Work, askedDetails, type Opened } from "./Work.tsx";
 
@@ -49,6 +49,7 @@ const ARM_GUARD_MS = 400;
  */
 function RewindStrip({ message, options, closing, onClose }: { closing: boolean; message: Message; options: RewindOptions; onClose: () => void }) {
   const t = useT();
+  const last = useApp((s) => s.messages[message.threadId]?.at(-1)?.id);
   const [canRestore, setCanRestore] = useState(false);
   const [restore, setRestore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,14 +70,14 @@ function RewindStrip({ message, options, closing, onClose }: { closing: boolean;
     return () => {
       live = false;
     };
-  }, [closing, message.threadId, message.turnId, options.worktree]);
+  }, [closing, message.threadId, message.turnId, options.worktree, last]);
 
   const confirm = async () => {
     if (performance.now() - armedAt.current < ARM_GUARD_MS) return;
     setBusy(true);
     setError(null);
     try {
-      await rewindThread(message.threadId, message.id, canRestore && restore);
+      await rewindThread(message.threadId, message.id, canRestore && restore, last);
       window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -420,7 +421,7 @@ function Elapsed({ since }: { since: number }) {
 function NothingNew({ threadId }: { threadId: string }) {
   const t = useT();
   const ofBaku = useBakus((d) => d.bakus?.some((b) => b.threadId === threadId));
-  if (!ofBaku) return <Markdown text={NOTHING_NEW} />;
+  if (!ofBaku) return <RichText text={NOTHING_NEW} />;
   return (
     <p className="flex items-center gap-2 text-sm text-ink-mute">
       <IconCheck width={15} height={15} />
@@ -460,7 +461,7 @@ const ReplyPart = memo(
         const text = stopped?.said ?? part.text;
         return (
           <>
-            {text && <ReplyText text={text} caret={live} threadId={threadId} messageId={messageId} part={index} />}
+            {text && <RichText text={text} caret={live} threadId={threadId} messageId={messageId} part={index} />}
             {stopped && <p className="text-sm text-ink-mute">{t.message.endings[stopped.ending] ?? stopped.ending}</p>}
           </>
         );

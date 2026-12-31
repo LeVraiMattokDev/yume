@@ -9,8 +9,8 @@ import { formatClock, formatTokens, formatUsd } from "../lib/format.ts";
 import { useDraft } from "../lib/use-draft.ts";
 import { useThreadUsage } from "../lib/use-thread-usage.ts";
 import { agentColor } from "../lib/usage.ts";
-import { keepContender, sendToAll } from "../state/compare.ts";
-import { askToSolve, call, isConflict, promptAccepted, reopenThread, resend, selectThread, useApp } from "../state/store.ts";
+import { keepContender } from "../state/compare.ts";
+import { askToSolve, call, getState, isConflict, loadThread, promptAccepted, reopenThread, resend, selectThread, send, useApp } from "../state/store.ts";
 import { BinaryDiff } from "./BinaryDiff.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { effortLabel } from "./EffortPicker.tsx";
@@ -234,13 +234,24 @@ function useNow(ticking: boolean): number {
 function Replies({ thread, messages, provider, failed }: { thread: Thread; messages?: Message[]; provider: string; failed: boolean }) {
   const t = useT();
   const { box } = useFollow();
-  const error = useApp((s) => s.turnErrors[thread.id] ?? s.loadErrors[thread.id]);
+  const loadError = useApp((s) => s.loadErrors[thread.id]);
+  const error = useApp((s) => failed ? s.turnErrors[thread.id] : undefined);
   const [before] = useState(messages?.length ?? 0);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const asked = messages?.findLast((m) => m.role === "user");
-  const retry = () => {
+  const retry = async () => {
+    if (retrying) return;
     setRetryError(null);
-    resend(asked!).catch((e: unknown) => setRetryError(errorText(e)));
+    setRetrying(true);
+    try {
+      if (loadError) await loadThread(thread.id);
+      else if (asked) await resend(asked);
+    } catch (e) {
+      setRetryError(errorText(e));
+    } finally {
+      setRetrying(false);
+    }
   };
 
   return (
@@ -253,14 +264,15 @@ function Replies({ thread, messages, provider, failed }: { thread: Thread; messa
         {messages?.slice(1).map((m, i) => (
           <MessageView key={m.id} message={m} entering={i + 1 >= before} latest={i + 2 === messages.length} providerLabel={provider} cwd={thread.cwd} />
         ))}
-        {(failed || error) && !thread.archivedAt && (
+        {(loadError || (failed && !thread.archivedAt)) && (
           <div role="alert" className="yume-enter rounded-control bg-ember/8 px-3.5 py-3 text-sm">
-            <p className="break-words whitespace-pre-wrap text-ink-soft">{retryError ?? error ?? t.message.noReply}</p>
-            {asked && (
+            <p className="break-words whitespace-pre-wrap text-ink-soft">{loadError ? `${t.thread.loadFailed} ${loadError}` : retryError ?? error ?? t.message.noReply}</p>
+            {(loadError || asked) && (
               <button
                 type="button"
-                onClick={retry}
-                className="yume-press mt-2 flex items-center gap-1.5 rounded-chip bg-cloud px-2.5 py-1 text-xs font-medium text-ink ring-1 ring-cloud-shade hover:bg-cloud-line"
+                disabled={retrying}
+                onClick={() => void retry()}
+                className="yume-press mt-2 flex items-center gap-1.5 rounded-chip bg-cloud px-2.5 py-1 text-xs font-medium text-ink ring-1 ring-cloud-shade hover:bg-cloud-line disabled:opacity-60"
               >
                 <IconRefresh width={14} height={14} />
                 {t.common.retry}
@@ -394,22 +406,23 @@ function KeepForm({ comparison, threadId, changes, onClose }: { comparison: Comp
 /** A message to this contender alone. `onLeave`: the user went elsewhere without writing anything. */
 function FollowUp({ label, threadId, running, onClose, onLeave }: { label: string; threadId: string; running: boolean; onClose: () => void; onLeave: () => void }) {
   const t = useT();
-  const [text, setText, forget] = useDraft(`followUp:${threadId}`, () => "");
+  const [text, setText, forget, revision] = useDraft(`followUp:${threadId}`, () => "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !text.trim()) return;
+    const { connection, computerId } = getState();
     setBusy(true);
     setError(null);
     try {
-      await sendToAll([threadId], { text: text.trim(), files: [] }, running ? "steer" : "auto");
-      promptAccepted();
-      forget();
-      onClose();
+      await send(threadId, { text: text.trim(), files: [] }, running ? "steer" : "auto", { key: "follow-up", ...revision });
+      if (getState().connection === connection) promptAccepted();
+      if (forget() && getState().computerId === computerId) onClose();
     } catch (err) {
-      setError(errorText(err));
+      if (getState().computerId === computerId) setError(errorText(err));
+    } finally {
       setBusy(false);
     }
   };

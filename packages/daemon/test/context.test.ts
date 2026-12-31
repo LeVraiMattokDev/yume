@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -178,6 +178,7 @@ describe("compaction", () => {
     setup();
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     db.sqlite.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -292,6 +293,31 @@ describe("compaction", () => {
     await expect(turns.compact(threadId)).rejects.toThrow("cannot compact on request");
   });
 
+  it("releases the thread when the compaction setup fails before the agent starts", async () => {
+    await say("hello");
+    const registry = new ProviderRegistry();
+    registry.register(agent(true));
+    const failed = new TurnRunner(store, registry, new EventBus(), {
+      dataDir: dir,
+      yumeMcp: () => { throw new Error("Cannot read settings"); },
+    });
+    await expect(failed.compact(threadId)).rejects.toThrow("Cannot read settings");
+    expect(failed.isRunning(threadId)).toBe(false);
+    expect(thread().status).toBe("idle");
+    expect(runs).toEqual(["hello"]);
+  });
+
+  it.each(["start", "end"])("cleans up the compaction folder when the disk is full at its %s", async (at) => {
+    await say("hello");
+    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, dir);
+    const full = () => db.sqlite.pragma("query_only = 1");
+    if (at === "start") full();
+    else onCompact = async () => void full();
+    await expect(turns.compact(threadId)).rejects.toThrow("readonly");
+    expect(readdirSync(dir).filter((name) => name.startsWith("yume-turn-"))).toEqual([]);
+    expect(turns.isRunning(threadId)).toBe(false);
+  });
+
   it("frees the thread when the disk is full at its start or at its end", async () => {
     await say("hello");
     const full = (on: boolean) => db.sqlite.pragma(`query_only = ${on ? 1 : 0}`);
@@ -337,6 +363,46 @@ describe("compaction", () => {
     await turns.waitForIdle(threadId);
     expect(thread().sessions?.a?.sessionId).toBe("s1");
     expect(store.listMessages(threadId).some((m) => m.role === "system")).toBe(false);
+  });
+
+  it("does not start a compaction cancelled while the agent's settings load", async () => {
+    await say("hello");
+    const done = turns.compact(threadId);
+    turns.submit(threadId, "now", [], "steer");
+    const outcome = await done;
+    await vi.waitFor(() => expect(runs).toContain("now"));
+    await turns.waitForIdle(threadId);
+    expect(outcome).toBe("cancelled");
+    expect(runs).toEqual(["hello", "now"]);
+    expect(store.listMessages(threadId).some((m) => m.role === "system")).toBe(false);
+  });
+
+  it("does not let a previous reply's background compaction send a stopped turn's queue", async () => {
+    auto = true;
+    used = 90_000;
+    await say("one");
+    turns.submit(threadId, "two");
+    turns.submit(threadId, "waiting", [], "queue");
+    turns.interrupt(threadId);
+    await turns.waitForIdle(threadId);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await turns.waitForIdle(threadId);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(runs).toEqual(["one"]);
+    expect(turns.queue(threadId)).toMatchObject([{ text: "waiting" }]);
+  });
+
+  it("leaves queued work for restart when shutdown cancels compaction", async () => {
+    await say("hello");
+    onCompact = endless;
+    const done = turns.compact(threadId);
+    await vi.waitFor(() => expect(runs).toEqual(["hello", "compact"]));
+    turns.submit(threadId, "waiting", [], "queue");
+    turns.interruptAll();
+    expect(await done).toBe("cancelled");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(runs).toEqual(["hello", "compact"]);
+    expect(store.listQueued()).toMatchObject([{ text: "waiting" }]);
   });
 
   it("runs by itself from 80% of the limit, only when the setting is on", async () => {

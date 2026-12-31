@@ -217,6 +217,16 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS events_turn_idx ON events(turn_id) WHERE turn_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS baku_routines_due_idx ON baku_routines(enabled, next_at) WHERE enabled = 1;
   `,
+  // v13: small receipts for accepted requests. They survive queue edits, but leave with their thread.
+  `
+  CREATE TABLE send_receipts (
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    result TEXT NOT NULL,
+    PRIMARY KEY (thread_id, request_id)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

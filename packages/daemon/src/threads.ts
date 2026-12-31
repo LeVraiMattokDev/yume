@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
+import { EXECUTION_MODES, type ExecutionMode, type Message, type Project, type RpcParams, type RpcResult, type Thread, type ThreadWorktree } from "@yume/protocol";
+import { readAttachment } from "./attachments.ts";
 import { checkpointRef, dropCheckpoints, hasCheckpoint, restoreCheckpoint } from "./checkpoints.ts";
 import { branchToDrop, createWorktree, discardWorktree, folderId, forgetWorktree, git, isBranch, isTakenOver, removeWorktree, restoreWorktree, saveWorktree, type StartPoint } from "./git.ts";
 import { forAgents } from "./handoff.ts";
@@ -8,7 +9,7 @@ import { NestedLook, refuseNestedWork } from "./nested-repos.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
-import type { TerminalManager } from "./terminal.ts";
+import { terminalFolder, type TerminalManager } from "./terminal.ts";
 import { Trash, type Doomed } from "./trash.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 import { worktreeTop } from "./worktree-setup.ts";
@@ -61,15 +62,16 @@ export class ThreadService {
   }
 
   /** One at a time on a thread: `work` gets it as the operation before left it. */
-  private async alone<T>(threadId: string, work: (thread: Thread) => Promise<T>): Promise<T> {
+  private async alone<T>(threadId: string, work: (thread: Thread, requested: Thread) => Promise<T>): Promise<T> {
     const { store, turns } = this.deps;
     const find = () => {
       const thread = store.getThread(threadId);
       if (!thread) throw new RpcError("not_found", "Thread not found");
       return thread;
     };
-    return turns.gate.run(find().projectId, async () => {
-      const done = (this.lastOn.get(threadId) ?? Promise.resolve()).then(() => work(find()));
+    const requested = find();
+    return turns.gate.run(requested.projectId, async () => {
+      const done = (this.lastOn.get(threadId) ?? Promise.resolve()).then(() => work(find(), requested));
       const over = done.catch(() => {});
       this.lastOn.set(threadId, over);
       try {
@@ -80,12 +82,45 @@ export class ThreadService {
     });
   }
 
+  /** Opening a shell waits for any operation that could move or remove its working folder. */
+  openTerminal(threadId: string, cols: number, rows: number, slot?: number, expectedTerminalId?: string | null) {
+    return this.alone(threadId, async (thread, requested) => {
+      if (thread.cwd !== requested.cwd || thread.archivedAt !== requested.archivedAt) {
+        throw new RpcError("conflict", "Thread changed while opening the terminal. Try again.");
+      }
+      // After a worktree is archived its cwd can point at the project folder instead.
+      if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
+      try {
+        const cwd = thread.worktree?.path ?? thread.cwd;
+        const folder = terminalFolder(cwd);
+        if (thread.worktree) {
+          const project = this.deps.store.getProject(thread.projectId)!;
+          await worktreeTop(project.path, thread.worktree).catch((err: Error) => {
+            throw new RpcError("conflict", err.message);
+          });
+        }
+        return await this.deps.terminals.open(thread.id, cwd, cols, rows, slot, expectedTerminalId, folder);
+      } catch (err) {
+        if (err instanceof RpcError) throw err;
+        throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
+      }
+    });
+  }
+
+  private parentForCreation(id?: string | null): Thread | null {
+    if (!id) return null;
+    const parent = this.deps.store.getThread(id);
+    if (!parent) throw new RpcError("not_found", "Parent thread not found");
+    if (parent.archivedAt) throw new RpcError("conflict", "Parent thread is archived");
+    if (this.deps.turns.isClosing(id)) throw new RpcError("conflict", "Parent thread is being closed");
+    return parent;
+  }
+
   async create(input: CreateThreadInput): Promise<Thread> {
     const { store, turns } = this.deps;
+    const parent = this.parentForCreation(input.parentThreadId);
     const project = input.projectId ? store.getProject(input.projectId) : this.scratchProject();
     if (!project) throw new RpcError("not_found", "Project not found");
-    const parent = input.parentThreadId ? store.getThread(input.parentThreadId) : null;
-    if (input.parentThreadId && !parent) throw new RpcError("not_found", "Parent thread not found");
     // The thread's project and its parent's (a sub-agent can live in another one): refused while either
     // is being removed, and such a removal waits for this creation to end.
     const projectIds = parent ? [project.id, parent.projectId] : [project.id];
@@ -118,9 +153,9 @@ export class ThreadService {
     if (worktree && needsSetup(project)) worktree.bare = true;
     let thread: Thread;
     try {
-      // While the worktree was being made, a removal began or the parent thread was deleted.
+      // While the worktree was being made, a project removal may have begun or the parent closed.
       turns.gate.assertOpen(...projectIds);
-      if (input.parentThreadId && !store.getThread(input.parentThreadId)) throw new RpcError("not_found", "Parent thread not found");
+      if (worktree) this.parentForCreation(input.parentThreadId);
       thread = store.createThread({
         id,
         projectId: project.id,
@@ -154,10 +189,11 @@ export class ThreadService {
     if (project.scratch) throw new RpcError("bad_request", "The built-in project cannot be removed");
     await turns.gate.remove(projectId, async () => {
       const list = store.listThreads({ projectId, includeArchived: true });
-      for (const t of list) turns.clearQueue(t.id);
       await Promise.all(list.map((t) => turns.halt(t.id)));
       for (const t of list) terminals.closeThread(t.id);
       store.deleteProject(projectId);
+      // The database has removed the rows. Until then all drafts must remain recoverable.
+      for (const t of list) turns.forgetQueue(t.id);
       bus.publish({ type: "project.deleted", projectId });
     });
   }
@@ -178,13 +214,13 @@ export class ThreadService {
   }
 
   /**
-   * Settle: stops the turn and the terminal, archives the thread with its queue. If asked, removes the worktree: its
+   * Settle: stops the turn and all terminals, archives the thread with its queue. If asked, removes the worktree: its
    * pending changes go to the branch, which stays. When they cannot be committed, when another repository in there holds
    * work of its own, or when git keeps the worktree, nothing is archived and the answer says why.
    * `look`: that of the request, when it settles several threads.
    */
   async settle(threadId: string, removeWorktreeDir: boolean, look = new NestedLook()): Promise<Thread> {
-    return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.settleIn(thread, removeWorktreeDir, look)));
+    return this.alone(threadId, (thread) => this.deps.turns.pauseFor(threadId, "close", () => this.settleIn(thread, removeWorktreeDir, look)));
   }
 
   private async settleIn(thread: Thread, removeWorktreeDir: boolean, look: NestedLook): Promise<Thread> {
@@ -225,7 +261,7 @@ export class ThreadService {
    * when the worktree is one of them.
    */
   async delete(threadId: string): Promise<string[]> {
-    return this.alone(threadId, (thread) => this.deps.turns.stopFor(threadId, () => this.deleteIn(thread)));
+    return this.alone(threadId, (thread) => this.deps.turns.pauseFor(threadId, "close", () => this.deleteIn(thread)));
   }
 
   private async deleteIn(thread: Thread): Promise<string[]> {
@@ -255,7 +291,7 @@ export class ThreadService {
       throw err;
     }
     held.drop();
-    turns.clearQueue(threadId);
+    turns.forgetQueue(threadId);
     bus.publish({ type: "thread.deleted", threadId, projectId });
     // The thread is gone: what git keeps of it no longer decides anything.
     await this.forgetCheckpoints(thread);
@@ -265,9 +301,14 @@ export class ThreadService {
   }
 
   /** Reopens a settled thread, in its worktree: one removed meanwhile comes back from its branch, so the thread never moves to the project folder. */
-  async reopen(threadId: string): Promise<Thread> {
+  async reopen(threadId: string, reason: "explicit" | "missing" = "explicit"): Promise<Thread> {
     const { store, bus } = this.deps;
     return this.alone(threadId, async (thread) => {
+      // Another operation may have restored the folder or finished archiving the thread while we waited.
+      if (reason === "missing") {
+        if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
+        if (!thread.worktree || existsSync(thread.worktree.path)) return thread;
+      }
       const project = store.getProject(thread.projectId)!;
       const check = () => refuseNestedWork(project.path, thread.worktree!);
       let worktree =
@@ -287,7 +328,22 @@ export class ThreadService {
   /** Before a message: a worktree deleted by hand comes back too, or the thread could not go on. */
   async bringBack(threadId: string): Promise<void> {
     const thread = this.deps.store.getThread(threadId);
-    if (thread?.worktree && !thread.archivedAt && !existsSync(thread.worktree.path)) await this.reopen(threadId);
+    if (thread?.worktree && !thread.archivedAt && !existsSync(thread.worktree.path)) await this.reopen(threadId, "missing");
+  }
+
+  /** Read the complete draft before the client asks to dequeue or rewind. */
+  draft(input: RpcParams<"threads.draft">): RpcResult<"threads.draft"> {
+    const { store, turns } = this.deps;
+    const { threadId } = input;
+    if (!store.getThread(threadId)) throw new RpcError("not_found", "Thread not found");
+    if (input.source === "message") {
+      const message = this.userMessage(threadId, input.messageId);
+      return { ...draftFields(message), attachments: attachmentsOf(message) };
+    }
+
+    const queued = turns.queue(threadId).find((m) => m.id === input.queueId);
+    if (!queued) throw new RpcError("not_found", "Queued message not found in this thread");
+    return { text: queued.text, design: queued.design, attachments: turns.queuedFiles(threadId, input.queueId) };
   }
 
   /**
@@ -296,16 +352,20 @@ export class ThreadService {
    * turn. Every agent session of the thread is dropped: they remember the removed turns. The next
    * agent starts a new session and gets the remaining conversation (context handoff).
    */
-  async rewind(threadId: string, messageId: string, restoreFiles: boolean): Promise<RpcResult<"threads.rewind">> {
+  async rewind(threadId: string, messageId: string, restoreFiles: boolean, includeAttachments = true, expectedLastMessageId?: string): Promise<RpcResult<"threads.rewind">> {
     const { store, turns, bus } = this.deps;
-    return this.alone(threadId, async (thread) => {
+    return this.alone(threadId, (thread) => turns.pauseFor(threadId, "rewind", async () => {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
-      if (turns.isRunning(threadId)) throw new RpcError("conflict", "Stop the turn before rewinding");
       const repo = store.getProject(thread.projectId)!.path;
       const messages = store.listMessages(threadId);
+      if (expectedLastMessageId !== undefined && messages.at(-1)?.id !== expectedLastMessageId) {
+        throw new RpcError("conflict", "The conversation changed. Review the latest messages before rewinding.");
+      }
       const from = messages.findIndex((m) => m.id === messageId);
       const target = messages[from];
       if (!target || target.role !== "user") throw new RpcError("bad_request", "Rewind starts at one of your messages");
+      // Clients that already have a copy of the draft can skip a second read.
+      const files = includeAttachments ? { attachments: attachmentsOf(target) } : {};
       const removed = messages.slice(from);
       const turnIds = [...new Set(removed.map((m) => m.turnId).filter((t): t is string => Boolean(t)))];
 
@@ -321,21 +381,30 @@ export class ThreadService {
         restored = true;
       }
 
-      store.removeMessages(threadId, removed.map((m) => m.id), turnIds);
-      if (thread.worktree && existsSync(repo)) await dropCheckpoints(repo, turnIds.map((t) => checkpointRef(threadId, t)));
-      const updated = store.updateThread(threadId, { providerSessionId: null, sessions: null, status: "idle" });
+      const updated = store.together(() => {
+        store.removeMessages(threadId, removed.map((m) => m.id), turnIds);
+        return store.updateThread(threadId, { providerSessionId: null, sessions: null, status: "idle" });
+      });
       bus.publish({ type: "messages.removed", threadId, fromMessageId: messageId });
       bus.publish({ type: "thread.updated", thread: updated });
       if (restored) bus.publish({ type: "git.changed", threadId });
-      const design = target.parts.find((p) => p.kind === "design")?.of;
-      return { text: target.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"), design, attachments: attachmentsOf(target), restored };
-    });
+      if (thread.worktree && existsSync(repo)) {
+        // The rewind is committed. A leftover checkpoint can still be removed on archive.
+        await dropCheckpoints(repo, turnIds.map((t) => checkpointRef(threadId, t))).catch((err: unknown) => console.error(`[threads] could not drop checkpoints for ${threadId}`, err));
+      }
+      return { ...draftFields(target), ...files, restored };
+    }));
   }
 
-  /** Files sent with a message of the thread. */
-  filesOf(threadId: string, messageId: string) {
+  private userMessage(threadId: string, messageId: string) {
     const message = this.deps.store.getMessage(threadId, messageId);
-    return message ? attachmentsOf(message) : [];
+    if (message?.role !== "user") throw new RpcError("not_found", "User message not found in this thread");
+    return message;
+  }
+
+  /** Files sent with a user's message. A retry may arrive after a rewind removed it. */
+  filesOf(threadId: string, messageId: string) {
+    return attachmentsOf(this.userMessage(threadId, messageId));
   }
 
   /** Turns whose files a rewind can restore. */
@@ -369,11 +438,14 @@ export class ThreadService {
   }
 }
 
-/** Files sent with a message, as the composer holds them. One that is no longer on disk is left out. */
+function draftFields(message: Message) {
+  const text = message.parts.flatMap((part) => part.kind === "text" ? [part.text] : []).join("\n");
+  const design = message.parts.find((part) => part.kind === "design")?.of;
+  return { text, design };
+}
+
 function attachmentsOf(m: Message) {
-  return m.parts.flatMap((p) =>
-    p.kind === "attachment" && existsSync(p.path) ? [{ name: p.name, mime: p.mime, size: p.size, dataBase64: readFileSync(p.path, "base64") }] : [],
-  );
+  return m.parts.filter((p) => p.kind === "attachment").map(readAttachment);
 }
 
 /** Text rendering of a message (text + summarized tools), for MCP clients. */

@@ -64,8 +64,9 @@ const env = {
   YUME_VIBE_ACP_BIN: missing,
 };
 delete env.YUME_TOKEN;
+delete env.TAURI_DEV_HOST;
 
-const git = (cwd, ...rest) => execFileSync("git", rest, { cwd, stdio: ["ignore", "ignore", "inherit"] });
+const git = (cwd, ...rest) => execFileSync("git", rest, { cwd, env, stdio: ["ignore", "ignore", "inherit"] });
 const identity = (cwd) => {
   git(cwd, "config", "user.name", "demo");
   git(cwd, "config", "user.email", "demo@example.com");
@@ -110,7 +111,8 @@ function stop() {
 async function until(what, ready) {
   for (const end = Date.now() + 60_000; Date.now() < end; ) {
     if (await ready()) return;
-    if (children.some((child) => child.exitCode !== null)) break;
+    const failed = children.find((child) => child.exitCode !== null || child.signalCode !== null);
+    if (failed) throw new Error(`${failed.spawnargs.slice(1).join(" ")} exited (${failed.signalCode ?? failed.exitCode}) while waiting for ${what}`);
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`${what} did not start`);

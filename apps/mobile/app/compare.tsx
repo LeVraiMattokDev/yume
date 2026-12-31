@@ -54,6 +54,7 @@ function ContenderRow({ thread, agent, waiting, mergedInto }: {
   const router = useRouter();
   const focused = useIsFocused();
   const connected = useApp((s) => s.connection.state === "open");
+  const unread = useApp((s) => s.unread.includes(thread.id));
   const [outcome, setOutcome] = useState<ContenderState | null>(null);
   const idle = !thread.archivedAt && !waiting && thread.status === "idle";
 
@@ -67,7 +68,7 @@ function ContenderRow({ thread, agent, waiting, mergedInto }: {
   }, [focused, connected, idle, thread.id, thread.updatedAt]);
 
   const state = waiting ? "waiting" : thread.archivedAt ? "archived" : idle ? outcome : thread.status === "error" ? "failed" : "working";
-  const hint = [state && t.compare.states[state], mergedInto && t.compare.kept(mergedInto), thread.worktree?.branch];
+  const hint = [unread && t.sidebar.unread, state && t.compare.states[state], mergedInto && t.compare.kept(mergedInto), thread.worktree?.branch];
   return (
     <Row left={<AgentMark id={thread.providerId} size={24} />}
       title={[agent, thread.model].filter(Boolean).join(" · ")}

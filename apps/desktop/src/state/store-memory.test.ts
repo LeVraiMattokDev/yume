@@ -176,6 +176,37 @@ beforeEach(() => {
 });
 
 describe("Per-thread state cleanup", () => {
+  it("discards slow history and Git reads when their thread is deleted", async () => {
+    const store = await start([thread("thr_1"), thread("thr_2")]);
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => (finish = resolve));
+    daemon.answers["threads.messages"] = () => wait.then(() => [userMessage("thr_2")]);
+    daemon.answers["threads.queue"] = () => wait.then(() => [queuedItem("thr_2")]);
+    daemon.answers["git.status"] = () => wait.then(() => gitStatus("main"));
+    const reading = store.selectThread("thr_2");
+    await vi.waitFor(() => expect(daemon.calls).toContainEqual({ method: "threads.messages", params: { threadId: "thr_2" } }));
+    daemon.emit!({ type: "thread.deleted", threadId: "thr_2", projectId: "prj_1" });
+    finish();
+    await reading;
+    expectNoThreadEntries(store, "thr_2");
+    expect(daemon.calls).toContainEqual({ method: "threads.unsubscribe", params: { threadId: "thr_2" } });
+  });
+
+  it("does not restore a removed project or its thread errors after a delayed response", async () => {
+    const store = await start([thread("thr_1"), thread("thr_2", { projectId: "prj_2" })]);
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => (finish = resolve));
+    daemon.answers["projects.git"] = () => wait.then(() => ({ isRepo: true }));
+    daemon.answers["threads.subscribe"] = () => wait.then(() => { throw new Error("Gone"); });
+    const projectRead = store.checkProjectGit("prj_2");
+    const opening = store.selectThread("thr_2");
+    daemon.emit!({ type: "project.deleted", projectId: "prj_2" });
+    finish();
+    await Promise.all([projectRead, opening]);
+    expectNoThreadEntries(store, "thr_2");
+    expect(store.getState().projectGit.prj_2).toBeUndefined();
+  });
+
   it("clears all per-thread maps on thread.deleted and leaves other threads intact", async () => {
     const store = await start([thread("thr_1"), thread("thr_2")]);
     seedPerThreadState(store, "thr_1");
@@ -230,6 +261,53 @@ describe("Per-thread state cleanup", () => {
     expect(s.threads.map((t) => t.id)).toEqual(["thr_3"]);
     expect(s.messages.thr_3).toHaveLength(1);
     expect(s.git.thr_3?.branch).toBe("main");
+  });
+});
+
+describe("Overlapping thread loads", () => {
+  it("waits for the subscription before reading a thread opened twice", async () => {
+    const store = await start([thread("thr_1"), thread("thr_2")]);
+    let finish!: () => void;
+    daemon.answers["threads.subscribe"] = () => new Promise<void>((resolve) => (finish = resolve));
+    const first = store.selectThread("thr_2");
+    const second = store.selectThread("thr_2");
+    const reads = () => daemon.calls.filter((c) => c.params.threadId === "thr_2" && c.method === "threads.messages");
+    expect(reads()).toHaveLength(0);
+    finish();
+    await Promise.all([first, second]);
+    expect(reads()).toHaveLength(1);
+    expect(store.getState().messages.thr_2).toEqual([userMessage("thr_2")]);
+  });
+
+  it("does not overwrite a newer history or queue when an older read finishes", async () => {
+    const store = await start([thread("thr_1")]);
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => (finish = resolve));
+    const history = vi.fn(() => wait.then(() => []));
+    daemon.answers["threads.messages"] = history;
+    daemon.answers["threads.queue"] = () => wait.then(() => []);
+    const first = store.loadThread("thr_1");
+    await vi.waitFor(() => expect(history).toHaveBeenCalled());
+    daemon.answers["threads.messages"] = () => [userMessage("thr_1")];
+    daemon.answers["threads.queue"] = () => [queuedItem("thr_1")];
+    await store.loadThread("thr_1");
+    finish();
+    await first;
+    expect(store.getState().messages.thr_1).toEqual([userMessage("thr_1")]);
+    expect(store.getState().queues.thr_1).toEqual([queuedItem("thr_1")]);
+  });
+
+  it("keeps a previous turn's failure out of a running turn", async () => {
+    const store = await start([thread("thr_1"), thread("thr_2", { status: "error" })]);
+    let finish!: () => void;
+    daemon.answers["threads.failure"] = () => new Promise((resolve) => (finish = () => resolve({ error: "Previous turn" })));
+    const reading = store.selectThread("thr_2");
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    daemon.emit!({ type: "thread.updated", thread: thread("thr_2", { status: "running" }) });
+    daemon.emit!({ type: "turn.started", threadId: "thr_2", turnId: "turn_2", at: 2 });
+    finish();
+    await reading;
+    expect(store.getState().turnErrors.thr_2).toBeUndefined();
   });
 });
 

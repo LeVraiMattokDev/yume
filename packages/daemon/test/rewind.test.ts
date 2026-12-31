@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkpointRef, hasCheckpoint } from "../src/checkpoints.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as checkpoints from "../src/checkpoints.ts";
 import { openDb } from "../src/db/index.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { withContext, type ProviderAdapter } from "../src/providers/types.ts";
@@ -12,7 +12,9 @@ import { Store } from "../src/store.ts";
 import { TerminalManager } from "../src/terminal.ts";
 import { ThreadService } from "../src/threads.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
+import { startDaemon } from "./fixtures/daemon.ts";
 
+const { checkpointRef, hasCheckpoint } = checkpoints;
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 /** An agent whose turns edit files: "write <file> <text>" or "delete <file>". */
@@ -34,6 +36,36 @@ function editor() {
   };
   return { adapter, prompts };
 }
+
+it("does not erase a turn from another client while a rewind preview is in transit", async () => {
+  const daemon = await startDaemon();
+  const first = await daemon.connect();
+  const other = await daemon.connect();
+  try {
+    vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    const { id: threadId } = await first.call("threads.create", { providerId: "mock", mode: "full-access" });
+    await first.call("threads.send", { threadId, text: "First turn" });
+    await daemon.turns.waitForIdle(threadId);
+    const seen = await first.call("threads.messages", { threadId });
+    const messageId = seen[0]!.id;
+    const rewind = (expectedLastMessageId: string) => first.call("threads.rewind", {
+      threadId, messageId, expectedLastMessageId, restoreFiles: false, includeAttachments: false,
+    });
+    const pending = first.call("threads.draft", { threadId, source: "message", messageId });
+    await other.call("threads.send", { threadId, text: "From another computer" });
+    await daemon.turns.waitForIdle(threadId);
+    const current = await other.call("threads.messages", { threadId });
+    expect(current.length).toBeGreaterThan(seen.length);
+    expect((await pending).text).toBe("First turn");
+    await expect(rewind(seen.at(-1)!.id)).rejects.toThrow("conversation changed");
+    expect(await first.call("threads.messages", { threadId })).toEqual(current);
+    await expect(rewind(current.at(-1)!.id)).resolves.toMatchObject({ text: "First turn" });
+  } finally {
+    first.ws.close();
+    other.ws.close();
+    await daemon.stop();
+  }
+});
 
 describe("rewind", () => {
   let dir: string;
@@ -81,6 +113,7 @@ describe("rewind", () => {
     }).id;
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     sqlite.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -238,6 +271,25 @@ describe("rewind", () => {
     expect(read("README.md")).toBe("0riginal\n");
   });
 
+  it.each([true, false])("preserves a completed turn that arrived after confirmation (restore files: %s)", async (files) => {
+    await send("write a.txt one");
+    const id = userMessage("write a.txt one").id;
+    const seen = store.lastMessage(threadId)!.id;
+    const preview = threads.draft({ source: "message", threadId, messageId: id });
+    expect(preview.text).toBe("write a.txt one");
+    await send("write b.txt two");
+    const was = store.listMessages(threadId);
+    const checkpoints = threads.checkpoints(threadId);
+    await expect(threads.rewind(threadId, id, files, false, seen)).rejects.toMatchObject({ code: "conflict" });
+    expect(store.listMessages(threadId)).toEqual(was);
+    expect(threads.checkpoints(threadId)).toEqual(checkpoints);
+    expect(read("a.txt")).toBe("one");
+    expect(read("b.txt")).toBe("two");
+
+    await expect(threads.rewind(threadId, id, files, false, was.at(-1)!.id)).resolves.toMatchObject({ text: preview.text, restored: files });
+    expect(store.listMessages(threadId)).toEqual([]);
+  });
+
   it("puts the files back as they were before the turn, and forgets the later turns", async () => {
     writeFileSync(join(repo, "notes.txt"), "mine");
     writeFileSync(join(repo, "debug.log"), "ignored");
@@ -286,17 +338,87 @@ describe("rewind", () => {
     expect(prompt.endsWith("New message:\nwrite c.txt three")).toBe(true);
   });
 
+  it("refuses a new turn or compaction while restoring a checkpoint", async () => {
+    await send("write a.txt one");
+    const restore = checkpoints.restoreCheckpoint;
+    vi.spyOn(checkpoints, "restoreCheckpoint").mockImplementationOnce(async (cwd, ref) => {
+      try {
+        expect(() => turns.submit(threadId, "write b.txt two")).toThrow(/being rewound/);
+        await expect(turns.compact(threadId)).rejects.toThrow(/being rewound/);
+      } finally {
+        await turns.waitForIdle(threadId);
+      }
+      return restore(cwd, ref);
+    });
+    await threads.rewind(threadId, userMessage("write a.txt one").id, true);
+    expect(store.listMessages(threadId)).toEqual([]);
+    await send("write b.txt two");
+    expect(read("b.txt")).toBe("two");
+  });
+
+  it("refuses a rewind between a reply and the next queued turn", async () => {
+    turns.send(threadId, "write a.txt one");
+    turns.submit(threadId, "write b.txt two", [], "queue");
+    await turns.waitForIdle(threadId);
+    try {
+      await expect(threads.rewind(threadId, userMessage("write a.txt one").id, false)).rejects.toThrow(/Stop the turn/);
+    } finally {
+      await vi.waitFor(() => expect(turns.isBusy(threadId)).toBe(false), { timeout: 10_000 });
+    }
+    expect(store.listMessages(threadId)).toHaveLength(4);
+    expect(read("b.txt")).toBe("two");
+  });
+
   it("gives the files of the message back, and only its own text", async () => {
     turns.send(threadId, "write a.txt one", [{ name: "été.png", mime: "image/png", dataBase64: "aW1n" }, { name: "gone.txt", mime: "text/plain", dataBase64: "eA==" }]);
     await turns.waitForIdle(threadId);
     const sent = userMessage("write a.txt one");
     const gone = sent.parts.find((p) => p.kind === "attachment" && p.name === "gone.txt");
-    if (gone?.kind === "attachment") rmSync(gone.path);
+    if (gone?.kind !== "attachment") throw new Error("Missing file path");
+    rmSync(gone.path);
+    await expect(threads.rewind(threadId, sent.id, false)).rejects.toThrow(/gone\.txt/);
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    writeFileSync(gone.path, "x");
     expect(await threads.rewind(threadId, sent.id, false)).toEqual({
       text: "write a.txt one",
-      attachments: [{ name: "été.png", mime: "image/png", size: 3, dataBase64: "aW1n" }],
+      attachments: [{ name: "été.png", mime: "image/png", size: 3, dataBase64: "aW1n" }, { name: "gone.txt", mime: "text/plain", size: 1, dataBase64: "eA==" }],
       restored: false,
     });
+  });
+
+  it("keeps the conversation and checkpoint when a returned attachment cannot be read", async () => {
+    turns.send(threadId, "write a.txt one", [{ name: "notes.txt", mime: "text/plain", dataBase64: "aGk=" }]);
+    await turns.waitForIdle(threadId);
+    const sent = userMessage("write a.txt one");
+    const file = sent.parts.find((part) => part.kind === "attachment")!;
+    unlinkSync(file.path);
+    mkdirSync(file.path);
+    await expect(threads.rewind(threadId, sent.id, true)).rejects.toThrow(/notes\.txt/);
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    expect(read("a.txt")).toBe("one");
+    expect(await hasCheckpoint(repo, checkpointRef(threadId, sent.turnId!))).toBe(true);
+  });
+
+  it("keeps the conversation and checkpoint when it cannot reset the session", async () => {
+    await send("write a.txt one");
+    const sent = userMessage("write a.txt one");
+    sqlite.exec("CREATE TEMP TRIGGER fail_reset BEFORE UPDATE ON threads BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    await expect(threads.rewind(threadId, sent.id, false)).rejects.toThrow("disk full");
+    expect(store.listMessages(threadId)).toHaveLength(2);
+    expect(threads.checkpoints(threadId)).toContain(sent.turnId);
+    expect(await hasCheckpoint(repo, checkpointRef(threadId, sent.turnId!))).toBe(true);
+    sqlite.exec("DROP TRIGGER fail_reset");
+    await expect(threads.rewind(threadId, sent.id, false)).resolves.toMatchObject({ text: "write a.txt one" });
+  });
+
+  it("still gives the draft back if Git cannot clean up an unused checkpoint", async () => {
+    await send("write a.txt one");
+    const sent = userMessage("write a.txt one");
+    vi.spyOn(checkpoints, "dropCheckpoints").mockRejectedValueOnce(new Error("git did not start"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(threads.rewind(threadId, sent.id, false)).resolves.toMatchObject({ text: "write a.txt one" });
+    expect(store.listMessages(threadId)).toEqual([]);
+    expect(store.getThread(threadId)).toMatchObject({ providerSessionId: null, sessions: null });
   });
 
   it("still gives the agent its own replies when sharing is off", async () => {

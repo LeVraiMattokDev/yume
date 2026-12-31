@@ -100,6 +100,43 @@ body {
   scrollbar-color: rgb(255 255 255 / 0.25) transparent;
 }
 
+/* A terminal, a queue and a long draft can all be open in a short window.
+   Leave room for the controls and let the two scrollable fields give way. */
+.thread-footer > [data-popover-edge] {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.thread-footer > [data-popover-edge] > :not([data-composer]) {
+  flex-shrink: 0;
+}
+.thread-footer [data-attachments] {
+  min-height: 46px;
+  flex-shrink: 2;
+}
+.thread-footer [data-composer] {
+  min-height: 48px;
+}
+.draft-extras:not(:empty) ~ [data-composer][data-scrolled] {
+  mask-image: linear-gradient(transparent, currentColor 10px);
+}
+@container messages (max-height: 350px) {
+  .thread-footer .draft-extras {
+    display: flex;
+  }
+  .thread-footer [data-attachments] {
+    min-width: 0;
+    max-height: 46px;
+    flex: 1;
+  }
+  .thread-footer [role="alert"],
+  .thread-footer [role="status"] {
+    max-height: 1.25rem;
+    overflow-y: auto;
+    padding-bottom: 0;
+  }
+}
+
 /* Assistant text (Markdown). Sizes follow the text: a narrow column only changes `--text-md`. */
 .yume-prose {
   color: var(--color-ink);
@@ -293,6 +330,13 @@ body:has([data-dropping]) iframe {
 /* Some dialogs, including the command palette, manage their own visibility. */
 body:has([aria-modal="true"]) [data-star-invite] {
   display: none;
+}
+
+/* Leave the folded request count below the dialog. Keep a full-size settings panel
+   centered whenever its 40rem height fits with the same clearance on both sides. */
+body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
+  padding-top: clamp(0.75rem, 50vh - 20rem, 3.25rem);
+  padding-bottom: 3.25rem;
 }
 
 /* Motion: short and snappy, never bouncy. Enter eases out, exit is quicker and eases in. */
@@ -521,12 +565,16 @@ body:has([aria-modal="true"]) [data-star-invite] {
   background-size: 16px 16px;
 }
 
-/* Find in thread: every match tinted with glow, the current one in full */
+/* Search in a thread, file or diff. The current match has the strongest tint. */
 ::highlight(yume-find),
+::highlight(yume-file-find),
+::highlight(yume-diff-find),
 ::highlight(yume-jump) {
   background-color: color-mix(in srgb, var(--color-glow) 38%, transparent);
 }
-::highlight(yume-find-current) {
+::highlight(yume-find-current),
+::highlight(yume-file-find-current),
+::highlight(yume-diff-find-current) {
   background-color: var(--color-glow);
   color: var(--color-ink);
 }
@@ -638,6 +686,13 @@ body:has([aria-modal="true"]) [data-star-invite] {
 }
 .yume-code-paper .hljs-deletion {
   color: var(--color-ember-ink);
+}
+/* Keyboard selection keeps the original addition and deletion colors visible. */
+.yume-diff tbody:focus-within tr[data-review-range] {
+  box-shadow: inset 3px 0 var(--color-sky);
+}
+.yume-diff tbody:focus-within tr[data-review-range] > td {
+  background-color: color-mix(in srgb, var(--color-sky) 10%, transparent);
 }
 /* Changed words of a diff, a shade deeper */
 .yume-diff .yume-word {

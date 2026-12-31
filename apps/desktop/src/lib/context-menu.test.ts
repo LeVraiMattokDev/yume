@@ -11,7 +11,7 @@ function page(copy: CutCommands["copy"]) {
       await copy(text);
       clipboard.push(text);
     },
-    restore: () => ran.push("restore"),
+    restore: () => { ran.push("restore"); return true; },
     exec: (command) => {
       ran.push(command);
       // Like the WebView: a native cut that cannot write the clipboard does nothing.
@@ -24,6 +24,14 @@ function page(copy: CutCommands["copy"]) {
 }
 
 describe("cutSelection", () => {
+  it.each([true, false])("never deletes or cuts a stale selection (copy succeeded: %s)", async (copied) => {
+    const p = page(async () => { if (!copied) throw new Error("clipboard denied"); });
+    p.cmd.restore = () => false;
+    expect(await cutSelection("world", p.cmd)).toBe(false);
+    expect(p.ran).toEqual([]);
+    expect(p.field.value).toBe("hello world");
+  });
+
   it("deletes the selection once it is in the clipboard", async () => {
     const p = page(async () => undefined);
     expect(await cutSelection("world", p.cmd)).toBe(true);

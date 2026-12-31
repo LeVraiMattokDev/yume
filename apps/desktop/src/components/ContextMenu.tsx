@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { MAX_MESSAGE } from "@yume/protocol";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { useBack } from "../lib/back.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
-import { quote } from "../lib/composer-input.ts";
+import { appendQuote } from "../lib/composer-input.ts";
 import { clickCounts, confirmStep, cutSelection, menuKeyAction, pasteText, type Armed } from "../lib/context-menu.ts";
 import { usePresence } from "../lib/presence.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
@@ -95,6 +96,29 @@ function editableOf(target: EventTarget | null): Editable | HTMLElement | null {
 
 const isField = (el: Element | null): el is Editable => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 
+/** Append to the draft the user saw when opening the menu. A terminal supplies its own selection. */
+export function quoteEntries(selected: string, t: ReturnType<typeof useT>, current = () => true): MenuEntry[] {
+  const input = document.querySelector<HTMLTextAreaElement>("[data-composer]");
+  if (!input || !selected.trim()) return [];
+  const { target } = getState();
+  const key = draftKeyOf(getState());
+  const draft = () => {
+    const s = getState();
+    if (!current() || s.target !== target || draftKeyOf(s) !== key || s.sending[key] || !input.isConnected || input.readOnly) return;
+    const text = appendQuote(s.drafts[key]?.text ?? "", selected);
+    return text.length <= MAX_MESSAGE ? text : undefined;
+  };
+  const add = () => {
+    const text = draft();
+    if (!text) return;
+    flushSync(() => setComposerDraft(key, { text }));
+    window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
+    input.setSelectionRange(text.length, text.length);
+    input.scrollTop = input.scrollHeight;
+  };
+  return [{ id: "quote", label: t.menu.quote, icon: <IconQuote width={16} height={16} />, disabled: !draft(), onSelect: add }];
+}
+
 /** Text entries for a field or a text selection, built when the menu opens (the selection is kept). */
 function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): MenuEntry[] {
   const field = editableOf(target);
@@ -112,52 +136,51 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
   }
   if (!field && !selected) return [];
   const writable = field ? !(isField(field) && (field.readOnly || field.disabled)) : false;
+  const active = document.activeElement;
+  const original = isField(field) ? field.value : field?.textContent;
+  const key = draftKeyOf(getState());
+  const targetComputer = getState().target;
 
-  // Puts the focus and the selection back where they were before acting on them.
+  const sameRange = () => {
+    if (!range?.commonAncestorContainer.isConnected || !selection?.rangeCount || selection.toString() !== selected) return false;
+    const now = selection.getRangeAt(0);
+    return now.startContainer === range.startContainer && now.startOffset === range.startOffset
+      && now.endContainer === range.endContainer && now.endOffset === range.endOffset;
+  };
+  // The WebView clipboard is asynchronous. Never replace newer typing or an unrelated selection.
   const restore = () => {
-    if (!field) {
-      if (range && selection) {
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      return;
-    }
+    if (document.activeElement !== active || contextMenuOpen()) return false;
+    if (draftKeyOf(getState()) !== key || getState().target !== targetComputer) return false;
+    if (!field) return sameRange();
+    if (!field.isConnected) return false;
+    if (isField(field)) {
+      if (field.value !== original || field.disabled || (writable && field.readOnly)) return false;
+      if ((field.selectionStart ?? 0) !== start || (field.selectionEnd ?? 0) !== end) return false;
+    } else if (field.textContent !== original || !field.isContentEditable || !sameRange()) return false;
     field.focus();
-    if (isField(field)) field.setSelectionRange(start, end);
-    else if (range && selection) {
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
+    if (isField(field) && field.selectionStart !== null) field.setSelectionRange(start, end);
+    return document.activeElement === field;
   };
 
   const copy = () => {
-    restore();
-    void copyText(selected).catch(() => document.execCommand("copy"));
+    void copyText(selected).catch(() => { if (restore()) document.execCommand("copy"); });
   };
   const cut = () => {
-    restore();
     void cutSelection(selected, { copy: copyText, restore, exec: (command) => document.execCommand(command) });
   };
   const paste = () => {
     void readClipboardText()
       .then((text) => {
-        restore();
+        if (!restore()) return;
         // The composer takes a long text as a file: it is asked first, as with Ctrl+V.
         const clipboardData = new DataTransfer();
         clipboardData.setData("text/plain", text);
         const taken = !field!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
         if (!taken) pasteText(text, (command, value) => document.execCommand(command, false, value));
       })
-      .catch(() => restore());
+      .catch(() => {});
   };
-  // Words of the conversation go under what is already typed, and the answer to them comes below.
-  const quotable = !field && target instanceof Element && target.closest("[data-message]") && document.querySelector("[data-composer]");
-  const quoteIt = () => {
-    const key = draftKeyOf(getState());
-    const typed = getState().drafts[key]?.text.trimEnd();
-    setComposerDraft(key, { text: `${typed ? `${typed}\n\n` : ""}${quote(selected.trim())}\n\n` });
-    window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
-  };
+  const message = !field && target instanceof Element && target.closest("[data-message]");
   const selectAll = () => {
     if (isField(field)) {
       field.focus();
@@ -179,7 +202,7 @@ function textEntries(target: EventTarget | null, t: ReturnType<typeof useT>): Me
     ...(field ? [{ id: "cut", label: t.menu.cut, icon: <IconScissors width={16} height={16} />, onSelect: cut, disabled: !writable || !selected }] : []),
     { id: "copy", label: t.menu.copy, icon: <IconCopy width={16} height={16} />, onSelect: copy, disabled: !selected },
     ...(field ? [{ id: "paste", label: t.menu.paste, icon: <IconClipboard width={16} height={16} />, onSelect: paste, disabled: !writable }] : []),
-    ...(quotable ? [{ id: "quote", label: t.menu.quote, icon: <IconQuote width={16} height={16} />, onSelect: quoteIt }] : []),
+    ...(message && range?.intersectsNode(message) ? quoteEntries(selected, t) : []),
     { id: "sep", separator: true as const },
     { id: "all", label: t.menu.selectAll, icon: <IconSelectAll width={16} height={16} />, onSelect: selectAll },
   ];
@@ -363,6 +386,7 @@ function MenuPanel({ menu }: { menu: MenuState | null }) {
               key={entry.id}
               type="button"
               role="menuitem"
+              data-menu-entry={entry.id}
               disabled={entry.disabled}
               onClick={() => run(entry)}
               onMouseEnter={() => setActive(items.indexOf(entry))}

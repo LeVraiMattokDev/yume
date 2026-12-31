@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addressAllowed, frameRefusal, MAX_REDIRECTS, probePage } from "../src/browser.ts";
 import { HANDLE_DIRS, isBinary, listFolder, locate, MAX_TEXT_BYTES, readPreview } from "../src/files.ts";
+import { findFiles } from "../src/find-files.ts";
 import { canLinkFiles } from "./fixtures/links.ts";
 
 describe("files of a thread's folder", () => {
@@ -53,6 +54,24 @@ describe("files of a thread's folder", () => {
     expect(listing.entries.find((e) => e.name === "README.md")).toMatchObject({ path: "README.md", size: 7 });
     expect((await listFolder(root, "src/lib")).entries).toEqual([{ name: "a.ts", path: "src/lib/a.ts", kind: "file", size: 11 }]);
     expect((await listFolder(root, "src\\lib")).path).toBe("src/lib");
+  });
+
+  it.skipIf(process.platform === "win32")("keeps literal backslashes distinct from folder separators", async () => {
+    const project = join(dir, "distinct");
+    const literal = "lib\\hello.txt";
+    mkdirSync(join(project, "lib", "nested"), { recursive: true });
+    mkdirSync(join(project, "lib\\nested"));
+    writeFileSync(join(project, "lib", "hello.txt"), "deep");
+    writeFileSync(join(project, literal), "shallow");
+    writeFileSync(join(project, "lib\\nested", "here"), "here");
+
+    expect((await findFiles(project, "hello", "open")).map((e) => e.path).sort()).toEqual(["lib/hello.txt", literal]);
+    expect((await findFiles(project, literal, "open")).map((e) => e.path).sort()).toEqual(["lib/hello.txt", literal]);
+    expect(await readPreview(project, literal)).toMatchObject({ path: literal, content: "shallow" });
+    expect(await readPreview(project, "lib/hello.txt")).toMatchObject({ path: "lib/hello.txt", content: "deep" });
+    expect((await listFolder(project, "lib\\nested")).entries.map((e) => e.path)).toEqual(["lib\\nested/here"]);
+    rmSync(join(project, literal));
+    await expect(readPreview(project, literal)).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("refuses every way out of the folder", async () => {

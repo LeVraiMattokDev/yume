@@ -8,7 +8,7 @@ import { archiveContenders, deleteComparison, renameComparison, reopenContenders
 import { attempt, selectComparison, useApp } from "../state/store.ts";
 import { menuPoint, openContextMenu, openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
 import { IconArchive, IconBranch, IconCompare, IconMore, IconPencil, IconTrash, IconUnarchive } from "./icons.tsx";
-import { ArchiveButton, RenameInput, RowButton, rowClass, RowMark, Slot, useRename } from "./SidebarRow.tsx";
+import { ArchiveButton, RenameInput, RowButton, rowClass, RowMark, Slot, ThreadNumber, useRename } from "./SidebarRow.tsx";
 
 const reopen = (comparison: Comparison, threads: Thread[]) => reopenContenders(threads.map((x) => x.id)).then(() => selectComparison(comparison.id));
 
@@ -43,7 +43,7 @@ export function comparisonEntries(t: Messages, comparison: Comparison, threads: 
 }
 
 /** A comparison in the sidebar: one entry for the whole group, its contenders right under it while it is open. */
-export function CompareRow({ comparison, active, state }: { comparison: Comparison; active: boolean; state: RowState | null }) {
+export function CompareRow({ comparison, active, state, number }: { comparison: Comparison; active: boolean; state: RowState | null; number?: number }) {
   const t = useT();
   const threads = contendersOf(comparison, useApp((s) => s.threads));
   const rename = useRename((title) => attempt(renameComparison(comparison.id, title)), comparison.title);
@@ -71,10 +71,12 @@ export function CompareRow({ comparison, active, state }: { comparison: Comparis
           }
         }}
         aria-current={active ? "page" : undefined}
+        aria-keyshortcuts={number ? `Control+${number} Meta+${number}` : undefined}
         title={comparison.title}
         className="yume-item flex h-full min-w-0 flex-1 items-center gap-2 rounded-chip pr-1 pl-2 text-left text-sm"
       >
         <IconCompare width={15} height={15} className="shrink-0 opacity-85" aria-label={t.compare.name} />
+        {number && <ThreadNumber digit={number} />}
         <span className={cx("min-w-0 flex-1 truncate", state === "unread" && "font-medium text-white")}>{comparison.title}</span>
       </button>
       <Slot

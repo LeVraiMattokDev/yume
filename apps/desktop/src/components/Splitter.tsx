@@ -9,28 +9,37 @@ export function clampSplit(value: number): number {
   return Math.min(MAX, Math.max(MIN, value));
 }
 
-function read(key: string, fallback: number): number {
+function read(key: string): number | null {
   try {
     const saved = Number(localStorage.getItem(key));
-    return Number.isFinite(saved) && saved > 0 ? clampSplit(saved) : fallback;
+    return Number.isFinite(saved) && saved > 0 ? clampSplit(saved) : null;
   } catch {
-    return fallback;
+    return null;
   }
 }
 
 /** Share of an area given to its first part (top or left), remembered under `key`. */
 export function useSplit(key: string, fallback: number) {
-  const [value, setValue] = useState(() => read(key, fallback));
-  const save = (next: number) => {
-    const v = clampSplit(next);
-    setValue(v);
+  const [saved, setSaved] = useState(() => read(key));
+  const [preview, setPreview] = useState<number | null>(null);
+  const save = (next: number | null) => {
+    const v = next === null ? null : clampSplit(next);
+    setSaved(v);
+    setPreview(null);
     try {
-      localStorage.setItem(key, String(Math.round(v * 1000) / 1000));
+      if (v === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(Math.round(v * 1000) / 1000));
     } catch {
       // storage unavailable: the split is not remembered
     }
   };
-  return { value, setValue: (v: number) => setValue(clampSplit(v)), save, reset: () => save(fallback) };
+  return {
+    value: preview ?? saved ?? clampSplit(fallback),
+    setValue: (v: number) => setPreview(clampSplit(v)),
+    cancel: () => setPreview(null),
+    save,
+    reset: () => save(null),
+  };
 }
 
 /**
@@ -48,9 +57,14 @@ export function SplitHandle({
   label: string;
   axis?: "x" | "y";
 }) {
-  const drag = useRef<{ start: number; length: number } | null>(null);
+  const drag = useRef<{ start: number; length: number; value: number; pointer: number } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const at = (e: { clientX: number; clientY: number }) => (drag.current ? ((axis === "x" ? e.clientX : e.clientY) - drag.current.start) / drag.current.length : split.value);
+  const position = (e: { clientX: number; clientY: number }) => axis === "x" ? e.clientX : e.clientY;
+  const cancel = () => {
+    drag.current = null;
+    split.cancel();
+    setDragging(false);
+  };
 
   return (
     <div
@@ -63,25 +77,27 @@ export function SplitHandle({
       tabIndex={0}
       title={label}
       onPointerDown={(e) => {
+        if (e.button !== 0 || drag.current) return;
         const box = container.current?.getBoundingClientRect();
         if (!box?.height || !box.width) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = axis === "x" ? { start: box.left, length: box.width } : { start: box.top, length: box.height };
+        drag.current = { start: position(e), length: axis === "x" ? box.width : box.height, value: split.value, pointer: e.pointerId };
         setDragging(true);
       }}
       onPointerMove={(e) => {
-        if (drag.current) split.setValue(at(e));
+        const d = drag.current;
+        if (d?.pointer === e.pointerId) split.setValue(d.value + (position(e) - d.start) / d.length);
       }}
       onPointerUp={(e) => {
-        if (!drag.current) return;
-        split.save(at(e));
+        const d = drag.current;
+        if (!d || d.pointer !== e.pointerId) return;
+        const next = clampSplit(d.value + (position(e) - d.start) / d.length);
+        if (next === d.value) return cancel();
+        split.save(next);
         drag.current = null;
         setDragging(false);
       }}
-      onLostPointerCapture={() => {
-        drag.current = null;
-        setDragging(false);
-      }}
+      onLostPointerCapture={(e) => { if (drag.current?.pointer === e.pointerId) cancel(); }}
       onDoubleClick={() => split.reset()}
       onKeyDown={(e) => {
         if (e.key === (axis === "x" ? "ArrowLeft" : "ArrowUp")) split.save(split.value - STEP);
@@ -89,7 +105,7 @@ export function SplitHandle({
         else return;
         e.preventDefault();
       }}
-      className={cx("group relative z-20 flex shrink-0 items-center justify-center outline-none", axis === "x" ? "-mx-1.5 w-3 cursor-col-resize" : "-my-1.5 h-3 cursor-row-resize")}
+      className={cx("group relative z-20 flex shrink-0 touch-none items-center justify-center outline-none", axis === "x" ? "-mx-1.5 w-3 cursor-col-resize" : "-my-1.5 h-3 cursor-row-resize")}
     >
       <span
         className={cx(

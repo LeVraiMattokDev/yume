@@ -1,7 +1,9 @@
 import { spawn as spawnRaw, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { release } from "node:os";
-import type { TerminalSession } from "@yume/protocol";
+import { MAX_TERMINAL_SLOTS, type TerminalSession, type TerminalSummary } from "@yume/protocol";
+import { RpcError } from "./errors.ts";
+import { fileId } from "./file-id.ts";
 import { childEnv, killTree, resolveCommand } from "./providers/process.ts";
 import { systemTool } from "./providers/resolve.ts";
 import { newId } from "./store.ts";
@@ -16,7 +18,8 @@ interface Backend {
 }
 
 interface Live {
-  session: Omit<TerminalSession, "backlog" | "sizes">;
+  session: Omit<TerminalSession, "backlog" | "sizes"> & { slot: number };
+  folder: string;
   backlog: Backlog;
   backend: Backend;
 }
@@ -53,6 +56,8 @@ export class Backlog {
     while (extra > 0) {
       const first = this.parts[0]!;
       const chunk = first.chunks[first.head]!;
+      // The buffer counts UTF-16 code units. Trim both halves of a character together.
+      if (extra < chunk.length && /[\uDC00-\uDFFF]/.test(chunk[extra]!)) extra++;
       if (chunk.length <= extra) {
         extra -= chunk.length;
         first.length -= chunk.length;
@@ -72,6 +77,11 @@ export class Backlog {
         extra = 0;
       }
     }
+  }
+
+  get size() {
+    const { cols, rows } = this.parts.at(-1)!;
+    return { cols, rows };
   }
 
   /** Whether the size changed. */
@@ -101,6 +111,17 @@ export class Backlog {
 
 type PtyModule = typeof import("node-pty");
 
+/** A shell keeps its original working directory when another folder takes its name. */
+export function terminalFolder(cwd: string) {
+  const stat = statSync(cwd, { bigint: true, throwIfNoEntry: false });
+  if (!stat?.isDirectory()) throw new RpcError("conflict", `Folder not found: ${cwd}`);
+  return `${stat.dev} ${fileId(stat)}`;
+}
+
+function folderChanged() {
+  return new RpcError("conflict", "Terminal folder changed. Restore the original folder or stop its terminals before opening a new one.");
+}
+
 /** Default shell of the daemon's machine. */
 export function defaultShell(): { file: string; args: string[] } {
   if (process.env.YUME_SHELL) return { file: process.env.YUME_SHELL, args: [] };
@@ -113,13 +134,14 @@ export function defaultShell(): { file: string; args: string[] } {
 }
 
 /**
- * Built-in terminals: one shell per thread, started in its working folder (root or worktree).
+ * Built-in terminals: one shell per slot, started in the thread's working folder (root or worktree).
  * node-pty when available (real TTY, TUIs, colors); otherwise a "pipe" fallback (plain stdin/stdout).
  * Output is broadcast as `terminal.data` events and kept in memory to redraw the terminal.
  */
 export class TerminalManager {
   private readonly terminals = new Map<string, Live>();
   private pty: PtyModule | null | undefined;
+  private stopped = false;
 
   constructor(
     private readonly bus: EventBus,
@@ -142,15 +164,37 @@ export class TerminalManager {
     return this.terminals.get(terminalId);
   }
 
-  /** Opens the thread's terminal, or returns the one already open (with its history). */
-  async open(threadId: string, cwd: string, cols: number, rows: number): Promise<TerminalSession> {
-    for (const t of this.terminals.values()) {
-      if (t.session.threadId === threadId) {
-        this.resize(t.session.terminalId, cols, rows);
-        return { ...t.session, ...t.backlog.read() };
-      }
+  /** Discover live shells without starting, resizing or reading the history of any of them. */
+  list(threadId: string): TerminalSummary[] {
+    const sessions: TerminalSummary[] = [];
+    for (const { session } of this.terminals.values()) {
+      if (session.threadId !== threadId) continue;
+      const { slot, terminalId, shell } = session;
+      sessions.push({ slot, terminalId, shell });
     }
-    if (!existsSync(cwd)) throw new Error(`Folder not found: ${cwd}`);
+    return sessions.sort((a, b) => a.slot - b.slot);
+  }
+
+  /** Opens a thread's slot or reattaches to the existing shell with its history. */
+  async open(threadId: string, cwd: string, cols: number, rows: number, slot = 1, expectedTerminalId?: string | null, folder = terminalFolder(cwd)): Promise<TerminalSession> {
+    if (!Number.isInteger(slot) || slot < 1 || slot > MAX_TERMINAL_SLOTS) throw new RangeError("Invalid terminal slot");
+    // Nothing may yield between checking for an existing shell and recording a new one.
+    const pty = await this.loadPty();
+    if (this.stopped) throw new RpcError("conflict", "The terminal service is shutting down");
+    if (folder !== terminalFolder(cwd)) throw folderChanged();
+    let current: Live | undefined;
+    for (const live of this.terminals.values()) {
+      if (live.session.threadId !== threadId) continue;
+      if (live.session.cwd !== cwd || live.folder !== folder) throw folderChanged();
+      if (live.session.slot === slot) current = live;
+    }
+    if (expectedTerminalId !== undefined && expectedTerminalId !== (current?.session.terminalId ?? null)) {
+      throw new RpcError("conflict", "Terminal changed. Refresh the terminal list and try again.");
+    }
+    if (current) {
+      this.resize(current.session.terminalId, cols, rows);
+      return { ...current.session, ...current.backlog.read() };
+    }
     const terminalId = newId("term");
     const shell = defaultShell();
     const env = childEnv({ TERM: "xterm-256color", COLORTERM: "truecolor", YUME_THREAD_ID: threadId });
@@ -160,15 +204,15 @@ export class TerminalManager {
 
     let live!: Live;
     const onData = (data: string) => {
+      if (!this.terminals.has(terminalId)) return;
       live.backlog.add(data);
-      this.bus.publish({ type: "terminal.data", threadId, terminalId, data });
+      this.bus.publish({ type: "terminal.data", threadId, terminalId, data, size: live.backlog.size });
     };
     const onExit = (exitCode: number | null) => {
       if (!this.terminals.delete(terminalId)) return;
       this.bus.publish({ type: "terminal.exit", threadId, terminalId, exitCode });
     };
 
-    const pty = await this.loadPty();
     let backend: Backend | undefined;
     let kind: TerminalSession["backend"] = "pipe";
     if (pty) {
@@ -205,7 +249,7 @@ export class TerminalManager {
     }
 
     const windowsBuild = kind === "pty" && process.platform === "win32" ? Number(release().split(".")[2]) : undefined;
-    live = { session: { terminalId, threadId, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: new Backlog(cols, rows), backend };
+    live = { session: { terminalId, threadId, slot, cwd, backend: kind, windowsBuild, shell: shell.file }, folder, backlog: new Backlog(cols, rows), backend };
     this.terminals.set(terminalId, live);
     if (kind === "pipe") onData("\x1b[2m(basic terminal: node-pty unavailable, no full-screen programs)\x1b[0m\r\n");
     return { ...live.session, ...live.backlog.read() };
@@ -226,39 +270,53 @@ export class TerminalManager {
       windowsHide: true,
       detached: process.platform !== "win32",
     });
-    // Without a TTY, line endings are bare \n: xterm.js expects \r\n.
-    const forward = (d: Buffer) => onData(d.toString("utf8").replace(/\r?\n/g, "\r\n"));
-    child.stdout?.on("data", forward);
-    child.stderr?.on("data", forward);
+    // Both UTF-8 characters and CRLF can span reads. Each stream has its own decoder.
+    for (const stream of [child.stdout, child.stderr]) {
+      let afterCR = false;
+      stream?.setEncoding("utf8").on("data", (text: string) => {
+        const split = afterCR && text.startsWith("\n");
+        afterCR = text.endsWith("\r");
+        onData((split ? "\n" : "") + text.slice(split ? 1 : 0).replace(/\r?\n/g, "\r\n"));
+      });
+    }
+    const report = (error: Error) => onData(`\r\n[shell] ${error.message}\r\n`);
+    child.stdin?.on("error", report);
     child.on("error", (e) => {
-      onData(`\r\n[shell] ${e.message}\r\n`);
+      report(e);
       onExit(null);
     });
     child.on("close", (code) => onExit(code));
     let line = "";
+    let afterReturn = false;
     return {
       // Minimal local echo and line editing (no TTY to do it for us).
       write: (d) => {
+        if (!child.stdin?.writable) throw new Error("Terminal closed");
+        let echo = "";
         for (const ch of d) {
-          if (ch === "\r") {
-            onData("\r\n");
-            child.stdin?.write(line + "\n");
+          const paired = afterReturn && ch === "\n";
+          afterReturn = ch === "\r";
+          if (paired) continue;
+          if (ch === "\r" || ch === "\n") {
+            echo += "\r\n";
+            child.stdin.write(line + "\n");
             line = "";
           } else if (ch === "\x7f" || ch === "\b") {
             if (line) {
-              line = line.slice(0, -1);
-              onData("\b \b");
+              line = line.replace(/.$/u, "");
+              echo += "\b \b";
             }
           } else if (ch === "\x03") {
             line = "";
-            onData("^C\r\n");
+            echo += "^C\r\n";
             // Interrupts commands started by the shell, not the shell itself.
             if (child.pid && process.platform !== "win32") spawnRaw("pkill", ["-INT", "-P", String(child.pid)], { stdio: "ignore" }).on("error", () => {});
           } else if (ch >= " " || ch === "\t") {
             line += ch;
-            onData(ch);
+            echo += ch;
           }
         }
+        if (echo) onData(echo);
       },
       resize: () => {},
       kill: () => killTree(child.pid, "SIGKILL"),
@@ -268,19 +326,23 @@ export class TerminalManager {
   write(terminalId: string, data: string) {
     const t = this.terminals.get(terminalId);
     if (!t) throw new Error("Terminal closed");
+    if (terminalFolder(t.session.cwd) !== t.folder) throw folderChanged();
     t.backend.write(data);
   }
 
   resize(terminalId: string, cols: number, rows: number) {
     const t = this.terminals.get(terminalId);
-    if (t?.backlog.resize(cols, rows)) t.backend.resize(cols, rows);
+    if (!t?.backlog.resize(cols, rows)) return;
+    // The last viewer to open or resize drives the shell. Others follow, even before the next write.
+    t.backend.resize(cols, rows);
+    this.bus.publish({ type: "terminal.data", threadId: t.session.threadId, terminalId, data: "", size: t.backlog.size });
   }
 
   close(terminalId: string) {
     const t = this.terminals.get(terminalId);
     if (!t) return;
-    t.backend.kill();
     this.terminals.delete(terminalId);
+    t.backend.kill();
     this.bus.publish({ type: "terminal.exit", threadId: t.session.threadId, terminalId, exitCode: null });
   }
 
@@ -288,7 +350,9 @@ export class TerminalManager {
     for (const [id, t] of this.terminals) if (t.session.threadId === threadId) this.close(id);
   }
 
+  /** Final shutdown. An open may still be waiting on the thread lock or loading node-pty. */
   closeAll() {
+    this.stopped = true;
     for (const id of [...this.terminals.keys()]) this.close(id);
   }
 }

@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -15,20 +16,25 @@ import { cx } from "@yume/ui";
 import { fold, MAX_MESSAGE, type DesignKind, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
-import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { insertMention, insertPrompt, insertRecipient, matchCommands, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { completionKey, mentionFiles, mentionLookup } from "../lib/composer-input-files.ts";
+import { MAX_FILES } from "../lib/draft-files.ts";
 import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
-import { kbd } from "../lib/kbd.ts";
+import { hasMod, kbd } from "../lib/kbd.ts";
 import { touchOnly, usePhone } from "../lib/phone.ts";
 import { formatBytes } from "../lib/paths.ts";
 import { promptsOf, stepHistory } from "../lib/prompt-history.ts";
-import { isComposing } from "../lib/shortcuts.ts";
+import { STASH_LIMIT, type StashedDraft } from "../lib/prompt-stash.ts";
+import { enterDelivery, isComposing, turnKeys } from "../lib/shortcuts.ts";
 import { answerCard } from "../lib/use-approval.ts";
 import { askBaku, useBakus, useRecipient } from "../state/bakus.ts";
 import {
+  addDraftFiles,
   attempt,
   call,
   connectTo,
+  discardDraft,
   draftKeyOf,
   getState,
   interrupt,
@@ -40,6 +46,8 @@ import {
   setEffort,
   setMode,
   setSelection,
+  showNotice,
+  stashDraft,
   startNewThread,
   useApp,
   type DraftSender,
@@ -56,10 +64,9 @@ import { ImageButton } from "./ImageView.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NoAgent, noAgentReady } from "./NoAgent.tsx";
+import { PromptStash } from "./PromptStash.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 
-const MAX_FILES = 10;
-const MAX_BYTES = 10 * 1024 * 1024;
 const NO_FILES: OutgoingAttachment[] = [];
 /** Tallest list of the "/" and "@" menu; shorter when the window leaves less. */
 const MENU_PX = 384;
@@ -73,24 +80,6 @@ const FIT_IN_TURN = ["design", "model", "queue", "mode", "divider", "agent", "br
 
 /** Window event that puts the caret in the composer (Mod+L, dispatched by the app shell). */
 export const FOCUS_COMPOSER = "yume:focus-composer";
-
-function readFile(file: File): Promise<OutgoingAttachment> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => {
-      const url = String(reader.result);
-      resolve({
-        name: file.name || "image.png",
-        mime: file.type || "application/octet-stream",
-        size: file.size,
-        dataBase64: url.slice(url.indexOf(",") + 1),
-        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
-      });
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 /** What the composer writes to when it is not one thread: agents to compare, or the ones being compared. */
 export interface ComposerTarget {
@@ -165,6 +154,7 @@ export const Composer = memo(function Composer({
   const phone = usePhone();
   const providers = useApp((s) => s.providers);
   const connection = useApp((s) => s.connection);
+  const computerId = useApp((s) => s.computerId);
   const connected = connection.state === "open";
   const noAgent = connected && noAgentReady(providers);
   const key = useApp(draftKeyOf);
@@ -172,13 +162,20 @@ export const Composer = memo(function Composer({
   const text = useApp((s) => s.drafts[key]?.text ?? "");
   const files = useApp((s) => s.drafts[key]?.files ?? NO_FILES);
   const design = useApp((s) => s.drafts[key]?.design);
+  const stash = useApp((s) => s.stash);
+  const enterQueues = useApp((s) => s.enterQueues);
+  const turn = turnKeys(enterQueues);
+  const writing = Boolean(text || files.length || design);
+  const showStash = stash && (writing || stash.items.length > 0);
   // Undefined on a daemon that does not keep them.
   const prompts = useApp((s) => s.settings?.prompts);
   const prefer = hero ? "down" : "up";
   const [dragging, setDragging] = useState(false);
+  const fileRead = useApp((s) => s.fileReads[key]);
+  const reading = Boolean(fileRead?.pending);
   const [localError, setError] = useState<string | null>(null);
   const sendError = useApp((s) => s.sendErrors[key]);
-  const error = localError ?? sendError;
+  const error = localError ?? fileRead?.error ?? sendError;
   const phase = useApp((s) => s.sending[key]);
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -199,6 +196,22 @@ export const Composer = memo(function Composer({
   }, [noAgent]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const attachments = useRef<HTMLUListElement>(null);
+  const previousCount = useRef(0);
+  const followingFiles = useRef(true);
+  useLayoutEffect(() => {
+    const list = attachments.current;
+    if (files.length > previousCount.current) followingFiles.current = true;
+    previousCount.current = files.length;
+    if (!list) return;
+    const reveal = () => {
+      if (followingFiles.current) list.scrollTop = list.scrollHeight;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [files.length]);
   const nextCaret = useRef<number | null>(null);
   const sending = phase !== undefined;
   const efforts = selectedModel(providers, selection)?.efforts;
@@ -208,7 +221,7 @@ export const Composer = memo(function Composer({
   const bakus = useBakus((d) => (baku ? null : d.bakus));
   // "@Momo ...": the message is for a Baku, and answered on the edge of the composer (Perch).
   const recipient = useRecipient(key);
-  const canSend = ((recipient ? recipient.rest : text.trim()).length > 0 || files.length > 0) && connected && !sending;
+  const canSend = ((recipient ? recipient.rest : text.trim()).length > 0 || files.length > 0) && connected && !sending && !reading;
   // A daemon that runs no pages of agents has no guide for them either.
   const designs = useApp((s) => Boolean(s.daemon?.frame)) && !baku && !recipient;
 
@@ -218,7 +231,7 @@ export const Composer = memo(function Composer({
     return item && s.messages[thread.id]?.at(-1)?.id === item.messageId ? item : undefined;
   });
   const [ignored, ignore] = useState<string | undefined>(undefined);
-  const offer = !text && !files.length && !design && !sending && !running && connected && suggestion?.messageId !== ignored ? suggestion : undefined;
+  const offer = !text && !files.length && !design && !sending && !reading && !running && connected && suggestion?.messageId !== ignored ? suggestion : undefined;
   const setText = (value: string) => {
     if (value && suggestion) ignore(suggestion.messageId);
     setComposerDraft(key, { text: value });
@@ -255,20 +268,28 @@ export const Composer = memo(function Composer({
   };
 
   const prevTextRef = useRef(text);
+  const followingEnd = useRef(true);
   const fitHeight = (force = false) => {
     const el = ref.current;
     if (!el) return;
     const prev = prevTextRef.current;
-    prevTextRef.current = text;
-    if (!force && el.style.height && text.length >= prev.length && text.startsWith(prev)) {
+    prevTextRef.current = el.value;
+    if (!force && el.style.height && el.value.length >= prev.length && el.value.startsWith(prev)) {
       // Growing in place: avoid resetting height to "auto" unless the content actually overflows.
       const sh = el.scrollHeight;
       if (sh <= el.clientHeight) return;
       el.style.height = `${Math.min(sh, 260)}px`;
       return;
     }
+    // Dropping to one row while measuring can grow the transcript for one layout pass
+    // and clamp its scroll position, even when the final number of lines never changes.
+    const wrapper = box.current;
+    const minHeight = wrapper?.style.minHeight ?? "";
+    if (wrapper) wrapper.style.minHeight = `${wrapper.offsetHeight}px`;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    if (wrapper) wrapper.style.minHeight = minHeight;
+    if (force && followingEnd.current && el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
   };
 
   useLayoutEffect(() => {
@@ -282,6 +303,7 @@ export const Composer = memo(function Composer({
     }
     // A long text that comes in at once (a quote, an earlier prompt) would show its start.
     if (el.selectionStart === el.value.length && el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight;
+    followingEnd.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
   }, [text]);
 
   // The lines wrap again when the tools panel opens or the window is resized.
@@ -289,13 +311,22 @@ export const Composer = memo(function Composer({
     const el = ref.current;
     if (!el) return;
     let width = el.clientWidth;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
+      if (el.clientWidth === width) {
+        if (followingEnd.current && el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
+        return;
+      }
       width = el.clientWidth;
-      fitHeight(true);
+      // Changing the observed height here would cause a ResizeObserver loop.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitHeight(true));
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [noAgent]);
 
   // Another thread: its own draft, no stale error or history step, and the caret comes along
@@ -329,48 +360,22 @@ export const Composer = memo(function Composer({
   const mention: Mention | null = slash === null ? mentionQuery(text, caret) : null;
   const named = mention ? null : promptQuery(text, caret);
   const menuKey = mention ? `@${mention.start}` : named !== null ? `/${named}` : null;
-  const { dir, partial } = splitMention(mention?.query ?? "");
-  const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
-  const listings = useRef(new Map<string, FileEntry[]>());
+  const { dir, partial } = splitMention(mention?.query ?? "", mention?.quoted);
   const filesOf = threadId ?? target?.filesOf;
   const projectId = useApp((s) => (filesOf || isNoProject(s) ? undefined : (s.activeProjectId ?? undefined)));
-  const listingKey = mention ? `${filesOf ?? projectId}:${dir}` : null;
-
-  useEffect(() => {
-    if (!listingKey) return;
-    const cached = listings.current.get(listingKey);
-    if (cached) return setListing({ at: listingKey, entries: cached });
-    let live = true;
-    call("files.list", { threadId: filesOf, projectId, path: dir })
-      .then((res) => {
-        listings.current.set(listingKey, res.entries);
-        if (live) setListing({ at: listingKey, entries: res.entries });
-      })
-      .catch(() => live && setListing({ at: listingKey, entries: [] }));
-    return () => {
-      live = false;
-    };
-  }, [listingKey, filesOf, projectId, dir]);
-
-  // A name is also looked for further down. What the letters before it found stays until the answer.
-  const [found, setFound] = useState<{ query: string; entries: FileEntry[] } | null>(null);
+  const start = connected && !noAgent && !sending && menuKey !== dismissed ? mention?.start : undefined;
+  // Only share a directory listing while editing this mention on this connection. The same
+  // thread id can occur on another computer, and a reconnect can bring a different tree.
+  const root = useMemo(() => start === undefined ? null : { threadId: filesOf, projectId },
+    [start, filesOf, projectId, key, computerId, connection]);
+  const listing = useMemo(() => mentionLookup(root ? async () => (await call("files.list", { ...root, path: dir })).entries : null),
+    [root, dir]);
   const query = mention && partial ? mention.query : null;
-  useEffect(() => {
-    if (!query) return setFound(null);
-    let live = true;
-    const show = (entries: FileEntry[]) => live && setFound({ query, entries });
-    const timer = setTimeout(() => call("files.find", { threadId: filesOf, projectId, query }).then(show, () => show([])), FIND_MS);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [query, filesOf, projectId]);
-
-  // Listings go stale once the agent works: read again on the next "@".
-  const mentioning = mention !== null;
-  useEffect(() => {
-    if (!mentioning) listings.current.clear();
-  }, [mentioning]);
+  const search = useMemo(() => mentionLookup(root && query ? () => call("files.find", { ...root, query }) : null, FIND_MS),
+    [root, query]);
+  const listed = useSyncExternalStore(listing.subscribe, listing.read);
+  const found = useSyncExternalStore(search.subscribe, search.read);
+  const matches = useMemo(() => mentionFiles(listed, found, partial), [listed, found, partial]);
 
   const picks = !target;
   const commands = useMemo(() => {
@@ -389,12 +394,14 @@ export const Composer = memo(function Composer({
   }, [t, efforts?.length, compactable, prompts, baku, picks, designs]);
 
   function runCommand(id: CommandId) {
-    setText("");
     if (id === "clear-draft") {
-      files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-      setFiles([]);
-      setDesign();
-    } else if (id === "new") {
+      discardDraft(key);
+      setError(null);
+      focusField();
+      return;
+    }
+    setText("");
+    if (id === "new") {
       startNewThread();
     } else if (id === "model") setOpenModel((n) => n + 1);
     else if (id === "design") setOpenDesign((n) => n + 1);
@@ -402,31 +409,34 @@ export const Composer = memo(function Composer({
     else if (id === "effort") setOpenEffort((n) => n + 1);
     else if (id === "compact") window.dispatchEvent(new CustomEvent(COMPACT_EVENT));
     else if (id === "prompts") openScreen("settings", "prompts");
-    if (id === "new" || id === "clear-draft") focusField();
+    if (id === "new") focusField();
+  }
+
+  function applyCompletion(next: { text: string; caret: number }) {
+    // A folder may introduce quotes before the caret. Never look up the new text at the
+    // previous offset, and move the caret even if the same filename was picked again.
+    setCaret(next.caret);
+    if (next.text === text) ref.current?.setSelectionRange(next.caret, next.caret);
+    else {
+      nextCaret.current = next.caret;
+      setText(next.text);
+    }
+    focusField();
   }
 
   function pickPrompt(prompt: string) {
-    const next = insertPrompt(text, caret, prompt);
-    nextCaret.current = next.caret;
     // A prompt that starts with "/" does not open the menu again.
     setDismissed(prompt);
-    setText(next.text);
-    focusField();
+    applyCompletion(insertPrompt(text, caret, prompt));
   }
 
   function pickBaku(name: string) {
-    const next = insertRecipient(text, caret, name);
-    nextCaret.current = next.caret;
-    setText(next.text);
-    focusField();
+    applyCompletion(insertRecipient(text, caret, name));
   }
 
   function pickEntry(entry: FileEntry) {
     if (!mention) return;
-    const next = insertMention(text, mention, caret, entry.path, entry.kind === "dir");
-    nextCaret.current = next.caret;
-    setText(next.text);
-    focusField();
+    applyCompletion(insertMention(text, mention, caret, entry.path, entry.kind === "dir"));
   }
 
   let menu: { label: string; items: MenuItem[]; note?: string } | null = null;
@@ -448,9 +458,9 @@ export const Composer = memo(function Composer({
       }));
       // Nothing local matches: the text goes to the agent as typed (its own commands).
       if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
-    } else if (mention) {
+    } else if (mention && connected) {
       // Only at the very start, where a name says who the message is for.
-      const called = mention.start === 0 ? inOrder(bakus ?? []).filter((b) => fold(b.name).startsWith(fold(mention.query))) : [];
+      const called = mention.start === 0 && !mention.quoted ? inOrder(bakus ?? []).filter((b) => fold(b.name).startsWith(fold(mention.query))) : [];
       const callable = called.map((b, i) => ({
         id: `baku:${b.id}`,
         label: b.name,
@@ -459,21 +469,15 @@ export const Composer = memo(function Composer({
         group: i === 0 ? t.baku.title : undefined,
         run: () => pickBaku(b.name),
       }));
-      const listed = listing?.at === listingKey ? listing.entries : null;
-      const here = matchEntries(
-        (listed ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
-        partial,
-      );
-      const below = matchEntries(found?.entries ?? [], partial).filter((e) => !here.some((h) => h.path === e.path));
-      const entries = [...here, ...below].map((e, i) => ({
-        id: e.path,
+      const entries = matches.entries.map((e, i) => ({
+        id: `file:${e.path}`,
         label: e.kind === "dir" ? `${e.name}/` : e.name,
         hint: e.path.slice(0, -e.name.length - 1) || undefined,
         icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
         group: callable.length && i === 0 ? t.composer.files : undefined,
         run: () => pickEntry(e),
       }));
-      const looking = listed === null || (query !== null && found?.query !== query && !entries.length);
+      const looking = matches.pending && !entries.length;
       menu = {
         label: t.composer.files,
         items: [...callable, ...entries],
@@ -495,29 +499,13 @@ export const Composer = memo(function Composer({
   const items = menu?.items ?? [];
   const activeIndex = Math.min(active, Math.max(0, items.length - 1));
 
-  useEffect(() => setActive(0), [menuKey, mention?.query]);
+  useEffect(() => setActive(0), [menuKey, mention?.query, root]);
 
   /* Files ----------------------------------------------------------------------------------- */
 
-  async function addFiles(list: FileList | File[]) {
-    const incoming = [...list];
-    if (!incoming.length) return;
-    // A file too large, one too many or a folder is left out alone: the others still come in.
-    const tooBig = incoming.filter((f) => f.size > MAX_BYTES);
-    const fitting = incoming.filter((f) => f.size <= MAX_BYTES);
-    const room = Math.max(0, MAX_FILES - files.length);
-    const taken = fitting.slice(0, room);
-    const read = await Promise.all(taken.map((f) => readFile(f).catch(() => null)));
-    const unread = taken.filter((_, i) => !read[i]);
-    const names = (list: File[]) => list.map((f) => f.name).join(", ");
-    const problems = [
-      tooBig.length ? t.composer.tooBig(names(tooBig)) : null,
-      unread.length ? t.composer.readError(names(unread)) : null,
-      fitting.length > room ? t.composer.maxFiles(MAX_FILES) : null,
-    ];
-    setError(problems.filter(Boolean).join(". ") || null);
-    const current = getState().drafts[key]?.files ?? [];
-    setComposerDraft(key, { files: [...current, ...read.filter((f) => f !== null)] });
+  function addFiles(list: FileList | File[]) {
+    if (list.length) setError(null);
+    return addDraftFiles(key, list);
   }
   // The end of an AppShot (or any other part of the app) hands files to the composer on screen.
   const addFilesRef = useRef(addFiles);
@@ -575,6 +563,26 @@ export const Composer = memo(function Composer({
 
   const getHistory = () => promptsOf(threadId ? getState().messages[threadId] : undefined);
 
+  function moveDraft(item?: StashedDraft) {
+    if (sending || reading) return;
+    const result = stashDraft(key, item);
+    if (result === "idle") return;
+    if (result === "full") return showNotice(t.composer.stashFull(STASH_LIMIT));
+    if (result === "pending") return showNotice(t.composer.stashPending);
+    if (files.length) showNotice(t.composer.stashFiles);
+    setError(result === "reattach" ? t.composer.reattach : null);
+    setHistoryAt(null);
+    if (suggestion) ignore(suggestion.messageId);
+    const restored = getState().drafts[key]?.text ?? "";
+    const end = restored.length;
+    const mention = mentionQuery(restored, end);
+    const prompt = promptQuery(restored, end);
+    setDismissed(mention ? `@${mention.start}` : prompt !== null ? `/${prompt}` : null);
+    if (restored !== text) nextCaret.current = end;
+    else ref.current?.setSelectionRange(end, end);
+    focusField();
+  }
+
   function recall(dir: "up" | "down", history: string[]) {
     const at = stepHistory(history, historyAt, dir);
     setHistoryAt(at);
@@ -585,6 +593,11 @@ export const Composer = memo(function Composer({
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (isComposing(e.nativeEvent)) return;
+    if (hasMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (!e.repeat) moveDraft();
+      return;
+    }
     if (offer && !menu && e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       insertSuggestion();
@@ -605,9 +618,10 @@ export const Composer = memo(function Composer({
         document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
         return;
       }
-      if (items.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
+      const action = completionKey(e, items.length > 0, matches.pending);
+      if (action === "pick" || (action === "wait" && !touchOnly())) {
         e.preventDefault();
-        items[activeIndex]!.run();
+        if (action === "pick") items[activeIndex]!.run();
         return;
       }
     }
@@ -631,8 +645,7 @@ export const Composer = memo(function Composer({
     // A phone keyboard has no Shift+Enter: Enter makes a line there, and the button sends.
     if (e.key === "Enter" && !e.shiftKey && !touchOnly()) {
       e.preventDefault();
-      // During a turn Enter steers (the agent reads it now), Mod+Enter queues it for after the reply.
-      void submit(running && !(e.ctrlKey || e.metaKey) ? "steer" : "auto");
+      void submit(recipient ? "auto" : enterDelivery(running, enterQueues, e));
     }
   }
 
@@ -657,7 +670,11 @@ export const Composer = memo(function Composer({
   if (noAgent) return <NoAgent providers={providers} />;
 
   const lost = connection.state === "closed" || (connection.state === "connecting" && connection.attempt > 0);
-  const status = phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree) : phase === "starting" ? t.composer.starting : null;
+  const status = reading ? t.composer.readingFiles
+    : phase === "recovering" ? t.common.loading
+    : phase === "worktree" ? (target?.creating ?? t.composer.creatingWorktree)
+    : phase === "starting" ? t.composer.starting
+    : null;
   const sendLabel = recipient ? t.baku.perch.send(recipient.baku.name) : t.composer.send;
   const listId = `composer-menu-${hero ? "home" : "thread"}`;
   const optionId = (i: number) => `${listId}-${i}`;
@@ -668,7 +685,7 @@ export const Composer = memo(function Composer({
       data-popover-edge
       onMouseDown={onMouseDown}
       className={cx(
-        "relative rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
+        "relative flow-root rounded-bubble bg-cloud-warm shadow-[var(--shadow-ink)] ring-1 transition-shadow focus-within:ring-2 focus-within:ring-sky/40",
         dragging ? "ring-2 ring-sky" : "ring-cloud-shade/70",
       )}
     >
@@ -717,41 +734,52 @@ export const Composer = memo(function Composer({
           {menu.note && <p className="px-4 pt-0.5 pb-3 text-xs text-ink-mute">{menu.note}</p>}
         </div>
       )}
-      {design && !recipient && <DesignTag kind={design} onRemove={() => setDesign()} disabled={sending} />}
-      {files.length > 0 && (
-        <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t.composer.attachments}>
-          {files.map((f, i) => (
-            <li key={i} className="group relative flex max-w-[220px] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
-              {f.previewUrl ? (
-                <ImageButton name={f.name} className="shrink-0 rounded-icon">
-                  <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 rounded-icon object-cover" />
-                </ImageButton>
-              ) : (
-                <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
-                  <IconFile width={16} height={16} />
+      <div className="draft-extras contents">
+        {design && !recipient && <DesignTag kind={design} onRemove={() => setDesign()} disabled={sending} />}
+        {files.length > 0 && (
+          <ul
+            ref={attachments}
+            data-attachments=""
+            className="yume-scroll mx-2 mt-3 flex max-h-[min(100px,18dvh)] flex-wrap gap-2 overflow-y-auto px-1"
+            aria-label={t.composer.attachments}
+            onScroll={(e) => {
+              const list = e.currentTarget;
+              followingFiles.current = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+            }}
+          >
+            {files.map((f, i) => (
+              <li key={i} className="group relative flex max-w-[min(100%,220px)] items-center gap-2 rounded-chip bg-cloud-line/80 py-1 pr-8 pl-1 text-xs text-ink">
+                {f.previewUrl ? (
+                  <ImageButton name={f.name} className="shrink-0 rounded-icon">
+                    <img data-attachment={f.name} src={f.previewUrl} alt="" className="size-8 rounded-icon object-cover" />
+                  </ImageButton>
+                ) : (
+                  <span className="grid size-8 shrink-0 place-items-center rounded-icon bg-cloud-warm text-ink-soft">
+                    <IconFile width={16} height={16} />
+                  </span>
+                )}
+                <span className="min-w-0" title={f.name}>
+                  <span className="block truncate font-medium">{f.name}</span>
+                  <span className="block text-2xs text-ink-mute">{formatBytes(f.size)}</span>
                 </span>
-              )}
-              <span className="min-w-0" title={f.name}>
-                <span className="block truncate font-medium">{f.name}</span>
-                <span className="block text-2xs text-ink-mute">{formatBytes(f.size)}</span>
-              </span>
-              <button
-                type="button"
-                disabled={sending}
-                onClick={() => {
-                  if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
-                  setFiles(files.filter((_, j) => j !== i));
-                  setError(null);
-                }}
-                className="yume-press absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
-                aria-label={t.composer.removeFile(f.name)}
-              >
-                <IconClose width={14} height={14} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => {
+                    if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+                    setFiles(files.filter((_, j) => j !== i));
+                    setError(null);
+                  }}
+                  className="yume-press absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-icon text-ink-mute hover:bg-cloud-shade hover:text-ink"
+                  aria-label={t.composer.removeFile(f.name)}
+                >
+                  <IconClose width={14} height={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {offer && (
         <button type="button" onClick={insertSuggestion} title={t.composer.insertSuggestion}
           className="flex w-full items-center gap-2 px-4 pt-3 text-left text-sm text-ink-mute hover:text-ink">
@@ -759,6 +787,12 @@ export const Composer = memo(function Composer({
           <span className="truncate">{offer.text}</span>
           {!phone && <kbd className="rounded border border-cloud-line px-1 text-xs">Tab</kbd>}
         </button>
+      )}
+      {showStash && (
+        <div className="relative">
+          <PromptStash key={key} items={stash.items} writing={writing} disabled={sending || reading}
+            prefer={prefer} onOpen={() => setDismissed(menuKey)} onPick={moveDraft} />
+        </div>
       )}
       <textarea
         ref={ref}
@@ -771,6 +805,11 @@ export const Composer = memo(function Composer({
           setDismissed(null);
         }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          el.toggleAttribute("data-scrolled", el.scrollTop > 1);
+          followingEnd.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+        }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         rows={hero ? (phone ? 2 : 3) : 1}
@@ -781,10 +820,13 @@ export const Composer = memo(function Composer({
         aria-autocomplete="list"
         aria-controls={menu && items.length ? listId : undefined}
         aria-activedescendant={menu && items.length ? optionId(activeIndex) : undefined}
-        className="block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base leading-relaxed text-ink outline-none placeholder:truncate placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft"
+        className={cx(
+          "block max-h-[260px] w-full resize-none bg-transparent pt-3.5 pb-2 pl-4 text-base leading-relaxed text-ink outline-none placeholder:truncate placeholder:text-ink-mute focus-visible:outline-none read-only:text-ink-soft phone:max-h-[min(260px,35dvh)]",
+          showStash ? "pr-16" : "pr-4",
+        )}
       />
       {error && (
-        <p role="alert" className="yume-unfold px-4 pb-2 text-xs text-ember-ink">
+        <p role="alert" className="yume-unfold yume-scroll max-h-[min(72px,12dvh)] overflow-y-auto px-4 pb-2 text-xs wrap-anywhere text-ember-ink">
           {error}
         </p>
       )}
@@ -892,7 +934,7 @@ export const Composer = memo(function Composer({
                 onClick={() => void submit("auto")}
                 className="yume-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-chip px-2 text-xs font-medium whitespace-nowrap text-ink-soft transition-colors hover:bg-cloud-line hover:text-ink"
                 aria-label={t.composer.queue}
-                title={`${t.composer.queue}. ${t.composer.queueHint} (${kbd("Mod+Enter")})`}
+                title={`${t.composer.queue}. ${t.composer.queueHint} (${kbd(turn.queue)})`}
               >
                 <IconQueue width={16} height={16} className="hidden shrink-0 group-data-[tight~=queue]/bar:block" />
                 <span className="px-0.5 group-data-[tight~=queue]/bar:hidden">{t.composer.queue}</span>
@@ -902,7 +944,7 @@ export const Composer = memo(function Composer({
                 onClick={() => void submit("steer")}
                 className="yume-press ml-1 grid size-9 shrink-0 place-items-center rounded-full bg-sky text-white shadow-[var(--shadow-ink-sm)] transition-transform hover:-translate-y-px"
                 aria-label={t.composer.steer}
-                title={`${t.composer.steer}. ${t.composer.steerHint} (${kbd("Enter")})`}
+                title={`${t.composer.steer}. ${t.composer.steerHint} (${kbd(turn.steer)})`}
               >
                 <IconSteer />
               </button>

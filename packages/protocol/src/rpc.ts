@@ -12,6 +12,7 @@ import type {
   FilePreview,
   GitDiff,
   GitFileChange,
+  GitLogEntry,
   GitStatus,
   McpServerInfo,
   McpToolInfo,
@@ -23,6 +24,7 @@ import type {
   ProviderUsage,
   Settings,
   TerminalSession,
+  TerminalSummary,
   Thread,
   ThreadUsage,
   UsageReport,
@@ -30,7 +32,7 @@ import type {
 } from "./entities.ts";
 import { PUSH_LOCALES, type Device, type RemoteAddress, type TunnelStatus } from "./devices.ts";
 import type { DaemonEvent } from "./events.ts";
-import { MAX_MESSAGE, PROMPT_NAME_MAX, PROMPT_TEXT_MAX, SEARCH_MAX } from "./limits.ts";
+import { MAX_MESSAGE, MAX_TERMINAL_SLOTS, PROMPT_NAME_MAX, PROMPT_TEXT_MAX, SEARCH_MAX } from "./limits.ts";
 import type { PairingOffer } from "./pairing.ts";
 
 /* ------------------------------------------------------------------ */
@@ -38,6 +40,11 @@ import type { PairingOffer } from "./pairing.ts";
 /* ------------------------------------------------------------------ */
 
 const id = z.string().min(1).max(128);
+const sendId = z.string().regex(/^[0-9a-f]{32}$/);
+/** Only full Git object ids. The daemon checks the commit against this thread's history. */
+const commitId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i);
+/** Clients that received a git.status revision can bind a change to the files they reviewed. */
+const expectedRevision = z.string().regex(/^[0-9a-f]{64}$/).optional();
 /** The reader's IANA time zone: days and hours are cut in it. */
 const timeZone = z.string().min(1).max(64);
 const mode = z.enum(["approval-required", "auto-accept-edits", "full-access"]);
@@ -155,13 +162,24 @@ export const rpcParamSchemas = {
   /** Finds text in the messages of every thread, latest first. A new search ends the client's previous one. */
   "threads.search": z.object({ query: z.string().trim().min(1).max(SEARCH_MAX), limit: z.number().int().min(1).max(50).default(20) }),
   /** Removes a user message and everything after it; `restoreFiles` puts the worktree back as it was before that turn. */
-  "threads.rewind": z.object({ threadId: id, messageId: id, restoreFiles: z.boolean() }),
+  "threads.rewind": z.object({
+    threadId: id, messageId: id, restoreFiles: z.boolean(), includeAttachments: z.boolean().optional(),
+    /** The last message the user could see when they confirmed, before fetching the draft. */
+    expectedLastMessageId: id.optional(),
+  }),
+  /** Read the text and files while the original still exists. Neither variant changes the thread. */
+  "threads.draft": z.discriminatedUnion("source", [
+    z.object({ threadId: id, source: z.literal("queue"), queueId: id }),
+    z.object({ threadId: id, source: z.literal("message"), messageId: id }),
+  ]),
   /** Turns of the thread whose files can be restored (worktree threads). */
   "threads.checkpoints": z.object({ threadId: id }),
   "threads.subscribe": z.object({ threadId: id }),
   "threads.unsubscribe": z.object({ threadId: id }),
   "threads.send": z.object({
     threadId: id,
+    /** A random id per submission, reused if its acknowledgement is lost. */
+    requestId: sendId.optional(),
     text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
     /** What the message asks to be designed: the agent is told to follow Yume's design guide. */
@@ -176,6 +194,7 @@ export const rpcParamSchemas = {
      */
     delivery: sendDelivery.optional(),
   }),
+  "threads.receipt": z.object({ threadId: id, requestId: sendId }),
   "threads.queue": z.object({ threadId: id }),
   /** `files`: gives those of the message back, to write it again. */
   "threads.dequeue": z.object({ threadId: id, queueId: id, files: z.boolean().optional() }),
@@ -195,6 +214,17 @@ export const rpcParamSchemas = {
   /** Asks again about all of it. */
   "approvals.askAgain": z.object({ threadId: id }),
   "git.status": z.object({ threadId: id }),
+  /** The latest 100 commits in the thread's folder. */
+  "git.log": z.object({ threadId: id }),
+  /** One commit against its first parent, or the empty tree for an initial commit. */
+  "git.commitFiles": z.object({ threadId: id, commit: commitId }),
+  "git.commitDiff": z.object({
+    threadId: id,
+    commit: commitId,
+    path: z.string().min(1).max(4096),
+    oldPath: z.string().min(1).max(4096).optional(),
+    images: z.boolean().optional(),
+  }),
   /**
    * `oldPath`: the name a renamed file had, to tell what changed in it. `committed` (worktree threads): what its
    * commits did to the file, instead of what is not committed yet. `images`: with both versions of an image.
@@ -207,18 +237,21 @@ export const rpcParamSchemas = {
     images: z.boolean().optional(),
   }),
   /** Puts one file back as in HEAD (edits undone, new file deleted). Only inside the thread's folder. */
-  "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  "git.discard": z.object({ threadId: id, path: z.string().min(1).max(4096), expectedRevision }),
   /** Drops every uncommitted change of a worktree thread. Refused for threads in the project folder. */
-  "git.discardAll": z.object({ threadId: id }),
+  "git.discardAll": z.object({ threadId: id, expectedRevision }),
   /** Commits `paths` (all changed files of the thread's folder when omitted). A file taken out with `git rm --cached` is committed as removed, and stays untracked. */
-  "git.commit": z.object({ threadId: id, message: z.string().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).max(5000).optional() }),
+  "git.commit": z.object({
+    threadId: id, message: z.string().min(1).max(10_000), expectedRevision,
+    paths: z.array(z.string().min(1).max(4096)).max(5000).optional(),
+  }),
   /** Worktree thread: commits ahead of its base branch, and the files they change. */
   "git.branch": z.object({ threadId: id }),
   /** Worktree thread: merges its branch into the base branch, in the project folder. */
-  "git.merge": z.object({ threadId: id }),
+  "git.merge": z.object({ threadId: id, expected: z.object({ head: commitId, baseHead: commitId }).optional() }),
   "github.yumeStar": z.object({ action: z.enum(["check", "star"]) }),
   /** Worktree thread: pushes its branch and opens a pull request (gh CLI, else the compare page). */
-  "git.pullRequest": z.object({ threadId: id }),
+  "git.pullRequest": z.object({ threadId: id, expectedHead: commitId.optional() }),
   /** Opens a file of the thread in VS Code or the system's default app (daemon on this computer only). */
   "files.open": z.object({ threadId: id, path: z.string().min(1).max(4096), line: z.number().int().positive().optional() }),
   /** Shows the thread's folder in the file manager of the system (daemon on this computer only). */
@@ -227,8 +260,8 @@ export const rpcParamSchemas = {
   "files.openInEditor": z.object({ threadId: id }),
   /** What a folder holds ("" for the root); paths always relative, never outside the root. */
   "files.list": z.object({ ...root, path: z.string().max(4096) }),
-  /** Files and folders whose name holds what is typed, at any depth, the closest first. */
-  "files.find": z.object({ ...root, query: z.string().min(1).max(4096) }),
+  /** Files and folders for @ mentions, or just files with fuzzy matching in Quick Open. */
+  "files.find": z.object({ ...root, query: z.string().min(1).max(4096), mode: z.literal("open").optional() }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** A file sent with a message of the thread, by its name in the thread's attachments folder (images come back as a data URL). */
   "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),
@@ -259,7 +292,15 @@ export const rpcParamSchemas = {
   "compare.keep": z.object({ comparisonId: id, threadId: id, message: z.string().trim().min(1).max(10_000) }),
   /** Settles contenders. Before a worktree is removed, its pending changes are committed to its branch. */
   "compare.settle": z.object({ comparisonId: id, threadIds: z.array(id).min(1).max(MAX_CONTENDERS), removeWorktrees: z.boolean() }),
-  "terminal.open": z.object({ threadId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
+  "terminal.list": z.object({ threadId: id }),
+  "terminal.open": z.object({
+    threadId: id,
+    slot: z.number().int().min(1).max(MAX_TERMINAL_SLOTS).default(1),
+    /** A listed shell must still own its slot. Null reserves an empty slot. Omit for open-or-create. */
+    expectedTerminalId: id.nullable().optional(),
+    cols: z.number().int().min(10).max(1000),
+    rows: z.number().int().min(4).max(500),
+  }),
   "terminal.input": z.object({ terminalId: id, data: z.string().max(1_000_000) }),
   "terminal.resize": z.object({ terminalId: id, cols: z.number().int().min(10).max(1000), rows: z.number().int().min(4).max(500) }),
   "terminal.close": z.object({ terminalId: id }),
@@ -443,10 +484,12 @@ export interface RpcResults {
   "threads.search": MessageHit[];
   /** The removed message, for the composer. `attachments`: absent from an older daemon. */
   "threads.rewind": { text: string; design?: DesignKind; attachments?: ReturnedFile[]; restored: boolean };
+  "threads.draft": { text: string; design?: DesignKind; attachments: ReturnedFile[] };
   "threads.checkpoints": string[];
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
   "threads.send": SendResult;
+  "threads.receipt": SendResult | null;
   "threads.queue": QueuedMessage[];
   "threads.dequeue": { ok: boolean; attachments?: ReturnedFile[] };
   "threads.promote": { ok: boolean };
@@ -459,12 +502,15 @@ export interface RpcResults {
   "approvals.allowed": string[];
   "approvals.askAgain": { ok: true };
   "git.status": GitStatus;
+  "git.log": GitLogEntry[];
+  "git.commitFiles": GitFileChange[];
+  "git.commitDiff": GitDiff;
   "git.diff": GitDiff;
   "git.discard": { ok: true };
   "git.discardAll": { ok: true };
   "git.commit": { commit: string; files: number };
-  /** `files`: absent from an older daemon. */
-  "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[] };
+  /** Older daemons may omit the reviewed tips or the file list. */
+  "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[]; head?: string; baseHead?: string };
   "git.merge": { base: string; commits: number };
   "github.yumeStar": boolean;
   "git.pullRequest": { url: string; created: boolean };
@@ -483,6 +529,7 @@ export interface RpcResults {
   "compare.diff": GitDiff;
   "compare.keep": { base: string; commits: number };
   "compare.settle": { left: WorktreeLeft[] };
+  "terminal.list": TerminalSummary[];
   "terminal.open": TerminalSession;
   "terminal.input": { ok: true };
   "terminal.resize": { ok: true };

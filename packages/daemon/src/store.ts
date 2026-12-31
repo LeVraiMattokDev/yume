@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizz
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
-import { events, mcpServers, messages, projects, queuedMessages, settings, threads, usageLog } from "./db/schema.ts";
+import { events, mcpServers, messages, projects, queuedMessages, sendReceipts, settings, threads, usageLog } from "./db/schema.ts";
 import { shareCost } from "./pricing.ts";
 import type { StoredAttachment } from "./providers/types.ts";
 
@@ -269,6 +269,14 @@ export class Store {
       .set({ parts: message.parts, state: message.state, updatedAt: Date.now() })
       .where(eq(messages.id, message.id))
       .run();
+  }
+
+  receipt(threadId: string, requestId: string) {
+    return this.db.select().from(sendReceipts).where(and(eq(sendReceipts.threadId, threadId), eq(sendReceipts.requestId, requestId))).get();
+  }
+
+  saveReceipt(receipt: typeof sendReceipts.$inferInsert) {
+    this.db.insert(sendReceipts).values(receipt).run();
   }
 
   /* Queue */
