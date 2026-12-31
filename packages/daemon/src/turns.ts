@@ -846,6 +846,7 @@ export class TurnRunner {
         // First, in case the rest fails (full disk, folder still held by a program the agent left).
         this.running.delete(threadId);
         finishTurn();
+        attempt(threadId, () => rmSync(scratchDir, { recursive: true, force: true }));
         if (drainAfter && this.queues.get(threadId)?.length) this.schedule(threadId, "queue");
         else if (completed) {
           this.schedule(threadId, "compact");
@@ -870,7 +871,6 @@ export class TurnRunner {
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
         this.bus.publish({ type: "git.changed", threadId });
-        rmSync(scratchDir, { recursive: true, force: true });
       })
       // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
@@ -916,11 +916,6 @@ export class TurnRunner {
       steered: false,
       done: new Promise((r) => (finishTurn = r)),
     };
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
-    const compacting = this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt });
-    this.begin(threadId, turn);
-    this.publishThread(compacting);
-
     let result: CompactionEvent | undefined;
     let usage: TurnUsage | undefined;
     const emit = (e: ProviderEvent) => {
@@ -930,7 +925,11 @@ export class TurnRunner {
       else if (e.type === "quota") this.opts.learn?.quota(thread.providerId, e.quota);
     };
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     try {
+      const compacting = this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt });
+      this.begin(threadId, turn);
+      this.publishThread(compacting);
       if (thread.worktree) await worktreeTop(this.store.getProject(thread.projectId)!.path, thread.worktree);
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
       if (ctrl.signal.aborted) return "cancelled";
@@ -965,11 +964,14 @@ export class TurnRunner {
       this.keepAsIs.delete(threadId);
       return "done";
     } finally {
-      this.running.delete(threadId);
-      finishTurn();
-      if (this.queues.get(threadId)?.length) this.schedule(threadId, "queue");
-      this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
-      rmSync(scratchDir, { recursive: true, force: true });
+      attempt(threadId, () => rmSync(scratchDir, { recursive: true, force: true }));
+      // The first write may already have failed. Only release a session this call acquired.
+      if (this.running.get(threadId) === turn) {
+        this.running.delete(threadId);
+        finishTurn();
+        if (this.queues.get(threadId)?.length) this.schedule(threadId, "queue");
+        this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -178,6 +178,7 @@ describe("compaction", () => {
     setup();
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     db.sqlite.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -290,6 +291,31 @@ describe("compaction", () => {
     expect(thread().status).toBe("idle");
     setup(false);
     await expect(turns.compact(threadId)).rejects.toThrow("cannot compact on request");
+  });
+
+  it("releases the thread when the compaction setup fails before the agent starts", async () => {
+    await say("hello");
+    const registry = new ProviderRegistry();
+    registry.register(agent(true));
+    const failed = new TurnRunner(store, registry, new EventBus(), {
+      dataDir: dir,
+      yumeMcp: () => { throw new Error("Cannot read settings"); },
+    });
+    await expect(failed.compact(threadId)).rejects.toThrow("Cannot read settings");
+    expect(failed.isRunning(threadId)).toBe(false);
+    expect(thread().status).toBe("idle");
+    expect(runs).toEqual(["hello"]);
+  });
+
+  it.each(["start", "end"])("cleans up the compaction folder when the disk is full at its %s", async (at) => {
+    await say("hello");
+    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, dir);
+    const full = () => db.sqlite.pragma("query_only = 1");
+    if (at === "start") full();
+    else onCompact = async () => void full();
+    await expect(turns.compact(threadId)).rejects.toThrow("readonly");
+    expect(readdirSync(dir).filter((name) => name.startsWith("yume-turn-"))).toEqual([]);
+    expect(turns.isRunning(threadId)).toBe(false);
   });
 
   it("frees the thread when the disk is full at its start or at its end", async () => {
