@@ -30,6 +30,7 @@
  * 11. Switch between commands, messages and files, then add a review comment to the current draft.
  * 12. Keep drafts, attachments and turn shortcuts across resizes, navigation and rejected sends.
  * 13. Lose real send, dequeue and rewind responses, then recover without a second submission.
+ * 14. Read a reply and keep typing on a phone when its Markdown formatter is slow or unavailable.
  */
 import { chromium } from "playwright-core";
 import { interruptionChecks } from "./ui-recovery.mjs";
@@ -74,6 +75,48 @@ async function open(locale, frozenAt, options = {}) {
   await page.getByRole("navigation").first().waitFor();
   await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().waitFor({ timeout: 90_000 });
   return { context, page };
+}
+
+/** The phone thread list needs no Markdown renderer. A delayed or failed download leaves text and input usable. */
+async function renderingChecks(locale) {
+  for (const offline of [false, true]) {
+    const { context, page } = await open(locale, null, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const module = /\/src\/components\/Markdown\.tsx(?:\?|$)/;
+    const { promise, resolve } = Promise.withResolvers();
+    try {
+      check(!await page.evaluate(() => performance.getEntriesByType("resource").some(({ name }) => name.includes("/components/Markdown.tsx"))),
+        "replies: loaded the formatter on the phone thread list");
+      const failed = offline && page.waitForEvent("requestfailed", (request) => module.test(request.url()));
+      await page.route(module, async (request) => {
+        if (offline) return request.abort();
+        await promise;
+        await request.continue();
+      }, { times: 1 });
+      const requested = page.waitForRequest(module);
+      await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().tap();
+      await requested;
+      const reply = page.locator("[data-message] .yume-prose").first();
+      await reply.waitFor();
+      check(Boolean((await reply.textContent()).trim()) && !await reply.locator("p").count(),
+        "replies: message unreadable without the formatter");
+      const field = page.locator("main [data-composer]");
+      await field.fill("Keep typing while loading");
+      resolve();
+      if (failed) {
+        await failed;
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => {
+          window.dispatchEvent(new Event("online"));
+          done();
+        })));
+      }
+      await reply.locator("p").first().waitFor();
+      check(await field.inputValue() === "Keep typing while loading" && await field.evaluate((el) => el === document.activeElement),
+        "replies: a slow renderer interrupted editing");
+    } finally {
+      resolve();
+      await context.close();
+    }
+  }
 }
 
 /** Sets the composer's width (0: as laid out) and measures its toolbar. */
@@ -1725,6 +1768,7 @@ for (const locale of locales) {
   await clipboardChecks(page);
   await terminalChecks(page);
   await context.close();
+  await renderingChecks(locales[0]);
   const interrupted = await open(locales[0]);
   await interruptionChecks(interrupted.page, { check, open, locale: locales[0], url, runningThread: RUNNING_THREAD });
   await interrupted.context.close();

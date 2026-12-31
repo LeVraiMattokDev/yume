@@ -22,7 +22,7 @@ import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { IconBrush, IconCheck, IconChevron, IconClock, IconCompact, IconFile, IconHand, IconMessage, IconPencil, IconShield } from "./icons.tsx";
 import { ImageButton } from "./ImageView.tsx";
-import { Markdown, ReplyText } from "./Markdown.tsx";
+import { RichText } from "./RichText.tsx";
 import { WhenNear } from "./WhenNear.tsx";
 import { Work, askedDetails, type Opened } from "./Work.tsx";
 
@@ -421,7 +421,7 @@ function Elapsed({ since }: { since: number }) {
 function NothingNew({ threadId }: { threadId: string }) {
   const t = useT();
   const ofBaku = useBakus((d) => d.bakus?.some((b) => b.threadId === threadId));
-  if (!ofBaku) return <Markdown text={NOTHING_NEW} />;
+  if (!ofBaku) return <RichText text={NOTHING_NEW} />;
   return (
     <p className="flex items-center gap-2 text-sm text-ink-mute">
       <IconCheck width={15} height={15} />
@@ -461,7 +461,7 @@ const ReplyPart = memo(
         const text = stopped?.said ?? part.text;
         return (
           <>
-            {text && <ReplyText text={text} caret={live} threadId={threadId} messageId={messageId} part={index} />}
+            {text && <RichText text={text} caret={live} threadId={threadId} messageId={messageId} part={index} />}
             {stopped && <p className="text-sm text-ink-mute">{t.message.endings[stopped.ending] ?? stopped.ending}</p>}
           </>
         );

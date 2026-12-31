@@ -35,7 +35,7 @@ import {
   IconTablet,
   IconTrash,
 } from "./icons.tsx";
-import { Markdown } from "./Markdown.tsx";
+import { RichText } from "./RichText.tsx";
 import { Popover } from "./Popover.tsx";
 import { SandboxFrame } from "./SandboxFrame.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
@@ -245,7 +245,7 @@ function Viewer({
             {!showsCode && kind === "markdown" && (
               <div className="yume-scroll h-full overflow-y-auto px-6 py-5">
                 <div className="mx-auto max-w-[72ch]">
-                  <Markdown text={content.text} />
+                  <RichText text={content.text} />
                 </div>
               </div>
             )}
