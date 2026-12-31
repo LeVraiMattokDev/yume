@@ -1,8 +1,12 @@
+import type { Messages } from "../i18n/index.ts";
+
 /** A local review note always points to the version the reader was looking at. */
 export interface ReviewPlace {
   path: string;
   oldPath?: string;
   commit?: string;
+  /** The exact old version the service used, including the merge base of a worktree. */
+  beforeCommit?: string;
   /** A worktree's committed changes rather than its pending edits. */
   committed?: boolean;
 }
@@ -97,12 +101,24 @@ export function selectedDiffLines(range: Range, elements: Iterable<HTMLElement>)
   })));
 }
 
+/** Older services may not identify the base commit. Keep the two kinds of deletion distinct. */
+export function reviewVersion(target: ReviewTarget, labels: Pick<Messages["git"], "before" | "beforeCommits" | "beforeChanges" | "inCommits">) {
+  if (target.lines?.before) {
+    if (target.commit || target.committed === undefined) return labels.before;
+    return target.committed ? labels.beforeCommits : labels.beforeChanges;
+  }
+  return target.committed && !target.commit ? labels.inCommits : "";
+}
+
 /** Keep unusual filenames on one line, including embedded backticks and newlines. */
-export function reviewLocation({ path, oldPath, lines, commit }: ReviewTarget): string {
+export function reviewLocation({ path, oldPath, lines, commit, beforeCommit }: ReviewTarget): string {
   const file = lines?.before && oldPath ? oldPath : path;
   const name = /[\x00-\x1f`]/.test(file) ? JSON.stringify(file).replaceAll("`", "\\u0060") : file;
   const range = lines ? `:${lines.start}${lines.end !== lines.start ? `-${lines.end}` : ""}` : "";
-  return `${commit ? commit.slice(0, 12) + ":" : ""}${name}${range}`;
+  // The history view always compares a commit to its first parent.
+  const after = commit?.slice(0, 12);
+  const ref = lines?.before ? beforeCommit?.slice(0, 12) ?? (after && after + "^1") : after;
+  return `${ref ? ref + ":" : ""}${name}${range}`;
 }
 
 /** The excerpt is for the reader. Only the location and their own words enter the draft. */

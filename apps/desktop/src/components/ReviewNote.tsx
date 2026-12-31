@@ -3,7 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 import { MAX_MESSAGE, type Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
-import { appendReview, fileLines, reviewLocation, selectedDiffLines, type ReviewTarget } from "../lib/review.ts";
+import { appendReview, fileLines, reviewLocation, reviewVersion, selectedDiffLines, type ReviewTarget } from "../lib/review.ts";
 import { FOCUS_COMPOSER_EVENT, isComposing } from "../lib/shortcuts.ts";
 import { getState, setComposerDraft, useApp } from "../state/store.ts";
 import { revealConversation } from "./Conversation.tsx";
@@ -36,7 +36,7 @@ function NoteEditor({ threadId, computerId, target, onClose }: { threadId: strin
   const [note, setNote] = useState("");
   const draft = useApp((s) => s.drafts[threadId]?.text ?? "");
   const sending = useApp((s) => Boolean(s.sending[threadId]));
-  const version = target.lines?.before ? t.git.before : target.committed && !target.commit ? t.git.inCommits : "";
+  const version = reviewVersion(target, t.git);
   const text = appendReview(draft, target, note, version);
   const tooLong = text.length > MAX_MESSAGE;
   const add = () => {
@@ -61,7 +61,7 @@ function NoteEditor({ threadId, computerId, target, onClose }: { threadId: strin
         <div className="overflow-hidden rounded-control bg-cloud-line/55">
           <div className="flex items-start gap-2 px-3 py-2 text-xs">
             <code className="min-w-0 flex-1 text-sky-ink [overflow-wrap:anywhere]">{reviewLocation(target)}</code>
-            {version && <span className="text-ink-soft">{version}</span>}
+            {version && <span className="max-w-[48%] text-right text-ink-soft [overflow-wrap:anywhere]">{version}</span>}
           </div>
           {target.lines?.excerpt && (
             <pre className="yume-scroll-sky max-h-[20dvh] overflow-auto bg-night px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-night-ink [overflow-wrap:anywhere]">

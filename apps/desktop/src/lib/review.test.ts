@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendReview, diffLines, fileLines, reviewLocation, reviewStep, selectedDiffLines, sourceLines } from "./review.ts";
+import { appendReview, diffLines, fileLines, reviewLocation, reviewStep, reviewVersion, selectedDiffLines, sourceLines } from "./review.ts";
 
 describe("patch selections", () => {
   // Two highlighted spans. DOM ranges are ordered in both drag directions.
@@ -63,6 +63,7 @@ describe("reviewing code from the keyboard", () => {
 
 
 describe("review locations", () => {
+  const labels = { before: "Before", beforeChanges: "Before local changes", beforeCommits: "Before branch commits", inCommits: "Committed" };
   it("uses whole lines and treats the end of a selection as exclusive", () => {
     const code = "one\ntwo\nthree\nlast";
     expect(fileLines(code, 1, 4)).toMatchObject({ start: 1, end: 1, excerpt: "one" });
@@ -86,7 +87,29 @@ describe("review locations", () => {
 
   it("appends the note to the unmodified draft with its version, without embedding source text", () => {
     const location = { path: "src/hello there.ts", commit: "a1b2c3d4e5f67890", lines: diffLines([{ old: 3, text: "private" }]) };
-    expect(appendReview("Existing  \n", location, "  restore this ", "Before")).toBe("Existing  \n\n`a1b2c3d4e5f6:src/hello there.ts:3` (Before) restore this");
+    expect(appendReview("Existing  \n", location, "  restore this ", "Before")).toBe("Existing  \n\n`a1b2c3d4e5f6^1:src/hello there.ts:3` (Before) restore this");
     expect(appendReview("", { path: "a\n`.ts" }, "", "")).toBe("`\"a\\n\\u0060.ts\"` ");
+  });
+
+  it("uses the actual old commit for worktree, working and historical deletions", () => {
+    const target = { path: "now.txt", oldPath: "a.txt", lines: diffLines([{ old: 1, text: "removed" }]) };
+    const worktree = { ...target, committed: true, beforeCommit: "a".repeat(40) };
+    const local = { ...target, committed: false, beforeCommit: "b".repeat(40) };
+    const historical = { ...target, committed: true, commit: "c".repeat(40), beforeCommit: "d".repeat(40) };
+    expect(appendReview("", worktree, "Why?", reviewVersion(worktree, labels))).toBe("`aaaaaaaaaaaa:a.txt:1` (Before branch commits) Why?");
+    expect(appendReview("", local, "Why?", reviewVersion(local, labels))).toBe("`bbbbbbbbbbbb:a.txt:1` (Before local changes) Why?");
+    expect(appendReview("", historical, "Why?", reviewVersion(historical, labels))).toBe("`dddddddddddd:a.txt:1` (Before) Why?");
+    expect(reviewLocation({ ...historical, lines: diffLines([{ new: 2, text: "added" }]) })).toBe("cccccccccccc:now.txt:2");
+    expect(reviewLocation({ ...local, lines: undefined })).toBe("now.txt");
+  });
+
+  it("names the scope when there is no base commit, including on an older service", () => {
+    const target = { path: "a.txt", lines: diffLines([{ old: 1, text: "removed" }]) };
+    const working = { ...target, committed: false };
+    const committed = { ...target, committed: true };
+    expect(appendReview("", working, "Why?", reviewVersion(working, labels))).toBe("`a.txt:1` (Before local changes) Why?");
+    expect(appendReview("", committed, "Why?", reviewVersion(committed, labels))).toBe("`a.txt:1` (Before branch commits) Why?");
+    expect(reviewVersion({ ...committed, lines: undefined }, labels)).toBe("Committed");
+    expect(reviewVersion({ ...working, lines: undefined }, labels)).toBe("");
   });
 });

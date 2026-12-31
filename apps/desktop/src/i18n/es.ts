@@ -709,6 +709,8 @@ export const es: Messages = {
     changedFiles: "Archivos modificados",
     binary: "Archivo binario",
     before: "Antes",
+    beforeChanges: "Antes de los cambios locales",
+    beforeCommits: "Antes de los commits de la rama",
     after: "Después",
     noChanges: "Sin cambios.",
     emptyFile: "Archivo vacío",

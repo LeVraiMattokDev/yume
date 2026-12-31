@@ -130,6 +130,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
   if (!current) return null;
   const target: ReviewPlace = {
     path: current.file.path, oldPath: current.file.oldPath, commit, committed: current.committed,
+    beforeCommit: preview.result && "beforeCommit" in preview.result ? preview.result.beforeCommit : undefined,
   };
   return (
     <div ref={column} className="git-review flex min-h-0 flex-1 flex-col">
@@ -290,10 +291,10 @@ function SelectedDiff({ threadId, target, preview, scroller }: {
 }) {
   const t = useT();
   const open = useReview();
-  const { path, oldPath, committed, commit } = target;
+  const { path, oldPath, committed, commit, beforeCommit } = target;
   const onReview = useCallback((rows: DiffLine[]) => {
-    open?.({ path, oldPath, commit, committed, lines: diffLines(rows) });
-  }, [open, path, oldPath, commit, committed]);
+    open?.({ path, oldPath, commit, committed, beforeCommit, lines: diffLines(rows) });
+  }, [open, path, oldPath, commit, committed, beforeCommit]);
   const { result } = preview;
   if (!result) return <p role="status" className="px-4 text-sm text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>;
   if ("error" in result) return <ReadError title={t.git.diffFailed} error={result.error} retry={preview.retry} />;

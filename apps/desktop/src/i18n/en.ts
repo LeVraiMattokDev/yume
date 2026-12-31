@@ -662,6 +662,8 @@ export const en = {
     changedFiles: "Changed files",
     binary: "Binary file",
     before: "Before",
+    beforeChanges: "Before local changes",
+    beforeCommits: "Before branch commits",
     after: "After",
     noChanges: "No changes.",
     emptyFile: "Empty file",
