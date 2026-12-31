@@ -684,6 +684,9 @@ export const fr: Messages = {
     runHint: "Un bouton du terminal la tape",
   },
   git: {
+    reviewAgain: "Le dépôt a changé. Vérifiez vos modifications avant de continuer.",
+    branchFailed: "Impossible de vérifier la branche du fil",
+    switchBack: (branch: string) => `Revenez sur ${branch} pour consulter ses commits ou la fusionner.`,
     lineKeys: "Flèches pour naviguer, Maj pour étendre la sélection et Entrée pour commenter.",
     comment: "Ajouter un commentaire",
     commentHint: "Sélectionnez du code ou cliquez sur un numéro de ligne pour préciser l’emplacement.",

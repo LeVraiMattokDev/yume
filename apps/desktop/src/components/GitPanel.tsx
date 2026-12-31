@@ -3,6 +3,7 @@ import { cx } from "@yume/ui";
 import type { GitFileChange, RpcResult, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
+import type { ConnectionStatus } from "../lib/daemon-client.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useCommitDraft } from "../lib/use-commit-draft.ts";
 import { askToSolve, call, isConflict, refreshGit, reopenThread, set, useApp } from "../state/store.ts";
@@ -16,8 +17,15 @@ const ARM_GUARD_MS = 400;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+interface Review {
+  connection: ConnectionStatus;
+  local: string;
+  branch?: string;
+}
+
 /** Action waiting for its confirm click, shown as a strip above the list. */
 interface Pending {
+  review: Review;
   question: string;
   confirm: string;
   danger?: boolean;
@@ -27,15 +35,17 @@ interface Pending {
 /** Changes tool: branch, changed files (then those its commits changed) and diff, refreshed live, with commit, discard, merge and pull request. */
 export function GitPanel({ thread }: { thread: Thread }) {
   const t = useT();
+  const connection = useApp((s) => s.connection);
   const status = useApp((s) => s.git[thread.id]);
   const statusError = useApp((s) => s.gitErrors[thread.id]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [committing, setCommitting] = useState(false);
+  const [commitReview, setCommitReview] = useState<Review | null>(null);
   const history = useApp((s) => s.gitHistoryThreadId === thread.id);
   // Undefined until it is read, null when it cannot be.
-  const [branch, setBranch] = useState<RpcResult<"git.branch"> | null>();
+  const [reported, setReported] = useState<RpcResult<"git.branch"> | null>();
+  const [branchError, setBranchError] = useState<string>();
   const panel = useRef<HTMLDivElement>(null);
 
   // Poll only while Changes is on screen. Git events still refresh the tools badge in the store.
@@ -56,25 +66,53 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const files = status?.files ?? [];
   const { message, leftOut, picked, setMessage, toggle, setAll, forget } = useCommitDraft(thread.id, status?.branch, files);
   const clearDraft = () => {
-    if (forget()) setCommitting(false);
+    if (forget()) setCommitReview(null);
   };
-  const empty = !files.length && !branch?.files?.length;
   const at = status?.at;
 
   // Worktree threads: commits not yet in the base branch, and their files.
   const worktree = thread.worktree;
   // The daemon refuses to change anything for it, and without its worktree the files shown are those of the project.
   const archived = thread.archivedAt !== null;
+  const switched = !archived && worktree && status?.isRepo && status.branch !== worktree.branch;
+  const branch = switched ? null : reported;
+  const empty = !files.length && !branch?.files?.length;
   useEffect(() => {
-    if (!worktree || history) return;
+    if (!worktree || history || switched || connection.state !== "open") return;
     let cancelled = false;
     call("git.branch", { threadId: thread.id })
-      .then((b) => !cancelled && setBranch(b))
-      .catch(() => !cancelled && setBranch(null));
+      .then((b) => {
+        if (cancelled) return;
+        setReported(b);
+        setBranchError(undefined);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setReported(null);
+        setBranchError(errorText(e));
+      });
     return () => {
       cancelled = true;
     };
-  }, [thread.id, worktree, at, history]);
+  }, [thread.id, worktree, at, history, switched, connection]);
+
+  // Keep the poll timestamp out of confirmations. Older daemons only return
+  // file metadata, so compare everything they can tell us about the selection.
+  const writable = !archived && !statusError && status?.isRepo && connection.state === "open";
+  const local = JSON.stringify([thread.id, thread.cwd, status?.branch, status?.revision ?? files]);
+  const branchKey = JSON.stringify(branch && [branch.branch, branch.base, branch.ahead, branch.head, branch.baseHead, !branch.head && branch.files]);
+  const review = { connection, local };
+  const stale = (seen: Review) => !writable || seen.connection !== connection || seen.local !== local ||
+    (seen.branch !== undefined && seen.branch !== branchKey);
+  const staleAction = !!pending && stale(pending.review);
+  const staleCommit = !!commitReview && stale(commitReview);
+  const committing = !!commitReview && !staleCommit;
+  useEffect(() => {
+    if (busy || (!staleAction && !staleCommit)) return;
+    if (staleAction) setPending(null);
+    if (staleCommit) setCommitReview(null);
+    setNotice({ text: t.git.reviewAgain, error: true });
+  }, [busy, staleAction, staleCommit, t.git.reviewAgain]);
 
   // Once a question or the commit form closes, what had the focus is gone: the next Escape would stop the agent.
   const asking = committing || pending !== null || history;
@@ -105,40 +143,45 @@ export function GitPanel({ thread }: { thread: Thread }) {
 
   const askMerge = () =>
     setPending({
+      review: { ...review, branch: branchKey },
       question: t.git.mergeConfirm(ahead, base),
       confirm: t.git.merge,
       run: async () => {
-        const r = await call("git.merge", { threadId: thread.id }, 150_000);
+        const expected = branch?.head && branch.baseHead ? { head: branch.head, baseHead: branch.baseHead } : undefined;
+        const r = await call("git.merge", { threadId: thread.id, expected }, 150_000);
         return t.git.merged(r.commits, r.base);
       },
     });
   const askPr = () =>
     setPending({
+      review: { ...review, branch: branchKey },
       question: files.length > 0 ? `${t.git.prConfirm} ${t.git.prWithout(files.length)}` : t.git.prConfirm,
       confirm: t.git.createPr,
       run: async () => {
-        const r = await call("git.pullRequest", { threadId: thread.id }, 200_000);
+        const r = await call("git.pullRequest", { threadId: thread.id, expectedHead: branch?.head }, 200_000);
         await openExternal(r.url).catch(() => {});
         return r.created ? t.git.prCreated : t.git.prOpened;
       },
     });
   const askUndoAll = () =>
     setPending({
+      review,
       question: t.git.undoAllConfirm,
       confirm: t.git.undoAll,
       danger: true,
       run: async () => {
-        await call("git.discardAll", { threadId: thread.id }, 150_000);
+        await call("git.discardAll", { threadId: thread.id, expectedRevision: status?.revision }, 150_000);
         return t.git.undone;
       },
     });
   const askDiscard = (f: GitFileChange) =>
     setPending({
-      question: t.git.discardConfirm(f.path.slice(f.path.lastIndexOf("/") + 1)),
+      review,
+      question: t.git.discardConfirm(f.path),
       confirm: t.git.discard,
       danger: true,
       run: async () => {
-        await call("git.discard", { threadId: thread.id, path: f.path });
+        await call("git.discard", { threadId: thread.id, path: f.path, expectedRevision: status?.revision });
         return null;
       },
     });
@@ -157,7 +200,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
                 {status.ahead > 0 && `↑${status.ahead}`} {status.behind > 0 && `↓${status.behind}`}
               </span>
             )}
-            {worktree && (
+            {worktree && !switched && !branchError && (
               <span className="max-w-[42%] shrink-0 truncate rounded-full bg-sky/10 px-2 py-0.5 text-2xs text-sky-ink" title={t.git.aheadOf(ahead, base)}>
                 {base}
                 {ahead > 0 && ` +${ahead}`}
@@ -209,10 +252,10 @@ export function GitPanel({ thread }: { thread: Thread }) {
         </div>
       )}
 
-      {status?.isRepo && !archived && (files.length > 0 || ahead > 0) && (
+      {writable && (files.length > 0 || ahead > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-cloud-line px-3 py-2">
           {files.length > 0 && (
-            <ActionButton primary onClick={() => setCommitting((v) => !v)} disabled={busy} pressed={committing}>
+            <ActionButton primary onClick={() => setCommitReview(committing ? null : review)} disabled={busy} pressed={committing}>
               {t.git.commitOpen}
             </ActionButton>
           )}
@@ -242,11 +285,11 @@ export function GitPanel({ thread }: { thread: Thread }) {
           message={message}
           onMessage={setMessage}
           busy={busy}
-          onCancel={() => setCommitting(false)}
+          onCancel={() => setCommitReview(null)}
           onDiscard={message || leftOut.size ? clearDraft : undefined}
           onCommit={() =>
             void act(async () => {
-              const r = await call("git.commit", { threadId: thread.id, message: message.trim(), paths: picked.paths }, 150_000);
+              const r = await call("git.commit", { threadId: thread.id, message: message.trim(), paths: picked.paths, expectedRevision: status?.revision }, 150_000);
               clearDraft();
               return t.git.committed(r.files, r.commit);
             })
@@ -254,7 +297,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
         />
       )}
 
-      {pending && <ConfirmStrip pending={pending} busy={busy} onCancel={() => setPending(null)} onConfirm={() => void act(pending.run)} />}
+      {pending && !staleAction && <ConfirmStrip pending={pending} busy={busy} onCancel={() => setPending(null)} onConfirm={() => void act(pending.run)} />}
 
       {notice && (
         <p role={notice.error ? "alert" : "status"} className={cx("flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-cloud-line px-4 py-2 text-xs", notice.error ? "text-ember-ink" : "text-ink-soft")}>
@@ -285,6 +328,11 @@ export function GitPanel({ thread }: { thread: Thread }) {
       )}
 
       {statusError && <ReadError title={t.git.statusFailed} error={statusError} retry={() => void refreshGit(thread.id)} />}
+      {switched ? (
+        <p role="status" className="border-b border-cloud-line px-4 py-2 text-xs text-ink-soft [overflow-wrap:anywhere]">{t.git.switchBack(worktree.branch)}</p>
+      ) : branchError && !statusError && (
+        <ReadError title={t.git.branchFailed} error={branchError} retry={() => void refreshGit(thread.id)} />
+      )}
 
       {!status ? (
         !statusError && <p role="status" className="px-5 py-4 text-sm text-ink-mute">{t.common.loading}</p>
@@ -328,7 +376,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
           working={{
             status, busy,
             head: branch?.head, baseHead: branch?.baseHead,
-            onDiscard: archived ? undefined : askDiscard,
+            onDiscard: writable ? askDiscard : undefined,
             onError: (text) => setNotice({ text, error: true }),
             picking: committing && !archived ? { leftOut, toggle } : undefined,
           }}
@@ -432,7 +480,7 @@ function ConfirmStrip({ pending, busy, onConfirm, onCancel }: { pending: Pending
       }}
       className="flex flex-wrap items-center gap-1.5 border-b border-cloud-line bg-glow/12 px-4 py-2 text-xs text-ink"
     >
-      <span className="min-w-0 flex-1 basis-40">{pending.question}</span>
+      <span className="min-w-0 flex-1 basis-40 [overflow-wrap:anywhere]">{pending.question}</span>
       <button ref={cancel} type="button" onClick={onCancel} disabled={busy} className="h-7 rounded-chip px-2.5 font-medium text-ink-soft hover:bg-cloud-line">
         {t.common.cancel}
       </button>

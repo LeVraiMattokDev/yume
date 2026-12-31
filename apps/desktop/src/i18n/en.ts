@@ -638,6 +638,9 @@ export const en = {
     runHint: "A button in the terminal types it",
   },
   git: {
+    reviewAgain: "Changes updated. Review them again before continuing.",
+    branchFailed: "Could not check the thread branch",
+    switchBack: (branch: string) => `Switch back to ${branch} to review its commits or merge it.`,
     lineKeys: "Use the arrow keys to move, Shift to extend and Enter to comment.",
     comment: "Add comment",
     commentHint: "Select code or click a line number to include a location.",

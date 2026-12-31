@@ -31,8 +31,10 @@
  * 12. Keep drafts, attachments and turn shortcuts across resizes, navigation and rejected sends.
  * 13. Lose real send, dequeue and rewind responses, then recover without a second submission.
  * 14. Read a reply and keep typing on a phone when its Markdown formatter is slow or unavailable.
+ * 15. Change revisions before confirming a Git action and verify the exact requests without writing.
  */
 import { chromium } from "playwright-core";
+import { gitConfirmationChecks } from "./ui-git.mjs";
 import { interruptionChecks } from "./ui-recovery.mjs";
 
 const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
@@ -1597,6 +1599,12 @@ async function commitChecks(page) {
   await page.waitForTimeout(1000);
   check((await pending.count()) === files - 1, `commit: ${await pending.count()} files left out of ${files}, instead of all but one`);
   await historyChecks(page);
+}
+
+{
+  const { context, page } = await open("en");
+  await gitConfirmationChecks(page, check);
+  await context.close();
 }
 
 // Expanded Git hides the conversation, including its inline approval and background stack.

@@ -685,6 +685,9 @@ export const de: Messages = {
     runHint: "Ein Knopf im Terminal tippt ihn ein",
   },
   git: {
+    reviewAgain: "Die Änderungen wurden aktualisiert. Prüfe sie erneut, bevor du fortfährst.",
+    branchFailed: "Der Branch des Threads konnte nicht überprüft werden",
+    switchBack: (branch: string) => `Wechsle zurück zu ${branch}, um die Commits zu prüfen oder den Branch zusammenzuführen.`,
     lineKeys: "Mit den Pfeiltasten bewegen, mit Umschalt auswählen und mit Eingabe kommentieren.",
     comment: "Kommentar hinzufügen",
     commentHint: "Code auswählen oder auf eine Zeilennummer klicken, um eine Stelle anzugeben.",

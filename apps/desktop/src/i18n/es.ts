@@ -685,6 +685,9 @@ export const es: Messages = {
     runHint: "Un botón del terminal lo escribe",
   },
   git: {
+    reviewAgain: "Los cambios se han actualizado. Revísalos de nuevo antes de continuar.",
+    branchFailed: "No se pudo comprobar la rama del hilo",
+    switchBack: (branch: string) => `Vuelve a ${branch} para revisar sus commits o fusionarla.`,
     lineKeys: "Usa las flechas para moverte, Mayús para ampliar la selección e Intro para comentar.",
     comment: "Añadir comentario",
     commentHint: "Selecciona código o pulsa un número de línea para indicar la ubicación.",
