@@ -15,7 +15,7 @@ import { addressesAt } from "../lib/terminal-links.ts";
 import { TerminalOutput } from "../lib/terminal-output.ts";
 import { expectedSession, listTerminals, openParams, type TerminalTarget } from "../lib/terminal-sessions.ts";
 import { afterTerminalStop, rememberTerminal, resumeTerminal, selectTerminal, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
-import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
+import { menuPoint, openContextMenu, quoteEntries } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconPlay, IconRefresh, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
 import { StopTerminal, TerminalTabs, terminalAction } from "./TerminalTabs.tsx";
@@ -430,6 +430,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
           const selected = term.getSelection();
           openContextMenu(menuPoint(e), t.thread.terminal, [
             { id: "copy", label: t.menu.copy, icon: <IconCopy width={16} height={16} />, disabled: !selected, onSelect: () => void copyText(selected).catch(() => {}) },
+            ...quoteEntries(selected, t, () => screen.current === active && active.isCurrent()),
             {
               id: "paste",
               label: t.menu.paste,

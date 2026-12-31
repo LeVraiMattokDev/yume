@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@yume/protocol";
-import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, recipientOf, slashQuery, splitMention } from "./composer-input.ts";
+import { appendQuote, insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, recipientOf, slashQuery, splitMention } from "./composer-input.ts";
 import { promptsOf, stepHistory } from "./prompt-history.ts";
+
+describe("quoting selected output", () => {
+  it("quotes every line once on Windows and keeps the indentation", () => {
+    expect(appendQuote("", "\r\n    code\r\n\r\nnext\r\n")).toBe(">     code\n>\n> next\n\n");
+  });
+
+  it("preserves Markdown breaks in the draft and leaves the cursor below the new quote", () => {
+    expect(appendQuote("a  ", "b")).toBe("a  \n\n> b\n\n");
+    expect(appendQuote("a\n", "b")).toBe("a\n\n> b\n\n");
+    expect(appendQuote("a\n\n", "b")).toBe("a\n\n> b\n\n");
+    expect(appendQuote("keep", "  \r\n ")).toBe("keep");
+  });
+});
 
 describe("slash commands", () => {
   it("reads the command at the start of the field", () => {

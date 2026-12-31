@@ -1254,38 +1254,63 @@ async function clipboardChecks(page) {
       el.setSelectionRange(0, 6);
       el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
-    await page.getByRole("menuitem").nth(item).click();
+    await page.locator(`[data-menu-entry="${item}"]`).click();
     await page.waitForFunction(() => window.finishClipboard);
   };
   const finish = async () => {
     await page.evaluate(() => { window.finishClipboard("Late"); delete window.finishClipboard; });
     await page.waitForTimeout(100);
   };
-  await action(0);
+  await action("cut");
   await field.fill("A new draft");
   await finish();
   check(await page.evaluate(() => window.copiedText === "Select"), "clipboard: copied the wrong selection");
   check((await field.inputValue()) === "A new draft", "clipboard: late Cut deleted newer text");
-  await action(2);
+  await action("paste");
   await field.fill("Typed while waiting");
   await finish();
   check((await field.inputValue()) === "Typed while waiting", "clipboard: late Paste replaced newer text");
-  await action(2);
+  await action("paste");
   await field.evaluate((el) => el.setSelectionRange(11, 11));
   await finish();
   check((await field.inputValue()) === "Select this", "clipboard: Paste went to a stale selection");
-  await action(0);
+  await action("cut");
   const branch = page.locator("main [data-git-branch]");
   await branch.focus();
   await finish();
   check((await field.inputValue()) === "Select this" && await branch.evaluate((el) => el === document.activeElement), "clipboard: Cut took focus back after a move");
-  await action(2);
+  await action("paste");
   await finish();
   check((await field.inputValue()) === "Late this", "clipboard: an ordinary Paste no longer works");
-  await action(0);
+  await action("cut");
   await finish();
   check((await field.inputValue()) === " this", "clipboard: an ordinary Cut no longer works");
   await page.evaluate(() => { delete navigator.clipboard; });
+  const message = page.locator("[data-message]").filter({ hasText: "terminal-theme.ts" }).first();
+  const selectReply = async () => {
+    await message.evaluate((el) => {
+      const match = [...el.querySelectorAll("code")].find((item) => item.textContent.includes("terminal-theme.ts"));
+      getSelection().selectAllChildren(match);
+      match.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await page.locator('[data-menu-entry="quote"]').waitFor();
+  };
+  await field.fill("Keep  ");
+  await selectReply();
+  await page.locator('[data-menu-entry="quote"]').click();
+  check((await field.inputValue()) === "Keep  \n\n> terminal-theme.ts\n\n", "clipboard: Quote damaged whitespace or lost the selected words");
+  check(await field.evaluate((el) => el === document.activeElement && el.selectionStart === el.value.length), "clipboard: Quote lost the caret");
+  await selectReply();
+  await page.evaluate(async () => {
+    const { getState, set } = await import("/src/state/store.ts");
+    const id = getState().activeThreadId;
+    window.undoSending = () => set({ sending: { ...getState().sending, [id]: undefined } });
+    set({ sending: { ...getState().sending, [id]: "sending" } });
+  });
+  const held = await field.inputValue();
+  await page.locator('[data-menu-entry="quote"]').click();
+  check((await field.inputValue()) === held, "clipboard: Quote wrote into a draft during submission");
+  await page.evaluate(() => window.undoSending());
   await field.fill(before);
 }
 
@@ -1363,6 +1388,20 @@ async function terminalChecks(page) {
   await tab(2).click();
   await ready(2);
   await sent(2);
+  const prompt = page.locator("main [data-composer]");
+  const originalDraft = await prompt.inputValue();
+  await prompt.fill("What happened?");
+  const screen = page.locator(".xterm-screen");
+  await screen.click({ button: "right" });
+  await page.locator('[data-menu-entry="all"]').click();
+  await screen.click({ button: "right" });
+  await page.locator('[data-menu-entry="quote"]').click();
+  const quoted = await prompt.inputValue();
+  check(quoted.startsWith("What happened?\n\n>") && quoted.includes("tab-check-2") && !/tab-check-[134]/.test(quoted),
+    "terminal: Quote lost the draft or mixed terminal tabs");
+  check(await prompt.evaluate((el) => el === document.activeElement && el.selectionStart === el.value.length),
+    "terminal: Quote did not return to the message box");
+  await prompt.fill(originalDraft);
   await page.locator("[data-terminal-hide]").click();
   await input.waitFor({ state: "detached" });
   await page.keyboard.press("Control+Backquote");

@@ -100,7 +100,15 @@ export function insertPrompt(text: string, caret: number, prompt: string): { tex
 }
 
 /** Words of a conversation as the user's message quotes them. */
-export const quote = (words: string) => words.replace(/^/gm, "> ").replace(/^> $/gm, ">");
+export const quote = (words: string) => words.replace(/\r\n?/g, "\n").replace(/^/gm, "> ").replace(/^> $/gm, ">");
+
+/** Keep the draft and the indentation of the selected code, leaving room below for an answer. */
+export function appendQuote(draft: string, selected: string) {
+  const words = selected.trimEnd().replace(/^(?:[ \t]*\r?\n)+/, "");
+  if (!words) return draft;
+  const gap = !draft || draft.endsWith("\n\n") ? "" : draft.endsWith("\n") ? "\n" : "\n\n";
+  return `${draft}${gap}${quote(words)}\n\n`;
+}
 
 export interface SlashCommand {
   id: string;
