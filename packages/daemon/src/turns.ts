@@ -49,7 +49,16 @@ import { copyIgnored, LostWorktree, runCommand, worktreeTop } from "./worktree-s
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
 export class EventBus extends EventEmitter<{ event: [DaemonEvent] }> {
   publish(event: DaemonEvent) {
-    this.emit("event", event);
+    // One observer must not stop another or leave an accepted turn without its agent.
+    // rawListeners keeps the wrappers that unsubscribe one-time listeners.
+    for (const listener of this.rawListeners("event")) {
+      try {
+        const result: unknown = listener.call(this, event);
+        if (result instanceof Promise) void result.catch((err: unknown) => console.error(`[events] ${event.type}`, err));
+      } catch (err) {
+        console.error(`[events] ${event.type}`, err);
+      }
+    }
   }
 }
 
