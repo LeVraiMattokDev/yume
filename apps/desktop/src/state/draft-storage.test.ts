@@ -21,4 +21,15 @@ describe("Stored delivery proofs", () => {
   ].map((recipients) => ({ recipients })))("retains the text without using an invalid route %#", (route) => {
     expect(readStoredDraft({ text: "Check", length: 5, route })).toEqual({ draft });
   });
+
+  it("keeps the previous turns of a mention without trusting a local reply", () => {
+    const errand = { bakuId: "baku_1", turnIds: ["turn_1"] };
+    const route = { recipients: [{ ...a, result: { status: "started" as const, turnId: "invalid", messageId: "invalid" } }], errand };
+    const saved = storedDraft(draft, { draft, route });
+    expect(readStoredDraft(saved)?.pending?.route).toEqual({ recipients: [a], errand });
+  });
+
+  it.each([{ turnIds: [] }, { bakuId: "baku_1", turnIds: [null] }])("ignores an invalid errand %#", (errand) => {
+    expect(readStoredDraft({ text: draft.text, length: 5, route: { recipients: [a], errand } })).toEqual({ draft });
+  });
 });

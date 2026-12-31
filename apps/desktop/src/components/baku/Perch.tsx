@@ -56,7 +56,7 @@ export function Perch({ resting = false }: { resting?: boolean }) {
   const t = useT();
   const key = useApp(draftKeyOf);
   const bakus = useBakus((d) => d.bakus);
-  const errands = useBakus((d) => d.errands[key]) ?? NO_ERRANDS;
+  const errands = useApp((s) => s.errands[key]) ?? NO_ERRANDS;
   const errandThreadIds = useMemo(
     () =>
       !bakus?.length || !errands.length

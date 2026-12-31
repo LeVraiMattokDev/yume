@@ -6,7 +6,7 @@ import { recipientOf } from "../lib/composer-input.ts";
 import type { ConnectionTarget } from "../lib/daemon-client.ts";
 import { inProgress, readErrand, type Errand } from "../lib/errand.ts";
 import { notifyAttention } from "../lib/notify.ts";
-import { call, getState, loadThread, onDaemonEvent, openDen, readJson, selectThread, send, showThread, startNewThread, useApp, writeJson, type DraftSender } from "./store.ts";
+import { call, draftRecipients, getState, loadThread, onDaemonEvent, openDen, recordErrand, saveErrands, selectThread, showThread, startNewThread, useApp, type DraftSender } from "./store.ts";
 
 /** What the app knows of the Bakus, apart from their conversations: those are threads like the others. */
 export interface BakuData {
@@ -23,8 +23,6 @@ export interface BakuData {
   view: RoomView;
   /** The window that makes a new Baku is open, from a template or a blank page. */
   making: TemplateId | "blank" | null;
-  /** What they were asked from other composers, by draft key, latest last (remembered on this computer). */
-  errands: Record<string, Errand[] | undefined>;
 }
 
 export const ROOM_VIEWS = ["chat", "screen", "routines", "memory", "files", "settings"] as const;
@@ -32,9 +30,8 @@ export const ROOM_VIEWS = ["chat", "screen", "routines", "memory", "files", "set
 export type RoomView = (typeof ROOM_VIEWS)[number];
 
 const HEARD_KEY = "yume.bakusHeard";
-const ERRANDS_KEY = "yume.errands";
 
-let data: BakuData = { bakus: null, loadError: null, states: {}, browser: null, heardAt: readHeard(), view: "chat", making: null, errands: readJson(ERRANDS_KEY, {}) };
+let data: BakuData = { bakus: null, loadError: null, states: {}, browser: null, heardAt: readHeard(), view: "chat", making: null };
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<BakuData>) {
@@ -95,7 +92,7 @@ export async function loadBakus() {
     if (!current()) return;
     set({ bakus, browser, states: Object.fromEntries(states.map((s) => [s.bakuId, s])), loadError: null });
     // The answers are read from their conversations, which a new connection no longer follows.
-    const asked = new Set(Object.values(data.errands).flatMap((list) => list?.map((e) => e.bakuId)));
+    const asked = new Set(Object.values(getState().errands).flatMap((list) => list?.map((e) => e.bakuId)));
     for (const baku of bakus) if (asked.has(baku.id)) void loadThread(baku.threadId);
   } catch (err) {
     if (!current()) return;
@@ -181,19 +178,21 @@ export function leaveMouse(bakuId: string) {
 }
 
 /** Sends the draft `key` to the Baku it starts with. The Baku perches on that composer until its answer is closed. */
-export const askBaku = (key: string, baku: Baku): DraftSender => async ({ text, files }) => {
+export const askBaku = (key: string, baku: Baku): DraftSender => async (message) => {
   // Its conversation is followed from before the message goes: the answer is read there.
   const { connection } = getState();
   await loadThread(baku.threadId);
   if (getState().connection !== connection) throw new Error(getT().connection.disconnected);
-  const here = data.errands[key] ?? [];
-  const before = here.find((e) => e.bakuId === baku.id);
-  const { messages, queues } = getState();
+  const { errands, messages, queues } = getState();
+  const before = errands[key]?.find((e) => e.bakuId === baku.id);
   const busy = before && inProgress(readErrand(before, messages[baku.threadId] ?? [], queues[baku.threadId]));
-  const { turnId } = await send(baku.threadId, { text: recipientOf(text, [baku])!.rest, files });
+  const errand = { bakuId: baku.id, turnIds: busy ? before.turnIds : [] };
+  const { send } = draftRecipients(message, [baku.threadId], errand);
+  const { turnId } = await send(baku.threadId, { text: recipientOf(message.text, [baku])!.rest, files: message.files }, "auto");
+  if (getState().connection !== connection) throw new Error(getT().connection.disconnected);
   // An older daemon does not say which turn will answer a message that waits: it is read in the room.
   if (!turnId) return openBaku(baku, "chat");
-  saveErrands({ ...data.errands, [key]: [...here.filter((e) => e !== before), { bakuId: baku.id, turnIds: busy ? [...before.turnIds, turnId] : [turnId] }] });
+  recordErrand(key, errand, turnId);
 };
 
 export function closeErrand(key: string, bakuId: string) {
@@ -201,13 +200,8 @@ export function closeErrand(key: string, bakuId: string) {
 }
 
 function keepErrands(keep: (key: string, errand: Errand) => boolean) {
-  const kept = Object.entries(data.errands).map(([key, list = []]) => [key, list.filter((e) => keep(key, e))] as const);
+  const kept = Object.entries(getState().errands).map(([key, list = []]) => [key, list.filter((e) => keep(key, e))] as const);
   saveErrands(Object.fromEntries(kept.filter(([, list]) => list.length)));
-}
-
-function saveErrands(errands: BakuData["errands"]) {
-  writeJson(ERRANDS_KEY, errands);
-  set({ errands });
 }
 
 /** The Baku that gets the message of a composer ("@Momo ..."). Its own room has nobody else to write to. */

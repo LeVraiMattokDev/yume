@@ -2594,6 +2594,163 @@ describe("Comparison", () => {
 describe("Bakus", () => {
   const own = { id: "thr_1", projectId: "prj_1", status: "idle", archivedAt: null } as Thread;
   const room = { id: "thr_b", projectId: "prj_0", status: "idle", archivedAt: null, bakuId: "baku_1" } as Thread;
+  const baku = { id: "baku_1", name: "Momo", threadId: room.id } as Baku;
+  const accepted = { status: "queued", turnId: "turn_b", queueId: "q", position: 1 };
+  const draft = { text: "@Momo  Check", files: [{ name: "m.txt", mime: "text/plain", dataBase64: "QQ==", size: 1 }] };
+  const errand = { bakuId: baku.id, turnIds: [accepted.turnId] };
+  const other = { ...home, token: "other" };
+
+  it("verifies a mention in its room and leaves later edits on the source composer", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { askBaku } = await import("./bakus.ts");
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    const send = vi.fn((_params: Record<string, unknown>) => {
+      daemon.lose!(500);
+      throw new TransportError("Connection closed");
+    });
+    daemon.answers["threads.send"] = send;
+    store.setComposerDraft(own.id, draft);
+    await store.sendDraft(own.id, "auto", askBaku(own.id, baku));
+    const requestId = send.mock.calls[0]![0].requestId;
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ threadId: room.id, text: "Check", attachments: [expect.objectContaining({ dataBase64: "QQ==" })] }));
+    let finish!: () => void;
+    const check = vi.fn(() => new Promise((resolve) => (finish = () => resolve(accepted))));
+    daemon.answers["threads.receipt"] = check;
+    daemon.open!();
+    const retry = store.sendDraft(own.id, "auto", askBaku(own.id, baku));
+    expect(check).toHaveBeenCalledExactlyOnceWith({ threadId: room.id, requestId });
+    store.setComposerDraft(own.id, { text: "Later" });
+    finish();
+    await retry;
+    expect(send).toHaveBeenCalledOnce();
+    expect(store.getState().drafts[own.id]).toEqual({ text: "Later", files: [] });
+    expect(store.getState().errands[own.id]).toEqual([errand]);
+    expect(store.getState().sendErrors[own.id]).toBeUndefined();
+  });
+
+  it("recovers a mention from the home screen after a restart without creating a thread", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { askBaku } = await import("./bakus.ts");
+    const key = store.NEW_DRAFT;
+    const create = vi.fn();
+    const send = vi.fn(() => {
+      daemon.lose!(500);
+      throw new Error("Offline");
+    });
+    daemon.answers["threads.create"] = create;
+    daemon.answers["threads.send"] = send;
+    store.setComposerDraft(key, draft);
+    await store.sendDraft(key, "auto", askBaku(key, baku));
+    const saved = store.readJson(homeDrafts, {});
+    expect(JSON.stringify(saved)).not.toContain("QQ==");
+    daemon.answers["threads.receipt"] = () => accepted;
+    const restarted = await startFresh({ [homeDrafts]: saved });
+    await restarted.connect();
+    expect(restarted.store.getState().drafts[key]).toBeUndefined();
+    expect(restarted.store.getState().errands[key]).toEqual([errand]);
+    expect(create).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an acknowledged Baku turn with its own computer even if a different one is on screen", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { askBaku } = await import("./bakus.ts");
+    const submit = () => store.sendDraft(own.id, "auto", askBaku(own.id, baku));
+    let finish!: () => void;
+    daemon.answers["threads.send"] = () => new Promise((resolve) => (finish = () => resolve(accepted)));
+    store.setComposerDraft(own.id, draft);
+    const initial = submit();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    await switchComputer(store, other);
+    daemon.answers["threads.send"] = () => ({ ...accepted, turnId: "other" });
+    store.setComposerDraft(own.id, draft);
+    await submit();
+    finish();
+    await initial;
+    expect(store.getState().errands[own.id]).toEqual([{ ...errand, turnIds: ["other"] }]);
+    await switchComputer(store, home);
+    await vi.waitFor(() => expect(store.getState().drafts[own.id]).toBeUndefined());
+    expect(store.getState().errands[own.id]).toEqual([errand]);
+    expect(store.readJson(`yume.errands.${homeId}`, {})).toEqual({ [own.id]: [errand] });
+  });
+
+  it("migrates existing errands to the original computer alone", async () => {
+    const saved = { [own.id]: [errand] };
+    const { store, connect, data } = await startFresh({ "yume.errands": saved });
+    await connect();
+    expect(store.getState().errands).toEqual(saved);
+    expect(data.has("yume.errands")).toBe(false);
+    await switchComputer(store, other);
+    expect(store.getState().errands).toEqual({});
+    await switchComputer(store, home);
+    expect(store.getState().errands).toEqual(saved);
+  });
+
+  it("keeps a busy Baku's older turn when the next queued reply is verified after a timeout", async () => {
+    daemon.sendReceipts = true;
+    const saved = { [own.id]: [{ ...errand, turnIds: ["earlier"] }] };
+    const { store, connect } = await startFresh({ [`yume.errands.${homeId}`]: saved });
+    await connect();
+    const { askBaku } = await import("./bakus.ts");
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    daemon.answers["threads.queue"] = () => [{ turnId: "earlier" }];
+    daemon.answers["threads.send"] = () => { throw new TransportError("Timed out"); };
+    daemon.answers["threads.receipt"] = () => accepted;
+    store.setComposerDraft(own.id, draft);
+    await store.sendDraft(own.id, "auto", askBaku(own.id, baku));
+    await vi.waitFor(() => expect(store.getState().errands[own.id]).toEqual([{ ...errand, turnIds: ["earlier", accepted.turnId] }]));
+  });
+
+  it("blocks an unverified mention on an older daemon until its original receipt can be read", async () => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { askBaku } = await import("./bakus.ts");
+    const send = vi.fn(() => {
+      daemon.lose!(500);
+      throw new Error("Offline");
+    });
+    daemon.answers["threads.send"] = send;
+    store.setComposerDraft(own.id, draft);
+    await store.sendDraft(own.id, "auto", askBaku(own.id, baku));
+    daemon.sendReceipts = false;
+    daemon.open!();
+    await store.sendDraft(own.id, "auto", askBaku(own.id, baku));
+    expect(store.getState().sendErrors[own.id]).toMatch(/compatible/);
+    expect(store.getState().drafts[own.id]).toEqual(draft);
+    expect(send).toHaveBeenCalledOnce();
+    daemon.sendReceipts = true;
+    daemon.answers["threads.receipt"] = () => accepted;
+    daemon.open!();
+    await vi.waitFor(() => expect(store.getState().drafts[own.id]).toBeUndefined());
+    expect(store.getState().errands[own.id]).toEqual([errand]);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("keeps refused mentions intact without inventing an errand (receipts %s)", async (capable) => {
+    daemon.sendReceipts = capable;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { askBaku } = await import("./bakus.ts");
+    const send = vi.fn((_params: Record<string, unknown>) => { throw new Error("Refused"); });
+    const check = vi.fn();
+    daemon.answers["threads.send"] = send;
+    daemon.answers["threads.receipt"] = check;
+    store.setComposerDraft(own.id, draft);
+    await store.sendDraft(own.id, "auto", askBaku(own.id, baku));
+    expect(store.getState().drafts[own.id]).toEqual(draft);
+    expect(store.getState().sendErrors[own.id]).toBe("Refused");
+    expect(store.getState().errands).toEqual({});
+    expect(check).not.toHaveBeenCalled();
+    expect("requestId" in send.mock.calls[0]![0]).toBe(capable);
+  });
 
   it("does not bring Baku mentions back when the beta was disabled during a list read", async () => {
     daemon.answers["settings.get"] = () => ({ bakus: true });

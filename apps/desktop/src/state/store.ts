@@ -4,6 +4,7 @@ import { PERIODS } from "../lib/usage.ts";
 import { recordPrompt, stopAsking } from "../lib/github-star.ts";
 import { preferences } from "../lib/preferences.ts";
 import { DraftFiles } from "../lib/draft-files.ts";
+import type { Errand } from "../lib/errand.ts";
 import { openStash, saveStash, STASH_LIMIT, type PromptStash, type StashedDraft } from "../lib/prompt-stash.ts";
 import { APP_VERSION, compareVersions, markReleasesSeen, panelInFront, releasesToAnnounce, WaitingReleases, type Release } from "../lib/whats-new.ts";
 import { isTheme, type Theme } from "../lib/themes.ts";
@@ -52,7 +53,7 @@ import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, TransportError, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
-import { computerIdFor, migrateComputerStorage, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend, type Recipient, type SendRoute } from "./draft-storage.ts";
+import { computerIdFor, isErrand, migrateComputerStorage, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend, type Recipient, type SendRoute } from "./draft-storage.ts";
 
 export interface Selection {
   providerId: string;
@@ -184,6 +185,8 @@ export interface AppState {
   whatsNew: Release[];
   /** Unsent text and files on the selected computer, by thread id (NEW_DRAFT for the next thread). Only text survives a reload. */
   drafts: Record<string, ComposerDraft | undefined>;
+  /** Baku turns followed from each composer on this computer, latest last. */
+  errands: Record<string, Errand[] | undefined>;
   /** Files being read into each draft, or the files left out of its last drop. */
   fileReads: Record<string, { pending?: DraftFiles; error?: string } | undefined>;
   /** Unsent drafts put aside on this computer, newest first. */
@@ -285,6 +288,7 @@ const initial: AppState = {
   settingsPane: null,
   whatsNew: [],
   drafts: {},
+  errands: {},
   fileReads: {},
   stash: null,
   sending: {},
@@ -330,9 +334,25 @@ function readDrafts(owner: ComputerDrafts): AppState["drafts"] {
   return Object.fromEntries(draftEntries(owner.storageKey).flatMap(([key, value]) => {
     const saved = readStoredDraft(value);
     if (!saved) return [];
-    if (saved.pending && key !== NEW_DRAFT) owner.unanswered.set(key, saved.pending);
+    if (saved.pending && (key !== NEW_DRAFT || saved.pending.route?.errand)) owner.unanswered.set(key, saved.pending);
     return [[key, saved.draft]];
   }));
+}
+
+function readErrands(computerId: string | null): AppState["errands"] {
+  const saved = draftEntries(computerId && `yume.errands.${computerId}`);
+  return Object.fromEntries(saved.flatMap(([key, list]) => Array.isArray(list) ? [[key, list.filter(isErrand)]] : []));
+}
+
+export function saveErrands(errands: AppState["errands"]) {
+  if (state.computerId) writeJson(`yume.errands.${state.computerId}`, errands);
+  set({ errands });
+}
+
+/** Whether the reply came directly or by receipt, follow the same turn once. */
+export function recordErrand(key: string, { bakuId, turnIds }: Errand, turnId: string) {
+  const others = (state.errands[key] ?? []).filter((e) => e.bakuId !== bakuId);
+  saveErrands({ ...state.errands, [key]: [...others, { bakuId, turnIds: [...turnIds, turnId] }] });
 }
 
 function readPeriod(): UsagePeriod {
@@ -691,6 +711,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean, 
       : {}),
     ...switchDrafts(computerId && `yume.drafts.${computerId}`),
     computerId,
+    errands: readErrands(computerId),
     pinnedThreads: computerId ? readIds(`yume.pinned.${computerId}`) : [],
     unread: computerId ? readIds(`yume.unread.${computerId}`) : [],
     stash: null,
@@ -1390,7 +1411,7 @@ export function resend(message: Message) {
 export type SendPhase = "worktree" | "starting" | "sending" | "recovering";
 export interface DraftSubmission extends ComposerDraft {
   /** Register every destination before the first send can leave the window. */
-  route?: (threadIds: string[]) => SendRoute | undefined;
+  route?: (threadIds: string[], errand?: Errand) => SendRoute | undefined;
 }
 export type DraftSender = (message: DraftSubmission, delivery: "auto" | "steer", onPhase: (phase: SendPhase) => void) => Promise<void>;
 
@@ -1580,11 +1601,11 @@ function restoreMissed(owner: ComputerDrafts, missed: string[], message: Compose
   if (notify) showNotice(getT().compare.missed(missed.length, reason));
 }
 
-export function draftRecipients(message: DraftSubmission, threadIds: string[]) {
+export function draftRecipients(message: DraftSubmission, threadIds: string[], errand?: Errand) {
   const owner = computerDrafts;
   const source = rpc();
   const { connection } = state;
-  const route = message.route?.(threadIds);
+  const route = message.route?.(threadIds, errand);
   return {
     async send(id: string, outgoing: ComposerDraft, delivery: "auto" | "steer") {
       const target = route?.recipients.find((r) => r.threadId === id);
@@ -1660,6 +1681,10 @@ async function checkSend(key: string, pending: PendingSend): Promise<boolean> {
     const missed = recipients.filter((_, i) => !receipts[i]).map((r) => r.threadId);
     const absent = missed.length === recipients.length;
     if (!absent) {
+      if (pending.route?.errand && receipts[0]?.turnId) {
+        recordErrand(key, pending.route.errand, receipts[0].turnId);
+        void loadThread(recipients[0]!.threadId);
+      }
       if (missed.length) restoreMissed(owner, missed, pending.draft, pending.missingFiles ? getT().composer.reattach : getT().composer.notReceived, true);
       confirmDraft(key, pending.draft, owner);
       sendError(owner, key);
@@ -1706,12 +1731,12 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
     sendError(owner, key);
     if (via) {
       setPhase("sending");
-      const route = (threadIds: string[]) => {
+      const route = (threadIds: string[], errand?: Errand) => {
         if (client !== source || connection !== state.connection) throw new Error(getT().connection.disconnected);
         if (connection.state !== "open" || !connection.daemon.sendReceipts) return;
         const recipients = threadIds.map((threadId) => ({ threadId, requestId: requestIdFor(draft, threadId) }));
         retryIds.delete(draft);
-        pending = { draft, route: { recipients } };
+        pending = { draft, route: { recipients, errand } };
         owner.unanswered.set(key, pending);
         saveSubmission(owner, key);
         return pending.route;

@@ -1,5 +1,6 @@
 import { DESIGN_KINDS, MAX_CONTENDERS, proofOf, type SendResult } from "@yume/protocol";
 import type { ConnectionTarget } from "../lib/daemon-client.ts";
+import type { Errand } from "../lib/errand.ts";
 import type { ComposerDraft } from "./store.ts";
 
 /** Keep the original draft proof stable. Tunnels can share a URL, and imports can share thread ids. */
@@ -17,7 +18,7 @@ export async function draftStorageKey(target: ConnectionTarget) {
  * Keep ambiguous copies separate so newer data remains intact.
  */
 export function migrateComputerStorage(computerId: string | null) {
-  for (const prefix of ["yume.drafts", "yume.pinned", "yume.unread"]) {
+  for (const prefix of ["yume.drafts", "yume.pinned", "yume.unread", "yume.errands"]) {
     try {
       const previous = localStorage.getItem(prefix);
       if (previous === null) continue;
@@ -41,6 +42,8 @@ export interface Recipient {
 
 export interface SendRoute {
   recipients: Recipient[];
+  /** A mention starts in one composer and is answered in the Baku's thread. */
+  errand?: Errand;
 }
 
 /** The bytes stay with the open window. A reload can only recover the text. */
@@ -53,6 +56,12 @@ export type PendingSend = ({ requestId: string; route?: never } | { requestId?: 
 
 const requestIdOf = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 
+export function isErrand(value: unknown): value is Errand {
+  if (!value || typeof value !== "object" || !("bakuId" in value) || !("turnIds" in value)) return false;
+  return typeof value.bakuId === "string" && !!value.bakuId && Array.isArray(value.turnIds) &&
+    value.turnIds.every((id) => typeof id === "string" && !!id);
+}
+
 function readRoute(value: unknown): SendRoute | undefined {
   if (!value || typeof value !== "object" || !("recipients" in value)) return;
   const { recipients } = value;
@@ -63,7 +72,10 @@ function readRoute(value: unknown): SendRoute | undefined {
     if (targets.some((r) => r.threadId === item.threadId || r.requestId === item.requestId)) return;
     targets.push({ threadId: item.threadId, requestId: item.requestId });
   }
-  return { recipients: targets };
+  if (!("errand" in value) || value.errand === undefined) return { recipients: targets };
+  if (targets.length !== 1 || !isErrand(value.errand)) return;
+  const { bakuId, turnIds } = value.errand;
+  return { recipients: targets, errand: { bakuId, turnIds } };
 }
 
 /** Never compare files by name and size alone or reuse a request ID after a file was lost. */
@@ -91,7 +103,7 @@ export function storedDraft(current: ComposerDraft | undefined, sent?: PendingSe
   const { draft, requestId, route } = sent;
   const original = text.startsWith(draft.text) ? draft.text : draft.text.trimEnd();
   if (!original || (text !== original && !text.startsWith(original + "\n\n"))) return text;
-  const proof = route ? { route: { recipients: route.recipients.map(({ threadId, requestId }) => ({ threadId, requestId })) } } : { requestId };
+  const proof = route ? { route: { errand: route.errand, recipients: route.recipients.map(({ threadId, requestId }) => ({ threadId, requestId })) } } : { requestId };
   return { text, ...proof, length: original.length, design: draft.design, hadFiles: sent.missingFiles || draft.files.length > 0 };
 }
 
