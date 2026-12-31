@@ -694,7 +694,7 @@ async function paletteChecks(page, locale) {
     await page.evaluate(() => window.reopenConnection());
     await page.waitForFunction((name) => window.searchRequests.filter((m) => m === name).length >= 2, method);
     check((await box.inputValue()) === query && await box.evaluate((e) => e === document.activeElement), `${locale}: lost the query on reconnect in ${method}`);
-    await box.press("Escape");
+    await page.keyboard.press("Escape");
     await box.waitFor({ state: "hidden" });
   }
   const field = page.locator("main [data-composer]");
@@ -711,13 +711,15 @@ async function paletteChecks(page, locale) {
   await box.fill("> git");
   await page.waitForTimeout(300);
   check(await page.evaluate(() => window.searchRequests.length === 0), `${locale}: action filter searched private messages or files`);
-  await box.press("Enter");
+  await page.keyboard.press("Enter");
+  // The dialog stays mounted for the exit animation. Wait for it before reopening.
+  await box.waitFor({ state: "hidden" });
   await page.locator(".git-review").waitFor();
   check((await field.inputValue()) === "Keep this draft", `${locale}: opening a tool lost the draft`);
   await page.keyboard.press("Control+Shift+g");
   await page.keyboard.press("Control+k");
   await box.fill("> sidebar");
-  await box.press("Enter");
+  await page.keyboard.press("Enter");
   await page.locator("[data-compact-sidebar]").waitFor();
   await box.waitFor({ state: "hidden" });
   await page.keyboard.press("Control+b");
