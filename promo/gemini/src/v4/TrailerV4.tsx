@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AbsoluteFill, Audio, Img, staticFile, useCurrentFrame } from "remotion";
 import { Hero, dive } from "../v3/art";
 import { fade, spr } from "../v3/motion";
-import { Stage } from "./stage";
+import { type Shot, Stage } from "./stage";
 import { Line } from "../v3/Titles";
 import { DROP, FPS, HIT, SHOT, beat } from "../v3/time";
 import { Clouds, Glow } from "./dive";
@@ -21,16 +21,17 @@ const TITLES: [string, number, number][] = [
   ["Add *MCP* *servers*", SHOT.mcp, SHOT.phone],
 ];
 
-export function TrailerV4() {
+/** `Last` replaces the shot with the phone, `audio` the mix. */
+export function TrailerV4({ Last, audio = "v4/audio/mix.wav" }: { Last?: Shot; audio?: string }) {
   const t = useCurrentFrame() / FPS, end = t - HIT;
   // The light also lifts towards the last chord, over 0.4 s, and falls back after it.
   const lift = t < HIT ? fade(t, HIT - 0.42, HIT) : 1 - spr(t, HIT, "travel");
   return (
     <AbsoluteFill style={{ background: "#0b48a4", overflow: "hidden" }}>
-      <Audio src={staticFile("v4/audio/mix.wav")} />
+      <Audio src={staticFile(audio)} />
       {/* Both dives cross from one place to the next in 0.4 s, behind the clouds: there is a picture in every frame. */}
       {t < DROP + SWAP && <Hero t={t} push={spr(t, -1.5, "slow") * 0.06 + t * 0.006} dive={dive(t, DROP) * 1.9} moon={{ x: 1652, y: 236, size: 400, rise: 1 }} />}
-      {t >= DROP - 0.36 && t < HIT - 0.8 && <Layer opacity={fade(t, DROP - 0.36, DROP + 0.04)}><Stage t={t} /></Layer>}
+      {t >= DROP - 0.36 && t < HIT - 0.8 && <Layer opacity={fade(t, DROP - 0.36, DROP + 0.04)}><Stage t={t} Last={Last} /></Layer>}
       {/* On the way out the windows sink into the painted sky first, so the clouds never fight with white panels. */}
       {t > HIT - 1.4 && t < HIT + SWAP && <Layer opacity={fade(t, HIT - 1.4, HIT - 0.88)}><Img src={staticFile("v3/paint/sky.webp")} style={{ width: 1920, height: 1080 }} /></Layer>}
       {t >= HIT - 0.36 && <Layer opacity={fade(t, HIT - 0.36, HIT + 0.04)}><Hero t={end + 1.2} push={0.2 * (1 - spr(t, HIT - 0.3, "slow")) + 0.012 + Math.max(0, end) * 0.004} evening={0.55 + 0.45 * spr(t, HIT, "slow")} moon={{ x: 1200, y: 246, size: 400, rise: spr(t, HIT - 0.06, "travel") }} /></Layer>}

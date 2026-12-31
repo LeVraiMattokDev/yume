@@ -1,0 +1,36 @@
+{
+ "gd": {
+  "zero": 28,
+  "frames": 360,
+  "events": [
+   {
+    "type": "mark",
+    "name": "allowed",
+    "t": 30.691
+   }
+  ]
+ },
+ "gp": {
+  "zero": 28,
+  "frames": 359,
+  "events": [
+   {
+    "type": "tap",
+    "t": 29.521,
+    "x": 147.9,
+    "y": 278.094
+   },
+   {
+    "type": "tap",
+    "t": 30.541,
+    "x": 323.862,
+    "y": 514.771
+   },
+   {
+    "type": "mark",
+    "name": "allowed",
+    "t": 30.691
+   }
+  ]
+ }
+}

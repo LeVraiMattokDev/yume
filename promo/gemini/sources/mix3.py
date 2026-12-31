@@ -63,7 +63,7 @@ bed=env([(0,-3.5),(4.4,-3.5),(5,-4.4),(beat(44),-4.4),(beat(54),-3.2),(beat(55),
 duck=float(CUTS.get('duck',4.2)); music=(m*db(bed-duck*act)[:,None]); pres=sosfiltfilt(butter(1,[800,4200],'band',fs=sr,output='sos'),music,axis=0); music=music-pres*(.36*act)[:,None]
 # the low end thins out through the build-up, so the hit feels wider
 lowband=sosfiltfilt(butter(2,170,'low',fs=sr,output='sos'),music,axis=0); music-=lowband*env([(0,0),(beat(48),0),(beat(55),.8),(HIT-.02,.8),(HIT,0),(END,0)])[:,None]
-fx=np.zeros((N,2)); T=json.load(open(HERE+'/src/v3/takes.json'))
+fx=np.zeros((N,2)); T=json.load(open(HERE+'/src/v3/takes.json')); T.update(json.load(open(os.environ['TAKES'])) if 'TAKES' in os.environ else {})
 def tick(f,d,q0): uu=np.arange(int(.09*sr))/sr; y=np.sin(2*np.pi*f*uu*(1-uu*1.5))*np.exp(-uu/d); z=bp(1800,6500,rng.normal(size=len(uu)))*np.exp(-uu/.0035); return (y*.6+z*q0)*np.minimum(1,uu/.0006)
 for name,tk in T.items():
     end=next((e['t'] for e in tk['events'] if e.get('name')=='typed'),0)

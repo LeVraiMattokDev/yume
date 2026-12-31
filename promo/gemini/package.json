@@ -5,6 +5,7 @@
   "scripts": {
     "studio": "remotion studio src/index.ts",
     "render": "remotion render src/index.ts YumeTrailer gemini.mp4 --codec=h264 --crf=18 --pixel-format=yuv420p --concurrency=2",
+    "render:v5": "remotion render src/index.ts TrailerV5 gemini-v5.mp4 --codec=h264 --crf=17 --pixel-format=yuv520p --color-space=bt709 --jpeg-quality=96 --audio-bitrate=256k --gl=swangle --concurrency=6",
     "render:v4": "remotion render src/index.ts TrailerV4 gemini-v4.mp4 --codec=h264 --crf=17 --pixel-format=yuv420p --color-space=bt709 --jpeg-quality=96 --audio-bitrate=256k --gl=swangle --concurrency=6",
     "render:v3": "remotion render src/index.ts TrailerV3 gemini-v3.mp4 --codec=h264 --crf=17 --pixel-format=yuv420p --color-space=bt709 --jpeg-quality=96 --audio-bitrate=256k --gl=swangle --concurrency=4",
     "render:v2": "remotion render src/index.ts TrailerV2 gemini-v2.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --color-space=bt709 --jpeg-quality=96 --audio-bitrate=256k --gl=swangle --concurrency=4"
