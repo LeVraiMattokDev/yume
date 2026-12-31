@@ -44,7 +44,8 @@ function Test-OwnSession([Security.Principal.SecurityIdentifier]$Account) {
     $user = Get-SessionText 5
     if (-not $user) { return $false }
     $owner = [Security.Principal.NTAccount]::new((Get-SessionText 7), $user)
-    return $Account.Equals($owner.Translate([Security.Principal.SecurityIdentifier]))
+    try { return $Account.Equals($owner.Translate([Security.Principal.SecurityIdentifier])) }
+    catch { throw "Compte de la session Windows introuvable : $owner. Utilisez un compte local." }
 }
 $ownSession = Test-OwnSession $identity.User
 if (-not $SelfTest -and -not $ownSession) {
@@ -56,14 +57,28 @@ if ($SelfTest) {
     $vault = Join-Path ([IO.Path]::GetTempPath()) ('YumeVault-test-' + [Guid]::NewGuid().ToString('N'))
 }
 [void][IO.Directory]::CreateDirectory($vault)
-# This account and the system only, whatever the parent folder allows. The files inherit it.
-$acl = New-Object Security.AccessControl.DirectorySecurity
-$acl.SetAccessRuleProtection($true, $false)
+if ($SelfTest) {
+    # A file of an earlier version that everyone may open, to check that it gets closed.
+    $open = New-Object Security.AccessControl.FileSecurity
+    $open.SetAccessRuleProtection($true, $false)
+    $everyone = [Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+    $open.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($everyone, 'FullControl', 'Allow'))
+    [IO.File]::WriteAllBytes((Join-Path $vault 'grants.sqlite'), [byte[]]@())
+    [IO.File]::SetAccessControl((Join-Path $vault 'grants.sqlite'), $open)
+}
+# This account and the system only, whatever the parent folder allows. New files inherit it. Those already
+# there may carry rules of their own, so they get the same ones.
 $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$acl = New-Object Security.AccessControl.DirectorySecurity
+$fileAcl = New-Object Security.AccessControl.FileSecurity
+$acl.SetAccessRuleProtection($true, $false)
+$fileAcl.SetAccessRuleProtection($true, $false)
 foreach ($sid in $identity.User, $system) {
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    $fileAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'Allow'))
 }
 [IO.Directory]::SetAccessControl($vault, $acl)
+foreach ($file in [IO.Directory]::GetFiles($vault)) { [IO.File]::SetAccessControl($file, $fileAcl) }
 $keyFile = Join-Path $vault 'master.dpapi'
 if (-not [IO.File]::Exists($keyFile)) {
     $key = New-Object byte[] 32
@@ -211,8 +226,8 @@ try {
             $others = @($rules | Where-Object { $_.IdentityReference -ne $identity.User -and $_.IdentityReference -ne $system })
             if (@($rules).Count -eq 0 -or $others.Count -ne 0) { throw "Droits trop larges : $name" }
         }
-        if (Test-OwnSession $system) { throw 'Session attribuée au mauvais compte.' }
-        "DPAPI, droits, proxy, autorisation et révocation OK. Session du compte : $ownSession"
+        if (-not $ownSession -or (Test-OwnSession $system)) { throw 'Session attribuée au mauvais compte.' }
+        'DPAPI, droits, session, proxy, autorisation et révocation OK'
     } else {
         [void]$form.ShowDialog()
     }

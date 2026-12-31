@@ -42,8 +42,8 @@ async function fixture(t, send, cents = 43) {
   const path = join(dir, "grants.sqlite");
   const before = process.env.YUME_LOCAL_PROXY;
   process.env.YUME_LOCAL_PROXY = "1";
-  let time = Date.now();
-  const service = gateway({ path, master: randomBytes(32), send, now: () => time });
+  let ahead = 0;
+  const service = gateway({ path, master: randomBytes(32), send, now: () => Date.now() + ahead });
   t.after(() => {
     if (before === undefined) delete process.env.YUME_LOCAL_PROXY;
     else process.env.YUME_LOCAL_PROXY = before;
@@ -61,7 +61,6 @@ async function fixture(t, send, cents = 43) {
     return post(api, action, authorization, options.body);
   });
   const { code } = await client.manage(task, "pair");
-  time = Date.now();
   const grant = { code, cents, key: apiKey };
   const manage = (action, data = {}) => {
     try { return Response.json(service.manage("/" + action, data)); }
@@ -75,7 +74,7 @@ async function fixture(t, send, cents = 43) {
   assert.equal(response.status, 200);
   assert.ok(!(await response.text()).includes(apiKey));
   assert.ok(!readFileSync(path).includes(apiKey));
-  return { client, path, manage, grant, expire: () => { time += 900001; },
+  return { client, path, manage, grant, expire: () => { ahead += 900001; },
     call: () => client.request(task, "chat", "hello"),
     sent, resend: ({ action, authorization, body }, options) => post(api, action, authorization, body, options) };
 }
@@ -163,7 +162,7 @@ async function signer(t, send = async () => reply()) {
   return { ...f, id, make };
 }
 
-test("a listener that took the port learns nothing it can spend", async (t) => {
+test("a delivered request cannot be sent again, altered or signed by another key", async (t) => {
   let calls = 0;
   const f = await fixture(t, async () => { calls++; return reply(); }, 100);
   assert.equal(await f.call(), "OK");
@@ -179,6 +178,44 @@ test("a listener that took the port learns nothing it can spend", async (t) => {
   const { privateKey } = generateKeyPairSync("ed25519");
   assert.equal((await f.resend({ ...seen, authorization: proof(privateKey, "chat", stamped(id), seen.body) })).status, 403);
   assert.equal(calls, 1);
+});
+
+test("a listener in place of the vault can only deliver the request it was given, once", async (t) => {
+  let calls = 0;
+  const f = await signer(t, async () => { calls++; return reply(); });
+  // The daemon talks to the impostor: the vault has not seen this request.
+  let seen;
+  const client = new TaskGrants(async (url, { headers, body }) => {
+    seen = { action: new URL(url).pathname.slice(1), authorization: headers.authorization, body };
+    return Response.json({ text: "invented" });
+  });
+  const { code } = await client.manage(task, "pair");
+  assert.equal((await f.manage("grant", { ...f.grant, code, cents: 100 })).status, 200);
+  await client.request(task, "chat", "hello");
+  assert.equal((await f.resend({ ...seen, body: JSON.stringify({ task, prompt: "steal" }) })).status, 403);
+  assert.equal((await f.resend({ ...seen, authorization: seen.authorization.replace("Yume", "Bearer") })).status, 403);
+  assert.equal(calls, 0);
+  assert.equal((await f.resend(seen)).status, 200);
+  assert.equal((await f.resend(seen)).status, 403);
+  assert.equal(calls, 1);
+});
+
+test("pairing again during a revocation keeps the new code on screen", async (t) => {
+  const before = process.env.YUME_LOCAL_PROXY;
+  process.env.YUME_LOCAL_PROXY = "1";
+  t.after(() => {
+    if (before === undefined) delete process.env.YUME_LOCAL_PROXY;
+    else process.env.YUME_LOCAL_PROXY = before;
+  });
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  const client = new TaskGrants(async () => { await wait; return Response.json({ revoked: true }); });
+  const first = (await client.manage(task, "pair")).code;
+  const revoking = client.manage(task, "revoke");
+  const second = (await client.manage(task, "pair")).code;
+  release();
+  assert.notEqual(first, second);
+  assert.equal((await revoking).code, second);
 });
 
 test("a restart of the vault does not let a request through twice", async (t) => {

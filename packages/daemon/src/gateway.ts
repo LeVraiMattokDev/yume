@@ -72,7 +72,8 @@ export class TaskGrants {
       // Without its key nobody can use the grant any more, even when the vault is closed and cannot be told.
       this.tasks.delete(task);
       if (!(await this.post(grant, task, "revoke")).revoked) throw denied();
-      grant = undefined;
+      // Another window may have paired the thread again in the meantime.
+      grant = this.tasks.get(task);
     }
     if (action === "pair" && !grant) {
       const { publicKey, privateKey } = generateKeyPairSync("ed25519");

@@ -32,7 +32,7 @@ powershell.exe -NoProfile -STA -File "C:\Program Files\YumeVault\Vault.ps1" -Age
 
 La tâche correspond à un fil, tous ses tours inclus pendant 15 minutes à compter de la création du code. Le code contient le fil, l’échéance et une clé publique Ed25519. Il ne contient aucun secret. Le daemon conserve la clé privée en mémoire et signe chaque requête : action, texte, heure et numéro unique. Le coffre refuse une requête déjà vue ou vieille d’une minute, même après un redémarrage. Le daemon vérifie une preuve MCP propre au fil et contacte exclusivement `127.0.0.1:8787`, sans proxy système ni redirection. Le port accepte uniquement les requêtes POST signées pour le texte et la révocation. Il refuse celles des pages web (en-tête `Origin`) et tout autre nom d’hôte que `127.0.0.1:8787`. L’administration et la clé passent par les tubes privés entre la fenêtre et son processus enfant. Seul celui-ci ajoute la clé à l’en-tête HTTPS vers OpenAI.
 
-**Révoquer** dans Yume ou dans le coffre bloque les appels suivants et la restitution des réponses en cours. Les appels déjà envoyés peuvent rester facturés. Si le coffre est fermé, Yume signale une erreur mais oublie la clé privée du fil : l’autorisation ne peut plus servir. Après un redémarrage du daemon, utiliser la liste du coffre. Fermer le coffre arrête le proxy mais ne révoque pas les autorisations encore valides à la réouverture. En cas de doute, révoquer aussi la clé chez OpenAI.
+**Révoquer** dans Yume ou dans le coffre bloque les appels suivants et la restitution des réponses en cours. Les appels déjà envoyés peuvent rester facturés. Si le coffre est fermé, Yume signale une erreur et oublie seulement sa clé privée, sans laquelle le daemon ne peut plus signer. L’autorisation reste enregistrée dans le coffre jusqu’à son échéance : la révoquer aussi dans sa liste à la réouverture. Après un redémarrage du daemon, utiliser la liste du coffre. Fermer le coffre arrête le proxy mais ne révoque pas les autorisations encore valides à la réouverture. En cas de doute, révoquer aussi la clé chez OpenAI.
 
 ## Stockage et dépenses
 
@@ -44,7 +44,7 @@ Chaque accord porte sur 0,43 à 100 USD. Avant chaque appel, la passerelle rése
 
 ## Vérification sans dépense
 
-Depuis la racine du dépôt, `node --test scripts/gateway.test.mjs` teste le proxy avec un fournisseur simulé. Le test MCP est dans `packages/daemon/test/gateway.test.ts`. Sur Windows avec le port 8787 libre, `powershell.exe -NoProfile -STA -File gateway/Vault.ps1 -SelfTest` utilise un dossier temporaire et une clé factice. Il vérifie DPAPI, les droits du dossier, le processus enfant, la création et la révocation sans appel à OpenAI. Le mode test ne donne jamais accès au coffre de production.
+Depuis la racine du dépôt, `node --test scripts/gateway.test.mjs` teste le proxy avec un fournisseur simulé. Le test MCP est dans `packages/daemon/test/gateway.test.ts`. Sur Windows avec le port 8787 libre, `powershell.exe -NoProfile -STA -File gateway/Vault.ps1 -SelfTest` utilise un dossier temporaire et une clé factice. Il vérifie DPAPI, les droits du dossier, la session Windows, le processus enfant, la création et la révocation sans appel à OpenAI. Le mode test ne donne jamais accès au coffre de production.
 
 ## Références
 
