@@ -236,6 +236,8 @@ export class TurnRunner {
       if (status === "running" || status === "compacting") this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
       return false;
     }
+    // Stop can arrive while the agent is still finishing an earlier Steer.
+    turn.steered = false;
     turn.ctrl.abort();
     return true;
   }

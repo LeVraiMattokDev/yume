@@ -5,6 +5,7 @@ describe("delivery across turns", () => {
   let daemon: TestDaemon;
   let client: Awaited<ReturnType<TestDaemon["connect"]>>;
   let threadId: string;
+  const afterDrain = () => new Promise<void>((done) => setImmediate(done));
   beforeEach(async () => {
     daemon = await startDaemon();
     client = await daemon.connect();
@@ -64,5 +65,32 @@ describe("delivery across turns", () => {
     expect(client.events.filter((e) => e.type === "message.created")).toHaveLength(2);
     expect(client.events).toContainEqual(expect.objectContaining({ type: "turn.completed" }));
     expect(store.getThread(threadId)?.status).toBe("idle");
+  });
+
+  it.each(["resolves", "rejects"])("keeps the queue paused when Stop follows Steer and the agent %s later", async (end) => {
+    const { turns, store } = daemon;
+    let finish!: () => void;
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined).mockImplementationOnce(() =>
+      new Promise<void>((resolve, reject) => {
+        finish = () => end === "resolves" ? resolve() : reject(new Error("Agent stopped"));
+      }),
+    );
+    await client.call("threads.send", { threadId, text: "First" });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    try {
+      await client.call("threads.send", { threadId, text: "Later", delivery: "queue" });
+      await client.call("threads.send", { threadId, text: "Next", delivery: "steer" });
+      expect(run.mock.calls[0]![0].signal.aborted).toBe(true);
+      expect(await client.call("threads.interrupt", { threadId })).toEqual({ ok: true });
+    } finally {
+      finish();
+    }
+    await turns.waitForIdle(threadId);
+    await afterDrain();
+    expect(turns.queue(threadId).map((m) => m.text)).toEqual(["Next", "Later"]);
+    expect(store.listQueued().map((m) => m.text)).toEqual(["Next", "Later"]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(turns.isBusy(threadId)).toBe(false);
+    expect(store.listMessages(threadId)).toHaveLength(2);
   });
 });
