@@ -180,10 +180,11 @@ export class ThreadService {
     if (project.scratch) throw new RpcError("bad_request", "The built-in project cannot be removed");
     await turns.gate.remove(projectId, async () => {
       const list = store.listThreads({ projectId, includeArchived: true });
-      for (const t of list) turns.clearQueue(t.id);
       await Promise.all(list.map((t) => turns.halt(t.id)));
       for (const t of list) terminals.closeThread(t.id);
       store.deleteProject(projectId);
+      // The database has removed the rows. Until then all drafts must remain recoverable.
+      for (const t of list) turns.forgetQueue(t.id);
       bus.publish({ type: "project.deleted", projectId });
     });
   }
@@ -281,7 +282,7 @@ export class ThreadService {
       throw err;
     }
     held.drop();
-    turns.clearQueue(threadId);
+    turns.forgetQueue(threadId);
     bus.publish({ type: "thread.deleted", threadId, projectId });
     // The thread is gone: what git keeps of it no longer decides anything.
     await this.forgetCheckpoints(thread);

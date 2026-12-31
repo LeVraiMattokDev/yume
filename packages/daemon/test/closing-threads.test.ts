@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,34 @@ describe("closing a thread or its project", () => {
     vi.restoreAllMocks();
     client.ws.close();
     await daemon.stop();
+  });
+
+  it.each(["release", "database"])("keeps queued drafts and files when project removal fails during %s", async (failure) => {
+    const { turns, store, sqlite } = daemon;
+    const file = { name: "draft.txt", mime: "text/plain", dataBase64: "aGVsbG8=" };
+    turns.submit(threadId, "First");
+    turns.submit(threadId, "Keep this", [file], "queue");
+    turns.interrupt(threadId);
+    await turns.waitForIdle(threadId);
+    const queue = turns.queue(threadId);
+    const rows = store.listQueued();
+    const stored = rows[0]!.files[0]!;
+    if (!("path" in stored)) throw new Error("Missing file path");
+    if (failure === "release") vi.spyOn(daemon.providers, "release").mockRejectedValueOnce(new Error("release failed"));
+    else sqlite.exec("CREATE TEMP TRIGGER refuse BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'database failed'); END");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(client.call("projects.delete", { projectId })).rejects.toThrow(`${failure} failed`);
+    log.mockRestore();
+    expect(store.getProject(projectId)).toBeDefined();
+    expect(turns.queue(threadId)).toEqual(queue);
+    expect(store.listQueued()).toEqual(rows);
+    expect(readFileSync(stored.path, "base64")).toBe(file.dataBase64);
+
+    sqlite.exec("DROP TRIGGER IF EXISTS refuse");
+    expect(await client.call("projects.delete", { projectId })).toEqual({ ok: true });
+    expect(turns.queue(threadId)).toEqual([]);
+    expect(store.listQueued()).toEqual([]);
+    expect(existsSync(stored.path)).toBe(false);
   });
 
   it.each(["threads.settle", "threads.delete"] as const)("blocks new and in-flight MCP children during %s", async (method) => {

@@ -182,7 +182,7 @@ export class TurnRunner {
         store.deleteSetting(allowKey(e.threadId));
         store.deleteSetting(titleKey(e.threadId));
         this.keepAsIs.delete(e.threadId);
-        this.clearQueue(e.threadId);
+        this.forgetQueue(e.threadId);
       }
     });
   }
@@ -487,11 +487,16 @@ export class TurnRunner {
     if (archivedAt) throw new RpcError("conflict", "This thread is archived");
   }
 
-  /** Clears the queue (thread or project deleted). */
   clearQueue(threadId: string) {
+    if (!this.queues.has(threadId)) return;
+    this.store.clearQueued(threadId);
+    this.forgetQueue(threadId);
+  }
+
+  /** After the queue rows are gone, including by cascade when deleting a thread or project. */
+  forgetQueue(threadId: string) {
     const queue = this.queues.get(threadId);
     if (!queue) return;
-    this.store.clearQueued(threadId);
     this.queues.delete(threadId);
     dropFiles(queue.flatMap((m) => m.stored));
     this.publishQueue(threadId);

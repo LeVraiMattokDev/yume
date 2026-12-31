@@ -817,7 +817,7 @@ describe("v0.2.2: renaming and removing a project", () => {
     expect(c.events.some((e) => e.type === "project.updated" && e.project.name === "Kept")).toBe(true);
 
     const isolated = await c.call<{ id: string; cwd: string }>("threads.create", { projectId: project.id, providerId: "mock", title: "Isolated", workspace: "worktree" });
-    const chat = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    const chat = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "auto-accept-edits" });
     await c.call("threads.subscribe", { threadId: chat.id });
     const attachment = { name: "spec.txt", mime: "text/plain", dataBase64: Buffer.from("spec").toString("base64") };
     await c.call("threads.send", { threadId: chat.id, text: "Read the spec", attachments: [attachment] });
