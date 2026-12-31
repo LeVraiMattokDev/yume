@@ -14,6 +14,47 @@ function terminal(...rows: string[]): Pick<IBuffer, "getLine"> {
 
 const found = (row: string) => addressesAt(terminal(row), 1).map((a) => a.text);
 
+describe("file locations in terminal output", () => {
+  const cwd = "/work/moon";
+  const files = (text: string, root = cwd) => addressesAt(terminal(text), 1, root).flatMap((a) => a.file ?? []);
+
+  it("finds file and line numbers in compiler diagnostics and stack traces", () => {
+    for (const text of [
+      "src/main.ts:7:31: error", "src/main.ts(7,31): error TS123", "at run (/work/moon/src/main.ts:7:31)",
+      "src/main.ts#L7", "file:///work/moon/src/main.ts:7:9", "'src/main.ts:7'", "note ./src/main.ts:7.",
+    ]) expect(files(text), text).toEqual([{ path: "src/main.ts", line: 7 }]);
+  });
+
+  it("keeps literal paths, spaces and quoted Python locations", () => {
+    expect(files('  File "/work/moon/a test.py", line 14, in run')).toEqual([{ path: "a test.py", line: 14 }]);
+    expect(files('"src/with spaces.ts":5:8')).toEqual([{ path: "src/with spaces.ts", line: 5 }]);
+    expect(files('"src/with spaces.ts:5:8"')).toEqual([{ path: "src/with spaces.ts", line: 5 }]);
+    expect(files("lib/100%20.ts:12 src/a\\b.ts:1")).toEqual([{ path: "lib/100%20.ts", line: 12 }, { path: "src/a\\b.ts", line: 1 }]);
+    expect(files("file:///work/moon/lib/a%20b.ts:12")).toEqual([{ path: "lib/a b.ts", line: 12 }]);
+    expect(files("c:\\WORK\\src\\main.cc:23:4", "C:\\work")).toEqual([{ path: "src/main.cc", line: 23 }]);
+  });
+
+  it("leaves unrelated output, external files and web addresses alone", () => {
+    for (const text of [
+      "http://localhost:5173/src/main.ts:9", "https://example.test/a.ts:8:2", "https://example.test/(a.ts:7)", "file:///else/main.ts:7",
+      "file://else/src/main.ts:7", "node:internal/errors:491:12", "127.0.0.1:8000", "version 1.0:5", "12:04:05",
+      "src/main.ts", "src/main.ts:0", "/work/moon-2/src/main.ts:7", "../other/a.ts:7", "src/../file.ts:8", "example.test:5173",
+      "C:\\work\\main.cc:5", "a.ts:999999999999999999999:1", "src/file.ts:9days",
+    ]) expect(files(text), text).toEqual([]);
+    expect(addressesAt(terminal("x.ts:2 https://example.test/a.ts:8:2"), 1, cwd).map((a) => a.text)).toEqual([
+      "x.ts:2", "https://example.test/a.ts:8:2",
+    ]);
+  });
+
+  it("tracks wide characters and multiple wrapped rows", () => {
+    const buffer = terminal("夢 /work/mo", "+on/猫.ts:12", "+:4");
+    for (const row of [1, 2, 3]) expect(addressesAt(buffer, row, cwd)).toEqual([{
+      text: "/work/moon/猫.ts:12:4", file: { path: "猫.ts", line: 12 },
+      range: { start: { x: 4, y: 1 }, end: { x: 2, y: 3 } },
+    }]);
+  });
+});
+
 describe("addressesAt", () => {
   it("finds the address a dev server prints, and the cells it covers", () => {
     expect(addressesAt(terminal("", "  Local:   http://localhost:5173/  "), 2)).toEqual([

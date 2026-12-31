@@ -1526,6 +1526,26 @@ async function terminalChecks(page) {
   await sent(1);
   check(await add.isEnabled(), "terminal: no free slot after stopping extra shells");
   await page.keyboard.press("Control+Shift+E");
+  await prompt.fill("What happened?");
+  const file = "apps/desktop/src/lib/terminal-theme.ts";
+  const place = file + ":7:3";
+  await input.focus();
+  await page.keyboard.type("echo " + place + "\r");
+  const output = page.locator(".xterm-rows > div span").filter({ hasText: place }).last();
+  await output.waitFor();
+  const area = await output.boundingBox();
+  const x = area.x + area.width / 2;
+  const y = area.y + area.height / 2;
+  await page.mouse.move(x, y);
+  await page.locator(".xterm-cursor-pointer").first().waitFor();
+  await page.mouse.click(x, y);
+  await page.locator("aside [data-file-line='7']").waitFor();
+  check(await page.locator('aside [role=treeitem][aria-selected=true]').getAttribute("title") === file, "terminal: opened the wrong source file");
+  check(await prompt.inputValue() === "What happened?", "terminal: navigating to a file changed the draft");
+  await page.keyboard.press("Control+Shift+E");
+  await page.locator("aside [data-file-line]").waitFor({ state: "hidden" });
+  await ready(1);
+  await prompt.fill(originalDraft);
   // A directory can be replaced while its shell still exists. Do not lose the way to stop it.
   await page.evaluate(async () => {
     const { getState, set } = await import("/src/state/store.ts");

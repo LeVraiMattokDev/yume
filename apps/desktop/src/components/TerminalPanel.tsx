@@ -8,7 +8,7 @@ import { getT, useT } from "../i18n/index.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import type { ConnectionStatus } from "../lib/daemon-client.ts";
 import { displayPath } from "../lib/paths.ts";
-import { call, getState, onDaemonEvent, showPage, togglePanel, useApp } from "../state/store.ts";
+import { call, getState, onDaemonEvent, showFile, showPage, togglePanel, useApp } from "../state/store.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { terminalShortcut } from "../lib/shortcuts.ts";
@@ -152,7 +152,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     /** A page of this machine opens beside the thread, the others in the system browser. */
     const follow = (e: MouseEvent, address: string) => {
       // The end of a selection and a right click are not a click on the address.
-      if (e.button !== 0 || term.hasSelection()) return;
+      if (e.button !== 0 || term.hasSelection() || !active.isCurrent()) return;
       if (isLoopback(address)) showPage(address);
       else void openExternal(address).catch(() => {});
     };
@@ -186,7 +186,14 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     }
 
     term.registerLinkProvider({
-      provideLinks: (row, found) => found(addressesAt(term.buffer.active, row).map((link) => ({ ...link, activate: follow }))),
+      provideLinks: (row, found) => found(addressesAt(term.buffer.active, row, thread.cwd).map(({ file, ...link }) => ({
+        ...link,
+        activate: (event: MouseEvent) => {
+          if (!file) return follow(event, link.text);
+          if (event.button !== 0 || term.hasSelection() || !active.isCurrent()) return;
+          showFile(thread.id, file.path, file.line);
+        },
+      }))),
     });
     term.attachCustomKeyEventHandler((e) => {
       // Ctrl+C and Ctrl+V belong to the shell, except on Windows, where a terminal copies what is selected and pastes.
