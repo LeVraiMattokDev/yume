@@ -1,7 +1,7 @@
 import { titleFrom } from "@yume/protocol";
 import { getT } from "../i18n/index.ts";
 import { startingLineup, type Contender } from "../lib/compare.ts";
-import { call, deleteThreads, getState, readJson, reopenThread, returnToDraft, selectComparison, send, set, showNotice, writeJson, type ComposerDraft, type DraftSender } from "./store.ts";
+import { call, comparisonDrafts, deleteThreads, getState, readJson, reopenThread, selectComparison, set, showNotice, writeJson, type ComposerDraft, type DraftSender } from "./store.ts";
 
 /** Agents of the last comparison, offered again for the next one. */
 const LINEUP_KEY = "yume.lineup";
@@ -46,6 +46,8 @@ export const sendToLineup: DraftSender = async ({ text, files, design }, _delive
 
 /** The same follow-up to every contender still open. One that did not get it keeps it as a draft in its own thread. */
 export async function sendToAll(threadIds: string[], message: ComposerDraft, delivery: "auto" | "steer") {
+  const { connection } = getState();
+  const { send, returnToDraft } = comparisonDrafts();
   const missed: string[] = [];
   let reason: unknown;
   await Promise.all(
@@ -61,7 +63,7 @@ export async function sendToAll(threadIds: string[], message: ComposerDraft, del
   // The previews go away with the message that was sent.
   const files = message.files.map(({ previewUrl: _, ...file }) => file);
   for (const id of missed) returnToDraft(id, { ...message, files });
-  showNotice(getT().compare.missed(missed.length, reason instanceof Error ? reason.message : String(reason)));
+  if (getState().connection === connection) showNotice(getT().compare.missed(missed.length, reason instanceof Error ? reason.message : String(reason)));
 }
 
 /** Stops every contender still at work. */

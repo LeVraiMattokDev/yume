@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Baku, Comparison, DaemonEvent, DaemonInfo, GitStatus, Message, PendingApproval, Thread } from "@yume/protocol";
+import { draftStorageKey } from "./draft-storage.ts";
 
 type Answer = (params: Record<string, unknown>) => unknown;
+const home = { url: "ws://127.0.0.1:7421/ws", token: "t" };
+const homeDrafts = await draftStorageKey(home);
 
 /** The fake daemon opens when the test says so, like a slow first connection; `answers` replaces its replies per method. */
 const daemon = vi.hoisted(() => ({
@@ -19,7 +22,7 @@ const daemon = vi.hoisted(() => ({
 vi.mock("../lib/connection.ts", () => ({
   isTauri: () => daemon.desktop,
   loadSavedConnection: () => null,
-  resolveConnection: async () => (daemon.sought++, { url: "ws://127.0.0.1:7421/ws", token: "t" }),
+  resolveConnection: async () => (daemon.sought++, home),
   saveConnection: () => undefined,
 }));
 
@@ -68,7 +71,11 @@ vi.mock("../lib/daemon-client.ts", () => ({
 /** A device with no trace of an earlier run: only the daemon's history decides, once it answers. */
 async function startFresh(saved: Record<string, unknown> = {}) {
   const data = new Map<string, string>(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)]));
-  vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+  });
   vi.resetModules();
   const store = await import("./store.ts");
   // A debounced write must not run against the next test's localStorage.
@@ -81,7 +88,14 @@ async function startFresh(saved: Record<string, unknown> = {}) {
     await booted;
     await vi.waitFor(() => expect(store.getState().projects).toHaveLength(1));
   };
-  return { store, connect };
+  return { store, connect, data };
+}
+
+async function switchComputer(store: typeof import("./store.ts"), target: { url: string; token: string }) {
+  const change = store.connectTo(target);
+  daemon.open!();
+  expect(await change).toBeNull();
+  await vi.waitFor(() => expect(store.getState().boot).toBe("ready"));
 }
 
 describe("star invitation after accepted drafts", () => {
@@ -404,6 +418,8 @@ describe("A service that does not answer", () => {
     finish([]);
     await sent;
     expect(send).not.toHaveBeenCalled();
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+    await switchComputer(store, home);
     expect(store.getState().drafts[store.NEW_DRAFT]).toEqual(draft);
     expect(store.getState().sending[store.NEW_DRAFT]).toBeUndefined();
   });
@@ -1041,6 +1057,9 @@ describe("First send of a new thread", () => {
     expect(daemon.answers["threads.send"]).not.toHaveBeenCalled();
     expect(store.getState().activeThreadId).toBeNull();
     expect(store.getState().threads).toEqual([]);
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+    expect(store.getState().sendErrors[store.NEW_DRAFT]).toBeUndefined();
+    await switchComputer(store, home);
     expect(store.getState().drafts[store.NEW_DRAFT]?.text).toBe("Fix the build");
     expect(store.getState().sendErrors[store.NEW_DRAFT]).toBeTruthy();
   });
@@ -1061,6 +1080,8 @@ describe("First send of a new thread", () => {
     finish([]);
     await sent;
     expect(daemon.answers["threads.create"]).not.toHaveBeenCalled();
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+    await switchComputer(store, home);
     expect(store.getState().drafts[store.NEW_DRAFT]?.text).toBe("Still here");
   });
 
@@ -1221,6 +1242,212 @@ describe("First send of a new thread", () => {
   });
 });
 
+describe("Drafts on different computers", () => {
+  const a = home;
+  const b = { ...a, token: "another-computer-token" };
+  const id = "thr_t3_same";
+  const file = { name: "private.png", mime: "image/png", dataBase64: "QQ==", size: 1, previewUrl: "blob:private" };
+  const draft = { text: "  On A\n", files: [file], design: "poster" as const };
+
+  it.each([b, { ...a, url: "wss://other.example/ws" }])("isolates drafts and deletion after a switch to $url", async (other) => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    onTestFinished(() => revoke.mockRestore());
+    const send = vi.fn(() => ({ status: "started" }));
+    daemon.answers["threads.send"] = send;
+    for (const key of [id, store.NEW_DRAFT, "cmp_1"]) store.setComposerDraft(key, draft);
+    await switchComputer(store, other);
+    expect(store.getState().drafts).toEqual({});
+    await store.sendDraft(id);
+    expect(send).not.toHaveBeenCalled();
+    store.setComposerDraft(id, { text: "On B" });
+    daemon.emit!({ type: "thread.deleted", threadId: id, projectId: "prj_1" });
+    store.setComposerDraft(store.NEW_DRAFT, { text: "New on B" });
+    await switchComputer(store, a);
+    for (const key of [id, store.NEW_DRAFT, "cmp_1"]) expect(store.getState().drafts[key]).toEqual(draft);
+    expect(store.getState().drafts[id]?.files[0]).toBe(file);
+    expect(revoke).not.toHaveBeenCalled();
+    await switchComputer(store, other);
+    expect(store.getState().drafts[id]).toBeUndefined();
+    expect(store.getState().drafts[store.NEW_DRAFT]?.text).toBe("New on B");
+  });
+
+  it("flushes edits before switching and restores only each computer's own text after a reload", async () => {
+    const { store, connect, data } = await startFresh({ "yume.drafts": { [id]: "Before upgrade" } });
+    await connect();
+    expect(store.getState().drafts[id]?.text).toBe("Before upgrade");
+    store.setComposerDraft(id, draft);
+    await switchComputer(store, b);
+    store.setComposerDraft(id, { text: "On B" });
+    store.flushDrafts();
+    const saved = Object.fromEntries([...data].map(([key, value]) => [key, JSON.parse(value)]));
+    for (const secret of [file.previewUrl, file.name, file.dataBase64, a.url, b.token]) expect(JSON.stringify(saved)).not.toContain(secret);
+    daemon.open = null;
+    const next = await startFresh(saved);
+    await next.connect();
+    expect(next.store.getState().drafts[id]).toEqual({ text: draft.text, files: [] });
+    await switchComputer(next.store, b);
+    expect(next.store.getState().drafts[id]).toEqual({ text: "On B", files: [] });
+  });
+
+  it("does not give a different computer the old drafts when startup authentication fails", async () => {
+    const { store } = await startFresh({ "yume.drafts": { [id]: "Before upgrade" } });
+    await vi.waitFor(() => expect(daemon.open).not.toBeNull());
+    daemon.lose!(1000);
+    await vi.waitFor(() => expect(store.getState().boot).toBe("no-daemon"));
+    await switchComputer(store, b);
+    expect(store.getState().drafts[id]).toBeUndefined();
+    await switchComputer(store, a);
+    expect(store.getState().drafts[id]?.text).toBe("Before upgrade");
+  });
+
+  it("preserves an ambiguous old draft without replacing a newer one", async () => {
+    const { store, connect } = await startFresh({ "yume.drafts": { [id]: "Old" }, [homeDrafts]: { [id]: "Newer" } });
+    await connect();
+    expect(store.getState().drafts[id]?.text).toBe("Newer");
+    expect(store.readJson("yume.drafts.unassigned", {})).toEqual({ [id]: "Old" });
+    await switchComputer(store, b);
+    expect(store.getState().drafts[id]).toBeUndefined();
+  });
+
+  it("keeps a late acknowledgement on the original computer even after switching back", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.setComposerDraft(id, draft);
+    let acknowledge!: () => void;
+    daemon.answers["threads.send"] = () => new Promise((resolve) => (acknowledge = () => resolve({ status: "started" })));
+    const pending = store.sendDraft(id);
+    await switchComputer(store, b);
+    store.setComposerDraft(id, { text: draft.text });
+    await switchComputer(store, a);
+    expect(store.getState().sending[id]).toBe("sending");
+    acknowledge();
+    await pending;
+    expect(store.getState().drafts[id]).toBeUndefined();
+    expect(store.getState().sendErrors[id]).toBeUndefined();
+    expect(store.getState().sentTo).toBeNull();
+    await switchComputer(store, b);
+    expect(store.getState().drafts[id]?.text).toBe(draft.text);
+  });
+
+  it("returns a failed first send to the new thread on the original computer", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.selectProject("prj_1");
+    store.setComposerDraft(store.NEW_DRAFT, draft);
+    daemon.answers["threads.create"] = () => ({ id, projectId: "prj_1", status: "idle" });
+    let fail!: (e: Error) => void;
+    daemon.answers["threads.send"] = () => new Promise((_, reject) => (fail = reject));
+    const pending = store.sendDraft(store.NEW_DRAFT);
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    await switchComputer(store, b);
+    store.setComposerDraft(store.NEW_DRAFT, { text: draft.text });
+    store.setComposerDraft(id, { text: "On B" });
+    fail(new Error("Cannot send on A"));
+    await pending;
+    expect(store.getState().drafts[store.NEW_DRAFT]?.text).toBe(draft.text);
+    expect(store.getState().drafts[id]?.text).toBe("On B");
+    expect(store.getState().sendErrors[id]).toBeUndefined();
+    expect(store.readJson(homeDrafts, {})).toEqual({ [id]: draft.text });
+    await switchComputer(store, a);
+    expect(store.getState().drafts[store.NEW_DRAFT]).toBeUndefined();
+    expect(store.getState().drafts[id]).toEqual(draft);
+    expect(store.getState().sendErrors[id]).toBe("Cannot send on A");
+  });
+
+  it("puts a missed comparison follow-up on the original computer", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const { sendToAll } = await import("./compare.ts");
+    let fail!: (e: Error) => void;
+    daemon.answers["threads.send"] = ({ threadId }) => threadId === id
+      ? new Promise((_, reject) => (fail = reject))
+      : { status: "started" };
+    store.setComposerDraft("cmp_1", draft);
+    const pending = store.sendDraft("cmp_1", "auto", (message, delivery) => sendToAll(["other", id], message, delivery));
+    await switchComputer(store, b);
+    store.setComposerDraft(id, { text: "On B" });
+    fail(new Error("A refused"));
+    await pending;
+    expect(store.getState().drafts[id]?.text).toBe("On B");
+    expect(store.getState().notice).toBeNull();
+    await switchComputer(store, a);
+    expect(store.getState().drafts.cmp_1).toBeUndefined();
+    expect(store.getState().drafts[id]).toMatchObject({ text: draft.text.trim(), files: [{ name: file.name }] });
+  });
+
+  it("keeps a late recovered queue item and its files with the original computer", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    let recover!: () => void;
+    daemon.answers["threads.dequeue"] = () => new Promise((resolve) => (recover = () => resolve({ ok: true, attachments: [file] })));
+    const editing = store.editQueued(id, { id: "q", threadId: id, text: "On A", turnId: "turn", attachments: [], createdAt: 0 });
+    await switchComputer(store, b);
+    store.setComposerDraft(id, { text: "On B" });
+    let accept!: () => void;
+    const sent = store.sendDraft(id, "auto", () => new Promise<void>((resolve) => (accept = resolve)));
+    recover();
+    await editing;
+    expect(store.getState().sending[id]).toBe("sending");
+    expect(store.getState().drafts[id]).toEqual({ text: "On B", files: [] });
+    accept();
+    await sent;
+    await switchComputer(store, a);
+    expect(store.getState().sending[id]).toBeUndefined();
+    expect(store.getState().drafts[id]).toMatchObject({ text: "On A", files: [{ name: file.name }] });
+  });
+
+  it.each(["accept", "reject"])("keeps a late %s away from a simultaneous send of identical text", async (outcome) => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.setComposerDraft(id, draft);
+    let finish!: () => void;
+    const first = store.sendDraft(id, "auto", () => new Promise<void>((resolve, reject) => {
+      finish = () => outcome === "accept" ? resolve() : reject(new Error("A refused"));
+    }));
+    await switchComputer(store, b);
+    expect(store.getState().sending[id]).toBeUndefined();
+    store.setComposerDraft(id, { text: draft.text });
+    let accept!: () => void;
+    const second = store.sendDraft(id, "auto", () => new Promise<void>((resolve) => (accept = resolve)));
+    finish();
+    await first;
+    expect(store.getState().sending[id]).toBe("sending");
+    expect(store.getState().sendErrors[id]).toBeUndefined();
+    expect(store.getState().drafts[id]).toEqual({ text: draft.text, files: [] });
+    accept();
+    await second;
+    await switchComputer(store, a);
+    expect(store.getState().sending[id]).toBeUndefined();
+    expect(store.getState().drafts[id]).toEqual(outcome === "accept" ? undefined : draft);
+    expect(store.getState().sendErrors[id]).toBe(outcome === "accept" ? undefined : "A refused");
+  });
+
+  it("checks a lost acknowledgement against its own history even when both computers have an identical message", async () => {
+    daemon.answers["threads.list"] = () => [{ id, projectId: "prj_1", status: "idle" }];
+    const { store, connect } = await startFresh();
+    await connect();
+    await vi.waitFor(() => expect(store.getState().messages[id]).toBeDefined());
+    daemon.answers["threads.send"] = () => {
+      daemon.lose!(500);
+      throw new Error("Lost on A");
+    };
+    store.setComposerDraft(id, { text: "Same" });
+    await store.sendDraft(id);
+    const messages = [{ id: "msg_1", threadId: id, role: "user", parts: [{ kind: "text", text: "Same" }] }];
+    daemon.answers["threads.messages"] = () => messages;
+    await switchComputer(store, b);
+    await vi.waitFor(() => expect(store.getState().messages[id]).toBe(messages));
+    store.setComposerDraft(id, { text: "Same" });
+    daemon.answers["threads.messages"] = () => [];
+    await switchComputer(store, a);
+    await vi.waitFor(() => expect(store.getState().messages[id]).toEqual([]));
+    expect(store.getState().sendErrors[id]).toBe("Lost on A");
+    expect(store.getState().drafts[id]?.text).toBe("Same");
+  });
+});
+
 describe("Drafts", () => {
   it("can start with null preferences and recovers only valid draft text", async () => {
     const { store, connect } = await startFresh({ "yume.panels": null, "yume.drafts": { thr_1: null, thr_2: 42, thr_3: "Keep me" } });
@@ -1240,22 +1467,22 @@ describe("Drafts", () => {
     await connect();
     store.setComposerDraft("thr_1", { text: "Last characters" });
     store.flushDrafts();
-    expect(store.readJson("yume.drafts", null)).toEqual({ thr_1: "Last characters" });
+    expect(store.readJson(homeDrafts, null)).toEqual({ thr_1: "Last characters" });
     daemon.answers["threads.send"] = () => ({ status: "queued" });
     await store.sendDraft("thr_1");
-    expect(store.readJson("yume.drafts", null)).toEqual({});
+    expect(store.readJson(homeDrafts, null)).toEqual({});
   });
 
   it("keeps edits and deletions in other threads from a second tab", async () => {
     const { store, connect } = await startFresh({ "yume.drafts": { thr_1: "Earlier", thr_2: "Sent elsewhere" } });
     await connect();
     store.setComposerDraft("thr_3", { text: "My tab" });
-    store.writeJson("yume.drafts", { thr_1: "Updated elsewhere", thr_4: "Other tab" });
+    store.writeJson(homeDrafts, { thr_1: "Updated elsewhere", thr_4: "Other tab" });
     store.flushDrafts();
-    expect(store.readJson("yume.drafts", null)).toEqual({ thr_1: "Updated elsewhere", thr_3: "My tab", thr_4: "Other tab" });
+    expect(store.readJson(homeDrafts, null)).toEqual({ thr_1: "Updated elsewhere", thr_3: "My tab", thr_4: "Other tab" });
     daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });
     store.flushDrafts();
-    expect(store.readJson("yume.drafts", null)).toEqual({ thr_3: "My tab", thr_4: "Other tab" });
+    expect(store.readJson(homeDrafts, null)).toEqual({ thr_3: "My tab", thr_4: "Other tab" });
   });
 
   it("removes drafts and releases the previews of a forgotten project, including comparisons", async () => {
@@ -1269,7 +1496,7 @@ describe("Drafts", () => {
       daemon.emit!({ type: "project.deleted", projectId: "prj_1" });
       store.flushDrafts();
       expect(revoke).toHaveBeenCalledWith("blob:old");
-      expect(store.readJson("yume.drafts", null)).toEqual({ other: "Keep me" });
+      expect(store.readJson(homeDrafts, null)).toEqual({ other: "Keep me" });
       expect(store.getState().drafts.cmp_1).toBeUndefined();
     } finally {
       revoke.mockRestore();
@@ -1282,7 +1509,7 @@ describe("Drafts", () => {
     expect(store.getState().drafts.thr_1).toEqual({ text: "Half a thought", files: [] });
     store.setComposerDraft("thr_2", { text: "Look at this", files: [{ name: "a.png", mime: "image/png", dataBase64: "", size: 0 }] });
     daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });
-    await vi.waitFor(() => expect(store.readJson("yume.drafts", {})).toEqual({ thr_2: "Look at this" }));
+    await vi.waitFor(() => expect(store.readJson(homeDrafts, {})).toEqual({ thr_2: "Look at this" }));
   });
 });
 
@@ -1345,6 +1572,24 @@ describe("Files arriving in a draft", () => {
     expect(store.getState().drafts.b).toBeUndefined();
   });
 
+  it("continues a same-computer read and isolates its completed files and errors across switches", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    const loaded = store.addDraftFiles("a", [file("first"), file("bad"), file("last")]);
+    await switchComputer(store, { ...home });
+    for (let i = 0; i < 3; i++) {
+      await vi.waitFor(() => expect(reads).toHaveLength(1), { interval: 1 });
+      reads.shift()!();
+    }
+    await loaded;
+    await switchComputer(store, { ...home, token: "other-token" });
+    expect(store.getState().fileReads.a).toBeUndefined();
+    expect(store.getState().drafts.a).toBeUndefined();
+    await switchComputer(store, home);
+    expect(store.getState().drafts.a?.files.map((f) => f.name)).toEqual(["first", "last"]);
+    expect(store.getState().fileReads.a?.error).toContain("bad");
+  });
+
   it.each(["clear", "thread", "comparison", "project", "switch"])("stops a late file on %s", async (action) => {
     daemon.answers["threads.list"] = () => [{ id: "thr_1", projectId: "prj_1", status: "idle", archivedAt: null }];
     const { store, connect } = await startFresh();
@@ -1365,6 +1610,11 @@ describe("Files arriving in a draft", () => {
     expect(reads).toHaveLength(0);
     expect(store.getState().drafts[key]).toBeUndefined();
     expect(store.getState().fileReads[key]).toBeUndefined();
+    if (action === "switch") {
+      await switchComputer(store, home);
+      expect(store.getState().drafts[key]).toBeUndefined();
+      expect(store.getState().fileReads[key]).toBeUndefined();
+    }
   });
 });
 
@@ -1402,13 +1652,13 @@ describe("Stashed drafts", () => {
     store.flushDrafts();
     expect(store.stashDraft(key)).toBe("moved");
     expect(store.getState().drafts[key]).toBeUndefined();
-    expect(store.readJson("yume.drafts", null)).toEqual({});
+    expect(store.readJson(homeDrafts, null)).toEqual({});
     await store.selectThread("thr_1");
     expect(store.stashDraft(key)).toBe("idle");
     expect(store.stashDraft("thr_1")).toBe("moved");
     expect(store.getState().drafts.thr_1).toEqual(draft);
     expect(store.getState().drafts.thr_1?.files[0]).toBe(file);
-    expect(store.readJson("yume.drafts", null)).toEqual({ thr_1: draft.text });
+    expect(store.readJson(homeDrafts, null)).toEqual({ thr_1: draft.text });
     expect(daemon.answers["threads.send"]).not.toHaveBeenCalled();
     expect(revoke).not.toHaveBeenCalled();
     daemon.emit!({ type: "thread.deleted", threadId: "thr_1", projectId: "prj_1" });

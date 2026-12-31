@@ -51,6 +51,7 @@ import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
+import { draftStorageKey, migrateDrafts } from "./draft-storage.ts";
 
 export interface Selection {
   providerId: string;
@@ -178,7 +179,7 @@ export interface AppState {
   settingsPane: SettingsPane | null;
   /** Versions shown by "What's new" (newest first). */
   whatsNew: Release[];
-  /** Unsent composer text and files, per thread id (NEW_DRAFT for the next thread). The texts are remembered on this computer. */
+  /** Unsent text and files on the selected computer, by thread id (NEW_DRAFT for the next thread). Only text survives a reload. */
   drafts: Record<string, ComposerDraft | undefined>;
   /** Files being read into each draft, or the files left out of its last drop. */
   fileReads: Record<string, { pending?: DraftFiles; error?: string } | undefined>;
@@ -279,7 +280,7 @@ const initial: AppState = {
   screen: null,
   settingsPane: null,
   whatsNew: [],
-  drafts: readDrafts(),
+  drafts: {},
   fileReads: {},
   stash: null,
   sending: {},
@@ -312,8 +313,8 @@ function readIds(key: string): string[] {
   return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : [];
 }
 
-function readDrafts(): AppState["drafts"] {
-  const texts = readJson<unknown>("yume.drafts", null);
+function readDrafts(storageKey: string | null): AppState["drafts"] {
+  const texts = storageKey && readJson<unknown>(storageKey, null);
   if (!texts || typeof texts !== "object" || Array.isArray(texts)) return {};
   return Object.fromEntries(Object.entries(texts).flatMap(([key, text]) => typeof text === "string" && text ? [[key, { text, files: [] }]] : []));
 }
@@ -445,10 +446,11 @@ export async function boot() {
   const target = await resolveConnection();
   if (attempt !== connectionAttempt) return;
   if (!target) {
+    migrateDrafts(null);
     set({ boot: "no-daemon" });
     return;
   }
-  const error = await tryConnection(target, false);
+  const error = await tryConnection(target, false, true);
   // A saved address that no longer answers, or a rejected token: the connect screen says why.
   if (error && attempt === connectionAttempt) set({ boot: "no-daemon", target, connectError: error });
 }
@@ -474,14 +476,17 @@ export function connectTo(target: ConnectionTarget, remember = false): Promise<s
   return tryConnection(target, remember);
 }
 
-function tryConnection(target: ConnectionTarget, remember: boolean): Promise<string | null> {
+function tryConnection(target: ConnectionTarget, remember: boolean, startup = false): Promise<string | null> {
   const next = new DaemonClient(target);
+  // Resolve the storage key during the handshake. No draft is exposed until the computer answers.
+  const draftKey = draftStorageKey(target).catch(() => null);
+  if (startup) void draftKey.then(migrateDrafts);
   // The first connection is the app's right away (calls made meanwhile fail softly); a switch
   // keeps the current one until the new one is accepted.
   if (!client) client = next;
   return new Promise((resolve) => {
     let done = false;
-    const settle = (error: string | null) => {
+    const settle = (error: string | null, storageKey: string | null = null) => {
       if (done) return;
       done = true;
       cancelConnection = undefined;
@@ -490,11 +495,11 @@ function tryConnection(target: ConnectionTarget, remember: boolean): Promise<str
       if (error) {
         next.close();
         if (client === next) client = null;
-      } else adopt(next, target, remember);
+      } else adopt(next, target, remember, storageKey);
       resolve(error);
     };
     const off = next.onStatus((status) => {
-      if (status.state === "open") settle(null);
+      if (status.state === "open") void draftKey.then((key) => settle(null, key));
       else if (status.state === "closed") settle(status.reason);
     });
     const timer = setTimeout(() => settle(getT().connection.unreachable), CONNECT_TIMEOUT);
@@ -589,7 +594,7 @@ function evictInactiveThreads() {
 }
 
 /** Makes an accepted client the app's connection; data of another computer is dropped. */
-function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) {
+function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean, storageKey: string | null) {
   if (remember) saveConnection(target);
   const switching = state.target !== null && (state.target.url !== target.url || state.target.token !== target.token);
   const previous = client;
@@ -597,7 +602,6 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
   if (previous !== next) previous?.close();
   subscriptions.clear();
   if (switching) {
-    for (const read of Object.values(state.fileReads)) read?.pending?.cancel();
     threadLru.clear();
     gitReads.clear();
     reopen = null;
@@ -614,15 +618,15 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
   next.onEvent((e) => {
     if (client === next) onEvent(e);
   });
-  // Added while the hello frame is handled: it runs right after, then on every reconnection.
-  next.onOpen(() => {
+  const reload = () => {
     if (client !== next) return;
     // Lost on the way: the app opens all the same, and the next connection loads again.
     const connection = state.connection;
     loadAll(state.boot !== "ready").catch(() => {
       if (client === next && (state.connection === connection || state.connection.state !== "open")) set({ boot: "ready" });
     });
-  });
+  };
+  next.onOpen(reload);
   const connection = next.status;
   set({
     ...(switching
@@ -633,7 +637,6 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           suggestions: {},
           messages: {},
           queues: {},
-          fileReads: {},
           approvals: [],
           laterApprovals: [],
           lastUsage: {},
@@ -667,6 +670,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
           usageReportError: null,
         }
       : {}),
+    ...switchDrafts(storageKey),
     stash: null,
     target,
     boot: switching || state.boot !== "ready" ? "resolving" : "ready",
@@ -675,6 +679,8 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean) 
     connection,
     ...(connection.state === "open" ? { daemon: connection.daemon } : {}),
   });
+  // The initial hello has already finished. Later ones use the listener above.
+  reload();
   void openStash(target).then((stash) => {
     if (client === next) set({ stash });
   }, () => {});
@@ -887,7 +893,7 @@ function onEvent(e: DaemonEvent) {
       const gone = new Set([e.threadId]);
       releaseThread(e.threadId);
       approvalRead?.changed.add(e.threadId);
-      unanswered.delete(e.threadId);
+      computerDrafts.unanswered.delete(e.threadId);
       discardDraft(e.threadId);
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
@@ -1199,7 +1205,7 @@ function forgetProject(projectId: string) {
   for (const id of gone) {
     releaseThread(id);
     approvalRead?.changed.add(id);
-    unanswered.delete(id);
+    computerDrafts.unanswered.delete(id);
   }
   const removedDrafts = new Set([...gone, ...state.comparisons.filter((c) => c.projectId === projectId).map((c) => c.id)]);
   for (const key of removedDrafts) {
@@ -1296,6 +1302,7 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
     { projectId: scratch || !target ? undefined : target, providerId, model, mode, effort, workspace, worktreeTitle: workspace === "worktree" ? (titleFrom(text) ?? undefined) : undefined },
     150_000,
   );
+  requireClient(source);
   const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
   touchThread(thread.id);
@@ -1309,15 +1316,23 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
  * and "steer" stops the turn and restarts right away with this message.
  * `answerTo`: the interface it was sent with.
  */
-export async function send(threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
+export async function send(threadId: string, message: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer" = "auto") {
+  const source = rpc();
+  const sent = await sendMessage(source, threadId, message, delivery);
+  requireClient(source);
+  return sent;
+}
+
+/** Drafts can use an acknowledgement on their original computer after a switch. */
+async function sendMessage(source: DaemonClient, threadId: string, { text, files, design, answerTo }: ComposerDraft & { answerTo?: string }, delivery: "auto" | "steer") {
   const { connection } = state;
-  const sent = await call(
+  const sent = await source.call(
     "threads.send",
     { threadId, text, design, answerTo, delivery, attachments: files.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 })) },
     120_000,
   );
   // One that waits its turn leaves the reader where they are.
-  if (state.connection === connection && (sent.status === "started" || delivery === "steer")) set({ sentTo: { threadId } });
+  if (client === source && state.connection === connection && (sent.status === "started" || delivery === "steer")) set({ sentTo: { threadId } });
   return sent;
 }
 
@@ -1356,6 +1371,50 @@ export type DraftSender = (message: ComposerDraft, delivery: "auto" | "steer", o
 /** Draft key of the composer on screen: the open thread's or comparison's, else the next thread's. */
 export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeComparisonId ?? NEW_DRAFT;
 
+type DraftState = Pick<AppState, "drafts" | "fileReads" | "sending" | "sendErrors">;
+interface ComputerDrafts {
+  storageKey: string | null;
+  /** While this computer is selected its drafts live in the app state. */
+  away?: DraftState;
+  /** Sends whose acknowledgement was lost, and the messages already there beforehand. */
+  unanswered: Map<string, { draft: ComposerDraft; before: Set<string> }>;
+}
+
+const draftsByComputer = new Map<string, ComputerDrafts>();
+let computerDrafts: ComputerDrafts = { storageKey: null, unanswered: new Map() };
+
+function switchDrafts(storageKey: string | null): Partial<DraftState> {
+  let next = storageKey ? draftsByComputer.get(storageKey) : undefined;
+  if (next === computerDrafts) return {};
+  flushDrafts();
+  const { drafts, sending, sendErrors } = state;
+  const fileReads = { ...state.fileReads };
+  for (const [key, read] of Object.entries(fileReads)) {
+    if (!read?.pending) continue;
+    read.pending.cancel();
+    delete fileReads[key];
+  }
+  computerDrafts.away = { drafts, sending, sendErrors, fileReads };
+  if (!next) {
+    next = { storageKey, unanswered: new Map() };
+    if (storageKey) draftsByComputer.set(storageKey, next);
+  }
+  computerDrafts = next;
+  const restored = next.away ?? { drafts: readDrafts(storageKey), sending: {}, sendErrors: {}, fileReads: {} };
+  delete next.away;
+  return restored;
+}
+
+/** A late reply can finish the original draft, even while another computer is on screen. */
+function updateDrafts(owner: ComputerDrafts, patch: Partial<DraftState>) {
+  if (owner.away) Object.assign(owner.away, patch);
+  else set(patch);
+}
+
+function draftPhase(owner: ComputerDrafts, key: string, phase?: SendPhase) {
+  updateDrafts(owner, { sending: { ...(owner.away ?? state).sending, [key]: phase } });
+}
+
 let savingDrafts: ReturnType<typeof setTimeout> | undefined;
 const editedDrafts = new Set<string>();
 
@@ -1371,24 +1430,30 @@ export function flushDrafts() {
   if (savingDrafts === undefined) return;
   clearTimeout(savingDrafts);
   savingDrafts = undefined;
-  // Other windows may have saved or sent their own drafts since this window opened.
-  const saved = readDrafts();
-  for (const key of editedDrafts) saved[key] = state.drafts[key];
+  writeDrafts(computerDrafts.storageKey, state.drafts, editedDrafts);
   editedDrafts.clear();
-  const texts = Object.entries(saved).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
-  writeJson("yume.drafts", Object.fromEntries(texts));
 }
 
-export function setComposerDraft(key: string, patch: Partial<ComposerDraft>) {
-  set((s) => {
-    const next = { text: "", files: [], ...s.drafts[key], ...patch };
-    const empty = !next.text && !next.files.length && !next.design;
-    return {
-      drafts: { ...s.drafts, [key]: empty ? undefined : next },
-      ...(patch.files && s.fileReads[key]?.error ? { fileReads: { ...s.fileReads, [key]: undefined } } : {}),
-    };
+/** Other windows may have saved or sent their own drafts since this window opened. */
+function writeDrafts(storageKey: string | null, drafts: DraftState["drafts"], edited: Iterable<string>) {
+  if (!storageKey) return;
+  const saved = readDrafts(storageKey);
+  for (const key of edited) saved[key] = drafts[key];
+  const texts = Object.entries(saved).flatMap(([key, draft]) => (draft?.text ? [[key, draft.text]] : []));
+  writeJson(storageKey, Object.fromEntries(texts));
+}
+
+export function setComposerDraft(key: string, patch: Partial<ComposerDraft>, owner = computerDrafts) {
+  const s = owner.away ?? state;
+  const next = { text: "", files: [], ...s.drafts[key], ...patch };
+  const empty = !next.text && !next.files.length && !next.design;
+  const drafts = { ...s.drafts, [key]: empty ? undefined : next };
+  updateDrafts(owner, {
+    drafts,
+    ...(patch.files && s.fileReads[key]?.error ? { fileReads: { ...s.fileReads, [key]: undefined } } : {}),
   });
-  saveDrafts([key]);
+  if (owner.away) writeDrafts(owner.storageKey, drafts, [key]);
+  else saveDrafts([key]);
 }
 
 export function discardDraft(key: string) {
@@ -1421,7 +1486,7 @@ export function addDraftFiles(key: string, files: FileList | File[]) {
 export function stashDraft(key: string, selected?: StashedDraft) {
   const { stash, drafts, sending } = state;
   if (!stash || key !== draftKeyOf(state)) return "idle";
-  if (sending[key] || state.fileReads[key]?.pending || unanswered.has(key)) return "pending";
+  if (sending[key] || state.fileReads[key]?.pending || computerDrafts.unanswered.has(key)) return "pending";
   const current = drafts[key];
   const restore = selected ?? (current ? undefined : stash.items[0]);
   if (restore ? !stash.items.includes(restore) : !current) return "idle";
@@ -1446,18 +1511,27 @@ const outgoing = (files: ReturnedFile[] = []): OutgoingAttachment[] =>
   files.map((f) => ({ ...f, previewUrl: f.mime.startsWith("image/") ? `data:${f.mime};base64,${f.dataBase64}` : undefined }));
 
 /** Puts a message back in a draft, before what was written there meanwhile. */
-export function returnToDraft(key: string, { text, files, design }: ComposerDraft) {
-  const draft = state.drafts[key];
+export function returnToDraft(key: string, { text, files, design }: ComposerDraft, owner = computerDrafts) {
+  const draft = (owner.away ?? state).drafts[key];
   setComposerDraft(key, {
     text: [text, draft?.text].filter(Boolean).join("\n\n"),
     files: [...files, ...(draft?.files ?? [])],
     design: draft?.design ?? design,
-  });
+  }, owner);
+}
+
+/** A comparison can fail on just one contender after the user has left this computer. */
+export function comparisonDrafts() {
+  const owner = computerDrafts;
+  return {
+    send: sendMessage.bind(null, rpc()),
+    returnToDraft: (key: string, draft: ComposerDraft) => returnToDraft(key, draft, owner),
+  };
 }
 
 /** Keep later files, an appended quote or a draft revised while the service was away. */
-function clearDraft(key: string, sent: ComposerDraft) {
-  const current = state.drafts[key];
+function clearDraft(key: string, sent: ComposerDraft, owner: ComputerDrafts) {
+  const current = (owner.away ?? state).drafts[key];
   if (!current) return;
   const { text, files, design } = current;
   const gone = sent.text.trimEnd();
@@ -1466,20 +1540,18 @@ function clearDraft(key: string, sent: ComposerDraft) {
     text: text.trimEnd() === gone ? "" : appended ? text.slice(gone.length + 2) : text,
     design: design === sent.design ? undefined : design,
     files: files.filter((f) => !sent.files.includes(f)),
-  });
+  }, owner);
 }
 
-function confirmDraft(key: string, sent: ComposerDraft) {
+function confirmDraft(key: string, sent: ComposerDraft, owner: ComputerDrafts) {
   sent.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-  clearDraft(key, sent);
-  flushDrafts();
+  clearDraft(key, sent, owner);
+  if (!owner.away) flushDrafts();
 }
-
-/** Drafts whose answer was lost with the connection, by thread, and what it held before. */
-const unanswered = new Map<string, { draft: ComposerDraft; before: Set<string> }>();
 
 /** A thread was read again: a draft it has as a message did go out, and is not left to send twice. */
 function dropIfSent(threadId: string) {
+  const { unanswered } = computerDrafts;
   const lost = unanswered.get(threadId);
   if (!lost) return;
   unanswered.delete(threadId);
@@ -1504,7 +1576,7 @@ function dropIfSent(threadId: string) {
     }) ||
     state.queues[threadId]?.some((m) => !before.has(m.turnId ?? m.id) && matches(m.text, m.design, m.attachments));
   if (!sent) return;
-  confirmDraft(threadId, draft);
+  confirmDraft(threadId, draft, computerDrafts);
   set((s) => ({ sendErrors: { ...s.sendErrors, [threadId]: undefined } }));
 }
 
@@ -1514,13 +1586,15 @@ function dropIfSent(threadId: string) {
  * `via`: who takes the message in place of the thread on screen.
  */
 export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto", via?: DraftSender) {
+  const owner = computerDrafts;
+  const source = client;
   const { connection } = state;
   const draft: ComposerDraft = state.drafts[key] ?? { text: "", files: [] };
   const { files } = draft;
   const text = draft.text.trim();
   const message = { ...draft, text };
   if (state.sending[key] || state.fileReads[key]?.pending || (!text && !files.length)) return;
-  const setPhase = (phase?: SendPhase) => set((s) => ({ sending: { ...s.sending, [key]: phase } }));
+  const setPhase = (phase?: SendPhase) => draftPhase(owner, key, phase);
   set((s) => ({ sendErrors: { ...s.sendErrors, [key]: undefined } }));
   let threadId = via || key === NEW_DRAFT ? null : key;
   // A queued message keeps its turn id when it moves into the conversation.
@@ -1531,24 +1605,26 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
       await via(message, delivery, setPhase);
     } else {
       threadId ??= await createThread(text, setPhase);
+      if (!source || client !== source) throw new Error(getT().connection.disconnected);
       setPhase("sending");
-      await send(threadId, message, delivery);
+      await sendMessage(source, threadId, message, delivery);
     }
   } catch (err) {
     const holder = threadId ?? key;
     if (holder !== key) {
-      returnToDraft(holder, draft);
-      clearDraft(key, draft);
+      returnToDraft(holder, draft, owner);
+      clearDraft(key, draft, owner);
     }
     // Not again for a second try without a connection: it never left.
-    if (threadId && state.connection.state !== "open" && !unanswered.has(holder)) unanswered.set(holder, { draft, before });
-    set((s) => ({ sendErrors: { ...s.sendErrors, [holder]: err instanceof Error ? err.message : String(err) } }));
+    const { unanswered } = owner;
+    if (threadId && (client !== source || state.connection.state !== "open") && !unanswered.has(holder)) unanswered.set(holder, { draft, before });
+    updateDrafts(owner, { sendErrors: { ...(owner.away ?? state).sendErrors, [holder]: err instanceof Error ? err.message : String(err) } });
     return;
   } finally {
     setPhase();
   }
   if (state.connection === connection) promptAccepted();
-  confirmDraft(key, draft);
+  confirmDraft(key, draft, owner);
 }
 
 export const showImage = (image: ShownImage | null) => set({ image });
@@ -1571,21 +1647,23 @@ export async function removeQueued(threadId: string, queueId: string) {
 }
 
 /** A send must never race a message being put back before the draft it will clear. */
-async function recoverDraft<T>(key: string, recover: () => Promise<T>) {
-  if (state.sending[key] || unanswered.has(key)) throw new Error(getT().composer.stashPending);
-  set((s) => ({ sending: { ...s.sending, [key]: "recovering" } }));
+async function recoverDraft<T>(key: string, recover: (source: DaemonClient, owner: ComputerDrafts) => Promise<T>) {
+  const owner = computerDrafts;
+  if (state.sending[key] || owner.unanswered.has(key)) throw new Error(getT().composer.stashPending);
+  const source = rpc();
+  draftPhase(owner, key, "recovering");
   try {
-    return await recover();
+    return await recover(source, owner);
   } finally {
-    set((s) => ({ sending: { ...s.sending, [key]: undefined } }));
+    draftPhase(owner, key);
   }
 }
 
 /** Takes a queued message back to the composer, unless it just went out. */
 export async function editQueued(threadId: string, { id, text, design }: QueuedMessage) {
-  return recoverDraft(threadId, async () => {
-    const { ok, attachments } = await call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
-    if (ok) returnToDraft(threadId, { text, files: outgoing(attachments), design });
+  return recoverDraft(threadId, async (source, owner) => {
+    const { ok, attachments } = await source.call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
+    if (ok) returnToDraft(threadId, { text, files: outgoing(attachments), design }, owner);
   });
 }
 
@@ -1630,10 +1708,10 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 
 /** Rewinds to one of the user's messages; its text goes back to the composer. */
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
-  return recoverDraft(threadId, async () => {
-    const result = await call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
-    set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
-    returnToDraft(threadId, { text: result.text, files: outgoing(result.attachments), design: result.design });
+  return recoverDraft(threadId, async (source, owner) => {
+    const result = await source.call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
+    if (source === client) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
+    returnToDraft(threadId, { text: result.text, files: outgoing(result.attachments), design: result.design }, owner);
     return result;
   });
 }
