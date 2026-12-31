@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comparison, Thread } from "@yume/protocol";
-import { familyOf, finishedSince, holdOrder, projectRows, prunePins, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity } from "./sidebar.ts";
+import { familyOf, finishedSince, holdOrder, numberedThread, projectRows, prunePins, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity } from "./sidebar.ts";
 
 const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "p", status: "idle", archivedAt: null, parentThreadId: null, createdAt: 0, ...more }) as Thread;
 const comparison = (id: string, ...threadIds: string[]) => ({ id, threadIds }) as Comparison;
@@ -120,6 +120,27 @@ describe("thread views", () => {
     const view = projectRows(rows, new Set(["q"]));
     expect(keys(view)).toEqual(["project:p", "cmp", "a", "b", "last", "project:q"]);
     expect(switchTargets(view)).toEqual([{ id: "cmp", comparison: true }, { id: "last", comparison: false }]);
+  });
+});
+
+describe("thread numbers", () => {
+  const one = { id: "one", comparison: false };
+  const two = { id: "two", comparison: true };
+  const three = { id: "three", comparison: false };
+  const held = [one, two];
+
+  it("keeps numbers on the same thread or comparison while new activity changes the order", () => {
+    const updated = [three, two, one];
+    expect(numberedThread(updated, held, 1)).toEqual(one);
+    expect(numberedThread(updated, held, 2)).toEqual(two);
+    expect(numberedThread(updated, held, 3)).toBeUndefined();
+    expect(numberedThread(updated, null, 1)).toEqual(three);
+  });
+
+  it("leaves a gap for a row that was archived, folded away or replaced", () => {
+    expect(numberedThread([two], held, 1)).toBeUndefined();
+    expect(numberedThread([two], held, 2)).toEqual(two);
+    expect(numberedThread([{ ...two, comparison: false }], held, 2)).toBeUndefined();
   });
 });
 

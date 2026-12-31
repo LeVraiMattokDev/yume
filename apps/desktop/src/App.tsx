@@ -8,7 +8,7 @@ import { revealConversation } from "./components/Conversation.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { ImageView } from "./components/ImageView.tsx";
 import { Moon } from "./components/Moon.tsx";
-import { DesktopSidebar, threadsOnScreen } from "./components/Sidebar.tsx";
+import { DesktopSidebar, holdThreadNumbers, threadByNumber, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
 import { StarInvite } from "./components/StarInvite.tsx";
 import { Notice } from "./components/Notice.tsx";
@@ -83,7 +83,7 @@ function switchThread(move: { step: 1 | -1 } | { index: number }) {
   // A contender without a row of its own stands where its comparison is.
   const comparison = s.comparisons.find((c) => c.threadIds.includes(s.activeThreadId ?? ""));
   const here = s.activeComparisonId ?? (comparison && !rows.some((r) => r.id === s.activeThreadId) ? comparison.id : s.activeThreadId);
-  const next = pickThread(rows, here, move);
+  const next = "index" in move ? threadByNumber(move.index) : pickThread(rows, here, move);
   if (!next || next.id === (s.activeComparisonId ?? s.activeThreadId)) return;
   void (next.comparison ? selectComparison(next.id) : selectThread(next.id));
 }
@@ -231,6 +231,10 @@ export function App() {
       if (blocked || s.boot !== "ready") return;
 
       const digit = /^Digit([1-9])$/.exec(e.code);
+      if (key === "control" || key === "meta") {
+        if (mod && !e.repeat && !e.altKey && !amongBakus()) holdThreadNumbers();
+        return;
+      }
       if (mod && !e.shiftKey && !e.altKey && key === "n") {
         e.preventDefault();
         startNewThread();

@@ -213,6 +213,13 @@ export interface SwitchTarget {
   comparison: boolean;
 }
 
+/** A hidden or archived row leaves a gap until the modifier is released. */
+export function numberedThread(rows: readonly SwitchTarget[], held: readonly SwitchTarget[] | null, digit: number) {
+  const target = (held ?? rows)[digit - 1];
+  if (!target || !held) return target;
+  return rows.find((row) => row.id === target.id && row.comparison === target.comparison);
+}
+
 /** What Mod+1..9 and Alt+Up/Down go through: every row, a comparison counting for one. */
 export function switchTargets(rows: (SidebarRow | ProjectHeading)[]): SwitchTarget[] {
   return rows.flatMap((row): SwitchTarget[] => {

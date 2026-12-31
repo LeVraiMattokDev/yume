@@ -12,7 +12,7 @@ import { effortLabel } from "./EffortPicker.tsx";
 import { IconAgents, IconArchive, IconBranch, IconMore, IconPencil, IconPin, IconPlus, IconTrash, IconUnarchive } from "./icons.tsx";
 import { contenderName } from "./ModelPicker.tsx";
 import { Phase } from "./Phase.tsx";
-import { ArchiveButton, RenameInput, RowButton, rowClass, RowMark, Slot, useRename } from "./SidebarRow.tsx";
+import { ArchiveButton, RenameInput, RowButton, rowClass, RowMark, Slot, ThreadNumber, useRename } from "./SidebarRow.tsx";
 import { SubagentDot } from "./SubagentDot.tsx";
 
 /** How long ago something happened. It keeps counting while nothing else does. */
@@ -32,6 +32,7 @@ export function Age({ at }: { at: number }) {
 /** A thread in the sidebar. A click opens it, F2 renames it, right click or "more" shows what else can be done. */
 export const ThreadRow = memo(function ThreadRow({
   thread,
+  number,
   active,
   child,
   subagents,
@@ -42,6 +43,7 @@ export const ThreadRow = memo(function ThreadRow({
   apart,
 }: {
   thread: Thread;
+  number?: number;
   active: boolean;
   child: boolean;
   /** Sub-threads right under it, and how many of them work. */
@@ -123,10 +125,12 @@ export const ThreadRow = memo(function ThreadRow({
           }
         }}
         aria-current={active ? "page" : undefined}
+        aria-keyshortcuts={number ? `Control+${number} Meta+${number}` : undefined}
         title={[thread.title, project?.name, thread.worktree?.branch].filter(Boolean).join("\n")}
         className="yume-item flex h-full min-w-0 flex-1 items-center gap-2 rounded-chip pr-1 pl-2 text-left text-sm"
       >
         <AgentMark id={thread.providerId} size={15} />
+        {number && <ThreadNumber digit={number} />}
         {child && <SubagentDot thread={thread} />}
         {place !== undefined ? (
           <Phase place={place} size={15} />

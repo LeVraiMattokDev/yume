@@ -434,6 +434,57 @@ async function usageChecks(page, locale) {
 
 const titles = (page) => page.locator("aside nav [data-scroll-box]").first().locator("[data-row] button:first-child").allTextContents();
 
+/** A reply landing between the modifier and digit must not send the user to another thread. */
+async function numberChecks(page, locale) {
+  const tag = `${locale} thread shortcuts`;
+  const hints = page.locator("nav [data-thread-number]");
+  const key = locale === "fr" ? "Meta" : "Control";
+  await page.mouse.move(700, 300);
+  const old = await page.evaluate(async () => {
+    const { getState, set } = await import("/src/state/store.ts");
+    const { threads, pinnedThreads } = getState();
+    const first = threads.find((row) => row.title === "Rename vacation photos");
+    const other = threads.find((row) => row.title === "xterm.js terminal panel");
+    window.putFirst = (active) => {
+      const row = active ? other : first;
+      set({ threads: [row, ...threads.filter((x) => x !== row)], pinnedThreads: [] });
+    };
+    window.restoreOrder = () => set({ threads, pinnedThreads });
+    window.putFirst(false);
+    return first.id;
+  });
+  const firstKey = () => page.locator("nav [data-scroll-box] [data-row]").first().getAttribute("data-row");
+  await page.waitForFunction((id) => document.querySelector("nav [data-scroll-box] [data-row]")?.dataset.row === id, old);
+  await page.keyboard.down(key);
+  await hints.first().waitFor();
+  const digits = await hints.evaluateAll((items) => items.map((el) => Number(el.dataset.threadNumber)));
+  check(digits.length > 1 && digits.length <= 9 && digits.every((n, i) => n === i + 1), `${tag}: incorrect numbers`);
+  check(await hints.evaluateAll((items) => items.every((el) => el.closest("button").getAttribute("aria-keyshortcuts").includes("Control+" + el.dataset.threadNumber))),
+    `${tag}: missing shortcut on a numbered button`);
+  await page.evaluate(() => window.putFirst(true));
+  await page.waitForTimeout(300);
+  check(await firstKey() === old, `${tag}: moved a numbered row during the shortcut`);
+  await page.keyboard.press("1");
+  await page.keyboard.up(key);
+  await hints.first().waitFor({ state: "hidden" });
+  await page.waitForFunction((id) => document.querySelector("nav [aria-current=page]")?.closest("[data-row]")?.dataset.row === id, old);
+  check(await firstKey() !== old, `${tag}: did not release the order with the modifier`);
+  await page.evaluate(() => window.restoreOrder());
+  await page.keyboard.down(key);
+  await hints.first().waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await hints.first().waitFor({ state: "hidden" });
+  await page.keyboard.up(key);
+  await page.keyboard.down(key);
+  await page.keyboard.press("k");
+  await page.getByRole("dialog").getByRole("combobox").waitFor();
+  await page.waitForTimeout(320);
+  check((await hints.count()) === 0, `${tag}: drew numbers behind another shortcut`);
+  await page.keyboard.up(key);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").getByRole("combobox").waitFor({ state: "hidden" });
+}
+
 async function sidebarChecks(page, locale) {
   const tag = `${locale} sidebar`;
   const list = page.locator("aside nav [data-scroll-box]").first();
@@ -445,6 +496,7 @@ async function sidebarChecks(page, locale) {
   await page.reload();
   await row(RUNNING_THREAD).first().waitFor();
 
+  await numberChecks(page, locale);
   const before = await titles(page);
   const idle = row("Rename vacation photos");
   await idle.hover();

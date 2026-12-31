@@ -1,10 +1,10 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
 import { preferences } from "../lib/preferences.ts";
-import { holdOrder, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
+import { holdOrder, numberedThread, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
 import { openScreen, startNewThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
@@ -29,9 +29,18 @@ interface Held {
   threads: Set<string>;
 }
 
+function snapshot({ all, recent }: { all: { id: string }[]; recent: ThreadGroup[] }): Held {
+  return { order: recent.map((g) => g.key), threads: new Set(all.map((t) => t.id)) };
+}
+
 /** Rows as they are on screen, for the shortcuts that go from one to the next. */
 let targets: SwitchTarget[] = [];
 export const threadsOnScreen = () => targets;
+
+const HOLD_NUMBERS = "yume:hold-thread-numbers";
+export const holdThreadNumbers = () => window.dispatchEvent(new Event(HOLD_NUMBERS));
+let numbered: SwitchTarget[] | null = null;
+export const threadByNumber = (digit: number) => numberedThread(targets, numbered, digit);
 
 /** The groups to list. Nothing changes place while the user is about to click on it, and nothing new pushes it away. */
 function useGroups() {
@@ -40,7 +49,10 @@ function useGroups() {
   const pins = useApp((s) => s.pinnedThreads);
   const activeThreadId = useApp((s) => s.activeThreadId);
   const activeComparisonId = useApp((s) => s.activeComparisonId);
-  const [held, setHeld] = useState<Held | null>(null);
+  const [hovered, setHovered] = useState<Held | null>(null);
+  const [keys, setKeys] = useState<Held | null>(null);
+  const [numbers, setNumbers] = useState<Map<string, number>>();
+  const held = keys ?? hovered;
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const groups = useMemo(() => {
@@ -55,18 +67,58 @@ function useGroups() {
   latest.current = { all, recent: groups.recent };
   const release = useCallback(() => {
     clearTimeout(timer.current);
-    setHeld(null);
+    setHovered(null);
   }, []);
   const hold = useCallback(() => {
     clearTimeout(timer.current);
     // An empty list has nothing to keep still, and its first threads are what the user waits for.
     if (!latest.current.recent.length) return;
     timer.current = setTimeout(release, HOLD_MS);
-    setHeld((h) => h ?? { order: latest.current.recent.map((g) => g.key), threads: new Set(latest.current.all.map((t) => t.id)) });
+    setHovered((h) => h ?? snapshot(latest.current));
   }, [release]);
   useEffect(() => release, [release]);
 
-  return { groups, comparisons, hold, release };
+  // Capture the shortcuts immediately. Only freeze the list and draw hints on a deliberate hold,
+  // so a quick copy or paste does not rebuild every group.
+  useEffect(() => {
+    let hints: ReturnType<typeof setTimeout>;
+    const start = () => {
+      if (numbered || !targets.length) return;
+      const rows = targets.slice(0, 9);
+      numbered = rows;
+      const current = latest.current;
+      hints = setTimeout(() => {
+        setKeys(snapshot(current));
+        setNumbers(new Map(rows.map((row, i) => [row.id, i + 1])));
+      }, 250);
+    };
+    const stop = () => {
+      if (!numbered) return;
+      clearTimeout(hints);
+      numbered = null;
+      setKeys(null);
+      setNumbers(undefined);
+    };
+    const up = (e: KeyboardEvent) => { if (!e.metaKey && !e.ctrlKey) stop(); };
+    const down = (e: KeyboardEvent) => {
+      if (numbered && !["Control", "Meta", "Shift"].includes(e.key) && !/^Digit[1-9]$/.test(e.code)) stop();
+    };
+    window.addEventListener(HOLD_NUMBERS, start);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", stop);
+    return () => {
+      window.removeEventListener(HOLD_NUMBERS, start);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", stop);
+      stop();
+    };
+  }, []);
+
+  return { groups, comparisons, hold, release, numbers };
 }
 
 /** Keep the list mounted so its scroll position, filters and keyboard targets survive a resize. */
@@ -136,7 +188,7 @@ function CompactSidebar() {
 
 /** Sidebar painted directly on the sky: white text, no card. */
 export function Sidebar() {
-  const { groups, comparisons, hold, release } = useGroups();
+  const { groups, comparisons, hold, release, numbers } = useGroups();
   const activeThreadId = useApp((s) => s.activeThreadId);
   const activeComparisonId = useApp((s) => s.activeComparisonId);
   const approvals = useApp((s) => s.approvals);
@@ -166,14 +218,17 @@ export function Sidebar() {
       archived: rowsOf(groups.archived, comparisons, unfolded),
     };
   }, [groups, comparisons, activeThreadId, activeComparisonId, filter, waiting, unreadIds, grouped, folded, projects]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     targets = switchTargets([...lists.pinned, ...lists.recent]);
   }, [lists]);
 
   const pinnedIds = useMemo(() => new Set(groups.pinned.map((g) => g.key)), [groups]);
   const draw = useCallback(
-    (row: SidebarRow) => <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds} />,
-    [current, waiting, unreadIds, pinnedIds],
+    (row: SidebarRow, archived = false) => (
+      <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds}
+        number={archived || ("nested" in row && row.nested) ? undefined : numbers?.get(row.key)} />
+    ),
+    [current, waiting, unreadIds, pinnedIds, numbers],
   );
 
   return (
@@ -264,7 +319,7 @@ export function Sidebar() {
           </div>
         </div>
         <Archived rows={lists.archived} current={current}>
-          {draw}
+          {(row) => draw(row, true)}
         </Archived>
       </nav>
 
@@ -302,11 +357,13 @@ function FooterButton({ label, count, onClick, children }: { label: string; coun
 }
 
 /** One line of the sidebar: a comparison, or a thread under whatever holds it. */
-const Row = memo(function Row({ row, current, waiting, unread, pinned }: { row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string> }) {
+const Row = memo(function Row({ row, current, waiting, unread, pinned, number }: {
+  row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string>; number?: number;
+}) {
   if ("comparison" in row) {
     const state = rowState(row.threads, waiting, unread);
     // Unfolded, the contenders right under it tell which one it is.
-    return <CompareRow comparison={row.comparison} active={row.key === current} state={row.unfolded && state !== "running" ? null : state} />;
+    return <CompareRow comparison={row.comparison} number={number} active={row.key === current} state={row.unfolded && state !== "running" ? null : state} />;
   }
   const { thread, depth, nested } = row;
   return (
@@ -315,6 +372,7 @@ const Row = memo(function Row({ row, current, waiting, unread, pinned }: { row: 
       <div className="h-full" style={{ paddingLeft: Math.min(depth, 3) * 12 }}>
         <ThreadRow
           thread={thread}
+          number={number}
           active={row.key === current}
           child={depth > 0}
           subagents={row.children}
