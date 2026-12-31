@@ -614,6 +614,9 @@ export const fr: Messages = {
       tools: "Outils",
     },
     items: {
+      terminalSelect: "Tout sélectionner",
+      terminalBounds: "Début / fin",
+      terminalTabs: "Changer d’onglet",
       toggleSidebar: "Afficher ou réduire la barre latérale",
       quickOpen: "Accéder à un fichier",
       stash: "Mettre de côté ou reprendre un brouillon",

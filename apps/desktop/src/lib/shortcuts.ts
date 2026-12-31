@@ -1,11 +1,11 @@
-import { hasMod } from "./kbd.ts";
+import { hasMod, isMac } from "./kbd.ts";
 
 /**
  * Every keyboard shortcut of the app, in one list: the "?" overlay and the Settings page render it,
  * so a new shortcut only needs a line here (and its label in `t.shortcuts.items`).
  * Combos use the `kbd()` format: "Mod+Shift+G", where Mod is Ctrl (Cmd on macOS).
  */
-export type ShortcutGroup = "general" | "threads" | "composer" | "tools";
+export type ShortcutGroup = "general" | "threads" | "composer" | "tools" | "terminal";
 
 export type ShortcutId =
   | "newThread"
@@ -31,6 +31,9 @@ export type ShortcutId =
   | "prevChange"
   | "artifacts"
   | "terminal"
+  | "terminalSelect"
+  | "terminalBounds"
+  | "terminalTabs"
   | "find"
   | "archive"
   | "rename";
@@ -69,9 +72,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "prevChange", group: "tools", keys: ["Shift+F7"] },
   { id: "artifacts", group: "tools", keys: ["Mod+Shift+P"] },
   { id: "terminal", group: "tools", keys: ["Ctrl+`"] },
+  { id: "terminalSelect", group: "terminal", keys: [isMac ? "Mod+A" : "Ctrl+Shift+A"] },
+  { id: "terminalBounds", group: "terminal", keys: ["Mod+Shift+Home/End"] },
+  { id: "terminalTabs", group: "terminal", keys: [isMac ? "Mod+Shift+[/]" : "Ctrl+Alt+[/]"] },
 ];
 
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["general", "threads", "composer", "tools"];
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["general", "threads", "composer", "tools", "terminal"];
 
 /** Sending to an idle agent always starts a turn. Only a running turn can be steered. */
 export function enterDelivery(running: boolean, enterQueues: boolean, event: Parameters<typeof hasMod>[0]) {
@@ -102,6 +108,23 @@ export function isTypingTarget(el: FocusLike): boolean {
 
 /** Whether an input method takes the key, to write or confirm a word. Safari calls the word done before the Enter that confirms it: the code tells. */
 export const isComposing = (e: { isComposing: boolean; keyCode: number }): boolean => e.isComposing || e.keyCode === 229;
+
+/** Only while the shell has focus. Leave readline's Ctrl+A, AltGr and input methods alone. */
+export function terminalShortcut(e: KeyboardEvent, mac = isMac) {
+  if (isComposing(e) || e.getModifierState("AltGraph")) return;
+  const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod) return;
+  if (!e.altKey && e.shiftKey === !mac && e.key.toLowerCase() === "a") return "all";
+  if (e.shiftKey && !e.altKey) {
+    if (e.key === "Home") return "start";
+    if (e.key === "End") return "end";
+  }
+  // On non-US keyboards, AltGr plus a digit can produce the same character.
+  const switchTab = mac ? e.shiftKey && !e.altKey : e.altKey && !e.shiftKey;
+  if (!switchTab) return;
+  if (e.code === "BracketLeft" && (e.key === "[" || (mac && e.key === "{"))) return "previous";
+  if (e.code === "BracketRight" && (e.key === "]" || (mac && e.key === "}"))) return "next";
+}
 
 /**
  * Whether Escape may stop the running agent: only with the focus on nothing in particular (the

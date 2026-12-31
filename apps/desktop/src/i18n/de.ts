@@ -615,6 +615,9 @@ export const de: Messages = {
       tools: "Werkzeuge",
     },
     items: {
+      terminalSelect: "Alles auswählen",
+      terminalBounds: "Anfang / Ende",
+      terminalTabs: "Tab wechseln",
       toggleSidebar: "Seitenleiste umschalten",
       quickOpen: "Zu Datei wechseln",
       stash: "Entwurf ablegen oder holen",

@@ -567,6 +567,9 @@ export const en = {
       tools: "Tools",
     },
     items: {
+      terminalSelect: "Select all",
+      terminalBounds: "Top / bottom",
+      terminalTabs: "Switch tabs",
       toggleSidebar: "Toggle sidebar",
       quickOpen: "Go to file",
       stash: "Stash or recall a draft",

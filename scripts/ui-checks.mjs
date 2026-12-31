@@ -181,6 +181,9 @@ async function deliveryChecks(page, locale) {
         spans.every((span) => span.scrollWidth <= span.clientWidth && span.scrollHeight <= span.parentElement.clientHeight)
       ), `${tag}: a settings label is cut off`);
       const option = page.locator('#settings-shortcuts [data-radio="steer"]');
+      check(await page.locator("#settings-shortcuts dl :is(dt,dd)").evaluateAll((fields) =>
+        fields.length > 0 && fields.every((el) => el.scrollWidth <= el.clientWidth + 1)
+      ), `${tag}: shortcuts overlap their labels`);
       check(await option.getAttribute("aria-checked") === "true", `${tag}: unexpected initial selection`);
       await option.press("ArrowRight");
       await page.locator('#settings-shortcuts [data-radio="queue"][aria-checked="true"]').waitFor();
@@ -1589,6 +1592,25 @@ async function terminalChecks(page) {
     await sent(n);
   }
   check(await add.isDisabled(), "terminal: offered a fifth shell");
+  await page.keyboard.type(Array.from({ length: 18 }, (_, i) => "echo scroll-" + i + "\r").join(""));
+  const rows = page.locator(".xterm-rows");
+  await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("scroll-17"));
+  await page.keyboard.press("Control+Shift+Home");
+  await sent(4);
+  check(!(await rows.textContent()).includes("scroll-17"), "terminal: Home did not jump to the beginning");
+  await page.keyboard.press("Control+Shift+End");
+  await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("scroll-17"));
+  check(!(await rows.textContent()).includes("tab-check-4"), "terminal: End did not return to the prompt");
+  await page.keyboard.press("Control+Shift+A");
+  await page.locator(".xterm-screen").click({ button: "right" });
+  check(await page.locator('[data-menu-entry="quote"]').isVisible(), "terminal: did not select retained output");
+  await page.keyboard.press("Escape");
+  await input.focus();
+  for (const [key, index] of [["BracketRight", 1], ["BracketLeft", 4], ["BracketLeft", 3]]) {
+    await page.keyboard.press("Control+Alt+" + key);
+    await ready(index);
+    check(await input.evaluate((e) => e === document.activeElement), "terminal: shortcut lost shell focus on tab " + index);
+  }
   await tab(2).click();
   await ready(2);
   await sent(2);
@@ -1692,7 +1714,8 @@ async function terminalChecks(page) {
   for (const n of [2, 4, 3]) {
     await tab(n).click();
     await ready(n);
-    await sent(n);
+    if (n === 4) await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("scroll-17"));
+    else await sent(n);
     await stop.click();
     await confirm.click();
     await tab(n).waitFor({ state: "hidden" });

@@ -11,10 +11,11 @@ import { displayPath } from "../lib/paths.ts";
 import { call, getState, onDaemonEvent, showPage, togglePanel, useApp } from "../state/store.ts";
 import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
+import { terminalShortcut } from "../lib/shortcuts.ts";
 import { addressesAt } from "../lib/terminal-links.ts";
 import { TerminalOutput } from "../lib/terminal-output.ts";
 import { expectedSession, listTerminals, openParams, type TerminalTarget } from "../lib/terminal-sessions.ts";
-import { afterTerminalStop, rememberTerminal, resumeTerminal, selectTerminal, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
+import { afterTerminalStop, rememberTerminal, resumeTerminal, selectTerminal, terminalSlots, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
 import { menuPoint, openContextMenu, quoteEntries } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconFit, IconPlay, IconRefresh, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
@@ -441,6 +442,21 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         role={tabs?.multiple ? "tabpanel" : undefined}
         aria-labelledby={tabs?.multiple && slot ? `${panelId}-${slot}` : undefined}
         className="yume-term min-h-0 flex-1 px-3 pb-2"
+        onKeyDownCapture={(e) => {
+          const action = terminalShortcut(e.nativeEvent);
+          const active = screen.current;
+          if (!action || !active) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (action === "all") active.term.selectAll();
+          else if (action === "start") active.term.scrollToTop();
+          else if (action === "end") active.term.scrollToBottom();
+          else if (slot && tabs?.multiple && !busy && online && !e.repeat) {
+            const slots = terminalSlots(tabs.live, slot);
+            const next = slots.indexOf(slot) + (action === "previous" ? -1 : 1);
+            select(slots[(next + slots.length) % slots.length]!, true);
+          }
+        }}
         onContextMenu={(e) => {
           // xterm keeps its own selection: Yume's menu acts on it.
           const active = screen.current;

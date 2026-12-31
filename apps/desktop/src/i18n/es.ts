@@ -615,6 +615,9 @@ export const es: Messages = {
       tools: "Herramientas",
     },
     items: {
+      terminalSelect: "Seleccionar todo",
+      terminalBounds: "Inicio / fin",
+      terminalTabs: "Cambiar de pestaña",
       toggleSidebar: "Alternar barra lateral",
       quickOpen: "Ir al archivo",
       stash: "Guardar o recuperar un borrador",
