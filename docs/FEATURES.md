@@ -83,6 +83,7 @@ When the terminal has focus, use `Ctrl+Shift+A` (`Cmd+A` on Mac) to select its o
 | ![New thread: pick a project and a worktree](screenshots/01-home.webp) | ![Two shells in a thread's worktree](screenshots/03-terminal.webp) |
 | ![Review and draft side by side at 900 by 600](screenshots/61-compact-review.webp) | ![A review comment on one line of a patch](screenshots/62-review-note.webp) |
 | ![Go directly to a line in a project file](screenshots/63-quick-open.webp) | ![Returning to a draft with threads grouped by project](screenshots/64-draft-stash.webp) |
+| ![Find text across syntax colors in a patch](screenshots/65-find-code.webp) | ![Keyboard numbers in grouped threads at dusk](screenshots/66-thread-numbers.webp) |
 | ![MCP servers](screenshots/04-mcp.webp) | ![Agent picker](screenshots/05-agent-picker.webp) |
 | ![Approval card](screenshots/06-approval.webp) | ![Live streaming](screenshots/07-streaming.webp) |
 | ![Dusk sky](screenshots/08-dusk.webp) | ![Daemon unreachable screen](screenshots/09-connect.webp) |

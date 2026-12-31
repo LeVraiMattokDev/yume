@@ -164,6 +164,14 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.locator("[data-group-projects]").click();
   await page.locator("main [data-git-branch]").click();
   await page.getByRole("listbox", { name: "Changed files" }).getByRole("option", { name: /terminal-theme\.ts/ }).click();
+  await page.locator(".git-review [data-review-code]").filter({ hasText: "export const" }).click();
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("search", { name: "Find in patch" }).locator("input");
+  await find.fill("export const NIGHT");
+  await page.waitForFunction(() => CSS.highlights.has("yume-diff-find-current"));
+  await page.mouse.move(0, 0);
+  await shot(page, "65-find-code");
+  await find.press("Escape");
   await page.locator('.git-review tr[data-kind="add"]').filter({ hasText: "cursor:" }).getByRole("button").click();
   const comment = page.locator("[data-review-note] textarea");
   await comment.fill("Check the cursor contrast against the night background.");
@@ -187,6 +195,11 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await message.fill("Add a keyboard shortcut to restart a shell.");
   await message.press("Control+s");
   await message.fill("Check the cursor contrast at dusk.");
+  await page.mouse.move(0, 0);
+  await page.keyboard.down("Control");
+  await page.locator('[data-thread-number="1"]').waitFor();
+  await shot(page, "66-thread-numbers");
+  await page.keyboard.up("Control");
   await page.locator("main [data-stash]").click();
   await page.getByRole("option").filter({ hasText: "Keep the terminal open" }).waitFor();
   await shot(page, "64-draft-stash");
