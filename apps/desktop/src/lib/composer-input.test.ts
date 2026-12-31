@@ -124,6 +124,9 @@ describe("file mentions", () => {
 
   it("replaces the full quoted name, even with its suffix after the caret", () => {
     const text = 'read @"my folder/old file.md" next';
+    const opening = text.indexOf('"');
+    expect(insertMention(text, mentionQuery(text, opening)!, opening, "new file.md", false).text)
+      .toBe('read @"new file.md" next');
     const caret = text.indexOf("old") + 1;
     const folder = insertMention(text, mentionQuery(text, caret)!, caret, "my folder/other folder", true);
     expect(folder.text).toBe('read @"my folder/other folder/" next');
@@ -152,6 +155,16 @@ describe("file mentions", () => {
     const file = insertMention(folder.text, mention, folder.caret, path + '/a"b', false);
     expect(file.text).toBe('@"say \\"hi\\" @team/a\\"b" ');
     expect(mentionQuery(file.text, file.caret)).toBeNull();
+  });
+
+  it("preserves escaped backslashes in a picked folder and accepts typed Windows separators", () => {
+    const path = 'reports\\archive "2025"';
+    const folder = insertMention("@re", { start: 0, query: "re" }, 3, path, true);
+    const mention = mentionQuery(folder.text, folder.caret)!;
+    expect(splitMention(mention.query, mention.quoted)).toEqual({ dir: path, partial: "" });
+    const typed = '@"my folder\\fi';
+    const manual = mentionQuery(typed, typed.length)!;
+    expect(splitMention(manual.query, manual.quoted)).toEqual({ dir: "my folder", partial: "fi" });
   });
 });
 

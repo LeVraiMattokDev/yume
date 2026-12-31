@@ -360,7 +360,7 @@ export const Composer = memo(function Composer({
   const mention: Mention | null = slash === null ? mentionQuery(text, caret) : null;
   const named = mention ? null : promptQuery(text, caret);
   const menuKey = mention ? `@${mention.start}` : named !== null ? `/${named}` : null;
-  const { dir, partial } = splitMention(mention?.query ?? "");
+  const { dir, partial } = splitMention(mention?.query ?? "", mention?.quoted);
   const filesOf = threadId ?? target?.filesOf;
   const projectId = useApp((s) => (filesOf || isNoProject(s) ? undefined : (s.activeProjectId ?? undefined)));
   const start = connected && !noAgent && !sending && menuKey !== dismissed ? mention?.start : undefined;

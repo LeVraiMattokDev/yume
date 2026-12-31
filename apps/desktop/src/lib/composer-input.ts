@@ -38,14 +38,17 @@ export function mentionQuery(text: string, caret: number): Mention | null {
   marker.lastIndex = Math.max(0, before.lastIndexOf("\n"));
   while (marker.exec(before)) {
     const start = marker.lastIndex - 1;
-    if (before[start + 1] !== '"') {
+    // At the opening quote itself the old path still has to be replaced in full.
+    if (text[start + 1] !== '"') {
       const query = before.slice(start + 1);
       if (!/\s/.test(query)) return { start, query };
       continue;
     }
     const end = closingQuote(before, start + 2);
     if (end < 0) {
-      const query = before.slice(start + 2).replace(/\\(["\\])/g, "$1");
+      // Picked names escape quotes and literal backslashes. A single typed backslash
+      // still separates folders when entering a Windows path.
+      const query = before.slice(start + 2).replace(/\\(["\\])?/g, (_, escaped?: string) => escaped ?? "/");
       return { start, query, quoted: true };
     }
     marker.lastIndex = end + 1;
@@ -54,8 +57,8 @@ export function mentionQuery(text: string, caret: number): Mention | null {
 }
 
 /** Folder to list and the name typed in it: "src/comp" gives "src" and "comp". */
-export function splitMention(query: string): { dir: string; partial: string } {
-  const clean = query.replace(/\\/g, "/");
+export function splitMention(query: string, quoted = false): { dir: string; partial: string } {
+  const clean = quoted ? query : query.replace(/\\/g, "/");
   const slash = clean.lastIndexOf("/");
   if (slash === -1) return { dir: "", partial: clean };
   return { dir: clean.slice(0, slash), partial: clean.slice(slash + 1) };
