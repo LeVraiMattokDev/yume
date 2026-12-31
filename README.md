@@ -10,7 +10,7 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 
 - **Thread titles and suggested replies.** A small model from your agent names new threads and suggests a follow-up. Press Tab or tap to edit it before sending. Turn suggestions off in Settings. Extra requests can count toward your provider quota.
 - **One list of threads** for every agent. Group it by project or filter for active work, requests, errors and new replies. Start a thread right from a project heading. Switch agent mid thread and the conversation follows.
-- **You stay in control.** Approve actions, steer or queue messages, rewind to any message. Pick what Enter does during a reply in Settings > Shortcuts. On a short screen the queue opens from its count above the message box.
+- **You stay in control.** Approve actions, steer or queue messages, rewind to any message. If another turn arrives while a rewind is being prepared, Yume preserves the conversation. Pick what Enter does during a reply in Settings > Shortcuts. On a short screen the queue opens from its count above the message box.
 - **Keep a draft for later.** Press Ctrl+S (Cmd+S on Mac) while writing to put a draft aside. Press it again in an empty box to bring the latest one back, or use the note button to swap drafts.
 - **Reconnect without guessing.** Each computer has its own drafts. After a lost reply, the desktop and phone check with a compatible Yume service before sending a message again.
 - **Safe parallel work.** Give a thread its own Git worktree, or compare up to four agents on the same task.

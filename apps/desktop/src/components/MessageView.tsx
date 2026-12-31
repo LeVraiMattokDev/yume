@@ -16,7 +16,7 @@ import { useApproval } from "../lib/use-approval.ts";
 import { textHeight } from "../lib/pieces.ts";
 import { groupParts, placeOf, purposeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
 import { useBakus } from "../state/bakus.ts";
-import { call, getState, onDaemonEvent, rewindThread, threadCheckpoints } from "../state/store.ts";
+import { call, getState, onDaemonEvent, rewindThread, threadCheckpoints, useApp } from "../state/store.ts";
 import { ArtifactCard, MakingArtifact } from "./ArtifactCard.tsx";
 import { AskCard } from "./baku/AskCard.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -49,6 +49,7 @@ const ARM_GUARD_MS = 400;
  */
 function RewindStrip({ message, options, closing, onClose }: { closing: boolean; message: Message; options: RewindOptions; onClose: () => void }) {
   const t = useT();
+  const last = useApp((s) => s.messages[message.threadId]?.at(-1)?.id);
   const [canRestore, setCanRestore] = useState(false);
   const [restore, setRestore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,14 +70,14 @@ function RewindStrip({ message, options, closing, onClose }: { closing: boolean;
     return () => {
       live = false;
     };
-  }, [closing, message.threadId, message.turnId, options.worktree]);
+  }, [closing, message.threadId, message.turnId, options.worktree, last]);
 
   const confirm = async () => {
     if (performance.now() - armedAt.current < ARM_GUARD_MS) return;
     setBusy(true);
     setError(null);
     try {
-      await rewindThread(message.threadId, message.id, canRestore && restore);
+      await rewindThread(message.threadId, message.id, canRestore && restore, last);
       window.dispatchEvent(new CustomEvent(FOCUS_COMPOSER_EVENT));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

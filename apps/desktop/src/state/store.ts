@@ -1899,9 +1899,14 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 }
 
 /** Rewinds to one of the user's messages; its text goes back to the composer. */
-export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
+export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean, expectedLastMessageId = state.messages[threadId]?.at(-1)?.id) {
   return recoverDraft({ threadId, source: "message", messageId }, async (source, previewed) => {
-    const result = await source.call("threads.rewind", { threadId, messageId, restoreFiles, ...(previewed && { includeAttachments: false }) }, 60_000);
+    // Keep the original confirmation, even if a different client finishes a turn during the preview.
+    const result = await source.call("threads.rewind", {
+      threadId, messageId, restoreFiles,
+      ...(expectedLastMessageId && { expectedLastMessageId }),
+      ...(previewed && { includeAttachments: false }),
+    }, 60_000);
     if (source === client) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
     return result;
   });

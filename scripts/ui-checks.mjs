@@ -1132,6 +1132,76 @@ async function phoneChecks(locale) {
   await context.close();
 }
 
+/** Another client finishes a turn while this client waits for the file preview. */
+async function rewindRaceChecks(page, locale) {
+  const peer = await open(locale);
+  const threadId = await page.evaluate(async () => {
+    const store = await import("/src/state/store.ts");
+    const { call, getState } = store;
+    if (!getState().providers.some((p) => p.id === "mock")) throw new Error("Missing demo service");
+    const thread = await call("threads.create", { providerId: "mock", mode: "full-access", model: "cloud", title: "Test a concurrent rewind" });
+    await store.selectThread(thread.id);
+    await call("threads.send", { threadId: thread.id, text: "First request" });
+    window.rewindRace = { store };
+    return thread.id;
+  });
+  const idle = async (count) => page.waitForFunction(({ threadId, count }) => {
+    const s = window.rewindRace.store.getState();
+    return s.threads.find((t) => t.id === threadId)?.status === "idle" &&
+      s.messages[threadId]?.filter((m) => m.role === "user").length === count;
+  }, { threadId, count }, { timeout: 30_000 });
+  try {
+    await idle(1);
+    const initial = await page.evaluate((id) => {
+      const test = window.rewindRace;
+      test.send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        const { method, id, params } = typeof data === "string" ? JSON.parse(data) : {};
+        if (method === "threads.draft") {
+          const receive = this.onmessage;
+          this.onmessage = (event) => {
+            const frame = JSON.parse(event.data);
+            if (frame.t !== "res" || frame.id !== id || !frame.ok) return receive.call(this, event);
+            this.onmessage = receive;
+            test.release = () => receive.call(this, event);
+          };
+        }
+        if (method === "threads.rewind") test.expected = params.expectedLastMessageId;
+        return test.send.call(this, data);
+      };
+      return test.store.getState().messages[id].map((m) => m.id);
+    }, threadId);
+    const first = page.locator(`[data-message="${initial[0]}"]`);
+    await first.locator('button[aria-expanded="false"]').first().click();
+    const dialog = first.getByRole("alertdialog");
+    await dialog.waitFor();
+    await page.waitForTimeout(500);
+    await dialog.locator("button").last().click();
+    await page.waitForFunction(() => window.rewindRace.release);
+    await peer.page.evaluate(async (threadId) => {
+      const { call } = await import("/src/state/store.ts");
+      await call("threads.send", { threadId, text: "Keep my reply" });
+    }, threadId);
+    await idle(2);
+    await page.evaluate(() => window.rewindRace.release());
+    await page.waitForFunction((id) => !window.rewindRace.store.getState().sending[id], threadId);
+    const { expected, user, draft } = await page.evaluate(async (threadId) => {
+      const { store, expected } = window.rewindRace;
+      const messages = await store.call("threads.messages", { threadId });
+      return { expected, user: messages.filter((m) => m.role === "user").length, draft: store.getState().drafts[threadId] };
+    }, threadId);
+    check(expected === initial.at(-1), "rewind: confirmation changed while fetching attachments");
+    check(user === 2 && !draft, "rewind: removed a newer turn or copied the refused draft");
+  } finally {
+    await peer.context.close();
+    await page.evaluate(async (threadId) => {
+      const { store, send } = window.rewindRace;
+      if (send) WebSocket.prototype.send = send;
+      await store.call("threads.delete", { threadId });
+    }, threadId);
+  }
+}
+
 /** Cut an authenticated connection after the daemon has accepted a change, before the requester receives its answer. */
 async function lostReplyChecks(page) {
   const threadId = await page.evaluate(async () => {
@@ -1803,6 +1873,7 @@ for (const locale of locales) {
   await terminalChecks(page);
   await context.close();
   const interrupted = await open(locales[0]);
+  await rewindRaceChecks(interrupted.page, locales[0]);
   await lostReplyChecks(interrupted.page);
   await interrupted.context.close();
 }

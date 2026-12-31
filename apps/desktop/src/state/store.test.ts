@@ -2313,6 +2313,27 @@ describe("A queued message taken back", () => {
   });
 });
 
+it("keeps the confirmed rewind boundary while an incoming turn replaces the visible history", async () => {
+  daemon.draftPreview = true;
+  const { store, connect } = await startFresh();
+  await connect();
+  const show = (last: string) => store.set({ messages: { thr_1: [{ id: "request" }, { id: last }] as Message[] } });
+  show("seen");
+  store.setComposerDraft("thr_1", { text: "My notes" });
+  daemon.answers["threads.draft"] = () => {
+    show("newer");
+    return { text: "First request", attachments: [] };
+  };
+  const rewind = vi.fn((_params: Record<string, unknown>) => { throw new Error("Conversation changed"); });
+  daemon.answers["threads.rewind"] = rewind;
+  await expect(store.rewindThread("thr_1", "request", false)).rejects.toThrow("Conversation changed");
+  expect(rewind).toHaveBeenCalledExactlyOnceWith({
+    threadId: "thr_1", messageId: "request", restoreFiles: false, includeAttachments: false, expectedLastMessageId: "seen",
+  });
+  expect(store.getState().drafts.thr_1?.text).toBe("My notes");
+  expect(store.getState().sending.thr_1).toBeUndefined();
+});
+
 describe.each(["queue", "message"] as const)("Recovering a draft from a %s", (source) => {
   const threadId = "thr_1";
   const queueId = "q_1";
