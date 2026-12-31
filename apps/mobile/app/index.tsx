@@ -3,27 +3,29 @@ import { BakuFace } from "../src/ui/BakuFace.tsx";
 import { Glass, GlassPanel } from "../src/ui/Glass.tsx";
 import { AgentMark } from "../src/ui/AgentMark.tsx";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, SectionList, TextInput, View } from "react-native";
+import { Alert, Pressable, SectionList, TextInput, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useIsFocused, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { MessageHit, Thread } from "@yume/protocol";
+import { isAtWork } from "@yume/desktop/src/lib/sidebar.ts";
+import { useMessageSearch } from "@yume/desktop/src/lib/message-search.ts";
+import { SEARCH_MAX } from "@yume/protocol";
 import { t } from "../src/i18n/index.ts";
-import { ageOf, sectionsOf, type ThreadLine, type ThreadSection } from "../src/lib/format.ts";
-import { useMessageSearch } from "../src/lib/message-search.ts";
-import { archiveThread, errorText, reopenThread, retryThreads, useApp } from "../src/state/store.ts";
+import { ageOf, listSections, sectionsOf, type ThreadFilter, type ThreadLine } from "../src/lib/format.ts";
+import { archiveThread, call, errorText, reopenThread, retryThreads, setGroupByProject, togglePin, useApp } from "../src/state/store.ts";
 import { askArchive } from "../src/ui/archive.ts";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
-import { Empty, ErrorNote, FONT, IconButton, tap, Text } from "../src/ui/kit.tsx";
+import { Button, Empty, ErrorNote, FONT, IconButton, Segmented, tap, Text } from "../src/ui/kit.tsx";
 import { alpha, PALETTES, RADIUS, WHITE } from "../src/ui/palette.ts";
 import { Moon, SkyBackground } from "../src/ui/Sky.tsx";
 import { useColors } from "../src/ui/theme.tsx";
 
 export default function Home() {
-  const paired = useApp((s) => s.computers.length > 0);
-  return paired ? <Threads /> : <Welcome />;
+  const computerId = useApp((s) => s.computerId);
+  // Keep the search and its messages on the computer where they were requested.
+  return computerId ? <Threads key={computerId} /> : <Welcome />;
 }
 
 function Welcome() {
@@ -79,36 +81,57 @@ function Threads() {
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
   const threads = useApp((s) => s.threads);
+  const pins = useApp((s) => s.pinnedThreads);
+  const replies = useApp((s) => s.unread);
   const comparisons = useApp((s) => s.comparisons);
   const bakusEnabled = useApp((s) => s.settings?.bakus);
+  const bakus = useApp((s) => s.bakus);
   const projects = useApp((s) => s.projects);
   const approvals = useApp((s) => s.approvals);
   const listError = useApp((s) => s.listError);
-  const connected = useApp((s) => s.connection.state === "open");
+  const connection = useApp((s) => s.connection);
+  const connected = connection.state === "open";
   const loaded = useApp((s) => s.loaded);
   const computer = useApp((s) => s.computers.find((x) => x.id === s.computerId));
+  const groupByProject = useApp((s) => s.groupByProject);
   const [query, setQuery] = useState("");
-  const [archive, setArchive] = useState(false);
+  const [filter, setFilter] = useState<ThreadFilter>("all");
+  const [closed, setClosed] = useState(() => new Set(["archive"]));
+  const searching = Boolean(query.trim());
+  const filtered = searching || filter !== "all";
   const now = useNow();
-  const search = useMessageSearch(query);
+  const search = useMessageSearch(query, connection, call);
 
-  const sections = useMemo(() => {
-    const visible = bakusEnabled ? threads : threads.filter((thread) => !thread.bakuId);
-    const found = sectionsOf(visible, query, now);
-    const titled = new Set(found.flatMap((s) => s.lines.map((l) => l.thread.id)));
-    const extras: ListLine[] = search.hits.flatMap((hit) => {
-      if (titled.has(hit.threadId)) return [];
-      const thread = visible.find((item) => item.id === hit.threadId);
-      if (!thread) return [];
-      titled.add(hit.threadId);
-      return [{ thread, nested: false, hit }];
-    });
-    const next: ListSection[] = found.map((s) => ({ ...s, count: s.lines.length, data: s.key === "archive" && !archive && !query.trim() ? [] : s.lines }));
-    if (extras.length) next.push({ key: "messages", title: t.palette.messages, count: extras.length, data: extras });
-    return next;
-  }, [threads, query, now, archive, bakusEnabled, search.hits]);
-  const names = useMemo(() => new Map(projects.map((p) => [p.id, p.scratch ? null : p.name])), [projects]);
+  const visible = useMemo(() => bakusEnabled ? threads : threads.filter((thread) => !thread.bakuId), [bakusEnabled, threads]);
+  const names = useMemo(() => new Map(projects.map((p) => [p.id, p.scratch ? t.welcome.noProject : p.name])), [projects]);
+  const botNames = useMemo(() => new Map(bakus.map((b) => [b.id, b.name])), [bakus]);
   const asking = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
+  const unread = useMemo(() => new Set(replies), [replies]);
+  const waiting = useMemo(() => {
+    if (!approvals.length || filtered) return [];
+    const ids = new Set(visible.map((thread) => thread.id));
+    return approvals.filter((request) => ids.has(request.threadId));
+  }, [visible, approvals, filtered]);
+  const found = useMemo(() => sectionsOf(visible, query, now, {
+    groupByProject, filter, asking, pins, unread, projects: names, bakus: botNames, comparisons, hits: search.hits,
+  }), [visible, query, now, groupByProject, filter, asking, pins, unread, names, botNames, comparisons, search.hits]);
+  const sections = useMemo(() => listSections(found, closed, filtered), [found, closed, filtered]);
+  const toggle = (key: string) => {
+    tap();
+    setClosed((before) => {
+      const next = new Set(before);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const clear = () => {
+    setQuery("");
+    setFilter("all");
+  };
+  const noMatches = searching ? t.mobile.noResult : {
+    all: t.mobile.noThreads, working: t.mobile.noWorking, attention: t.mobile.noAttention, unread: t.mobile.noUnread,
+  }[filter];
 
   return (
     <View style={{ flex: 1, backgroundColor: c.skyZenith }}>
@@ -140,58 +163,52 @@ function Threads() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder={t.sidebar.search}
+            maxLength={SEARCH_MAX}
+            placeholder={t.mobile.threadSearch}
             placeholderTextColor={alpha(WHITE, 0.85)}
             selectionColor={WHITE}
             returnKeyType="search"
             autoCorrect={false}
             maxFontSizeMultiplier={1.4}
             accessibilityLabel={t.sidebar.search}
+            accessibilityHint={t.mobile.threadSearch}
             style={{ flex: 1, height: 44, paddingVertical: 0, color: WHITE, fontFamily: FONT.regular, fontSize: 16 }}
           />
-          {query !== "" && <IconButton icon="close" label={t.common.close} color={WHITE} onPress={() => setQuery("")} />}
+          {query !== "" && <IconButton icon="close" label={t.artifacts.clearSearch} color={WHITE} onPress={() => setQuery("")} />}
         </GlassPanel>
       </View>
 
       <View style={{ flex: 1, borderTopLeftRadius: RADIUS.panel, borderTopRightRadius: RADIUS.panel, backgroundColor: c.cloud, overflow: "hidden" }}>
         <ConnectionBar />
         {connected && listError && <ErrorNote text={listError} onRetry={retryThreads} />}
-        <SectionList<ListLine, ListSection>
+        {search.failed && <ErrorNote text={t.palette.messagesUnavailable} onRetry={search.retry} />}
+        {(visible.length > 0 || filtered) && <ThreadFilters filter={filter} onChange={setFilter} groupByProject={groupByProject} />}
+        <SectionList<ThreadLine, ListSection>
           sections={sections}
           keyExtractor={(line) => line.thread.id}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           stickySectionHeadersEnabled={false}
-          contentContainerStyle={{ paddingTop: 8, paddingBottom: bottom + 120, flexGrow: 1 }}
-          ListHeaderComponent={approvals.length > 0 && !query ? <Asking /> : undefined}
+          contentContainerStyle={{ paddingBottom: bottom + 120, flexGrow: 1 }}
+          ListHeaderComponent={waiting[0] && <Asking threadId={waiting[0].threadId} count={waiting.length} />}
           ListEmptyComponent={
-            listError && connected ? undefined : loaded || query ? (
-              query ? (
-                <Empty icon="search" title={search.pending ? t.palette.searching : t.mobile.noResult} />
+            (listError && connected) || search.failed ? undefined : loaded || searching ? (
+              filtered ? (
+                <Empty icon="search" title={search.pending ? t.palette.searching : noMatches}>
+                  {!search.pending && <Button label={t.mobile.clearFilters} onPress={clear} />}
+                </Empty>
               ) : (
                 <Empty icon="sparkle" title={t.mobile.noThreads} hint={t.mobile.noThreadsHint} />
               )
             ) : connected ? <Empty icon="refresh" title={t.common.loading} /> : undefined
           }
-          renderSectionHeader={({ section }) =>
-            section.key === "messages" ? (
-              <Text size="xs" font="medium" tone="inkMute" accessibilityRole="header" style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 }}>
-                {t.palette.messages}
-              </Text>
-            ) : section.key === "archive" ? (
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: archive }} onPress={() => setArchive(!archive)} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 }}>
-                <Text size="xs" font="medium" tone="inkMute">
-                  {`${t.mobile.archive} (${section.count})`}
-                </Text>
-                {!query && <Icon name={archive ? "down" : "right"} size={14} color={c.inkMute} />}
-              </Pressable>
-            ) : query ? null : (
-              <Text size="xs" font="medium" tone="inkMute" accessibilityRole="header" style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 }}>
-                {section.key === "bakus" ? t.baku.title : t.mobile[section.key]}
-              </Text>
-            )
-          }
-          renderItem={({ item }) => <ThreadRow line={item} project={names.get(item.thread.projectId) ?? null} asking={asking.has(item.thread.id)} now={now} hit={item.hit} />}
+          renderSectionHeader={({ section }) => searching && section.key === "earlier" ? null : (
+            <SectionHeading section={section} names={names} onToggle={filtered ? undefined : toggle} />
+          )}
+          renderItem={({ item, section }) => (
+            <ThreadRow line={item} project={item.thread.projectId === section.projectId ? null : names.get(item.thread.projectId) ?? t.welcome.noProject}
+              asking={asking.has(item.thread.id)} now={now} />
+          )}
         />
         <SpringButton
           accessibilityRole="button"
@@ -210,24 +227,90 @@ function Threads() {
   );
 }
 
+function ThreadFilters({ filter, onChange, groupByProject }: { filter: ThreadFilter; onChange: (choice: ThreadFilter) => void; groupByProject: boolean }) {
+  const c = useColors();
+  const { width, fontScale } = useWindowDimensions();
+  const room = width / Math.max(1, Math.min(1.2, fontScale));
+  const compact = room < 380;
+  const showLabel = room >= 440;
+  return (
+    <View style={{ paddingHorizontal: width < 350 ? 6 : 12, paddingTop: 10, paddingBottom: 4, flexDirection: "row", alignItems: "center", gap: width < 350 ? 4 : 8 }}>
+      <View style={{ flex: 1 }}>
+        <Segmented<ThreadFilter>
+          label={t.sidebar.threadFilter}
+          value={filter}
+          options={[
+            { id: "all", label: t.mobile.allThreads, accessibilityLabel: t.sidebar.allThreads },
+            { id: "working", label: t.compare.states.working },
+            { id: "attention", label: compact ? t.mobile.shortAttention : t.sidebar.attention, accessibilityLabel: t.sidebar.attention },
+            { id: "unread", label: compact ? t.mobile.unread : t.sidebar.unread, accessibilityLabel: t.sidebar.unread },
+          ]}
+          onChange={onChange}
+        />
+      </View>
+      <SpringButton
+        accessibilityRole="switch"
+        accessibilityLabel={t.sidebar.groupByProject}
+        accessibilityState={{ checked: groupByProject }}
+        onPress={() => {
+          tap();
+          setGroupByProject(!groupByProject);
+        }}
+        style={{ minWidth: 44, minHeight: 44, paddingHorizontal: 10, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, backgroundColor: groupByProject ? c.sky : c.cloudLine }}
+      >
+        <Icon name="folder" size={18} color={groupByProject ? WHITE : c.inkSoft} />
+        {showLabel && <Text size="xs" font="medium" color={groupByProject ? WHITE : c.inkSoft} maxFontSizeMultiplier={1.2}>{t.palette.projects}</Text>}
+      </SpringButton>
+    </View>
+  );
+}
+
+type ListSection = ReturnType<typeof listSections>[number];
+
+function SectionHeading({ section, names, onToggle }: { section: ListSection; names: ReadonlyMap<string, string>; onToggle?: (key: string) => void }) {
+  const c = useColors();
+  const { key, expanded, count, projectId } = section;
+  const title = projectId ? names.get(projectId) ?? t.project.defaultName :
+    key === "pinned" ? t.sidebar.pinned : key === "messages" ? t.palette.messages : key === "bakus" ? t.baku.title :
+    key === "archive" ? t.mobile.archive : key === "today" ? t.mobile.today : t.mobile.earlier;
+  const foldable = projectId !== undefined || key === "archive";
+  const toggle = foldable && onToggle;
+  const contents = (
+    <>
+      {foldable && <Icon name={projectId ? "folder" : "archive"} size={16} color={c.inkMute} />}
+      {key === "pinned" && <Icon name="pin" size={16} color={c.inkMute} />}
+      <Text size="xs" font="medium" tone={foldable ? "inkSoft" : "inkMute"} numberOfLines={1} style={{ flexShrink: 1 }}>{title}</Text>
+      {foldable && <Text size="2xs" tone="inkMute">{count}</Text>}
+      {toggle && <Icon name={expanded ? "down" : "right"} size={16} color={c.inkMute} />}
+    </>
+  );
+  const style = { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 18 } as const;
+  return toggle ? (
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => toggle(key)}
+      style={({ pressed }) => ({ ...style, minHeight: 44, backgroundColor: pressed ? c.cloudLine : undefined })}>
+      {contents}
+    </Pressable>
+  ) : (
+    <View accessible accessibilityRole="header" style={{ ...style, paddingTop: 12, paddingBottom: 4 }}>{contents}</View>
+  );
+}
+
 /** Agents that wait for an answer: the one that waits the longest is a tap away. */
-function Asking() {
+function Asking({ threadId, count }: { threadId: string; count: number }) {
   const c = useColors();
   const router = useRouter();
-  const approvals = useApp((s) => s.approvals);
-  const first = approvals[0]!;
-  const title = useApp((s) => s.threads.find((x) => x.id === first.threadId)?.title);
+  const title = useApp((s) => s.threads.find((x) => x.id === threadId)?.title);
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => router.push({ pathname: "/thread/[id]", params: { id: first.threadId } })}
+      onPress={() => router.push({ pathname: "/thread/[id]", params: { id: threadId } })}
       style={({ pressed }) => ({ marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.8 : 1 })}
     >
       <Glass interactive radius={RADIUS.control} tint={alpha(c.glow, 0.22)} fallback={alpha(c.glow, 0.22)} />
       <Icon name="shield" size={22} color={c.ink} />
       <View style={{ flex: 1 }}>
         <Text size="sm" font="medium">
-          {t.approvals.waiting(approvals.length)}
+          {t.approvals.waiting(count)}
         </Text>
         {title && (
           <Text size="xs" tone="inkSoft" numberOfLines={1}>
@@ -241,43 +324,58 @@ function Asking() {
 }
 
 /** What the thread is up to, in one dot. */
-function StateDot({ thread, asking }: { thread: Thread; asking: boolean }) {
-  const c = useColors();
-  const busy = thread.status === "running" || thread.status === "compacting";
+function StateDot({ color, busy }: { color: string; busy: boolean }) {
   const still = useReducedMotion();
   const pulse = useSharedValue(1);
   useEffect(() => {
     pulse.value = busy && !still ? withRepeat(withTiming(0.35, { duration: 700 }), -1, true) : 1;
   }, [busy, still, pulse]);
   const motion = useAnimatedStyle(() => ({ opacity: pulse.value }));
-  const [color, label] = asking ? [c.glow, t.sidebar.needsApproval] : busy ? [c.sky, t.common.running] : thread.status === "error" ? [c.ember, t.common.error] : [null, undefined];
   // A new view for each color: Android forgets the rounded corners of one that was transparent.
-  return <Animated.View key={color} accessible={Boolean(label)} accessibilityLabel={label} style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: color ?? "transparent" }, motion]} />;
+  return <Animated.View key={color} style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }, motion]} />;
 }
 
-interface ListLine extends ThreadLine {
-  hit?: MessageHit;
+function SwipeAction({ icon, label, onPress }: { icon: "archive" | "pin"; label: string; onPress: () => void }) {
+  const c = useColors();
+  const color = icon === "pin" ? WHITE : c.inkSoft;
+  return (
+    <Pressable accessible={false} onPress={onPress}
+      style={{ minWidth: 96, minHeight: 48, paddingHorizontal: 8, alignItems: "center", justifyContent: "center", gap: 2, backgroundColor: icon === "pin" ? c.sky : c.cloudLine }}>
+      <Icon name={icon} color={color} />
+      <Text size="2xs" color={color} maxFontSizeMultiplier={1.2}>{label}</Text>
+    </Pressable>
+  );
 }
 
-interface ListSection {
-  key: ThreadSection["key"] | "messages";
-  title?: string;
-  count: number;
-  data: ListLine[];
-}
-
-function ThreadRow({ line: { thread, nested }, project, asking, now, hit }: { line: ListLine; project: string | null; asking: boolean; now: number; hit?: MessageHit }) {
+function ThreadRow({ line: { thread, nested, hit, pinned, unread }, project, asking, now }: { line: ThreadLine; project: string | null; asking: boolean; now: number }) {
   const c = useColors();
   const router = useRouter();
   const baku = useApp((s) => thread.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   const archived = thread.archivedAt !== null;
+  const busy = isAtWork(thread);
+  const color = asking ? c.glow : busy ? c.sky : thread.status === "error" ? c.ember : unread ? c.leafInk : "transparent";
+  const canPin = !archived && !thread.bakuId;
+  const pinLabel = pinned ? t.sidebar.unpin : t.sidebar.pin;
+  const archiveLabel = archived ? t.sidebar.reopen : t.sidebar.archive;
+  const menu = () => {
+    tap();
+    router.push({ pathname: "/thread/[id]/menu", params: { id: thread.id } });
+  };
+  const pin = () => {
+    tap();
+    togglePin(thread.id);
+  };
   const failed = (e: unknown) => Alert.alert(t.common.error, errorText(e));
   const toggle = () => {
     tap();
     if (archived) reopenThread(thread.id).catch(failed);
     else askArchive(thread, () => void archiveThread(thread).catch(failed));
   };
-  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project ?? t.welcome.noProject, thread.worktree?.branch].filter(Boolean).join(" · ");
+  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project, thread.worktree?.branch].filter(Boolean).join(" · ");
+  const status = [
+    pinned && t.sidebar.pinned, unread && t.sidebar.unread, busy && !asking && t.common.running,
+    hit && (asking || thread.status === "error") && what,
+  ].filter(Boolean).join(", ");
   return (
     <Swipeable
       enabled={!thread.bakuId}
@@ -285,45 +383,51 @@ function ThreadRow({ line: { thread, nested }, project, asking, now, hit }: { li
       rightThreshold={48}
       overshootRight={false}
       renderRightActions={(_progress, _drag, row) => (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Pressable
-            accessible={false}
-            onPress={() => {
-              row.close();
-              toggle();
-            }}
-            style={{ width: 96, alignItems: "center", justifyContent: "center", gap: 2, backgroundColor: c.cloudLine }}
-          >
-            <Icon name="archive" color={c.inkSoft} />
-            <Text size="2xs" tone="inkSoft">
-              {archived ? t.sidebar.reopen : t.sidebar.archive}
-            </Text>
-          </Pressable>
+        <View style={{ flexDirection: "row" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {canPin && <SwipeAction icon="pin" label={pinLabel} onPress={() => {
+            row.close();
+            pin();
+          }} />}
+          <SwipeAction icon="archive" label={archiveLabel} onPress={() => {
+            row.close();
+            toggle();
+          }} />
         </View>
       )}
     >
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.push({ pathname: "/thread/[id]", params: { id: thread.id } })}
-        onLongPress={() => {
-          tap();
-          router.push({ pathname: "/thread/[id]/menu", params: { id: thread.id } });
+        accessibilityValue={status ? { text: status } : undefined}
+        accessibilityActions={[
+          { name: "menu", label: t.sidebar.threadActions },
+          ...(canPin ? [{ name: "pin", label: pinLabel }] : []),
+          ...(!thread.bakuId ? [{ name: "archive", label: archiveLabel }] : []),
+        ]}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (actionName === "menu") menu();
+          else if (actionName === "pin" && canPin) pin();
+          else if (actionName === "archive" && !thread.bakuId) toggle();
         }}
-        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 60, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 9, backgroundColor: pressed ? c.cloudLine : c.cloud })}
+        onPress={() => router.push({ pathname: "/thread/[id]", params: { id: thread.id } })}
+        onLongPress={menu}
+        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: what || hit ? 60 : 48, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 8, backgroundColor: pressed ? c.cloudLine : c.cloud })}
       >
         {thread.bakuId ? <BakuFace look={baku?.look} busy={asking || thread.status === "running"} /> : <AgentMark id={thread.providerId} />}
-        <StateDot thread={thread} asking={asking} />
+        <StateDot color={color} busy={busy} />
         <View style={{ flex: 1 }}>
-          <Text size={nested ? "sm" : "base"} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
+          <Text size={nested ? "sm" : "base"} font={unread ? "bold" : undefined} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
             {baku?.name ?? thread.title}
           </Text>
-          <Text size="xs" tone={thread.status === "error" && !asking ? "emberInk" : "inkMute"} numberOfLines={hit ? 2 : 1}>
-            {hit ? `${hit.before}${hit.match}${hit.after}`.replace(/\s+/g, " ").trim() : what}
-          </Text>
+          {(hit || what) ? (
+            <Text size="xs" tone={thread.status === "error" && !asking ? "emberInk" : "inkMute"} numberOfLines={hit ? 2 : 1}>
+              {hit ? `${hit.before}${hit.match}${hit.after}`.replace(/\s+/g, " ").trim() : what}
+            </Text>
+          ) : null}
         </View>
-        <Text size="xs" tone="inkMute">
-          {ageOf(thread.updatedAt, now, t)}
-        </Text>
+        <View style={{ alignItems: "flex-end", gap: 2 }}>
+          {pinned && <Icon name="pin" size={16} color={c.skyInk} />}
+          <Text size="xs" tone="inkMute">{ageOf(thread.updatedAt, now, t)}</Text>
+        </View>
       </Pressable>
     </Swipeable>
   );

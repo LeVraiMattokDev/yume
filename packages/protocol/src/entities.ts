@@ -647,6 +647,10 @@ export interface DaemonInfo {
   editor?: EditorId | null;
   /** Pairs the mobile app, each phone with its own key. Absent on older daemons. */
   devices?: boolean;
+  /** Remembers an accepted threads.send under the client's requestId. */
+  sendReceipts?: boolean;
+  /** Can return a draft before a dequeue or rewind removes its only copy. */
+  draftPreview?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -654,6 +658,16 @@ export interface DaemonInfo {
 /* ------------------------------------------------------------------ */
 
 export type GitFileStatus = "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflicted";
+
+/** A commit reachable from the thread's current branch or detached HEAD. */
+export interface GitLogEntry {
+  /** Full object id, also used to request the files and diff. */
+  hash: string;
+  subject: string;
+  author: string;
+  /** Commit time in Unix milliseconds. */
+  timestamp: number;
+}
 
 export interface GitFileChange {
   path: string;
@@ -666,6 +680,8 @@ export interface GitFileChange {
 
 export interface GitStatus {
   isRepo: boolean;
+  /** Opaque identity of the checked out branch, index and changed paths for this review. */
+  revision?: string;
   /** The thread's folder is gone. */
   missing?: boolean;
   /** Why git will not open the repository, when there is one (it belongs to another user, for instance). */
@@ -684,6 +700,8 @@ export interface GitStatus {
 
 export interface GitDiff {
   path: string;
+  /** Full commit used for the old side, when available. For worktree commits this is the merge base. */
+  beforeCommit?: string;
   /** Unified diff (empty if binary). */
   diff: string;
   binary: boolean;
@@ -697,9 +715,16 @@ export interface GitDiff {
 /* Terminal                                                            */
 /* ------------------------------------------------------------------ */
 
+export interface TerminalSize {
+  cols: number;
+  rows: number;
+}
+
 export interface TerminalSession {
   terminalId: Id;
   threadId: Id;
+  /** One-based slot within the thread. Older daemons only support slot one and omit it. */
+  slot?: number;
   cwd: string;
   /** "pty": real terminal (node-pty). "pipe": fallback without a pseudo-terminal (no TUIs). */
   backend: "pty" | "pipe";
@@ -709,5 +734,8 @@ export interface TerminalSession {
   /** Output already emitted, to redraw the terminal after a UI reload. */
   backlog: string;
   /** Sizes the backlog was printed for, in order, each with its number of characters. Absent from an older daemon. */
-  sizes?: { cols: number; rows: number; length: number }[];
+  sizes?: (TerminalSize & { length: number })[];
 }
+
+/** A live shell, without its scrollback. */
+export type TerminalSummary = Pick<TerminalSession, "terminalId" | "shell"> & { slot: number };

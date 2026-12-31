@@ -24,6 +24,20 @@ describe("favorite models", () => {
     expect(toggleFavorite(list, codex, codex.models[0]!)).toEqual([{ providerId: "claude-code", model: "claude-haiku-5-5" }]);
   });
 
+  it("combines pins for a resolved default and its exact model within each provider", () => {
+    const model = { id: "gpt-6.3-astra", label: "GPT-6.3-Astra" };
+    const agent = provider("codex", [{ id: "", label: "Default", resolved: model.id }, model]);
+    const other = provider("other", [{ ...model }]);
+    const pins = [
+      { providerId: "codex", model: "" },
+      { providerId: "codex", model: model.id },
+      { providerId: "other", model: model.id },
+    ];
+    expect(favoriteEntries(pins, [agent, other]).map((e) => e.provider.id)).toEqual(["codex", "other"]);
+    expect(isFavorite([pins[0]!], agent, model)).toBe(true);
+    expect(toggleFavorite(pins, agent, model)).toEqual([pins[2]]);
+  });
+
   it("follows an alias to the model it names, once", () => {
     const list = [
       { providerId: "claude-code", model: "opus" },

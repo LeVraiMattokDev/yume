@@ -75,6 +75,7 @@ export class DaemonClient {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private leaving = false;
+  private holds = 0;
   status: ConnectionStatus = { state: "connecting" };
   onStatus: (status: ConnectionStatus) => void = () => {};
   onEvent: (event: DaemonEvent) => void = () => {};
@@ -100,9 +101,18 @@ export class DaemonClient {
     this.leave();
   }
 
+  /** Keep a background connection across the gap between two related requests. Release in finally. */
+  holdOpen() {
+    this.holds++;
+    return () => {
+      this.holds--;
+      this.leave();
+    };
+  }
+
   /** Not before what was asked is answered: the message sent just before the phone is locked would come back as lost. */
   private leave() {
-    if (!this.leaving || this.pending.size) return;
+    if (this.closed || !this.leaving || this.holds || this.pending.size || this.status.state === "paused") return;
     this.drop();
     this.set({ state: "paused" });
   }
@@ -121,12 +131,13 @@ export class DaemonClient {
 
   /** A computer that falls asleep closes nothing: a connection that waits for no answer is asked for one. */
   check() {
-    if (!this.pending.size) this.knock(10_000);
+    if (this.status.state === "open" && !this.leaving && !this.pending.size) this.knock(10_000);
   }
 
   private knock(patience: number) {
+    const ws = this.ws;
     this.call("daemon.info", {}, patience).catch(() => {
-      if (this.closed || this.status.state !== "open") return;
+      if (this.closed || this.leaving || this.ws !== ws || this.status.state !== "open") return;
       this.drop();
       this.connect();
     });
@@ -149,12 +160,19 @@ export class DaemonClient {
     if (!ws || this.status.state !== "open") return Promise.reject(new DaemonError("offline", "Not connected"));
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const fail = (error: unknown) => {
+        clearTimeout(timer);
         this.pending.delete(id);
-        reject(new DaemonError("timeout", `Timed out: ${method}`));
-      }, timeoutMs);
+        reject(error);
+        queueMicrotask(() => this.leave());
+      };
+      const timer = setTimeout(() => fail(new DaemonError("timeout", `Timed out: ${method}`)), timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-      ws.send(JSON.stringify({ t: "req", id, method, params }));
+      try {
+        ws.send(JSON.stringify({ t: "req", id, method, params }));
+      } catch (error) {
+        fail(error);
+      }
     });
   }
 
@@ -216,7 +234,7 @@ export class DaemonClient {
         clearTimeout(call.timer);
         if (frame.ok) call.resolve(frame.result);
         else call.reject(new DaemonError(frame.error?.code ?? "internal", frame.error?.message ?? "Error"));
-        // After what the answer leads to: a new thread gets its first message.
+        // Let the caller handle the answer before disconnecting.
         queueMicrotask(() => this.leave());
       }
     };

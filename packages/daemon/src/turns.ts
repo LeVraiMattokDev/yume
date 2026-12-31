@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { writeLine } from "./writing.ts";
@@ -27,7 +27,7 @@ import type {
   TurnUsage,
 } from "@yume/protocol";
 import { waitDurations } from "./reply-time.ts";
-import { attachmentPath } from "./attachments.ts";
+import { attachmentPath, checkAttachment, readAttachment } from "./attachments.ts";
 import { estimateCost } from "./pricing.ts";
 import { RpcError } from "./errors.ts";
 import { ProjectGate } from "./project-gate.ts";
@@ -43,12 +43,22 @@ import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
+import type { SendReceipt } from "./send-receipts.ts";
 import { copyIgnored, LostWorktree, runCommand, worktreeTop } from "./worktree-setup.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
 export class EventBus extends EventEmitter<{ event: [DaemonEvent] }> {
   publish(event: DaemonEvent) {
-    this.emit("event", event);
+    // One observer must not stop another or leave an accepted turn without its agent.
+    // rawListeners keeps the wrappers that unsubscribe one-time listeners.
+    for (const listener of this.rawListeners("event")) {
+      try {
+        const result: unknown = listener.call(this, event);
+        if (result instanceof Promise) void result.catch((err: unknown) => console.error(`[events] ${event.type}`, err));
+      } catch (err) {
+        console.error(`[events] ${event.type}`, err);
+      }
+    }
   }
 }
 
@@ -110,6 +120,8 @@ interface ActiveTurn {
   approvals: Map<string, PendingApproval>;
   /** Turn ended by Yume to move on to a "steer" message. */
   steered: boolean;
+  /** Queue entries already paused before a compaction. Only a new turn or Send now resumes them. */
+  held?: Set<string>;
   done: Promise<void>;
 }
 
@@ -150,10 +162,11 @@ export class TurnRunner {
   private readonly running = new Map<string, ActiveTurn>();
   /** Saved as they change (`queued_messages`). After a restart they wait for the next turn, or for "Send now". */
   private readonly queues = new Map<string, QueueEntry[]>();
-  /** Threads whose next queued message is about to be sent (between two turns). */
-  private readonly draining = new Set<string>();
-  /** Threads being archived: no turn starts on them any more. */
-  private readonly stopping = new Set<string>();
+  /** Deferred work belongs to the reply that scheduled it, until a newer turn starts. */
+  private readonly followUps = new Map<string, { kind: "queue" | "compact"; timer: NodeJS.Immediate; held?: Set<string> }>();
+  private stopping = false;
+  /** Thread operations that must finish before another turn can start. */
+  private readonly paused = new Map<string, "close" | "rewind">();
   /** Threads where a background compaction did not help: only the user asks again. */
   private readonly keepAsIs = new Set<string>();
   baku: BakuHooks | null = null;
@@ -180,7 +193,7 @@ export class TurnRunner {
         store.deleteSetting(allowKey(e.threadId));
         store.deleteSetting(titleKey(e.threadId));
         this.keepAsIs.delete(e.threadId);
-        this.clearQueue(e.threadId);
+        this.forgetQueue(e.threadId);
       }
     });
   }
@@ -188,6 +201,11 @@ export class TurnRunner {
   /** The agent holds the thread's session: a turn, or a compaction. */
   isRunning(threadId: string) {
     return this.running.has(threadId);
+  }
+
+  /** Archiving or deleting the thread has started, even if its agent is still stopping. */
+  isClosing(threadId: string) {
+    return this.paused.get(threadId) === "close";
   }
 
   /** The turn in progress. `origin`: who asked for it, when it was not the user. */
@@ -201,10 +219,21 @@ export class TurnRunner {
     return turn !== undefined && turn.turnId === turnId && !turn.ctrl.signal.aborted;
   }
 
+  /** Between turns the next send still owns the thread, unless its message was taken back. */
+  private isDraining(threadId: string) {
+    const pending = this.followUps.get(threadId);
+    return pending?.kind === "queue" && !!this.nextQueued(threadId, pending.held);
+  }
+
+  private nextQueued(threadId: string, held?: Set<string>) {
+    const queue = this.queues.get(threadId);
+    return held?.size ? queue?.find((m) => !held.has(m.id)) : queue?.[0];
+  }
+
   /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
   isBusy(threadId: string) {
     const turn = this.running.get(threadId);
-    return Boolean(turn?.assembler) || this.draining.has(threadId) || Boolean(turn && this.queues.get(threadId)?.length);
+    return turn ? Boolean(turn.assembler || this.nextQueued(threadId, turn.held)) : this.isDraining(threadId);
   }
 
   interrupt(threadId: string): boolean {
@@ -215,14 +244,21 @@ export class TurnRunner {
       if (status === "running" || status === "compacting") this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
       return false;
     }
+    // Stop can arrive while the agent is still finishing an earlier Steer.
+    if (!turn.assembler && turn.steered) turn.held = new Set(this.queues.get(threadId)?.map((m) => m.id));
+    turn.steered = false;
     turn.ctrl.abort();
     return true;
   }
 
   /** The daemon stops, maybe before the agents do: what they wrote so far is saved first. */
   interruptAll() {
-    for (const turn of this.running.values()) {
-      if (turn.assembler) this.store.saveMessage(turn.assembler.message);
+    this.stopping = true;
+    for (const { timer } of this.followUps.values()) clearImmediate(timer);
+    this.followUps.clear();
+    for (const [threadId, turn] of this.running) {
+      const { assembler } = turn;
+      if (assembler) attempt(threadId, () => this.store.saveMessage(assembler.message));
       turn.ctrl.abort();
     }
   }
@@ -240,16 +276,19 @@ export class TurnRunner {
   }
 
   /**
-   * Stops the thread's turn, then archives it with `work`: nothing starts in between. The messages that
-   * wait in the queue stay there, for the day the thread is reopened.
+   * Closing a thread stops its turn. A rewind needs an idle thread, and a queued turn about
+   * to start counts as busy. Both keep new turns out while changing the files and session.
    */
-  async stopFor<T>(threadId: string, work: () => Promise<T>): Promise<T> {
-    this.stopping.add(threadId);
+  async pauseFor<T>(threadId: string, action: "close" | "rewind", work: () => Promise<T>): Promise<T> {
+    if (action === "rewind" && (this.running.has(threadId) || this.isDraining(threadId))) {
+      throw new RpcError("conflict", "Stop the turn before rewinding");
+    }
+    this.paused.set(threadId, action);
     try {
-      await this.halt(threadId);
+      if (action === "close") await this.halt(threadId);
       return await work();
     } finally {
-      this.stopping.delete(threadId);
+      this.paused.delete(threadId);
     }
   }
 
@@ -353,18 +392,21 @@ export class TurnRunner {
    * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
    * During a compaction, "now" waits too: the thread looks idle to whoever sends.
    */
-  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", extras: MessageExtras = {}): SendResult {
+  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", extras: MessageExtras = {}, receipt?: SendReceipt): SendResult {
+    this.assertAccepting();
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
-    if (!turn) return { status: "started", ...this.send(threadId, text, attachments, extras) };
-    if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
-    if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
+    if (!turn && !this.isDraining(threadId)) return { status: "started", ...this.send(threadId, text, attachments, { ...extras, receipt }) };
+    if (delivery === "now" && (!turn || turn.assembler)) throw new RpcError("conflict", "A turn is already running on this thread");
+    this.assertTakesTurns(thread);
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const queue = this.queues.get(threadId) ?? [];
     // Sent after Stop, it only waits for the agent to have stopped.
-    const next = delivery === "steer" || (delivery === "auto" && turn.ctrl.signal.aborted && !turn.steered);
+    const steer = delivery === "steer" || (delivery === "auto" && turn?.ctrl.signal.aborted && !turn.steered);
+    // The first request during compaction goes ahead of a paused queue, just as on an idle thread.
+    const next = steer || (!!turn?.held?.size && !this.nextQueued(threadId, turn.held));
     const message = {
       id: newId("que"),
       threadId,
@@ -373,23 +415,22 @@ export class TurnRunner {
       text,
       createdAt: Date.now(),
     };
-    const stored = this.saveAttachments(threadId, attachments);
-    try {
-      this.store.addQueued({ ...message, files: stored, extras });
-    } catch (err) {
-      dropFiles(stored);
-      throw err;
-    }
+    const result: SendResult = { status: "queued", queueId: message.id, turnId: message.turnId, position: next ? 1 : queue.length + 1 };
+    const stored = this.saveWithAttachments(threadId, attachments, (files) => {
+      this.store.addQueued({ ...message, files, extras });
+      if (receipt) this.store.saveReceipt({ threadId, ...receipt, result });
+      return files;
+    });
     const entry: QueueEntry = { ...message, ...extras, attachments: stored.map(describeFile), stored };
     if (next) queue.unshift(entry);
     else queue.push(entry);
     this.queues.set(threadId, queue);
     this.publishQueue(threadId);
-    if (next) {
+    if (steer && turn) {
       turn.steered = true;
       turn.ctrl.abort();
     }
-    return { status: "queued", queueId: entry.id, turnId: entry.turnId, position: queue.indexOf(entry) + 1 };
+    return result;
   }
 
   queue(threadId: string): QueuedMessage[] {
@@ -399,16 +440,7 @@ export class TurnRunner {
   /** The files of a message that waits, as they were sent. */
   queuedFiles(threadId: string, queueId: string): ReturnedFile[] {
     const entry = this.queues.get(threadId)?.find((m) => m.id === queueId);
-    if (!entry) return [];
-    return entry.stored.flatMap((file) => {
-      try {
-        const data = readFileSync(file.path);
-        return [{ name: file.name, mime: file.mime, size: file.size, dataBase64: data.toString("base64") }];
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw err;
-      }
-    });
+    return entry?.stored.map(readAttachment) ?? [];
   }
 
   dequeue(threadId: string, queueId: string): boolean {
@@ -439,16 +471,19 @@ export class TurnRunner {
     this.assertTakesTurns(thread);
     const entry = queue[index]!;
     const turn = this.running.get(threadId);
-    if (!turn && !this.draining.has(threadId)) {
+    if (!turn && !this.isDraining(threadId)) {
       this.sendQueued(threadId, entry);
       return true;
     }
+    // Do not interrupt a working agent to send a message that cannot start.
+    entry.stored.forEach(checkAttachment);
     const position = before(queue);
     // Saved first: when that fails, nothing has moved.
     this.store.moveQueued(queueId, position);
     entry.position = position;
     queue.splice(index, 1);
     queue.unshift(entry);
+    (turn ?? this.followUps.get(threadId))?.held?.delete(queueId);
     this.publishQueue(threadId);
     if (turn) {
       turn.steered = true;
@@ -457,43 +492,63 @@ export class TurnRunner {
     return true;
   }
 
-  private assertTakesTurns({ id, archivedAt }: Thread) {
-    if (archivedAt || this.stopping.has(id)) throw new RpcError("conflict", "This thread is archived");
+  private assertAccepting() {
+    if (this.stopping) throw new RpcError("conflict", "The daemon is stopping");
   }
 
-  /** Clears the queue (thread or project deleted). */
+  private assertTakesTurns({ id, archivedAt }: Thread) {
+    this.assertAccepting();
+    if (this.paused.get(id) === "rewind") throw new RpcError("conflict", "This thread is being rewound");
+    if (this.paused.has(id)) throw new RpcError("conflict", "This thread is being closed");
+    if (archivedAt) throw new RpcError("conflict", "This thread is archived");
+  }
+
   clearQueue(threadId: string) {
+    if (!this.queues.has(threadId)) return;
+    this.store.clearQueued(threadId);
+    this.forgetQueue(threadId);
+  }
+
+  /** After the queue rows are gone, including by cascade when deleting a thread or project. */
+  forgetQueue(threadId: string) {
     const queue = this.queues.get(threadId);
     if (!queue) return;
-    this.store.clearQueued(threadId);
     this.queues.delete(threadId);
     dropFiles(queue.flatMap((m) => m.stored));
     this.publishQueue(threadId);
   }
 
-  /** Sends the next queued message if the thread is idle. One that cannot go out stays in the queue. */
-  private drain(threadId: string) {
-    this.draining.delete(threadId);
-    if (this.running.has(threadId) || this.stopping.has(threadId)) return;
-    const next = this.queues.get(threadId)?.[0];
-    if (next) this.sendQueued(threadId, next);
+  /** Only this turn's outcome may decide whether the queue goes on. */
+  private begin(threadId: string, turn: ActiveTurn) {
+    const pending = this.followUps.get(threadId);
+    if (pending) {
+      clearImmediate(pending.timer);
+      this.followUps.delete(threadId);
+    }
+    this.running.set(threadId, turn);
   }
 
   /** Its files stay where they are: they are those of the message in the thread now. */
   private sendQueued(threadId: string, entry: QueueEntry) {
+    entry.stored.forEach(checkAttachment);
     this.send(threadId, entry.text, [], { ...entry, queueId: entry.id });
     this.leaveQueue(threadId, entry.id);
   }
 
-  private drainSoon(threadId: string) {
-    this.draining.add(threadId);
-    setImmediate(() => {
+  private schedule(threadId: string, kind: "queue" | "compact", held?: Set<string>) {
+    if (this.stopping) return;
+    const timer = setImmediate(() => {
+      this.followUps.delete(threadId);
+      if (this.running.has(threadId) || this.paused.has(threadId)) return;
       try {
-        this.drain(threadId);
+        if (kind === "compact") return this.compactIfFull(threadId);
+        const next = this.nextQueued(threadId, held);
+        if (next) this.sendQueued(threadId, next);
       } catch (err) {
-        console.error("[turns] send from queue", err);
+        console.error(`[turns] ${kind} for ${threadId}`, err);
       }
     });
+    this.followUps.set(threadId, { kind, timer, held });
   }
 
   private publishQueue(threadId: string) {
@@ -584,7 +639,7 @@ export class TurnRunner {
     threadId: string,
     text: string,
     attachments: AttachmentInput[] = [],
-    { origin, design, answerTo, turnId = newId("turn"), queueId, stored: kept }: MessageExtras & { turnId?: string; queueId?: string; stored?: StoredAttachment[] } = {},
+    { origin, design, answerTo, turnId = newId("turn"), queueId, stored: kept, receipt }: MessageExtras & { turnId?: string; queueId?: string; stored?: StoredAttachment[]; receipt?: SendReceipt } = {},
   ): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
@@ -599,30 +654,42 @@ export class TurnRunner {
     if (!existsSync(cwd)) throw new RpcError("bad_request", `Working folder not found: ${cwd}`);
     this.assertTakesTurns(thread);
 
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
-    const stored = kept ?? this.saveAttachments(threadId, attachments);
-    const userParts: MessagePart[] = [
-      ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
-      ...(design ? [{ kind: "design" as const, of: design }] : []),
-      ...(answerTo ? [{ kind: "answer" as const, to: answerTo }] : []),
-      ...(text.trim() ? [{ kind: "text" as const, text }] : []),
-      ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
-    ];
+    // A failed configuration read must leave a queued message and its thread untouched.
+    const confined = thread.bakuId !== null;
+    const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
+    const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const isFirst = thread.title === "New thread" && !this.store.lastMessage(threadId) && !this.store.getSetting(titleKey(threadId));
     const interactive = !thread.bakuId && !origin;
-    // A daemon stopped here leaves the message in the queue, or a reply that the next start marks as cut: never neither.
-    const { userMessage, started, assistant } = this.store.together(() => {
-      if (queueId) this.store.removeQueued(queueId);
-      const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
-      const started = this.store.updateThread(threadId, {
-        status: "running",
-        ...(isFirst ? { title: titleFrom(text || stored[0]?.name || "") ?? "New thread" } : {}),
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
+    let saved;
+    try {
+      // A stopped daemon leaves either the queued message or the start of its turn.
+      saved = this.saveWithAttachments(threadId, kept ?? attachments, (stored) => {
+        const userParts: MessagePart[] = [
+          ...(origin ? [{ kind: "origin" as const, ...origin }] : []),
+          ...(design ? [{ kind: "design" as const, of: design }] : []),
+          ...(answerTo ? [{ kind: "answer" as const, to: answerTo }] : []),
+          ...(text.trim() ? [{ kind: "text" as const, text }] : []),
+          ...stored.map((a): MessagePart => ({ kind: "attachment", name: a.name, mime: a.mime, size: a.size, path: a.path })),
+        ];
+        if (queueId) this.store.removeQueued(queueId);
+        const userMessage = this.store.insertMessage({ threadId, turnId, role: "user", parts: userParts, state: "complete" });
+        const started = this.store.updateThread(threadId, {
+          status: "running",
+          ...(isFirst ? { title: titleFrom(text) ?? titleFrom(stored[0]?.name ?? "") ?? "New thread" } : {}),
+        });
+        const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
+        if (receipt) this.store.saveReceipt({ threadId, ...receipt, result: { status: "started", turnId, messageId: assistant.id } });
+        this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
+        assistant.providerId = thread.providerId;
+        return { userMessage, started, assistant, stored };
       });
-      const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
-      this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
-      assistant.providerId = thread.providerId;
-      return { userMessage, started, assistant };
-    });
+    } catch (err) {
+      // The agent never started, so its scratch folder is still empty.
+      attempt(threadId, () => rmdirSync(scratchDir));
+      throw err;
+    }
+    const { userMessage, started, assistant, stored } = saved;
     this.bus.publish({ type: "message.created", message: userMessage });
     this.publishThread(started);
     this.bus.publish({ type: "message.created", message: assistant });
@@ -643,7 +710,7 @@ export class TurnRunner {
     let drainAfter = false;
     let completed = false;
     // What can fail was done before: without its agent, nothing would ever free the thread.
-    this.running.set(threadId, turn);
+    this.begin(threadId, turn);
     this.bus.publish({ type: "turn.started", threadId, turnId, at: Date.now() });
 
     let usage: TurnUsage | undefined;
@@ -727,8 +794,6 @@ export class TurnRunner {
       return wanted;
     };
 
-    const confined = thread.bakuId !== null;
-    const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
     const hasTools = yumeMcp !== null && !confined && adapter.descriptor.capabilities.mcp;
     const prompt = [
       ...(origin ? [introduce(origin)] : []),
@@ -736,7 +801,6 @@ export class TurnRunner {
       ...(design ? [askForDesign(design, hasTools)] : []),
       ...(answerTo ? ["(Sent with the interface you drew.)"] : []),
     ].join("\n\n");
-    const mcpServers = confined ? [] : agentServers(this.store.listMcpServers(), yumeMcp?.url);
     const startedAt = Date.now();
     const emit = (e: ProviderEvent) => attempt(threadId, () => onEvent(e));
     const work = async () => {
@@ -809,13 +873,16 @@ export class TurnRunner {
         // First, in case the rest fails (full disk, folder still held by a program the agent left).
         this.running.delete(threadId);
         finishTurn();
-        if (drainAfter && this.queues.get(threadId)?.length) this.drainSoon(threadId);
+        attempt(threadId, () => rmSync(scratchDir, { recursive: true, force: true }));
+        if (drainAfter && this.queues.get(threadId)?.length) this.schedule(threadId, "queue");
         else if (completed) {
-          setImmediate(() => this.compactIfFull(threadId));
+          this.schedule(threadId, "compact");
           if (interactive && this.opts.replySuggestions?.()) {
             const answer = assembler.message.parts.map((part) => part.kind === "text" ? part.text : "").join("").trim();
             void writeLine(this.providers, thread.providerId, text, answer).then((line) => {
-              if (line && this.opts.replySuggestions?.() && this.store.getThread(threadId)?.providerId === thread.providerId && this.store.lastMessage(threadId)?.id === assistant.id) {
+              if (!line || !this.opts.replySuggestions?.()) return;
+              const current = this.store.getThread(threadId);
+              if (current?.providerId === thread.providerId && !current.archivedAt && this.store.lastMessage(threadId)?.id === assistant.id) {
                 this.bus.publish({ type: "reply.suggested", threadId, messageId: assistant.id, text: line });
               }
             }).catch(() => {});
@@ -831,7 +898,6 @@ export class TurnRunner {
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
         this.bus.publish({ type: "git.changed", threadId });
-        rmSync(scratchDir, { recursive: true, force: true });
       })
       // Bookkeeping failures (database, listeners) are logged: they must never take the daemon down.
       .catch((err: unknown) => console.error(`[turns] ${threadId}`, err));
@@ -840,7 +906,7 @@ export class TurnRunner {
       void writeLine(this.providers, thread.providerId, text).then((title) => {
         if (!title) return;
         const current = this.store.getThread(threadId);
-        if (current?.title === started.title && !this.store.getSetting(titleKey(threadId))) {
+        if (current?.title === started.title && !this.store.getSetting(titleKey(threadId)) && this.store.getMessage(threadId, userMessage.id)) {
           this.publishThread(this.store.updateThread(threadId, { title, updatedAt: current.updatedAt }));
         }
       }).catch(() => {});
@@ -867,21 +933,19 @@ export class TurnRunner {
 
     const turnId = newId("turn");
     const ctrl = new AbortController();
+    const pending = this.followUps.get(threadId);
     let finishTurn!: () => void;
     const turn: ActiveTurn = {
       turnId,
       ctrl,
       assembler: null,
+      // A scheduled delivery still belongs to the preceding reply. Otherwise current drafts are paused.
+      held: pending?.kind === "queue" ? pending.held : new Set(this.queues.get(threadId)?.map((m) => m.id)),
       pending: new Map(),
       approvals: new Map(),
       steered: false,
       done: new Promise((r) => (finishTurn = r)),
     };
-    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
-    const compacting = this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt });
-    this.running.set(threadId, turn);
-    this.publishThread(compacting);
-
     let result: CompactionEvent | undefined;
     let usage: TurnUsage | undefined;
     const emit = (e: ProviderEvent) => {
@@ -891,9 +955,14 @@ export class TurnRunner {
       else if (e.type === "quota") this.opts.learn?.quota(thread.providerId, e.quota);
     };
     const yumeMcp = this.opts.yumeMcp?.(threadId) ?? null;
+    const scratchDir = mkdtempSync(join(tmpdir(), "yume-turn-"));
     try {
+      const compacting = this.store.updateThread(threadId, { status: "compacting", updatedAt: thread.updatedAt });
+      this.begin(threadId, turn);
+      this.publishThread(compacting);
       if (thread.worktree) await worktreeTop(this.store.getProject(thread.projectId)!.path, thread.worktree);
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
+      if (ctrl.signal.aborted) return "cancelled";
       await adapter.runTurn({
         threadId,
         turnId,
@@ -925,17 +994,20 @@ export class TurnRunner {
       this.keepAsIs.delete(threadId);
       return "done";
     } finally {
-      this.running.delete(threadId);
-      finishTurn();
-      if (this.queues.get(threadId)?.length) this.drainSoon(threadId);
-      this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
-      rmSync(scratchDir, { recursive: true, force: true });
+      attempt(threadId, () => rmSync(scratchDir, { recursive: true, force: true }));
+      // The first write may already have failed. Only release a session this call acquired.
+      if (this.running.get(threadId) === turn) {
+        this.running.delete(threadId);
+        finishTurn();
+        if (this.nextQueued(threadId, turn.held)) this.schedule(threadId, "queue", turn.held);
+        this.publishThread(this.store.updateThread(threadId, { status: thread.status, updatedAt: thread.updatedAt }));
+      }
     }
   }
 
   /** Between two turns: compacts a nearly full context now, so the agent never has to stop for it mid-turn. */
   private compactIfFull(threadId: string) {
-    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId) || this.running.has(threadId) || this.stopping.has(threadId)) return;
+    if (!this.opts.autoCompact?.() || this.keepAsIs.has(threadId)) return;
     const thread = this.store.getThread(threadId);
     if (!thread || thread.archivedAt || !this.isNearlyFull(thread)) return;
     if (!this.providers.get(thread.providerId)?.descriptor.capabilities.compact) return;
@@ -1133,20 +1205,34 @@ export class TurnRunner {
   /** The files of a message found in the queue. The first Nightly that kept the queue wrote their content in the database. */
   private storedFiles({ id, threadId }: { id: string; threadId: string }, files: (StoredAttachment | AttachmentInput)[]): StoredAttachment[] {
     if (files.every((f) => "path" in f)) return files;
-    const stored = files.flatMap((f) => ("path" in f ? f : this.saveAttachments(threadId, [f])));
-    this.store.setQueuedFiles(id, stored);
-    return stored;
+    return this.saveWithAttachments(threadId, files, (stored) => {
+      this.store.setQueuedFiles(id, stored);
+      return stored;
+    });
   }
 
-  private saveAttachments(threadId: string, inputs: AttachmentInput[]): StoredAttachment[] {
-    if (!inputs.length) return [];
-    return inputs.map((a) => {
-      const data = Buffer.from(a.dataBase64, "base64");
-      const path = attachmentPath(this.opts.dataDir, threadId, a.name);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, data);
-      return { name: a.name, mime: a.mime || "application/octet-stream", size: data.length, path, isImage: a.mime.startsWith("image/") };
-    });
+  /** Copy new files before the transaction. Existing queue files survive a failed promotion or migration. */
+  private saveWithAttachments<T>(threadId: string, inputs: (StoredAttachment | AttachmentInput)[], save: (files: StoredAttachment[]) => T): T {
+    const created: StoredAttachment[] = [];
+    try {
+      const files = inputs.map((a) => {
+        if (!("dataBase64" in a)) return a;
+        const data = Buffer.from(a.dataBase64, "base64");
+        const path = attachmentPath(this.opts.dataDir, threadId, a.name);
+        const file = { name: a.name, mime: a.mime || "application/octet-stream", size: data.length, path, isImage: a.mime.startsWith("image/") };
+        const folder = dirname(path);
+        mkdirSync(dirname(folder), { recursive: true });
+        mkdirSync(folder);
+        // The folder is ours. A failed write may already have left a partial file in it.
+        created.push(file);
+        writeFileSync(path, data);
+        return file;
+      });
+      return this.store.together(() => save(files));
+    } catch (err) {
+      dropFiles(created);
+      throw err;
+    }
   }
 
   private publishThread(thread: Thread) {
@@ -1323,7 +1409,7 @@ function attempt(threadId: string, work: () => void) {
   }
 }
 
-/** Files of messages that leave the queue without being sent, each with the folder made for it. */
+/** Remove each unused attachment and its own folder, leaving any other files alone. */
 function dropFiles(stored: StoredAttachment[]) {
   for (const { path } of stored) {
     try {

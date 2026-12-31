@@ -173,6 +173,30 @@ describe("compare", () => {
   });
 
   describe("keep", () => {
+    it("leaves uncommitted changes alone on a different checkout", async () => {
+      const c = await start("write app.ts winner", "write app.ts loser");
+      const id = c.threadIds[0]!;
+      const { cwd } = thread(id);
+      run(cwd, "switch", "-qc", "experiment");
+      await expect(compare.keep(c.id, id, "Use this")).rejects.toThrow(/experiment/);
+      expect(run(cwd, "rev-parse", "HEAD")).toBe(c.baseCommit);
+      expect(run(cwd, "status", "--porcelain")).toBe("M app.ts");
+      expect(run(repo, "rev-parse", "HEAD")).toBe(c.baseCommit);
+      expect(saved()?.keptThreadId).toBeNull();
+    });
+
+    it("reads a removed contender by its branch even when a tag has the same name", async () => {
+      const c = await start("write app.ts winner", "write app.ts loser");
+      const id = c.threadIds[0]!;
+      const { branch } = thread(id).worktree;
+      await compare.settle(c.id, [id], true);
+      run(repo, "tag", branch, c.baseCommit);
+      expect((await compare.changes(c.id))[0]?.files).toMatchObject([{ path: "app.ts" }]);
+      expect((await compare.diff(c.id, id, "app.ts")).diff).toContain("+winner");
+      await compare.keep(c.id, id, "Use this");
+      expect(read("app.ts")).toBe("winner\n");
+    });
+
     it("commits what is pending, merges, and leaves the others alone", async () => {
       const c = await start("write app.ts winner", "write app.ts loser");
       const [winner, loser] = c.threadIds as [string, string];

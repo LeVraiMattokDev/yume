@@ -79,6 +79,8 @@ const appVersion = (JSON.parse(readFileSync(new URL("./package.json", import.met
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), yumeDevConnection(), yumeServiceWorker()],
+  // The demo has its own home, ports and daemon. Keep its dev server lock and optimized modules there too.
+  cacheDir: process.env.YUME_DEMO_PROJECT ? join(homedir(), ".cache", "yume-demo-vite") : undefined,
   clearScreen: false,
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   server: {

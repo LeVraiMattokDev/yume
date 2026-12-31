@@ -1,4 +1,5 @@
 import { isTauri } from "./connection.ts";
+import { preferences } from "./preferences.ts";
 
 /**
  * AppShot: a picture of the whole screen, sent to the composer. The desktop app watches a key chord
@@ -19,7 +20,7 @@ export const ATTACH_FILES_EVENT = "yume:attach-files";
 /** Keys of the chord; empty: off. */
 export function savedKeys(): string[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = preferences.getItem(STORAGE_KEY);
     const keys: unknown = raw ? JSON.parse(raw) : null;
     if (Array.isArray(keys) && keys.every((k) => typeof k === "string")) return keys;
   } catch {
@@ -30,7 +31,7 @@ export function savedKeys(): string[] {
 
 /** Saves the chord and tells the desktop app. Resolves false when this machine cannot watch it (Wayland, browser). */
 export async function setKeys(keys: string[]): Promise<boolean> {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(keys));
+  preferences.setItem(STORAGE_KEY, JSON.stringify(keys));
   return applyKeys(keys);
 }
 

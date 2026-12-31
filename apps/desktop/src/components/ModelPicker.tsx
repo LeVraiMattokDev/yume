@@ -5,7 +5,7 @@ import { cx } from "@yume/ui";
 import { findModel, type FavoriteModel, type ModelOption, type ProviderInfo } from "@yume/protocol";
 import { useT, type Messages } from "../i18n/index.ts";
 import { favoriteEntries, isFavorite, toggleFavorite } from "../lib/favorites.ts";
-import { compactModel } from "../lib/models.ts";
+import { compactModel, pickerModel, pickerModels } from "../lib/models.ts";
 import { openScreen, refreshProviders, updateSettings, useApp, type Selection } from "../state/store.ts";
 import { IconCheck, IconChevron, IconSettings, IconStar } from "./icons.tsx";
 import { canBeFixed, CheckProviders, InstallCommand, providerSetup } from "./NoAgent.tsx";
@@ -95,7 +95,7 @@ export function ModelPicker({
   const [query, search] = useState("");
   useEffect(() => { if (!open) search(""); }, [open]);
   const term = query.trim().toLowerCase();
-  const matches = installed.flatMap((p) => p.models
+  const matches = installed.flatMap((p) => pickerModels(p.models)
     .filter((m) => (m.id || m.resolved) && [p.label, p.id, m.id, m.label, m.resolved].join(" ").toLowerCase().includes(term))
     .map((model) => ({ provider: p, model })));
   const custom = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(query.trim()) && !matches.length;
@@ -146,7 +146,7 @@ export function ModelPicker({
   const saved = useApp((s) => s.settings?.favoriteModels ?? NO_FAVORITES);
   const favorites = favoriteEntries(saved, providers);
   const active = providers.find((p) => p.id === value.providerId);
-  const current = active && findModel(active.models, value.model ?? "");
+  const current = active && pickerModel(active.models, value.model ?? "");
   const currentPinned = favorites.some((f) => f.model === current);
   const pane = focused ?? (currentPinned ? FAVORITES : value.providerId);
   const onFavorites = pane === FAVORITES && favorites.length > 0;
@@ -311,7 +311,7 @@ export function ModelPicker({
                   role="listbox"
                   aria-label={onFavorites ? t.models.favorites : t.models.modelsOf(shown.label)}
                 >
-                  {onFavorites ? favorites.map((f) => modelRow(f.provider, f.model, f.provider.label)) : shown.models.map((m) => modelRow(shown, m, m.hint))}
+                  {onFavorites ? favorites.map((f) => modelRow(f.provider, f.model, f.provider.label)) : pickerModels(shown.models).map((m) => modelRow(shown, m, m.hint))}
                 </div>
               ) : (
                 <SetupHint provider={shown} />

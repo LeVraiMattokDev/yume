@@ -18,18 +18,47 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function keep(request, response) {
-  if (response.ok) await (await caches.open(CACHE)).put(request, response.clone());
-  return response;
+async function cached(request) {
+  try {
+    return await caches.match(request, { cacheName: CACHE });
+  } catch {
+    // A browser can withdraw access to storage while the app is running.
+    return undefined;
+  }
 }
 
-/** The page from the daemon, so that an update shows at once; the kept one while it cannot be reached. A computer that sleeps never says so. */
-const page = () =>
-  fetch("/", { cache: "no-store", signal: AbortSignal.timeout(3000) })
-    .then((response) => keep("/", response))
-    .catch(() => caches.match("/"));
+/** Show an update immediately, but keep the installed index with its own scripts
+ * until the next worker has installed the entire new version. */
+async function page() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3000);
+  let response;
+  try {
+    response = await fetch("/", { cache: "no-store", signal: controller.signal });
+  } catch {
+    return (await cached("/")) ?? Response.error();
+  } finally {
+    clearTimeout(timeout);
+  }
+  return response.status >= 500 ? (await cached("/")) ?? response : response;
+}
 
-const kept = (request) => caches.match(request).then((found) => found ?? fetch(request).then((response) => keep(request, response)));
+async function remember(request, response) {
+  try {
+    await (await caches.open(CACHE)).put(request, response);
+  } catch {
+    // The device may be full or have disabled storage after installation.
+  }
+}
+
+async function kept(event) {
+  const { request } = event;
+  const found = await cached(request);
+  if (found) return found;
+  const response = await fetch(request);
+  if (response.ok) event.waitUntil(remember(request, response.clone()));
+  return response;
+}
 
 // Everything else (pairing, health, the frames of agents) goes to the daemon untouched.
 self.addEventListener("fetch", (event) => {
@@ -37,5 +66,5 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (request.mode === "navigate" && url.pathname === "/") event.respondWith(page());
-  else if (KEPT.test(url.pathname)) event.respondWith(kept(request));
+  else if (KEPT.test(url.pathname)) event.respondWith(kept(event));
 });

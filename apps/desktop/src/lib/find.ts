@@ -3,7 +3,7 @@
 /** Up to this far from the view, a conversation is drawn and the way to a match can be shown. */
 export const NEAR_PX = 4000;
 
-const patternOf = (query: string, flags: string) => new RegExp(query.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), flags);
+export const patternOf = (query: string, flags: string) => new RegExp(query.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), flags);
 
 /** Start offsets of every occurrence of `query` in `text`, ignoring case; none for an empty query. */
 export function matchOffsets(text: string, query: string): number[] {

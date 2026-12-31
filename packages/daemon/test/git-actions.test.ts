@@ -448,7 +448,12 @@ describe("git actions", () => {
           writeFileSync(join(repo, "b.txt"), "staged\n");
           run(repo, "add", "b.txt");
         }
-        expect((await gitStatus(repo)).files.filter((f) => f.path === "a.txt").map((f) => f.status)).toEqual(["deleted", "untracked"]);
+        expect((await gitStatus(repo)).files.filter((f) => f.path === "a.txt")).toEqual([
+          { path: "a.txt", status: "deleted", staged: true, additions: 0, deletions: 1 },
+        ]);
+        const patch = await gitDiff(repo, "a.txt");
+        expect(patch.diff).toContain("-one");
+        expect(patch.diff).not.toContain("edited since");
         expect((await gitCommit(repo, "untrack", paths)).files).toBe(1);
         expect(changes()).toEqual(["D\ta.txt"]);
         expect(run(repo, "status", "--porcelain").split("\n")).toEqual([...(partial ? ["M  b.txt"] : []), "?? a.txt"]);
@@ -543,22 +548,26 @@ describe("git actions", () => {
     rmSync(join(repo, "a.txt"));
     writeFileSync(join(repo, "b.txt"), "changed\n");
     run(repo, "config", "commit.gpgsign", "true");
-    run(repo, "config", "gpg.program", "no-such-program");
+    // The user's default may be SSH signing, which ignores gpg.program.
+    run(repo, "config", "gpg.format", "openpgp");
+    run(repo, "config", "gpg.openpgp.program", "no-such-program");
     await expect(gitCommit(repo, "x", ["a.txt"])).rejects.toThrow();
     run(repo, "config", "commit.gpgsign", "false");
     expect((await gitCommit(repo, "x", ["a.txt"])).files).toBe(1);
     expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("D\ta.txt");
   });
 
-  it("commits some files along with a new one staged then deleted", async () => {
+  it("keeps the staged copy of a new file deleted on disk, including in a partial commit", async () => {
     for (const path of ["a.txt", "gone.txt", "gone-too.txt"]) writeFileSync(join(repo, path), "staged\n");
     run(repo, "add", ".");
     for (const path of ["gone.txt", "gone-too.txt"]) rmSync(join(repo, path));
     writeFileSync(join(repo, "b.txt"), "changed\n");
-    await gitCommit(repo, "only b", ["b.txt", "gone.txt"]);
-    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("M\tb.txt");
-    await expect(gitCommit(repo, "nothing", ["gone-too.txt"])).rejects.toThrow(/Nothing to commit/);
-    expect((await gitStatus(repo)).files.map((f) => f.path)).toEqual(["a.txt"]);
+    expect((await gitDiff(repo, "gone.txt")).diff).toContain("+staged");
+    await gitCommit(repo, "b and the staged file", ["b.txt", "gone.txt"]);
+    expect(run(repo, "show", "--name-status", "--format=", "HEAD")).toBe("M\tb.txt\nA\tgone.txt");
+    expect(run(repo, "show", ":gone-too.txt")).toBe("staged");
+    expect(existsSync(join(repo, "gone.txt"))).toBe(false);
+    expect((await gitStatus(repo)).files.map((f) => [f.path, f.status])).toEqual([["a.txt", "modified"], ["gone-too.txt", "added"], ["gone.txt", "deleted"]]);
   });
 
   it("commits a rename that only changes the case, and the end of a merge", async () => {

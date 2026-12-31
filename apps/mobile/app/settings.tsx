@@ -21,6 +21,7 @@ export default function Settings() {
       <Header title={t.settings.title} />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: bottom + 32, gap: 24 }}>
         <Computers />
+        <Usage />
         <AgentSettings />
         <Notifications />
         <Theme />
@@ -109,6 +110,18 @@ function AgentSettings() {
       {toggle("replySuggestions", t.settings.replySuggestions, t.settings.replySuggestionsHint)}
       {toggle("shareContext", t.settings.shareContext, t.settings.shareContextHint)}
       {error && <ErrorNote text={error} />}
+    </Card>
+  );
+}
+
+function Usage() {
+  const c = useColors();
+  const router = useRouter();
+  const paired = useApp((s) => s.computerId !== null);
+  if (!paired) return null;
+  return (
+    <Card>
+      <Row icon="gauge" title={t.usage.title} right={<Icon name="right" color={c.inkMute} />} onPress={() => router.push("/usage")} />
     </Card>
   );
 }

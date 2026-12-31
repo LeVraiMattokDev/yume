@@ -4,12 +4,17 @@ Two ways in: the mobile app, or the browser of the phone over Tailscale. Both op
 
 ## The mobile app
 
-A native app for Android and iPhone (`apps/mobile`): threads, search in titles and messages, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files and the terminal. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
+A native app for Android and iPhone (`apps/mobile`): threads, search in titles and messages, new threads with the agent, the mode and an isolated branch, live replies, queued messages, photos, permission requests, changes with commit, merge and pull request, files, the terminal and your usage. It can hold several computers and follows the five skies and the four languages. When Bakus are enabled, you can search their conversations, send messages and answer requests from your phone. Managing Bakus and controlling their browser still require the computer, as do artifacts and MCP. On compatible iPhones, controls use Liquid Glass unless Reduce Transparency is enabled.
 
+- Tap the folder button to group threads by project. The phone remembers the view. Tap a project heading to fold it, or use **Working** and **Needs attention** to find active agents, requests and errors. Search also matches project names and worktree branches.
+- Swipe a thread to the left or hold it to pin it. Pinning a member keeps the whole family or comparison together at the top. Use **New reply** (**Unread** on a narrow phone) to find replies you have yet to open. Opening only the terminal or changes leaves them unread. Each paired computer has its own pins and reply markers on the phone.
 - Open **Compare** on the thread list to follow existing comparisons and open each agent's thread. Start comparisons and keep results on the computer.
-- Tap a thread title for its token counts and estimated cost at API prices. The full usage dashboard is on the computer.
+- In **Terminal**, tap a number to join a shell from your computer. The last device to open or resize it sets the number of columns and rows. Scroll sideways to read a wider screen or tap **Fit terminal to this panel** to use the phone’s size. Choose **Refresh terminals** in the menu to discover new tabs. Each tab keeps its unsent command until you leave the screen. If a replacement uses the same slot, the phone asks before bringing the draft into it. Switching tabs never sends a command. After a disconnect from an older computer that cannot list shells, tap Refresh to reconnect. If the original folder was replaced, restore it or use the menu to stop the identified shell.
+- Tap a thread title for its token counts and estimated cost at API prices. **Usage**, in the settings, has the totals of every thread.
 - Type `/` to insert a saved prompt into a draft. In **Settings**, the agent switches for reply suggestions and context sharing apply to the paired computer and its other clients.
 - While disconnected, you can search loaded thread titles and edit drafts. Message search, sending and approvals require a connection.
+- Drafts belong to the paired computer. With a service that supports delivery receipts, the phone saves a tracking ID before sending. If saving fails, the message stays in the composer. If the connection drops, Yume checks whether the computer received it when you return. Photos stay in memory, so you may have to attach them again after restarting the app.
+- If you lock the phone while it connects, Yume waits until the app returns to the foreground. Tapping a notification opens the thread on the computer that sent it if the pairing and thread still exist.
 
 The phone reaches the computer in one of these ways, and moves between those it knows by itself:
 
@@ -21,9 +26,11 @@ Each phone gets a key of its own, listed under **Paired phones**: remove it ther
 
 **Notifications** tell you when an agent needs permission or finishes a task. On iOS without push credentials, Yume can show local alerts while the app is open and connected. Alerts when the app is closed require a build with an Expo project and push credentials for Apple or Google. Push notifications include the thread title but no message content.
 
-| | | | |
-| --- | --- | --- | --- |
-| ![The threads in the mobile app, one waits for an answer](screenshots/46-app-threads.webp) | ![A permission request in the mobile app](screenshots/47-app-approval.webp) | ![The changes of a thread in the mobile app](screenshots/48-app-changes.webp) | ![The terminal in the mobile app](screenshots/49-app-terminal.webp) |
+**Usage**, in the settings of the app, shows what you spent per agent and per model, in cost or tokens, and the limits each agent reports. Touch the chart to read a day. The filter by agent and the detail of a model stay on the computer.
+
+| | | | | |
+| --- | --- | --- | --- | --- |
+| ![The threads in the mobile app, one waits for an answer](screenshots/46-app-threads.webp) | ![A permission request in the mobile app](screenshots/47-app-approval.webp) | ![The changes of a thread in the mobile app](screenshots/48-app-changes.webp) | ![The terminal in the mobile app](screenshots/49-app-terminal.webp) | ![The usage page in the mobile app](screenshots/60-app-usage.webp) |
 
 The app is not in the stores: build it from the source. Android needs JDK 17 or 21 and the Android SDK, iOS needs a Mac with Xcode.
 

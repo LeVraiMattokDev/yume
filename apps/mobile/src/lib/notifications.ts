@@ -4,7 +4,7 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import { locale, t } from "../i18n/index.ts";
-import { call, getState, onDaemonEvent, set, switchComputer, useApp } from "../state/store.ts";
+import { call, followNotification, getState, onDaemonEvent, set, useApp } from "../state/store.ts";
 import { localAlert } from "./local-alert.ts";
 
 /** Given by whoever builds the app (see `app.config.ts`): without it there is nobody to send notifications. */
@@ -53,6 +53,8 @@ export function useNotifications() {
   const ready = useApp((s) => s.ready);
   const response = Notifications.useLastNotificationResponse();
   const opened = useRef<string | null>(null);
+  const cancelOpening = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancelOpening.current?.(), []);
 
   useEffect(() => {
     if (!connected) return;
@@ -85,14 +87,11 @@ export function useNotifications() {
   useEffect(() => {
     const id = response?.notification.request.identifier;
     const { threadId, computerId } = response?.notification.request.content.data ?? {};
-    if (!ready || !id || opened.current === id || typeof threadId !== "string") return;
+    if (!ready || !id || opened.current === id) return;
     opened.current = id;
     Notifications.clearLastNotificationResponse();
-    if (typeof computerId === "string" && computerId !== getState().computerId) {
-      router.dismissTo("/");
-      void switchComputer(computerId);
-    }
-    router.navigate({ pathname: "/thread/[id]", params: { id: threadId } });
+    cancelOpening.current?.();
+    cancelOpening.current = followNotification(computerId, threadId, () => router.dismissTo("/"), (id) => router.navigate({ pathname: "/thread/[id]", params: { id } }));
   }, [ready, response, router]);
 }
 

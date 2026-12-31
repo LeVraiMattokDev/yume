@@ -4,8 +4,8 @@ export interface CutCommands {
   copy: (text: string) => Promise<void>;
   /** `document.execCommand` on the restored selection. */
   exec: (command: "cut" | "delete") => boolean;
-  /** Puts the focus and the selection back on the field. */
-  restore: () => void;
+  /** Returns false if the user moved on while the clipboard was busy. */
+  restore: () => boolean;
 }
 
 /**
@@ -19,7 +19,7 @@ export async function cutSelection(selected: string, cmd: CutCommands): Promise<
   } catch {
     copied = false;
   }
-  cmd.restore();
+  if (!cmd.restore()) return false;
   return cmd.exec(copied ? "delete" : "cut");
 }
 

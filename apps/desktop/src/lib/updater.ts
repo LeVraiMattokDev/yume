@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { isTauri } from "./connection.ts";
+import { preferences } from "./preferences.ts";
 
 /**
  * Desktop app updates, from the signed `latest.json` of the GitHub releases.
@@ -21,14 +22,14 @@ const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const CHANNEL_KEY = "yume.updateChannel";
 type Channel = "stable" | "nightly";
 export function updateChannel(version = __APP_VERSION__): Channel {
-  const saved = globalThis.localStorage?.getItem(CHANNEL_KEY);
+  const saved = preferences.getItem(CHANNEL_KEY);
   if (saved === "stable" || saved === "nightly") return saved;
   return version.includes("-nightly.") ? "nightly" : "stable";
 }
 
 export function selectChannel(channel: Channel) {
   if (channel === updateChannel() || state.kind === "installing" || state.kind === "checking" || state.kind === "unsupported") return;
-  localStorage.setItem(CHANNEL_KEY, channel);
+  preferences.setItem(CHANNEL_KEY, channel);
   void pending?.close().catch(() => {});
   pending = null;
   set({ kind: "idle" });

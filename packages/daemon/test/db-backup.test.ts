@@ -52,8 +52,19 @@ describe("the copy made before a migration", () => {
     const writer = new Database(path);
     writer.exec("INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('q', 'Blog', '/blog', 1, 1)");
     writer.close();
-    openDb(path).sqlite.close();
-    reader.close();
+    const begun = performance.now();
+    try {
+      const { sqlite } = openDb(path);
+      try {
+        expect(sqlite.pragma("busy_timeout", { simple: true })).toBe(5000);
+      } finally {
+        sqlite.close();
+      }
+    } finally {
+      reader.close();
+    }
+    // The full write timeout is for other writers, not for readers keeping a snapshot open.
+    expect(performance.now() - begun).toBeLessThan(4000);
     expect(read(backupPath(path, 8))).toEqual({ version: 8, projects: ["Shop", "Blog"], intact: "ok" });
   });
 

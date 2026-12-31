@@ -72,17 +72,17 @@ export interface Located {
 }
 
 /**
- * Where `rel` really is inside `root`. `rel` is relative ("" for the root, "/" or "\" as separators);
+ * A relative name inside the project ("" for the root, "/" separates folders).
+ * A backslash is part of the name on POSIX and a separator on Windows.
  * absolute paths, drive letters, ".." segments and NUL bytes are refused before touching the disk.
  * Then each step is resolved on its own: every one must stay inside the root's real path, and none
  * may come back to a folder already on the way (a link to a parent would nest forever).
  */
 export async function locate(root: string, rel: string): Promise<Located> {
   if (rel.includes("\0")) throw outside();
-  const clean = rel.replace(/\\/g, "/");
-  if (clean.startsWith("/") || /^[a-zA-Z]:/.test(clean)) throw outside();
+  const clean = sep === "\\" ? rel.replace(/\\/g, "/") : rel;
+  if (/^(?:[/\\]|[a-zA-Z]:)/.test(clean) || clean.split(/[/\\]/).includes("..")) throw outside();
   const parts = clean.split("/").filter((p) => p && p !== ".");
-  if (parts.includes("..")) throw outside();
   let base: string;
   try {
     base = await realpath(root);
@@ -119,7 +119,14 @@ const identity = (st: BigIntStats) => `${st.dev}:${st.ino}`;
 
 export async function listFolder(root: string, rel: string): Promise<FileListing> {
   return retry(async () => {
-    const at = await locate(root, rel);
+    const at = await locate(root, rel).catch((err) => {
+      // Older clients also type Windows folder separators on a connected Unix
+      // machine. Only browse that spelling when no exact name was found.
+      if (err instanceof RpcError && err.code === "not_found" && sep === "/" && rel.includes("\\")) {
+        return locate(root, rel.replace(/\\/g, "/"));
+      }
+      throw err;
+    });
     if (!(await stat(at.real).catch(changed)).isDirectory()) throw new RpcError("bad_request", "Not a folder");
     const before = await steps(at);
     // Folders on the way, by identity too: a bind mount can nest a folder in itself without any link.

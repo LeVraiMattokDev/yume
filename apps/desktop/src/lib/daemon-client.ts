@@ -24,6 +24,11 @@ export interface ConnectionTarget {
   token: string;
 }
 
+/** A request left this client but its reply never arrived. The daemon may have applied it. */
+export class TransportError extends Error {
+  override name = "TransportError";
+}
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 /**
@@ -50,17 +55,27 @@ export class DaemonClient {
   }
 
   close() {
+    if (this.stopped) return;
     this.stopped = true;
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.ws?.close();
+    this.retireSocket();
+    if (this.status.state !== "closed" || this.status.retryInMs !== null) {
+      this.setStatus({ state: "closed", reason: getT().connection.disconnected, retryInMs: null });
+    }
   }
 
   /** A phone back from the background: retries now, and drops a socket that no longer answers. */
   wake(patience = 4000) {
     if (this.stopped) return;
-    if (this.status.state === "open") this.call("daemon.info", {}, patience).catch(() => this.reopen());
+    if (this.status.state === "open") {
+      const ws = this.ws;
+      this.call("daemon.info", {}, patience).catch(() => {
+        // A close or another wake check may already have retired this socket.
+        if (this.ws === ws && this.status.state === "open") this.reopen();
+      });
+      return;
+    }
     // A try made before the network was back can hang for a minute.
-    else if (this.status.state === "connecting" || (this.status.state === "closed" && this.status.retryInMs !== null)) this.reopen();
+    if (this.status.state === "connecting" || (this.status.state === "closed" && this.status.retryInMs !== null)) this.reopen();
   }
 
   /** A computer that falls asleep closes nothing: a connection that waits for no answer is asked for one. */
@@ -70,22 +85,27 @@ export class DaemonClient {
 
   private reopen() {
     if (this.stopped) return;
+    this.retireSocket();
+    this.attempt = 0;
+    this.open();
+  }
+
+  private retireSocket() {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     const stale = this.ws;
+    this.ws = null;
     // A dead socket can take minutes to say it closed: it is not waited for.
     if (stale) {
       stale.onopen = stale.onmessage = stale.onclose = null;
       stale.close();
     }
     this.dropPending();
-    this.attempt = 0;
-    this.open();
   }
 
   private dropPending() {
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
-      p.reject(new Error(getT().connection.closed));
+      p.reject(new TransportError(getT().connection.closed));
     }
     this.pending.clear();
   }
@@ -115,10 +135,16 @@ export class DaemonClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(getT().connection.timedOut(method)));
+        reject(new TransportError(getT().connection.timedOut(method)));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-      ws.send(JSON.stringify({ t: "req", id, method, params }));
+      try {
+        ws.send(JSON.stringify({ t: "req", id, method, params }));
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 

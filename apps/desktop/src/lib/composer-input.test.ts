@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@yume/protocol";
-import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, recipientOf, slashQuery, splitMention } from "./composer-input.ts";
+import { appendQuote, insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, recipientOf, slashQuery, splitMention } from "./composer-input.ts";
 import { promptsOf, stepHistory } from "./prompt-history.ts";
+
+describe("quoting selected output", () => {
+  it("quotes every line once on Windows and keeps the indentation", () => {
+    expect(appendQuote("", "\r\n    code\r\n\r\nnext\r\n")).toBe(">     code\n>\n> next\n\n");
+  });
+
+  it("preserves Markdown breaks in the draft and leaves the cursor below the new quote", () => {
+    expect(appendQuote("a  ", "b")).toBe("a  \n\n> b\n\n");
+    expect(appendQuote("a\n", "b")).toBe("a\n\n> b\n\n");
+    expect(appendQuote("a\n\n", "b")).toBe("a\n\n> b\n\n");
+    expect(appendQuote("keep", "  \r\n ")).toBe("keep");
+  });
+});
 
 describe("slash commands", () => {
   it("reads the command at the start of the field", () => {
@@ -94,6 +107,65 @@ describe("file mentions", () => {
     expect(insertMention("see @src/a now", { start: 4, query: "src/a" }, 10, "src/app.ts", false)).toEqual({ text: "see @src/app.ts now", caret: 16 });
     expect(insertMention("@my", { start: 0, query: "my" }, 3, "my file.md", false).text).toBe('@"my file.md" ');
   });
+
+  it("keeps the caret inside a quoted folder while completing a file in the middle of a sentence", () => {
+    const text = "see @my and @later";
+    const folder = insertMention(text, mentionQuery(text, 7)!, 7, "my folder", true);
+    expect(folder).toEqual({ text: 'see @"my folder/" and @later', caret: 'see @"my folder/'.length });
+    const typed = folder.text.slice(0, folder.caret) + "some fi" + folder.text.slice(folder.caret);
+    const caret = folder.caret + "some fi".length;
+    const mention = mentionQuery(typed, caret)!;
+    expect(splitMention(mention.query)).toEqual({ dir: "my folder", partial: "some fi" });
+    const file = insertMention(typed, mention, caret, "my folder/some file.ts", false);
+    expect(file).toEqual({ text: 'see @"my folder/some file.ts" and @later', caret: 'see @"my folder/some file.ts" '.length });
+    expect(mentionQuery(file.text, file.caret)).toBeNull();
+    expect(mentionQuery(file.text, file.text.length)?.query).toBe("later");
+  });
+
+  it("replaces the full quoted name, even with its suffix after the caret", () => {
+    const text = 'read @"my folder/old file.md" next';
+    const opening = text.indexOf('"');
+    expect(insertMention(text, mentionQuery(text, opening)!, opening, "new file.md", false).text)
+      .toBe('read @"new file.md" next');
+    const caret = text.indexOf("old") + 1;
+    const folder = insertMention(text, mentionQuery(text, caret)!, caret, "my folder/other folder", true);
+    expect(folder.text).toBe('read @"my folder/other folder/" next');
+    const mention = mentionQuery(folder.text, folder.caret)!;
+    expect(mention.query).toBe("my folder/other folder/");
+    expect(insertMention(folder.text, mention, folder.caret, mention.query + "file", false).text)
+      .toBe('read @"my folder/other folder/file" next');
+  });
+
+  it("reads at signs in package scopes, filenames and quoted names", () => {
+    for (const query of ["@scope/pkg", "src/@team/repo@v2/read", "nested/mail@host"]) {
+      expect(mentionQuery("see @" + query, 5 + query.length)).toEqual({ start: 4, query });
+    }
+    const text = 'see @"old @name" and @"src @scope/pa';
+    expect(mentionQuery(text, text.length)).toMatchObject({ start: text.indexOf('@"src'), query: "src @scope/pa" });
+    expect(mentionQuery('@"done @name"', 13)).toBeNull();
+    expect(mentionQuery('@"unfinished\nnew line', 21)).toBeNull();
+  });
+
+  it("escapes quotes in names without ending the active folder", () => {
+    const path = 'say "hi" @team';
+    const folder = insertMention("@say", { start: 0, query: "say" }, 4, path, true);
+    expect(folder.text).toBe('@"say \\"hi\\" @team/"');
+    const mention = mentionQuery(folder.text, folder.caret)!;
+    expect(mention.query).toBe(path + "/");
+    const file = insertMention(folder.text, mention, folder.caret, path + '/a"b', false);
+    expect(file.text).toBe('@"say \\"hi\\" @team/a\\"b" ');
+    expect(mentionQuery(file.text, file.caret)).toBeNull();
+  });
+
+  it("preserves escaped backslashes in a picked folder and accepts typed Windows separators", () => {
+    const path = 'reports\\archive "2025"';
+    const folder = insertMention("@re", { start: 0, query: "re" }, 3, path, true);
+    const mention = mentionQuery(folder.text, folder.caret)!;
+    expect(splitMention(mention.query, mention.quoted)).toEqual({ dir: path, partial: "" });
+    const typed = '@"my folder\\fi';
+    const manual = mentionQuery(typed, typed.length)!;
+    expect(splitMention(manual.query, manual.quoted)).toEqual({ dir: "my folder", partial: "fi" });
+  });
 });
 
 describe("a message for a Baku", () => {
@@ -112,6 +184,22 @@ describe("a message for a Baku", () => {
 
   it("leaves files and longer words alone", () => {
     for (const text of ["ask @Momo", "@momo.ts", "@momo/src", "@Momos", "@", "Momo hi"]) expect(to(text)).toBeNull();
+  });
+
+  it("keeps a picked file distinct from a recipient even when the Baku list loads later", () => {
+    for (const path of ["Momo", "Momo,notes", "Momo 2", "zoe", "README.md", "src/app.ts"]) {
+      const file = insertMention("@m read this", { start: 0, query: "m" }, 2, path, false);
+      expect(file.text).toBe('@"' + path + '" read this');
+      expect(recipientOf(file.text, [...bakus, { name: path }, { name: '"' + path + '"' }])).toBeNull();
+    }
+  });
+
+  it("can still pick a Baku whose name itself begins with a quote or backslash", () => {
+    for (const name of ['"Momo"', '\\"Momo"', "\\\\Momo"]) {
+      const message = insertRecipient("@ read it", 1, name);
+      const baku = { name };
+      expect(recipientOf(message.text, [baku])).toEqual({ baku, rest: "read it" });
+    }
   });
 
   it("puts the chosen name before what was already typed", () => {

@@ -10,6 +10,7 @@ import { openDb } from "../src/db/index.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import type { TurnContext } from "../src/providers/types.ts";
 import { Store } from "../src/store.ts";
+import { SendReceipts } from "../src/send-receipts.ts";
 import { EventBus, TurnRunner } from "../src/turns.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "yume-restart-"));
@@ -98,6 +99,28 @@ describe("messages that wait when the daemon stops", () => {
   };
   const texts = (turns: TurnRunner, threadId: string) => turns.queue(threadId).map((m) => m.text);
 
+  it("recognizes started and queued requests across a daemon restart", async () => {
+    let store = start();
+    const threadId = newThread(store);
+    const turns = runner(store);
+    const first = { threadId, requestId: "a".repeat(32), text: "First" };
+    const second = { threadId, requestId: "b".repeat(32), text: "Later", attachments: [file] };
+    const receipts = new SendReceipts(store);
+    const started = await receipts.send(first, async (id) => turns.submit(threadId, first.text, [], "auto", {}, id));
+    const queued = await receipts.send(second, async (id) => turns.submit(threadId, second.text, [file], "queue", {}, id));
+    await stop(turns, threadId);
+
+    store = start();
+    const again = new SendReceipts(store);
+    const unexpected = vi.fn(async () => { throw new Error("Repeated submit"); });
+    expect(await again.send(first, unexpected)).toEqual(started);
+    expect(await again.send(second, unexpected)).toEqual(queued);
+    expect(unexpected).not.toHaveBeenCalled();
+    expect(texts(runner(store), threadId)).toEqual(["Later"]);
+    const saved = JSON.stringify(store.receipt(threadId, second.requestId));
+    for (const content of [file.dataBase64, file.name, second.text]) expect(saved).not.toContain(content);
+  });
+
   it("are still there, in order and with their files, and go out when the user says so", async () => {
     let store = start();
     const threadId = newThread(store);
@@ -154,9 +177,9 @@ describe("messages that wait when the daemon stops", () => {
     turns.promote(threadId, turns.queue(threadId)[2]!.id);
     expect(texts(turns, threadId)).toEqual(["b", "c", "a"]);
     expect(store.listQueued().filter((m) => m.threadId === threadId).map((m) => m.text)).toEqual(["b", "c", "a"]);
-    await stop(turns, threadId);
     await vi.waitFor(() => expect(texts(turns, threadId)).toEqual(["c", "a"]));
     await stop(turns, threadId);
+    expect(texts(runner(start()), threadId)).toEqual(["c", "a"]);
   });
 
   const waiting = (store: Store, threadId: string, text: string) => store.addQueued({ id: `que_${threadId}${text}`, threadId, turnId: `turn_${threadId}${text}`, position: 1, text, files: [], extras: {}, createdAt: 0 });

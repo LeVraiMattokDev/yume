@@ -10,7 +10,7 @@ import { FOCUS_COMPOSER_EVENT } from "../../lib/shortcuts.ts";
 import { closeErrand, hear, openBaku, useBakus, useRecipient } from "../../state/bakus.ts";
 import { draftKeyOf, getState, setComposerDraft, useApp } from "../../state/store.ts";
 import { IconClose } from "../icons.tsx";
-import { Markdown } from "../Markdown.tsx";
+import { RichText } from "../RichText.tsx";
 import { Tooltip } from "../Tooltip.tsx";
 import { BakuFigure } from "./BakuFigure.tsx";
 import { useBakuNow } from "./parts.tsx";
@@ -56,7 +56,7 @@ export function Perch({ resting = false }: { resting?: boolean }) {
   const t = useT();
   const key = useApp(draftKeyOf);
   const bakus = useBakus((d) => d.bakus);
-  const errands = useBakus((d) => d.errands[key]) ?? NO_ERRANDS;
+  const errands = useApp((s) => s.errands[key]) ?? NO_ERRANDS;
   const errandThreadIds = useMemo(
     () =>
       !bakus?.length || !errands.length
@@ -202,7 +202,7 @@ function Bubble({ seat: { baku, now }, composer }: { seat: Seat; composer: strin
       {words && (
         <>
           <div className="baku-answer yume-scroll max-h-44 overflow-y-auto pr-3 pl-3.5">
-            <Markdown text={words} />
+            <RichText text={words} />
           </div>
           <div className="flex flex-wrap items-center gap-1 px-1.5 pt-1 pb-1.5">
             <TextButton onClick={use} strong>

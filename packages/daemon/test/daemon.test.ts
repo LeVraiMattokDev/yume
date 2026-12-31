@@ -15,9 +15,11 @@ import { Looker } from "../src/design/look.ts";
 import { BakuService } from "../src/baku/service.ts";
 import { BakuStore } from "../src/baku/store.ts";
 import { CompareService } from "../src/compare.ts";
+import * as git from "../src/git.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { McpManager } from "../src/mcp/manager.ts";
+import { THREAD_HEADER } from "../src/mcp/yume-server.ts";
 import { createRegistry, type ProviderRegistry } from "../src/providers/registry.ts";
 import { runProcess } from "../src/providers/process.ts";
 import type { ProviderAdapter } from "../src/providers/types.ts";
@@ -42,10 +44,19 @@ let database: ReturnType<typeof openDb>["db"];
 let sqlite: ReturnType<typeof openDb>["sqlite"];
 const TOKEN = "t".repeat(43);
 
+// Cursor reads its candidates at import time. Do not start installed CLIs or depend on their login state.
+vi.hoisted(() => {
+  for (const agent of ["CLAUDE", "CODEX", "GEMINI", "CURSOR", "AGY", "VIBE_ACP"]) {
+    vi.stubEnv(`YUME_${agent}_BIN`, `${import.meta.dirname}/fixtures/not-installed/${agent}`);
+  }
+  vi.stubEnv("YUME_NO_ACP", "");
+});
+
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "yume-test-"));
   // The models of whoever runs the tests stay out of them.
-  process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, "claude"));
+  vi.stubEnv("CODEX_HOME", join(dir, "codex"));
   const config = loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv);
   const opened = openDb(config.dbPath);
   const { db } = opened;
@@ -125,6 +136,7 @@ const slowStop: ProviderAdapter = {
 };
 
 afterAll(async () => {
+  vi.unstubAllEnvs();
   server?.close();
   sqlite?.close();
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -267,7 +279,7 @@ describe("daemon WebSocket", () => {
     const providers = await listProviders();
     expect(providers.find((p) => p.id === "mock")?.availability.state).toBe("ready");
     for (const id of ["claude-code", "codex", "gemini", "cursor", "antigravity", "mistral-vibe"]) {
-      expect(providers.find((p) => p.id === id)?.availability.state).toMatch(/ready|missing/);
+      expect(providers.find((p) => p.id === id)?.availability.state).toBe("missing");
     }
 
     const project = await c.call<{ id: string }>("projects.create", { name: "Yume", path: dir });
@@ -291,7 +303,6 @@ describe("daemon WebSocket", () => {
     const threads = await c.call<{ title: string; status: string }[]>("threads.list", { projectId: project.id });
     expect(threads[0]).toMatchObject({ title: "Add a night mode", status: "idle" });
     c.ws.close();
-    // Detecting the five agent CLIs, then a full demo turn: about 5 s on a busy machine.
   }, 20_000);
 
   it("gives a thread opened mid turn everything streamed so far", async () => {
@@ -623,7 +634,7 @@ describe("v0.2: threads without a project, settings, usage", () => {
     expect(gemini?.quota).toBeNull();
     expect(gemini?.status).toMatch(/unsupported|missing/);
 
-    const thread = await c.call<{ id: string }>("threads.create", { providerId: "mock" });
+    const thread = await c.call<{ id: string }>("threads.create", { providerId: "mock", mode: "auto-accept-edits" });
     await c.call("threads.subscribe", { threadId: thread.id });
     await c.call("threads.send", { threadId: thread.id, text: "hello" });
     await waitFor(() => c.events.some((e) => e.type === "turn.completed" && e.threadId === thread.id), 10_000);
@@ -806,7 +817,7 @@ describe("v0.2.2: renaming and removing a project", () => {
     expect(c.events.some((e) => e.type === "project.updated" && e.project.name === "Kept")).toBe(true);
 
     const isolated = await c.call<{ id: string; cwd: string }>("threads.create", { projectId: project.id, providerId: "mock", title: "Isolated", workspace: "worktree" });
-    const chat = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud" });
+    const chat = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "mock", model: "cloud", mode: "auto-accept-edits" });
     await c.call("threads.subscribe", { threadId: chat.id });
     const attachment = { name: "spec.txt", mime: "text/plain", dataBase64: Buffer.from("spec").toString("base64") };
     await c.call("threads.send", { threadId: chat.id, text: "Read the spec", attachments: [attachment] });
@@ -920,6 +931,46 @@ describe("v0.2.2: renaming and removing a project", () => {
     c.ws.close();
   });
 
+  it("drops the worktree and never starts an MCP sub-agent when its parent is archived during creation", async () => {
+    const c = connect();
+    await c.ready;
+    const { folder, clean } = newRepo("archived-parent-");
+    const { id: projectId } = await c.call<{ id: string }>("projects.create", { name: "Parent", path: folder });
+    const { id: threadId } = await c.call<{ id: string }>("threads.create", { projectId, providerId: "mock", title: "Parent" });
+    const agent = new Client({ name: "parent", version: "1.0.0" });
+    const create = git.createWorktree;
+    const worktrees = vi.spyOn(git, "createWorktree").mockImplementationOnce(async (input) => {
+      const made = await create(input);
+      await c.call("threads.settle", { threadId });
+      return made;
+    });
+    const run = vi.spyOn(registry.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    try {
+      const headers = { Authorization: `Bearer ${TOKEN}`, [THREAD_HEADER]: threadId };
+      await agent.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers } }));
+      const start = () => agent.callTool({
+        name: "create_thread",
+        arguments: { projectId, providerId: "mock", title: "Sub", workspace: "worktree", message: "Start" },
+      });
+      const result = await start();
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("Parent thread is archived");
+      expect(run).not.toHaveBeenCalled();
+      expect(store.listThreads({ projectId, includeArchived: true })).toMatchObject([{ id: threadId, archivedAt: expect.any(Number) }]);
+      expect(clean()).toBe(true);
+      // Another request after the archive must fail before starting a checkout.
+      expect((await start()).isError).toBe(true);
+      expect(worktrees).toHaveBeenCalledTimes(1);
+      await c.call("threads.update", { threadId, archived: false });
+      expect(await c.call("threads.create", { projectId, providerId: "mock", parentThreadId: threadId })).toMatchObject({ parentThreadId: threadId });
+    } finally {
+      run.mockRestore();
+      worktrees.mockRestore();
+      await agent.close();
+      c.ws.close();
+    }
+  });
+
   it("refuses a sub-agent whose parent thread was deleted while its worktree was being made", async () => {
     const c = connect();
     await c.ready;
@@ -953,7 +1004,7 @@ describe("v0.2.2: renaming and removing a project", () => {
   });
 });
 
-describe("a failed turn", () => {
+describe("failed and interrupted turns", () => {
   it("tells a client that comes later why the last turn failed", async () => {
     registry.register({
       ...slowStop,
@@ -976,6 +1027,21 @@ describe("a failed turn", () => {
     c.ws.close();
   }, 20_000);
 
+  it("stops the current turn even when the thread is archived through an update", async () => {
+    registry.register(slowStop);
+    const c = connect();
+    await c.ready;
+    const { id: threadId } = await c.call<{ id: string }>("threads.create", { providerId: "slow-stop" });
+    await c.call("threads.send", { threadId, text: "First" });
+    await c.call("threads.send", { threadId, text: "Later", delivery: "queue" });
+    const archived = await c.call("threads.update", { threadId, archived: true, title: "Paused" });
+    expect(archived).toMatchObject({ status: "idle", archivedAt: expect.any(Number), title: "Paused" });
+    const messages = await c.call<Message[]>("threads.messages", { threadId });
+    expect(messages.at(-1)).toMatchObject({ state: "complete", parts: [{ text: "_Interrupted._" }] });
+    expect(await c.call("threads.queue", { threadId })).toMatchObject([{ text: "Later" }]);
+    c.ws.close();
+  });
+
   it("keeps the messages that wait when their thread is settled, and gives them back with it", async () => {
     registry.register(slowStop);
     const c = connect();
@@ -983,9 +1049,9 @@ describe("a failed turn", () => {
     const project = await c.call<{ id: string }>("projects.create", { name: "Settling", path: dir });
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
     await c.call("threads.send", { threadId: thread.id, text: "First" });
-    const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
     await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer", attachments: [{ name: "plan.txt", mime: "text/plain", dataBase64: "UGxhbg==" }] });
     await c.call("threads.send", { threadId: thread.id, text: "Then test", delivery: "queue" });
+    const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
     expect((await settling).archivedAt).toBeTruthy();
     const asked = async () =>
       (await c.call<Message[]>("threads.messages", { threadId: thread.id })).flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.kind === "text" ? p.text : [])) : []));

@@ -4,7 +4,7 @@ import { useNavigation, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../src/i18n/index.ts";
 import { useIsRepo } from "../src/lib/repo.ts";
-import { NEW_DRAFT, set, startThread, useApp } from "../src/state/store.ts";
+import { getState, NEW_DRAFT, set, startThread, useApp } from "../src/state/store.ts";
 import { Chip, Composer } from "../src/ui/Composer.tsx";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Empty, Header, Text } from "../src/ui/kit.tsx";
@@ -14,6 +14,7 @@ export default function New() {
   const router = useRouter();
   const navigation = useNavigation();
   const { bottom } = useSafeAreaInsets();
+  const computerId = useApp((s) => s.computerId);
   const next = useApp((s) => s.next);
   const known = useApp((s) => s.providers.length > 0);
   const project = useApp((s) => s.projects.find((p) => p.id === s.next.projectId));
@@ -40,6 +41,7 @@ export default function New() {
             {isRepo && <Chip icon="branch" title={t.composer.workspace} label={worktree ? t.composer.isolatedBranch : t.composer.projectFolder} onPress={() => router.push({ pathname: "/choose", params: { what: "workspace" } })} />}
           </View>
           <Composer
+            key={computerId}
             draftKey={NEW_DRAFT}
             placeholder={t.mobile.placeholder}
             autoFocus
@@ -48,7 +50,7 @@ export default function New() {
               if (next.worktree !== worktree) set((s) => ({ next: { ...s.next, worktree } }));
               const id = await startThread();
               // In its place: "back" leads to the list. Unless the user went elsewhere meanwhile.
-              if (id && navigation.isFocused()) router.replace({ pathname: "/thread/[id]", params: { id } });
+              if (id && getState().computerId === computerId && navigation.isFocused()) router.replace({ pathname: "/thread/[id]", params: { id } });
             }}
           />
         </View>

@@ -31,6 +31,35 @@ describe("search in messages", () => {
     expect((await search("l'agent"))[0]).toMatchObject({ before: "İİ cafe\u0301! 각 ", match: "l’agent" });
   });
 
+  it("includes the whole original character when matching part of its decomposition", async () => {
+    say(thread("A"), "text 각 end");
+    expect((await search("ᅡᆨ"))[0]).toMatchObject({ before: "text ", match: "각", after: " end" });
+  });
+
+  it("does not return every message when the entire query folds away", async () => {
+    say(thread("A"), "written without an accent");
+    expect(await search("\u0301\u0300")).toEqual([]);
+    expect((await search("\u0301   written"))[0]?.match).toBe("written");
+  });
+
+  it("keeps accents and emoji around matches in a long reply", async () => {
+    say(thread("A"), "b".repeat(1023) + "🌕" + "각".repeat(1800) + " TEST cafe\u0301! right");
+    expect((await search("cafe"))[0]).toMatchObject({ before: "…TEST ", match: "cafe\u0301", after: "! right" });
+  });
+
+  it("preserves private-use glyphs in the source instead of splitting the excerpt at them", async () => {
+    const text = "a\uE000b needle c\uE000d";
+    say(thread("A"), text);
+    expect((await search("needle"))[0]).toMatchObject({ before: "a\uE000b ", match: "needle", after: " c\uE000d" });
+  });
+
+  it("does not cut a surrogate pair at either edge of a snippet", async () => {
+    say(thread("A"), "a🌕" + "b".repeat(39) + "needle" + "c".repeat(159) + "🐈d");
+    const [hit] = await search("needle");
+    expect(hit!.before).toEqual("…" + "b".repeat(39));
+    expect(hit!.after).toEqual("c".repeat(159) + "…");
+  });
+
   it("takes the query literally", async () => {
     const a = thread("A");
     say(a, "100% of node_modules (all)");

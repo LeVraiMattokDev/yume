@@ -15,6 +15,16 @@ export const rowClass = (active: boolean, archived: boolean) =>
 
 const ROW_BUTTON = "yume-item grid size-6 shrink-0 place-items-center rounded-icon text-white/80 hover:bg-white/15 hover:text-white data-[menu-open]:bg-white/15 phone:size-9";
 
+/** Cover the provider icon without moving the label or the actions. */
+export function ThreadNumber({ digit }: { digit: number }) {
+  return (
+    <kbd aria-hidden data-thread-number={digit}
+      className="pointer-events-none absolute top-1/2 left-1.5 grid size-[19px] -translate-y-1/2 place-items-center rounded-[5px] bg-cloud-warm font-sans text-xs font-semibold text-sky-ink shadow-[var(--shadow-ink-sm)]">
+      {digit}
+    </kbd>
+  );
+}
+
 /** Small square button of a row (24 px), shown on hover or focus in the row's fixed slot. */
 export function RowButton({ label, onClick, children, menu }: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; children: ReactNode; menu?: boolean }) {
   return (

@@ -1,5 +1,20 @@
 /* Desktop only. The phone shell keeps its sky and compact controls. */
 .rail-label, .tool-name { display: none; }
+/* On a short desktop the brand is hidden. Leave space beside Search for the sidebar toggle. */
+@media (max-height: 500px) {
+  .clairiere .thread-actions { padding-right: 3rem; }
+  .clairiere .thread-actions button {
+    height: 2.5rem;
+    min-width: 0;
+    justify-content: center;
+    gap: .25rem;
+    padding-inline: .25rem;
+    white-space: nowrap;
+    font-size: var(--text-xs);
+  }
+  .clairiere .thread-actions button[aria-haspopup] { width: 2.5rem; flex-shrink: 0; }
+  .clairiere .thread-actions :is(kbd, span) { display: none; }
+}
 /* The rail sits on the shaded side of the full-window painting. */
 .clairiere .thread-rail footer {
   border-top: 1px solid rgb(255 255 255 / 16%);

@@ -28,7 +28,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, branchAhead, committedDiff, committedFiles, gitCommit, gitDiff, gitDiscard, gitDiscardAll, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar } from "./git.ts";
+import { GitError, committedDiff, gitBranch, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type GitHistory } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -36,9 +36,10 @@ import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { listFolder, readPreview } from "./files.ts";
-import { findFiles } from "./find-files.ts";
+import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
+import { SendReceipts } from "./send-receipts.ts";
 import { searchMessages } from "./search.ts";
 import type { T3ImportService } from "./t3/import.ts";
 import type { UsageService } from "./usage.ts";
@@ -148,7 +149,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     return { worktree: thread.worktree, project: requireProject(thread.projectId) };
   };
   /** Where git writes for a thread: its worktree, checked to be still its own. Never `cwd` then, which goes back to the project once the worktree is removed. */
-  const writableFolder = async (thread: Thread) => (thread.worktree ? worktreeTop(requireProject(thread.projectId).path, thread.worktree) : thread.cwd);
+  const writableFolder = async (thread: Thread, expectedRevision?: string) => {
+    const cwd = thread.worktree ? await worktreeTop(requireProject(thread.projectId).path, thread.worktree) : thread.cwd;
+    if (expectedRevision && (await gitStatus(cwd, { review: true })).revision !== expectedRevision) {
+      throw new RpcError("conflict", "These changes have moved since you last saw them. Review them again.");
+    }
+    return cwd;
+  };
   /** Git actions: their refusals reach the user as plain messages, then the Changes panel refreshes. */
   const gitAction = async <T,>(threadId: string, run: (thread: Thread) => Promise<T>, changes = true): Promise<T> => {
     const thread = requireThread(threadId);
@@ -161,12 +168,23 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (changes) bus.publish({ type: "git.changed", threadId });
     }
   };
-  /** A git action that changes something, which an archived thread no longer does. */
+  // Two clients must not both approve the same revision and then write over one another.
+  const changing = new Set<string>();
   const gitChange = <T,>(threadId: string, run: (thread: Thread) => Promise<T>) =>
-    gitAction(threadId, async (thread) => {
+    gitAction(threadId, (thread) => turns.gate.run(thread.projectId, async () => {
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
-      return run(thread);
-    });
+      const project = requireProject(thread.projectId).path;
+      if (changing.has(project)) throw new RpcError("conflict", "Another Git action is in progress in this project. Try again when it finishes.");
+      changing.add(project);
+      try {
+        return await run(thread);
+      } finally {
+        changing.delete(project);
+      }
+    }));
+  /** History reads also work on archived threads and never trigger a status refresh. */
+  const readHistory = <T,>(threadId: string, read: (history: GitHistory) => Promise<T>) =>
+    gitAction(threadId, async (thread) => read(await gitHistory(requireProject(thread.projectId).path, thread)), false);
   /** The folder of a thread, opened in another app of this computer. */
   const openFolder = (threadId: string, open: (cwd: string) => Promise<void>) => {
     if (config.mode !== "local") throw new RpcError("bad_request", "Folders open on the computer running Yume only.");
@@ -180,6 +198,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     );
   };
 
+  const receipts = new SendReceipts(store);
   const handlers: Handlers = {
     "daemon.info": () => info,
     "providers.list": ({ refresh }) => {
@@ -221,27 +240,25 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         workspace: p.workspace,
         parentThreadId: p.parentThreadId,
       }),
-    "threads.update": async (p) => {
-      const existing = requireThread(p.threadId);
-      const providerChanged = p.providerId !== undefined && p.providerId !== existing.providerId;
-      if (providerChanged && turns.isRunning(p.threadId)) throw new RpcError("conflict", "Turn in progress");
-      if (p.providerId !== undefined && !providers.get(p.providerId)) throw new RpcError("bad_request", `Unknown provider: ${p.providerId}`);
+    "threads.update": async ({ threadId, archived, ...patch }) => {
+      let existing = requireThread(threadId);
+      const { providerId } = patch;
+      if (providerId !== undefined && providerId !== existing.providerId && turns.isRunning(threadId)) throw new RpcError("conflict", "Turn in progress");
+      if (providerId !== undefined && !providers.get(providerId)) throw new RpcError("bad_request", `Unknown provider: ${providerId}`);
       if (existing.bakuId) {
         // Its mode is not a choice: it is what keeps its agent to its own folder.
-        if (p.archived !== undefined || p.mode !== undefined) requireOwnThread(p.threadId);
-        if (p.providerId !== undefined) bakus.assertDrives(p.providerId);
+        if (archived !== undefined || patch.mode !== undefined) requireOwnThread(threadId);
+        if (providerId !== undefined) bakus.assertDrives(providerId);
       }
-      if (p.archived === false) await threads.reopen(p.threadId);
-      if (p.title !== undefined) turns.manualTitle(p.threadId);
-      const thread = store.updateThread(p.threadId, {
-        ...(p.title !== undefined ? { title: p.title } : {}),
-        ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
-        ...(p.model !== undefined ? { model: p.model } : {}),
-        ...(p.mode !== undefined ? { mode: p.mode } : {}),
-        ...(p.effort !== undefined ? { effort: p.effort } : {}),
-        ...(p.archived ? { archivedAt: Date.now() } : {}),
+      if (archived !== undefined) {
+        existing = archived ? await threads.settle(threadId, false) : await threads.reopen(threadId);
+        if (!Object.keys(patch).length) return existing;
+      }
+      if (patch.title !== undefined) turns.manualTitle(threadId);
+      const thread = store.updateThread(threadId, {
+        ...patch,
         // Switching agent resumes that agent's own session in this thread, or starts a new one.
-        ...(providerChanged ? { providerSessionId: sessionFor(existing, p.providerId!) } : {}),
+        ...(providerId !== undefined && providerId !== existing.providerId ? { providerSessionId: sessionFor(existing, providerId) } : {}),
         // Its settings are not activity: the thread keeps its place among the latest ones.
         updatedAt: existing.updatedAt,
       });
@@ -258,7 +275,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       const search = ++s.searches;
       return searchMessages(store, p.query, p.limit, () => s.searches !== search || s.ws.readyState !== s.ws.OPEN);
     },
-    "threads.rewind": (p) => threads.rewind(p.threadId, p.messageId, p.restoreFiles),
+    "threads.rewind": (p) => threads.rewind(p.threadId, p.messageId, p.restoreFiles, p.includeAttachments, p.expectedLastMessageId),
+    "threads.draft": (p) => threads.draft(p),
     "threads.checkpoints": (p) => threads.checkpoints(requireThread(p.threadId).id),
     "threads.subscribe": (p, s) => {
       s.subscriptions.add(p.threadId);
@@ -268,15 +286,16 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": async (p) => {
+    "threads.receipt": (p) => receipts.read(p),
+    "threads.send": (p) => receipts.send(p, async (receipt) => {
       await threads.bringBack(p.threadId);
       const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
-      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo });
+      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo }, receipt);
       const { bakuId } = requireThread(p.threadId);
       // Also for a message that waits its turn: the Baku may be waiting for its mouse.
       if (bakuId) bakus.handBack(bakuId);
       return sent;
-    },
+    }),
     "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
     "threads.dequeue": (p) => {
       const attachments = p.files ? turns.queuedFiles(p.threadId, p.queueId) : undefined;
@@ -294,7 +313,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "approvals.respond": (p) => ({ ok: turns.respondApproval(p.threadId, p.requestId, p.decision, p.remember) }),
     "threads.usage": (p) => turns.threadUsage(requireThread(p.threadId).id),
     "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
-    "git.status": (p) => gitStatus(requireThread(p.threadId).cwd),
+    "git.status": (p) => gitStatus(requireThread(p.threadId).cwd, { review: true }),
+    "git.log": (p) => readHistory(p.threadId, gitLog),
+    "git.commitFiles": (p) => readHistory(p.threadId, (history) => gitCommitFiles(history, p.commit)),
+    "git.commitDiff": (p) => readHistory(p.threadId, (history) => gitCommitDiff(history, p.commit, p.path, p)),
     "git.diff": (p) => {
       const thread = requireThread(p.threadId);
       if (!p.committed) return gitDiff(thread.cwd, p.path, { oldPath: p.oldPath, images: p.images });
@@ -302,7 +324,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       return committedDiff(project.path, worktree, p.path, { oldPath: p.oldPath, images: p.images });
     },
     "git.discard": (p) => gitChange(p.threadId, async (thread) => {
-      await gitDiscard(await writableFolder(thread), p.path);
+      await gitDiscard(await writableFolder(thread, p.expectedRevision), p.path);
       return { ok: true } as const;
     }),
     "git.discardAll": (p) =>
@@ -310,26 +332,24 @@ export function startServer(deps: ServerDeps): Promise<Server> {
         // Only a worktree is the thread's own: the project folder may hold the user's work.
         if (!thread.worktree) throw new RpcError("bad_request", "Only a worktree thread can drop all its changes.");
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
-        await gitDiscardAll(await writableFolder(thread));
+        await gitDiscardAll(await writableFolder(thread, p.expectedRevision));
         return { ok: true } as const;
       }),
-    "git.commit": (p) => gitChange(p.threadId, async (thread) => gitCommit(await writableFolder(thread), p.message, p.paths)),
-    "git.branch": async (p) => {
-      // Read only: no git.changed (the panel reads it again on each status).
-      const { worktree, project } = worktreeOf(requireThread(p.threadId));
-      const ahead = await branchAhead(project.path, worktree);
-      return { ahead, base: worktree.baseRef, branch: worktree.branch, files: ahead ? await committedFiles(project.path, worktree) : [] };
-    },
+    "git.commit": (p) => gitChange(p.threadId, async (thread) => gitCommit(await writableFolder(thread, p.expectedRevision), p.message, p.paths)),
+    "git.branch": (p) => gitAction(p.threadId, (thread) => {
+      const { worktree, project } = worktreeOf(thread);
+      return gitBranch(project.path, worktree);
+    }, false),
     "git.merge": (p) =>
       gitChange(p.threadId, (thread) => {
         const { worktree, project } = worktreeOf(thread);
         if (turns.isRunning(thread.id)) throw new RpcError("conflict", "Stop the agent first.");
-        return turns.gate.run(project.id, () => gitMerge(project.path, worktree));
+        return gitMerge(project.path, worktree, p.expected);
       }),
     "github.yumeStar": async ({ action }) => config.mode === "local" && !config.enableMock && yumeStar(action),
     "git.pullRequest": (p) => gitChange(p.threadId, async (thread) => {
       const { worktree } = worktreeOf(thread);
-      return gitPullRequest({ ...worktree, path: await writableFolder(thread) });
+      return gitPullRequest({ ...worktree, path: await writableFolder(thread) }, p.expectedHead);
     }),
     "files.open": (p) => {
       if (config.mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
@@ -345,7 +365,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "files.reveal": (p) => openFolder(p.threadId, revealFolder),
     "files.openInEditor": (p) => openFolder(p.threadId, openFolderInEditor),
     "files.list": (p) => listFolder(rootOf(p), p.path),
-    "files.find": (p) => findFiles(rootOf(p), p.query),
+    "files.find": (p) => findFiles(rootOf(p), p.query, p.mode),
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
@@ -357,21 +377,13 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "compare.diff": (p) => compare.diff(p.comparisonId, p.threadId, p.path, { oldPath: p.oldPath, images: p.images }),
     "compare.keep": (p) => gitAction(p.threadId, () => compare.keep(p.comparisonId, p.threadId, p.message)),
     "compare.settle": async (p) => ({ left: await compare.settle(p.comparisonId, p.threadIds, p.removeWorktrees) }),
-    "terminal.open": (p) => {
-      const thread = requireThread(p.threadId);
-      // No terminal left open on a project being removed.
-      return turns.gate.run(thread.projectId, async () => {
-        try {
-          return await terminals.open(thread.id, thread.cwd, p.cols, p.rows);
-        } catch (err) {
-          throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));
-        }
-      });
-    },
+    "terminal.list": (p) => terminals.list(requireThread(p.threadId).id),
+    "terminal.open": (p) => threads.openTerminal(p.threadId, p.cols, p.rows, p.slot, p.expectedTerminalId),
     "terminal.input": (p) => {
       try {
         terminals.write(p.terminalId, p.data);
       } catch (err) {
+        if (err instanceof RpcError) throw err;
         throw new RpcError("not_found", err instanceof Error ? err.message : String(err));
       }
       return { ok: true };
@@ -748,6 +760,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   }
 
   bus.on("event", (event) => {
+    if (event.type === "git.changed") invalidateFileIndex(() => store.getThread(event.threadId)?.cwd);
     const threadId = threadScope(event);
     let payload: string | null = null;
     for (const s of sessions) {

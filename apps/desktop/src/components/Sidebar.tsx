@@ -1,20 +1,21 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "@yume/ui";
-import type { Comparison, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
-import { holdOrder, rowsOf, rowState, sidebarGroups, switchTargets, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
+import { preferences } from "../lib/preferences.ts";
+import { holdOrder, numberedThread, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
 import { openScreen, startNewThread, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
-import { CommandPalette, openPalette } from "./CommandPalette.tsx";
+import { openPalette } from "./CommandPalette.tsx";
 import { CompareRow } from "./CompareRow.tsx";
-import { IconGauge, IconPin, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
+import { IconGauge, IconPanel, IconPin, IconPlus, IconSearch, IconSettings } from "./icons.tsx";
 import { MoonPhaseButton } from "./MoonPhase.tsx";
 import { Moon } from "./Moon.tsx";
 import { RowList } from "./RowList.tsx";
+import { ProjectRow, SidebarControls } from "./SidebarControls.tsx";
 import { T3Offer } from "./T3Import.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
 import { Tooltip } from "./Tooltip.tsx";
@@ -28,9 +29,18 @@ interface Held {
   threads: Set<string>;
 }
 
+function snapshot({ all, recent }: { all: { id: string }[]; recent: ThreadGroup[] }): Held {
+  return { order: recent.map((g) => g.key), threads: new Set(all.map((t) => t.id)) };
+}
+
 /** Rows as they are on screen, for the shortcuts that go from one to the next. */
 let targets: SwitchTarget[] = [];
 export const threadsOnScreen = () => targets;
+
+const HOLD_NUMBERS = "yume:hold-thread-numbers";
+export const holdThreadNumbers = () => window.dispatchEvent(new Event(HOLD_NUMBERS));
+let numbered: SwitchTarget[] | null = null;
+export const threadByNumber = (digit: number) => numberedThread(targets, numbered, digit);
 
 /** The groups to list. Nothing changes place while the user is about to click on it, and nothing new pushes it away. */
 function useGroups() {
@@ -39,7 +49,10 @@ function useGroups() {
   const pins = useApp((s) => s.pinnedThreads);
   const activeThreadId = useApp((s) => s.activeThreadId);
   const activeComparisonId = useApp((s) => s.activeComparisonId);
-  const [held, setHeld] = useState<Held | null>(null);
+  const [hovered, setHovered] = useState<Held | null>(null);
+  const [keys, setKeys] = useState<Held | null>(null);
+  const [numbers, setNumbers] = useState<Map<string, number>>();
+  const held = keys ?? hovered;
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const groups = useMemo(() => {
@@ -54,46 +67,168 @@ function useGroups() {
   latest.current = { all, recent: groups.recent };
   const release = useCallback(() => {
     clearTimeout(timer.current);
-    setHeld(null);
+    setHovered(null);
   }, []);
   const hold = useCallback(() => {
     clearTimeout(timer.current);
     // An empty list has nothing to keep still, and its first threads are what the user waits for.
     if (!latest.current.recent.length) return;
     timer.current = setTimeout(release, HOLD_MS);
-    setHeld((h) => h ?? { order: latest.current.recent.map((g) => g.key), threads: new Set(latest.current.all.map((t) => t.id)) });
+    setHovered((h) => h ?? snapshot(latest.current));
   }, [release]);
   useEffect(() => release, [release]);
 
-  return { groups, comparisons, hold, release };
+  // Capture the shortcuts immediately. Only freeze the list and draw hints on a deliberate hold,
+  // so a quick copy or paste does not rebuild every group.
+  useEffect(() => {
+    let hints: ReturnType<typeof setTimeout>;
+    const start = () => {
+      if (numbered || !targets.length) return;
+      const rows = targets.slice(0, 9);
+      numbered = rows;
+      const current = latest.current;
+      hints = setTimeout(() => {
+        setKeys(snapshot(current));
+        setNumbers(new Map(rows.map((row, i) => [row.id, i + 1])));
+      }, 250);
+    };
+    const stop = () => {
+      if (!numbered) return;
+      clearTimeout(hints);
+      numbered = null;
+      setKeys(null);
+      setNumbers(undefined);
+    };
+    const up = (e: KeyboardEvent) => { if (!e.metaKey && !e.ctrlKey) stop(); };
+    const down = (e: KeyboardEvent) => {
+      if (numbered && !["Control", "Meta", "Shift"].includes(e.key) && !/^Digit[1-9]$/.test(e.code)) stop();
+    };
+    window.addEventListener(HOLD_NUMBERS, start);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", stop);
+    return () => {
+      window.removeEventListener(HOLD_NUMBERS, start);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", stop);
+      stop();
+    };
+  }, []);
+
+  return { groups, comparisons, hold, release, numbers };
+}
+
+/** Keep the list mounted so its scroll position, filters and keyboard targets survive a resize. */
+export function DesktopSidebar({ compact, onToggle }: { compact: boolean; onToggle: () => void }) {
+  const t = useT();
+  const pending = useApp((s) => s.approvals.length);
+  const unread = useApp((s) => s.unread.length);
+  const label = compact ? t.sidebar.expand : t.sidebar.collapse;
+  const status = compact && (pending ? t.approvals.waiting(pending) : unread && t.sidebar.unread);
+  return (
+    <>
+      <Tooltip label={label} keys="Mod+B" side="bottom">
+        <button
+          type="button" data-toggle-sidebar
+          aria-label={status ? `${label}, ${status}` : label}
+          aria-expanded={!compact}
+          aria-controls="desktop-threads"
+          onClick={onToggle}
+          className={cx(
+            "yume-item absolute z-10 grid place-items-center rounded-chip text-white/85 hover:bg-white/12 hover:text-white",
+            compact ? "top-3 right-2 size-10" : "top-5 right-3 size-8 short:top-4",
+          )}
+        >
+          <IconPanel className="-scale-x-100" />
+          {!!status && <span aria-hidden className="absolute top-2 right-1.5 size-2 rounded-full bg-glow" />}
+        </button>
+      </Tooltip>
+      {compact && <CompactSidebar />}
+      <div id="desktop-threads" hidden={compact} className="h-full min-h-0">
+        <Sidebar />
+      </div>
+    </>
+  );
+}
+
+function CompactSidebar() {
+  const t = useT();
+  const button = "yume-item grid size-10 shrink-0 place-items-center rounded-control hover:bg-white/14";
+  return (
+    <aside data-compact-sidebar aria-label={t.sidebar.nav} className="yume-scroll-sky flex h-full flex-col items-center gap-1 overflow-y-auto pt-16 pb-3 text-white">
+      <Tooltip label={t.sidebar.newThread} keys="Mod+N">
+        <button type="button" aria-label={t.sidebar.newThread} onClick={() => startNewThread()}
+          className="yume-press grid size-10 shrink-0 place-items-center rounded-control bg-cloud text-sky-ink shadow-[var(--shadow-ink-sm)] hover:bg-cloud-line">
+          <IconPlus />
+        </button>
+      </Tooltip>
+      <Tooltip label={t.sidebar.search} keys="Mod+K">
+        <button type="button" aria-label={t.sidebar.search} aria-haspopup="dialog" className={button} onClick={openPalette}>
+          <IconSearch />
+        </button>
+      </Tooltip>
+      <div className="mt-auto">
+        <Tooltip label={t.sidebar.usage}>
+          <button type="button" aria-label={t.sidebar.usage} className={button} onClick={() => openScreen("usage")}>
+            <IconGauge />
+          </button>
+        </Tooltip>
+      </div>
+      <Tooltip label={t.sidebar.settings} keys="Mod+,">
+        <button type="button" aria-label={t.sidebar.settings} className={button} onClick={() => openScreen("settings")}>
+          <IconSettings />
+        </button>
+      </Tooltip>
+    </aside>
+  );
 }
 
 /** Sidebar painted directly on the sky: white text, no card. */
 export function Sidebar() {
-  const { groups, comparisons, hold, release } = useGroups();
+  const { groups, comparisons, hold, release, numbers } = useGroups();
   const activeThreadId = useApp((s) => s.activeThreadId);
   const activeComparisonId = useApp((s) => s.activeComparisonId);
   const approvals = useApp((s) => s.approvals);
   const unread = useApp((s) => s.unread);
   const showMoonPhase = useApp((s) => s.showMoonPhase);
+  const projects = useApp((s) => s.projects);
+  const activeProject = useApp((s) => s.activeProjectId);
+  const [grouped, setGrouped] = useState(() => preferences.getItem("yume.groupByProject") === "true");
+  const [folded, setFolded] = useState<string[]>([]);
+  const [filter, setFilter] = useState<ActivityFilter>("all");
   const t = useT();
+  const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
+  const unreadIds = useMemo(() => new Set(unread), [unread]);
+  const current = activeComparisonId ?? activeThreadId ?? undefined;
+  useEffect(() => {
+    if (grouped && activeProject) setFolded((ids) => ids.includes(activeProject) ? toggleId(ids, activeProject, false) : ids);
+  }, [grouped, activeProject, current]);
 
   const lists = useMemo(() => {
     const unfolded = ({ key, threads }: ThreadGroup) => key === activeComparisonId || threads.some((x) => x.id === activeThreadId);
-    const rows = (list: ThreadGroup[]) => rowsOf(list, comparisons, unfolded);
-    return { pinned: rows(groups.pinned), recent: rows(groups.recent), archived: rows(groups.archived) };
-  }, [groups, comparisons, activeThreadId, activeComparisonId]);
-  useEffect(() => {
+    const rows = (list: ThreadGroup[]) => rowsOf(withActivity(list, filter, waiting, unreadIds), comparisons, unfolded);
+    const recent = rows(groups.recent);
+    const extra = filter === "all" ? projects.filter((p) => !p.scratch).map((p) => p.id) : [];
+    return {
+      pinned: rows(groups.pinned),
+      recent: grouped ? projectRows(recent, new Set(folded), extra) : recent,
+      archived: rowsOf(groups.archived, comparisons, unfolded),
+    };
+  }, [groups, comparisons, activeThreadId, activeComparisonId, filter, waiting, unreadIds, grouped, folded, projects]);
+  useLayoutEffect(() => {
     targets = switchTargets([...lists.pinned, ...lists.recent]);
   }, [lists]);
 
-  const current = activeComparisonId ?? activeThreadId ?? undefined;
   const pinnedIds = useMemo(() => new Set(groups.pinned.map((g) => g.key)), [groups]);
-  const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
-  const unreadIds = useMemo(() => new Set(unread), [unread]);
   const draw = useCallback(
-    (row: SidebarRow) => <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds} />,
-    [current, waiting, unreadIds, pinnedIds],
+    (row: SidebarRow, archived = false) => (
+      <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds}
+        number={archived || ("nested" in row && row.nested) ? undefined : numbers?.get(row.key)} />
+    ),
+    [current, waiting, unreadIds, pinnedIds, numbers],
   );
 
   return (
@@ -106,7 +241,7 @@ export function Sidebar() {
         </span>
       </header>
 
-      <div className="flex flex-col gap-2 px-3 short:flex-row short:pt-3">
+      <div className="thread-actions flex flex-col gap-2 px-3 short:flex-row short:pt-3">
         <button
           type="button"
           onClick={() => startNewThread()}
@@ -120,6 +255,7 @@ export function Sidebar() {
           type="button"
           onClick={openPalette}
           aria-haspopup="dialog"
+          aria-label={t.sidebar.search}
           className="flex w-full items-center gap-2 rounded-chip yume-item bg-white/10 px-2.5 py-1.5 text-sm text-white/80 transition-colors hover:bg-white/14 hover:text-white"
         >
           <IconSearch width={16} height={16} className="shrink-0" />
@@ -129,9 +265,20 @@ export function Sidebar() {
       </div>
 
       <BakuStrip />
-      <h2 className="mt-4 px-5 text-xs font-semibold tracking-wide text-white/80 phone:hidden">{t.sidebar.nav}</h2>
+      <SidebarControls
+        grouped={grouped}
+        onGroup={() => {
+          preferences.setItem("yume.groupByProject", String(!grouped));
+          setGrouped(!grouped);
+        }}
+        filter={filter}
+        onFilter={(next) => {
+          setFilter(next);
+          if (next !== "all") setFolded([]);
+        }}
+      />
 
-      <nav className="[container-type:size] mt-1 phone:mt-4 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
+      <nav className="[container-type:size] mt-1 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
         <div data-scroll-box onPointerMove={hold} onPointerLeave={release} onKeyDown={hold} className="yume-scroll-sky min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-2">
           {/* As wide with a scrollbar as without: it takes its room in the padding. */}
           <div className="w-[calc(100cqw-1.5rem)]">
@@ -146,10 +293,21 @@ export function Sidebar() {
                 </RowList>
               </section>
             )}
-            <RowList rows={lists.recent} current={lists.pinned.some((row) => row.key === current) ? undefined : current} label={t.sidebar.nav}>
-              {draw}
+            <RowList key={String(grouped)} rows={lists.recent} current={lists.pinned.some((row) => row.key === current) ? undefined : current} label={t.sidebar.nav}>
+              {(row) => "projectId" in row ? (
+                <ProjectRow row={row} onFold={() => setFolded((ids) => toggleId(ids, row.projectId))} />
+              ) : grouped ? (
+                <div className="ml-2.5 h-full border-l border-white/15 pl-1">{draw(row)}</div>
+              ) : draw(row)}
             </RowList>
-            {lists.pinned.length + lists.recent.length === 0 && (
+            {lists.pinned.length + lists.recent.length === 0 && (filter !== "all" ? (
+              <div className="px-2 py-3 text-sm text-white/85">
+                <p role="status">{t.sidebar.noMatches}</p>
+                <button type="button" className="yume-item mt-1 rounded-chip py-1 text-xs text-white underline underline-offset-2" onClick={() => setFilter("all")}>
+                  {t.sidebar.clearFilter}
+                </button>
+              </div>
+            ) : (
               <>
                 <div className="yume-enter px-2 py-1 [animation-delay:400ms] [animation-fill-mode:backwards]">
                   <p className="text-sm font-medium text-white/85">{t.sidebar.empty}</p>
@@ -157,11 +315,11 @@ export function Sidebar() {
                 </div>
                 {lists.archived.length === 0 && <T3Offer />}
               </>
-            )}
+            ))}
           </div>
         </div>
         <Archived rows={lists.archived} current={current}>
-          {draw}
+          {(row) => draw(row, true)}
         </Archived>
       </nav>
 
@@ -178,7 +336,6 @@ export function Sidebar() {
           </FooterButton>
         </div>
       </footer>
-      <CommandPalette />
     </aside>
   );
 }
@@ -200,11 +357,13 @@ function FooterButton({ label, count, onClick, children }: { label: string; coun
 }
 
 /** One line of the sidebar: a comparison, or a thread under whatever holds it. */
-const Row = memo(function Row({ row, current, waiting, unread, pinned }: { row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string> }) {
+const Row = memo(function Row({ row, current, waiting, unread, pinned, number }: {
+  row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string>; number?: number;
+}) {
   if ("comparison" in row) {
     const state = rowState(row.threads, waiting, unread);
     // Unfolded, the contenders right under it tell which one it is.
-    return <CompareRow comparison={row.comparison} active={row.key === current} state={row.unfolded && state !== "running" ? null : state} />;
+    return <CompareRow comparison={row.comparison} number={number} active={row.key === current} state={row.unfolded && state !== "running" ? null : state} />;
   }
   const { thread, depth, nested } = row;
   return (
@@ -213,6 +372,7 @@ const Row = memo(function Row({ row, current, waiting, unread, pinned }: { row: 
       <div className="h-full" style={{ paddingLeft: Math.min(depth, 3) * 12 }}>
         <ThreadRow
           thread={thread}
+          number={number}
           active={row.key === current}
           child={depth > 0}
           subagents={row.children}

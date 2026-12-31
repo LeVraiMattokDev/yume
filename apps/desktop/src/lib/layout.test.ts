@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT } from "./layout.ts";
+import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_RAIL, sidebarLimit, toolsLimit } from "./layout.ts";
 
 describe("sidebar width", () => {
   it("clamps to 220..420", () => {
@@ -17,5 +17,29 @@ describe("sidebar width", () => {
     data.set("yume.sidebarWidth", "garbage");
     expect(readSidebarWidth(storage)).toBe(SIDEBAR_DEFAULT);
     expect(readSidebarWidth(null)).toBe(SIDEBAR_DEFAULT);
+  });
+
+  it("uses the default when the browser blocks storage reads", () => {
+    expect(readSidebarWidth({ getItem() { throw new Error("Storage blocked"); } })).toBe(SIDEBAR_DEFAULT);
+  });
+});
+
+describe("a conversation beside the tools", () => {
+  it("uses the current sidebar width when making room for the conversation", () => {
+    expect(toolsLimit(1366 - 420)).toBe(506);
+    expect(toolsLimit(1366 - 220)).toBe(706);
+    expect(sidebarLimit(900, true)).toBe(264);
+    expect(sidebarLimit(900, false)).toBe(420);
+  });
+
+  it("leaves room for a 256 px composer and a compact rail on narrow desktops", () => {
+    expect(sidebarLimit(855, true)).toBe(0);
+    expect(sidebarLimit(856, true)).toBe(220);
+    for (const width of [768, 855, 856, 900, 1024, 1056, 1366, 1500]) {
+      const sidebar = sidebarLimit(width, true) || SIDEBAR_RAIL;
+      const tools = toolsLimit(width - sidebar);
+      expect(tools).toBeGreaterThanOrEqual(320);
+      expect(width - sidebar - tools - 60).toBeGreaterThanOrEqual(256);
+    }
   });
 });

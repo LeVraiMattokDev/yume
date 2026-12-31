@@ -79,9 +79,11 @@ export function Tooltip({
     const onScroll = () => setOpen(false);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", hide);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", hide);
     };
   }, [open]);
 
@@ -108,8 +110,8 @@ export function Tooltip({
             style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999, visibility: "hidden" }}
             className="pointer-events-none fixed animate-[yume-fade_var(--motion-enter)_var(--ease-out)_both] z-[60] flex max-w-64 items-center gap-2 rounded-chip bg-ink px-2 py-1 text-xs font-medium text-cloud shadow-[var(--shadow-ink-sm)]"
           >
-            <span>{label}</span>
-            {keys && <kbd className="font-sans text-cloud/70">{kbd(keys)}</kbd>}
+            <span className="min-w-0 wrap-anywhere">{label}</span>
+            {keys && <kbd className="shrink-0 font-sans whitespace-nowrap text-cloud/70">{kbd(keys)}</kbd>}
           </div>,
           document.body,
         )}

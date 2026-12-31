@@ -3,6 +3,8 @@ import { useState, type ReactNode } from "react";
 import { ScrollView, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { effectiveEffort, EXECUTION_MODES, type ProviderInfo } from "@yume/protocol";
+import { pickerModel, pickerModels } from "@yume/desktop/src/lib/models.ts";
+import { favoriteEntries } from "@yume/desktop/src/lib/favorites.ts";
 import { t } from "../src/i18n/index.ts";
 import { choiceOf, modelOf, type Choice } from "../src/lib/choices.ts";
 import { useColors } from "../src/ui/theme.tsx";
@@ -64,18 +66,17 @@ function Models({ defaults, choice, onPick }: { defaults: boolean; choice: Choic
   const colors = useColors();
   const favorites = useApp((s) => s.settings?.favoriteModels);
   const shown = providers.filter((p) => p.enabled && p.availability.state === "ready");
-  const results = shown.map((p) => ({ ...p, models: p.models.filter((m) =>
+  const results = shown.map((p) => ({ ...p, models: pickerModels(p.models).filter((m) =>
     (!defaults || m.id) && [p.label, m.label, m.id, m.resolved].join(" ").toLowerCase().includes(query.trim().toLowerCase())) }))
     .filter((p) => p.models.length || (!defaults && !query));
-  const { provider: current, model: selected } = modelOf(providers, choice);
+  const { provider: current } = modelOf(providers, choice);
+  const selected = current && pickerModel(current.models, choice.model ?? current.defaultModel ?? "");
   const line = (provider: ProviderInfo, id: string, label: string, hint?: string): ReactNode => (
     <Row left={<AgentMark id={provider.id} />} key={`${provider.id}:${id}`} title={label} hint={hint} selected={provider.id === current?.id && id === (selected?.id ?? choice.model ?? "")} onPress={() => onPick({ providerId: provider.id, model: provider.models.find((m) => m.id === id)?.resolved || id || null })} />
   );
-  const pinned = (favorites ?? []).flatMap((f) => {
-    const provider = shown.find((p) => p.id === f.providerId);
-    const model = provider?.models.find((m) => m.id === f.model);
-    return provider && model?.id ? [line(provider, model.id, model.label, provider.label)] : [];
-  });
+  const pinned = favoriteEntries(favorites ?? [], shown)
+    .filter(({ model }) => model.id)
+    .map(({ provider, model }) => line(provider, model.id, model.label, provider.label));
   return (
     <View style={{ gap: 18 }}>
       <TextInput autoCapitalize="none" autoCorrect={false} value={query} placeholder={t.sidebar.search} placeholderTextColor={colors.inkMute} onChangeText={search}
