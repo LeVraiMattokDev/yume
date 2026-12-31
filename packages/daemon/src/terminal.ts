@@ -1,8 +1,9 @@
 import { spawn as spawnRaw, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { release } from "node:os";
 import { MAX_TERMINAL_SLOTS, type TerminalSession, type TerminalSummary } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
+import { fileId } from "./file-id.ts";
 import { childEnv, killTree, resolveCommand } from "./providers/process.ts";
 import { systemTool } from "./providers/resolve.ts";
 import { newId } from "./store.ts";
@@ -18,6 +19,7 @@ interface Backend {
 
 interface Live {
   session: Omit<TerminalSession, "backlog" | "sizes"> & { slot: number };
+  folder: string;
   backlog: Backlog;
   backend: Backend;
 }
@@ -104,6 +106,17 @@ export class Backlog {
 
 type PtyModule = typeof import("node-pty");
 
+/** A shell keeps its original working directory when another folder takes its name. */
+export function terminalFolder(cwd: string) {
+  const stat = statSync(cwd, { bigint: true, throwIfNoEntry: false });
+  if (!stat?.isDirectory()) throw new RpcError("conflict", `Folder not found: ${cwd}`);
+  return `${stat.dev} ${fileId(stat)}`;
+}
+
+function folderChanged() {
+  return new RpcError("conflict", "Terminal folder changed. Restore the original folder or stop its terminals before opening a new one.");
+}
+
 /** Default shell of the daemon's machine. */
 export function defaultShell(): { file: string; args: string[] } {
   if (process.env.YUME_SHELL) return { file: process.env.YUME_SHELL, args: [] };
@@ -158,27 +171,25 @@ export class TerminalManager {
   }
 
   /** Opens a thread's slot or reattaches to the existing shell with its history. */
-  async open(threadId: string, cwd: string, cols: number, rows: number, slot = 1, expectedTerminalId?: string | null): Promise<TerminalSession> {
+  async open(threadId: string, cwd: string, cols: number, rows: number, slot = 1, expectedTerminalId?: string | null, folder = terminalFolder(cwd)): Promise<TerminalSession> {
     if (!Number.isInteger(slot) || slot < 1 || slot > MAX_TERMINAL_SLOTS) throw new RangeError("Invalid terminal slot");
     // Nothing may yield between checking for an existing shell and recording a new one.
     const pty = await this.loadPty();
     if (this.stopped) throw new RpcError("conflict", "The terminal service is shutting down");
+    if (folder !== terminalFolder(cwd)) throw folderChanged();
     let current: Live | undefined;
     for (const live of this.terminals.values()) {
-      if (live.session.threadId === threadId && live.session.slot === slot) {
-        current = live;
-        break;
-      }
+      if (live.session.threadId !== threadId) continue;
+      if (live.session.cwd !== cwd || live.folder !== folder) throw folderChanged();
+      if (live.session.slot === slot) current = live;
     }
     if (expectedTerminalId !== undefined && expectedTerminalId !== (current?.session.terminalId ?? null)) {
       throw new RpcError("conflict", "Terminal changed. Refresh the terminal list and try again.");
     }
     if (current) {
-      if (current.session.cwd !== cwd) throw new RpcError("conflict", "Terminal folder changed. Close this terminal and open a new one.");
       this.resize(current.session.terminalId, cols, rows);
       return { ...current.session, ...current.backlog.read() };
     }
-    if (!existsSync(cwd)) throw new Error(`Folder not found: ${cwd}`);
     const terminalId = newId("term");
     const shell = defaultShell();
     const env = childEnv({ TERM: "xterm-256color", COLORTERM: "truecolor", YUME_THREAD_ID: threadId });
@@ -233,7 +244,7 @@ export class TerminalManager {
     }
 
     const windowsBuild = kind === "pty" && process.platform === "win32" ? Number(release().split(".")[2]) : undefined;
-    live = { session: { terminalId, threadId, slot, cwd, backend: kind, windowsBuild, shell: shell.file }, backlog: new Backlog(cols, rows), backend };
+    live = { session: { terminalId, threadId, slot, cwd, backend: kind, windowsBuild, shell: shell.file }, folder, backlog: new Backlog(cols, rows), backend };
     this.terminals.set(terminalId, live);
     if (kind === "pipe") onData("\x1b[2m(basic terminal: node-pty unavailable, no full-screen programs)\x1b[0m\r\n");
     return { ...live.session, ...live.backlog.read() };
@@ -310,6 +321,7 @@ export class TerminalManager {
   write(terminalId: string, data: string) {
     const t = this.terminals.get(terminalId);
     if (!t) throw new Error("Terminal closed");
+    if (terminalFolder(t.session.cwd) !== t.folder) throw folderChanged();
     t.backend.write(data);
   }
 

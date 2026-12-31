@@ -1,4 +1,7 @@
 import { ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, renameSync, rmdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { text as readText } from "node:stream/consumers";
 import { describe, expect, it, vi } from "vitest";
@@ -105,6 +108,55 @@ it("opens only one shell when desktop and phone ask for a new terminal together"
 });
 
 describe("terminal slots", () => {
+  it("keeps a replaced folder out of the original shell even when its path is unchanged", async () => {
+    const terminals = new TerminalManager(new EventBus(), { disablePty: true });
+    const base = mkdtempSync(join(tmpdir(), "terminal-"));
+    const cwd = join(base, "current");
+    const moved = join(base, "moved");
+    mkdirSync(cwd);
+    try {
+      const first = pipeChild();
+      const session = await terminals.open("thread", cwd, 80, 24);
+      const attach = () => terminals.open("thread", cwd, 40, 16, 1, session.terminalId);
+      renameSync(cwd, moved);
+      mkdirSync(cwd);
+      vi.mocked(spawn).mockClear();
+      await expect(attach()).rejects.toMatchObject({ code: "conflict" });
+      await expect(terminals.open("thread", cwd, 80, 24, 2)).rejects.toMatchObject({ code: "conflict" });
+      expect(() => terminals.write(session.terminalId, "echo hello\r")).toThrow("folder changed");
+      expect(first.stdin.readableLength).toBe(0);
+      expect(spawn).not.toHaveBeenCalled();
+      expect(terminals.get(session.terminalId)?.backlog.read().sizes?.at(-1)?.cols).toBe(80);
+
+      // Moving the real folder back restores access without discarding the user's shell.
+      rmdirSync(cwd);
+      renameSync(moved, cwd);
+      expect((await attach()).terminalId).toBe(session.terminalId);
+      terminals.write(session.terminalId, "echo hello\r");
+      expect(first.stdin.readableLength).toBeGreaterThan(0);
+    } finally {
+      terminals.closeAll();
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a directory swap while the terminal backend loads", async () => {
+    const terminals = new TerminalManager(new EventBus(), { disablePty: true });
+    const base = mkdtempSync(join(tmpdir(), "terminal-"));
+    const cwd = join(base, "current");
+    mkdirSync(cwd);
+    try {
+      const opening = terminals.open("thread", cwd, 80, 24);
+      renameSync(cwd, join(base, "old"));
+      mkdirSync(cwd);
+      await expect(opening).rejects.toMatchObject({ code: "conflict" });
+      expect(terminals.list("thread")).toEqual([]);
+    } finally {
+      terminals.closeAll();
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it("never reattaches to or resizes a shell started in another folder", async () => {
     const terminals = new TerminalManager(new EventBus(), { disablePty: true });
     pipeChild();

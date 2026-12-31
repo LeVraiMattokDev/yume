@@ -370,6 +370,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       try {
         terminals.write(p.terminalId, p.data);
       } catch (err) {
+        if (err instanceof RpcError) throw err;
         throw new RpcError("not_found", err instanceof Error ? err.message : String(err));
       }
       return { ok: true };

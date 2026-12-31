@@ -9,7 +9,7 @@ import { NestedLook, refuseNestedWork } from "./nested-repos.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import { newId, type Store } from "./store.ts";
-import type { TerminalManager } from "./terminal.ts";
+import { terminalFolder, type TerminalManager } from "./terminal.ts";
 import { Trash, type Doomed } from "./trash.ts";
 import { RpcError, type EventBus, type TurnRunner } from "./turns.ts";
 import { worktreeTop } from "./worktree-setup.ts";
@@ -91,7 +91,15 @@ export class ThreadService {
       // After a worktree is archived its cwd can point at the project folder instead.
       if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
       try {
-        return await this.deps.terminals.open(thread.id, thread.worktree?.path ?? thread.cwd, cols, rows, slot, expectedTerminalId);
+        const cwd = thread.worktree?.path ?? thread.cwd;
+        const folder = terminalFolder(cwd);
+        if (thread.worktree) {
+          const project = this.deps.store.getProject(thread.projectId)!;
+          await worktreeTop(project.path, thread.worktree).catch((err: Error) => {
+            throw new RpcError("conflict", err.message);
+          });
+        }
+        return await this.deps.terminals.open(thread.id, cwd, cols, rows, slot, expectedTerminalId, folder);
       } catch (err) {
         if (err instanceof RpcError) throw err;
         throw new RpcError("bad_request", err instanceof Error ? err.message : String(err));

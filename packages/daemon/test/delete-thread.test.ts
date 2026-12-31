@@ -130,6 +130,30 @@ describe("deleting a thread", () => {
     else expect(daemon.store.getThread(threadId)).toBeUndefined();
   });
 
+  it("refuses a terminal in another repository at the worktree path and accepts the restored worktree", async () => {
+    const { id: threadId, worktree } = await newThread("worktree");
+    const path = worktree!.path;
+    const previous = path + "-moved";
+    const open = (slot: number) => client.call("terminal.open", { threadId, slot, cols: 80, rows: 24 });
+    vi.stubEnv("YUME_SHELL", process.execPath);
+    vi.stubEnv("NODE_REPL_HISTORY", "");
+    try {
+      renameSync(path, previous);
+      makeRepo(path);
+      for (const slot of [1, 2]) await expect(open(slot)).rejects.toThrow("not the worktree");
+      expect(await client.call("terminal.list", { threadId })).toEqual([]);
+      expect(readFileSync(join(path, "a.txt"), "utf8")).toBe("a.txt\n");
+      rmSync(path, { recursive: true, force: true });
+      // A message brings the missing worktree back from its branch.
+      vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+      await client.call("threads.send", { threadId, text: "Resume" });
+      await daemon.turns.waitForIdle(threadId);
+      expect(await open(2)).toMatchObject({ slot: 2, cwd: path });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("never opens a worktree terminal in the project folder while the thread is archived", async () => {
     const { id: threadId, worktree } = await newThread("worktree");
     const archived = await client.call("threads.settle", { threadId, removeWorktree: true });
