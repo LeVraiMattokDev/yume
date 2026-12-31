@@ -48,7 +48,7 @@ import {
 } from "@yume/protocol";
 import { isTauri, loadSavedConnection, resolveConnection, saveConnection } from "../lib/connection.ts";
 import { isPhone } from "../lib/phone.ts";
-import { DaemonClient, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
+import { DaemonClient, TransportError, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
 import { draftStorageKey, migrateDrafts } from "./draft-storage.ts";
@@ -1646,24 +1646,76 @@ export async function removeQueued(threadId: string, queueId: string) {
   await call("threads.dequeue", { threadId, queueId });
 }
 
-/** A send must never race a message being put back before the draft it will clear. */
-async function recoverDraft<T>(key: string, recover: (source: DaemonClient, owner: ComputerDrafts) => Promise<T>) {
+/** Retrying an unconfirmed change must not prepend the same copy to an unchanged draft. */
+const recoveredCopies = new WeakMap<ComposerDraft, string>();
+type DraftContents = Pick<RpcResult<"threads.rewind">, "text" | "design" | "attachments">;
+const prepareDraft = ({ text, design, attachments }: DraftContents): ComposerDraft => ({ text, design, files: outgoing(attachments) });
+
+/** Hold the composer through both the read and the mutation, including a lost reply. */
+async function recoverDraft<T extends DraftContents | undefined>(
+  request: RpcParams<"threads.draft">,
+  mutate: (source: DaemonClient, previewed: boolean) => Promise<T>,
+) {
+  const key = request.threadId;
   const owner = computerDrafts;
   if (state.sending[key] || owner.unanswered.has(key)) throw new Error(getT().composer.stashPending);
   const source = rpc();
+  const { connection, daemon } = state;
+  const identity = request.source === "queue" ? `queue:${request.queueId}` : `message:${request.messageId}`;
+  // Capture this before the read. A file or quote can be appended while the retry is in flight.
+  const previous = state.drafts[key];
+  const copied = previous && recoveredCopies.get(previous) === identity;
+  const restore = (message: ComposerDraft, warning?: string) => {
+    if (!copied) {
+      returnToDraft(key, message, owner);
+      if (!owner.away) flushDrafts();
+    }
+    if (warning || copied) {
+      const { drafts, sendErrors } = owner.away ?? state;
+      const draft = drafts[key];
+      if (previous) recoveredCopies.delete(previous);
+      if (draft && warning) recoveredCopies.set(draft, identity);
+      updateDrafts(owner, { sendErrors: { ...sendErrors, [key]: warning } });
+    }
+  };
   draftPhase(owner, key, "recovering");
   try {
-    return await recover(source, owner);
+    let preview: ComposerDraft | undefined;
+    if (daemon?.draftPreview) {
+      const original = await source.call("threads.draft", request, 60_000);
+      if (source !== client || connection !== state.connection || connection.state !== "open") throw new Error(getT().connection.disconnected);
+      if (typeof original?.text !== "string" || !Array.isArray(original.attachments) || original.attachments.some((f) =>
+        typeof f?.name !== "string" || typeof f.mime !== "string" || typeof f.dataBase64 !== "string" || !Number.isSafeInteger(f.size) || f.size < 0
+      )) throw new Error(getT().connection.daemonError);
+      preview = prepareDraft(original);
+    }
+    let result: T;
+    try {
+      result = await mutate(source, Boolean(preview));
+    } catch (error) {
+      // Only a lost reply to the mutation leaves its outcome unknown. A refusal keeps the original.
+      if (!preview || !(error instanceof TransportError)) throw error;
+      const warning = getT().composer.recoveryUnconfirmed;
+      restore(preview, warning);
+      throw new Error(warning, { cause: error });
+    }
+    if (result) restore(preview ?? prepareDraft(result));
+    return result;
   } finally {
     draftPhase(owner, key);
   }
 }
 
 /** Takes a queued message back to the composer, unless it just went out. */
-export async function editQueued(threadId: string, { id, text, design }: QueuedMessage) {
-  return recoverDraft(threadId, async (source, owner) => {
-    const { ok, attachments } = await source.call("threads.dequeue", { threadId, queueId: id, files: true }, 60_000);
-    if (ok) returnToDraft(threadId, { text, files: outgoing(attachments), design }, owner);
+export async function editQueued(threadId: string, { id: queueId, text, design }: QueuedMessage) {
+  await recoverDraft({ threadId, source: "queue", queueId }, async (source, previewed) => {
+    const { ok, attachments } = await source.call("threads.dequeue", { threadId, queueId, ...(!previewed && { files: true }) }, 60_000);
+    if (!ok && previewed) {
+      const message = getT().queue.gone;
+      if (source === client && !state.queues[threadId]?.length) showNotice(message);
+      throw new Error(message);
+    }
+    return ok ? { text, design, attachments } : undefined;
   });
 }
 
@@ -1708,10 +1760,9 @@ export async function threadCheckpoints(threadId: string): Promise<string[]> {
 
 /** Rewinds to one of the user's messages; its text goes back to the composer. */
 export async function rewindThread(threadId: string, messageId: string, restoreFiles: boolean) {
-  return recoverDraft(threadId, async (source, owner) => {
-    const result = await source.call("threads.rewind", { threadId, messageId, restoreFiles }, 60_000);
+  return recoverDraft({ threadId, source: "message", messageId }, async (source, previewed) => {
+    const result = await source.call("threads.rewind", { threadId, messageId, restoreFiles, ...(previewed && { includeAttachments: false }) }, 60_000);
     if (source === client) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
-    returnToDraft(threadId, { text: result.text, files: outgoing(result.attachments), design: result.design }, owner);
     return result;
   });
 }

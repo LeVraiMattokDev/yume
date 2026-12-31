@@ -13,6 +13,7 @@ const daemon = vi.hoisted(() => ({
   /** Times the app looked for it, which starts it in the desktop app. */
   sought: 0,
   desktop: false,
+  draftPreview: false,
   emit: null as null | ((e: DaemonEvent) => void),
   approvals: [] as PendingApproval[],
   usageAnswer: null as null | (() => Promise<unknown>),
@@ -26,7 +27,8 @@ vi.mock("../lib/connection.ts", () => ({
   saveConnection: () => undefined,
 }));
 
-vi.mock("../lib/daemon-client.ts", () => ({
+vi.mock("../lib/daemon-client.ts", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../lib/daemon-client.ts")>(),
   DaemonClient: class {
     status: { state: string; daemon?: unknown } = { state: "idle" };
     private statusFns = new Set<(s: unknown) => void>();
@@ -44,7 +46,7 @@ vi.mock("../lib/daemon-client.ts", () => ({
     // Like the real client: the status turns "open", then the open listeners run.
     connect() {
       daemon.open = () => {
-        this.status = { state: "open", daemon: { version: "0.0.0", mode: "local", hostname: "test" } };
+        this.status = { state: "open", daemon: { version: "0.0.0", mode: "local", hostname: "test", draftPreview: daemon.draftPreview } };
         for (const fn of [...this.statusFns]) fn(this.status);
         for (const fn of this.openFns) fn();
       };
@@ -142,6 +144,7 @@ beforeEach(() => {
   daemon.open = null;
   daemon.sought = 0;
   daemon.desktop = false;
+  daemon.draftPreview = false;
   daemon.approvals = [];
   daemon.usageAnswer = null;
   daemon.answers = {};
@@ -1829,6 +1832,19 @@ describe("A send whose acknowledgement was lost", () => {
 describe("A queued message taken back", () => {
   const queued = { id: "que_1", threadId: "thr_1", turnId: "turn_2", text: "Then the tests", attachments: [], createdAt: 0 };
 
+  it("reports a message that went out after the preview without copying it", async () => {
+    daemon.draftPreview = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    store.setComposerDraft("thr_1", { text: "My draft" });
+    daemon.answers["threads.draft"] = () => ({ text: queued.text, attachments: [] });
+    daemon.answers["threads.dequeue"] = () => ({ ok: false });
+    await expect(store.editQueued("thr_1", queued)).rejects.toThrow(/no longer in the queue/);
+    expect(store.getState().drafts.thr_1?.text).toBe("My draft");
+    // When the last queued item went out there is no queue left to display the error.
+    expect(store.getState().notice?.text).toMatch(/no longer in the queue/);
+  });
+
   it.each(["threads.dequeue", "threads.rewind"])("does not send a draft while %s is putting a message back", async (method) => {
     const { store, connect } = await startFresh();
     await connect();
@@ -1902,6 +1918,139 @@ describe("A queued message taken back", () => {
     daemon.answers["threads.dequeue"] = () => ({ ok: false, attachments: [] });
     await store.editQueued("thr_2", queued);
     expect(store.getState().drafts.thr_2).toBeUndefined();
+  });
+});
+
+describe.each(["queue", "message"] as const)("Recovering a draft from a %s", (source) => {
+  const threadId = "thr_1";
+  const queueId = "q_1";
+  const messageId = "msg_1";
+  const queued = { id: queueId, threadId, turnId: "turn_1", createdAt: 0, attachments: [], text: "Old label" };
+  const image = { name: "shot.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
+  const preview = { text: "  Recover this\n", design: "poster" as const, attachments: [image] };
+  const extra = { name: "draft.txt", mime: "text/plain", dataBase64: "Qg==", size: 1 };
+  const method = source === "queue" ? "threads.dequeue" : "threads.rewind";
+  const accepted = source === "queue" ? { ok: true } : { text: preview.text, design: preview.design, restored: true };
+
+  async function ready(capable = true) {
+    daemon.draftPreview = capable;
+    const { store, connect } = await startFresh();
+    await connect();
+    const { TransportError } = await import("../lib/daemon-client.ts");
+    const read = vi.fn(() => preview);
+    const mutate = vi.fn(() => accepted);
+    daemon.answers["threads.draft"] = read;
+    daemon.answers[method] = mutate;
+    const recover = () => source === "queue" ? store.editQueued(threadId, queued) : store.rewindThread(threadId, messageId, true);
+    return { store, read, mutate, recover, TransportError };
+  }
+
+  it("reads the original once and requests no second copy of its files", async () => {
+    const { store, read, mutate, recover } = await ready();
+    await recover();
+    expect(read).toHaveBeenCalledExactlyOnceWith(source === "queue" ? { threadId, source, queueId } : { threadId, source, messageId });
+    expect(read).toHaveBeenCalledBefore(mutate);
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(source === "queue" ? { threadId, queueId } : { threadId, messageId, restoreFiles: true, includeAttachments: false });
+    expect(store.getState().drafts[threadId]).toEqual({
+      text: preview.text, design: preview.design, files: [{ ...image, previewUrl: "data:image/png;base64,QQ==" }],
+    });
+    expect(store.getState().sendErrors[threadId]).toBeUndefined();
+  });
+
+  it("keeps the original single request on older daemons", async () => {
+    const { store, read, recover } = await ready(false);
+    const mutate = vi.fn(() => ({ ...accepted, attachments: [image] }));
+    daemon.answers[method] = mutate;
+    await recover();
+    expect(read).not.toHaveBeenCalled();
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(source === "queue" ? { threadId, queueId, files: true } : { threadId, messageId, restoreFiles: true });
+    expect(store.getState().drafts[threadId]).toMatchObject({ text: source === "queue" ? queued.text : preview.text, files: [image] });
+  });
+
+  it("does not mutate when reading the original fails", async () => {
+    const { store, mutate, recover, TransportError } = await ready();
+    daemon.answers["threads.draft"] = () => { throw new TransportError("No preview"); };
+    await expect(recover()).rejects.toThrow("No preview");
+    expect(mutate).not.toHaveBeenCalled();
+    expect(store.getState().drafts[threadId]).toBeUndefined();
+    expect(store.getState().sending[threadId]).toBeUndefined();
+  });
+
+  it("does not remove an original whose attachments could not be prepared", async () => {
+    const { store, mutate, recover } = await ready();
+    daemon.answers["threads.draft"] = () => ({ text: preview.text, attachments: [{ name: image.name }] });
+    await expect(recover()).rejects.toThrow();
+    expect(mutate).not.toHaveBeenCalled();
+    expect(store.getState().drafts[threadId]).toBeUndefined();
+  });
+
+  it.each(["reconnect", "switch"])("stops after the read on a %s", async (change) => {
+    const { store, mutate, recover } = await ready();
+    let finish!: () => void;
+    daemon.answers["threads.draft"] = () => new Promise((resolve) => (finish = () => resolve(preview)));
+    const pending = recover();
+    expect(mutate).not.toHaveBeenCalled();
+    if (change === "switch") await switchComputer(store, { ...home, token: "other" });
+    else daemon.open!();
+    finish();
+    await expect(pending).rejects.toThrow();
+    expect(mutate).not.toHaveBeenCalled();
+    expect(store.getState().drafts[threadId]).toBeUndefined();
+    if (change === "switch") await switchComputer(store, home);
+    expect(store.getState().drafts[threadId]).toBeUndefined();
+    expect(store.getState().sending[threadId]).toBeUndefined();
+  });
+
+  it("leaves an existing draft alone on a definite refusal", async () => {
+    const { store, recover } = await ready();
+    const draft = { text: "Already typed", files: [extra] };
+    store.setComposerDraft(threadId, draft);
+    daemon.answers[method] = () => { throw new Error("Cannot change this thread"); };
+    await expect(recover()).rejects.toThrow("Cannot change this thread");
+    expect(store.getState().drafts[threadId]).toEqual(draft);
+    expect(store.getState().sendErrors[threadId]).toBeUndefined();
+  });
+
+  it("keeps one copy, including later additions, on timeout and retry", async () => {
+    const { store, recover, TransportError } = await ready();
+    let fail!: (e: Error) => void;
+    daemon.answers[method] = () => new Promise((_, reject) => (fail = reject));
+    const pending = recover();
+    await vi.waitFor(() => expect(fail).toBeDefined(), { interval: 1 });
+    store.setComposerDraft(threadId, { text: " Another note\n", files: [extra], design: "page" });
+    fail(new TransportError("Timed out"));
+    await expect(pending).rejects.toThrow(/draft/i);
+    const restored = store.getState().drafts[threadId];
+    expect(restored).toMatchObject({ text: preview.text + "\n\n Another note\n", design: "page", files: [image, extra] });
+    expect(store.getState().sendErrors[threadId]).toMatch(/draft/i);
+    expect(store.readJson(homeDrafts, {})).toEqual({ [threadId]: restored?.text });
+    expect(store.getState().sending[threadId]).toBeUndefined();
+    let finish!: () => void;
+    daemon.answers[method] = () => new Promise((resolve) => (finish = () => resolve(accepted)));
+    const retry = recover();
+    await vi.waitFor(() => expect(finish).toBeDefined(), { interval: 1 });
+    store.setComposerDraft(threadId, { text: restored!.text + "A later note" });
+    finish();
+    await retry;
+    expect(store.getState().drafts[threadId]).toEqual({ ...restored, text: restored!.text + "A later note" });
+    expect(store.getState().sendErrors[threadId]).toBeUndefined();
+  });
+
+  it("saves a lost mutation reply with its original computer", async () => {
+    const { store, recover, TransportError } = await ready();
+    let fail!: (e: Error) => void;
+    daemon.answers[method] = () => new Promise((_, reject) => (fail = reject));
+    const pending = recover();
+    await vi.waitFor(() => expect(fail).toBeDefined(), { interval: 1 });
+    await switchComputer(store, { ...home, token: "other" });
+    store.setComposerDraft(threadId, { text: "On the second computer" });
+    fail(new TransportError("Connection closed"));
+    await expect(pending).rejects.toThrow(/draft/i);
+    expect(store.getState().drafts[threadId]).toEqual({ text: "On the second computer", files: [] });
+    expect(store.getState().sendErrors[threadId]).toBeUndefined();
+    await switchComputer(store, home);
+    expect(store.getState().drafts[threadId]).toMatchObject({ text: preview.text, files: [image] });
+    expect(store.getState().sendErrors[threadId]).toMatch(/draft/i);
   });
 });
 

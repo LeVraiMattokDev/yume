@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ClientFrame, proofOf, type ServerFrame } from "@yume/protocol";
 import { en } from "../i18n/en.ts";
-import { DaemonClient } from "./daemon-client.ts";
+import { DaemonClient, TransportError } from "./daemon-client.ts";
 
 /** A daemon that is down: every connection closes right away. */
 class DeadSocket {
@@ -130,9 +130,21 @@ describe("signing in", () => {
       client.close();
       await vi.advanceTimersByTimeAsync(0);
       expect(failed).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledWith(expect.any(TransportError));
       expect(vi.getTimerCount()).toBe(0);
       expect(client.status.state).toBe("closed");
       await pending;
+    });
+
+    it("marks the missing answer to a sent request as a transport failure on timeout", async () => {
+      const { client } = await silent();
+      const pending = client.call("threads.dequeue", { threadId: "thr_1", queueId: "q_1" }, 60_000).catch((error: Error) => error);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const failure = await pending;
+      expect(failure).toBeInstanceOf(TransportError);
+      expect(failure).toMatchObject({ message: en.connection.timedOut("threads.dequeue") });
+      expect(vi.getTimerCount()).toBe(0);
+      client.close();
     });
 
     it("cleans up a request if the socket throws while sending", async () => {

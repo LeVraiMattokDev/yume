@@ -24,6 +24,11 @@ export interface ConnectionTarget {
   token: string;
 }
 
+/** A request left this client but its reply never arrived. The daemon may have applied it. */
+export class TransportError extends Error {
+  override name = "TransportError";
+}
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 /**
@@ -100,7 +105,7 @@ export class DaemonClient {
   private dropPending() {
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
-      p.reject(new Error(getT().connection.closed));
+      p.reject(new TransportError(getT().connection.closed));
     }
     this.pending.clear();
   }
@@ -130,7 +135,7 @@ export class DaemonClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(getT().connection.timedOut(method)));
+        reject(new TransportError(getT().connection.timedOut(method)));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       try {
