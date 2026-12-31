@@ -3,13 +3,12 @@ import { cx } from "@yume/ui";
 import type { GitFileChange, RpcResult, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
-import { pickFiles, toggleFile } from "../lib/commit-pick.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { useDraft } from "../lib/use-draft.ts";
+import { useCommitDraft } from "../lib/use-commit-draft.ts";
 import { askToSolve, call, isConflict, refreshGit, reopenThread, set, useApp } from "../state/store.ts";
 import { GitHistory } from "./GitHistory.tsx";
 import { ActionButton, GitReview, IconButton, ReadError } from "./GitReview.tsx";
-import { IconBranch, IconCheck, IconClock, IconRefresh } from "./icons.tsx";
+import { IconBranch, IconCheck, IconClock, IconRefresh, IconTrash } from "./icons.tsx";
 
 const POLL_MS = 4000;
 /** A confirm button armed by a click ignores clicks this soon after, so a double click never confirms. */
@@ -33,11 +32,8 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [message, setMessage, forgetMessage] = useDraft(`commit:${thread.id}`, () => "");
   const [committing, setCommitting] = useState(false);
   const history = useApp((s) => s.gitHistoryThreadId === thread.id);
-  /** Changed files the next commit leaves alone. */
-  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   // Undefined until it is read, null when it cannot be.
   const [branch, setBranch] = useState<RpcResult<"git.branch"> | null>();
   const panel = useRef<HTMLDivElement>(null);
@@ -58,7 +54,10 @@ export function GitPanel({ thread }: { thread: Thread }) {
   }, [thread.id, history]);
 
   const files = status?.files ?? [];
-  const picked = pickFiles(files, leftOut);
+  const { message, leftOut, picked, setMessage, toggle, setAll, forget } = useCommitDraft(thread.id, status?.branch, files);
+  const clearDraft = () => {
+    if (forget()) setCommitting(false);
+  };
   const empty = !files.length && !branch?.files?.length;
   const at = status?.at;
 
@@ -239,17 +238,16 @@ export function GitPanel({ thread }: { thread: Thread }) {
         <CommitForm
           count={picked.count}
           total={files.length}
-          onAll={(all) => setLeftOut(new Set(all ? [] : files.map((f) => f.path)))}
+          onAll={setAll}
           message={message}
           onMessage={setMessage}
           busy={busy}
           onCancel={() => setCommitting(false)}
+          onDiscard={message || leftOut.size ? clearDraft : undefined}
           onCommit={() =>
             void act(async () => {
               const r = await call("git.commit", { threadId: thread.id, message: message.trim(), paths: picked.paths }, 150_000);
-              forgetMessage();
-              setLeftOut(new Set());
-              setCommitting(false);
+              clearDraft();
               return t.git.committed(r.files, r.commit);
             })
           }
@@ -332,7 +330,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
             head: branch?.head, baseHead: branch?.baseHead,
             onDiscard: archived ? undefined : askDiscard,
             onError: (text) => setNotice({ text, error: true }),
-            picking: committing && !archived ? { leftOut, toggle: (path) => setLeftOut(toggleFile(leftOut, path)) } : undefined,
+            picking: committing && !archived ? { leftOut, toggle } : undefined,
           }}
         />
       )}
@@ -349,6 +347,7 @@ function CommitForm({
   busy,
   onCommit,
   onCancel,
+  onDiscard,
 }: {
   /** Files it takes, out of `total`. */
   count: number;
@@ -359,11 +358,12 @@ function CommitForm({
   busy: boolean;
   onCommit: () => void;
   onCancel: () => void;
+  onDiscard?: () => void;
 }) {
   const t = useT();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (message.trim() && count) onCommit();
+    if (!busy && message.trim() && count) onCommit();
   };
   return (
     <form
@@ -377,6 +377,9 @@ function CommitForm({
       }}
       className="flex flex-wrap items-center gap-1.5 border-b border-cloud-line px-3 py-2"
     >
+      <IconButton label={t.git.discardDraft} danger disabled={busy || !onDiscard} onClick={() => onDiscard?.()}>
+        <IconTrash width={15} height={15} />
+      </IconButton>
       <input
         autoFocus
         value={message}
