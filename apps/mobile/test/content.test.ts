@@ -474,6 +474,27 @@ describe("the terminal keyboard", () => {
     keys.type("");
     expect(keys.needsConfirmation(1, "new")).toBe(false);
   });
+
+  it.each(["exit", "disconnect"] as const)("blocks a replacement shell from taking an unsent command after %s", async (reason) => {
+    const { keys, read } = keyboard();
+    const replacement = vi.fn().mockResolvedValue({});
+    keys.connect(async () => {}, "old");
+    keys.connect(null);
+    if (reason === "disconnect") keys.select(1);
+    expect(keys.needsConfirmation(1, null)).toBe(true);
+    keys.select(1);
+    keys.connect(replacement, "new");
+    await keys.press("enter");
+    await keys.press("tab");
+    expect(replacement).not.toHaveBeenCalled();
+    expect(read()).toEqual({ typed: "git status", ready: false, pending: false });
+    expect(keys.needsConfirmation(1, "new")).toBe(true);
+    keys.connect(replacement, "new", true);
+    expect(read()).toEqual({ typed: "git status", ready: true, pending: false });
+    expect(replacement).not.toHaveBeenCalled();
+    await keys.press("enter");
+    expect(replacement.mock.calls).toEqual([["git status\r"]]);
+  });
 });
 
 describe("the terminal", () => {

@@ -38,6 +38,14 @@ interface Attachment {
   target: TerminalTarget;
   legacy: boolean;
   missing: boolean;
+  confirmed: boolean;
+}
+
+function confirmDraft(slot: number, proceed: () => void) {
+  Alert.alert(t.terminal.tab(slot), t.mobile.terminalDraft, [
+    { text: t.common.cancel, style: "cancel" },
+    { text: t.approvals.open, onPress: proceed },
+  ]);
 }
 
 /** The shell of the thread, the same one as on the computer. Lines are typed in a field, where the keyboard of the phone is at ease. */
@@ -86,9 +94,9 @@ function Shell({ id }: { id: string }) {
   }, [id]);
 
   // Invalidate callbacks immediately, before the next render switches the screen and keyboard.
-  const attach = useCallback((target: TerminalTarget, legacy: boolean, missing = false) => {
+  const attach = useCallback((target: TerminalTarget, legacy: boolean, missing = false, confirmed = false) => {
     if (connection !== getState().connection || connection.state !== "open") return;
-    const next = { key: (active.current?.key ?? 0) + 1, connection, target, legacy, missing };
+    const next = { key: (active.current?.key ?? 0) + 1, connection, target, legacy, missing, confirmed };
     active.current = next;
     last.current = target;
     shell.current?.detach();
@@ -192,10 +200,14 @@ function Shell({ id }: { id: string }) {
       if (session.windowsBuild) screen.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
       await output.restore(session);
       if (!current() || events.terminalId !== session.terminalId) return;
-      input.connect((data) => {
+      const accepted = input.connect((data) => {
         if (!current() || events.terminalId !== session.terminalId) return Promise.reject(new Error(t.mobile.terminalChanged));
         return call("terminal.input", { terminalId: session.terminalId, data });
-      }, session.terminalId);
+      }, session.terminalId, attachment.confirmed);
+      if (!accepted) {
+        events.detach();
+        setExited(true);
+      }
     };
     queueMicrotask(() => void start().catch((e: unknown) => {
       if (!current()) return;
@@ -232,22 +244,20 @@ function Shell({ id }: { id: string }) {
   const replaced = exited && (sessions?.some((item) => item.slot === slot) || (attachment?.legacy && slot !== 1));
   const canRestart = !changing && !replaced && Boolean(ready || exited);
   const select = (item: TerminalTarget) => {
-    const choose = () => {
-      if (current() && !changing) attach(item, sessions === null);
+    const choose = (confirmed = false) => {
+      if (current() && !changing) attach(item, sessions === null, false, confirmed);
     };
     if (!current() || changing) return;
     tap();
     if (!input.needsConfirmation(item.slot, item.terminalId)) return choose();
-    Alert.alert(t.terminal.tab(item.slot), t.mobile.terminalDraft, [
-      { text: t.common.cancel, style: "cancel" },
-      { text: t.approvals.open, onPress: choose },
-    ]);
+    confirmDraft(item.slot, () => choose(true));
   };
   const reload = () => {
     if (current() && !listing && !restarting) setRefresh((n) => n + 1);
   };
-  const restart = async (old: string | null) => {
+  const restart = async (old: string | null, confirmed = false) => {
     if (!attachment || !current() || !canRestart || old !== (shell.current?.terminalId ?? null)) return;
+    if (!confirmed && input.needsConfirmation(slot, null)) return confirmDraft(slot, () => void restart(old, true));
     if (old) {
       shell.current?.detach();
       input.connect(null);
@@ -262,7 +272,7 @@ function Shell({ id }: { id: string }) {
         return;
       }
     }
-    if (current()) attach({ slot, terminalId: null }, attachment.legacy);
+    if (current()) attach({ slot, terminalId: null }, attachment.legacy, false, confirmed);
   };
   const actions = () => {
     if (!current()) return;

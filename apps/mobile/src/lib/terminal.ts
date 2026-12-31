@@ -131,11 +131,20 @@ export class TerminalInput {
     this.update(this.state);
   }
 
-  connect(write: ((data: string) => Promise<unknown>) | null, terminalId?: string) {
+  connect(write: ((data: string) => Promise<unknown>) | null, terminalId?: string, confirmed = false) {
     this.generation++;
-    if (write && terminalId) this.shells.set(this.slot, terminalId);
+    if (write && terminalId) {
+      // The line may have changed while the shell was opening. Never silently change its owner.
+      if (!confirmed && this.shells.has(this.slot) && this.needsConfirmation(this.slot, terminalId)) {
+        this.write = null;
+        this.patch({ ready: false, pending: false });
+        return false;
+      }
+      this.shells.set(this.slot, terminalId);
+    }
     this.write = write;
     this.patch({ ready: !!write, pending: false });
+    return true;
   }
 
   /** Unsent lines never follow a tab switch. Nothing is written to storage or sent on reconnect. */
