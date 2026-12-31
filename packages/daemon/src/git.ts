@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { copyFile, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { copyFile, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -1062,8 +1062,13 @@ async function withCommitIndex<T>(top: string, work: (env: { GIT_INDEX_FILE: str
   });
   try {
     await file.close();
-    if (existsSync(index)) await copyFile(index, lock);
-    else await git(top, ["read-tree", "--empty"], { env });
+    const original = lstatSync(index, { throwIfNoEntry: false });
+    if (original) {
+      await copyFile(index, lock);
+      // Git rechecks the bytes of entries written in the index's own clock
+      // tick. Advancing its mtime here would hide a same-size edit.
+      await utimes(lock, original.atime, original.mtime);
+    } else await git(top, ["read-tree", "--empty"], { env });
     const result = await work(env);
     await rename(lock, index);
     return result;

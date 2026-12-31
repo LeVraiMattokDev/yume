@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +20,24 @@ describe("selected Git changes", () => {
     write("other", "original");
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("still checks a same-size edit made in the index timestamp tick", async () => {
+    run("config", "core.trustctime", "false");
+    run("config", "core.checkStat", "minimal");
+    const time = 1700000000;
+    const edit = (value: string) => {
+      write("a", value);
+      utimesSync(join(repo, "a"), time, time);
+    };
+    edit("one");
+    run("add", "-A");
+    run("commit", "-qm", "Initial");
+    utimesSync(join(repo, ".git", "index"), time, time);
+    edit("two");
+    expect((await gitStatus(repo)).files.map((f) => f.path)).toEqual(["a"]);
+    await gitCommit(repo, "Second", ["a"]);
+    expect(run("show", "HEAD:a")).toBe("two");
+  });
 
   it("uses the staged bytes for an image and refuses to discard either copy when saving a worktree", async () => {
     const file = join(repo, "image.png");
