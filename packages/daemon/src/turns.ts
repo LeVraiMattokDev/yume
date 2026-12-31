@@ -43,6 +43,7 @@ import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
+import type { SendReceipt } from "./send-receipts.ts";
 import { copyIgnored, LostWorktree, runCommand, worktreeTop } from "./worktree-setup.ts";
 
 /** Internal event bus: the WebSocket server subscribes to it to broadcast to clients. */
@@ -366,13 +367,13 @@ export class TurnRunner {
    * Busy: "auto"/"queue" enqueue it, "steer" interrupts the turn and restarts with this message, "now" refuses.
    * During a compaction, "now" waits too: the thread looks idle to whoever sends.
    */
-  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", extras: MessageExtras = {}): SendResult {
+  submit(threadId: string, text: string, attachments: AttachmentInput[] = [], delivery: SendDelivery = "now", extras: MessageExtras = {}, receipt?: SendReceipt): SendResult {
     this.assertAccepting();
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
-    if (!turn && !this.isDraining(threadId)) return { status: "started", ...this.send(threadId, text, attachments, extras) };
+    if (!turn && !this.isDraining(threadId)) return { status: "started", ...this.send(threadId, text, attachments, { ...extras, receipt }) };
     if (delivery === "now" && (!turn || turn.assembler)) throw new RpcError("conflict", "A turn is already running on this thread");
     this.assertTakesTurns(thread);
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
@@ -387,9 +388,13 @@ export class TurnRunner {
       text,
       createdAt: Date.now(),
     };
+    const result: SendResult = { status: "queued", queueId: message.id, turnId: message.turnId, position: next ? 1 : queue.length + 1 };
     const stored = this.saveAttachments(threadId, attachments);
     try {
-      this.store.addQueued({ ...message, files: stored, extras });
+      this.store.together(() => {
+        this.store.addQueued({ ...message, files: stored, extras });
+        if (receipt) this.store.saveReceipt({ threadId, ...receipt, result });
+      });
     } catch (err) {
       dropFiles(stored);
       throw err;
@@ -403,7 +408,7 @@ export class TurnRunner {
       turn.steered = true;
       turn.ctrl.abort();
     }
-    return { status: "queued", queueId: entry.id, turnId: entry.turnId, position: queue.indexOf(entry) + 1 };
+    return result;
   }
 
   queue(threadId: string): QueuedMessage[] {
@@ -612,7 +617,7 @@ export class TurnRunner {
     threadId: string,
     text: string,
     attachments: AttachmentInput[] = [],
-    { origin, design, answerTo, turnId = newId("turn"), queueId, stored: kept }: MessageExtras & { turnId?: string; queueId?: string; stored?: StoredAttachment[] } = {},
+    { origin, design, answerTo, turnId = newId("turn"), queueId, stored: kept, receipt }: MessageExtras & { turnId?: string; queueId?: string; stored?: StoredAttachment[]; receipt?: SendReceipt } = {},
   ): { turnId: string; messageId: string } {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
@@ -651,6 +656,7 @@ export class TurnRunner {
         ...(isFirst ? { title: titleFrom(text) ?? titleFrom(stored[0]?.name ?? "") ?? "New thread" } : {}),
       });
       const assistant = this.store.insertMessage({ threadId, turnId, role: "assistant", parts: [], state: "streaming" });
+      if (receipt) this.store.saveReceipt({ threadId, ...receipt, result: { status: "started", turnId, messageId: assistant.id } });
       this.store.appendEvent(threadId, turnId, "turn.started", { providerId: thread.providerId, model: thread.model, mode: thread.mode, effort: thread.effort });
       assistant.providerId = thread.providerId;
       return { userMessage, started, assistant };

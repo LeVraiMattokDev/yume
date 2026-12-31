@@ -106,6 +106,7 @@ async function main() {
     web: config.webDir !== null,
     editor: findEditor(),
     devices: true,
+    sendReceipts: true,
     draftPreview: true,
   };
   void regPath.then((changed) => {

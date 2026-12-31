@@ -647,6 +647,8 @@ export interface DaemonInfo {
   editor?: EditorId | null;
   /** Pairs the mobile app, each phone with its own key. Absent on older daemons. */
   devices?: boolean;
+  /** Remembers an accepted threads.send under the client's requestId. */
+  sendReceipts?: boolean;
   /** Can return a draft before a dequeue or rewind removes its only copy. */
   draftPreview?: boolean;
 }

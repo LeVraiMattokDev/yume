@@ -38,6 +38,7 @@ import { listFolder, readPreview } from "./files.ts";
 import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
+import { SendReceipts } from "./send-receipts.ts";
 import { searchMessages } from "./search.ts";
 import type { T3ImportService } from "./t3/import.ts";
 import type { UsageService } from "./usage.ts";
@@ -182,6 +183,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     );
   };
 
+  const receipts = new SendReceipts(store);
   const handlers: Handlers = {
     "daemon.info": () => info,
     "providers.list": ({ refresh }) => {
@@ -269,15 +271,16 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       s.subscriptions.delete(p.threadId);
       return { ok: true };
     },
-    "threads.send": async (p) => {
+    "threads.receipt": (p) => receipts.read(p),
+    "threads.send": (p) => receipts.send(p, async (receipt) => {
       await threads.bringBack(p.threadId);
       const again = p.filesOf ? threads.filesOf(p.threadId, p.filesOf) : [];
-      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo });
+      const sent = turns.submit(p.threadId, p.text, [...again, ...(p.attachments ?? [])], p.delivery ?? "now", { design: p.design, answerTo: p.answerTo }, receipt);
       const { bakuId } = requireThread(p.threadId);
       // Also for a message that waits its turn: the Baku may be waiting for its mouse.
       if (bakuId) bakus.handBack(bakuId);
       return sent;
-    },
+    }),
     "threads.queue": (p) => turns.queue(requireThread(p.threadId).id),
     "threads.dequeue": (p) => {
       const attachments = p.files ? turns.queuedFiles(p.threadId, p.queueId) : undefined;

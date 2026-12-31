@@ -40,6 +40,7 @@ import type { PairingOffer } from "./pairing.ts";
 /* ------------------------------------------------------------------ */
 
 const id = z.string().min(1).max(128);
+const sendId = z.string().regex(/^[0-9a-f]{32}$/);
 /** Only full Git object ids. The daemon checks the commit against this thread's history. */
 const commitId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i);
 /** The reader's IANA time zone: days and hours are cut in it. */
@@ -171,6 +172,8 @@ export const rpcParamSchemas = {
   "threads.unsubscribe": z.object({ threadId: id }),
   "threads.send": z.object({
     threadId: id,
+    /** A random id per submission, reused if its acknowledgement is lost. */
+    requestId: sendId.optional(),
     text: z.string().max(MAX_MESSAGE),
     attachments: z.array(attachmentInput).max(10).optional(),
     /** What the message asks to be designed: the agent is told to follow Yume's design guide. */
@@ -185,6 +188,7 @@ export const rpcParamSchemas = {
      */
     delivery: sendDelivery.optional(),
   }),
+  "threads.receipt": z.object({ threadId: id, requestId: sendId }),
   "threads.queue": z.object({ threadId: id }),
   /** `files`: gives those of the message back, to write it again. */
   "threads.dequeue": z.object({ threadId: id, queueId: id, files: z.boolean().optional() }),
@@ -476,6 +480,7 @@ export interface RpcResults {
   "threads.subscribe": { ok: true };
   "threads.unsubscribe": { ok: true };
   "threads.send": SendResult;
+  "threads.receipt": SendResult | null;
   "threads.queue": QueuedMessage[];
   "threads.dequeue": { ok: boolean; attachments?: ReturnedFile[] };
   "threads.promote": { ok: boolean };
