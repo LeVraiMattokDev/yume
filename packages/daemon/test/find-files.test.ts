@@ -100,6 +100,22 @@ describe("finding a file by its name", () => {
     unlinkSync(join(root, "item-directory"));
     mkdirSync(join(root, "item-directory"));
     expect(await open()).toEqual(["item-current.txt"]);
+    expect(await found(root, "item")).toEqual(["item-current.txt"]);
+  });
+
+  it("does not mention deleted folders or a file now behind a link out of the project", async () => {
+    const root = join(dir, "mentions");
+    const linked = join(dir, "elsewhere");
+    mkdirSync(linked);
+    mkdirSync(join(root, "docs"), { recursive: true });
+    writeFileSync(join(root, "docs", "one.txt"), "");
+    writeFileSync(join(linked, "one.txt"), "outside");
+    expect(await found(root, "docs")).toEqual(["docs/"]);
+    expect(await found(root, "one")).toEqual(["docs/one.txt"]);
+    await rm(join(root, "docs"), { recursive: true });
+    expect(await found(root, "docs")).toEqual([]);
+    symlinkSync(linked, join(root, "docs"), "junction");
+    expect(await found(root, "one")).toEqual([]);
   });
 
   it("refreshes cached file searches immediately when a different thread edits the same folder", async () => {

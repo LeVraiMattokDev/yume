@@ -48,12 +48,11 @@ export async function findFiles(root: string, query: string, mode?: "open"): Pro
     throw err;
   }
   if (mode === "open") return quickOpen(root, entries, typed);
-  return entries
+  const ranked = entries
     .map((entry) => ({ entry, rank: rankOf(entry, typed) }))
     .filter(({ rank }) => rank >= 0)
-    .sort((a, b) => a.rank - b.rank || a.entry.name.length - b.entry.name.length || a.entry.path.length - b.entry.path.length)
-    .slice(0, MAX_FOUND)
-    .map(({ entry }) => entry);
+    .sort((a, b) => a.rank - b.rank || a.entry.name.length - b.entry.name.length || a.entry.path.length - b.entry.path.length);
+  return available(root, ranked);
 }
 
 /** Quick Open searches filenames, or paths when the query includes a directory. */
@@ -65,19 +64,25 @@ async function quickOpen(root: string, entries: FileEntry[], typed: string): Pro
   const ranked: { entry: FileEntry; score: number }[] = [];
   for (const entry of entries) {
     if (entry.kind !== "file") continue;
-    const score = match(path ? entry.path : entry.name);
+    const score = match(path ? entry.path.replace(/\\/g, "/") : entry.name);
     if (score !== null) ranked.push({ entry, score });
   }
   ranked.sort((a, b) => b.score - a.score || a.entry.path.length - b.entry.path.length || a.entry.path.localeCompare(b.entry.path));
-  // Git's index includes missing files and submodules. A cached name can also have
-  // become a folder. Check the short list with the same path rules as Files.
+  return available(root, ranked);
+}
+
+/** Git can still track a deleted file. A cached name can have moved, changed
+ * kind or become a link out of the project since the last keystroke. */
+async function available(root: string, ranked: { entry: FileEntry }[]): Promise<FileEntry[]> {
   const found: FileEntry[] = [];
   for (let i = 0; i < ranked.length && found.length < MAX_FOUND; i += MAX_FOUND) {
     const batch = ranked.slice(i, i + MAX_FOUND);
     const present = await Promise.all(batch.map(async ({ entry }) => {
       try {
         const location = await locate(root, entry.path);
-        if (location.path === entry.path && (await lstat(location.real)).isFile()) return entry;
+        if (location.path !== entry.path) return;
+        const info = await lstat(location.real);
+        if (entry.kind === "dir" ? info.isDirectory() : info.isFile()) return entry;
       } catch {
         // An unavailable file should not displace a valid match further down the list.
       }

@@ -66,6 +66,7 @@ describe("files of a thread's folder", () => {
     writeFileSync(join(project, "lib\\nested", "here"), "here");
 
     expect((await findFiles(project, "hello", "open")).map((e) => e.path).sort()).toEqual(["lib/hello.txt", literal]);
+    expect((await findFiles(project, literal, "open")).map((e) => e.path).sort()).toEqual(["lib/hello.txt", literal]);
     expect(await readPreview(project, literal)).toMatchObject({ path: literal, content: "shallow" });
     expect(await readPreview(project, "lib/hello.txt")).toMatchObject({ path: "lib/hello.txt", content: "deep" });
     expect((await listFolder(project, "lib\\nested")).entries.map((e) => e.path)).toEqual(["lib\\nested/here"]);
