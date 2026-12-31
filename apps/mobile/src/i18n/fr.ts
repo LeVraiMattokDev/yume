@@ -38,6 +38,7 @@ export const fr: MobileMessages = {
   },
   pairAgain: "Appairer à nouveau",
   noThreads: "Aucun fil pour l'instant",
+  draftNotSaved: "Impossible d'enregistrer ce brouillon sur votre téléphone. Rien n'a été envoyé. Réessayez.",
   noThreadsHint: "Lancez-en un ici : l'agent travaille sur votre ordinateur.",
   noResult: "Aucun résultat",
   threadSearch: "Fils, projets, branches",

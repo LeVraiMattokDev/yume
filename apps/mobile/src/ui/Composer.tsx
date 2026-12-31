@@ -93,7 +93,8 @@ export function Composer({ draftKey, thread, placeholder, autoFocus, disabled, o
   const written = draft.text.trim() !== "" || draft.pictures.length > 0;
   const tooLong = draft.text.length > MAX_MESSAGE;
   const canSend = written && connected && !needsUpdate && !disabled && !draft.sending && !tooLong;
-  const problem = needsUpdate ? t.mobile.errors.old : error ?? draft.error ?? (tooLong && t.composer.tooLong);
+  const sendError = typeof draft.error === "object" ? t.mobile.draftNotSaved : draft.error;
+  const problem = needsUpdate ? t.mobile.errors.old : error ?? sendError ?? (tooLong && t.composer.tooLong);
   const choice = choiceOf(thread, next);
   const effort = effortLabel(providers, choice, t);
   const current = () => getState().computerId === computerId;

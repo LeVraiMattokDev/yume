@@ -28,7 +28,7 @@ import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from ".
 import { batcher } from "../lib/batch.ts";
 import { mergeAddresses, savedComputers, type Computer, type PairedComputer } from "../lib/pairing.ts";
 import { hex } from "../lib/proof.ts";
-import { forgetJson, forgetToken, readJson, readToken, writeJson, writeToken } from "../lib/storage.ts";
+import { forgetJson, forgetToken, readJson, readToken, writeDrafts, writeJson, writeToken } from "../lib/storage.ts";
 import { SKIES, type Theme } from "../ui/palette.ts";
 import { combinedText, confirmedDraft, NEW_DRAFT, NO_DRAFT, readDraft, sameContent, savedDraft, type Content, type Draft, type Receipt } from "./drafts.ts";
 export { NEW_DRAFT, NO_DRAFT, type Draft, type Picture } from "./drafts.ts";
@@ -728,12 +728,19 @@ function saveDrafts() {
     });
     return texts.length ? [[id, Object.fromEntries(texts)]] : [];
   });
-  writeJson("drafts", { version: 2, computers: Object.fromEntries(computers), unassigned });
+  return writeDrafts({ version: 2, computers: Object.fromEntries(computers), unassigned });
 }
 
 const attachmentsOf = (draft: Content) => draft.pictures.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 }));
 
-type DraftSend = { computerId: string; from: DaemonClient | null; draft: Content; receipt?: Receipt };
+interface DraftSend {
+  computerId: string;
+  from: DaemonClient | null;
+  connection: ConnectionStatus;
+  draft: Content;
+  receipt?: Receipt;
+  saved?: Promise<boolean>;
+}
 
 /** Make room for a follow-up even while the computer is still creating a worktree. */
 function takeDraft(key: string): DraftSend | undefined {
@@ -746,18 +753,18 @@ function takeDraft(key: string): DraftSend | undefined {
     const requestId = before.receipt && sameContent(draft, before.receipt) ? before.receipt.requestId : hex(getRandomBytes(16));
     receipt = { ...draft, requestId };
   }
-  const send = { computerId, from: client, draft, receipt };
-  setDraft(key, { ...NO_DRAFT, sending: true, pending: draft, receipt, error: undefined });
-  return send;
+  const from = client;
+  const saved = setDraft(key, { ...NO_DRAFT, sending: true, pending: draft, receipt, error: undefined });
+  return { computerId, from, connection, draft, receipt, saved };
 }
 
-function restoreDraft(key: string, { computerId, draft }: DraftSend, error: unknown, receipt?: Receipt) {
+function restoreDraft(key: string, { computerId, draft }: DraftSend, error: Draft["error"], receipt?: Receipt) {
   const since = draftsOf(computerId)?.[key];
   if (since?.pending !== draft) return;
   setDraft(key, {
     text: combinedText(draft.text, since.text),
     pictures: [...draft.pictures, ...since.pictures],
-    sending: false, pending: undefined, receipt, error: errorText(error),
+    sending: false, pending: undefined, receipt, error,
   }, computerId);
   if (receipt && state.computerId === computerId && Phone.currentState !== "background") void checkReceipt(key, receipt);
 }
@@ -800,8 +807,12 @@ async function checkReceipt(threadId: string, receipt: Receipt): Promise<boolean
 
 async function deliver(threadId: string, send: DraftSend, delivery: SendDelivery) {
   const { computerId, from, draft, receipt } = send;
-  if (!from || from !== client) return restoreDraft(threadId, send, new DaemonError("offline", "Connection closed"));
+  const release = receipt && from?.holdOpen();
   try {
+    // After a crash the phone must know which receipt to look up before offering a retry.
+    if (receipt && !(await send.saved)) return restoreDraft(threadId, send, { kind: "storage" });
+    if (draftsOf(computerId)?.[threadId]?.pending !== draft) return;
+    if (!from || from !== client || send.connection !== state.connection) return restoreDraft(threadId, send, "Connection closed");
     // A confirmation can still settle the original draft while another computer is on screen.
     await from.call("threads.send", {
       threadId, text: draft.text, attachments: attachmentsOf(draft), delivery,
@@ -810,7 +821,9 @@ async function deliver(threadId: string, send: DraftSend, delivery: SendDelivery
     if (draftsOf(computerId)?.[threadId]?.pending === draft) setDraft(threadId, { sending: false, pending: undefined, receipt: undefined }, computerId);
   } catch (error) {
     const uncertain = !(error instanceof DaemonError) || error.code === "offline" || error.code === "timeout";
-    restoreDraft(threadId, send, error, uncertain ? receipt : undefined);
+    restoreDraft(threadId, send, errorText(error), uncertain ? receipt : undefined);
+  } finally {
+    release?.();
   }
 }
 
@@ -866,14 +879,14 @@ export async function startThread(): Promise<string | null> {
     );
     if (from !== client || state.drafts[NEW_DRAFT]?.pending !== draft) throw new DaemonError("offline", "Connection closed");
     set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: s.drafts[NEW_DRAFT] } }));
-    saveDrafts();
-    void deliver(thread.id, send, "auto");
+    // The marker is only useful once it is saved under the actual thread id.
+    void deliver(thread.id, { ...send, saved: saveDrafts() }, "auto");
     return thread.id;
   } catch (error) {
-    restoreDraft(NEW_DRAFT, send, error);
+    restoreDraft(NEW_DRAFT, send, errorText(error));
     return null;
   } finally {
-    // Once sent, the pending request itself keeps the connection open.
+    // Delivery takes over while the marker and then the message are in flight.
     release?.();
   }
 }

@@ -38,6 +38,7 @@ export const de: MobileMessages = {
   },
   pairAgain: "Erneut koppeln",
   noThreads: "Noch keine Threads",
+  draftNotSaved: "Der Entwurf konnte auf Ihrem Telefon nicht gespeichert werden. Es wurde nichts gesendet. Versuchen Sie es erneut.",
   noThreadsHint: "Starten Sie hier einen: Der Agent arbeitet auf Ihrem Computer.",
   noResult: "Nichts gefunden",
   threadSearch: "Threads, Projekte, Branches",

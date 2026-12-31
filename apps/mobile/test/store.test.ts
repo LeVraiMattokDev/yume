@@ -4,6 +4,7 @@ import type { ConnectionStatus } from "../src/lib/client.ts";
 
 /** What the phone keeps. */
 const kept = vi.hoisted(() => new Map<string, string>());
+const draftWrites = vi.hoisted(() => vi.fn<(value: string) => Promise<void> | undefined>());
 const phone = vi.hoisted(() => ({ currentState: "active", addEventListener: vi.fn() }));
 vi.mock("react-native", () => ({ AppState: phone, Platform: { OS: "ios" } }));
 vi.mock("expo-crypto", () => {
@@ -13,7 +14,11 @@ vi.mock("expo-crypto", () => {
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
     getItem: async (key: string) => kept.get(key) ?? null,
-    setItem: async (key: string, value: string) => kept.set(key, value),
+    setItem: async (key: string, value: string) => {
+      const delay = key === "yume.drafts" && draftWrites(value);
+      if (delay) await delay;
+      kept.set(key, value);
+    },
     removeItem: async (key: string) => kept.delete(key),
   },
 }));
@@ -72,6 +77,7 @@ const pair = async () => {
 };
 
 beforeEach(() => {
+  draftWrites.mockReset();
   sendReceipts = false;
   calls = [];
   set({ drafts: {} });
@@ -878,6 +884,143 @@ describe("a message that could not leave", () => {
   });
 });
 
+describe("saving a request id before delivery", () => {
+  const picture = { uri: "file:original", name: "original.jpg", mime: "image/jpeg", dataBase64: "photo-data" };
+  const sends = () => calls.filter(({ method }) => method === "threads.send");
+  beforeEach(async () => {
+    sendReceipts = true;
+    await pair();
+    draftWrites.mockClear();
+    answers["threads.create"] = thread("made");
+    answers["threads.send"] = { status: "started", turnId: "turn", messageId: "msg" };
+  });
+
+  it.each(["existing", "first", "photo"] as const)("waits for the exact marker before sending (%s)", async (kind) => {
+    const id = getState().computerId!;
+    const threadId = kind === "first" ? "made" : "t";
+    const gate = Promise.withResolvers<void>();
+    let marker: string | undefined;
+    draftWrites.mockImplementation((value) => {
+      const data = JSON.parse(value).computers?.[id]?.[threadId];
+      if (!data?.requestId) return;
+      marker = data.requestId;
+      return gate.promise;
+    });
+    const onWire: (string | undefined)[] = [];
+    answers["threads.send"] = () => { onWire.push(savedTexts()[threadId]?.requestId); return {}; };
+    setDraft(kind === "first" ? NEW_DRAFT : threadId, { text: kind === "photo" ? "" : "First", pictures: [picture] });
+    const sending = kind === "first" ? startThread() : sendDraft(threadId, "auto");
+    await settled();
+    const early = sends();
+    const pending = getState().drafts[threadId]?.sending;
+    gate.resolve();
+    await sending;
+    await settled();
+    expect(early).toEqual([]);
+    expect(pending).toBe(true);
+    expect(marker).toMatch(/^[a-f0-9]{32}$/);
+    expect(sends()).toMatchObject([{ params: { threadId, requestId: marker } }]);
+    expect(onWire).toEqual([marker]);
+    expect(JSON.stringify(draftWrites.mock.calls)).not.toMatch(/photo-data|original.jpg|file:original/);
+    expect(savedTexts()).toEqual({});
+  });
+
+  it("keeps an older slow save from overwriting an accepted message", async () => {
+    await boot();
+    await settled();
+    draftWrites.mockClear();
+    const gate = Promise.withResolvers<void>();
+    draftWrites.mockReturnValueOnce(gate.promise);
+    setDraft("t", { text: "Old text" });
+    const change = phone.addEventListener.mock.calls.at(-1)![1];
+    change("background");
+    change("active");
+    setDraft("t", { text: "Send me" });
+    const sent = sendDraft("t", "auto");
+    await settled();
+    const writes = draftWrites.mock.calls.length;
+    const early = sends();
+    gate.resolve();
+    await sent;
+    await settled();
+    expect(writes).toBe(1);
+    expect(early).toEqual([]);
+    expect(sends()).toHaveLength(1);
+    expect(savedTexts()).toEqual({});
+    await boot();
+    expect(getState().drafts.t).toBeUndefined();
+  });
+
+  it("waits for each thread's own write when two messages are sent together", async () => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    draftWrites.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    setDraft("a", { text: "First" });
+    const a = sendDraft("a", "auto");
+    setDraft("b", { text: "Second" });
+    const b = sendDraft("b", "auto");
+    first.resolve();
+    await settled();
+    const firstBatch = sends();
+    second.resolve();
+    await Promise.all([a, b]);
+    await settled();
+    expect(firstBatch).toMatchObject([{ params: { threadId: "a" } }]);
+    expect(sends()).toMatchObject([{ params: { threadId: "a" } }, { params: { threadId: "b" } }]);
+    expect(savedTexts()).toEqual({});
+  });
+
+  it("does not deliver or restore a deleted thread when the marker finally reaches storage", async () => {
+    const written = Promise.withResolvers<void>();
+    draftWrites.mockReturnValueOnce(written.promise);
+    setDraft("t", { text: "Deleted" });
+    const sent = sendDraft("t", "auto");
+    computer.onEvent({ type: "thread.deleted", threadId: "t", projectId: "p" });
+    written.resolve();
+    await sent;
+    await settled();
+    expect(sends()).toEqual([]);
+    expect(savedTexts()).toEqual({});
+    expect(getState().drafts.t).toBeUndefined();
+  });
+
+  it("restores the draft with later edits after a rejected write, and allows a manual retry", async () => {
+    draftWrites.mockRejectedValueOnce(new Error("Private storage details"));
+    setDraft("t", { text: "Original", pictures: [picture] });
+    const sent = sendDraft("t", "auto");
+    setDraft("t", { text: "  Follow-up  " });
+    await sent;
+    await settled();
+    expect(sends()).toEqual([]);
+    expect(getState().drafts.t).toMatchObject({ text: "Original\n\n  Follow-up  ", pictures: [picture], sending: false });
+    expect(getState().drafts.t?.error).toBeTruthy();
+    expect(getState().drafts.t?.error).not.toBe("Private storage details");
+    expect(savedTexts()).toEqual({ t: "Original\n\n  Follow-up  " });
+    await sendDraft("t", "auto");
+    await settled();
+    expect(sends()).toHaveLength(1);
+    expect(getState().drafts.t?.error).toBeUndefined();
+    expect(savedTexts()).toEqual({});
+  });
+
+  it("abandons a blocked delivery after switching computers and restores it only to its owner", async () => {
+    const first = getState().computerId!;
+    const gate = Promise.withResolvers<void>();
+    draftWrites.mockReturnValueOnce(gate.promise);
+    setDraft("t", { text: "A", pictures: [picture] });
+    const sent = sendDraft("t", "auto");
+    await pair();
+    setDraft("t", { text: "B" });
+    gate.resolve();
+    await sent;
+    await settled();
+    expect(sends()).toEqual([]);
+    expect(getState().drafts.t).toEqual({ text: "B", pictures: [] });
+    await switchComputer(first);
+    expect(getState().drafts.t).toMatchObject({ text: "A", pictures: [picture], sending: false });
+  });
+});
+
 describe("send receipts", () => {
   const picture = { uri: "file:one", name: "private-photo.jpg", mime: "image/jpeg", dataBase64: "photo-data" };
   const extra = { ...picture, uri: "file:two", dataBase64: "extra-data" };
@@ -967,6 +1110,8 @@ describe("send receipts", () => {
     answers["threads.send"] = lost.promise;
     setDraft("t", { text: "From A", pictures: [picture] });
     const sent = sendDraft("t", "auto");
+    await settled();
+    expect(sends()).toHaveLength(1);
     await pair();
     const second = getState().computerId!;
     setDraft("t", { text: "From B" });
@@ -1017,6 +1162,7 @@ describe("send receipts", () => {
     const sent = sendDraft("t", "auto");
     setDraft("t", { text: "  Then this  ", pictures: [extra] });
     phone.addEventListener.mock.calls.at(-1)![1]("background");
+    await settled();
     const requestId = sends()[0]!.requestId!;
     expect(JSON.stringify(savedTexts())).toContain(requestId);
     expect(JSON.stringify(savedTexts())).not.toMatch(/photo-data|extra-data|file:|private-photo|dev_1|https:|jpeg/);
@@ -1058,6 +1204,7 @@ describe("send receipts", () => {
     await sendDraft("t", "auto");
     const retry = sendDraft("t", "auto");
     computer.onEvent({ type: "thread.deleted", threadId: "t", projectId: "p" });
+    await settled();
     expect(savedTexts()).toEqual({});
     setDraft("t", { text: "New" });
     receipt.resolve(null);

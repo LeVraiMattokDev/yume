@@ -22,7 +22,7 @@ export interface Draft extends Content {
   pending?: Content;
   /** An idempotent send still awaiting confirmation. */
   receipt?: Receipt;
-  error?: string;
+  error?: string | { kind: "storage" };
 }
 
 export const NEW_DRAFT = "new";
@@ -59,7 +59,8 @@ export function confirmedDraft(current: Draft, receipt: Receipt): Draft {
 export function savedDraft(key: string, draft: Draft) {
   const text = combinedText(draft.pending?.text, draft.text);
   const { receipt } = draft;
-  if (!text || !receipt || key === NEW_DRAFT) return text;
+  // A photo-only request also gets a marker while in flight. Its image never goes to disk.
+  if (!receipt || key === NEW_DRAFT || (!text && !draft.pending)) return text;
   return {
     text, requestId: receipt.requestId, originalLength: originalLength(text, receipt.text),
     hadPictures: receipt.pictures?.length !== 0,

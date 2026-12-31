@@ -38,6 +38,7 @@ export const es: MobileMessages = {
   },
   pairAgain: "Vincular de nuevo",
   noThreads: "Aún no hay hilos",
+  draftNotSaved: "No se pudo guardar el borrador en tu teléfono. No se envió nada. Inténtalo de nuevo.",
   noThreadsHint: "Inicia uno aquí: el agente trabaja en tu ordenador.",
   noResult: "Sin resultados",
   threadSearch: "Hilos, proyectos, ramas",

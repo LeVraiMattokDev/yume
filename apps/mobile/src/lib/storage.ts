@@ -16,6 +16,26 @@ export function writeJson(key: string, value: unknown) {
   AsyncStorage.setItem(`yume.${key}`, JSON.stringify(value)).catch(() => {});
 }
 
+let saving: Promise<boolean> | undefined;
+
+/** A slow autosave must never replace a newer request id or restore an accepted message. */
+export function writeDrafts(snapshot: unknown): Promise<boolean> {
+  const write = async () => {
+    try {
+      await AsyncStorage.setItem("yume.drafts", JSON.stringify(snapshot));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const result = saving ? saving.then(write) : write();
+  saving = result;
+  void result.then(() => {
+    if (saving === result) saving = undefined;
+  });
+  return result;
+}
+
 export function forgetJson(key: string) {
   return AsyncStorage.removeItem(`yume.${key}`).catch(() => {});
 }

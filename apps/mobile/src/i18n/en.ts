@@ -37,6 +37,7 @@ export const en = {
   },
   pairAgain: "Pair again",
   noThreads: "No threads yet",
+  draftNotSaved: "Could not save this draft on your phone. Nothing was sent. Try again.",
   noThreadsHint: "Start one here: the agent works on your computer.",
   noResult: "Nothing found",
   threadSearch: "Threads, projects, branches",

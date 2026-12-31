@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloseCodes, proofOf as webProofOf, type ClientFrame, type DaemonInfo, type RequestFrame, type ServerFrame } from "@yume/protocol";
 import { DaemonClient, giveKeyBack, type ConnectionStatus } from "../src/lib/client.ts";
 import { proofOf } from "../src/lib/proof.ts";
-import { readJson, readToken } from "../src/lib/storage.ts";
+import { readJson, readToken, writeDrafts } from "../src/lib/storage.ts";
 import { addComputer, boot, call, getState, NEW_DRAFT, set, setDraft, startThread } from "../src/state/store.ts";
 
 const phone = vi.hoisted(() => ({ currentState: "active", addEventListener: vi.fn() }));
@@ -11,6 +11,7 @@ vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n)
 vi.mock("../src/lib/storage.ts", () => ({
   readJson: vi.fn(async (_key: string, fallback: unknown) => fallback),
   readToken: vi.fn(async () => KEY),
+  writeDrafts: vi.fn(async () => true),
   writeJson: vi.fn(),
   writeToken: vi.fn(),
 }));
@@ -348,6 +349,41 @@ describe("locking the phone while starting a thread", () => {
     expect(socket.closed).toBe(true);
     await tick(60_000);
     expect(sockets).toHaveLength(1);
+  });
+
+  it("holds the connection while locked until the first message's receipt marker is safe", async () => {
+    const socket = sockets[0]!;
+    const started = startThread();
+    const written = Promise.withResolvers<boolean>();
+    vi.mocked(writeDrafts).mockReturnValueOnce(written.promise);
+    lock();
+    socket.say({ t: "res", id: last().id, ok: true, result: { id: "made" } });
+    expect(await started).toBe("made");
+    await tick(5000);
+    const before = last().method;
+    expect(socket.closed).toBe(false);
+    written.resolve(true);
+    await tick();
+    expect(before).toBe("threads.create");
+    expect(last()).toMatchObject({ method: "threads.send", params: { threadId: "made", text: "Hello" } });
+    socket.say({ t: "res", id: last().id, ok: true, result: {} });
+    await tick();
+    expect(getState().connection.state).toBe("paused");
+    expect(socket.closed).toBe(true);
+  });
+
+  it("releases the paused connection and keeps the first draft when its marker cannot be saved", async () => {
+    const socket = sockets[0]!;
+    const started = startThread();
+    vi.mocked(writeDrafts).mockResolvedValueOnce(false);
+    lock();
+    socket.say({ t: "res", id: last().id, ok: true, result: { id: "made" } });
+    expect(await started).toBe("made");
+    await tick();
+    expect(socket.sent.some((f) => f.t === "req" && f.method === "threads.send")).toBe(false);
+    expect(getState().drafts.made).toMatchObject({ text: "Hello", sending: false, error: { kind: "storage" } });
+    expect(getState().connection.state).toBe("paused");
+    expect(socket.closed).toBe(true);
   });
 
   it("still pauses and restores the message if creation times out", async () => {
