@@ -48,7 +48,7 @@ class FakeClient {
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient, giveKeyBack: vi.fn() }));
 
 const {
-  addComputer, archiveThread, boot, forgetComputer, getState, NEW_DRAFT, openThread, readOutcome, readThread, retryThread, retryThreads,
+  addComputer, answer, archiveThread, boot, forgetComputer, getState, NEW_DRAFT, openThread, readOutcome, readThread, retryThread, retryThreads,
   sendDraft, set, setDraft, setGroupByProject, startThread, switchComputer, togglePin,
 } = await import("../src/state/store.ts");
 
@@ -113,6 +113,36 @@ describe("saved phone data", () => {
     expect(getState()).toMatchObject({ computerId: "valid", theme: "mist", notify: { approvals: true, finished: false } });
     expect(getState().computers).toMatchObject([{ id: "valid", addresses: [{ kind: null, url }] }]);
     expect(getState().drafts).toEqual({ good: { text: "Keep it", pictures: [] } });
+  });
+});
+
+describe("approvals during a reconnect", () => {
+  it("merges live requests and clears with a delayed list from other threads", async () => {
+    answers["approvals.list"] = [request("no-longer-waiting")];
+    await pair();
+    const pending = Promise.withResolvers<PendingApproval[]>();
+    answers["approvals.list"] = pending.promise;
+    computer.connect();
+    const latest = { ...request("latest"), threadId: "a", createdAt: 2 };
+    const waiting = { ...request("waiting"), threadId: "b", createdAt: 1 };
+    computer.onEvent({ type: "thread.approvals", threadId: "a", approvals: [latest] });
+    computer.onEvent({ type: "thread.approvals", threadId: "c", approvals: [] });
+    computer.onEvent({ type: "thread.deleted", threadId: "d", projectId: "p" });
+    pending.resolve([waiting, { ...request("stale"), threadId: "a" }, { ...request("expired"), threadId: "c" }, { ...request("deleted"), threadId: "d" }]);
+    await settled();
+    expect(getState().approvals).toEqual([waiting, latest]);
+  });
+
+  it("preserves a local answer while loading other requests for the same thread", async () => {
+    answers["approvals.list"] = [request("first")];
+    await pair();
+    const pending = Promise.withResolvers<PendingApproval[]>();
+    answers["approvals.list"] = pending.promise;
+    computer.connect();
+    await answer(request("first"), "deny");
+    pending.resolve([request("first"), request("second")]);
+    await settled();
+    expect(getState().approvals).toEqual([request("second")]);
   });
 });
 

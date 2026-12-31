@@ -219,6 +219,7 @@ const targetOf = (computer: Computer, token: string) => ({ urls: computer.addres
 
 function leaveComputer() {
   selection++;
+  approvalRead = null;
   client?.close();
   client = null;
   open.clear();
@@ -332,9 +333,25 @@ export function retryThreads() {
   if (client && state.connection.state === "open") void loadThreads(client);
 }
 
+let approvalRead: { changed: Set<string>; answered: Set<string> } | null = null;
+
+/** A live update replaces just its thread, even when it clears the last request. */
+async function loadApprovals(from: DaemonClient) {
+  const { connection } = state;
+  const read = { changed: new Set<string>(), answered: new Set<string>() };
+  approvalRead = read;
+  const list = await from.call("approvals.list", {}).catch(() => null);
+  if (approvalRead !== read) return;
+  approvalRead = null;
+  if (!list || state.connection !== connection) return;
+  const latest = state.approvals.filter((a) => read.changed.has(a.threadId));
+  const waiting = list.filter((a) => !read.changed.has(a.threadId) && !read.answered.has(a.requestId));
+  set({ approvals: [...waiting, ...latest].sort((a, b) => a.createdAt - b.createdAt) });
+}
+
 /** Reload on each connection. Apply each list as it arrives so later events win. */
 function load(from: DaemonClient, url: string) {
-  const { connection, loaded, approvals: previousApprovals, settings: previousSettings, next } = state;
+  const { connection, loaded, settings: previousSettings, next } = state;
   const put = (patch: Parameters<typeof set>[0]) => {
     if (client === from && connection === state.connection) set(patch);
   };
@@ -344,9 +361,7 @@ function load(from: DaemonClient, url: string) {
   void from.call("compare.list", {}).then((comparisons) => put({ comparisons }), () => {});
   // Older daemons may not support Bakus. Keep the rest of the connection usable.
   void from.call("bakus.list", {}).then(({ bakus }) => put({ bakus }), () => {});
-  void from.call("approvals.list", {}).then((approvals) => {
-    if (state.approvals === previousApprovals) put({ approvals });
-  }, () => {});
+  void loadApprovals(from);
   // Whichever arrives second picks the first project, unless the user already did.
   void from.call("projects.list", {}).then((projects) => {
     put((s) => {
@@ -424,6 +439,7 @@ function forgetThreads(ids: Set<string>) {
   if (!ids.size) return;
   if (reading && ids.has(reading.id)) reading = null;
   for (const threadId of ids) {
+    approvalRead?.changed.add(threadId);
     if (open.delete(threadId)) void call("threads.unsubscribe", { threadId }).catch(() => {});
   }
   messageEvents.drop((event) => ids.has(messageThread(event)));
@@ -482,6 +498,7 @@ function onEvent(e: DaemonEvent) {
     case "thread.queue":
       return set((s) => ({ queues: { ...s.queues, [e.threadId]: e.queue } }));
     case "thread.approvals":
+      approvalRead?.changed.add(e.threadId);
       return set((s) => ({ approvals: [...s.approvals.filter((a) => a.threadId !== e.threadId), ...e.approvals].sort((a, b) => a.createdAt - b.createdAt) }));
     case "turn.started":
       return set((s) => ({ suggestions: { ...s.suggestions, [e.threadId]: undefined }, errors: { ...s.errors, [e.threadId]: undefined } }));
@@ -744,6 +761,7 @@ export const deleteThread = (threadId: string) => call("threads.delete", { threa
 
 export async function answer(request: PendingApproval, decision: "allow" | "deny", remember = false) {
   await call("approvals.respond", { threadId: request.threadId, requestId: request.requestId, decision, ...(remember ? { remember } : {}) });
+  approvalRead?.answered.add(request.requestId);
   set((s) => ({ approvals: s.approvals.filter((a) => a.requestId !== request.requestId) }));
 }
 
