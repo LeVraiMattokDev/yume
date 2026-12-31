@@ -56,6 +56,37 @@ describe("deleting a thread", () => {
   const attachmentsOf = (thread: Thread) => join(daemon.dir, "attachments", thread.id);
   const note = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("note").toString("base64") };
 
+  it.each(["deleted", "archived"])("refuses new messages while a slow agent stops for a thread being %s", async (action) => {
+    const thread = await newThread("root");
+    const threadId = thread.id;
+    let release!: () => void;
+    let stopping = false;
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockImplementationOnce((ctx) => new Promise<void>((resolve) => {
+      release = resolve;
+      ctx.signal.addEventListener("abort", () => { stopping = true; });
+    }));
+    await client.call("threads.send", { threadId, text: "First" });
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    await client.call("threads.send", { threadId, text: "Already queued", delivery: "queue" });
+    const other = await daemon.connect();
+    const closing = action === "deleted" ? client.call("threads.delete", { threadId }) : client.call("threads.settle", { threadId });
+    try {
+      await vi.waitFor(() => expect(stopping).toBe(true));
+      const attempts = await Promise.allSettled((["auto", "queue", "steer"] as const).map((delivery) =>
+        other.call("threads.send", { threadId, delivery, text: delivery, attachments: [note] }),
+      ));
+      for (const result of attempts) expect(result).toMatchObject({ status: "rejected", reason: { message: "This thread is being closed" } });
+      expect(await other.call("threads.queue", { threadId })).toMatchObject([{ text: "Already queued" }]);
+      expect(existsSync(attachmentsOf(thread))).toBe(false);
+    } finally {
+      release();
+      other.ws.close();
+      await closing;
+    }
+    if (action === "archived") expect(await client.call("threads.queue", { threadId })).toMatchObject([{ text: "Already queued" }]);
+    else expect(daemon.store.getThread(threadId)).toBeUndefined();
+  });
+
   it("never opens a worktree terminal in the project folder while the thread is archived", async () => {
     const { id: threadId, worktree } = await newThread("worktree");
     const archived = await client.call("threads.settle", { threadId, removeWorktree: true });

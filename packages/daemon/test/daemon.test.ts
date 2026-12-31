@@ -1007,9 +1007,9 @@ describe("failed and interrupted turns", () => {
     const project = await c.call<{ id: string }>("projects.create", { name: "Settling", path: dir });
     const thread = await c.call<{ id: string }>("threads.create", { projectId: project.id, providerId: "slow-stop" });
     await c.call("threads.send", { threadId: thread.id, text: "First" });
-    const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
     await c.call("threads.send", { threadId: thread.id, text: "Wait", delivery: "steer", attachments: [{ name: "plan.txt", mime: "text/plain", dataBase64: "UGxhbg==" }] });
     await c.call("threads.send", { threadId: thread.id, text: "Then test", delivery: "queue" });
+    const settling = c.call<{ archivedAt: number | null }>("threads.settle", { threadId: thread.id, removeWorktree: false });
     expect((await settling).archivedAt).toBeTruthy();
     const asked = async () =>
       (await c.call<Message[]>("threads.messages", { threadId: thread.id })).flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.kind === "text" ? p.text : [])) : []));

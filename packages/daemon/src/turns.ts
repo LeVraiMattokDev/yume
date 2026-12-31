@@ -369,7 +369,7 @@ export class TurnRunner {
     const turn = this.running.get(threadId);
     if (!turn) return { status: "started", ...this.send(threadId, text, attachments, extras) };
     if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
-    if (thread.archivedAt) throw new RpcError("conflict", "This thread is archived");
+    this.assertTakesTurns(thread);
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const queue = this.queues.get(threadId) ?? [];
     // Sent after Stop, it only waits for the agent to have stopped.
@@ -473,7 +473,8 @@ export class TurnRunner {
   private assertTakesTurns({ id, archivedAt }: Thread) {
     this.assertAccepting();
     if (this.paused.get(id) === "rewind") throw new RpcError("conflict", "This thread is being rewound");
-    if (archivedAt || this.paused.has(id)) throw new RpcError("conflict", "This thread is archived");
+    if (this.paused.has(id)) throw new RpcError("conflict", "This thread is being closed");
+    if (archivedAt) throw new RpcError("conflict", "This thread is archived");
   }
 
   /** Clears the queue (thread or project deleted). */
