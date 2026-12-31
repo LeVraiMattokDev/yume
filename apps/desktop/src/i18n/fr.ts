@@ -205,6 +205,8 @@ export const fr: Messages = {
     checking: "Vérification…",
   },
   thread: {
+    findFile: "Rechercher dans le fichier",
+    findDiff: "Rechercher dans le diff",
     queueFor: (agent, keys) => `Mettre en file pour ${agent}, ${keys} pour réorienter`,
     title: "Titre du fil",
     renameHint: "Clic ou F2 pour renommer",
@@ -629,7 +631,7 @@ export const fr: Messages = {
       bakus: "Bakus",
       threadN: "Ouvrir le fil 1 à 9",
       prevThread: "Fil précédent",
-      find: "Rechercher dans le fil",
+      find: "Rechercher dans le fil, le fichier ou le diff",
       rename: "Renommer",
       archive: "Archiver le fil",
       nextThread: "Fil suivant",

@@ -10,7 +10,7 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { touchOnly } from "../lib/phone.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
-import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
+import { FOCUS_COMPOSER_EVENT, isComposing } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
 import { EDITORS, revealLabel } from "../lib/open-in.ts";
@@ -158,7 +158,7 @@ export function Conversation({
   useEffect(() => {
     const open = () => setFindOpen(true);
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !hasMod(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      if (e.defaultPrevented || isComposing(e) || !hasMod(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
       const s = getState();
       if (s.screen || s.mcpOpen || document.querySelector('[role="dialog"]')) return;
       if (e.target instanceof HTMLElement && e.target.closest(".xterm")) return;

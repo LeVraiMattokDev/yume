@@ -209,6 +209,8 @@ export const en = {
     checking: "Checking…",
   },
   thread: {
+    findFile: "Find in file",
+    findDiff: "Find in patch",
     queueFor: (agent: string, keys: string) => `Queue for ${agent}, ${keys} to steer`,
     title: "Thread title",
     renameHint: "Click or press F2 to rename",
@@ -582,7 +584,7 @@ export const en = {
       bakus: "Bakus",
       threadN: "Open thread 1 to 9",
       prevThread: "Previous thread",
-      find: "Find in thread",
+      find: "Find in thread, file or patch",
       rename: "Rename",
       archive: "Archive the thread",
       nextThread: "Next thread",

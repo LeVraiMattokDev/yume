@@ -565,12 +565,16 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   background-size: 16px 16px;
 }
 
-/* Find in thread: every match tinted with glow, the current one in full */
+/* Search in a thread, file or diff. The current match has the strongest tint. */
 ::highlight(yume-find),
+::highlight(yume-file-find),
+::highlight(yume-diff-find),
 ::highlight(yume-jump) {
   background-color: color-mix(in srgb, var(--color-glow) 38%, transparent);
 }
-::highlight(yume-find-current) {
+::highlight(yume-find-current),
+::highlight(yume-file-find-current),
+::highlight(yume-diff-find-current) {
   background-color: var(--color-glow);
   color: var(--color-ink);
 }

@@ -834,6 +834,40 @@ async function paletteChecks(page, locale) {
   await page.evaluate(() => window.restoreSearch());
 }
 
+/** The code pane owns Find only when focused. The conversation keeps its draft and layout. */
+async function codeFindChecks(page, tag, target, kind, query) {
+  const panel = page.locator("aside [data-code-scope]:visible");
+  const search = panel.getByRole("search");
+  const field = search.locator("input");
+  const name = `yume-${kind}-find`;
+  const expanded = await page.locator('[data-review="wide"]').count();
+  const draft = await page.locator("main [data-composer]").inputValue();
+  await target.press("Control+f");
+  await field.waitFor();
+  check(await field.evaluate((el) => el === document.activeElement) && !await page.locator("main [role=search]").count(), `${tag}: Find left the code`);
+  await field.fill(query);
+  await page.waitForFunction((name) => CSS.highlights.has(name + "-current"), name);
+  const hits = await page.evaluate((name) => [...CSS.highlights.get(name)].map((range) => String(range)), name);
+  check(hits.length > 0 && hits.every((hit) => hit.toLowerCase() === query.toLowerCase()), `${tag}: wrong code ranges`);
+  const count = search.locator("[aria-live] [aria-hidden]");
+  const position = await count.textContent();
+  if (kind === "file") {
+    check(hits.length > 1, `${tag}: did not match across syntax tokens`);
+    await field.press("Enter");
+    check(await count.textContent() !== position, `${tag}: Enter did not select another match`);
+    await field.press("Shift+Enter");
+    check(await count.textContent() === position, `${tag}: Shift+Enter lost the original match`);
+  }
+  await field.press("Control+f");
+  check(await field.evaluate((el) => el.selectionStart === 0 && el.selectionEnd === el.value.length), `${tag}: repeated Find did not select the query`);
+  await search.getByRole("button").first().press("Escape");
+  await search.waitFor({ state: "hidden" });
+  check(await target.evaluate((el) => el === document.activeElement) &&
+    await page.locator('[data-review="wide"]').count() === expanded &&
+    await page.locator("main [data-composer]").inputValue() === draft, `${tag}: search lost focus, layout or draft`);
+  check(await page.evaluate((name) => !CSS.highlights.has(name) && !CSS.highlights.has(name + "-current"), name), `${tag}: stale code highlights`);
+}
+
 async function quickOpenChecks(page, locale) {
   const tag = `${locale} Quick Open`;
   const field = page.locator("main [data-composer]");
@@ -907,6 +941,7 @@ async function quickOpenChecks(page, locale) {
   const gutter = page.locator("aside [data-review-gutter]");
   check(await gutter.count() === 1, `${tag}: file has no focusable gutter`);
   if (await gutter.count()) {
+    await codeFindChecks(page, tag, gutter, "file", "import {");
     await gutter.focus();
     await gutter.press("ArrowDown");
     await gutter.press("Shift+ArrowUp");
@@ -1036,6 +1071,8 @@ async function reviewChecks(page, locale) {
   const gutterStops = review.locator('.yume-diff tbody button[tabindex="0"]');
   check(await gutterStops.count() === 1, `${tag}: patch has no keyboard entry or too many`);
   if (await gutterStops.count() === 1) {
+    const query = await lines.evaluateAll((rows) => rows.map((row) => row.textContent.trim()).sort((a, b) => b.length - a.length)[0]);
+    await codeFindChecks(page, tag, gutterStops, "diff", query);
     await gutterStops.focus();
     await page.keyboard.press("Home");
     await page.keyboard.press("Shift+ArrowDown");

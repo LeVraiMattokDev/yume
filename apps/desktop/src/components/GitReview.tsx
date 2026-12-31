@@ -15,6 +15,7 @@ import { menuPoint, openContextMenu, type MenuEntry } from "./ContextMenu.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { FileStatus } from "./FileStatus.tsx";
+import { FindInCode } from "./FindInCode.tsx";
 import { IconChevron, IconCopy, IconExternal, IconFile, IconTrash } from "./icons.tsx";
 import { modalOpen } from "./Modal.tsx";
 import { ReviewButton, reviewSelection, useReview } from "./ReviewNote.tsx";
@@ -133,7 +134,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
     beforeCommit: preview.result && "beforeCommit" in preview.result ? preview.result.beforeCommit : undefined,
   };
   return (
-    <div ref={column} className="git-review flex min-h-0 flex-1 flex-col">
+    <div ref={column} data-code-scope tabIndex={-1} className="git-review flex min-h-0 flex-1 flex-col">
       <div
         role="listbox"
         aria-label={t.git.changedFiles}
@@ -305,9 +306,12 @@ function SelectedDiff({ threadId, target, preview, scroller }: {
       : call("git.diff", { threadId, path, oldPath, committed, images: true })} />
   );
   return (
-    <DiffView ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3"
-      onReview={open ? onReview : undefined}
-    />
+    <>
+      <FindInCode view={scroller} kind="diff" />
+      <DiffView ref={scroller} diff={result.diff} path={path} truncated={result.truncated} className="min-h-0 flex-1 pb-3"
+        onReview={open ? onReview : undefined}
+      />
+    </>
   );
 }
 

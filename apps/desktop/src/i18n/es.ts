@@ -205,6 +205,8 @@ export const es: Messages = {
     checking: "Comprobando…",
   },
   thread: {
+    findFile: "Buscar en el archivo",
+    findDiff: "Buscar en el diff",
     queueFor: (agent, keys) => `Encolar para ${agent}, ${keys} para redirigir`,
     title: "Título del hilo",
     renameHint: "Clic o F2 para renombrar",
@@ -630,7 +632,7 @@ export const es: Messages = {
       bakus: "Bakus",
       threadN: "Abrir hilo 1 a 9",
       prevThread: "Hilo anterior",
-      find: "Buscar en el hilo",
+      find: "Buscar en el hilo, archivo o diff",
       rename: "Renombrar",
       archive: "Archivar el hilo",
       nextThread: "Hilo siguiente",

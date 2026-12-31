@@ -26,6 +26,14 @@ export function FindField({ input, label, query, onQuery, count, index, complete
   return (
     <div
       role="search"
+      aria-label={label}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || isComposing(e.nativeEvent)) return;
+        // The focused control can also be the next or previous button.
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}
       className={cx(
         "yume-enter flex items-center gap-1 rounded-bubble bg-cloud-warm py-1 pr-1 pl-3 ring-1 ring-cloud-shade",
         inline ? "mx-3 mb-2 shrink-0" : "absolute top-3 right-4 z-10 max-w-[calc(100%-2rem)] shadow-[var(--shadow-ink)] phone:inset-x-3 phone:max-w-none",
@@ -41,11 +49,6 @@ export function FindField({ input, label, query, onQuery, count, index, complete
           if (e.key === "Enter") {
             e.preventDefault();
             onStep(e.shiftKey ? -1 : 1);
-          } else if (e.key === "Escape") {
-            // Closes the find bar only: the running agent keeps going.
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
           }
         }}
         placeholder={inline ? label : t.thread.findPlaceholder}

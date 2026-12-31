@@ -16,6 +16,7 @@ import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { openFilePalette } from "./CommandPalette.tsx";
 import { FilePath } from "./FilePath.tsx";
 import { FileStatus } from "./FileStatus.tsx";
+import { FindInCode } from "./FindInCode.tsx";
 import { IconChevron, IconClose, IconCopy, IconDiff, IconExplorer, IconExternal, IconFile, IconFolder, IconRefresh, IconSearch } from "./icons.tsx";
 import { ReviewButton, reviewSelection, useReview } from "./ReviewNote.tsx";
 import { SplitHandle, useSplit } from "./Splitter.tsx";
@@ -214,7 +215,7 @@ export function FilesTool({ thread, active = true }: { thread: Thread; active?: 
         </button>
       </header>
 
-      <div ref={column} className="flex min-h-0 flex-1 flex-col">
+      <div ref={column} data-code-scope tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
       <div
         ref={tree}
         role="tree"
@@ -362,6 +363,7 @@ function Preview({ threadId, place, version, onShowChange, onClose }: { threadId
   const here = useHere();
   const [preview, setPreview] = useState<FilePreview | { error: string } | null>(null);
   const source = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -424,6 +426,7 @@ function Preview({ threadId, place, version, onShowChange, onClose }: { threadId
           <IconClose width={15} height={15} />
         </button>
       </div>
+      {text !== undefined && <FindInCode view={scroller} kind="file" />}
       <div ref={source} className="min-h-0 flex-1 px-3 pb-3">
         {!preview ? (
           <p className="px-1 text-sm text-ink-mute">{t.common.loading}</p>
@@ -438,7 +441,7 @@ function Preview({ threadId, place, version, onShowChange, onClose }: { threadId
             <img src={preview.dataUrl} alt={path} className="max-h-full max-w-full object-contain" />
           </div>
         ) : (
-          <Code text={preview.content ?? ""} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} />
+          <Code text={preview.content ?? ""} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} scroller={scroller} />
         )}
       </div>
     </section>
@@ -458,14 +461,21 @@ function selectedLines(box: HTMLElement | null, text: string) {
 }
 
 /** Code on a piece of night sky, with line numbers. It scrolls to the line of `place`, which stays lit. */
-export function Code({ text, html, truncated = null, place }: { text: string; html: string | null; truncated?: string | null; place?: Place }) {
+export function Code({ text, html, truncated = null, place, scroller }: {
+  text: string;
+  html: string | null;
+  truncated?: string | null;
+  place?: Place;
+  scroller?: React.RefObject<HTMLDivElement | null>;
+}) {
   const t = useT();
   const review = useReview();
   const { count, numbers } = useMemo(() => {
     const n = Math.max(1, text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
     return { count: n, numbers: Array.from({ length: n }, (_, i) => i + 1).join("\n") };
   }, [text]);
-  const box = useRef<HTMLDivElement>(null);
+  const local = useRef<HTMLDivElement>(null);
+  const box = scroller ?? local;
   const lit = useRef<HTMLSpanElement>(null);
   const [selection, select] = useState<{ place: Place; cursor: ReviewCursor }>();
   const initial = Math.max(1, Math.min(place?.line ?? 1, count)) - 1;
@@ -496,7 +506,7 @@ export function Code({ text, html, truncated = null, place }: { text: string; ht
   };
   useLayoutEffect(() => {
     if (box.current && lit.current) return followSelection(box.current, lit.current, chosen ? "nearest" : "line");
-  }, [place, chosen, count]);
+  }, [place, chosen, count, box]);
   const gutter = "sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right whitespace-pre text-night-mute/60 select-none";
   return (
     <div ref={box} className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">

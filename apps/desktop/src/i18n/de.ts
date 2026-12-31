@@ -205,6 +205,8 @@ export const de: Messages = {
     checking: "Prüfe…",
   },
   thread: {
+    findFile: "In Datei suchen",
+    findDiff: "Im Diff suchen",
     queueFor: (agent, keys) => `Für ${agent} einreihen, ${keys} zum Umlenken`,
     title: "Thread-Titel",
     renameHint: "Klicken oder F2 zum Umbenennen",
@@ -630,7 +632,7 @@ export const de: Messages = {
       bakus: "Bakus",
       threadN: "Thread 1 bis 9 öffnen",
       prevThread: "Vorheriger Thread",
-      find: "Im Thread suchen",
+      find: "In Thread, Datei oder Diff suchen",
       rename: "Umbenennen",
       archive: "Thread archivieren",
       nextThread: "Nächster Thread",
