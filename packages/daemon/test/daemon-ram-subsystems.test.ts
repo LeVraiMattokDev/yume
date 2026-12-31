@@ -242,12 +242,16 @@ describe("findFiles cache lifetime and rejection handling", () => {
   it("bounds gitFiles output count to MAX_NAMES * 2", async () => {
     vi.spyOn(gitModule, "isGitRepo").mockResolvedValue(true);
     const total = 40_500;
-    const stdout = `${Array.from({ length: total }, (_, i) => `file_${String(i).padStart(5, "0")}.txt`).join("\0")}\0truncated`;
-    vi.spyOn(gitModule, "git").mockResolvedValue({ stdout, stderr: "", code: 0 });
+    const names = Array.from({ length: total }, (_, i) => `H file_${String(i).padStart(5, "0")}.txt`);
+    const stdout = `S sparse.txt\0${names.join("\0")}\0H truncated`;
+    const list = vi.spyOn(gitModule, "git").mockResolvedValue({ stdout, stderr: "", code: 0 });
 
-    // Query matches the last files beyond 40,000; none should be included.
+    // Sparse entries do not consume the 40,000 slots. The excess and the partial path are ignored.
     expect(await findFiles(root, "file_404")).toEqual([]);
+    expect(list.mock.calls[0]?.[1]).toContain("-t");
+    expect(await findFiles(root, "sparse")).toEqual([]);
     expect((await findFiles(root, "file_00001")).map((e) => e.path)).toEqual(["file_00001.txt"]);
+    expect((await findFiles(root, "file_39999")).map((e) => e.path)).toEqual(["file_39999.txt"]);
   });
 });
 
