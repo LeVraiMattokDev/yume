@@ -1,5 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { appendReview, diffLines, fileLines, reviewLocation, reviewStep, sourceLines } from "./review.ts";
+import { appendReview, diffLines, fileLines, reviewLocation, reviewStep, selectedDiffLines, sourceLines } from "./review.ts";
+
+describe("patch selections", () => {
+  // Two highlighted spans. DOM ranges are ordered in both drag directions.
+  const text = "old\nnew";
+  const line = (start: number, end: number, dataset: object) => ({
+    start, end, dataset, textContent: text.slice(start, end), childNodes: [{}],
+    contains: (node: { at: number }) => node.at >= start && node.at <= end,
+  });
+  const rows = [line(0, 3, { old: "8" }), line(4, 7, { new: "15" })];
+  function select(anchor: number, focus: number) {
+    const from = Math.min(anchor, focus);
+    const to = Math.max(anchor, focus);
+    const range = {
+      startContainer: { at: from }, endContainer: { at: to },
+      intersectsNode: (el: typeof rows[number]) => from <= el.end && to >= el.start,
+      cloneRange() {
+        let a = from, b = to;
+        return {
+          setStart: (el: typeof rows[number]) => { a = el.start; },
+          setEnd: (el: typeof rows[number]) => { b = el.end; },
+          // Two points at the same text offset inside nested spans may not be collapsed.
+          collapsed: false,
+          toString: () => text.slice(a, b),
+        };
+      },
+    };
+    return selectedDiffLines(range as unknown as Range, rows as unknown as HTMLElement[]);
+  }
+
+  it.each([[0, 4], [4, 0]])("excludes the untouched addition when dragging from %i to %i", (from, to) => {
+    expect(select(from, to)).toEqual({ start: 8, end: 8, before: true, excerpt: "old" });
+  });
+
+  it("counts a replacement once the selection contains an added character", () => {
+    expect(select(0, 5)).toEqual({ start: 15, end: 15, before: false, excerpt: "new" });
+    expect(select(3, 4)).toBeUndefined();
+  });
+});
 
 describe("reviewing code from the keyboard", () => {
   it("extends in either direction and resets the anchor on a plain move", () => {

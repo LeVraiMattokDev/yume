@@ -3,7 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 import { MAX_MESSAGE, type Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { hasMod, kbd } from "../lib/kbd.ts";
-import { appendReview, diffLines, fileLines, reviewLocation, type ReviewTarget } from "../lib/review.ts";
+import { appendReview, fileLines, reviewLocation, selectedDiffLines, type ReviewTarget } from "../lib/review.ts";
 import { FOCUS_COMPOSER_EVENT, isComposing } from "../lib/shortcuts.ts";
 import { getState, setComposerDraft, useApp } from "../state/store.ts";
 import { revealConversation } from "./Conversation.tsx";
@@ -104,12 +104,7 @@ export function reviewSelection(box: HTMLElement | null) {
     const start = prefix.toString().length;
     return fileLines(code.textContent, start, start + range.toString().length);
   }
-  const lines = [...box.querySelectorAll<HTMLElement>("[data-review-code]")].filter((el) => range.intersectsNode(el));
-  return diffLines(lines.map((el) => ({
-    old: el.dataset.old ? Number(el.dataset.old) : undefined,
-    new: el.dataset.new ? Number(el.dataset.new) : undefined,
-    text: el.textContent,
-  })));
+  return selectedDiffLines(range, box.querySelectorAll<HTMLElement>("[data-review-code]"));
 }
 
 export function ReviewButton({ target }: { target: () => ReviewTarget }) {

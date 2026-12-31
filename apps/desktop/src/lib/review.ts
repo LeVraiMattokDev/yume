@@ -77,6 +77,26 @@ export function diffLines(rows: ReviewLine[]): ReviewLines | undefined {
   };
 }
 
+/** Clip only the two boundary rows. A range can touch a highlighted span without selecting a character. */
+export function selectedDiffLines(range: Range, elements: Iterable<HTMLElement>) {
+  const lines = [...elements].filter((el) => {
+    if (!range.intersectsNode(el)) return false;
+    const startsHere = el.contains(range.startContainer);
+    const endsHere = el.contains(range.endContainer);
+    if (!startsHere && !endsHere) return true;
+    const selected = range.cloneRange();
+    if (!startsHere) selected.setStart(el, 0);
+    if (!endsHere) selected.setEnd(el, el.childNodes.length);
+    // A blank line contains a selectable line break and no text.
+    return !selected.collapsed && (!el.textContent || selected.toString().length > 0);
+  });
+  return diffLines(lines.map((el) => ({
+    old: el.dataset.old ? Number(el.dataset.old) : undefined,
+    new: el.dataset.new ? Number(el.dataset.new) : undefined,
+    text: el.textContent,
+  })));
+}
+
 /** Keep unusual filenames on one line, including embedded backticks and newlines. */
 export function reviewLocation({ path, oldPath, lines, commit }: ReviewTarget): string {
   const file = lines?.before && oldPath ? oldPath : path;
