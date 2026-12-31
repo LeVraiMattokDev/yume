@@ -57,6 +57,22 @@ describe("deleting a thread", () => {
   const attachmentsOf = (thread: Thread) => join(daemon.dir, "attachments", thread.id);
   const note = { name: "note.txt", mime: "text/plain", dataBase64: Buffer.from("note").toString("base64") };
 
+  it.each(["rewound", "another thread", "assistant"])("does not resend without files when the source message is invalid (%s)", async (source) => {
+    const { id } = await newThread("root");
+    const run = vi.spyOn(daemon.providers.get("mock")!, "runTurn").mockResolvedValue(undefined);
+    await client.call("threads.send", { threadId: id, text: "Read this", attachments: [note] });
+    await daemon.turns.waitForIdle(id);
+    const [asked, reply] = await client.call("threads.messages", { threadId: id });
+    if (source === "rewound") await client.call("threads.rewind", { threadId: id, messageId: asked!.id, restoreFiles: false });
+    const threadId = source === "another thread" ? (await newThread("root")).id : id;
+    const filesOf = source === "assistant" ? reply!.id : asked!.id;
+    const before = daemon.store.listMessages(threadId);
+    await expect(client.call("threads.send", { threadId, filesOf, text: "Read this", delivery: "auto" })).rejects.toThrow("User message not found");
+    expect(daemon.store.listMessages(threadId)).toEqual(before);
+    expect(daemon.turns.queue(threadId)).toEqual([]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("does not undo an archive if a send sees the worktree disappear before the archive is saved", async () => {
     const { id: threadId, worktree } = await newThread("worktree");
     let resume!: () => void;

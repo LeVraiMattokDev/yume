@@ -361,10 +361,11 @@ export class ThreadService {
     }));
   }
 
-  /** Files sent with a message of the thread. */
+  /** Files sent with a user's message. A retry may arrive after a rewind removed it. */
   filesOf(threadId: string, messageId: string) {
     const message = this.deps.store.getMessage(threadId, messageId);
-    return message ? attachmentsOf(message) : [];
+    if (message?.role !== "user") throw new RpcError("not_found", "User message not found in this thread");
+    return attachmentsOf(message);
   }
 
   /** Turns whose files a rewind can restore. */
