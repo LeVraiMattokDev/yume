@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonEvent, DaemonInfo, PendingApproval, ProviderInfo, RpcMethod, Settings, Thread } from "@yume/protocol";
+import type { DaemonEvent, DaemonInfo, PendingApproval, ProviderInfo, RpcMethod, RpcParams, SendResult, Settings, Thread } from "@yume/protocol";
 import type { ConnectionStatus } from "../src/lib/client.ts";
 
 /** What the phone keeps. */
 const kept = vi.hoisted(() => new Map<string, string>());
 const phone = vi.hoisted(() => ({ currentState: "active", addEventListener: vi.fn() }));
 vi.mock("react-native", () => ({ AppState: phone, Platform: { OS: "ios" } }));
-vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
+vi.mock("expo-crypto", () => {
+  let serial = 0;
+  return { getRandomBytes: (n: number) => new Uint8Array(n).fill(++serial) };
+});
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
     getItem: async (key: string) => kept.get(key) ?? null,
@@ -25,6 +28,7 @@ vi.mock("expo-secure-store", () => ({
 let answers: Partial<Record<RpcMethod, unknown>>;
 let calls: { method: RpcMethod; params: object }[];
 let computer: FakeClient;
+let sendReceipts = false;
 
 class FakeClient {
   onStatus: (status: ConnectionStatus) => void = () => {};
@@ -33,7 +37,7 @@ class FakeClient {
     computer = this;
   }
   connect() {
-    this.onStatus({ state: "open", daemon: {} as DaemonInfo, url: "https://pc.tail1.ts.net" });
+    this.onStatus({ state: "open", daemon: { sendReceipts } as DaemonInfo, url: "https://pc.tail1.ts.net" });
   }
   async call(method: RpcMethod, params: object) {
     calls.push({ method, params });
@@ -47,6 +51,7 @@ class FakeClient {
   resume() {}
 }
 vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof import("../src/lib/client.ts")>()), DaemonClient: FakeClient, giveKeyBack: vi.fn() }));
+const { DaemonError } = await import("../src/lib/client.ts");
 
 const {
   addComputer, answer, archiveThread, boot, forgetComputer, getState, NEW_DRAFT, openThread, readOutcome, readThread, retryThread, retryThreads,
@@ -67,6 +72,7 @@ const pair = async () => {
 };
 
 beforeEach(() => {
+  sendReceipts = false;
   calls = [];
   set({ drafts: {} });
   answers = { "bakus.list": { bakus: [] }, "settings.get": { defaultProviderId: null, defaultMode: "approval-required", defaultEffort: null } as Settings, "providers.list": [agent("claude-code")] };
@@ -775,7 +781,7 @@ describe("a message that could not leave", () => {
     expect(getState().drafts.t).toMatchObject({ text: "", sending: true });
     setDraft("t", { text: "Then the tests " });
     await sent;
-    expect(getState().drafts.t).toMatchObject({ text: "Fix the build\n\nThen the tests", sending: false, error: "Not connected" });
+    expect(getState().drafts.t).toMatchObject({ text: "Fix the build\n\nThen the tests ", sending: false, error: "Not connected" });
   });
 
   it("is found in the thread that was made for it", async () => {
@@ -797,6 +803,194 @@ describe("a message that could not leave", () => {
     expect(await first).toBeNull();
     expect(calls.filter((c) => c.method === "threads.create")).toHaveLength(1);
     expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "Fix the build", sending: false, error: "Not connected" });
+  });
+});
+
+describe("send receipts", () => {
+  const picture = { uri: "file:one", name: "private-photo.jpg", mime: "image/jpeg", dataBase64: "photo-data" };
+  const extra = { ...picture, uri: "file:two", dataBase64: "extra-data" };
+  const started = { status: "started", turnId: "turn", messageId: "msg" } satisfies SendResult;
+  const queued = { status: "queued", turnId: "turn", queueId: "q", position: 1 } satisfies SendResult;
+  const sends = () => calls.filter((c) => c.method === "threads.send").map((c) => c.params as RpcParams<"threads.send">);
+  const checks = () => calls.filter((c) => c.method === "threads.receipt").map((c) => c.params);
+  const timeout = async () => { throw new DaemonError("timeout", "Lost reply"); };
+  const unreachable = async () => { throw new DaemonError("offline", "Offline"); };
+  beforeEach(() => {
+    sendReceipts = true;
+    answers["threads.send"] = timeout;
+    answers["threads.receipt"] = unreachable;
+  });
+
+  it("checks a timeout without resending and clears the error after a queued message has already drained", async () => {
+    await pair();
+    const receipt = Promise.withResolvers<SendResult>();
+    answers["threads.receipt"] = receipt.promise;
+    setDraft("t", { text: "First", pictures: [picture] });
+    const sent = sendDraft("t", "queue");
+    setDraft("t", { text: "  Second  ", pictures: [extra] });
+    await settled();
+    const requestId = sends()[0]!.requestId;
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    expect(checks()).toEqual([{ threadId: "t", requestId }]);
+    expect(getState().drafts.t).toMatchObject({ text: "First\n\n  Second  ", pictures: [picture, extra], error: "Lost reply" });
+    setDraft("t", { text: "First\n\n  Second, edited  " });
+    const retry = sendDraft("t", "steer");
+    receipt.resolve(queued);
+    await Promise.all([sent, retry]);
+    await settled();
+    expect(sends()).toHaveLength(1);
+    expect(checks()).toHaveLength(1);
+    expect(getState().drafts.t).toMatchObject({ text: "  Second, edited  ", pictures: [extra], sending: false });
+    expect(getState().drafts.t?.error).toBeUndefined();
+    expect(savedTexts()).toEqual({ t: "  Second, edited  " });
+  });
+
+  it("waits for a receipt before retrying and reuses the id across delivery modes only for the same payload", async () => {
+    await pair();
+    setDraft("t", { text: "First", pictures: [picture] });
+    await sendDraft("t", "auto");
+    await settled();
+    expect(sends()[0]!.requestId).toMatch(/^[a-f0-9]{32}$/);
+    await sendDraft("t", "steer");
+    expect(sends()).toHaveLength(1);
+    const receipt = Promise.withResolvers<null>();
+    answers["threads.receipt"] = receipt.promise;
+    answers["threads.send"] = started;
+    const retry = sendDraft("t", "steer");
+    const twice = sendDraft("t", "steer");
+    expect(sends()).toHaveLength(1);
+    receipt.resolve(null);
+    await Promise.all([retry, twice]);
+    expect(sends()).toHaveLength(2);
+    expect(sends()[1]).toMatchObject({ text: "First", requestId: sends()[0]!.requestId });
+    expect(getState().drafts.t?.error).toBeUndefined();
+    setDraft("t", { text: "First", pictures: [picture] });
+    await sendDraft("t", "auto");
+    expect(sends()[2]!.requestId).not.toBe(sends()[1]!.requestId);
+  });
+
+  it.each(["text", "picture"] as const)("cancels a delayed manual retry after a %s edit and then uses a new id", async (edit) => {
+    await pair();
+    setDraft("t", { text: "Original", pictures: [picture] });
+    await sendDraft("t", "auto");
+    await settled();
+    const receipt = Promise.withResolvers<null>();
+    answers["threads.receipt"] = receipt.promise;
+    answers["threads.send"] = started;
+    const retry = sendDraft("t", "auto");
+    setDraft("t", edit === "text" ? { text: "Edited" } : { pictures: [extra] });
+    receipt.resolve(null);
+    await retry;
+    expect(sends()).toHaveLength(1);
+    await sendDraft("t", "auto");
+    expect(sends()).toHaveLength(2);
+    expect(sends()[1]!.requestId).toMatch(/^[a-f0-9]{32}$/);
+    expect(sends()[1]!.requestId).not.toBe(sends()[0]!.requestId);
+  });
+
+  it("checks only the right computer after switching away and back and keeps rewritten content", async () => {
+    await pair();
+    const first = getState().computerId!;
+    const lost = Promise.withResolvers<unknown>();
+    answers["threads.send"] = lost.promise;
+    setDraft("t", { text: "From A", pictures: [picture] });
+    const sent = sendDraft("t", "auto");
+    await pair();
+    const second = getState().computerId!;
+    setDraft("t", { text: "From B" });
+    lost.reject(new DaemonError("offline", "Closed"));
+    await sent;
+    expect(checks()).toEqual([]);
+    const receipt = Promise.withResolvers<SendResult>();
+    answers["threads.receipt"] = receipt.promise;
+    await switchComputer(first);
+    await settled();
+    expect(checks()).toEqual([{ threadId: "t", requestId: sends()[0]!.requestId }]);
+    setDraft("t", { text: "Rewritten", pictures: [extra] });
+    receipt.resolve(started);
+    await settled();
+    expect(getState().drafts.t).toMatchObject({ text: "Rewritten", pictures: [extra] });
+    expect(getState().drafts.t?.error).toBeUndefined();
+    await switchComputer(second);
+    expect(getState().drafts.t?.text).toBe("From B");
+    expect(sends()).toHaveLength(1);
+  });
+
+  it("never executes a delayed retry after switching away, even if the same computer is selected again", async () => {
+    await pair();
+    const first = getState().computerId!;
+    setDraft("t", { text: "First" });
+    await sendDraft("t", "auto");
+    await settled();
+    const receipt = Promise.withResolvers<null>();
+    answers["threads.receipt"] = receipt.promise;
+    answers["threads.send"] = started;
+    const retry = sendDraft("t", "auto");
+    await pair();
+    await switchComputer(first);
+    receipt.resolve(null);
+    await retry;
+    await settled();
+    expect(sends()).toHaveLength(1);
+    expect(getState().drafts.t?.text).toBe("First");
+  });
+
+  it("uses a receipt after the phone restarts during a send without storing photos or restoring a stale error", async () => {
+    await pair();
+    await boot();
+    await settled();
+    const lost = Promise.withResolvers<unknown>();
+    answers["threads.send"] = lost.promise;
+    setDraft("t", { text: "Original", pictures: [picture] });
+    const sent = sendDraft("t", "auto");
+    setDraft("t", { text: "  Then this  ", pictures: [extra] });
+    phone.addEventListener.mock.calls.at(-1)![1]("background");
+    const requestId = sends()[0]!.requestId!;
+    expect(JSON.stringify(savedTexts())).toContain(requestId);
+    expect(JSON.stringify(savedTexts())).not.toMatch(/photo-data|extra-data|file:|private-photo|dev_1|https:|jpeg/);
+    answers["threads.receipt"] = started;
+    await boot();
+    await settled();
+    lost.reject(new DaemonError("offline", "Old connection"));
+    await sent;
+    expect(checks()).toEqual([{ threadId: "t", requestId }]);
+    expect(getState().drafts.t).toMatchObject({ text: "  Then this  ", pictures: [] });
+    expect(getState().drafts.t?.error).toBeUndefined();
+    expect(savedTexts()).toEqual({ t: "  Then this  " });
+    expect(sends()).toHaveLength(1);
+  });
+
+  it("uses the original request id after a restart when the daemon did not accept the text", async () => {
+    await pair();
+    setDraft("t", { text: "Retry after boot" });
+    await sendDraft("t", "auto");
+    await settled();
+    const requestId = sends()[0]!.requestId;
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    answers["threads.receipt"] = () => null;
+    answers["threads.send"] = started;
+    await boot();
+    await settled();
+    expect(sends()).toHaveLength(1);
+    expect(getState().drafts.t?.text).toBe("Retry after boot");
+    await sendDraft("t", "auto");
+    expect(sends()[1]!.requestId).toBe(requestId);
+    expect(savedTexts()).toEqual({});
+  });
+
+  it("leaves older daemons alone even if history happens to contain the same text", async () => {
+    sendReceipts = false;
+    await pair();
+    setDraft("t", { text: "Same" });
+    await sendDraft("t", "auto");
+    answers["threads.messages"] = [{ id: "another", role: "user", parts: [{ kind: "text", text: "Same" }] }];
+    const close = openThread("t");
+    computer.connect();
+    await settled();
+    expect(getState().drafts.t?.text).toBe("Same");
+    expect(sends()[0]).not.toHaveProperty("requestId");
+    expect(checks()).toEqual([]);
+    close();
   });
 });
 

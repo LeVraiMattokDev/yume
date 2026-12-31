@@ -50,7 +50,7 @@ class FakeSocket {
     if (frame.t === "challenge") {
       if (this.answer === "stranger") return this.end(CloseCodes.unauthorized);
       this.say({ t: "proof", proof: this.answer === "daemon" ? proofOf(KEY, `daemon:${frame.nonce}`) : "0".repeat(64), nonce: "theirs" });
-    } else if (frame.t === "auth") this.say({ t: "hello", daemon: { hostname: "pc" } as DaemonInfo, protocol: 1 });
+    } else if (frame.t === "auth") this.say({ t: "hello", daemon: { hostname: "pc", sendReceipts: true } as DaemonInfo, protocol: 1 });
     else if (frame.method === "threads.list") this.say({ t: "res", id: frame.id, ok: true, result: [] });
     else if (frame.method === "devices.remove") this.say({ t: "res", id: frame.id, ok: true, result: { ok: true } });
   }
@@ -318,6 +318,31 @@ describe("locking the phone while starting a thread", () => {
     expect(getState().drafts.made).toMatchObject({ text: "Hello", sending: false, error: "Connection closed" });
     expect(getState().connection.state).toBe("paused");
     expect(sockets).toHaveLength(1);
+  });
+
+  it("finds the first send after losing its reply while locked, without sending it again", async () => {
+    const socket = sockets[0]!;
+    const started = startThread();
+    lock();
+    socket.say({ t: "res", id: last().id, ok: true, result: { id: "made" } });
+    expect(await started).toBe("made");
+    const requestId = (last().params as { requestId: string }).requestId;
+    setDraft("made", { text: "Next" });
+    socket.end(1006);
+    await tick();
+    expect(getState().connection.state).toBe("paused");
+    expect(sockets).toHaveLength(1);
+    phone.addEventListener.mock.calls.at(-1)![1]("active");
+    await tick();
+    const resumed = sockets[1]!;
+    const check = resumed.sent.find((f): f is RequestFrame => f.t === "req" && f.method === "threads.receipt");
+    expect(check?.params).toEqual({ threadId: "made", requestId });
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    resumed.say({ t: "res", id: check!.id, ok: true, result: { status: "started", turnId: "turn", messageId: "msg" } });
+    await tick();
+    expect(getState().drafts.made).toMatchObject({ text: "Next", sending: false });
+    expect(getState().drafts.made?.error).toBeUndefined();
+    expect(resumed.sent.some((f) => f.t === "req" && f.method === "threads.send")).toBe(false);
   });
 });
 
