@@ -2,14 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloseCodes, proofOf as webProofOf, type ClientFrame, type DaemonInfo, type RequestFrame, type ServerFrame } from "@yume/protocol";
 import { DaemonClient, giveKeyBack, type ConnectionStatus } from "../src/lib/client.ts";
 import { proofOf } from "../src/lib/proof.ts";
+import { readJson, readToken } from "../src/lib/storage.ts";
 import { addComputer, boot, call, getState, NEW_DRAFT, set, setDraft, startThread } from "../src/state/store.ts";
 
 const phone = vi.hoisted(() => ({ currentState: "active", addEventListener: vi.fn() }));
 vi.mock("react-native", () => ({ AppState: phone }));
 vi.mock("expo-crypto", () => ({ getRandomBytes: (n: number) => new Uint8Array(n) }));
 vi.mock("../src/lib/storage.ts", () => ({
-  readJson: async (_key: string, fallback: unknown) => fallback,
-  readToken: async () => KEY,
+  readJson: vi.fn(async (_key: string, fallback: unknown) => fallback),
+  readToken: vi.fn(async () => KEY),
   writeJson: vi.fn(),
   writeToken: vi.fn(),
 }));
@@ -250,6 +251,55 @@ describe("the connection of a phone", () => {
     sockets[0]!.end(1006);
     await tick();
     expect(client.status).toMatchObject({ state: "open", url: HOME });
+  });
+});
+
+describe("locking the phone while reading a pairing key", () => {
+  const home = { id: "home", name: "Desktop", deviceId: "dev_1", addresses: [{ kind: null, url: HOME }] };
+  beforeEach(() => {
+    phone.currentState = "active";
+    phone.addEventListener.mockClear();
+    vi.stubGlobal("WebSocket", FakeSocket);
+    answers[HOME] = "daemon";
+    answers[AWAY] = "daemon";
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("stays paused when launched in the background without any state change event", async () => {
+    phone.currentState = "background";
+    vi.mocked(readJson).mockResolvedValueOnce([home]);
+    await boot();
+    await tick(60_000);
+    expect(sockets).toHaveLength(0);
+    expect(getState().connection.state).toBe("paused");
+  });
+
+  it.each(["initial launch", "computer switch"] as const)("keeps the socket closed through a delayed %s until the phone wakes", async (when) => {
+    if (when === "computer switch") {
+      await boot();
+      await addComputer({ computer: { ...home, id: "away", addresses: [{ kind: null, url: AWAY }] }, token: KEY });
+      await tick();
+      expect(sockets[0]?.closed).toBe(false);
+    } else vi.mocked(readJson).mockResolvedValueOnce([home]);
+    const key = Promise.withResolvers<string>();
+    vi.mocked(readToken).mockReturnValueOnce(key.promise);
+    const opening = when === "initial launch" ? boot() : addComputer({ computer: home, token: KEY });
+    await tick();
+    const count = sockets.length;
+    expect(getState().connection.state).toBe("connecting");
+    phone.currentState = "background";
+    phone.addEventListener.mock.calls.at(-1)?.[1]("background");
+    key.resolve(KEY);
+    await opening;
+    await tick(60_000);
+    expect(sockets).toHaveLength(count);
+    expect(sockets.every((s) => s.closed)).toBe(true);
+    expect(getState().connection.state).toBe("paused");
+    phone.currentState = "active";
+    phone.addEventListener.mock.calls.at(-1)![1]("active");
+    await tick();
+    expect(sockets).toHaveLength(count + 1);
+    expect(getState().connection).toMatchObject({ state: "open", url: HOME });
   });
 });
 

@@ -787,6 +787,7 @@ describe("a message that could not leave", () => {
     setDraft("typing", { text: "Not finished yet" });
     phone.addEventListener.mock.calls.at(-1)![1]("background");
     expect(savedTexts()).toMatchObject({ typing: "Not finished yet" });
+    phone.addEventListener.mock.calls.at(-1)![1]("active");
   });
 
   it("keeps follow-up edits and photos made while a worktree is created", async () => {

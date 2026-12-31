@@ -158,8 +158,29 @@ export function onDaemonEvent(listener: (e: DaemonEvent) => void) {
 
 /** Whether the computer is still there, while the app is on screen. */
 const CHECK_MS = 20_000;
+let checkTimer: ReturnType<typeof setInterval> | undefined;
+let phoneListener: ReturnType<typeof Phone.addEventListener> | undefined;
+let background = Phone.currentState === "background";
 
 export async function boot() {
+  // The phone may lock before storage or the keychain answers, when there is no client to pause yet.
+  phoneListener?.remove();
+  clearInterval(checkTimer);
+  background = Phone.currentState === "background";
+  phoneListener = Phone.addEventListener("change", (now) => {
+    // "inactive" is a glance at the notifications or a call: the connection stays.
+    if (now === "active") {
+      background = false;
+      client?.resume();
+      // Another request may have kept the socket open while a send timed out.
+      checkDrafts();
+      clearSeenReply();
+    } else if (now === "background") {
+      background = true;
+      if (savingDrafts !== undefined) saveDrafts();
+      client?.pause();
+    }
+  });
   const [saved, computerId, theme, groupByProject, notify, texts] = await Promise.all([
     readJson<unknown>("computers", []),
     readJson<string | null>("computer", null),
@@ -184,20 +205,7 @@ export async function boot() {
   const first = computers.find((c) => c.id === computerId) ?? computers[0];
   if (first) await switchComputer(first.id);
   set({ ready: true });
-
-  // "inactive" is a glance at the notifications or a call: the connection stays.
-  Phone.addEventListener("change", (now) => {
-    if (now === "active") {
-      client?.resume();
-      // Another request may have kept the socket open while a send timed out.
-      checkDrafts();
-      clearSeenReply();
-    } else if (now === "background") {
-      if (savingDrafts !== undefined) saveDrafts();
-      client?.pause();
-    }
-  });
-  setInterval(() => client?.check(), CHECK_MS);
+  checkTimer = setInterval(() => client?.check(), CHECK_MS);
 }
 
 const nonce = () => hex(getRandomBytes(32));
@@ -242,7 +250,8 @@ export async function switchComputer(id: string) {
   next.onEvent = (event) => {
     if (client === next) onEvent(event);
   };
-  next.connect();
+  if (background || Phone.currentState === "background") next.pause();
+  else next.connect();
 }
 
 /** Keeps a new computer, or the new access to a known one, and goes to it. */
@@ -285,7 +294,9 @@ function saveComputers(computers: Computer[]) {
   writeJson("computers", computers);
 }
 
-export const retryConnection = () => client?.resume();
+export function retryConnection() {
+  if (!background) client?.resume();
+}
 
 /** A push can outlive a pairing. Only its own computer can identify the thread. */
 export function followNotification(computerId: unknown, threadId: unknown, showList: () => void, showThread: (id: string) => void) {
