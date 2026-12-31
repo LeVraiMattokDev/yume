@@ -1,0 +1,15 @@
+{
+  "name": "yume-astra",
+  "private": true,
+  "scripts": {
+    "render": "remotion render src.tsx Yume astra.mp4 --concurrency=6 --audio-bitrate=256k --crf=15 --jpeg-quality=97"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^6.0.2",
+    "@fontsource/fraunces": "^6.0.3",
+    "@remotion/cli": "^4.0.553",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.553"
+  }
+}
