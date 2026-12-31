@@ -243,15 +243,27 @@ describe("findFiles cache lifetime and rejection handling", () => {
     vi.spyOn(gitModule, "isGitRepo").mockResolvedValue(true);
     const total = 40_500;
     const names = Array.from({ length: total }, (_, i) => `H file_${String(i).padStart(5, "0")}.txt`);
-    const stdout = `S sparse.txt\0${names.join("\0")}\0H truncated`;
+    const stdout = `S sparse.txt\0${names.join("\0")}\0`;
     const list = vi.spyOn(gitModule, "git").mockResolvedValue({ stdout, stderr: "", code: 0 });
 
-    // Sparse entries do not consume the 40,000 slots. The excess and the partial path are ignored.
+    // Both sides of the boundary exist on disk, so checking for deleted files cannot mask an off-by-one.
+    for (const name of ["sparse.txt", "file_00001.txt", "file_39999.txt", "file_40000.txt", "file_40400.txt"]) {
+      writeFileSync(join(root, name), "");
+    }
     expect(await findFiles(root, "file_404")).toEqual([]);
     expect(list.mock.calls[0]?.[1]).toContain("-t");
     expect(await findFiles(root, "sparse")).toEqual([]);
+    expect(await findFiles(root, "file_40000")).toEqual([]);
+    expect(await findFiles(root, "file_00002")).toEqual([]);
     expect((await findFiles(root, "file_00001")).map((e) => e.path)).toEqual(["file_00001.txt"]);
     expect((await findFiles(root, "file_39999")).map((e) => e.path)).toEqual(["file_39999.txt"]);
+  });
+
+  it("drops an incomplete final Git path even if the truncated name exists on disk", async () => {
+    vi.spyOn(gitModule, "isGitRepo").mockResolvedValue(true);
+    vi.spyOn(gitModule, "git").mockResolvedValue({ stdout: "H src/alpha.ts\0H src/alpha", stderr: "", code: 0 });
+    writeFileSync(join(root, "src", "alpha"), "");
+    expect((await findFiles(root, "alpha")).map((e) => e.path)).toEqual(["src/alpha.ts"]);
   });
 });
 
