@@ -136,6 +136,8 @@ export const es: Messages = {
     checkSend: "Envío sin confirmar. Revisa el hilo y la cola antes de volver a enviar.",
     receiptUnavailable: "Vuelve a conectarte a un servicio compatible para comprobar el envío anterior.",
     notReceived: "El servicio no recibió este mensaje.",
+    previousSent: "El mensaje anterior se entregó. Revisa este antes de enviarlo.",
+    draftChanged: "Tu borrador ha cambiado. Revísalo antes de enviarlo.",
     readingFiles: "Leyendo archivos…",
     insertSuggestion: "Insertar sugerencia",
     stash: "Apartar borrador",

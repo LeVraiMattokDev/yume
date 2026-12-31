@@ -140,6 +140,8 @@ export const en = {
     checkSend: "Delivery is uncertain. Check the conversation and queue before sending again.",
     receiptUnavailable: "Reconnect to a compatible service to verify the previous send.",
     notReceived: "The service did not receive this message.",
+    previousSent: "The earlier message was delivered. Review this one before sending.",
+    draftChanged: "Your draft changed. Review it before sending.",
     readingFiles: "Reading files…",
     insertSuggestion: "Insert suggestion",
     stash: "Stash draft",

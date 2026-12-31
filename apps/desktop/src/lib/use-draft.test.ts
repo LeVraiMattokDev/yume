@@ -57,4 +57,18 @@ describe("Unfinished forms", () => {
     forgetOld();
     expect(visit("a", key)[0]).toBe("Next");
   });
+
+  it("identifies each revision across remounts, independently of its text and computer", () => {
+    const key = "followUp:identity";
+    visit("a", key)[1]("Next");
+    const first = visit("a", key)[3];
+    expect(first.intent).toBeDefined();
+    expect(visit("a", key)[3].intent).toBe(first.intent);
+    visit("b", key)[1]("Next");
+    expect(visit("b", key)[3].intent).not.toBe(first.intent);
+    expect(first.current()).toBe(true);
+    visit("a", key)[1]("Next");
+    expect(visit("a", key)[3].intent).not.toBe(first.intent);
+    expect(first.current()).toBe(false);
+  });
 });

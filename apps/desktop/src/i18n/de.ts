@@ -136,6 +136,8 @@ export const de: Messages = {
     checkSend: "Zustellung unklar. Prüfe vor dem erneuten Senden den Thread und die Warteschlange.",
     receiptUnavailable: "Verbinde dich mit einem kompatiblen Dienst, um die letzte Nachricht zu prüfen.",
     notReceived: "Der Dienst hat diese Nachricht nicht erhalten.",
+    previousSent: "Die vorige Nachricht wurde zugestellt. Prüfe diese Nachricht vor dem Senden.",
+    draftChanged: "Dein Entwurf hat sich geändert. Prüfe ihn vor dem Senden.",
     readingFiles: "Dateien werden gelesen…",
     insertSuggestion: "Vorschlag einfügen",
     stash: "Entwurf zurücklegen",
