@@ -1,6 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { readStoredDraft, storedDraft, type PendingSend } from "./draft-storage.ts";
 
+describe("Stored queue and rewind copies", () => {
+  const file = { name: "asset.png", mime: "image/png", size: 2, dataBase64: "aGk=" };
+  const staged = { text: "Earlier", files: [file], design: "poster" as const };
+
+  it("saves all unconfirmed origins, design and later additions without any file bytes", () => {
+    const sources = new Map([["message:first", false], ["queue:second", false]]);
+    const saved = storedDraft({ text: "Later", files: [], design: "page" }, undefined, { sources, staged });
+    expect(saved).toEqual({ text: "Earlier\n\nLater", design: "page", recovering: [...sources.keys()], hadFiles: true });
+    expect(readStoredDraft(saved)).toEqual({
+      draft: { text: "Earlier\n\nLater", files: [], design: "page" },
+      recovery: { sources: new Map([["message:first", true], ["queue:second", true]]) },
+    });
+  });
+
+  it("retains a warning when a preview has only files", () => {
+    const sources = new Map([["queue:id", false]]);
+    const saved = storedDraft(undefined, undefined, { sources, staged: { text: "", files: [file] } });
+    expect(readStoredDraft(saved)?.recovery?.sources.get("queue:id")).toBe(true);
+    expect(JSON.stringify(saved)).not.toContain(file.dataBase64);
+  });
+
+  it.each([[], [0], [""], ["message:"], ["bad:id"], ["queue:x", null]])("ignores an invalid list of sources %j", (...recovering) => {
+    expect(readStoredDraft({ text: "hello", recovering })).toBeUndefined();
+  });
+});
+
 describe("Stored delivery proofs", () => {
   const draft = { text: "Check", files: [] };
   const a = { threadId: "a", requestId: "a".repeat(32) };

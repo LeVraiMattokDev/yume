@@ -96,7 +96,28 @@ export function remainingText(text: string, sent: string) {
 }
 
 /** Only an unconfirmed submission needs a marker. A length avoids saving deleted text twice. */
-export function storedDraft(current: ComposerDraft | undefined, sent?: PendingSend) {
+/** Sources are remembered across edits until each change has been confirmed. */
+export interface DraftRecovery {
+  /** True when a window closed and an original's files may need to be read again. */
+  sources: Map<string, boolean>;
+  /** Persist this copy before changing the queue or conversation. Only show it after a reply or reload. */
+  staged?: ComposerDraft;
+}
+
+export function prependDraft({ text, files, design }: ComposerDraft, current?: ComposerDraft): ComposerDraft {
+  return {
+    text: [text, current?.text].filter(Boolean).join("\n\n"),
+    files: [...files, ...(current?.files ?? [])],
+    design: current?.design ?? design,
+  };
+}
+
+export function storedDraft(current: ComposerDraft | undefined, sent?: PendingSend, recovery?: DraftRecovery) {
+  if (!sent && recovery) {
+    const saved = recovery.staged ? prependDraft(recovery.staged, current) : current;
+    const hadFiles = Boolean(saved?.files.length) || [...recovery.sources.values()].includes(true);
+    return { text: saved?.text ?? "", design: saved?.design, recovering: [...recovery.sources.keys()], hadFiles };
+  }
   const input = current?.text ?? "";
   const text = sent?.first ? [sent.draft.text, input].filter(Boolean).join("\n\n") : input;
   if (!sent || !text) return text || undefined;
@@ -107,10 +128,17 @@ export function storedDraft(current: ComposerDraft | undefined, sent?: PendingSe
   return { text, ...proof, length: original.length, design: draft.design, hadFiles: sent.missingFiles || draft.files.length > 0 };
 }
 
-export function readStoredDraft(value: unknown): { draft: ComposerDraft; pending?: PendingSend } | undefined {
+export function readStoredDraft(value: unknown): { draft: ComposerDraft; pending?: PendingSend; recovery?: DraftRecovery } | undefined {
   if (typeof value === "string" && value) return { draft: { text: value, files: [] } };
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const { text, requestId, length, design, hadFiles, route } = value as Record<string, unknown>;
+  const { text, requestId, length, design, hadFiles, route, recovering } = value as Record<string, unknown>;
+  if (typeof text === "string" && Array.isArray(recovering) && recovering.length &&
+    recovering.every((id) => typeof id === "string" && /^(queue|message):.+/.test(id))) {
+    return {
+      draft: { text, files: [], design: DESIGN_KINDS.find((kind) => kind === design) },
+      recovery: { sources: new Map(recovering.map((id) => [id, hadFiles !== false])) },
+    };
+  }
   if (typeof text !== "string" || !text) return;
   const targets = readRoute(route);
   const proof = targets ? { route: targets } : requestIdOf(requestId) ? { requestId } : null;

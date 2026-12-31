@@ -54,7 +54,10 @@ import { DaemonClient, TransportError, type ConnectionStatus, type ConnectionTar
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
 import { DraftCache } from "./draft-cache.ts";
-import { computerIdFor, isErrand, migrateComputerStorage, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend, type Recipient, type SendRoute } from "./draft-storage.ts";
+import {
+  computerIdFor, isErrand, migrateComputerStorage, prependDraft, readStoredDraft, remainingText, sameSubmission, storedDraft,
+  type DraftRecovery, type PendingSend, type Recipient, type SendRoute,
+} from "./draft-storage.ts";
 
 export interface Selection {
   providerId: string;
@@ -336,6 +339,7 @@ function readDrafts(owner: ComputerDrafts): AppState["drafts"] {
     const saved = readStoredDraft(value);
     if (!saved) return [];
     if (saved.pending && (key !== NEW_DRAFT || saved.pending.route?.errand)) owner.unanswered.set(key, saved.pending);
+    if (saved.recovery) owner.recoveries.set(key, saved.recovery);
     return [[key, saved.draft]];
   }));
 }
@@ -1256,6 +1260,7 @@ function forgetProject(projectId: string) {
   const removedDrafts = new Set([...gone, ...state.comparisons.filter((c) => c.projectId === projectId).map((c) => c.id)]);
   for (const key of removedDrafts) {
     computerDrafts.cache.remove(key);
+    computerDrafts.recoveries.delete(key);
     state.fileReads[key]?.pending?.cancel();
     state.drafts[key]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   }
@@ -1425,6 +1430,7 @@ export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeCompariso
 type DraftState = Pick<AppState, "drafts" | "fileReads" | "sending" | "sendErrors">;
 interface ComputerDrafts {
   cache: DraftCache;
+  recoveries: Map<string, DraftRecovery>;
   /** While this computer is selected its drafts live in the app state. */
   away?: DraftState;
   /** One identity per submission, until the service confirms delivery or absence. */
@@ -1432,7 +1438,15 @@ interface ComputerDrafts {
 }
 
 const draftsByComputer = new Map<string, ComputerDrafts>();
-let computerDrafts: ComputerDrafts = { cache: new DraftCache(null), unanswered: new Map() };
+function newDrafts(storageKey: string | null): ComputerDrafts {
+  return { cache: new DraftCache(storageKey), unanswered: new Map(), recoveries: new Map() };
+}
+let computerDrafts = newDrafts(null);
+
+function recoveryWarning(recovery: DraftRecovery) {
+  const { recoveryUnconfirmed, reattach } = getT().composer;
+  return [...recovery.sources.values()].includes(true) ? recoveryUnconfirmed + " " + reattach : recoveryUnconfirmed;
+}
 
 function switchDrafts(storageKey: string | null): Partial<DraftState> {
   let next = storageKey ? draftsByComputer.get(storageKey) : undefined;
@@ -1447,11 +1461,15 @@ function switchDrafts(storageKey: string | null): Partial<DraftState> {
   }
   computerDrafts.away = { drafts, sending, sendErrors, fileReads };
   if (!next) {
-    next = { cache: new DraftCache(storageKey), unanswered: new Map() };
+    next = newDrafts(storageKey);
     if (storageKey) draftsByComputer.set(storageKey, next);
   }
   computerDrafts = next;
-  const restored = next.away ?? { drafts: readDrafts(next), sending: {}, sendErrors: {}, fileReads: {} };
+  const restored = next.away ?? {
+    drafts: readDrafts(next),
+    sendErrors: Object.fromEntries(Array.from(next.recoveries, ([key, record]) => [key, recoveryWarning(record)])),
+    sending: {}, fileReads: {},
+  };
   delete next.away;
   return restored;
 }
@@ -1488,7 +1506,7 @@ export function flushDrafts() {
 /** Other windows may have saved or sent their own drafts since this window opened. */
 function writeDrafts(owner: ComputerDrafts, drafts: DraftState["drafts"], edited: Iterable<string>) {
   return owner.cache.save(Array.from(edited, (key): [string, unknown] =>
-    [key, storedDraft(drafts[key], owner.unanswered.get(key))]));
+    [key, storedDraft(drafts[key], owner.unanswered.get(key), owner.recoveries.get(key))]));
 }
 
 function saveSubmission(owner: ComputerDrafts, key: string) {
@@ -1506,6 +1524,7 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>, fro
   const next = { text: "", files: [], ...s.drafts[key], ...patch };
   const empty = !next.text && !next.files.length && !next.design;
   if (empty && !s.sending[key]) owner.unanswered.delete(key);
+  if (empty && !s.sending[key] && owner.recoveries.delete(key)) sendError(owner, key);
   const drafts = { ...s.drafts, [key]: empty ? undefined : next };
   updateDrafts(owner, {
     drafts,
@@ -1516,6 +1535,7 @@ export function setComposerDraft(key: string, patch: Partial<ComposerDraft>, fro
 }
 
 export function discardDraft(key: string) {
+  computerDrafts.recoveries.delete(key);
   computerDrafts.unanswered.delete(key);
   state.fileReads[key]?.pending?.cancel();
   state.drafts[key]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
@@ -1555,6 +1575,7 @@ export function stashDraft(key: string, selected?: StashedDraft) {
   if (current) items.unshift({ draft: current });
   // Transfer ownership of the files. Only sending or removing them releases their preview URLs.
   saveStash(stash.key, items);
+  computerDrafts.recoveries.delete(key);
   computerDrafts.cache.edit(key);
   set((s) => ({
     stash: { key: stash.key, items },
@@ -1572,13 +1593,8 @@ const outgoing = (files: ReturnedFile[] = []): OutgoingAttachment[] =>
   files.map((f) => ({ ...f, previewUrl: f.mime.startsWith("image/") ? `data:${f.mime};base64,${f.dataBase64}` : undefined }));
 
 /** Puts a message back in a draft, before what was written there meanwhile. */
-export function returnToDraft(key: string, { text, files, design }: ComposerDraft, owner = computerDrafts) {
-  const draft = (owner.away ?? state).drafts[key];
-  setComposerDraft(key, {
-    text: [text, draft?.text].filter(Boolean).join("\n\n"),
-    files: [...files, ...(draft?.files ?? [])],
-    design: draft?.design ?? design,
-  }, owner);
+export function returnToDraft(key: string, message: ComposerDraft, owner = computerDrafts) {
+  setComposerDraft(key, prependDraft(message, (owner.away ?? state).drafts[key]), owner);
 }
 
 /** A comparison can fail on just one contender after the user has left this computer. */
@@ -1640,6 +1656,7 @@ function clearDraft(key: string, sent: ComposerDraft, owner: ComputerDrafts) {
 }
 
 function confirmDraft(key: string, sent: ComposerDraft, owner: ComputerDrafts) {
+  owner.recoveries.delete(key);
   sent.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   clearDraft(key, sent, owner);
   if (!owner.away) flushDrafts();
@@ -1811,8 +1828,6 @@ export async function removeQueued(threadId: string, queueId: string) {
   await call("threads.dequeue", { threadId, queueId });
 }
 
-/** Retrying an unconfirmed change must not prepend the same copy to an unchanged draft. */
-const recoveredCopies = new WeakMap<ComposerDraft, string>();
 type DraftContents = Pick<RpcResult<"threads.rewind">, "text" | "design" | "attachments">;
 const prepareDraft = ({ text, design, attachments }: DraftContents): ComposerDraft => ({ text, design, files: outgoing(attachments) });
 
@@ -1827,21 +1842,25 @@ async function recoverDraft<T extends DraftContents | undefined>(
   const source = rpc();
   const { connection, daemon } = state;
   const identity = request.source === "queue" ? `queue:${request.queueId}` : `message:${request.messageId}`;
-  // Capture this before the read. A file or quote can be appended while the retry is in flight.
-  const previous = state.drafts[key];
-  const copied = previous && recoveredCopies.get(previous) === identity;
-  const restore = (message: ComposerDraft, warning?: string) => {
-    if (!copied) {
-      returnToDraft(key, message, owner);
-      if (!owner.away) flushDrafts();
+  const previous = owner.recoveries.get(key);
+  const copied = previous?.sources.has(identity);
+  let staged: DraftRecovery | undefined;
+  const restore = (message: ComposerDraft, uncertain = false) => {
+    // Deleting this thread also discards its pending recovery.
+    if (staged && owner.recoveries.get(key) !== staged) return;
+    const sources = new Map(previous?.sources);
+    if (uncertain) sources.set(identity, false);
+    else sources.delete(identity);
+    const remaining = sources.size ? { sources } : undefined;
+    if (remaining) owner.recoveries.set(key, remaining);
+    else owner.recoveries.delete(key);
+    if (!copied) returnToDraft(key, message, owner);
+    else if (previous?.sources.get(identity) && message.files.length) {
+      // The text survived a reload. Only the files were lost.
+      returnToDraft(key, { text: "", files: message.files }, owner);
     }
-    if (warning || copied) {
-      const { drafts, sendErrors } = owner.away ?? state;
-      const draft = drafts[key];
-      if (previous) recoveredCopies.delete(previous);
-      if (draft && warning) recoveredCopies.set(draft, identity);
-      updateDrafts(owner, { sendErrors: { ...sendErrors, [key]: warning } });
-    }
+    sendError(owner, key, remaining && recoveryWarning(remaining));
+    saveSubmission(owner, key);
   };
   draftPhase(owner, key, "recovering");
   try {
@@ -1849,10 +1868,16 @@ async function recoverDraft<T extends DraftContents | undefined>(
     if (daemon?.draftPreview) {
       const original = await source.call("threads.draft", request, 60_000);
       if (source !== client || connection !== state.connection || connection.state !== "open") throw new Error(getT().connection.disconnected);
+      if (state.sending[key] !== "recovering") throw new Error(getT().connection.daemonError);
       if (typeof original?.text !== "string" || !Array.isArray(original.attachments) || original.attachments.some((f) =>
         typeof f?.name !== "string" || typeof f.mime !== "string" || typeof f.dataBase64 !== "string" || !Number.isSafeInteger(f.size) || f.size < 0
       )) throw new Error(getT().connection.daemonError);
       preview = prepareDraft(original);
+      flushDrafts();
+      staged = { sources: new Map(previous?.sources), staged: copied ? undefined : preview };
+      if (!copied) staged.sources.set(identity, false);
+      owner.recoveries.set(key, staged);
+      if (!writeDrafts(owner, state.drafts, [key])) throw new Error(getT().composer.recoveryNotSaved);
     }
     let result: T;
     try {
@@ -1861,12 +1886,18 @@ async function recoverDraft<T extends DraftContents | undefined>(
       // Only a lost reply to the mutation leaves its outcome unknown. A refusal keeps the original.
       if (!preview || !(error instanceof TransportError)) throw error;
       const warning = getT().composer.recoveryUnconfirmed;
-      restore(preview, warning);
+      restore(preview, true);
       throw new Error(warning, { cause: error });
     }
     if (result) restore(preview ?? prepareDraft(result));
     return result;
   } finally {
+    // On a definite refusal, keep the current draft and any earlier unconfirmed recovery.
+    if (staged && owner.recoveries.get(key) === staged) {
+      if (previous) owner.recoveries.set(key, previous);
+      else owner.recoveries.delete(key);
+      saveSubmission(owner, key);
+    }
     draftPhase(owner, key);
   }
 }

@@ -137,6 +137,7 @@ export const en = {
     manage: "Manage projects",
   },
   composer: {
+    recoveryNotSaved: "Couldn’t save a copy of the message. Check the draft in other windows and the available storage. The original is unchanged.",
     checkSend: "Delivery is uncertain. Check the conversation and queue before sending again.",
     receiptUnavailable: "Reconnect to a compatible service to verify the previous send.",
     notReceived: "The service did not receive this message.",

@@ -2345,9 +2345,9 @@ describe.each(["queue", "message"] as const)("Recovering a draft from a %s", (so
   const method = source === "queue" ? "threads.dequeue" : "threads.rewind";
   const accepted = source === "queue" ? { ok: true } : { text: preview.text, design: preview.design, restored: true };
 
-  async function ready(capable = true) {
+  async function ready(capable = true, saved: Record<string, unknown> = {}) {
     daemon.draftPreview = capable;
-    const { store, connect } = await startFresh();
+    const { store, connect } = await startFresh(saved);
     await connect();
     const { TransportError } = await import("../lib/daemon-client.ts");
     const read = vi.fn(() => preview);
@@ -2422,6 +2422,43 @@ describe.each(["queue", "message"] as const)("Recovering a draft from a %s", (so
     await expect(recover()).rejects.toThrow("Cannot change this thread");
     expect(store.getState().drafts[threadId]).toEqual(draft);
     expect(store.getState().sendErrors[threadId]).toBeUndefined();
+    expect(store.readJson(homeDrafts, {})).toEqual({ [threadId]: draft.text });
+  });
+
+  it("keeps the original when the preview cannot be saved", async () => {
+    const { store, recover, mutate } = await ready();
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    await expect(recover()).rejects.toThrow(/save/i);
+    expect(mutate).not.toHaveBeenCalled();
+    expect(store.getState().drafts[threadId]).toBeUndefined();
+    expect(store.getState().sending[threadId]).toBeUndefined();
+  });
+
+  it("keeps the original when another window has a newer draft", async () => {
+    const { store, recover, mutate } = await ready();
+    store.writeJson(homeDrafts, { [threadId]: "Newer" });
+    await expect(recover()).rejects.toThrow(/save/i);
+    expect(mutate).not.toHaveBeenCalled();
+    expect(store.readJson(homeDrafts, {})).toEqual({ [threadId]: "Newer" });
+  });
+
+  it.each([false, true])("retains a revised copy just once on retry after an edit, with reload: %s", async (reload) => {
+    const first = await ready();
+    daemon.answers[method] = () => { throw new first.TransportError("No reply"); };
+    await expect(first.recover()).rejects.toThrow(/draft/i);
+    const text = preview.text + "Another note";
+    first.store.setComposerDraft(threadId, { text });
+    first.store.flushDrafts();
+    const saved = first.store.readJson(homeDrafts, {});
+    expect(JSON.stringify(saved)).not.toContain(image.dataBase64);
+    daemon.answers[method] = () => accepted;
+    const { store, recover } = reload ? await ready(true, { [homeDrafts]: saved }) : first;
+    expect(store.getState().drafts[threadId]).toMatchObject({ text, design: preview.design });
+    if (reload) expect(store.getState().sendErrors[threadId]).toMatch(/attach/i);
+    await recover();
+    expect(store.getState().drafts[threadId]).toMatchObject({ text, design: preview.design, files: [image] });
+    expect(store.readJson(homeDrafts, {})).toEqual({ [threadId]: text });
+    expect(store.getState().sendErrors[threadId]).toBeUndefined();
   });
 
   it("keeps one copy, including later additions, on timeout and retry", async () => {
@@ -2436,7 +2473,9 @@ describe.each(["queue", "message"] as const)("Recovering a draft from a %s", (so
     const restored = store.getState().drafts[threadId];
     expect(restored).toMatchObject({ text: preview.text + "\n\n Another note\n", design: "page", files: [image, extra] });
     expect(store.getState().sendErrors[threadId]).toMatch(/draft/i);
-    expect(store.readJson(homeDrafts, {})).toEqual({ [threadId]: restored?.text });
+    expect(store.readJson(homeDrafts, {})).toMatchObject({ [threadId]: {
+      text: restored?.text, recovering: [source === "queue" ? "queue:q_1" : "message:msg_1"], hadFiles: true,
+    } });
     expect(store.getState().sending[threadId]).toBeUndefined();
     let finish!: () => void;
     daemon.answers[method] = () => new Promise((resolve) => (finish = () => resolve(accepted)));

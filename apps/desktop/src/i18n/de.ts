@@ -133,6 +133,7 @@ export const de: Messages = {
     manage: "Projekte verwalten",
   },
   composer: {
+    recoveryNotSaved: "Die Kopie der Nachricht konnte nicht gespeichert werden. Prüfe den Entwurf in anderen Fenstern und den freien Speicherplatz. Das Original ist unverändert.",
     checkSend: "Zustellung unklar. Prüfe vor dem erneuten Senden den Thread und die Warteschlange.",
     receiptUnavailable: "Verbinde dich mit einem kompatiblen Dienst, um die letzte Nachricht zu prüfen.",
     notReceived: "Der Dienst hat diese Nachricht nicht erhalten.",

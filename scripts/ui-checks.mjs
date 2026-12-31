@@ -1132,6 +1132,77 @@ async function phoneChecks(locale) {
   await context.close();
 }
 
+/** The service has removed the original, but the window closes before displaying the reply. */
+async function recoveryReloadChecks(page) {
+  const threadId = await page.evaluate(async () => {
+    const store = await import("/src/state/store.ts");
+    if (!store.getState().daemon?.draftPreview || !store.getState().providers.some((p) => p.id === "mock")) throw new Error("Missing demo service");
+    const { id } = await store.call("threads.create", { providerId: "mock", mode: "approval-required", model: "cloud", title: "Test a sudden reload" });
+    await store.selectThread(id);
+    for (const text of ["First", "Second"]) {
+      store.setComposerDraft(id, { text });
+      await store.sendDraft(id);
+    }
+    store.setComposerDraft(id, { text: "Follow-up" });
+    store.flushDrafts();
+    return id;
+  });
+  const recover = async (target, expected) => {
+    await page.evaluate(async ({ threadId, target }) => {
+      const store = await import("/src/state/store.ts");
+      window.recovery = { store };
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        const { method, id } = typeof data === "string" ? JSON.parse(data) : {};
+        if (method === target) {
+          WebSocket.prototype.send = send;
+          const receive = this.onmessage;
+          this.onmessage = (event) => {
+            const frame = JSON.parse(event.data);
+            if (frame.t !== "res" || frame.id !== id || !frame.ok) return receive.call(this, event);
+            window.recovery.accepted = true;
+          };
+        }
+        return send.call(this, data);
+      };
+      if (target === "threads.dequeue") {
+        const [queued] = await store.call("threads.queue", { threadId });
+        void store.editQueued(threadId, queued);
+      } else {
+        const first = (await store.call("threads.messages", { threadId })).find((m) => m.role === "user");
+        void store.rewindThread(threadId, first.id, false);
+      }
+    }, { threadId, target });
+    await page.waitForFunction(() => window.recovery.accepted);
+    await page.reload();
+    await page.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().waitFor();
+    const result = await page.evaluate(async (threadId) => {
+      const store = await import("/src/state/store.ts");
+      await store.selectThread(threadId);
+      const queue = await store.call("threads.queue", { threadId });
+      const messages = await store.call("threads.messages", { threadId });
+      return { queued: queue.length, users: messages.filter((m) => m.role === "user").length, warning: store.getState().sendErrors[threadId] };
+    }, threadId);
+    check(!result.queued && result.users === (target === "threads.dequeue" ? 1 : 0), target + ": the original remained in the service");
+    check(await page.locator("main [data-composer]").inputValue() === expected && result.warning, target + ": lost the restored draft or its warning after reload");
+  };
+  try {
+    await recover("threads.dequeue", "Second\n\nFollow-up");
+    await page.evaluate(async (threadId) => {
+      const store = await import("/src/state/store.ts");
+      window.recovery = { store };
+      await store.call("threads.interrupt", { threadId });
+    }, threadId);
+    await page.waitForFunction((id) => window.recovery.store.getState().threads.find((t) => t.id === id)?.status === "idle", threadId);
+    await recover("threads.rewind", "First\n\nSecond\n\nFollow-up");
+  } finally {
+    await page.evaluate(async (threadId) => {
+      const { call } = await import("/src/state/store.ts");
+      await call("threads.delete", { threadId });
+    }, threadId);
+  }
+}
+
 /** The same computer can have two windows, each with its own view of the same draft. */
 async function otherWindowDraftChecks(page) {
   const threadId = await page.evaluate(async () => {
@@ -1937,6 +2008,7 @@ for (const locale of locales) {
   await context.close();
   const interrupted = await open(locales[0]);
   await otherWindowDraftChecks(interrupted.page);
+  await recoveryReloadChecks(interrupted.page);
   await rewindRaceChecks(interrupted.page, locales[0]);
   await lostReplyChecks(interrupted.page);
   await interrupted.context.close();
