@@ -990,6 +990,27 @@ async function stageOnly(top: string, paths: string[], env: { GIT_INDEX_FILE: st
 
 const shortHead = async (top: string) => (await git(top, ["rev-parse", "--short", "HEAD"])).stdout.trim();
 
+/** Git cannot keep a file and a folder at the same path. Adding either would also
+ * commit the removal of the other, even when that removal was left unchecked. */
+function checkReplacements(changes: GitFileChange[], kept: Set<string>, gone: string[]) {
+  const added = new Set([...kept].map((path) => path.replace(/\/$/, "")));
+  const unchecked = new Set<string>();
+  for (const change of changes) {
+    if (change.status === "deleted") unchecked.add(change.path);
+    if (change.oldPath) unchecked.add(change.oldPath);
+  }
+  for (const path of gone) unchecked.delete(path);
+  for (const path of added) unchecked.delete(path);
+  const checkParents = (path: string, others: Set<string>) => {
+    for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+      const parent = path.slice(0, i);
+      if (others.has(parent)) throw new GitError(`Select both ${parent} and ${path} to commit this replacement.`);
+    }
+  };
+  for (const path of added) checkParents(path, unchecked);
+  for (const path of unchecked) checkParents(path, added);
+}
+
 /**
  * Commits the given files (all changed files of the folder when omitted). Returns the new commit.
  * One taken out of git and kept on the disk (`git rm --cached`) is listed twice under its name, as deleted and as new:
@@ -1012,6 +1033,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
   const left = picked.flatMap((f) => (f.oldPath && inside(base, join(top, f.oldPath)) ? [f.oldPath] : []));
   // These only count as gone: another file, or a folder, may have taken the name since, which nobody picked.
   const gone = [...new Set([...picked.map((f) => f.path), ...left])].filter((path) => !kept.has(path));
+  if (wanted) checkReplacements(changes, kept, gone);
   const specs = [...kept, ...gone];
   // Read from stdin: a command line cannot hold hundreds of paths on Windows.
   const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
