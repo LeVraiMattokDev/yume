@@ -448,7 +448,12 @@ describe("git actions", () => {
           writeFileSync(join(repo, "b.txt"), "staged\n");
           run(repo, "add", "b.txt");
         }
-        expect((await gitStatus(repo)).files.filter((f) => f.path === "a.txt").map((f) => f.status)).toEqual(["deleted", "untracked"]);
+        expect((await gitStatus(repo)).files.filter((f) => f.path === "a.txt")).toEqual([
+          { path: "a.txt", status: "deleted", staged: true, additions: 0, deletions: 1 },
+        ]);
+        const patch = await gitDiff(repo, "a.txt");
+        expect(patch.diff).toContain("-one");
+        expect(patch.diff).not.toContain("edited since");
         expect((await gitCommit(repo, "untrack", paths)).files).toBe(1);
         expect(changes()).toEqual(["D\ta.txt"]);
         expect(run(repo, "status", "--porcelain").split("\n")).toEqual([...(partial ? ["M  b.txt"] : []), "?? a.txt"]);

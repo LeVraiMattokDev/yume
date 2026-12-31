@@ -21,6 +21,35 @@ describe("selected Git changes", () => {
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
+  it("previews only the removed version of a file kept on disk with git rm --cached", async () => {
+    const file = join(repo, "image.png");
+    const original = Buffer.from([0, 1, 2]);
+    writeFileSync(file, original);
+    run("add", "-A");
+    run("commit", "-qm", "Initial");
+    const beforeCommit = run("rev-parse", "HEAD");
+    run("rm", "--cached", "image.png");
+    writeFileSync(file, Buffer.from([0, 3, 4]));
+    const before = state();
+    const patch = await gitDiff(repo, "image.png", { images: true });
+    expect(patch.diff).toContain("deleted file mode");
+    expect(patch).toMatchObject({ beforeCommit, binary: true });
+    expect(patch.images).toEqual({ before: `data:image/png;base64,${original.toString("base64")}` });
+    expect(state()).toEqual(before);
+    expect((await gitCommit(repo, "Untrack", ["image.png"])).files).toBe(1);
+    expect((await gitStatus(repo)).files).toMatchObject([{ path: "image.png", status: "untracked" }]);
+    expect((await gitDiff(repo, "image.png")).diff).toContain("new file mode");
+  });
+
+  it("still shows the new file at the old name of a rename", async () => {
+    run("add", "-A");
+    run("commit", "-qm", "Initial");
+    run("mv", "other", "moved");
+    write("other", "new file");
+    expect((await gitDiff(repo, "other")).diff).toContain("+new file");
+    expect((await gitDiff(repo, "moved", { oldPath: "other" })).diff).toContain("rename from other");
+  });
+
   it("previews the working copy of a newly staged file before the first commit", async () => {
     run("add", "other");
     write("other", "new first line\nnew second line");

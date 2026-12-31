@@ -548,6 +548,13 @@ const STATUS_CODES: Record<string, GitFileStatus> = {
   U: "conflicted",
 };
 
+/** After git rm --cached the same path occurs twice. Commit its staged removal first.
+ * The local copy becomes a new selectable file once that removal is committed. */
+function selectable(files: GitFileChange[]) {
+  const removed = new Set(files.filter((f) => f.status === "deleted").map((f) => f.path));
+  return files.filter((f) => f.status !== "untracked" || !removed.has(f.path));
+}
+
 /** Full status: branch, ahead/behind, changed files of the folder with +/- (paths from the repository root). */
 export async function gitStatus(cwd: string): Promise<GitStatus> {
   const prefix = await repoPrefix(cwd);
@@ -559,7 +566,7 @@ export async function gitStatus(cwd: string): Promise<GitStatus> {
   ]);
   const result = parseStatusV2(status.stdout);
   const initial = status.stdout.includes("# branch.oid (initial)\0");
-  result.files = result.files.filter((f) => f.path.startsWith(prefix));
+  result.files = selectable(result.files.filter((f) => f.path.startsWith(prefix)));
   const counts = new Map<string, { a: number; d: number }>();
   for (const out of [unstaged.stdout, staged.stdout]) {
     for (const [path, a, d] of parseNumstatZ(out)) {
@@ -668,16 +675,24 @@ export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEA
   const before = oldPath ? await ownPath(cwd, top, oldPath).catch(() => rel) : rel;
   const [head, listed] = await Promise.all([
     git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true }),
-    git(top, [LITERAL, "ls-files", "--error-unmatch", "--", rel], { allowFail: true }),
+    git(top, ["ls-files", "--error-unmatch", "--", exactFile(rel)], { allowFail: true }),
   ]);
-  if ((listed.code !== 0 || head.code !== 0) && existsSync(join(top, rel))) {
+  const base = since === "HEAD" ? head.stdout.trim() : since;
+  let added = (listed.code !== 0 || head.code !== 0) && existsSync(join(top, rel));
+  if (added && head.code === 0) {
+    // Both names of a rename must be visible to Git: its old name can hold a separate new file.
+    const tracked = await git(top, ["status", "--porcelain=v2", "-z", "--untracked-files=no"]);
+    added = !parseStatusV2(tracked.stdout).files.some((f) => f.path === rel && f.status === "deleted");
+  }
+  if (added) {
     // A new file, even one edited after staging on an unborn branch: compare the working copy with an empty file.
     const result = await git(top, [...DIFF, "--no-index", "--no-color", "--", nullDevice(), rel], { allowFail: true, maxStdoutBytes: MAX_DIFF_BYTES });
     if (result.code > 1 || (result.code === 1 && !result.stdout)) throw new GitError(result.stderr.trim() || `Could not diff ${path}`);
     return asGitDiff(top, path, result, images && "disk");
   }
-  const args = head.code === 0 ? [...DIFF, "-M", "--no-color", since, "--", before, rel] : [...DIFF, "--no-color", "--cached", "--", rel];
-  return asGitDiff(top, path, await git(top, [LITERAL, ...args], { maxStdoutBytes: MAX_DIFF_BYTES }), images && "disk");
+  const args = head.code === 0 ? [...DIFF, "-M", "--no-color", base, "--", exactFile(before), exactFile(rel)] : [...DIFF, "--no-color", "--cached", "--", exactFile(rel)];
+  const patch = await asGitDiff(top, path, await git(top, args, { maxStdoutBytes: MAX_DIFF_BYTES }), images && "disk");
+  return base ? { ...patch, beforeCommit: base } : patch;
 }
 
 /** `images`: where the new version of an image is, when both are wanted. */
@@ -697,7 +712,7 @@ async function imagesOf(top: string, path: string, diff: string, type: string, f
     const { stdout, stdoutTruncated } = await git(top, ["cat-file", "blob", hash], { maxStdoutBytes: MAX_IMAGE_BYTES, encoding: "base64", env: LOCAL_OBJECTS });
     return stdoutTruncated ? undefined : `data:${type};base64,${stdout}`;
   };
-  const onDisk = async () => (await readPreview(top, path).catch(() => null))?.dataUrl;
+  const onDisk = async () => /^0+$/.test(after!) ? undefined : (await readPreview(top, path).catch(() => null))?.dataUrl;
   const [old, now] = await Promise.all([committed(before!), from === "disk" ? onDisk() : committed(after!)]);
   return { before: old, after: now };
 }
@@ -1026,8 +1041,7 @@ export async function gitCommit(cwd: string, message: string, paths?: string[], 
   const top = await topLevel(cwd);
   const changes = await ownChanges(cwd, top);
   const wanted = paths ? new Set(await Promise.all(paths.map((p) => ownPath(cwd, top, p)))) : null;
-  const takenOut = new Set(everything ? [] : changes.filter((f) => f.status === "deleted").map((f) => f.path));
-  const picked = changes.filter((f) => (!wanted || wanted.has(f.path)) && !(f.status === "untracked" && takenOut.has(f.path)));
+  const picked = (everything ? changes : selectable(changes)).filter((f) => !wanted || wanted.has(f.path));
   if (!picked.length) throw new GitError("Nothing to commit.");
   if (picked.some((f) => f.status === "conflicted")) throw new GitError("Resolve the conflicts before committing.");
   const kept = new Set(picked.flatMap((f) => (f.status === "deleted" ? [] : [f.path])));
