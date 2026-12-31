@@ -818,6 +818,24 @@ async function quickOpenChecks(page, locale) {
   await search.fill("missing-file-783628592");
   await page.waitForTimeout(200);
   check(await option.count() === 0, `${tag}: kept old matches`);
+  await search.fill("cmpsrtsx");
+  await option.nth(1).waitFor();
+  await search.press("ArrowDown");
+  const second = option.nth(1);
+  const chosen = await second.getAttribute("id");
+  const active = dialog.getByRole("option", { selected: true });
+  const directory = await second.locator("[title]").getAttribute("title");
+  for (const token of [":", "2", ":", "8"]) {
+    await search.pressSequentially(token);
+    check(await active.getAttribute("id") === chosen, `${tag}: changed file after typing ${await search.inputValue()}`);
+  }
+  await search.fill("cmpsrtsx#L2");
+  check(await active.getAttribute("id") === chosen, `${tag}: changed file when pasting a line number`);
+  await search.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator("aside [data-file-line='2']").waitFor();
+  check(await page.locator("aside [role=treeitem][aria-selected=true]").getAttribute("title") === directory + "Composer.tsx", `${tag}: opened the wrong Composer on line 2`);
+  await field.press("Control+p");
   await search.fill("cmpsrtsx:120");
   const desktop = option.filter({ hasText: "apps/desktop/src/components/" }).filter({ hasText: "Composer.tsx:120" });
   await desktop.waitFor();
