@@ -202,10 +202,15 @@ export class TurnRunner {
     return turn !== undefined && turn.turnId === turnId && !turn.ctrl.signal.aborted;
   }
 
+  /** Between turns the next send still owns the thread, unless its message was taken back. */
+  private isDraining(threadId: string) {
+    return this.followUps.get(threadId)?.kind === "queue" && this.queues.has(threadId);
+  }
+
   /** Turn in progress, or a queued message about to be sent. A compaction alone does not count: the reply is there. */
   isBusy(threadId: string) {
     const turn = this.running.get(threadId);
-    return Boolean(turn?.assembler) || this.followUps.get(threadId)?.kind === "queue" || Boolean(turn && this.queues.get(threadId)?.length);
+    return Boolean(turn?.assembler) || this.isDraining(threadId) || Boolean(turn && this.queues.get(threadId)?.length);
   }
 
   interrupt(threadId: string): boolean {
@@ -249,7 +254,7 @@ export class TurnRunner {
    * to start counts as busy. Both keep new turns out while changing the files and session.
    */
   async pauseFor<T>(threadId: string, action: "close" | "rewind", work: () => Promise<T>): Promise<T> {
-    if (action === "rewind" && (this.running.has(threadId) || this.followUps.get(threadId)?.kind === "queue")) {
+    if (action === "rewind" && (this.running.has(threadId) || this.isDraining(threadId))) {
       throw new RpcError("conflict", "Stop the turn before rewinding");
     }
     this.paused.set(threadId, action);
@@ -367,13 +372,13 @@ export class TurnRunner {
     if (!thread) throw new RpcError("not_found", "Thread not found");
     this.gate.assertOpen(thread.projectId);
     const turn = this.running.get(threadId);
-    if (!turn) return { status: "started", ...this.send(threadId, text, attachments, extras) };
-    if (delivery === "now" && turn.assembler) throw new RpcError("conflict", "A turn is already running on this thread");
+    if (!turn && !this.isDraining(threadId)) return { status: "started", ...this.send(threadId, text, attachments, extras) };
+    if (delivery === "now" && (!turn || turn.assembler)) throw new RpcError("conflict", "A turn is already running on this thread");
     this.assertTakesTurns(thread);
     if (!text.trim() && !attachments.length) throw new RpcError("bad_request", "Empty message");
     const queue = this.queues.get(threadId) ?? [];
     // Sent after Stop, it only waits for the agent to have stopped.
-    const next = delivery === "steer" || (delivery === "auto" && turn.ctrl.signal.aborted && !turn.steered);
+    const next = delivery === "steer" || (delivery === "auto" && turn?.ctrl.signal.aborted && !turn.steered);
     const message = {
       id: newId("que"),
       threadId,
@@ -394,7 +399,7 @@ export class TurnRunner {
     else queue.push(entry);
     this.queues.set(threadId, queue);
     this.publishQueue(threadId);
-    if (next) {
+    if (next && turn) {
       turn.steered = true;
       turn.ctrl.abort();
     }
@@ -448,7 +453,7 @@ export class TurnRunner {
     this.assertTakesTurns(thread);
     const entry = queue[index]!;
     const turn = this.running.get(threadId);
-    if (!turn && this.followUps.get(threadId)?.kind !== "queue") {
+    if (!turn && !this.isDraining(threadId)) {
       this.sendQueued(threadId, entry);
       return true;
     }

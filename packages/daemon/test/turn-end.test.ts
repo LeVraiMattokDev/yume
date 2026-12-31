@@ -171,6 +171,40 @@ describe("a turn that ends badly", () => {
     await vi.waitFor(() => expect(prompts).toEqual(["one", "two", "later", "three"]));
   });
 
+  it.each(["auto", "queue", "steer"] as const)("keeps the normal priority between turns for %s", async (delivery) => {
+    const prompts: string[] = [];
+    run = async (ctx) => { prompts.push(ctx.prompt); };
+    turns.submit(threadId, "first");
+    const earlier = turns.submit(threadId, "earlier", [], "queue");
+    await turns.waitForIdle(threadId);
+    const later = turns.submit(threadId, "later", [], delivery);
+    const priority = delivery === "steer";
+    const order = priority ? [later, earlier] : [earlier, later];
+    const saved = store.listQueued().map((entry) => entry.turnId);
+    await vi.waitFor(() => expect(prompts).toHaveLength(3));
+    await turns.waitForIdle(threadId);
+    expect(prompts).toEqual(priority ? ["first", "later", "earlier"] : ["first", "earlier", "later"]);
+    expect(later).toMatchObject({ status: "queued", position: priority ? 1 : 2 });
+    expect(saved).toEqual(order.map((entry) => entry.turnId));
+    expect(turns.queue(threadId)).toEqual([]);
+  });
+
+  it("refuses immediate delivery between turns until the last queued message is removed", async () => {
+    run = async () => {};
+    turns.submit(threadId, "first");
+    turns.submit(threadId, "waiting", [], "queue");
+    await turns.waitForIdle(threadId);
+    try {
+      expect(() => turns.submit(threadId, "late", [], "now")).toThrow("already running");
+      turns.dequeue(threadId, turns.queue(threadId)[0]!.id);
+      expect(turns.isBusy(threadId)).toBe(false);
+      expect(turns.submit(threadId, "fresh", [], "now").status).toBe("started");
+    } finally {
+      await turns.waitForIdle(threadId);
+      await afterDrain();
+    }
+  });
+
   it.each(["interrupted", "failed"])("does not drain an earlier reply's queue after a newer turn ends (%s)", async (end) => {
     const prompts: string[] = [];
     run = async (ctx) => {
@@ -180,8 +214,8 @@ describe("a turn that ends badly", () => {
     turns.submit(threadId, "first");
     turns.submit(threadId, "waiting", [], "queue");
     await turns.waitForIdle(threadId);
-    // A second client starts a turn before the first reply's scheduled send runs.
-    turns.submit(threadId, "newer");
+    // An internal caller starts a turn directly before the first reply's scheduled send runs.
+    turns.send(threadId, "newer");
     if (end === "interrupted") turns.interrupt(threadId);
     await turns.waitForIdle(threadId);
     await afterDrain();
