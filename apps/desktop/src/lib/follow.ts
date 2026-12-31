@@ -36,7 +36,8 @@ export function useFollow() {
     const el = ref.current!;
     const observer = new ResizeObserver(settle);
     observer.observe(el);
-    observer.observe(el.firstElementChild!);
+    // Background requests also change the space below the last message through padding.
+    observer.observe(el.firstElementChild!, { box: "border-box" });
     return () => observer.disconnect();
   }, [settle]);
 

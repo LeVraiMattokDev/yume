@@ -159,11 +159,20 @@ function useClearance(area: RefObject<HTMLDivElement | null>, list: RefObject<HT
     const thread = area.current?.parentElement;
     const cards = list.current;
     if (!covering || !thread || !cards) return;
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       thread.style.setProperty("--approval-cards", `${thread.getBoundingClientRect().bottom - cards.getBoundingClientRect().top}px`);
+    };
+    // The follow observer watches the transcript including its padding. Changing that
+    // padding inside a resize notification could resize a shallower observed element.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
     });
+    measure();
     observer.observe(cards);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       thread.style.removeProperty("--approval-cards");
     };

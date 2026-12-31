@@ -26,6 +26,9 @@
  * 7. A wide sidebar and tools leave room for the conversation and find bar, even after resizing.
  * 8. On a short phone, requests leave the list and Send within reach. Back closes Find first.
  * 9. Resize while a terminal opens, exit its shell, then start a new one with Enter.
+ * 10. Switch between four terminal tabs and verify that output stays with the right shell.
+ * 11. Switch between commands, messages and files, then add a review comment to the current draft.
+ * 12. Keep drafts, attachments and turn shortcuts across resizes, navigation and rejected sends.
  */
 import { chromium } from "playwright-core";
 
@@ -583,6 +586,28 @@ async function conversationChecks(page, locale) {
   check(await page.locator(".thread-rail").isVisible(), `${tag}: comparison did not restore the thread list`);
 }
 
+/** A temporary textarea measurement must not clamp the transcript's scroll position. */
+async function transcriptChecks(page, locale, field) {
+  const size = page.viewportSize();
+  const previous = await field.inputValue();
+  const scroll = page.locator('main [class*="container/transcript"] > .yume-scroll');
+  const atBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+  await field.fill("Check the theme.\nZoom in.\nVerify the cursor.");
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.waitForTimeout(300);
+  check(await scroll.evaluate(atBottom), `${locale}: a resize hid the end of the last reply`);
+  await field.press("Backspace");
+  await page.waitForTimeout(150);
+  check(await scroll.evaluate(atBottom), `${locale}: deleting one character scrolled the reply up`);
+  await field.press("PageUp");
+  await page.waitForTimeout(450);
+  await field.press("Backspace");
+  await page.waitForTimeout(150);
+  check(!await scroll.evaluate(atBottom), `${locale}: editing a draft interrupted reading older messages`);
+  await page.setViewportSize(size);
+  await field.fill(previous);
+}
+
 async function workspaceChecks(page, locale) {
   const rail = page.locator(".thread-rail");
   const resize = page.locator(".clairiere > :first-child > [role=separator]");
@@ -600,6 +625,7 @@ async function workspaceChecks(page, locale) {
   for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Control+Shift+G");
   await page.locator(".git-review").waitFor();
+  await transcriptChecks(page, locale, field);
   await page.keyboard.press("Control+f");
   const find = page.locator("main [role=search]");
   await find.locator("input").fill("no such text");

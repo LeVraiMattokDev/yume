@@ -278,8 +278,14 @@ export const Composer = memo(function Composer({
       el.style.height = `${Math.min(sh, 260)}px`;
       return;
     }
+    // Dropping to one row while measuring can grow the transcript for one layout pass
+    // and clamp its scroll position, even when the final number of lines never changes.
+    const wrapper = box.current;
+    const minHeight = wrapper?.style.minHeight ?? "";
+    if (wrapper) wrapper.style.minHeight = `${wrapper.offsetHeight}px`;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    if (wrapper) wrapper.style.minHeight = minHeight;
     if (force && followingEnd.current && el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
   };
 
