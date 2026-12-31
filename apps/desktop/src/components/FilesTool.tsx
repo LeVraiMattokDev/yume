@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cx } from "@yume/ui";
 import type { FileEntry, FilePreview, GitFileChange, Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -9,6 +9,7 @@ import { basename } from "../lib/format.ts";
 import { kbd } from "../lib/kbd.ts";
 import { revealLabel } from "../lib/open-in.ts";
 import { formatBytes } from "../lib/paths.ts";
+import { reviewStep, sourceLines, type ReviewCursor } from "../lib/review.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { attempt, call, onDaemonEvent, openTool, set, showDiff, useApp, useHere } from "../state/store.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
@@ -380,7 +381,7 @@ function Preview({ threadId, place, version, onShowChange, onClose }: { threadId
     <section className="flex min-h-0 flex-1 flex-col" aria-label={path}>
       <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
         <FilePath path={path} className="text-xs" />
-        {text !== undefined && <ReviewButton target={() => ({ path, lines: reviewSelection(source.current) })} />}
+        {text !== undefined && <ReviewButton target={() => ({ path, lines: selectedLines(source.current, text) })} />}
         {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
         {onShowChange && (
           <button
@@ -448,52 +449,88 @@ function Notice({ children }: { children: React.ReactNode }) {
   return <p className="rounded-control bg-cloud-warm px-4 py-3 text-sm text-ink-soft ring-1 ring-cloud-line">{children}</p>;
 }
 
+/** A text selection takes precedence over the line opened from search or reached with the keyboard. */
+function selectedLines(box: HTMLElement | null, text: string) {
+  const selected = reviewSelection(box);
+  if (selected) return selected;
+  const lit = box?.querySelector<HTMLElement>("[data-file-line]");
+  if (lit) return sourceLines(text, Number(lit.dataset.fileLine), Number(lit.dataset.anchor));
+}
+
 /** Code on a piece of night sky, with line numbers. It scrolls to the line of `place`, which stays lit. */
 export function Code({ text, html, truncated = null, place }: { text: string; html: string | null; truncated?: string | null; place?: Place }) {
   const t = useT();
   const review = useReview();
-  const lines = useMemo(() => {
-    const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-    return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1);
+  const { count, numbers } = useMemo(() => {
+    const n = Math.max(1, text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
+    return { count: n, numbers: Array.from({ length: n }, (_, i) => i + 1).join("\n") };
   }, [text]);
   const box = useRef<HTMLDivElement>(null);
   const lit = useRef<HTMLSpanElement>(null);
-  // One gutter for the whole file, regardless of how many lines it contains.
-  const comment = (e: MouseEvent<HTMLPreElement>) => {
+  const [selection, select] = useState<{ place: Place; cursor: ReviewCursor }>();
+  const initial = Math.max(1, Math.min(place?.line ?? 1, count)) - 1;
+  const chosen = selection && selection.place === place && Math.max(selection.cursor.anchor, selection.cursor.head) < count ? selection.cursor : null;
+  const cursor = chosen ?? { head: initial, anchor: initial };
+  const first = Math.min(cursor.anchor, cursor.head) + 1;
+  const last = Math.max(cursor.anchor, cursor.head) + 1;
+  const top = (index: number) => `calc(0.75rem + ${index * 1.65}em)`;
+  const move = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!place || e.altKey || e.ctrlKey || e.metaKey) return;
+    const next = reviewStep(e.key, cursor, count, e.shiftKey);
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    select({ place, cursor: next });
+  };
+  // One keyboard stop for the whole file, regardless of how many lines it contains.
+  const comment = (e: MouseEvent<HTMLButtonElement>) => {
     if (!place || !review) return;
+    if (!e.detail) return review({ path: place.path, lines: sourceLines(text, first, last) });
     const el = e.currentTarget;
     const style = getComputedStyle(el);
     const y = e.clientY - el.getBoundingClientRect().top - parseFloat(style.paddingTop);
     const index = Math.floor(y / parseFloat(style.lineHeight));
-    const line = lines[index];
-    if (line) review({ path: place.path, lines: { start: line, end: line, before: false, excerpt: text.split("\n")[index]! } });
+    if (index < 0 || index >= count) return;
+    select({ place, cursor: { anchor: index, head: index } });
+    review({ path: place.path, lines: sourceLines(text, index + 1) });
   };
-  useEffect(() => {
-    if (box.current && lit.current) return followSelection(box.current, lit.current, "line");
-  }, [place]);
+  useLayoutEffect(() => {
+    if (box.current && lit.current) return followSelection(box.current, lit.current, chosen ? "nearest" : "line");
+  }, [place, chosen, count]);
+  const gutter = "sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right whitespace-pre text-night-mute/60 select-none";
   return (
     <div ref={box} className="yume-scroll-sky h-full overflow-auto rounded-control bg-night shadow-[var(--shadow-ink-sm)]">
       <div className="relative flex min-w-max font-mono text-[0.8125rem] leading-[1.65]">
-        <pre
-          aria-hidden
-          title={review && place ? t.git.comment : undefined}
-          onClick={review && place ? comment : undefined}
-          className={cx("sticky left-0 shrink-0 bg-night py-3 pr-3 pl-4 text-right text-night-mute/60 select-none", review && place && "cursor-pointer hover:text-night-ink")}
-        >
-          {lines.join("\n")}
-        </pre>
+        {review && place ? (
+          <button
+            type="button" data-review-gutter title={t.git.lineKeys}
+            aria-label={`${t.git.comment}, ${first === last ? t.git.line(first) : t.git.lines(first, last)}`}
+            aria-description={t.git.lineKeys}
+            onKeyDown={move}
+            onClick={comment}
+            onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) select({ place, cursor }); }}
+            className={cx(gutter, "cursor-pointer hover:text-night-ink focus-visible:text-glow focus-visible:outline-offset-[-2px]")}
+          >
+            <span aria-hidden>{numbers}</span>
+          </button>
+        ) : <pre className={gutter} aria-hidden>{numbers}</pre>}
         {html !== null ? (
           <pre data-review-source className="yume-code py-3 pr-5 text-night-ink" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
           <pre data-review-source className="py-3 pr-5 text-night-ink">{text}</pre>
         )}
-        {place?.line && (
+        {first !== last && (
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 bg-glow/10"
+            style={{ top: top(first - 1), height: `${(last - first + 1) * 1.65}em` }} />
+        )}
+        {(chosen || place?.line) && (
           <span
             ref={lit}
-            data-file-line={Math.min(place.line, lines.length)}
+            data-file-line={cursor.head + 1}
+            data-anchor={cursor.anchor + 1}
             aria-hidden
             className="pointer-events-none absolute inset-x-0 h-[1.65em] bg-glow/15"
-            style={{ top: `calc(0.75rem + ${(Math.min(place.line, lines.length) - 1) * 1.65}em)` }}
+            style={{ top: top(cursor.head) }}
           />
         )}
       </div>

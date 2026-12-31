@@ -266,8 +266,8 @@ function SelectedDiff({ threadId, row, at, commit, scroller }: {
   const open = useReview();
   const { id, committed } = row;
   const { path, oldPath } = row.file;
-  const onReview = useCallback((line: DiffLine) => {
-    open?.({ path, oldPath, commit, committed, lines: diffLines([line]) });
+  const onReview = useCallback((rows: DiffLine[]) => {
+    open?.({ path, oldPath, commit, committed, lines: diffLines(rows) });
   }, [open, path, oldPath, commit, committed]);
   const [read, setRead] = useState<{ id: string; at: number; result: GitDiff | { error: string } }>();
   const reading = useRef(false);

@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { appendReview, diffLines, fileLines, reviewLocation } from "./review.ts";
+import { appendReview, diffLines, fileLines, reviewLocation, reviewStep, sourceLines } from "./review.ts";
+
+describe("reviewing code from the keyboard", () => {
+  it("extends in either direction and resets the anchor on a plain move", () => {
+    const start = { head: 5, anchor: 5 };
+    const up = reviewStep("ArrowUp", start, 10, true)!;
+    expect(up).toEqual({ anchor: 5, head: 4 });
+    expect(reviewStep("PageDown", up, 10, true)).toEqual({ anchor: 5, head: 9 });
+    expect(reviewStep("PageUp", up, 10, false)).toEqual({ anchor: 0, head: 0 });
+    expect(reviewStep("End", up, 10, false)).toEqual({ anchor: 9, head: 9 });
+    expect(reviewStep("Home", start, 10, true)).toEqual({ anchor: 5, head: 0 });
+    expect(reviewStep("ArrowDown", { head: 0, anchor: 0 }, 1, false)).toEqual({ anchor: 0, head: 0 });
+    expect(reviewStep("Home", start, 0, true)).toBeUndefined();
+    expect(reviewStep("Enter", start, 10, true)).toBeUndefined();
+    expect(reviewStep("Tab", start, 10, false)).toBeUndefined();
+  });
+
+  it("keeps a blank line and orders an upwards selection", () => {
+    const text = "one\n\nthree\nfour\n";
+    expect(sourceLines(text, 4, 2)).toEqual({ start: 2, end: 4, before: false, excerpt: "\nthree\nfour" });
+    expect(sourceLines(text, 2)).toEqual({ start: 2, end: 2, before: false, excerpt: "" });
+  });
+});
+
 
 describe("review locations", () => {
   it("uses whole lines and treats the end of a selection as exclusive", () => {

@@ -683,6 +683,13 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
 .yume-code-paper .hljs-deletion {
   color: var(--color-ember-ink);
 }
+/* Keyboard selection keeps the original addition and deletion colors visible. */
+.yume-diff tbody:focus-within tr[data-review-range] {
+  box-shadow: inset 3px 0 var(--color-sky);
+}
+.yume-diff tbody:focus-within tr[data-review-range] > td {
+  background-color: color-mix(in srgb, var(--color-sky) 10%, transparent);
+}
 /* Changed words of a diff, a shade deeper */
 .yume-diff .yume-word {
   color: inherit;

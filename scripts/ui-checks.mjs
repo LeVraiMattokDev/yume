@@ -800,6 +800,51 @@ async function quickOpenChecks(page, locale) {
   await page.setViewportSize(normal);
   await page.waitForTimeout(200);
   check(!(await line.evaluate(visible)), `${tag}: forced a reader back to the highlighted line`);
+  const comment = page.locator("aside [data-add-comment]");
+  await comment.focus();
+  await comment.press("Enter");
+  const editor = page.locator("[data-review-note]");
+  check((await editor.locator("code").textContent()).endsWith(":120"), `${tag}: file comment ignored the requested line`);
+  await editor.locator("textarea").press("Escape");
+  await editor.waitFor({ state: "hidden" });
+  const gutter = page.locator("aside [data-review-gutter]");
+  check(await gutter.count() === 1, `${tag}: file has no focusable gutter`);
+  if (await gutter.count()) {
+    await gutter.focus();
+    await gutter.press("ArrowDown");
+    await gutter.press("Shift+ArrowUp");
+    await gutter.press("Shift+ArrowUp");
+    await gutter.press("Enter");
+    check((await editor.locator("code").textContent()).endsWith(":119-121"), `${tag}: missing file range from keyboard`);
+    await editor.locator("textarea").press("Escape");
+    await editor.waitFor({ state: "hidden" });
+    check(await gutter.evaluate((e) => e === document.activeElement), `${tag}: Escape did not return to the file lines`);
+    await gutter.press("End");
+    check(await line.evaluate(visible) && Number(await line.getAttribute("data-file-line")) > 120, `${tag}: file end not in view`);
+    await gutter.press("Home");
+    check(await line.evaluate(visible) && (await line.getAttribute("data-file-line")) === "1", `${tag}: Home did not return to line one`);
+    await page.locator("aside [data-review-source]").evaluate((code) => {
+      const text = code.textContent;
+      const a = text.indexOf("\n") + 1;
+      const b = text.indexOf("\n", text.indexOf("\n", a) + 1);
+      const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let offset = 0;
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const end = offset + node.length;
+        if (offset <= a && end > a) range.setStart(node, a - offset);
+        if (end >= b) { range.setEnd(node, b - offset); break; }
+        offset = end;
+      }
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    });
+    await comment.click();
+    check((await editor.locator("code").textContent()).endsWith(":2-3"), `${tag}: highlighted line took precedence over selected text`);
+    await editor.locator("textarea").press("Escape");
+    await editor.waitFor({ state: "hidden" });
+  }
   const open = page.locator("aside [data-quick-open]");
   await open.click();
   await search.fill("README");
@@ -889,6 +934,26 @@ async function reviewChecks(page, locale) {
   check((await share()) === initial && await page.evaluate(() => localStorage.getItem("yume.gitSplit") === null), `${tag}: double click did not restore the automatic split`);
   const expand = page.locator("aside:has(.git-review) > header > button[aria-pressed]").first();
   await expand.click();
+  const gutterStops = review.locator('.yume-diff tbody button[tabindex="0"]');
+  check(await gutterStops.count() === 1, `${tag}: patch has no keyboard entry or too many`);
+  if (await gutterStops.count() === 1) {
+    await gutterStops.focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    check(await gutterStops.count() === 1 && await gutterStops.evaluate((e) => e === document.activeElement), `${tag}: lost the active patch line`);
+    check(await review.locator("[data-review-range]").count() === 3, `${tag}: missing patch range highlight`);
+    await page.keyboard.press("Enter");
+    const keyboardNote = page.locator("[data-review-note]");
+    const expected = await lines.evaluateAll((rows) => ":" + rows[0].dataset.new + "-" + rows[2].dataset.new);
+    check((await keyboardNote.locator("code").textContent()).endsWith(expected), `${tag}: shift selection did not match the patch`);
+    await keyboardNote.locator("textarea").press("Escape");
+    await keyboardNote.waitFor({ state: "hidden" });
+    check(await gutterStops.evaluate((e) => e === document.activeElement), `${tag}: Escape lost the line number`);
+    await page.keyboard.press("End");
+    check(await lines.last().evaluate((el) => el.closest("tr").contains(document.activeElement)), `${tag}: End missed the last patch line`);
+    await page.keyboard.press("Home");
+  }
   const range = await lines.evaluateAll((rows) => {
     const selection = document.createRange();
     selection.setStartBefore(rows[0]);
@@ -914,7 +979,7 @@ async function reviewChecks(page, locale) {
   const showFile = { en: "Show in Files", fr: "Voir dans Fichiers", de: "In Dateien zeigen", es: "Ver en Archivos" };
   await review.getByRole("button", { name: showFile[locale] }).click();
   const preview = page.locator("section:has([data-review-source])");
-  const gutter = preview.locator("pre[aria-hidden]").first();
+  const gutter = preview.locator("[data-review-gutter]").first();
   await gutter.click({ position: { x: 8, y: 20 } });
   check(/:\d+$/.test(await editor.locator("code").textContent()), `${tag}: file line missing from review`);
   await note.fill("Also check this line.");

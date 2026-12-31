@@ -677,6 +677,7 @@ export const es: Messages = {
     runHint: "Un botón del terminal lo escribe",
   },
   git: {
+    lineKeys: "Usa las flechas para moverte, Mayús para ampliar la selección e Intro para comentar.",
     comment: "Añadir comentario",
     commentHint: "Selecciona código o pulsa un número de línea para indicar la ubicación.",
     notePlaceholder: "¿Qué debe revisar el agente?",

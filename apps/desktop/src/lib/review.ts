@@ -16,6 +16,36 @@ export interface ReviewLines {
 
 export type ReviewTarget = ReviewPlace & { lines?: ReviewLines };
 
+/** Zero-based positions in the visible code, skipping hunk and rename headers in a patch. */
+export interface ReviewCursor {
+  anchor: number;
+  head: number;
+}
+
+export function reviewStep(key: string, cursor: ReviewCursor, count: number, extend: boolean): ReviewCursor | undefined {
+  if (!count) return;
+  let head = cursor.head;
+  switch (key) {
+    case "ArrowUp": head--; break;
+    case "ArrowDown": head++; break;
+    case "PageUp": head -= 10; break;
+    case "PageDown": head += 10; break;
+    case "Home": head = 0; break;
+    case "End": head = count - 1; break;
+    default: return;
+  }
+  head = Math.max(0, Math.min(head, count - 1));
+  return { anchor: extend ? cursor.anchor : head, head };
+}
+
+/** Return whole source lines in reading order, even when the selection ran upwards. */
+export function sourceLines(text: string, first: number, last = first): ReviewLines {
+  const start = Math.min(first, last);
+  const end = Math.max(first, last);
+  return { start, end, before: false, excerpt: text.split("\n").slice(start - 1, end).join("\n") };
+}
+
+
 /** A range ends just before the character at end. A trailing newline belongs to the preceding line. */
 export function fileLines(text: string, from: number, end: number): ReviewLines {
   const offset = Math.min(text.length, Math.max(0, from));
